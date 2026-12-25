@@ -11,6 +11,7 @@ mod pipe;
 
 use std::collections::HashMap;
 
+use kaleo_core::outside;
 use serde::Deserialize;
 
 /// A container, running or not.
@@ -117,11 +118,15 @@ fn container(one: Listed) -> Container {
     ports.dedup();
     let name = one.names.first().map_or("", String::as_str);
     Container {
-        name: name.trim_start_matches('/').to_owned(),
+        name: outside::words(name.trim_start_matches('/').to_owned()),
         id: one.id,
-        image: one.image,
-        project: labels.remove("com.docker.compose.project"),
-        service: labels.remove("com.docker.compose.service"),
+        image: outside::words(one.image),
+        project: labels
+            .remove("com.docker.compose.project")
+            .map(outside::words),
+        service: labels
+            .remove("com.docker.compose.service")
+            .map(outside::words),
         // A paused one is there but does nothing.
         running: one.state == "running",
         ports,
@@ -267,6 +272,20 @@ mod tests {
       {"Id":"c1","Names":["/cache"],"Image":"redis:7","State":"running","Ports":null,"Labels":null},
       {"Id":"d1","Names":[],"State":"paused"}
     ]"#;
+
+    #[test]
+    fn no_word_of_a_container_is_too_long_to_show() {
+        let long = "a".repeat(10_000);
+        let body = LIST
+            .replace("fieldnote-web-1", &long)
+            .replace("node:22-alpine", &long)
+            .replace("\"fieldnote\"", &format!("\"{long}\""));
+        let all = list(body.as_bytes()).unwrap();
+        let web = all.iter().find(|one| one.id == "b1").unwrap();
+        for shown in [&web.name, &web.image, web.project.as_ref().unwrap()] {
+            assert_eq!(shown.chars().count(), outside::MOST + 1);
+        }
+    }
 
     #[test]
     fn the_running_ones_come_first() {

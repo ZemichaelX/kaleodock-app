@@ -9,16 +9,22 @@
 //! black, and a Light menu would be dark text on near-black. That is asked
 //! once, at start.
 //!
+//! And while energy saver is on (KD-214), as Windows does with its own
+//! see-through surfaces: the blur behind ours may come out black then, which
+//! is just as unreadable.
+//!
 //! Read once at start, then again only when Windows broadcasts a settings
 //! change, which is how the switch arrives (`WM_SETTINGCHANGE`, which the
-//! dock already hears for the tone). No thread, no timer, no polling: at
-//! idle this costs nothing. A change goes to every page at once
+//! dock already hears for the tone), or says that energy saver went on or
+//! off. No thread, no timer, no polling: at idle this costs nothing. A change goes to every page at once
 //! (`SolidChanged`), so what is on screen switches without a restart.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use kaleo_core::glass::GlassStyle;
+use kaleo_core::glass::{SolidFor, solid_for};
+use kaleo_core::win::power::{self, PowerWatch};
 use kaleo_core::win::theme;
 use tauri::AppHandle;
 use tracing::{info, warn};
@@ -27,10 +33,12 @@ use tracing::{info, warn};
 static SOLID: AtomicBool = AtomicBool::new(false);
 /// No graphics adapter here draws the blur: solid whatever the setting.
 static NO_BLUR: AtomicBool = AtomicBool::new(false);
+/// Hears energy saver for as long as the app runs.
+static SAVER: Mutex<Option<PowerWatch>> = Mutex::new(None);
 
 /// Reads the settings, and whether the blur can be drawn here, before the
 /// first page starts.
-pub fn start() {
+pub fn start(app: &AppHandle) {
     let started = Instant::now();
     let drawn = blur_drawn();
     let ms = started.elapsed().as_millis();
@@ -46,17 +54,50 @@ pub fn start() {
         ),
     }
     NO_BLUR.store(drawn == Some(false), Ordering::SeqCst);
-    let solid = wanted();
-    SOLID.store(solid, Ordering::SeqCst);
-    info!(solid, "transparency effects: {}", describe(solid));
+    let why = why();
+    SOLID.store(why.is_some(), Ordering::SeqCst);
+    info!(
+        solid = why.is_some(),
+        "transparency effects: {}",
+        describe(why)
+    );
+    // After the first look: Windows calls straight after registering, and
+    // only then says 24H2's levels.
+    let app = app.clone();
+    let watch = PowerWatch::battery_saver(Arc::new(move || saver_changed(&app)));
+    *SAVER.lock().unwrap_or_else(PoisonError::into_inner) = Some(watch);
 }
 
-/// What the surfaces should be now: solid with transparency effects off, with
-/// the user's glass Solid, or where the blur can't be drawn.
+/// What the surfaces should be now: solid with transparency effects off,
+/// while energy saver is on, with the user's glass Solid, or where the blur
+/// can't be drawn.
 pub fn wanted() -> bool {
-    !theme::transparency_on()
-        || crate::glass::settings().style == GlassStyle::Solid
-        || NO_BLUR.load(Ordering::SeqCst)
+    why().is_some()
+}
+
+fn why() -> Option<SolidFor> {
+    solid_for(
+        crate::glass::settings().style,
+        theme::transparency_on(),
+        power::battery_saver(),
+        !NO_BLUR.load(Ordering::SeqCst),
+    )
+}
+
+/// Energy saver went on or off, or Windows says again what it is. On any
+/// thread.
+pub fn saver_changed(app: &AppHandle) {
+    let to = app.clone();
+    let told = app.run_on_main_thread(move || {
+        if wanted() != is_solid() {
+            settings_changed(&to);
+            crate::tone::settings_changed();
+        }
+        crate::settings_window::windows_changed();
+    });
+    if let Err(err) = told {
+        warn!(%err, "energy saver: the surfaces don't follow");
+    }
 }
 
 /// Whether the blur can be drawn here. With `KALEO_BLUR=off` (screenshots
@@ -81,16 +122,27 @@ pub fn is_solid() -> bool {
     SOLID.load(Ordering::SeqCst)
 }
 
-/// Windows changed a setting, or the user picked another glass: if the
+/// What the pages draw solid now.
+pub fn now() -> crate::ipc::Solid {
+    let everywhere = is_solid();
+    crate::ipc::Solid {
+        everywhere,
+        windows: everywhere || crate::popup_blur::stays_black(),
+    }
+}
+
+/// Windows changed a setting or its energy saver, or the user picked another
+/// glass: if the
 /// surfaces turn solid or back, every page and the popups' window follow.
 /// Main thread.
 pub fn settings_changed(app: &AppHandle) {
-    let solid = wanted();
+    let why = why();
+    let solid = why.is_some();
     if SOLID.swap(solid, Ordering::SeqCst) == solid {
         return;
     }
-    info!(solid, "transparency effects changed: {}", describe(solid));
-    crate::ipc::solid_changed(app, solid);
+    info!(solid, "transparency effects changed: {}", describe(why));
+    crate::ipc::solid_changed(app, now());
     crate::popups::effects_changed();
     if solid {
         // What is open turns solid in place and takes the dock's tone, as
@@ -104,14 +156,16 @@ pub fn settings_changed(app: &AppHandle) {
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
+        crate::switcher::retone(look);
     }
 }
 
 /// The design checks read these words. The user's own Solid counts as off.
-fn describe(solid: bool) -> &'static str {
-    match (solid, NO_BLUR.load(Ordering::SeqCst)) {
-        (false, _) => "on, surfaces glass",
-        (true, false) => "off, surfaces solid",
-        (true, true) => "surfaces solid, as no adapter here draws the blur",
+fn describe(why: Option<SolidFor>) -> &'static str {
+    match why {
+        None => "on, surfaces glass",
+        Some(SolidFor::Chosen) => "off, surfaces solid",
+        Some(SolidFor::EnergySaver) => "energy saver on, surfaces solid",
+        Some(SolidFor::NoBlur) => "surfaces solid, as no adapter here draws the blur",
     }
 }

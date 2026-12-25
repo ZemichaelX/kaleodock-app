@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Game, GameArt, Games, GameSession, GameStore, LocalCore } from "./core";
 import type { Store } from "./store";
 import { useTick } from "./ticker";
-import { DAY, HOUR, MINUTE, dayMonth, daysBetween, midnight, spanText } from "./when";
+import { DAY, MINUTE, dayMonth, daysBetween, midnight, spanText } from "./when";
 
 /** How often the library is read again for new games, while it can be seen. */
 const AGAIN = 5 * MINUTE;
@@ -124,9 +124,6 @@ export function clockOf(ms: number): string {
   return `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-/** "57 min", "2h 5m". */
-export const lengthOf = (ms: number): string => (ms < HOUR ? `${String(Math.floor(ms / MINUTE))} min` : spanText(ms));
-
 export interface Week {
   /** Seven days from the week's first. */
   days: { from: number; played: number; today: boolean }[];
@@ -177,7 +174,7 @@ export function sinceDay(locale: string, at: number, now: number): string {
 export function gameWords(locale: string, games: Games, game: Game, now: number, starting: boolean, unread = false): string {
   if (starting) return "Starting";
   const today = todayOf(games, game.id, now);
-  const time = today >= MINUTE ? `${lengthOf(today)} today` : "";
+  const time = today >= MINUTE ? `${spanText(today)} today` : "";
   if (games.playing === game.id) return time === "" ? "Playing now" : `Playing now, ${time}`;
   if (game.installing) return "Installing";
   if (time !== "") return time;

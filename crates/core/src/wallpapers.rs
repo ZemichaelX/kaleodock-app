@@ -124,11 +124,15 @@ pub struct WallpaperSettings {
     pub shuffle: bool,
     #[serde(default, skip_serializing_if = "InScenes::is_default")]
     pub in_scenes: InScenes,
-    /// The user was asked ([`InScenes::Ask`]) and hasn't answered: they
-    /// aren't asked again at every Scene. A Scene's that could be put back
-    /// clears it.
+    /// The user was asked ([`InScenes::Ask`]) and hasn't answered. The
+    /// question comes once more, at the next Scene. A Scene's that could be
+    /// put back clears both.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
+    /// It came once more, and still has no answer: from now on it only
+    /// waits on the pages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked_twice: bool,
 }
 
 /// What a Scene shows.
@@ -163,16 +167,31 @@ impl WallpaperSettings {
     }
 
     /// What came of a Scene's wallpaper: whether the user is to be asked
-    /// now. Once, not at every Scene until they answer; a Scene that could
-    /// show its own starts that over, for a trouble that comes later.
-    pub fn asks_now(&mut self, shown: back::Shown) -> bool {
+    /// now. A question without an answer comes once more, at the next Scene
+    /// (`next`), whatever the reason: Go back, Turn these keys off, Alt+0,
+    /// its time ran out, or a game hid it. Then it only waits on the pages:
+    /// never a third toast. A Scene that could show its own starts that
+    /// over, for a trouble that comes later.
+    ///
+    /// `seen`: whether a toast would be seen as a new one. Behind a
+    /// full-screen app, or while the first is still up, the second time
+    /// isn't used up.
+    pub fn asks_now(&mut self, shown: back::Shown, next: bool, seen: bool) -> bool {
         match shown {
-            back::Shown::Asks(_) => !std::mem::replace(&mut self.asked, true),
+            back::Shown::Asks(_) if !self.asked => {
+                self.asked = true;
+                seen
+            }
+            back::Shown::Asks(_) if next && seen && !self.asked_twice => {
+                self.asked_twice = true;
+                true
+            }
             back::Shown::Yes => {
                 self.asked = false;
+                self.asked_twice = false;
                 false
             }
-            back::Shown::Theirs | back::Shown::Left => false,
+            back::Shown::Asks(_) | back::Shown::Theirs | back::Shown::Left => false,
         }
     }
 
@@ -236,29 +255,68 @@ mod tests {
         assert_eq!(id(settings.shown(&library, Scene::Focus)), own);
     }
 
+    fn again(settings: &WallpaperSettings) -> WallpaperSettings {
+        serde_json::from_str(&serde_json::to_string(settings).unwrap()).unwrap()
+    }
+
+    /// The same for each way a toast goes without an answer: this knows
+    /// none of them, so none can use the question up.
     #[test]
-    fn the_question_comes_once() {
+    fn a_question_without_an_answer_comes_once_more() {
         use back::{Shown, Trouble};
         let asks = Shown::Asks(Trouble::Spotlight);
         let mut settings = WallpaperSettings::default();
-        assert!(settings.asks_now(asks));
-        assert!(!settings.asks_now(asks));
+        assert!(settings.asks_now(asks, true, true));
         assert!(settings.unanswered());
-        // Nor after a restart, nor once a Scene was left alone.
-        let text = serde_json::to_string(&settings).unwrap();
-        let mut settings: WallpaperSettings = serde_json::from_str(&text).unwrap();
-        assert!(!settings.asks_now(Shown::Left));
-        assert!(!settings.asks_now(asks));
+        // The same Scene looks again: a restart, or a pick on the pages.
+        let mut settings = again(&settings);
+        assert!(!settings.asks_now(asks, false, true));
+        // The next one, while the toast is still up, and then after it.
+        assert!(!settings.asks_now(asks, true, false));
+        let mut settings = again(&settings);
+        assert!(settings.asks_now(asks, true, true));
+        // Never a third time; the pages have it.
+        let mut settings = again(&settings);
+        for _ in 0..3 {
+            assert!(!settings.asks_now(asks, true, true));
+        }
         assert!(settings.unanswered());
         // The user had one that could come back since, and now another.
-        assert!(!settings.asks_now(Shown::Yes));
+        assert!(!settings.asks_now(Shown::Left, true, true));
+        assert!(!settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(Shown::Yes, true, true));
         assert!(!settings.unanswered());
-        assert!(settings.asks_now(asks));
+        assert!(settings.asks_now(asks, true, true));
+        assert!(settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(asks, true, true));
         // Answered, either way.
         for answer in [InScenes::Yes, InScenes::No] {
             settings.in_scenes = answer;
             assert!(!settings.unanswered(), "{answer:?}");
         }
+    }
+
+    #[test]
+    fn a_question_that_a_game_hides_comes_at_the_next_scene_that_shows_it() {
+        use back::{Shown, Trouble};
+        let asks = Shown::Asks(Trouble::FileGone);
+        let mut settings = WallpaperSettings::default();
+        for _ in 0..3 {
+            assert!(!settings.asks_now(asks, true, false));
+            // The pages have it meanwhile.
+            assert!(settings.unanswered());
+        }
+        let mut settings = again(&settings);
+        assert!(settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(asks, true, true));
+    }
+
+    #[test]
+    fn a_file_from_before_the_second_time_still_reads() {
+        let mut old = serde_json::to_value(WallpaperSettings::default()).unwrap();
+        old["asked"] = true.into();
+        let old: WallpaperSettings = serde_json::from_value(old).unwrap();
+        assert!(old.asked && !old.asked_twice);
     }
 
     #[test]

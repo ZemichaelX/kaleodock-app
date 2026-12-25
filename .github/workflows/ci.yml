@@ -14,6 +14,8 @@ name: CI
 # By hand only, with windows10: a finished run's installer on Windows 10's
 # kind of shell (the windows-2022 runner). It builds nothing and runs
 # nothing else, in a queue of its own, so it never holds a landing back.
+# The same with installs: a finished run's installer, installed and removed
+# sixty times on one machine.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -45,6 +47,26 @@ on:
         description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design). Empty for all"
         type: string
         default: ""
+      installs:
+        description: "Only this: install, check and uninstall a finished run's installer many times on one machine. That run's id"
+        type: string
+        default: ""
+      installs_times:
+        description: "With installs: how many times"
+        type: string
+        default: "60"
+      without_webview2:
+        description: "Only this: try a finished run's installer on a PC without WebView2, offline and online. That run's id"
+        type: string
+        default: ""
+      update_only:
+        description: "Only this: the whole update from an older build, about 90 minutes"
+        type: boolean
+        default: false
+      design_only:
+        description: "Only the checks, the Windows build and Design shots: a check of design.ps1 without the whole set"
+        type: boolean
+        default: false
       build_only:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
@@ -54,8 +76,10 @@ concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
   # So has a run on Windows 10's kind of shell, and its facts-only run
-  # another, so that asking for the facts never cancels a run under way.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}
+  # another, so that asking for the facts never cancels a run under way;
+  # and so has the job that installs many times, one for each run it takes
+  # the installer from, and each of the other two that run alone.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -66,10 +90,14 @@ permissions:
 
 env:
   # The GitHub App's public client ID (a repository variable, not a secret).
-  # Without it the GitHub widgets say sign-in isn't set up in this build.
+  # Without it nobody can sign in, so the build leaves the GitHub widgets out.
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
   # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
   KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
+  # Settings, About names the commit beside the version, so two builds of one
+  # version can be told apart. release.yml doesn't set it: a release says
+  # only its version.
+  KALEO_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
@@ -81,7 +109,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -143,7 +171,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -252,7 +280,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -288,7 +316,7 @@ jobs:
     name: Smoke (install, start, the taskbar hides and comes back, quit)
     needs: windows
     # build_only (by hand): the build alone, for a Windows 10 run.
-    if: ${{ !inputs.build_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -305,6 +333,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Install, start, quit, End task, uninstall
         shell: pwsh
         run: |
@@ -322,6 +353,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/covered.ps1 -Installer $installer
+      - name: Panels show at once and take the keyboard without holding the dock
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/panel-keyboard.ps1 -Installer $installer
       - name: Settings opens from the dock's menu
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -334,6 +371,10 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/time-zone.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
         if: always()
         shell: pwsh
@@ -346,7 +387,7 @@ jobs:
   safety:
     name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -366,6 +407,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Run the safety tests
         shell: pwsh
         run: |
@@ -374,6 +418,10 @@ jobs:
         env:
           # Reads TranslucentTB's latest release without the API's anonymous limit.
           GH_TOKEN: ${{ github.token }}
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -393,7 +441,7 @@ jobs:
   installer-pages:
     name: Installer pages (checks and screenshots)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -439,7 +487,7 @@ jobs:
     # allowance of 2 minutes (quiet.ps1).
     name: Do Not Disturb (yours stays, Kaleo's own put back) and Warm screen
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -479,7 +527,7 @@ jobs:
     # at Alt+0 and after every way out, uninstall included (wallpaper.ps1).
     name: A Scene's wallpaper (the user's own back after every way out)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -516,7 +564,7 @@ jobs:
     # Not Disturb from a Scene is put back on every way out (scenes.ps1).
     name: Scenes (switched by their keys, everything put back)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -553,7 +601,7 @@ jobs:
     # then looked for in every file of the data folder (clipboard.ps1).
     name: Clipboard history (no copied text on the disk)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -582,7 +630,7 @@ jobs:
     # stand-in for the site (license-path.ps1).
     name: License path (stand-in site)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -611,7 +659,7 @@ jobs:
     # site is never asked (license-uninstall.ps1).
     name: License (uninstall frees the spot, a reinstall takes it back, the trial's reminder)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -656,7 +704,7 @@ jobs:
     # the way of the setup before it.
     name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
@@ -699,7 +747,7 @@ jobs:
   apps:
     name: Apps in the dock (real Windows desktop)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -711,11 +759,30 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Open, click, preview, pin and close apps
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: A file held over an app's icon brings its window forward
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold" -BenchDir (Resolve-Path bench-build)
+      - name: An app's menu with a recent file on a share that doesn't answer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/jump-list-share.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/jump-list-share"
       - name: Settings opens from the dock's menu
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -740,6 +807,10 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/dock-menu.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -757,7 +828,7 @@ jobs:
   matrix:
     name: Dock behaviour matrix (each scenario 20 times)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 85
     steps:
@@ -770,7 +841,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Run the scenarios in docs/dock-behaviour.md
@@ -778,7 +849,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -794,7 +865,7 @@ jobs:
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -807,7 +878,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Windows over the dock, off it, maximised and minimised
@@ -815,7 +886,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -834,7 +905,7 @@ jobs:
     # taskbar. The bench build shows the tile here too.
     name: The Windows taskbar tile (where other apps' icons can't show)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -851,7 +922,7 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: The tile holds the taskbar up and lets it go
@@ -859,7 +930,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/windows-tray.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -882,7 +953,9 @@ jobs:
     # check is seen to go red.
     name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Not in a build_only or Windows 10 run: those build, or test the old
+    # shell, and nothing else (run 51607390706 ran it beside a build alone).
+    if: ${{ !inputs.build_only && !inputs.design_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -932,7 +1005,7 @@ jobs:
     # catch it again, and a miss now names the stalled thread and its stack.
     name: Drag magnify, 200 runs
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -945,7 +1018,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Drag magnify 200 times
@@ -953,7 +1026,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -Only drag-magnify -Runs 200
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -988,15 +1061,16 @@ jobs:
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
     # Only by hand: a landing's run on `next` doesn't wait for them.
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.design_only && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { mode: idle, minutes: 60, every: 5, bench: '' }
-          - { mode: active, minutes: 60, every: 5, bench: '' }
+          - { mode: idle, minutes: 60, every: 2, bench: '', judge: 40 }
+          # 108 rounds in the hour, as when it was read every 5 minutes.
+          - { mode: active, minutes: 60, every: 2, bench: '', judge: 40, rounds: 1.8 }
           - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
@@ -1015,8 +1089,8 @@ jobs:
         id: scope
         shell: pwsh
         run: |
-          # The 60-minute soaks run every time: their 5-to-60-minute growth
-          # is the leak guard on every landing. The 40-minute probes hold a
+          # The 60-minute soaks run every time: their growth over the last
+          # 40 minutes is the leak guard on every landing. The 40-minute probes hold a
           # runner each: a PR stacked on another PR gets them once it targets
           # main. The 5.5-hour runs only by hand with long_memory, or on a
           # push to main: a landing on `next` would otherwise hold its run
@@ -1047,7 +1121,7 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
@@ -1060,13 +1134,13 @@ jobs:
           if ('${{ matrix.bench }}') { $bench = @{ BenchDir = (Resolve-Path bench-build).Path; Bench = '${{ matrix.bench }}' } }
           $long = @{}
           if ('${{ matrix.long }}' -eq 'true') { $long = @{ LongRun = $true } }
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -RoundsPerMinute ${{ matrix.rounds || 0 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
       - uses: actions/upload-artifact@v4
         if: always() && steps.scope.outputs.run == 'true'
         with:
           name: memory-soak-${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -1100,11 +1174,18 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Shoot every dock part
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1118,7 +1199,7 @@ jobs:
   window-probe:
     name: Window inventory and recordings (787ee74 and this build)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1176,7 +1257,7 @@ jobs:
   glitch-watch:
     name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1261,7 +1342,7 @@ jobs:
   first-start:
     name: First start (taskbar hides only once the dock is drawn; catches the gap on 23a038c, none on this build)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1317,7 +1398,7 @@ jobs:
     # Windows' own web view does on its first start on a PC.
     name: Starting card (a slow start by hand says so, the start with Windows never)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -1348,10 +1429,11 @@ jobs:
     # version 12) finds this one, installs it and keeps every setting; then
     # an update that doesn't start, undone (update-path.ps1). The key is made
     # for this run and the host is the runner itself: nothing of the owner's.
-    # By hand only, with `update`: it builds the app twice, about 90 minutes.
+    # By hand only, with `update`, or alone with `update_only` (the build job
+    # is skipped then): it builds the app twice, about 90 minutes.
     name: Update (an older build to this one with its settings, and back from one that doesn't start)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.design_only && (inputs.update_only || (inputs.update && needs.windows.result == 'success')) }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -1397,11 +1479,18 @@ jobs:
           $newer = (Get-ChildItem "$env:RUNNER_TEMP/update-build/newer/*-setup.exe").FullName
           pnpm tauri signer sign -f "$env:RUNNER_TEMP/update-build/ci.key" -p ci $newer | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'not signed' }
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Update, and go back from one that doesn't start
         shell: pwsh
         run: |
           $built = "$env:RUNNER_TEMP/update-build"
           ./scripts/ci/update-path.ps1 -Older (Get-ChildItem "$built/older/*-setup.exe").FullName -Newer (Get-ChildItem "$built/newer/*-setup.exe").FullName -Key "$built/ci.key" -KeyPassword ci -OutDir "$env:RUNNER_TEMP/update-path"
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1416,7 +1505,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1460,7 +1549,7 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.build_only && needs.island-scope.outputs.run == 'true' }}
+    if: ${{ !inputs.build_only && !inputs.design_only && needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
@@ -1524,7 +1613,7 @@ jobs:
     # taskbar never shown, the reloaded page drawn while out of sight.
     name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 10 in a row)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -1570,7 +1659,7 @@ jobs:
     # (scripts/ci/suspend-compare.ps1). Reported, not judged.
     name: Memory, suspend beside recycle (reported)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -1600,7 +1689,7 @@ jobs:
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1657,7 +1746,7 @@ jobs:
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1686,7 +1775,7 @@ jobs:
           path: baseline
           run-id: 49280494514
           github-token: ${{ github.token }}
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Measure
@@ -1717,7 +1806,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/waiting-memory.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -1738,11 +1827,77 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  # Start the workflow by hand with without_webview2 = the id of a finished
+  # run: the last step of the Installer pages job alone, in minutes.
+  without-webview2:
+    name: A PC without WebView2, offline and online
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.without_webview2 != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The installer, from the run named in without_webview2.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.without_webview2 }}
+          github-token: ${{ github.token }}
+      - name: A PC without WebView2, offline and online
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages" -WithoutWebView2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: without-webview2
+          path: ${{ runner.temp }}/installer-pages/
+
   # --- Windows 10's kind of shell, by hand only ---------------------------
   # Every job above runs on windows-2025, which has Windows 11's shell. The
   # site sells Windows 10 too. GitHub has no Windows 10 runner; windows-2022
   # is Server 2022 (build 20348) with Windows 10's kind of taskbar, tray,
   # Action Center and Focus assist: not Windows 10 itself, but far closer.
+  # Start the workflow by hand with installs = the id of a finished run: its
+  # installer is installed, checked and removed that many times on one
+  # machine, then once more with Windows' page heap on (installs.ps1). Two
+  # silent installs of 24 Dec 2026 left no program behind, among some sixty
+  # that worked.
+  installs:
+    name: Install, check and uninstall, many times on one machine
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installs != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # The installer, from the run named in installs.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.installs }}
+          github-token: ${{ github.token }}
+      - name: Install, check and uninstall
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.installs }}
+          TIMES: ${{ inputs.installs_times }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+      - name: Logs
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
   # (scripts/ci/windows10.ps1). A red here is to be read and sorted: the

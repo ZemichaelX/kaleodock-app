@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, s, w};
 
 use crate::apps::{Identity, known_aumid, shows_untitled};
+use crate::outside;
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
@@ -106,15 +107,27 @@ pub fn seen_windows(own_pid: u32) -> Vec<HWND> {
         .collect()
 }
 
+/// Every window of another program that is on the screen now, top of the
+/// z-order first: as [`seen_windows`], and the tool windows too. Overlays
+/// are tool windows more often than not (NVIDIA's, a recorder's), and
+/// Windows counts them when it says an app has the screen (KD-333).
+pub fn shown_windows(own_pid: u32) -> Vec<HWND> {
+    top_level_windows()
+        .into_iter()
+        .filter(|hwnd| is_on_screen(*hwnd, own_pid))
+        .collect()
+}
+
 fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
-    // SAFETY: plain query on a window handle; a stale handle reads false.
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
-        return false;
-    }
-    // SAFETY: as above.
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
     let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
-    if ex & WS_EX_TOOLWINDOW.0 != 0 {
+    ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
+}
+
+fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
         return false;
     }
     let pid = window_pid(hwnd);
@@ -144,6 +157,12 @@ pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
 /// Whether a top-level window of this class is a pane Windows opens over the
 /// desktop, by the Windows key or a shortcut with it: the key brings the
 /// dock in, so what it opens must not send the dock away.
+/// Whether `hwnd` is one of Windows' own panes (Start, Search, Task view,
+/// quick settings, Widgets) rather than an app.
+pub fn is_shell_pane_window(hwnd: HWND) -> bool {
+    is_shell_pane(class_name(hwnd).as_str())
+}
+
 fn is_shell_pane(class: &str) -> bool {
     matches!(
         class,
@@ -349,7 +368,8 @@ pub fn window_text(hwnd: HWND) -> String {
     let mut buffer = vec![0u16; len + 1];
     // SAFETY: `buffer` holds `len + 1` characters.
     let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
-    String::from_utf16_lossy(&buffer[..usize::try_from(copied).unwrap_or(0).min(len)])
+    let copied = usize::try_from(copied).unwrap_or(0).min(len);
+    outside::words(String::from_utf16_lossy(&buffer[..copied]))
 }
 
 pub fn class_name(hwnd: HWND) -> String {

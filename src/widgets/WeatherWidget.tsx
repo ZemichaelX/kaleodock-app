@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
-import type { IconSize } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type {
   CalendarView,
   CityView,
+  WeatherHour,
   WeatherView,
   WidgetSize,
 } from "../ipc/bindings";
 import { localesOf } from "../tray/clock";
-import { useOnline } from "./online/core";
 import type { Reading } from "./online/core";
 import { usePlace } from "./online/usePlace";
-import type { PlaceNow } from "./online/usePlace";
 import { missing, stale } from "./online/words";
 import { useMinute } from "./useMinute";
-import type { Place } from "./weather";
+import { useWeather } from "./useWeather";
+import type { WeatherCore } from "./useWeather";
+import type { DayRange, Place } from "./weather";
 import {
   current,
   days,
@@ -29,16 +29,6 @@ import {
 } from "./weather";
 import { dates } from "../zone/dates";
 
-/** What the Weather widget asks of the core. */
-export interface WeatherCore {
-  read: (latitude: number, longitude: number) => Promise<Reading<WeatherView>>;
-  /** Windows is back on the network. */
-  backOnline: () => Promise<unknown>;
-  search: (query: string) => Promise<CityView[]>;
-  /** The widgets window takes the keyboard, so the search field gets the typing. */
-  takeKeyboard: () => void;
-}
-
 interface WeatherWidgetProps {
   id: number;
   size: WidgetSize;
@@ -46,15 +36,6 @@ interface WeatherWidgetProps {
   core: WeatherCore;
   /** For tests and the design shots. */
   now?: number;
-}
-
-/** The forecast for the place, asked for again when MET's answer runs out. */
-export function useWeather(
-  core: Pick<WeatherCore, "read" | "backOnline">,
-  place: PlaceNow,
-): Reading<WeatherView> | null {
-  const read = useMemo(() => (place ? () => core.read(place.latitude, place.longitude) : null), [core, place]);
-  return useOnline(read, core.backOnline);
 }
 
 /** What stands in for the forecast: it is on its way, or why it isn't. */
@@ -172,6 +153,19 @@ export function Picker({
   );
 }
 
+/**
+ * "Rain 40%", or "Rain 2.4 mm" for what is left of today: MET gives the
+ * chance for few places outside the Nordic countries. Null when it says
+ * neither.
+ */
+function rainFact(hour: WeatherHour, day: DayRange | null, locale: string): string | null {
+  const chance = hour.chance ?? day?.chance ?? null;
+  if (chance !== null) return `Rain ${String(Math.round(chance))}%`;
+  const amount = day?.rainMm ?? null;
+  if (amount === null) return null;
+  return `Rain ${new Intl.NumberFormat(localesOf(locale), { maximumFractionDigits: amount < 10 ? 1 : 0 }).format(amount)} mm`;
+}
+
 function HourCell({
   label,
   symbol,
@@ -268,7 +262,7 @@ export function WeatherWidget({
   const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const fahrenheit = view?.fahrenheit ?? false;
-  const city = (glyph: IconName, px: IconSize) => (
+  const city = (glyph: IconName) => (
     <button
       type="button"
       className="kd-weather-place kd-w-label"
@@ -277,7 +271,7 @@ export function WeatherWidget({
         setPicking(true);
       }}
     >
-      <Icon name={glyph} size={px} />
+      <Icon name={glyph} size={16} />
       <span>{place.name}</span>
     </button>
   );
@@ -285,7 +279,7 @@ export function WeatherWidget({
   if (!reading || !view || !hour) {
     return (
       <div className="kd-weather" data-size={size} data-quiet="">
-        {city("map-pin", 16)}
+        {city("map-pin")}
         <span className="kd-weather-wait kd-w-label" role="status">
           {noWeather(reading)}
         </span>
@@ -303,7 +297,7 @@ export function WeatherWidget({
   if (size === "S") {
     return (
       <div className="kd-weather" data-size="S">
-        {city(icon, 20)}
+        {city(icon)}
         <span className="kd-weather-now">
           <span className="kd-w-display-l">
             {degrees(hour.temperature ?? 0, fahrenheit)}
@@ -323,7 +317,7 @@ export function WeatherWidget({
     return (
       <div className="kd-weather" data-size="M">
         <span className="kd-weather-head">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           {old && <span className="kd-w-caption kd-weather-old">{old}</span>}
         </span>
         <span className="kd-weather-body">
@@ -350,6 +344,7 @@ export function WeatherWidget({
   }
 
   const ahead = days(view, now, 3);
+  const rain = rainFact(hour, day, calendar.locale);
   const low = Math.min(...ahead.map((one) => one.min));
   const high = Math.max(...ahead.map((one) => one.max));
   const spread = high - low || 1;
@@ -357,28 +352,32 @@ export function WeatherWidget({
     <div className="kd-weather" data-size="L">
       <span className="kd-weather-top">
         <span className="kd-weather-now">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           <span className="kd-w-display-xl">
             {degrees(hour.temperature ?? 0, fahrenheit)}
           </span>
           <span className="kd-w-label kd-weather-words">{words}</span>
         </span>
         <span className="kd-weather-facts kd-w-label">
-          <span>
-            <Icon
-              name={fahrenheit ? "temperature" : "temperature-celsius"}
-              size={16}
-            />
-            {`Feels ${degrees(hour.feels ?? 0, fahrenheit)}`}
-          </span>
+          {typeof hour.feels === "number" && (
+            <span>
+              <Icon
+                name={fahrenheit ? "temperature" : "temperature-celsius"}
+                size={16}
+              />
+              {`Feels ${degrees(hour.feels, fahrenheit)}`}
+            </span>
+          )}
           <span>
             <Icon name="sun" size={16} />
             {highLow}
           </span>
-          <span>
-            <Icon name="drop" size={16} />
-            {`Rain ${String(Math.round(hour.chance ?? day?.chance ?? 0))}%`}
-          </span>
+          {rain !== null && (
+            <span>
+              <Icon name="drop" size={16} />
+              {rain}
+            </span>
+          )}
         </span>
       </span>
       <span className="kd-weather-hours">

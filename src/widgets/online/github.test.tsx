@@ -26,7 +26,7 @@ import { OnlineTile } from "./tiles";
 import type { OnlineKind } from "./kinds";
 
 const NOW = fixture.checks.updatedMs;
-const calendar = { locale: "en-US" } as CalendarView;
+const calendar = { locale: "en-US", hour12: true } as CalendarView;
 const KINDS = ["githubStreak", "githubPulls", "githubChecks", "githubStars"] as const;
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 
@@ -119,7 +119,8 @@ describe("before GitHub is connected", () => {
     const { core, changed } = fake({ account: { state: "asking" } });
     draw("githubStreak", "S", core);
     const button = await screen.findByRole("button", { name: "Connecting" });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect((button as HTMLButtonElement).disabled).toBe(false);
     act(() => {
       changed({ state: "in" });
     });
@@ -299,9 +300,9 @@ describe("when GitHub doesn't answer", () => {
 
   it.each(KINDS)("%s keeps the last reading and says how old it is", async (kind) => {
     for (const [health, words] of [
-      ["offline", "No answer, 2 h old"],
-      ["limited", "On hold, 2 h old"],
-      ["refused", "No answer, 2 h old"],
+      ["offline", "No answer, 2h old"],
+      ["limited", "On hold, 2h old"],
+      ["refused", "No answer, 2h old"],
     ] as const) {
       for (const size of SIZES) {
         const { core } = fake(trouble(health));

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use kaleo_core::outside;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
@@ -61,20 +62,28 @@ pub fn known(id: &GUID) -> Option<PathBuf> {
     path.map(PathBuf::from)
 }
 
+/// The user's folders of what they wrote, made or fetched.
+pub fn written_folders() -> Vec<PathBuf> {
+    [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads]
+        .into_iter()
+        .filter_map(known)
+        .collect()
+}
+
+/// Those a camera or a player fills.
+pub fn media_folders() -> Vec<PathBuf> {
+    [&FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos]
+        .into_iter()
+        .filter_map(known)
+        .collect()
+}
+
 /// The folders Windows keeps the user's own files in, wherever they or
 /// `OneDrive` moved them to.
 pub fn own_folders() -> Vec<PathBuf> {
-    [
-        &FOLDERID_Desktop,
-        &FOLDERID_Documents,
-        &FOLDERID_Downloads,
-        &FOLDERID_Pictures,
-        &FOLDERID_Music,
-        &FOLDERID_Videos,
-    ]
-    .into_iter()
-    .filter_map(known)
-    .collect()
+    let mut all = written_folders();
+    all.extend(media_folders());
+    all
 }
 
 /// Whether `folder` is on another PC: asking for a file there can wait for
@@ -222,7 +231,7 @@ fn downloads(folders: &[PathBuf], midnight: i64) -> Files {
     let coming = parts
         .into_iter()
         .map(|(path, _)| Coming {
-            name: part_name(&path, &empty),
+            name: part_name(&path, &empty).map(outside::words),
             path,
             bytes: 0,
             speed: None,

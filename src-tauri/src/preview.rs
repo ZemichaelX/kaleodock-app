@@ -264,6 +264,12 @@ fn on_move(x: i32, y: i32) {
             previews.close_later();
         }
         previews.away = away;
+        // A file dragged here from the dock: a rest on a tile picks that
+        // window (`drag_hold.rs`). The web view hears no pointer during a
+        // drag, so the place comes from this hook.
+        if crate::drag_hold::dragging() {
+            crate::drag_hold::on_tile(previews.tile_at(x, y));
+        }
     });
 }
 
@@ -495,11 +501,18 @@ impl Previews {
         (shown, sources)
     }
 
-    /// Moves the window to `card` and clips it to the card's corners.
+    /// Moves the window to `card` and clips it to the card's corners. Shows
+    /// it if it wasn't, behind its veil until the blur is there.
     fn place_card(&mut self, card: Rect, scale: f64) -> bool {
         if let Err(err) = popup::place(self.hwnd, card) {
             warn!(%err, "could not place the previews");
             return false;
+        }
+        if !self.visible {
+            popup::veil(self.hwnd);
+            popup::show(self.hwnd);
+            popups::blur(true);
+            self.visible = true;
         }
         popup::round(
             self.hwnd,
@@ -509,12 +522,6 @@ impl Previews {
         );
         self.card = Some(card);
         true
-    }
-
-    /// Puts the card on screen.
-    fn appear(&mut self) {
-        popup::show(self.hwnd);
-        self.visible = true;
     }
 
     /// The window first: whatever was in it goes (the tooltip, never an
@@ -528,7 +535,6 @@ impl Previews {
             self.hide();
             return None;
         };
-        popups::blur(true);
         Some(covered)
     }
 
@@ -588,12 +594,12 @@ impl Previews {
         };
         self.read_look(card, dock.scale, covered);
         self.note_still_pointer();
+        let opens = !self.visible;
         if !self.place_card(card, dock.scale) {
             return;
         }
-        if !self.visible {
+        if opens {
             debug!(windows = app.windows.len(), "previews: shown");
-            self.appear();
         }
         self.shadow
             .show(self.hwnd, card, CARD_RADIUS, dock.scale, self.look.dark);
@@ -687,6 +693,23 @@ impl Previews {
         if !check_later(self.token) {
             self.hide();
         }
+    }
+
+    /// The window whose tile is at the screen point `x`, `y`: one wholly
+    /// in view, as only those are drawn.
+    fn tile_at(&self, x: i32, y: i32) -> Option<String> {
+        let card = self.card.filter(|_| self.visible)?;
+        let (x, y) = (x - card.left, y - card.top);
+        let tiles = &self.preview.as_ref()?.tiles;
+        let tile = tiles.iter().find(|tile| {
+            let frame = tile.frame;
+            tile.shown
+                && x >= frame.x
+                && x < frame.x + frame.width
+                && y >= frame.y
+                && y < frame.y + frame.height
+        })?;
+        Some(tile.id.clone())
     }
 
     /// The screen point `x`, `y` (physical pixels) is on the card.

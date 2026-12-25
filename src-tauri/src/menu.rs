@@ -31,7 +31,7 @@ use kaleo_core::menu::{
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{monitor, popup};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -68,6 +68,7 @@ const SETTINGS: u32 = 15;
 const LIBRARY: u32 = 16;
 const UPDATE: u32 = 17;
 const SHOW_DESKTOP: u32 = 18;
+const SCENES: u32 = 19;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -197,8 +198,8 @@ pub fn showing() -> bool {
     on
 }
 
-/// Transparency effects went off with a menu open: nothing shows through
-/// it now, so it takes the dock's tone, as a menu opened now would. Main
+/// Transparency effects went off with a menu open, or its blur stays black:
+/// nothing shows through it now, so it takes the dock's tone, as a menu opened now would. Main
 /// thread.
 pub fn retone(look: GlassLook) {
     with_menus(|menus| {
@@ -654,11 +655,11 @@ impl Menus {
             revealed: false,
         });
         popup::veil(self.hwnd);
-        popups::blur(true);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
         popup::show(self.hwnd);
+        popups::blur(true);
         let within = if self.painted {
             DRAWN_WITHIN
         } else {
@@ -738,19 +739,30 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        let active = popup::take_foreground(self.hwnd);
-        if !active {
-            warn!("menus: Windows kept the keyboard elsewhere");
-        }
-        if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window(popups::LABEL)
-        {
-            let webview: &tauri::Webview = window.as_ref();
-            if let Err(err) = webview.set_focus() {
-                warn!(%err, "menus: the menu could not take the keyboard");
+        debug!(seq, "menus: revealed");
+        let Some(app) = APP.get() else {
+            return;
+        };
+        // Never on this thread's time: the page may still be drawing.
+        let wanted = move || {
+            SHOWN
+                .lock()
+                .is_ok_and(|shown| shown.as_ref().is_some_and(|menu| menu.seq == seq))
+        };
+        popups::take_keyboard(app, self.hwnd, wanted, move |took| {
+            if !took.agreed {
+                warn!("menus: Windows kept the keyboard elsewhere");
             }
-        }
-        debug!(seq, active, "menus: revealed");
+            debug!(
+                seq,
+                agreed = took.agreed,
+                tries = took.tries,
+                waited = popups::ms(took.waited),
+                held = popups::ms(took.held),
+                ms = popups::ms(took.total),
+                "menus: keyboard"
+            );
+        });
     }
 
     /// Takes the menu off the screen without giving the keyboard back.
@@ -787,16 +799,26 @@ impl Menus {
                 Owner::Widget(id) if open.on_desk => crate::widgets::refocus(id),
                 _ => crate::shortcut::refocus_dock(),
             }
-        } else {
+        } else if !opens_a_window(&open.owner, choice) {
             crate::apps::return_keyboard();
         }
         Some((open.seq, open.chosen?))
     }
 }
 
+/// Whether the choice opens a window of ours that comes forward with the
+/// keyboard, or brings it forward if it is open already. The keyboard isn't
+/// given back then: that is asked for on another thread, and where it came
+/// second the app that had the keyboard ended up over the Settings window
+/// just asked for. Whoever can't make the window gives it back.
+fn opens_a_window(owner: &Owner, choice: Option<u32>) -> bool {
+    *owner == Owner::Dock && matches!(choice, Some(LICENSE | LIBRARY | SCENES | SETTINGS))
+}
+
 /// The dock's own menu (right-click on the empty glass or on Start), with
 /// "Hide the dock automatically" and "Use Kaleo Dock's Alt+Tab", each ticked
-/// while it is on. "Widgets" opens the library, where every widget is added.
+/// while it is on. "Widgets" opens the library, where every widget is added,
+/// and "Scenes" the page they are set on.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     // Ticked for either hiding choice; a click turns hiding off, or back
     // on to the user's last choice (KD-068).
@@ -806,43 +828,12 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     let sections = vec![MenuSection {
         heading: None,
         scrolls: false,
-        items: [
-            crate::update::ready()
-                .map(|version| MenuItem {
-                    id: UPDATE,
-                    label: format!("Restart to update to {version}"),
-                    icon: MenuIcon::None,
-                    hint: None,
-                })
-                .into_iter()
-                .collect(),
-            vec![
-                MenuItem {
-                    id: SHOW_DESKTOP,
-                    label: "Show desktop".into(),
-                    icon: MenuIcon::None,
-                    hint: Some("Win + D".into()),
-                },
-                checked(HIDE_DOCK, "Hide the dock automatically", hides),
-                checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
-                plain(LIBRARY, "Widgets"),
-                plain(SETTINGS, "Settings"),
-                plain(LICENSE, crate::license::menu_label()),
-                MenuItem {
-                    id: COPY_DIAGNOSTICS,
-                    label: "Copy diagnostics".into(),
-                    icon: MenuIcon::Document,
-                    hint: None,
-                },
-                MenuItem {
-                    id: QUIT,
-                    label: "Quit Kaleo Dock".into(),
-                    icon: MenuIcon::Dismiss,
-                    hint: None,
-                },
-            ],
-        ]
-        .concat(),
+        items: dock_rows(
+            crate::update::ready(),
+            hides,
+            alt_tab,
+            crate::license::menu_label(),
+        ),
     }];
     let handle = app.clone();
     open(
@@ -856,6 +847,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             Some(LICENSE) => crate::license::open(&handle),
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
+            Some(SCENES) => crate::settings_window::open_scenes(&handle),
             Some(SETTINGS) => crate::settings_window::open(&handle),
             Some(HIDE_DOCK) => crate::dock::save_hide(&handle, toggled),
             Some(ALT_TAB) => crate::shortcut::save_alt_tab(!alt_tab),
@@ -866,6 +858,34 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             _ => {}
         }),
     );
+}
+
+/// The dock's menu, from the top. `update` is the version a restart brings.
+fn dock_rows(update: Option<String>, hides: bool, alt_tab: bool, license: &str) -> Vec<MenuItem> {
+    let row = |id, label: &str, icon, hint: Option<&str>| MenuItem {
+        id,
+        label: label.into(),
+        icon,
+        hint: hint.map(Into::into),
+    };
+    let restart = update.map(|version| plain(UPDATE, &format!("Restart to update to {version}")));
+    let rows = [
+        row(SHOW_DESKTOP, "Show desktop", MenuIcon::None, Some("Win+D")),
+        checked(HIDE_DOCK, "Hide the dock automatically", hides),
+        checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
+        plain(LIBRARY, "Widgets"),
+        plain(SCENES, "Scenes"),
+        plain(SETTINGS, "Settings"),
+        plain(LICENSE, license),
+        row(
+            COPY_DIAGNOSTICS,
+            "Copy diagnostics",
+            MenuIcon::Document,
+            None,
+        ),
+        row(QUIT, "Quit Kaleo Dock", MenuIcon::Dismiss, None),
+    ];
+    restart.into_iter().chain(rows).collect()
 }
 
 /// An entry with its name and nothing else.
@@ -1045,6 +1065,56 @@ pub fn open_dock_widget_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_docks_menu_has_scenes_beside_widgets() {
+        let names = |update: Option<&str>| {
+            let rows = dock_rows(update.map(Into::into), true, false, "License");
+            rows.into_iter().map(|row| row.label).collect::<Vec<_>>()
+        };
+        let rows = [
+            "Show desktop",
+            "Hide the dock automatically",
+            "Use Kaleo Dock's Alt+Tab",
+            "Widgets",
+            "Scenes",
+            "Settings",
+            "License",
+            "Copy diagnostics",
+            "Quit Kaleo Dock",
+        ];
+        assert_eq!(names(None), rows);
+        let with_update = names(Some("1.2.0"));
+        assert_eq!(with_update[0], "Restart to update to 1.2.0");
+        assert_eq!(with_update[1..], rows);
+        // No two rows are the same choice.
+        let mut ids: Vec<u32> = dock_rows(Some("1".into()), true, true, "License")
+            .iter()
+            .map(|row| row.id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), rows.len() + 1);
+    }
+
+    /// The keyboard goes to the window, never first back to the app: that
+    /// put the app over Settings when it came second.
+    #[test]
+    fn a_choice_that_opens_a_window_of_ours_gives_no_keyboard_back() {
+        for label in ["Widgets", "Scenes", "Settings", "License"] {
+            let row = dock_rows(None, false, true, "License")
+                .into_iter()
+                .find(|row| row.label == label)
+                .map(|row| row.id);
+            assert!(row.is_some(), "{label}");
+            assert!(opens_a_window(&Owner::Dock, row), "{label}");
+            // The same number in another menu is another choice.
+            assert!(!opens_a_window(&Owner::MoreWidgets, row), "{label}");
+        }
+        for choice in [None, Some(HIDE_DOCK), Some(ALT_TAB), Some(COPY_DIAGNOSTICS)] {
+            assert!(!opens_a_window(&Owner::Dock, choice), "{choice:?}");
+        }
+    }
 
     #[test]
     fn a_row_of_more_widgets_is_its_widget_or_its_menu() {

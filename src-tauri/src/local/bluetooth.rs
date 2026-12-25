@@ -152,6 +152,7 @@ mod system {
     use std::sync::{Arc, Mutex, PoisonError};
 
     use kaleo_core::control::{RadioKind, RadioState};
+    use kaleo_core::outside;
     use kaleo_core::win::radios::Radios;
     use tracing::{debug, info, warn};
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -262,6 +263,7 @@ mod system {
                 if one.name.is_empty() {
                     one.name = text(node, &FRIENDLY)
                         .or_else(|| text(node, &NAME))
+                        .map(outside::words)
                         .unwrap_or_default();
                 }
                 one.connected |= number(node, &CONNECTED).is_some_and(|value| value != 0);

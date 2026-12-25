@@ -1,6 +1,7 @@
 // Small words the online widgets share: how long ago, how long it took,
 // and what is wrong when a reading didn't come.
 import type { Reading } from "./core";
+import { lengthText } from "../../island/length";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -8,12 +9,12 @@ const DAY = 24 * HOUR;
 
 export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
 
-/** "3 min", "2 h", "4 d"; "under 1 min" for less. */
+/** "3 min", "2h", "4d"; "under 1 min" for less. */
 export function age(ms: number): string {
   if (ms < MINUTE) return "under 1 min";
   if (ms < HOUR) return `${String(Math.floor(ms / MINUTE))} min`;
-  if (ms < 2 * DAY) return `${String(Math.floor(ms / HOUR))} h`;
-  return `${String(Math.floor(ms / DAY))} d`;
+  if (ms < 2 * DAY) return lengthText(Math.floor(ms / HOUR) * 60);
+  return `${String(Math.floor(ms / DAY))}d`;
 }
 
 /** "3 min ago", or "just now". */
@@ -40,7 +41,7 @@ const AHEAD = 2 * MINUTE;
  */
 const connected = () => navigator.onLine;
 
-/** "2 h old"; a reading from the future was made before the clock was put back. */
+/** "2h old"; a reading from the future was made before the clock was put back. */
 function oldness(reading: Reading<unknown>, now: number): string {
   const since = now - (reading.updatedMs ?? 0);
   return since < -AHEAD ? "old reading" : `${age(since)} old`;
@@ -48,7 +49,7 @@ function oldness(reading: Reading<unknown>, now: number): string {
 
 /**
  * What a widget says beside an old reading, or null while it is fresh:
- * "Offline, 2 h old". Short enough for S.
+ * "Offline, 2h old". Short enough for S.
  */
 export function stale(reading: Reading<unknown>, now: number): string | null {
   // Every age is counted by the PC's clock.
@@ -65,6 +66,10 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
       return `On hold, ${old}`;
     case "refused":
       return `No answer, ${old}`;
+    case "changed":
+      return `Update due, ${old}`;
+    case "old":
+      return `${old.charAt(0).toUpperCase()}${old.slice(1)}`;
     case "missing":
       return `No access, ${old}`;
     default:
@@ -86,6 +91,10 @@ export function missing(name: string, reading: Reading<unknown> | null): string 
       return `${name} asked us to slow down. Trying again later.`;
     case "refused":
       return `${name} had a problem. Trying again soon.`;
+    case "changed":
+      return `${name} changed its answers. Kaleo Dock needs an update.`;
+    case "old":
+      return `${name} sent old data. Trying again soon.`;
     case "missing":
       return `Gone from ${name}, or this sign-in can't see it.`;
     default:
@@ -105,12 +114,17 @@ const SHORT: Partial<Record<Reading<unknown>["health"], string>> = {
   offline: "Offline",
   limited: "On hold",
   refused: "No answer",
+  changed: "Update due",
   missing: "No access",
 };
 
+/** "offline", "no answer", "update due": why nothing newer came, or null while nothing is wrong. */
+export const whyNot = (reading: Reading<unknown> | null): string | null =>
+  (reading && SHORT[reading.health]?.toLowerCase()) ?? null;
+
 /**
  * What is wrong with a tile's reading, or null while nothing is. With an
- * old figure on the tile that is its age, "2 h old", from 5 minutes on: a
+ * old figure on the tile that is its age, "2h old", from 5 minutes on: a
  * short miss changes nothing to look at.
  */
 export function told(reading: Reading<unknown> | null, now: number): Told | null {

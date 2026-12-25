@@ -12,7 +12,8 @@
 #
 # With -WithoutWebView2 it does one other walk instead: a PC that has no
 # WebView2 (some Windows 10 PCs), first offline, then online. It takes the
-# runner's own WebView2 away, so it comes last on a machine.
+# runner's own WebView2 away, so it comes last on a machine. That walk is made
+# in an account of its own (New-Buyer).
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
@@ -38,6 +39,7 @@ public static class Pages {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dlg, int id);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, [Out] int[] rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, [In, Out] int[] point);
@@ -62,6 +64,7 @@ public static class Pages {
         }, IntPtr.Zero);
         return box;
     }
+    public static void Close(IntPtr hwnd) { PostMessageW(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
     public static List<IntPtr> Children(IntPtr parent) {
         var found = new List<IntPtr>();
         EnumChildWindows(parent, (h, l) => { found.Add(h); return true; }, IntPtr.Zero);
@@ -305,11 +308,12 @@ $finish = 'Right-click the dock to add widgets, open Settings or quit.'
 $finishNew = "Every feature is free for 7 days from the first start.`r`n`r`nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.`r`n`r`n$finish"
 $script:readNew = 0
 # A label's text fits: under its last line the label is empty. Text too long
-# for its label is cut off at the label's bottom edge.
-function Assert-TextFits([IntPtr]$Label, [string]$Where) {
+# for its label is cut off at the label's bottom edge. -Rows is how much is
+# looked at, at 100%: less than the text's last line may lawfully reach.
+function Assert-TextFits([IntPtr]$Label, [string]$Where, [int]$Rows = 10) {
     $r = Get-WindowRect $Label
     $w = $r.Right - $r.Left
-    $h = [Math]::Round(10 * [KaleoCi.Native]::GetDpiForWindow($Label) / 96)
+    $h = [Math]::Round($Rows * [KaleoCi.Native]::GetDpiForWindow($Label) / 96)
     $screen = Get-ScreenBitmap $r.Left ($r.Bottom - $h) $w $h
     try {
         $a = Get-Pixels $screen
@@ -406,7 +410,8 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     Assert $true 'quit restores the taskbar'
 }
 
-function Test-UninstallerPages {
+# The uninstaller of the installed copy, at its first page.
+function Open-Uninstaller {
     $dock = Find-InstalledDock
     $dir = Split-Path $dock
     [void][KaleoCi.Pages]::StartWithoutAdmin((Join-Path $dir 'uninstall.exe'))
@@ -423,20 +428,50 @@ function Test-UninstallerPages {
         Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "  $($_.ProcessName): '$($_.MainWindowTitle)'" }
         throw
     }
-    $hwnd = $script:un
     Start-Sleep -Milliseconds 500
+    return $script:un
+}
+
+# The whole text of the uninstaller's first page can be read. Its label holds
+# three lines and the text fills them, so the look is at the bottom 8 rows
+# only: nothing of a third line gets there, and a fourth would.
+function Assert-UninstallTextFits([IntPtr]$Hwnd, [string]$Where) {
+    $says = @(Get-Controls $Hwnd | Where-Object { $_.Text -match 'widgets, settings and license key stay' })
+    Assert ($says.Count -eq 1) "$Where`: the page says what stays"
+    if ($says.Count -eq 1) { Assert-TextFits $says[0].Hwnd $Where 8 }
+}
+
+# At each display scale: the uninstaller's first page, read and cancelled.
+# Its lines break elsewhere at another scale.
+function Test-UninstallText([string]$Prefix) {
+    Write-Host "$Prefix 4. The uninstaller's first page"
+    $dock = Find-InstalledDock
+    $hwnd = Open-Uninstaller
+    Assert-UninstallTextFits $hwnd "$Prefix uninstall confirm"
+    Save-Shot $hwnd "$Prefix-4-uninstall-confirm"
+    [KaleoCi.Pages]::Click([KaleoCi.Pages]::GetDlgItem($hwnd, 2)) # Cancel
+    Wait-Until -TimeoutMs 15000 -What 'the uninstaller closed' -Condition { -not [KaleoCi.Pages]::IsWindow($hwnd) } | Out-Null
+    Assert (Test-Path $dock) "$Prefix uninstall confirm: Cancel leaves Kaleo Dock installed"
+}
+
+function Test-UninstallerPages {
+    $dock = Find-InstalledDock
+    $hwnd = Open-Uninstaller
     Write-Host 'uninstall 1. Confirm'
     $controls = Get-Controls $hwnd
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
-    Assert (@($controls | Where-Object { $_.Text -match 'widgets, settings and license key stay' }).Count -eq 1) 'the page says what stays'
+    Assert-UninstallTextFits $hwnd 'uninstall confirm'
+    Assert (@($controls | Where-Object { $_.Text -match 'app times and the last songs .* Tick the box below to remove them too' }).Count -eq 1) 'the page names the app times and the last songs, which stay too (KD-296)'
+    Assert (@($controls | Where-Object { $_.Text -match 'accounts and the calendar link you connected go' }).Count -eq 1) 'the page says that the accounts and the calendar link go (KD-296)'
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
     Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
     Assert-PageColour $hwnd 'uninstall confirm'
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
-        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or (Get-MainButton $hwnd).Text -eq 'Close'
+        # The button reads Close from the start, and is off until it is done.
+        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or ((Get-MainButton $hwnd).Text -eq 'Close' -and (Get-MainButton $hwnd).Enabled)
     } | Out-Null
     if ([KaleoCi.Pages]::IsWindowVisible($hwnd)) {
         Assert-PageColour $hwnd 'uninstall done'
@@ -445,6 +480,7 @@ function Test-UninstallerPages {
     }
     Wait-Until -TimeoutMs 30000 -What 'app removed' -Condition { -not (Test-Path $dock) } | Out-Null
     Assert $true 'uninstall removes the app'
+    Wait-Until -TimeoutMs 15000 -What 'the uninstaller closed' -Condition { -not [KaleoCi.Pages]::IsWindow($hwnd) } | Out-Null
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
@@ -456,13 +492,18 @@ function Test-UninstallerPages {
 function Show-InstallTime {
     try {
         $offset = Get-LogLength
+        $began = Get-Date
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
         $null = $setup.Handle
         $setupMs = $null
         $dockMs = $null
         while ($null -eq $dockMs -and $sw.ElapsedMilliseconds -lt 180000) {
-            if ($null -eq $setupMs -and $setup.HasExited) { $setupMs = $sw.ElapsedMilliseconds }
+            if ($null -eq $setupMs -and $setup.HasExited) {
+                $setupMs = $sw.ElapsedMilliseconds
+                # The time is only said; an install that left no program fails.
+                try { $null = Confirm-Install $setup $Installer $began $setupMs } catch { $script:failures += "the timed install: $($_.Exception.Message)"; throw }
+            }
             if ((Read-LogSince $offset) -match 'dock_visible_ms=(\d+)') { $dockMs = $sw.ElapsedMilliseconds; $startMs = [int]$Matches[1] }
             Start-Sleep -Milliseconds 50
         }
@@ -489,20 +530,84 @@ function Show-InstallTime {
 }
 
 # --- a PC without WebView2 ----------------------------------------------------
+# Made in a real account: an administrator's, where nobody said Yes, as on
+# most home PCs. In the runner's own account with its rights cut down,
+# Microsoft's installer takes WebView2 away again right after it came; in a
+# real account, administrator's or standard, offline first or not, it stays
+# (runs 51765361320 and 51766233272).
+$script:hkcu = 'HKCU:'
+$script:local = $env:LOCALAPPDATA
+$script:shared = Join-Path $env:PUBLIC 'kaleo-installer-pages'
+function New-Buyer {
+    # Its programs belong to someone else: their handles need this.
+    [Diagnostics.Process]::EnterDebugMode()
+    New-Item -ItemType Directory -Force $script:shared | Out-Null
+    icacls $script:shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+    $script:buyer = 'kaleobuyer'
+    $secret = ConvertTo-SecureString "Kd!$([guid]::NewGuid().ToString('N').Substring(0, 20))" -AsPlainText -Force
+    New-LocalUser -Name $script:buyer -Password $secret -AccountNeverExpires -PasswordNeverExpires | Out-Null
+    foreach ($group in 'S-1-5-32-545', 'S-1-5-32-544') { Add-LocalGroupMember -SID $group -Member $script:buyer -ErrorAction SilentlyContinue }
+    $script:buyerSignIn = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$script:buyer", $secret)
+    $sid = (Get-LocalUser $script:buyer).SID.Value
+    # Its registry stays loaded as long as something of it runs.
+    $script:stay = Start-Process "$env:SystemRoot\System32\PING.EXE" -ArgumentList '-n 7000 127.0.0.1' -Credential $script:buyerSignIn -LoadUserProfile -WorkingDirectory $script:shared -WindowStyle Hidden -PassThru
+    Wait-Until -TimeoutMs 60000 -What "the account's registry" -Condition { Test-Path "Registry::HKEY_USERS\$sid\Software" } | Out-Null
+    $script:buyerFolder = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
+    if (-not $script:buyerFolder) { throw 'the account has no folder' }
+    $script:hkcu = "Registry::HKEY_USERS\$sid"
+    $script:local = Join-Path $script:buyerFolder 'AppData\Local'
+    $script:DataDir = Join-Path $script:local 'KaleoDock'
+    $script:LogFile = Join-Path $script:DataDir 'logs\kaleo.log'
+    $script:buyerSetup = Join-Path $script:shared (Split-Path $Installer -Leaf)
+    Copy-Item $Installer $script:buyerSetup
+    # The walk stands for a home PC only with these rights.
+    $rights = Join-Path $script:shared 'rights.txt'
+    Invoke-AsBuyer "whoami /groups > `"$rights`"" 60000
+    $said = Get-Content $rights -Raw
+    Assert ($said -match 'S-1-5-32-544\s+Group used for deny only' -and $said -match 'S-1-16-8192') "an administrator's account in which nobody said Yes"
+}
+# Runs a command line as that account, with its own folders. With a time it
+# waits for the end; without one the command is a program to leave running.
+function Invoke-AsBuyer([string]$Command, [int]$TimeoutMs = 0) {
+    $script:asked = 1 + $script:asked
+    $file = Join-Path $script:shared "ask-$script:asked.cmd"
+    $done = Join-Path $script:shared "ask-$script:asked.done"
+    $lines = @('@echo off', "set `"USERNAME=$script:buyer`"", "set `"USERPROFILE=$script:buyerFolder`"",
+        "set `"LOCALAPPDATA=$script:local`"", "set `"APPDATA=$script:buyerFolder\AppData\Roaming`"",
+        "set `"TEMP=$script:local\Temp`"", "set `"TMP=$script:local\Temp`"",
+        $(if ($TimeoutMs) { $Command } else { "start `"`" $Command" }), "> `"$done`" echo %errorlevel%")
+    Set-Content $file -Value $lines -Encoding ascii
+    Start-Process $file -Credential $script:buyerSignIn -LoadUserProfile -WorkingDirectory $script:shared -WindowStyle Hidden
+    if ($TimeoutMs) { Wait-Until -TimeoutMs $TimeoutMs -What "the account's own '$Command'" -Condition { (Test-Path $done) -and "$(Get-Content $done -Raw)".Trim() } | Out-Null }
+}
+# The program that a window belongs to, held so that its end can be read.
+function Get-Owner([IntPtr]$Hwnd) {
+    $id = [uint32]0
+    [void][KaleoCi.Layers]::GetWindowThreadProcessId($Hwnd, [ref]$id)
+    $owner = Get-Process -Id $id
+    [void]$owner.Handle
+    return $owner
+}
 function Get-WebView2 {
-    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node', "$script:hkcu\SOFTWARE") {
         $version = (Get-ItemProperty "$key\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
-        if ($version -and $version -ne '0.0.0.0') { return "$version, $(if ($key -like 'HKCU*') { 'for this account' } else { 'for the PC' })" }
+        if ($version -and $version -ne '0.0.0.0') { return "$version, $(if ($key -like 'HKLM*') { 'for the PC' } else { 'for this account' })" }
     }
 }
 # With Microsoft's own uninstaller, as Windows' list of apps runs it.
 function Remove-WebView2 {
     Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    foreach ($place in @{ Root = ${env:ProgramFiles(x86)}; Level = @('--system-level') }, @{ Root = $env:LOCALAPPDATA; Level = @() }) {
-        Get-ChildItem "$($place.Root)\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue | ForEach-Object {
-            Start-Process -FilePath $_.FullName -ArgumentList (@('--uninstall', '--msedgewebview', '--force-uninstall') + $place.Level) -Wait
-        }
+    $its = 'Microsoft\EdgeWebView\Application\*\Installer\setup.exe'
+    Get-ChildItem "${env:ProgramFiles(x86)}\$its" -ErrorAction SilentlyContinue | ForEach-Object {
+        Start-Process -FilePath $_.FullName -ArgumentList '--uninstall', '--msedgewebview', '--force-uninstall', '--system-level' -Wait
     }
+    Get-ChildItem "$script:local\$its" -ErrorAction SilentlyContinue | ForEach-Object {
+        $took = [Diagnostics.Stopwatch]::StartNew()
+        Invoke-AsBuyer "`"$($_.FullName)`" --uninstall --msedgewebview --force-uninstall" 120000
+        Write-Host "  Microsoft's uninstaller in the account: $([int]$took.Elapsed.TotalSeconds) s"
+    }
+    # The account's uninstaller may still be at it when its command has ended.
+    try { Wait-Until -TimeoutMs 60000 -What 'WebView2 to go' -Condition { -not (Get-WebView2) } | Out-Null } catch { Write-Host "  $_" }
     $left = Get-WebView2
     if ($left) { throw "WebView2 is still on this machine: $left" }
 }
@@ -521,20 +626,147 @@ function Wait-MessageBox([string]$Title, [int]$TimeoutMs, [string]$What) {
     Write-Host "  it says: $($text -replace '\s+', ' ')"
     return $text
 }
-function Select-Answer([int]$Id) { [KaleoCi.Pages]::Click([KaleoCi.Pages]::GetDlgItem($script:box, $Id)) }
+# Presses the first of these buttons that the box has, once, and sees the box
+# go. A press may be lost on a box that isn't in front (BM_CLICK), so it is
+# brought there first; one that is lost all the same is said, never repeated.
+function Select-Answer([int[]]$Ids) {
+    $answered = $script:box
+    $button = $Ids | ForEach-Object { [KaleoCi.Pages]::GetDlgItem($answered, $_) } | Where-Object { $_ -ne [IntPtr]::Zero } | Select-Object -First 1
+    if (-not $button) { throw "the box has no button $($Ids -join ' or ')" }
+    $name = [KaleoCi.Pages]::Text($button) -replace '&', ''
+    # Said: the press that got no answer in run 51752052594 came without this.
+    Write-Host "  the box was in front by itself: $([KaleoCi.Native]::GetForegroundWindow() -eq $answered)"
+    [void][KaleoCi.Pages]::SetForegroundWindow($answered)
+    Start-Sleep -Milliseconds 250
+    [KaleoCi.Pages]::Click($button)
+    Wait-Until -TimeoutMs 10000 -What "the box to go after $name (the press didn't arrive)" -Condition { -not [KaleoCi.Pages]::IsWindow($answered) } | Out-Null
+    Write-Host "  chose $name"
+}
+# Where Windows says that WebView2 is here, every place there is, as it is:
+# with no value, an empty one and a key that isn't there told apart.
+function Get-WebView2Places {
+    $at = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', "$script:hkcu\SOFTWARE", "$script:hkcu\SOFTWARE\WOW6432Node") {
+        $key = Get-Item "$root\$at" -ErrorAction SilentlyContinue
+        "$($root -replace 'Registry::HKEY_USERS\\[^\\]+', 'HKCU' -replace ':', '') $(if (-not $key) { 'no key' } elseif ($key.GetValueNames() -notcontains 'pv') { 'no pv' } else { "pv = '$($key.GetValue('pv'))' ($($key.GetValueKind('pv')))" })"
+    }
+}
+function Get-MicrosoftsPrograms {
+    (Get-Process -Name 'MicrosoftEdge*', 'setup' -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
+}
+# What is left of WebView2 where a program looks for it: the installer reads
+# Clients, WebView2's own loader ClientState and the folder it names.
+function Show-WebView2Left {
+    Write-Host "  Microsoft's programs: $(Get-MicrosoftsPrograms)"
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', "$script:hkcu\SOFTWARE") {
+        foreach ($list in 'Clients', 'ClientState') {
+            $key = Get-Item "$root\Microsoft\EdgeUpdate\$list\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+            if ($key) { Write-Host "  left in $($root -replace 'Registry::HKEY_USERS\\[^\\]+', 'HKCU') ${list}: $(($key.GetValueNames() | ForEach-Object { "$_ = $("$($key.GetValue($_))" -replace [regex]::Escape($script:buyerFolder), '~')" }) -join '; ')" }
+        }
+    }
+    foreach ($place in "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView", "$script:local\Microsoft\EdgeWebView") {
+        $files = @(Get-ChildItem $place -Recurse -File -ErrorAction SilentlyContinue)
+        Write-Host "  $($files.Count) files left in $($place -replace [regex]::Escape($script:buyerFolder), '~')$(if ($files) { ": $(($files | Select-Object -First 12 | ForEach-Object { $_.FullName.Substring($place.Length) }) -join ', ')" })"
+    }
+}
+# Kaleo's own message at a start without WebView2. Tauri has one too, titled
+# "Error", which the dock then waits behind until its OK (run 51768016432: a
+# minute, till the watchdog ended it). Nobody should meet that one: each is
+# shown, closed as a person would, and counted.
+function Wait-DocksMessage([int]$TimeoutMs) {
+    $script:others = 0
+    $script:taskbarAway = $false
+    Wait-Until -TimeoutMs $TimeoutMs -What 'what a start without WebView2 says' -Condition {
+        $other = Find-Window 'Error'
+        if ($other -ne [IntPtr]::Zero -and [KaleoCi.Pages]::IsWindowVisible($other)) {
+            $script:others++
+            $all = [Windows.Automation.AutomationElement]::FromHandle($other).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            Write-Host "  a box titled Error, of $((Get-Owner $other).ProcessName): $((($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join ' | ') -replace '\s+', ' ')"
+            Save-Shot $other "webview2-4-other-$script:others"
+            [KaleoCi.Pages]::Close($other)
+            Wait-Until -TimeoutMs 10000 -What 'that box to go' -Condition { -not [KaleoCi.Pages]::IsWindow($other) } | Out-Null
+        }
+        if (-not (Test-TaskbarVisible)) { $script:taskbarAway = $true }
+        $box = [KaleoCi.Pages]::MessageBox('Kaleo Dock')
+        if ($box -eq [IntPtr]::Zero) { return $false }
+        $script:shownAt = Get-Date
+        # Before anything here brings it there.
+        Start-Sleep -Milliseconds 300
+        $script:inFront = [KaleoCi.Native]::GetForegroundWindow() -eq $box
+        return $true
+    } | Out-Null
+    return Wait-MessageBox 'Kaleo Dock' 5000 'what a start without WebView2 says'
+}
+# What the installer and Microsoft's are at, for a wait that didn't end well.
+function Show-Getting {
+    Write-Host "  the installer's page: $(((Get-Controls $script:setup).Text | Where-Object { $_ }) -join ' | ')"
+    Write-Host "  Microsoft's: $(Get-MicrosoftsPrograms)"
+    Write-Host "  this script reads: $((Get-WebView2Places) -join '; ')"
+    # The same as the account itself reads it.
+    $told = Join-Path $script:shared 'webview2-as-installer.txt'
+    Remove-Item $told -ErrorAction SilentlyContinue
+    $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    try {
+        foreach ($root in 'HKLM\SOFTWARE\WOW6432Node', 'HKCU\SOFTWARE') { Invoke-AsBuyer "reg query `"$root\$key`" /v pv >> `"$told`" 2>&1" 15000 }
+    } catch { Write-Host "  $_" }
+    Get-Content $told -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  the account itself reads: $_" }
+    $since = (Get-Date).AddMinutes(-20)
+    $logs = foreach ($place in "$env:ProgramData\Microsoft\EdgeUpdate", "$script:local\Microsoft\EdgeUpdate", "$script:local\Temp") {
+        Get-ChildItem $place -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'edge' -and $_.LastWriteTime -gt $since }
+    }
+    if (-not $logs) { Write-Host '  Microsoft wrote no log in the last 20 minutes' }
+    foreach ($log in $logs) {
+        Write-Host "  the end of $($log.FullName):"
+        Get-Content $log.FullName -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+    }
+}
+# The finish page after Retry. The box coming back is an answer too: the
+# download failed again, and nobody will press anything here.
+function Wait-FinishOrBox([int]$TimeoutMs) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $said = $was = ''
+    while ($clock.ElapsedMilliseconds -lt $TimeoutMs) {
+        $is = "$((Get-WebView2Places | Where-Object { $_ -match 'pv = ' }) -join '; ') | $(Get-MicrosoftsPrograms)"
+        if ($is -ne $was) { Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') WebView2: $is"; $was = $is }
+        if ((Get-MainButton $script:setup).Text -eq 'Finish') { return }
+        $now = "$((Get-Controls $script:setup).Text -match 'WebView2' | Select-Object -Last 1)"
+        if ($now -and $now -ne $said) { Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s its page says: $now"; $said = $now }
+        $box = [KaleoCi.Pages]::MessageBox('Kaleo Dock Setup')
+        if ($box -ne [IntPtr]::Zero) {
+            $text = [KaleoCi.Pages]::Text([KaleoCi.Pages]::GetDlgItem($box, 0xFFFF)) -replace '\s+', ' '
+            $after = [int]$clock.Elapsed.TotalSeconds
+            Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') the box is back: $text"
+            $script:box = $box
+            Save-Shot $box 'webview2-5-again'
+            Show-Getting
+            throw "after $after s online the box is back: $text"
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    Save-Shot $script:setup 'webview2-5-waiting'
+    Show-Getting
+    throw "Timed out after $TimeoutMs ms waiting for: the finish page"
+}
 function Start-Installing {
-    $setup = Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer))
-    [void]$setup.Handle
+    Invoke-AsBuyer "`"$script:buyerSetup`""
     Wait-Until -TimeoutMs 30000 -What 'installer window' -Condition {
         ($script:setup = Find-Window 'Kaleo Dock Setup') -ne [IntPtr]::Zero -and (Get-MainButton $script:setup).Enabled
     } | Out-Null
+    $setup = Get-Owner $script:setup
     Start-Sleep -Milliseconds 500
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     return $setup
 }
-function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
+# The busiest adapter's: a cloud machine can show one line as two adapters,
+# and their sum would count every byte twice.
+function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Maximum).Maximum }
+
+# What the walk hasn't come to the end of. One that stops early says so.
+$script:unjudged = @('Cancel', 'Retry', 'Finish and Quit', 'WebView2 taken off the PC later')
+function Set-Judged([string]$Part) { $script:unjudged = @($script:unjudged | Where-Object { $_ -ne $Part }) }
 
 function Test-WithoutWebView2 {
+    New-Buyer
     Write-Host "This runner has WebView2 $(Get-WebView2)"
     Remove-WebView2
 
@@ -556,13 +788,14 @@ function Test-WithoutWebView2 {
     Wait-Until -TimeoutMs 10000 -What 'the page after Cancel' -Condition { ((Get-Controls $script:setup).Text -join "`n") -match "Kaleo Dock isn't installed\. Go online" } | Out-Null
     Assert $true 'the page says that it is not installed'
     Save-Shot $script:setup 'webview2-3-cancelled'
-    $dock = Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'
+    $dock = Join-Path $script:local 'Kaleo Dock\kaleo-dock.exe'
     Assert (-not (Test-Path $dock)) 'nothing of Kaleo Dock was installed'
     [void]$setup.CloseMainWindow()
     if (-not $setup.WaitForExit(10000)) { [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd); [void]$setup.WaitForExit(10000) }
     Assert $setup.HasExited 'the installer closes'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
 
+    Set-Judged 'Cancel'
     Write-Host '== The same, then online: Retry'
     $setup = Start-Installing
     [void](Wait-MessageBox 'Kaleo Dock Setup' 300000 'what it says offline')
@@ -570,42 +803,81 @@ function Test-WithoutWebView2 {
     $before = Get-Received
     $clock.Restart()
     Select-Answer 4
-    Wait-Until -TimeoutMs 900000 -What 'the finish page' -Condition { (Get-MainButton $script:setup).Text -eq 'Finish' } | Out-Null
-    $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, ((Get-Received) - $before) / 1MB
+    try { Wait-FinishOrBox 890000 } catch {
+        # Red either way. Whether a person gets on from there is said too.
+        Assert $false $_.Exception.Message
+        if ($_.Exception.Message -notmatch 'the box is back') { return }
+        Write-Host '== The box came back: Retry once more, as a person would'
+        Select-Answer 4
+        Wait-FinishOrBox 600000
+        Write-Host '  the second Retry got to the finish page'
+    }
+    $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, (((Get-Received) - $before) / 1MB) # -f binds before /
     Write-Host $line
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
     Assert ([bool](Get-WebView2)) "WebView2 is here: $(Get-WebView2)"
+    Set-Judged 'Retry'
     $offset = Get-LogLength
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     Wait-Until -TimeoutMs 60000 -What 'the dock starts from the finish page' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
     Assert $true 'Finish runs Kaleo Dock'
-    $dock = Find-InstalledDock
-    Stop-Dock $dock (Get-Process -Name 'kaleo-dock' | Select-Object -First 1)
+    Assert (Test-Path $dock) 'Kaleo Dock is in the account'
+    $running = Get-Process -Name 'kaleo-dock' | Select-Object -First 1
+    [void]$running.Handle
+    Invoke-AsBuyer "`"$dock`" --quit" 30000
+    Assert ($running.WaitForExit(15000) -and $running.ExitCode -eq 0) 'the dock quits'
     Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
 
+    Set-Judged 'Finish and Quit'
     Write-Host '== Installed, and WebView2 taken off the PC later'
     Remove-WebView2
+    Show-WebView2Left
+    $offset = Get-LogLength
     $clock.Restart()
-    $started = Start-Process -FilePath $dock -PassThru
-    [void]$started.Handle
-    $text = Wait-MessageBox 'Kaleo Dock' 120000 'what a start without WebView2 says'
-    Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
-    Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again') 'the message names what is missing and what to do'
+    Invoke-AsBuyer "`"$dock`""
+    $text = Wait-DocksMessage 120000
+    $started = Get-Owner $script:box
+    $took = ($script:shownAt - $started.StartTime).TotalSeconds
+    Write-Host ('  {0:N1} s after {1} started' -f $took, $started.ProcessName)
+    $names = $text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again'
+    Assert $names 'the message names what is missing and what to do'
+    Assert ($script:others -eq 0) "no other box came before it ($script:others)"
+    # The orchestrator's ruling for KD-320: looked for before any window is
+    # made or the taskbar hidden, said within 3 seconds, in front.
+    Assert ($started.ProcessName -eq 'kaleo-dock' -and $took -le 3) ('the dock itself says it within 3 s ({0}, {1:N1} s)' -f $started.ProcessName, $took)
+    Assert $script:inFront 'the message is in front by itself'
+    Assert ((Read-LogSince $offset) -notmatch 'a web view is asked for') 'no window was asked for before it'
+    Assert (-not $script:taskbarAway) 'the Windows taskbar was never away until then'
+    if (-not $names) {
+        # The dock's own words since its start, and the watchdog's.
+        Write-Host "  $($started.ProcessName) says it"
+        Show-WebView2Left
+        (Read-LogSince $offset) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 80 | ForEach-Object { Write-Host "    dock: $($_.Trim())" }
+        Get-ChildItem (Split-Path $script:LogFile) -Filter '*.log' | Where-Object { $_.Name -notlike 'kaleo*' } | ForEach-Object {
+            $log = $_
+            Get-Content $log.FullName -Tail 25 | ForEach-Object { Write-Host "    $($log.BaseName): $_" }
+        }
+    }
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there'
     Save-Shot $script:box 'webview2-4-start'
-    Select-Answer 2 # the only button of a box with OK alone
-    if (-not $started.WaitForExit(5000)) { Select-Answer 1 }
+    Select-Answer 2, 1 # 2 is the only button of a box with OK alone
     Assert ($started.WaitForExit(20000)) 'Kaleo Dock ends after OK'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
+    Set-Judged 'WebView2 taken off the PC later'
 }
 
 if ($WithoutWebView2) {
     try { Test-WithoutWebView2 } catch { Assert $false $_.Exception.Message } finally {
         Set-Online $true
-        Stop-LeftDocks
+        # A walk that ended early may leave its dock: quit as its own account.
+        if ($script:buyerFolder -and (Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue)) {
+            try { Invoke-AsBuyer "`"$script:local\Kaleo Dock\kaleo-dock.exe`" --quit" 30000 } catch { Write-Host "clean-up: $_" }
+        }
         Write-Shots
+        if ($script:stay) { Stop-Process -Id $script:stay.Id -Force -ErrorAction SilentlyContinue }
     }
-    if ($script:failures.Count -gt 0) { Write-Host "`n$($script:failures.Count) check(s) failed"; exit 1 }
+    if ($script:unjudged) { Write-Host "NOT JUDGED ($($script:unjudged.Count)): $($script:unjudged -join '; ')" }
+    if ($script:failures.Count -gt 0 -or $script:unjudged) { Write-Host "`n$($script:failures.Count) check(s) failed, $($script:unjudged.Count) not judged"; exit 1 }
     Write-Host "`nA PC without WebView2: all checks passed."
     exit 0
 }
@@ -652,6 +924,7 @@ try {
         # As someone new at every scale, for the Finish page's longer text.
         Remove-Item (Join-Path $script:DataDir 'license*.json') -Force -ErrorAction SilentlyContinue
         Test-InstallerPages "$scale"
+        Test-UninstallText "$scale"
     }
 } finally {
     Set-DisplayScale 100

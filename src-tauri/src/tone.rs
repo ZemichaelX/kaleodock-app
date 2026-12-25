@@ -3,12 +3,15 @@
 //! one the user asked for (`crate::glass`).
 //!
 //! A thread sleeps on a channel and wakes only when asked: when the dock is
-//! placed somewhere new (start, a monitor or display change, a new size) and
+//! placed somewhere new (start, a monitor or display change, a new size),
 //! when Windows broadcasts a settings change, which is how a new wallpaper,
-//! a slideshow step or a new app theme arrives. No polling. The picked tone
-//! goes to every web view as its `prefers-color-scheme` and to the native
-//! shadow. It is the desk's: the dock and each widget that can't be read in it
-//! where they are take the other one, or thicker glass (`crate::glass`).
+//! a slideshow step or a new app theme arrives, and when Kaleo itself has
+//! changed the wallpaper: Windows broadcasts nothing for that one. No
+//! polling. The picked tone goes to every web view as its
+//! `prefers-color-scheme` and to the native shadow. It is the desk's: where
+//! the dock or the widgets can't be read in it, the dock takes the other one
+//! and so do the widgets, all together, or their glass gets thicker
+//! (`crate::glass`).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
@@ -77,6 +80,12 @@ pub fn placed(monitor: Rect, area: Rect) {
 /// Windows changed a setting (a wallpaper, the app theme): looks again
 /// where the dock already is.
 pub fn settings_changed() {
+    send(None);
+}
+
+/// Kaleo has changed the wallpaper: a Scene's is up, or the user's own is
+/// back.
+pub fn wallpaper_changed() {
     send(None);
 }
 
@@ -161,7 +170,12 @@ fn give(window: &WebviewWindow, tone: Tone) {
 /// (`None`: the ones it had). Its page and its shadow take its tone. Main
 /// thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
-    if !crate::glass::settle_dock(app, docked) {
+    let toned = crate::glass::settle_dock(app, docked);
+    // Other apps' tray icons are judged against the dock's glass as it is
+    // now: a new wallpaper, style or guard can change that without the
+    // tone changing.
+    crate::tray_icons::look_changed();
+    if !toned {
         return;
     }
     if let Some(window) = app.get_webview_window(crate::dock::LABEL) {
@@ -207,11 +221,17 @@ pub fn window_theme(label: &str) -> Theme {
     })
 }
 
+/// A cell's side at `scale`, in pixels.
+pub fn cell(scale: f64) -> u32 {
+    u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1)
+}
+
 /// The look for a popup about to show at `rect` (physical pixels): read
 /// from the screen there, which must not hold the popup itself (it is
 /// hidden or veiled). While the surfaces are solid the popup is too, and
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
-/// with guard. `what` is the popup's name: its own texts are the ones that
+/// with guard. Where Windows' blur stays black, the popups that have it are
+/// solid as well (`popup_blur`). `what` is the popup's name: its own texts are the ones that
 /// have to be read there.
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     if crate::solid::wanted() {
@@ -221,7 +241,7 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         };
     }
     let started = Instant::now();
-    let cell = u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1);
+    let cell = cell(scale);
     let cells = screen::cells_in(rect, cell);
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();
@@ -238,8 +258,11 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         read_us,
         "popup tone: picked"
     );
-    GlassLook {
+    let look = GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
-    }
+    };
+    let look = crate::popup_blur::look(what, look);
+    crate::popup_blur::behind(what, rect, cell, cells, look);
+    look
 }

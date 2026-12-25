@@ -6,13 +6,19 @@
 //! Windows calls back on its own threads; the callbacks only call their
 //! [`Wake`], and the owner reads again on its thread. Dropped: no more
 //! callbacks.
+//!
+//! Every question waits [`ANSWER_WITHIN`] at most ([`within`], KD-217). A
+//! player whose answer doesn't come is left alone for [`SILENT_FOR`]: its
+//! song is missing, and the thread goes on to the next question.
 
 use std::sync::Mutex;
+use std::time::Instant;
 
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Media::Control::{
     CurrentSessionChangedEventArgs, GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
     GlobalSystemMediaTransportControlsSessionPlaybackControls as Buttons,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     GlobalSystemMediaTransportControlsSessionTimelineProperties as Timeline,
@@ -20,14 +26,61 @@ use windows::Media::Control::{
     TimelinePropertiesChangedEventArgs,
 };
 use windows::Storage::Streams::DataReader;
-use windows::core::Result;
+use windows::Win32::Foundation::ERROR_TIMEOUT;
+use windows::core::{Error, Result, RuntimeType};
+use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
-use crate::media::{Controls, Playing, Track, span_ms};
+use crate::media::{ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Track, answered_within, span_ms};
+use crate::moments::{Press, Pressed, Stands, sends};
+use crate::outside;
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
 /// The largest cover read, in bytes; a bigger one is left out.
 const MOST_ART: u64 = 4 * 1024 * 1024;
+
+/// What a question to Windows came to.
+enum Answer<T> {
+    Got(T),
+    /// Windows said no, and why.
+    Failed(Error),
+    /// Nothing came in [`ANSWER_WITHIN`].
+    None,
+}
+
+impl<T> Answer<T> {
+    fn got(self) -> Option<T> {
+        match self {
+            Self::Got(answer) => Some(answer),
+            Self::Failed(_) | Self::None => None,
+        }
+    }
+}
+
+/// Waits for Windows' answer, [`ANSWER_WITHIN`] at most, and withdraws
+/// the question if none came. No wait here is without a limit: one that
+/// hung stopped the widget, the Island, the sleep timer and the call's
+/// pause until Kaleo started again (KD-217).
+fn within<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Answer<T> {
+    let asked = match asked {
+        Ok(asked) => asked,
+        Err(err) => return Answer::Failed(err),
+    };
+    let answered = answered_within(ANSWER_WITHIN, |done| {
+        asked
+            .SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
+                done();
+                Ok(())
+            }))
+            .is_ok()
+    });
+    if answered {
+        asked.GetResults().map_or_else(Answer::Failed, Answer::Got)
+    } else {
+        let _ = asked.Cancel();
+        Answer::None
+    }
+}
 
 /// The media sessions, watched.
 pub struct Media {
@@ -36,6 +89,9 @@ pub struct Media {
     tokens: (i64, i64),
     /// The current session and its three watches.
     current: Mutex<Option<Watched>>,
+    /// The player that gave no answer, and when: not asked again until
+    /// [`SILENT_FOR`] has gone by.
+    silent: Mutex<Option<(String, Instant)>>,
 }
 
 struct Watched {
@@ -63,10 +119,15 @@ impl Drop for Media {
 }
 
 impl Media {
-    /// Starts watching. Blocks while Windows answers (a few milliseconds):
-    /// call it on the owner's thread, which needs COM.
+    /// Starts watching. Blocks while Windows answers (a few milliseconds,
+    /// [`ANSWER_WITHIN`] at most): call it on the owner's thread, which
+    /// needs COM.
     pub fn new(wake: &Wake) -> Result<Self> {
-        let manager = Manager::RequestAsync()?.join()?;
+        let manager = match within(Manager::RequestAsync()) {
+            Answer::Got(manager) => manager,
+            Answer::Failed(err) => return Err(err),
+            Answer::None => return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult())),
+        };
         let changed = Wake::clone(wake);
         let current = manager.CurrentSessionChanged(&TypedEventHandler::<
             Manager,
@@ -88,6 +149,7 @@ impl Media {
             wake: Wake::clone(wake),
             tokens: (current, sessions),
             current: Mutex::new(None),
+            silent: Mutex::new(None),
         };
         media.follow();
         Ok(media)
@@ -153,21 +215,53 @@ impl Media {
             .map(|watched| watched.session.clone())
     }
 
+    /// What the player says about its song. A player that gives no answer
+    /// is left alone for [`SILENT_FOR`], so that each of its reports
+    /// doesn't cost another wait: its song is missing meanwhile.
+    fn properties(&self, session: &Session) -> Option<Properties> {
+        let source = session
+            .SourceAppUserModelId()
+            .map(|text| text.to_string())
+            .unwrap_or_default();
+        let mut silent = self.silent.lock().ok()?;
+        if let Some((player, since)) = silent.as_ref()
+            && *player == source
+            && since.elapsed() < SILENT_FOR
+        {
+            return None;
+        }
+        match within(session.TryGetMediaPropertiesAsync()) {
+            Answer::Got(properties) => {
+                *silent = None;
+                Some(properties)
+            }
+            Answer::Failed(_) => None,
+            Answer::None => {
+                tracing::warn!(
+                    player = %source,
+                    "now playing: this player gave no answer about its song; left alone for a while"
+                );
+                *silent = Some((source, Instant::now()));
+                None
+            }
+        }
+    }
+
     /// What is playing now; `None` when no app reports anything.
     #[must_use]
     pub fn now(&self) -> Option<Playing> {
         let session = self.session()?;
-        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        let properties = self.properties(&session)?;
         let title = properties
             .Title()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         if title.is_empty() {
             return None;
         }
         let artist = properties
             .Artist()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         let source = session
             .SourceAppUserModelId()
@@ -223,14 +317,8 @@ impl Media {
     #[must_use]
     pub fn art(&self) -> Option<(Vec<u8>, String)> {
         let session = self.session()?;
-        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-        let stream = properties
-            .Thumbnail()
-            .ok()?
-            .OpenReadAsync()
-            .ok()?
-            .join()
-            .ok()?;
+        let properties = self.properties(&session)?;
+        let stream = within(properties.Thumbnail().ok()?.OpenReadAsync()).got()?;
         let size = stream
             .Size()
             .ok()
@@ -241,7 +329,7 @@ impl Media {
             .unwrap_or_default();
         let reader = DataReader::CreateDataReader(&stream).ok()?;
         let count = u32::try_from(size).ok()?;
-        let loaded = reader.LoadAsync(count).ok()?.join().ok()?;
+        let loaded = within(reader.LoadAsync(count)).got()?;
         let mut bytes = vec![0; usize::try_from(loaded).ok()?];
         reader.ReadBytes(&mut bytes).ok()?;
         let kind = if kind.starts_with("image/") {
@@ -252,24 +340,64 @@ impl Media {
         Some((bytes, kind))
     }
 
+    /// The session of the app `source` (Windows' id for it), wherever it
+    /// stands among the players: not only the one Windows calls current.
+    fn session_of(&self, source: &str) -> Option<Session> {
+        self.manager
+            .GetSessions()
+            .ok()?
+            .into_iter()
+            .find(|session| session.SourceAppUserModelId().is_ok_and(|id| id == source))
+    }
+
+    /// Pauses the player `source`, or plays it again, for a call (KD-223).
+    /// Never the toggle, and only where the press would change something:
+    /// a pause to a player that plays, a play to one that is paused
+    /// ([`sends`]). Says what came of it.
+    pub fn press(&self, source: &str, press: Press) -> Pressed {
+        let Some(session) = self.session_of(source) else {
+            return Pressed::NotSent;
+        };
+        let stands = match session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+        {
+            Ok(Status::Playing) => Stands::Playing,
+            Ok(Status::Paused) => Stands::Paused,
+            _ => Stands::Other,
+        };
+        if !sends(press, stands) {
+            return Pressed::NotSent;
+        }
+        let sent = match press {
+            Press::Pause => session.TryPauseAsync(),
+            Press::Play => session.TryPlayAsync(),
+        };
+        // No answer in time is its own answer: the player may still act
+        // on the press a moment later (round 2B).
+        match within(sent) {
+            Answer::Got(true) => Pressed::Sent,
+            Answer::Got(false) | Answer::Failed(_) => Pressed::NotSent,
+            Answer::None => Pressed::NoAnswer,
+        }
+    }
+
     /// Play or pause.
     pub fn toggle(&self) {
         if let Some(session) = self.session() {
-            let _ = session
-                .TryTogglePlayPauseAsync()
-                .and_then(|done| done.join());
+            let _ = within(session.TryTogglePlayPauseAsync());
         }
     }
 
     pub fn next(&self) {
         if let Some(session) = self.session() {
-            let _ = session.TrySkipNextAsync().and_then(|done| done.join());
+            let _ = within(session.TrySkipNextAsync());
         }
     }
 
     pub fn previous(&self) {
         if let Some(session) = self.session() {
-            let _ = session.TrySkipPreviousAsync().and_then(|done| done.join());
+            let _ = within(session.TrySkipPreviousAsync());
         }
     }
 }

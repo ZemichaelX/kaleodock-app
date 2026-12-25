@@ -17,7 +17,8 @@ export function wholeSpan(ms: number): string {
   const days = Math.floor(ms / DAY);
   const rest = ms - days * DAY;
   if (days === 0) return spanText(rest);
-  return rest < MINUTE ? `${String(days)}d` : `${String(days)}d ${spanText(rest)}`;
+  // After days, minutes are written as after hours.
+  return rest < MINUTE ? `${String(days)}d` : `${String(days)}d ${spanText(rest).replace(/ (m)in$/, "$1")}`;
 }
 
 /** "Since 09:12", "Since Wed 15:12", or "Since 3 Dec" once a weekday could be either of two. */
@@ -44,7 +45,7 @@ export function week(on: readonly Stretch[], now: number): DayOn[] {
   });
 }
 
-/** "13h"; "40m" under an hour. */
+/** "13h"; "40 min" under an hour. */
 export function hoursText(ms: number): string {
   return ms >= HOUR ? `${String(Math.round(ms / HOUR))}h` : spanText(ms);
 }

@@ -123,7 +123,7 @@ export function CodesWidget({ size, calendar, core, picks: fixed, now: fixedNow 
 
   return (
     <div className="kl" data-size="L">
-      <span className="kl-between">
+      <span className="kl-between kl-head">
         {title}
         <TextButton icon="eyedropper" onClick={pick}>
           Pick

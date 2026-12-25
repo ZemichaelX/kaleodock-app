@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use kaleo_core::outside;
+
 use super::vdf::Group;
 use super::{Game, Install, Start, Store};
 
@@ -40,7 +42,7 @@ impl Manifest {
         let file = Group::read(text);
         let state = file.group("AppState")?;
         let id = state.number("appid")?;
-        let name = state.text("name")?.to_owned();
+        let name = outside::words(state.text("name")?.to_owned());
         if id == RUNTIMES || TOOLS.iter().any(|tool| name.starts_with(tool)) {
             return None;
         }

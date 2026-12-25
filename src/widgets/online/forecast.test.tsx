@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
-import type { WeatherCore } from "../WeatherWidget";
+import type { WeatherCore } from "../useWeather";
 import type { Reading } from "./core";
 import { NEW_YORK, hourFormatter, savePlace } from "../weather";
 import { FORECAST_NOW, forecast } from "./fixtures/forecast";
@@ -113,10 +113,10 @@ describe("the widgets", () => {
 
   it.each(EVERY)("%s at %s says how old an old forecast is", async (kind, size) => {
     draw(kind, size, fake(), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("2 h old")).toBeTruthy();
+    expect(await screen.findByText("2h old")).toBeTruthy();
     cleanup();
     draw(kind, size, fake(forecast, { health: "offline" }), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("No answer, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No answer, 2h old")).toBeTruthy();
   });
 
   it("does without gusts, which MET seldom gives outside the Nordics", async () => {
@@ -202,7 +202,10 @@ describe("before a city is picked", () => {
     draw("wind", "M", core);
     expect(await screen.findByRole("button", { name: "Wind, Nairobi. Choose another city" })).toBeTruthy();
     expect(core.weather.search).toHaveBeenCalledWith("Nairobi");
-    expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    // Asked for once the city's name is drawn, on a busy PC a moment later.
+    await vi.waitFor(() => {
+      expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    });
     expect(core.weather.read).toHaveBeenCalledTimes(1);
     cleanup();
     tile(core);
@@ -300,6 +303,10 @@ describe("rain", () => {
   it("says when it stops, and when there is none", () => {
     expect(nextRain(forecast, FORECAST_NOW + 5 * HOUR, time)).toBe("Drizzle until 05:00");
     expect(nextRain(changed({ rainMm: 0 }), FORECAST_NOW, time)).toBe("No rain in 12 hours");
+    // The last hours of an old forecast say nothing about the ones after them.
+    const end = (change: Partial<WeatherHour>) => ({ ...forecast, hours: changed(change).hours.slice(0, 4) });
+    expect(nextRain(end({ rainMm: 0 }), FORECAST_NOW, time)).toBe("Rain not known");
+    expect(nextRain(end({ rainMm: 1, symbol: "rain" }), FORECAST_NOW, time)).toBe("Rain for 4 hours");
     expect(nextRain(changed({ rainMm: 1, symbol: "heavyrain" }), FORECAST_NOW, time)).toBe("Rain for 12 hours");
     expect(nextRain(changed({ rainMm: 1, symbol: "cloudy", temperature: -4 }), FORECAST_NOW, time)).toBe(
       "Snow for 12 hours",
@@ -374,5 +381,21 @@ describe("the wind", () => {
   it("finds a day's strongest", () => {
     expect(strongest(forecast, FORECAST_NOW, 1)).toBe(5.4);
     expect(strongest(forecast, FORECAST_NOW, 9)).toBeNull();
+  });
+});
+
+describe("an answer with something missing", () => {
+  it.each(EVERY)("%s at %s makes up nothing", async (kind, size) => {
+    const bare = { chance: null, rainMm: null, wind: null, gust: null, windFrom: null, uv: null, feels: null };
+    const view = { ...changed({ ...bare, symbol: "duststorm" }), blocks: [] };
+    const { container } = draw(kind, size, fake(view));
+    await screen.findByRole("button", { name: /Choose another city/ });
+    await screen.findAllByText(/./);
+    expect(container.textContent).not.toMatch(/\d+%| 0 (?:mm|mph)|None expected|No rain|NaN|undefined|null/);
+  });
+
+  it("names the first wet day where MET gives no chance", () => {
+    const none = { ...changed({ chance: null, rainMm: null }), blocks: [] };
+    expect(wetDay(week(none, FORECAST_NOW, 2), FORECAST_NOW, weekday)).toMatch(/^(?:Drizzle|Rain) Sunday$/);
   });
 });

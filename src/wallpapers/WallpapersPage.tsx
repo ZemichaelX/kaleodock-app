@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
+import { focusPast } from "../focus";
 import type {
   FolderEvery,
   LibraryWallpaper,
@@ -11,6 +12,7 @@ import type {
   WallpaperTrouble,
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { localesOf } from "../tray/clock";
 import {
   Button,
   ChoiceRow,
@@ -73,10 +75,13 @@ const ASKS: Record<WallpaperTrouble, string> = {
     "The file of your wallpaper isn’t on this PC any more, so Kaleo Dock can’t put it back after a Scene.",
 };
 
-/** 4.2 MB, as the PC writes numbers. */
-function size(bytes: number): string {
+/** The format Windows is set to, for the sizes on the cards. */
+const Format = createContext<string | undefined>(undefined);
+
+/** 4.2 MB, as Windows is set to write numbers, whatever language it is in. */
+function size(bytes: number, locale: string | undefined): string {
   const mb = Math.max(bytes / 1_000_000, 0.1);
-  return `${mb.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+  return `${mb.toLocaleString(locale === undefined ? undefined : localesOf(locale), { maximumFractionDigits: 1 })} MB`;
 }
 
 /** A small picture, asked for again when `up` is another one. */
@@ -108,13 +113,14 @@ function Picture({
 
 /** What a wallpaper that isn't on the PC says over its picture. */
 function Badge({ one }: { one: LibraryWallpaper }) {
+  const locale = useContext(Format);
   const { state } = one;
   if (state === "onPc") return null;
   if (state === "away")
     return (
       <span className="kd-set-chip kd-wall-badge">
         <Icon name="download" size={12} />
-        {size(one.bytes)}
+        {size(one.bytes, locale)}
       </span>
     );
   if (state.failed !== undefined)
@@ -136,6 +142,14 @@ function Badge({ one }: { one: LibraryWallpaper }) {
   );
 }
 
+/** What a wallpaper is called when it is read out: its name first. */
+function spoken({ name, state, bytes }: LibraryWallpaper, locale: string | undefined): string {
+  if (state === "onPc") return name;
+  if (state === "away") return `${name}, download, ${size(bytes, locale)}`;
+  if (state.failed !== undefined) return `${name}, didn’t download`;
+  return `${name}, downloading, ${String(state.coming)}%`;
+}
+
 function Library({
   core,
   view,
@@ -145,6 +159,7 @@ function Library({
   view: WallpapersView;
   now: ScenePick;
 }) {
+  const locale = useContext(Format);
   // The Scene's own set first: the one it came with is in there.
   const sets = [...view.library].sort(
     (a, b) => Number(b.id === now.scene) - Number(a.id === now.scene),
@@ -171,6 +186,7 @@ function Library({
                 key={one.id}
                 type="button"
                 className="kd-wall-tile"
+                aria-label={spoken(one, locale)}
                 aria-pressed={one.id === now.id}
                 onClick={() => {
                   core.change({ pick: { scene: now.scene, id: one.id } });
@@ -284,9 +300,15 @@ export function WallpaperQuestion({
   asks: WallpaperTrouble | null;
   core: Pick<WallpapersCore, "change">;
 }) {
+  const question = useRef<HTMLElement>(null);
   if (!asks) return null;
+  const answer = (inScenes: boolean) => {
+    // The question goes with its answer; the keyboard goes on past it.
+    focusPast(question.current);
+    core.change({ inScenes });
+  };
   return (
-    <section className="kd-wall-asks" aria-labelledby="kd-wall-asks">
+    <section ref={question} className="kd-wall-asks" aria-labelledby="kd-wall-asks">
       <h2 className="kd-set-row-title" id="kd-wall-asks">
         Let Scenes change your wallpaper?
       </h2>
@@ -295,14 +317,14 @@ export function WallpaperQuestion({
         <Button
           primary
           onClick={() => {
-            core.change({ inScenes: false });
+            answer(false);
           }}
         >
           Keep mine
         </Button>
         <Button
           onClick={() => {
-            core.change({ inScenes: true });
+            answer(true);
           }}
         >
           Let Scenes change it
@@ -312,15 +334,27 @@ export function WallpaperQuestion({
   );
 }
 
+/** The Scene whose wallpaper is behind the windows now. */
+function upNow(view: WallpapersView): WallpaperScene {
+  return view.inScenes ? view.on : "desktop";
+}
+
 function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
   const now = view.scenes.find((one) => one.scene === scene);
   if (scene !== "desktop") {
     // A build without wallpapers, and no folder picked.
     if (now?.id == null && !now?.folder) return "Your own wallpaper stays up.";
-    return view.inScenes
+    if (!view.inScenes) return "Your own wallpaper stays up in every Scene.";
+    return scene === view.on
       ? "Yours comes back when the Scene ends or Kaleo Dock quits."
-      : "Your own wallpaper stays up in every Scene.";
+      : `You’ll see it while ${nameOf(scene)} is on. Yours comes back when the Scene ends or Kaleo Dock quits.`;
   }
+  const up = upNow(view);
+  const kept = aboutDesktop(now);
+  return up === "desktop" ? kept : `${nameOf(up)} is on, so you’ll see this once it ends. ${kept}`;
+}
+
+function aboutDesktop(now: WallpapersView["scenes"][number] | undefined): string {
   if (now?.folder) return "It changes Windows’ wallpaper, and stays after Kaleo Dock quits.";
   if (now?.id == null) return "Your desktop has what you chose in Windows.";
   return "Kaleo Dock keeps a copy in Pictures\\Kaleo Dock, so it stays if you remove the app.";
@@ -331,9 +365,11 @@ function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
  * the library or the user's own folder. Figma has only its place in the
  * sidebar; the parts are the other pages'.
  */
-export function WallpapersPage({ core }: { core: WallpapersCore }) {
+export function WallpapersPage({ core, locale }: { core: WallpapersCore; locale?: string }) {
   const view = useCoreValue(core.read, core.listen);
-  const [scene, setScene] = useState<WallpaperScene>("desktop");
+  // Until one is chosen: the one that is up, so a pick shows at once.
+  const [chosen, setChosen] = useState<WallpaperScene | null>(null);
+  const scene = chosen ?? (view ? upNow(view) : "desktop");
   const now = view?.scenes.find((one) => one.scene === scene);
   if (!view || !now) return null;
   const { folder } = view;
@@ -358,7 +394,7 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
           label="Scene"
           options={SCENES}
           value={scene}
-          onChange={setScene}
+          onChange={setChosen}
         />
         {/* With no library there is one place to pick from. */}
         {!none && (
@@ -383,6 +419,7 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
             text="Off, your own stays up in all of them."
             on={view.inScenes}
             onChange={(inScenes) => {
+              setChosen(scene);
               core.change({ inScenes });
             }}
           />
@@ -416,7 +453,9 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
           />
         </Rows>
       ) : (
-        <Library core={core} view={view} now={now} />
+        <Format value={locale}>
+          <Library core={core} view={view} now={now} />
+        </Format>
       )}
     </>
   );

@@ -1,5 +1,8 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { useId } from "react";
+import { off } from "../focus";
+import { Icon } from "../design/Icon";
+import { Switch } from "../design/Switch";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
 
@@ -9,6 +12,16 @@ export function PageHead({ title, text }: { title: string; text: string }) {
       <h1 className="kd-set-title">{title}</h1>
       <p className="kd-set-lead">{text}</p>
     </header>
+  );
+}
+
+/** What stays on this PC, beside a lock. */
+export function Private({ children }: { children: string }) {
+  return (
+    <p className="kd-set-private">
+      <Icon name="lock" size={16} />
+      <span>{children}</span>
+    </p>
   );
 }
 
@@ -71,21 +84,7 @@ export function ToggleRow({
       title={title}
       text={text}
       control={({ labelledby, describedby }) => (
-        <button
-          type="button"
-          role="switch"
-          className="kd-set-toggle"
-          aria-checked={on}
-          aria-labelledby={labelledby}
-          aria-describedby={describedby}
-          onClick={() => {
-            onChange(!on);
-          }}
-        >
-          <span className="kd-set-track">
-            <span className="kd-set-knob" />
-          </span>
-        </button>
+        <Switch on={on} labelledby={labelledby} describedby={describedby} onChange={onChange} />
       )}
     />
   );
@@ -158,6 +157,7 @@ export function Button({
   icon,
   primary = false,
   disabled = false,
+  off: still = false,
   label,
   describedby,
   onClick,
@@ -167,6 +167,8 @@ export function Button({
   icon?: KitIconName;
   primary?: boolean;
   disabled?: boolean;
+  /** It takes no press for now, and keeps the focus. */
+  off?: boolean;
   /** What Narrator reads instead of the button's own text. */
   label?: string;
   describedby?: string;
@@ -181,7 +183,7 @@ export function Button({
       disabled={disabled}
       aria-label={label}
       aria-describedby={describedby}
-      onClick={onClick}
+      {...off(still, onClick)}
     >
       {icon && <KitIcon name={icon} />}
       {children}

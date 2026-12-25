@@ -2,7 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView } from "../ipc/bindings";
 import { WeatherWidget } from "./WeatherWidget";
-import type { WeatherCore } from "./WeatherWidget";
+import type { WeatherCore } from "./useWeather";
 import type { Reading } from "./online/core";
 import {
   NEW_YORK,
@@ -141,6 +141,9 @@ describe("Weather readings", () => {
     });
     expect(sky("fog").icon).toBe("cloud-fog");
     expect(sky("cloudy").words).toBe("Cloudy");
+    // A word MET has never used.
+    for (const symbol of ["", "duststorm_day", "clear"])
+      expect(sky(symbol)).toEqual({ icon: "temperature", words: "Sky not known" });
   });
 
   it("shows whole degrees in the region's unit", () => {
@@ -310,11 +313,11 @@ describe("Weather widget", () => {
       unmount();
     };
     const old = { updatedMs: now - 2 * HOUR };
-    await says("No answer, 2 h old", { ...old, health: "offline" });
-    await says("No answer, 2 h old", { ...old, health: "refused" });
-    await says("On hold, 2 h old", { ...old, health: "limited" });
+    await says("No answer, 2h old", { ...old, health: "offline" });
+    await says("No answer, 2h old", { ...old, health: "refused" });
+    await says("On hold, 2h old", { ...old, health: "limited" });
     // Nothing failed yet, but nobody answered since it ran out.
-    await says("2 h old", { ...old, nextMs: now - HOUR });
+    await says("2h old", { ...old, nextMs: now - HOUR });
     await says("PC clock is wrong", { clockWrong: true });
   });
 
@@ -362,5 +365,50 @@ describe("Weather widget", () => {
     });
     expect(getByText("New York")).toBeTruthy();
     expect(loadPlace(3)).toBeNull();
+  });
+});
+
+describe("an answer with something missing", () => {
+  const large = async (change: Partial<WeatherHour>, reading: Partial<Reading<WeatherView>> = {}, at = now) => {
+    const value = { ...view, hours: view.hours.map((hour) => ({ ...hour, ...change })), blocks: [] };
+    const core: WeatherCore = {
+      read: () =>
+        Promise.resolve({ value, updatedMs: now, health: "good", nextMs: Date.now() + HOUR, ...reading } as Reading<WeatherView>),
+      backOnline: () => Promise.resolve(),
+      search: () => Promise.resolve([]),
+      takeKeyboard: () => undefined,
+    };
+    savePlace(3, NEW_YORK);
+    const { container } = render(<WeatherWidget id={3} size="L" calendar={gb} core={core} now={at} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    return container.textContent;
+  };
+
+  it("tells how much rain falls where MET gives no chance of it, never 0%", async () => {
+    expect(await large({ chance: null, rainMm: 0.4 })).toContain("Rain 1.2 mm");
+    expect(await large({ chance: null, rainMm: 0 })).toContain("Rain 0 mm");
+    expect(await large({ chance: 40 })).toContain("Rain 40%");
+  });
+
+  it("leaves out what MET doesn't say", async () => {
+    const none = await large({ chance: null, rainMm: null, feels: null, symbol: "duststorm" });
+    expect(none).not.toMatch(/Rain \d|Feels|Clear|No rain/);
+    expect(none).toContain("18°");
+    expect(none).toContain("Sky not known");
+  });
+
+  it("dates an old forecast, and shows no hour of a later day as now", async () => {
+    const made = { health: "old", updatedMs: now - 73 * HOUR } as const;
+    expect(await large({}, made)).toContain("3d old");
+    expect(await large({}, made, now + 72 * HOUR)).toContain("MET Norway sent old data. Trying again soon.");
+    expect(await large({}, {}, now - 5 * HOUR)).not.toContain("18°");
+  });
+
+  it("goes by the sky where MET gives no amount", () => {
+    const wet = { ...view, hours: view.hours.map((hour) => ({ ...hour, rainMm: null, chance: null })) };
+    expect(rainLine(wet, now, time)).toBe("Light rain 02:00 to 04:00");
   });
 });

@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kaleo_core::update::{GUARD_ARG, LOOK_EVERY, Outcome, Patience, Updates, guard};
+use kaleo_core::update::{GUARD_ARG, LOOK_EVERY, Outcome, Patience, UpdateError, Updates, guard};
 use tauri::{AppHandle, Url};
 use tauri_specta::Event;
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{error, info, warn};
 
-use super::{UpdateChanged, UpdateFailure, UpdatePhase, UpdateView, request};
+use super::{UpdateChanged, UpdateFailure, UpdatePhase, UpdateRefusal, UpdateView, request};
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Well clear of a sign-in, when everything starts at once. As long after
@@ -23,8 +23,13 @@ const DOWNLOAD_WITHIN: Duration = Duration::from_mins(20);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static PHASE: Mutex<UpdatePhase> = Mutex::new(UpdatePhase::Waiting);
+/// Why the last restart to update could not begin.
+static REFUSAL: Mutex<Option<UpdateRefusal>> = Mutex::new(None);
 /// One look at a time.
 static LOOKING: AtomicBool = AtomicBool::new(false);
+/// One hand-over at a time: asking the installer takes a moment, in which
+/// the button can be pressed again.
+static RESTARTING: AtomicBool = AtomicBool::new(false);
 static TURNED_ON: Notify = Notify::const_new();
 
 /// Where updates come from and the key they are signed with; `None` in a
@@ -61,6 +66,9 @@ pub fn view() -> UpdateView {
     };
     UpdateView {
         phase,
+        refusal: (phase == UpdatePhase::Refused)
+            .then(|| *REFUSAL.lock().unwrap_or_else(PoisonError::into_inner))
+            .flatten(),
         version,
         failed: updates.failed().map(|failed| UpdateFailure {
             version: failed.version,
@@ -214,6 +222,9 @@ pub fn restart() {
     let (Some((_, key)), Some(app)) = (source(), APP.get()) else {
         return;
     };
+    if RESTARTING.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let spawned = std::thread::Builder::new()
         .name("update".into())
         .spawn(move || match hand_over(key) {
@@ -223,18 +234,34 @@ pub fn restart() {
             }
             Err(err) => {
                 error!(%err, "update: not started");
-                updates().abandon();
+                updates().give_up();
+                *REFUSAL.lock().unwrap_or_else(PoisonError::into_inner) =
+                    match err.downcast_ref::<UpdateError>() {
+                        Some(UpdateError::NoRoom { missing_mb }) => {
+                            Some(UpdateRefusal::NoRoom { mb: *missing_mb })
+                        }
+                        Some(UpdateError::Held) => Some(UpdateRefusal::Held),
+                        _ => None,
+                    };
+                RESTARTING.store(false, Ordering::Release);
                 set(UpdatePhase::Refused);
+                // Asked for in the dock's menu, there is nowhere else to
+                // read why nothing happened.
+                crate::settings_window::open_about(app);
             }
         });
     if let Err(err) = spawned {
+        RESTARTING.store(false, Ordering::Release);
         warn!(%err, "update: no thread to start it from");
     }
 }
 
 fn hand_over(key: &str) -> Result<(), Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
-    let mut guard = updates().prepare(&exe, CURRENT, key)?.spawn()?;
+    let updates = updates();
+    let mut guard = updates.prepare(&exe, CURRENT, key)?;
+    updates.can_install()?;
+    let mut guard = guard.spawn()?;
     // Never closed by us: Windows closes it when this process is gone,
     // which is what the guard waits for.
     std::mem::forget(guard.stdin.take());

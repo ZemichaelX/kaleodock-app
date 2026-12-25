@@ -381,8 +381,10 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
             let _ = end.send(());
             let seen = !overrides.any_sight && !sight_now().0.unseen();
             let waited = wait_gone(told, seen).await;
-            if waited.gone {
-                reports_heard(heard).await;
+            // Settled only once every page has heard: a report still on its
+            // way stays the recycle's.
+            if waited.gone && reports_heard(heard).await {
+                crate::page_crash::recycle_settled(&old);
             }
             Some(waited)
         }
@@ -442,6 +444,7 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
     start(app);
     tokio::time::sleep(AFTER_WAIT).await;
     let new = renderers(app).await.unwrap_or_default();
+    crate::page_crash::hold_new(&new);
     let after = committed(&new).map_or_else(|| "unread".to_owned(), plan::mb);
     info!(
         ?old,
@@ -603,8 +606,8 @@ fn reload_all(app: &AppHandle) {
 /// it to the recycle. WebView2 tells the web views on the UI thread some
 /// time after the process has gone; loading the pages first (CI on 5b3b640
 /// and 503050a) loaded every page twice, and judged each report beside the
-/// recycle.
-async fn reports_heard(mut heard: mpsc::UnboundedReceiver<String>) {
+/// recycle. Whether every page heard.
+async fn reports_heard(mut heard: mpsc::UnboundedReceiver<String>) -> bool {
     let mut waiting: Vec<String> = LEFT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -623,12 +626,14 @@ async fn reports_heard(mut heard: mpsc::UnboundedReceiver<String>) {
     let ms = started.elapsed().as_millis();
     if waiting.is_empty() {
         info!(pages, ms, "memory: every page heard its old process end");
+        true
     } else {
         warn!(
             unheard = ?waiting,
             ms,
             "memory: not every page heard its old process end; the pages load again"
         );
+        false
     }
 }
 
@@ -653,10 +658,7 @@ fn held_now(app: &AppHandle) -> Held {
         panel: crate::panel::current().is_some(),
         previews: crate::preview::showing(),
         drag: crate::dock::dragging_now(),
-        keyboard: app
-            .get_webview_window(crate::DOCK_LABEL)
-            .and_then(|dock| dock.is_focused().ok())
-            .unwrap_or(false),
+        keyboard: crate::shortcut::dock_in_front(app),
     }
 }
 

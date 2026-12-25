@@ -78,7 +78,10 @@ are never on screen together share a window. See "Measurements" for why.
   stale menu never flashes. It takes the keyboard while open, as the
   taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
   press on the dock or a second right-click on its app. Closing without a
-  choice gives the keyboard back to the window that was in front. It
+  choice gives the keyboard back to the window that was in front, and so
+  does a choice, except one that opens Settings or the license window: that
+  window takes it. With Settings or the license window in front before, it
+  goes back there (`Tracker::returns_to`), not to the app behind it. It
   shares the dock's renderer process and drops to Low memory with it.
 - **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
   window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the
@@ -327,12 +330,14 @@ GPU, utility, crash handler).
   shared by five processes counts five times. Reported, not held to the
   budget.
 
-The hour-long memory runs (`memory-soak` in CI) read all four every 5
+The hour-long memory runs (`memory-soak` in CI) read all four every 2
 minutes, idle and in use, and also with the dock in use (the pointer on it,
 the Control Center open) at minute 0, 10 and 60. They fail on any reading of
 the private working set (Task Manager's Memory) at or over 150 MB, if idle
-private bytes grow by more than 10 MB from minute 5 to minute 60, or if
-memory still rises over the last 20 minutes (decisions.md, memory budget).
+private bytes grow by more than 10 MB from minute 6 to minute 60, or if
+memory still rises over the last 40 minutes by more than 0.1 MB a minute
+(decisions.md, memory budget). Read more often, the dock is still used the
+same 108 times in the hour.
 
 ### Start-up and idle cost of what ships
 
@@ -484,9 +489,12 @@ process far more than this VM's software renderer does. So, from step 3:
   `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
   Windows PowerShell 5.1.
 - **CI catches growth at Normal.** The perf job also measures with the trim
-  off ("Kept at Normal", after use) and fails above
-  `scripts/ci/memory-baseline.json`. That reading tracks what pages,
-  renderers and surfaces cost, which the trimmed one hides.
+  off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
+  the memory at 45 s and the commit after use (the middle reading from 75 to
+  105 s, where nothing moves), 5 MB allowed on each. They track what pages,
+  renderers and surfaces cost, which the trimmed reading hides. The memory
+  at 120 s is written down, not judged: Windows takes pages back from about
+  105 s to 160 s, so it swings by 14 MB (KD-323).
 
 What step 3 cut, at Normal on CI:
 
@@ -547,7 +555,8 @@ at d67e98a, in MB by process:
 - **What the rest is made of:** the bench part `memory-parts` logs our own
   process's private pages by stacks, modules and other blocks, and each
   heap's size, at 130 s, after the reading. Performance prints it as
-  `KALEO_MEMORY_PARTS`.
+  `KALEO_MEMORY_PARTS`, and once more with 21 widgets and the Control Center
+  open (`memory-parts=58`).
 - **Tried and left out**, in Chrome too: a script per window (1.0 MB, and
   nothing on top of the above), icons built only when drawn, and leaving out
   the design tokens the app doesn't use (no change for either).
@@ -663,6 +672,26 @@ listeners and JavaScript heap flat or bounded, and the Low memory target
 trims the renderer's working set but not its committed memory. The growth
 is inside WebView2, so the dock recycles the process (`recycle.rs`, the
 rules in `kaleo_core::recycle`).
+
+What one opening costs (KD-321; the 40-minute probes of CI runs 51727127596
+and 51752052594, one action back to back, committed memory of the whole tree
+from minute 10 on):
+
+| Action | Openings a minute | MB a minute | A single opening |
+|---|---|---|---|
+| The dock's menu | 24 | 0.138, 0.086 | 5.8, 3.6 KB |
+| Control Center | 16 | 0.144, 0.132 | 9.0, 8.4 KB |
+| Previews | 20 | 0.083, 0.062 | 4.1, 3.1 KB |
+
+It is a climb, in the page process, and it doesn't come back when the menu
+closes. The pages hold nothing more: elements and callbacks are the same at
+minute 0 and 40, listeners from minute 15, the JavaScript heap moves between
+6 and 8 MB, and Task Manager's Memory stays flat (32 to 34 MB with the
+menu). Beside it the graphics process takes 1.0 MB more once, at a different
+minute in each run, and then stays. 100 menus a day are about half a
+megabyte, which the recycle below gives back. Over its limit a probe makes
+its job red: 0.2 MB a minute for these three, 2.0 for the UI Automation ones,
+0.1 for the rest.
 
 When it runs. All of these at once, and nothing polls:
 
@@ -943,6 +972,12 @@ Clear glass fill, and keep their rim,
 highlight, shade and shadow. The popups' window drops Windows' blur behind
 it, which the solid fill would cover anyway.
 
+- Energy saver on (battery saver before Windows 11 24H2) counts the same,
+  whatever the user's glass, and off again brings their glass back (KD-214).
+  Windows takes its own acrylic away then, and the blur behind ours may come
+  out black, where dark text on Clear glass is 1.02:1. Nobody has to have
+  seen it first. Settings, Glass says why. Windows calls the app when it
+  goes on or off (`PowerWatch::battery_saver`, `solid::saver_changed`).
 - The setting is read once at start (`solid::start`), then again only on
   `WM_SETTINGCHANGE`, which Settings broadcasts when the switch moves. No
   thread, no timer: at idle it costs nothing, and one byte of state.
@@ -961,6 +996,12 @@ it, which the solid fill would cover anyway.
   if Windows won't list them the blur is taken as drawn, as before.
   `KALEO_BLUR=off` (screenshots on such a PC) keeps the glass, without the
   blur. The design job proves it where the blur draws black (`100-no-blur`).
+- Settings and the license window have Windows' blur behind windows of their
+  own. Each looks at it as the popups do (`popup_blur`), and one black blur
+  found anywhere holds for all: the popups and these two turn solid, since
+  their glass over black is a dull grey (KD-371). It is written down for the
+  next start. The dock has no blur and keeps its glass. `Solid` says both to
+  the pages: `everywhere`, and `windows` for these two.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
   needs glass/guard. Switched back on, the next popup reads the screen
@@ -1037,10 +1078,10 @@ loads none of them, and closed, none of them wakes the thread.
 |---|---|---|---|
 | Wi-Fi and Bluetooth | WinRT `Windows.Devices.Radios` (the API Windows' own quick settings use; no admin) | `Radio.StateChanged` | Off by a hardware switch or airplane mode shows as `disabled`; a refused switch (Privacy, "Let apps control device radios" off) opens Windows' page for that radio |
 | Brightness | The display driver's brightness controls on `\\.\LCD`, snapped to the levels the screen supports | `GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS` power notification | No built-in screen: no slider. A refused set opens Windows' display page. External monitors are not covered |
-| Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
+| Battery saver (energy saver since Windows 11 24H2) | `GetSystemPowerStatus`, and the level 24H2 sends with its notification: on in "standard" as well as "high savings" | `GUID_ENERGY_SAVER_STATUS` and `GUID_POWER_SAVING_STATUS` power notifications | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only). A switch made here before Windows is there is sent to it then, as whoever switched it, and the tile waits meanwhile (KD-200: it was read as "off, as Windows has it", and the user's on was lost). With nothing switched, or a Scene that came and went, Windows' own state counts; on in Windows already, it is the user's and no Scene or Smart moment takes it back | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is asked for three more times, a second apart (150 ms for a put-back: Quit waits 2 s for all of it); if it stays garbage (once for over two and a half minutes, run 51529172648), the name Windows saved in the key the watcher listens to stands in for it, if exactly one of Windows' three names is in there. With none it is an error. The watchdog's log has what Windows said, as hex, either way (KD-202). A journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only). A switch made here before Windows is there is sent to it then, as whoever switched it, and the tile waits meanwhile (KD-200: it was read as "off, as Windows has it", and the user's on was lost). With nothing switched, or a Scene that came and went, Windows' own state counts; on in Windows already, it is the user's and no Scene or Smart moment takes it back | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 
@@ -1082,7 +1123,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | Process ends (any reason) | watchdog, blocked in `WaitForSingleObject` | Restores the taskbar unless a new instance is running |
 | Watchdog ends | app, blocked in `WaitForSingleObject` on a thread | Starts a new one (at most 5 a minute, then gives the taskbar back) |
 | `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
-| `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
+| `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after. Whether an app has the screen is Windows' own word or the dock's look at the windows. Windows' "busy" alone does not count while the only window that fills a screen is a clear, click-through overlay (a recorder's, NVIDIA's): it says busy of those too, and the dock, the Island and the Scenes' keys went away over nothing but the desktop (KD-333, `kaleo_core::cover::shell_says_fullscreen`). A Direct3D full screen and a presentation always count With a clear, click-through overlay over a screen Windows sends no notice for a full-screen app that starts under it (run 51793807572, where Windows' own word was not even "busy"). So while such an overlay fills a screen and no app has it by Windows' word, the dock guards: it looks at each change of the window in front, and at a move of that window that makes it cover its screen, steps back at once, and after the app has gone guards again, also where Windows itself says that the app closed. The guard ends at the first look after the overlay has gone. An overlay that starts after the dock is seen as Windows tells of a shown window. Each look asks Windows' word on a thread of its own, one at a time, and a look that Windows' notice overtook is not taken (KD-346). A look that comes back while the dock is busy is freed all the same and made again, so the dock never stops looking (KD-353). No timer. |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
 | Another window in front, minimised, restored or cloaked; the one over the desktop (or in front) moves, hides or closes | the `cover` thread, only while widgets are on the desktop | Looks whether an opaque app window hides the widgets' whole area (`kaleo_core::cover`). Cloaked windows, tool windows, see-through ones (overlays) and topmost ones that aren't a full-screen game don't count. If so, or if the session is locked or the screen off, the widgets' page is told it is hidden (the controller's `IsVisible`), so its clocks and readings stop; it is told otherwise as soon as they can be seen. Covering waits 500 ms for the windows to settle, uncovering doesn't. What rings or reminds is kept in the core and goes on |
@@ -1090,6 +1131,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
 | `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast. A new work area arrives this way too: 0.5 s after the last change (and after each claim of the band) the widgets and the Island move to it |
+| Energy saver's power notifications | Windows' thread, `solid.rs` | On, every surface turns solid; off, back to the user's glass. An open Settings window is told |
 | Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
 | WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
 | Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |
@@ -1442,7 +1484,9 @@ Two sources, one generator (`pnpm tokens`, `scripts/gen-tokens.mjs`):
   collection, mode, text style and effect style. Replace the file with a new
   export; never edit it.
 - `design/app-tokens.json` holds only what Figma has no variable for: the
-  dock's geometry (heights, gaps, inset, radius) and motion.
+  dock's geometry (heights, gaps, inset, radius) and motion. For now also
+  `marksOnLight`, what accent/mark is in the light tone per Scene, until
+  Figma has those.
 
 A CSS name in both is an error, so a value lives in one place and the app
 can't drift from Figma. The generator writes `src/styles/tokens.css`,
@@ -1549,12 +1593,12 @@ its first page says so. The "Also remove my settings" checkbox there (or
 
 | | Uninstalled and installed again |
 |---|---|
-| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the app times (`usage.json`), the last songs (`played.json`) | Kept, each in its file here; the uninstaller names the last two |
 | What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
 | The license key | Kept, and the start after a reinstall takes the PC's spot back |
 | Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
 | Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
-| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+| Accounts connected in widgets, and the calendar's secret link (KD-296) | Go, from Windows Credential Manager and from `calendar.json`; the uninstaller says so. If another program holds that file it is emptied, or marked with `calendar.removed` as the app does it |
 
 What widgets hold has to be read by every later version. One entry of each
 kind, as written in December 2026, is in
@@ -1568,7 +1612,7 @@ change of it (`useHttpsScheme`) would empty every widget.
 | `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start or clean Quit that read all of it (at a Quit after the last write, and never by a run that couldn't read it). Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). Such a run saves as ever: only `LoadOutcome::not_kept` says that one doesn't, for the toast (KD-090). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `alarms.json` | The alarms to come and the ones missed. The same atomic write as the settings, flushed to the disk; no file when there are none. A damaged file (cut short, empty, zeros, a value this build doesn't know) keeps every alarm that can be read, is copied to `alarms.corrupt-<ms>.json` before anything is written over it, and says so in one toast; a file with more in it from a newer version is copied without one (KD-127, `src-tauri/src/local/ring/file.rs`) |
-| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
+| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities, a repository, feeds, saved links), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile, with what the user put into widgets in its web storage |
 
@@ -1639,8 +1683,8 @@ reached. With neither file readable, nothing in the app counts trial days,
 says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key** (`kaleo_core::license::held`). Only the site's
-`revoked`, or `not_activated` on a check: this PC was taken off the key, so
-the user types it again (KD-040). `revoked` turns the key off and leaves it
+`revoked`, or `not_activated` with `"reason": "support"` beside it: support took
+this PC off the key, so the user types it again (KD-040). `revoked` turns the key off and leaves it
 here without its token, because a payment that was disputed can end well: the
 site is asked once a day, after 90 days once a week, and once it sends a token
 the dock starts by itself. Why it went is kept (`Gone`) and said until
@@ -1649,15 +1693,19 @@ too (KD-137): the key worked here, and a site with a restored backup or a
 wrong database would say that to every customer at once. The site is asked
 again after the usual pause and the token's 30 days run. If they run out, the
 dock goes off as after 30 days offline, and the key is asked for again by
-itself. For a key that is being typed, `invalid_key` means a wrong key. Only
-the mark our own uninstaller leaves makes the app activate again by itself. A
-second Windows account on the same PC types the key again.
+itself. For a key that is being typed, `invalid_key` means a wrong key. `not_activated` alone means that this PC has no spot, and not why: an uninstall
+freed it, or another Windows account of this PC did, which has the same device
+ID (KD-161). The app then sends `activate` in the same check. With a spot free,
+nothing is seen of it. With none, the token goes, the key stays, and the window
+says that the key is on 3 other PCs until one is free. Every check starts with
+`validate`, also after a reinstall, so a PC that support took off never takes
+its spot back by itself.
 
 "Release this PC", and the uninstaller, take the spot for free only when the
 answer has `released`, `true` or `false` (this PC had no spot any more). An
 empty 200 frees nothing: the key stays.
 
-`license/held/lives.rs` plays whole customer lives against 27 kinds of wrong
+`license/held/lives.rs` plays whole customer lives against 28 kinds of wrong
 answers, each once, for a day and for 40 days.
 
 **The file** (`kaleo_core::license::store`). `license.json` and a second copy,
@@ -1678,9 +1726,23 @@ answers, each once, for a day and for 40 days.
   `--trial-over`. A start by hand after that begins a new one (KD-060). If the file is missing but the copy
   holds a key, the key is taken from the copy.
 
+**The end waits for a full-screen app** (`license::held::Hold`, KD-282). When
+the trial is over, or the 30-day check failed, the dock goes and the license
+window comes up, but not over a game, a film or a slide show:
+`cover::fullscreen_in_front` is asked every minute, for 4 hours at most.
+Nothing else delays the end, Do not disturb neither. While it waits, the
+license window says that the dock stays until then, not that it starts by
+itself (`STILL_ON` in `LicenseWindow.tsx`).
+
+**The days left are the hours left, rounded up** (KD-288): 7 at the start. In
+the last 24 hours the time stands in their place, "Ends today at 18:40". The
+reminder comes with 48 hours left and once more with 24.
+
 **Clock.** The trial and the token are judged by the latest time this PC has
 seen, so days that passed don't come back. A clock that is held back does
-stretch both; accepted for version 1 (KD-041).
+stretch both; accepted for version 1 (KD-041). A clock that was ahead for a
+moment can end the trial too early: once it is right again, "Your 7 days are
+up" says to write to us (`Held::ended_by_a_jump`).
 
 CI: the License path job runs the bench build against a stand-in for the site
 (`crates/core/examples/license_server.rs`, a test key) through 18 cases;

@@ -123,10 +123,22 @@ pub fn first_shown(start_ms: Option<u64>) {
         || "dock: first shown".to_owned(),
         |ms| format!("dock: first shown, {ms} ms after the start"),
     );
-    if let Some(path) = &shared.stall_file
-        && let Err(err) = add_to_stall_file(path, &line)
+    let Some(path) = &shared.stall_file else {
+        return;
+    };
+    // On a thread of its own: this is the UI thread, the dock has just come
+    // up and Windows' taskbar still stands behind it. Where a virus scanner
+    // holds a file it doesn't know, opening one can take seconds (KD-314).
+    let write = move || {
+        if let Err(err) = add_to_stall_file(path, &line) {
+            warn!(%err, "ui: could not write the stall file");
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("stall-file".to_owned())
+        .spawn(write)
     {
-        warn!(%err, "ui: could not write the stall file");
+        warn!(%err, "ui: no thread to write the stall file");
     }
 }
 

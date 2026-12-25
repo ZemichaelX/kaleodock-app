@@ -9,6 +9,7 @@ import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { dateField, dayMonth, daysBetween, fromFields, shortDay, spanText, timeField, timeText, untilMinute, weekday } from "./when";
 import { homePlace } from "./zones";
+import { asOf } from "./newYear";
 
 interface TimeUntilWidgetProps {
   id: number;
@@ -63,11 +64,12 @@ const nameOf = (one: Countdown) => (one.name === "" ? "Countdown" : one.name);
  * Press the name to change it.
  */
 export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: fixed, now: fixedNow }: TimeUntilWidgetProps) {
-  const [list, set] = useStore(countdownStore, id, fixed);
+  const [kept, set] = useStore(countdownStore, id, fixed);
   const [editing, setEditing] = useState<number | null>(null);
-  const main = list[0];
   // The clock stops when nothing is left to count.
-  const now = useTick((at) => (list.some((one) => one.at > at) ? "minute" : null), fixedNow);
+  const now = useTick((at) => (asOf(kept, at).some((one) => one.at > at) ? "minute" : null), fixedNow);
+  const list = asOf(kept, now);
+  const main = list[0];
   const { locale } = calendar;
   if (!main) return null;
 
@@ -78,7 +80,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
     };
     return (
       <div className="kl" data-size={size}>
-        {size === "L" ? <Head icon="timer" title={was ? "Change date" : "New date"} /> : null}
+        {size === "L" ? <Head icon="calendar-clock" title={was ? "Change date" : "New date"} /> : null}
         <Editor
           key={editing}
           size={size}
@@ -113,7 +115,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
   const when = `${shortDay(locale, main.at, now)}, ${timeText(calendar, main.at)}`;
   const title = (text: string) => (
     <button type="button" className="kl-plain" aria-label={`${nameOf(main)}, ${when}. Change date`} onClick={open(main.id)}>
-      <Head icon="timer" title={text} />
+      <Head icon="calendar-clock" title={text} />
     </button>
   );
   const units = [

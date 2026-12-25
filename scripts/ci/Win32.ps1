@@ -386,20 +386,38 @@ function Get-MenuRows {
     return @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $item))
 }
 
-function Wait-Menu {
-    Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
-        if (-not (Test-MenuShown)) { return $false }
-        $script:menuRows = @(Get-MenuRows)
-        $script:menuRows.Count -gt 0
-    } | Out-Null
+function Wait-Menu([long]$Since = -1) {
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
+            if (-not (Test-MenuShown)) { return $false }
+            $script:menuRows = @(Get-MenuRows)
+            $script:menuRows.Count -gt 0
+        } | Out-Null
+    } catch {
+        # What there was instead, and the app's own words since the click,
+        # so a menu that doesn't come can be read from the run.
+        $hwnd = Get-MenuWindow
+        $state = if ($hwnd -eq [IntPtr]::Zero) { 'no menu window' }
+            elseif (-not [KaleoCi.Native]::IsWindowVisible($hwnd)) { 'the menu window is there but hidden' }
+            elseif (-not (Test-MenuShown)) { 'the menu window shows, but another window is over its middle' }
+            else { "the menu window shows with $(@(Get-MenuRows).Count) rows UI Automation can find" }
+        Write-Host "  The menu didn't come: $state."
+        if ($Since -ge 0 -and (Get-Command Read-LogSince -ErrorAction SilentlyContinue)) {
+            foreach ($line in @((Read-LogSince $Since) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25)) {
+                Write-Host "  app log: $("$line".Trim())"
+            }
+        }
+        throw
+    }
     $script:menuWindow = Get-MenuWindow
     $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
     return $script:menuItems
 }
 
 function Open-ContextMenu([int]$X, [int]$Y) {
+    $since = if (Get-Command Get-LogLength -ErrorAction SilentlyContinue) { Get-LogLength } else { -1 }
     Send-Click $X $Y $true
-    return Wait-Menu
+    return Wait-Menu $since
 }
 
 # Clicks a row of the open menu by name, with the mouse, where the menu
@@ -497,8 +515,12 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $window = Get-DockWindowOwner
     if (-not $window) { return }
-    if (-not (Get-Process -Name 'kaleo-dock*' -ErrorAction SilentlyContinue)) {
-        Write-Host "::warning::No dock runs, but its window is still there: $window"
+    # Whose window it is says whether a dock runs. The process list doesn't:
+    # it still has a dock that ended while this script holds its handle, and
+    # the window of one that just quit lasts a moment longer than it did.
+    if ($window -match $script:NoOwner) {
+        try { Wait-Until -TimeoutMs 3000 -What 'the ended dock''s window to go' -Condition { -not (Get-DockWindowOwner) } | Out-Null }
+        catch { Write-Host "::warning::No dock runs, but its window is still there: $window" }
         return
     }
     $script:edgeRect = ''
@@ -520,6 +542,7 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
     }
 }
 
+$script:NoOwner = 'no process by that id'
 # Whose the window titled "Kaleo Dock" is: its class, process id and process
 # name. Nothing without one.
 function Get-DockWindowOwner {
@@ -529,8 +552,11 @@ function Get-DockWindowOwner {
     [void][KaleoCi.Layers]::GetClassNameW($hwnd, $class, 128)
     [uint32]$owner = 0
     [void][KaleoCi.Layers]::GetWindowThreadProcessId($hwnd, [ref]$owner)
-    $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
-    $name = if ($process) { $process.ProcessName } else { 'no process by that id' }
+    # 0 is Windows' word for a window that went between the two questions. It
+    # is also the id of the "Idle" process, so a dock that had just quit was
+    # taken for one that runs and vanishes (KD-311).
+    $process = if ($owner -ne 0) { Get-Process -Id $owner -ErrorAction SilentlyContinue }
+    $name = if ($process) { $process.ProcessName } else { $script:NoOwner }
     return "class $class, process $owner ($name)"
 }
 

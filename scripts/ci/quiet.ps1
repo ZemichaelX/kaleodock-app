@@ -27,6 +27,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # Windows' quiet-hours setting, as a user's own toggle would change it.
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
+. "$PSScriptRoot\SavedQuiet.ps1"
 
 $Off = 'Microsoft.QuietHoursProfile.Unrestricted'
 $Priority = 'Microsoft.QuietHoursProfile.PriorityOnly'
@@ -44,8 +45,18 @@ function Record([string]$Name, [scriptblock]$Body) {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         Write-Host "PASS $Name"
     } catch {
-        $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
-        Write-Host "::error::FAIL $Name : $_"
+        # This script's own question to Windows went unanswered after every
+        # try (Quiet.cs): nothing Kaleo did was judged. Not a failure of the
+        # app, and never a pass: it is counted and named at the end.
+        $own = $null
+        for ($e = $_.Exception; $null -ne $e -and $null -eq $own; $e = $e.InnerException) { if ($e -is [KaleoCi.QuietUnreadable]) { $own = $e } }
+        if ($null -ne $own) {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'NOT JUDGED'; Detail = $own.Message })
+            Write-Host "::error::NOT JUDGED $Name : $($own.Message)"
+        } else {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
+            Write-Host "::error::FAIL $Name : $_"
+        }
         if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 30 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -75,20 +86,29 @@ function Get-QuietOrigin {
 # fresh start after Quit checked Windows in 38 ms. So on a CI runner, and
 # only in the exit cases (not the stall cases, whose timing is the test),
 # the waits for "quiet ready", for a helper's answer and for the put-back
-# may run up to 2 minutes longer. Every check after a wait is as strict as
-# ever.
+# may each run up to 2 minutes 15 seconds in all (the orchestrator,
+# 2026-12-25: Windows took up to 122 s, so 5 s plus 2 minutes left only
+# 3 s to spare). How long each took is written down, a switch that never
+# comes still fails, and every check after a wait is as strict as ever.
 #
 # In the stall cases (owner, 2026-12-24) only the setup, before the staged
 # stall, may take up to 2 minutes longer, all its waits together: Windows
 # took 121 s to answer there once, and the case never came to its test.
 # From the stall on (Close-Setup) nothing is allowed.
-$script:RunnerAllowanceMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 120000 } else { 0 }
+$script:RunnerLimitMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 135000 } else { 0 }
 $SetupAllowance = if ($env:GITHUB_ACTIONS -eq 'true' -and $Stall) { 120000 } else { 0 }
 $script:SetupAllowanceMs = 0
+
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
-    $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
+    $allowance = [Math]::Max(0, $script:RunnerLimitMs - $TimeoutMs) + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
+    try {
+        Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
+    } catch {
+        Write-Host "  not in time: $What"
+        Show-Quiet
+        throw
+    }
     $ms = $timer.ElapsedMilliseconds
     if ($ms -gt $TimeoutMs) {
         Write-Host "  runner-only allowance used: $What took $ms ms (limit $TimeoutMs ms, plus up to $allowance ms on a CI runner)"
@@ -323,7 +343,7 @@ function Wait-TileSettled([string]$State) {
 
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
@@ -372,7 +392,7 @@ if (-not $Stall) {
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
         [KaleoCi.Quiet]::Set($Off)
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -382,7 +402,7 @@ if (-not $Stall) {
             Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -490,7 +510,9 @@ if (-not $Stall) {
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
         Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Show-SavedQuiet 'while it is on'
         Stop-Everything $run
+        Show-SavedQuiet 'with Kaleo gone'
         Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
         Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
         $at = Get-LogLength
@@ -499,6 +521,68 @@ if (-not $Stall) {
         Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
         Assert ((Read-LogSince $at) -match 'quiet: the user''s Do Not Disturb setting is back') 'the start should log the restore'
         Stop-Dock $dock $run.Process
+    }
+
+    # Windows' object can go on saying a few stray characters for the
+    # profile (seen in the case above, run 51529172648). Staged here: the
+    # helpers read garbage, so only the name Windows saved is left.
+    Record 'Do Not Disturb: while Windows says garbage, the name it saved still puts Kaleo''s own on back' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Stop-Everything $run
+            Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
+            Show-SavedQuiet 'while it is on'
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $run = Start-QuietDock
+            Wait-Quiet 'off again, the journal gone' 30000 {
+                ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+            }
+            # The staged word is "stray": the case judged what it says.
+            $log = Join-Path $script:DataDir 'logs\watchdog.log'
+            Assert ((Get-Content $log -Raw) -match '5 characters: 0073 0074 0072 0061 0079') 'the log should say what the helpers read'
+            # A switch by hand lands too, and is read back as what it is.
+            Open-ControlCenter
+            Wait-TileSettled 'off'
+            Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+            Wait-Quiet 'on by hand' 30000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says the user''s' 30000 { (Get-QuietOrigin) -eq 'manual' }
+            Close-Panel
+            Stop-Dock $dock $run.Process
+            [KaleoCi.Quiet]::Set($Off)
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
+    }
+
+    # The same garbage at Quit: taskbar first, then this, within two seconds.
+    Record 'Do Not Disturb: Quit while Windows says garbage puts Kaleo''s own on back in time' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says Kaleo''s own' 5000 { (Get-QuietOrigin) -eq 'auto' }
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $at = Get-LogLength
+            Stop-Dock $script:BenchDock $run.Process
+            $said = Read-LogSince $at
+            Assert ($said -match 'quiet: the user''s Do Not Disturb setting is back') 'Quit itself should have put it back, within its two seconds'
+            Assert ([KaleoCi.Quiet]::Get() -eq $Off) "Windows should have the user's off (has $([KaleoCi.Quiet]::Get()))"
+            Assert (Test-TaskbarVisible) 'the taskbar should be back'
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
     }
 
     Record 'Do Not Disturb: when the watchdog dies too, the next start keeps a switch by hand' {
@@ -898,7 +982,7 @@ if ($Stall -eq 'uninstall') {
         Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should be back once uninstall finishes (has $([KaleoCi.Quiet]::Get()))"
         Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
         Set-Content -Path $script:StallFile -Value 0 -NoNewline
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 }
@@ -952,4 +1036,8 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
 "### Do Not Disturb $(if ($Stall) { "while Windows stalls ($Stall)" } else { 'and Warm screen' })`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $OutDir 'quiet.json')
+$unjudged = @($results | Where-Object Result -eq 'NOT JUDGED')
+$failed = @($results | Where-Object Result -eq 'FAIL')
+Write-Host "Do Not Disturb: $(@($results | Where-Object Result -eq 'pass').Count) case(s) passed, $($failed.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { ": $(($unjudged | ForEach-Object Test) -join '; ')" })"
+# A case that judged nothing is not a pass.
 if ($results | Where-Object Result -ne 'pass') { exit 1 }

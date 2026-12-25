@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kept::KeptFile;
+use crate::outside;
 
 /// The shelf holds at most this many: parking more lets the oldest go.
 pub const MAX: usize = 100;
@@ -36,6 +37,13 @@ pub struct Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shelf {
     entries: Vec<Entry>,
+    /// How many of the oldest links the last parking took off to stay
+    /// within [`MAX`]. None after any other change, and never saved: the
+    /// shelf says it once, when it happens (KD-308).
+    made_room: usize,
+    /// How many of the files of that parking itself found no room: more
+    /// than [`MAX`] were parked at once.
+    not_fit: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -106,22 +114,47 @@ impl Shelf {
                 added_ms: now_ms,
             });
         }
+        // Past the limit the oldest links go. Not without a word: the
+        // shelf says how many (`made_room_words`).
+        let (parked, held) = (top.len(), self.entries.len());
         top.append(&mut self.entries);
+        self.not_fit = parked.saturating_sub(MAX);
+        self.made_room = (parked + held).saturating_sub(MAX) - self.not_fit;
         top.truncate(MAX);
         self.entries = top;
         new
+    }
+
+    /// How many of the oldest links the last parking took off to make
+    /// room.
+    #[must_use]
+    pub const fn made_room(&self) -> usize {
+        self.made_room
+    }
+
+    /// How many files of the last parking itself found no room.
+    #[must_use]
+    pub const fn not_fit(&self) -> usize {
+        self.not_fit
     }
 
     /// Takes one off the shelf. The file itself is never touched.
     pub fn remove(&mut self, path: &str) -> bool {
         let before = self.entries.len();
         self.entries.retain(|entry| key(&entry.path) != key(path));
-        self.entries.len() != before
+        let removed = self.entries.len() != before;
+        if removed {
+            self.made_room = 0;
+            self.not_fit = 0;
+        }
+        removed
     }
 
     /// Clear all.
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.made_room = 0;
+        self.not_fit = 0;
     }
 
     #[must_use]
@@ -179,7 +212,11 @@ impl Shelf {
             }
         }
         entries.truncate(MAX);
-        Self { entries }
+        Self {
+            entries,
+            made_room: 0,
+            not_fit: 0,
+        }
     }
 
     /// The saved shelf, read late, with what was parked while it could
@@ -318,6 +355,30 @@ pub struct ShelfView {
     /// after a restart, and the shelf says so in one line. The app sets
     /// it; the rules here know nothing of the file.
     pub not_kept: bool,
+    /// "The 3 oldest files came off the shelf to make room.", when the
+    /// last parking went past the 100 the shelf holds; empty otherwise.
+    pub made_room: String,
+}
+
+/// The one line the shelf shows when parking went past [`MAX`]: what
+/// happened and how many, in plain words. `gone` of its oldest links came
+/// off, and `not_fit` of the files just parked found no room (more than
+/// the shelf holds were parked at once). The files themselves are never
+/// touched, and "came off the shelf" says as much. Empty for none.
+#[must_use]
+pub fn made_room_words(gone: usize, not_fit: usize) -> String {
+    match (gone, not_fit) {
+        (0, 0) => String::new(),
+        (1, 0) => "The oldest file came off the shelf to make room.".to_owned(),
+        (gone, 0) => format!("The {gone} oldest files came off the shelf to make room."),
+        (0, not_fit) => format!("The shelf holds {MAX} files. {not_fit} of these did not fit."),
+        // The longest of them, so the shortest words that still say all
+        // three numbers: with more it ran 15 px past the large shelf's
+        // line (KD-315).
+        (gone, not_fit) => {
+            format!("The shelf holds {MAX} files: {gone} came off, {not_fit} did not fit.")
+        }
+    }
 }
 
 /// A path's last part: the file's name.
@@ -404,7 +465,7 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
         .entries
         .iter()
         .map(|entry| {
-            let name = name_of(&entry.path).to_owned();
+            let name = outside::words(name_of(&entry.path).to_owned());
             let from = from_of(&entry.path);
             match find(&entry.path) {
                 gone @ (None | Some(Found::Away)) => Item {
@@ -480,6 +541,7 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
         total,
         summary,
         not_kept: false,
+        made_room: made_room_words(shelf.made_room, shelf.not_fit),
     }
 }
 
@@ -571,6 +633,109 @@ mod tests {
         assert_eq!(shelf.entries().len(), MAX);
         assert_eq!(shelf.entries()[0].path, r"C:\files\109.txt");
         assert_eq!(shelf.entries()[MAX - 1].path, r"C:\files\10.txt");
+    }
+
+    #[test]
+    fn the_shelf_says_how_many_of_the_oldest_went_to_make_room() {
+        // KD-308: past a hundred the oldest links went without a word.
+        let mut shelf = Shelf::default();
+        let first: Vec<String> = (0..98).map(|at| format!(r"C:\files\{at}.txt")).collect();
+        shelf.add(first.iter().map(String::as_str), NOW);
+        assert_eq!(shelf.made_room(), 0);
+        assert_eq!(view(&shelf, |_| None).made_room, "");
+        // Five more: three of the oldest go.
+        let more: Vec<String> = (98..103).map(|at| format!(r"C:\files\{at}.txt")).collect();
+        shelf.add(more.iter().map(String::as_str), NOW + 1);
+        assert_eq!(shelf.entries().len(), MAX);
+        assert_eq!(shelf.made_room(), 3);
+        assert_eq!(
+            view(&shelf, |_| None).made_room,
+            "The 3 oldest files came off the shelf to make room."
+        );
+        // One more: one goes, and the line says one.
+        shelf.add([r"C:\files\103.txt"], NOW + 2);
+        assert_eq!(
+            view(&shelf, |_| None).made_room,
+            "The oldest file came off the shelf to make room."
+        );
+        // A file already there only moves to the top: nothing went.
+        shelf.add([r"C:\files\50.txt"], NOW + 3);
+        assert_eq!(shelf.made_room(), 0);
+        assert_eq!(view(&shelf, |_| None).made_room, "");
+    }
+
+    #[test]
+    fn the_line_about_making_room_goes_with_the_next_change_and_is_not_saved() {
+        let full = || {
+            let mut shelf = Shelf::default();
+            let paths: Vec<String> = (0..100).map(|at| format!(r"C:\files\{at}.txt")).collect();
+            shelf.add(paths.iter().map(String::as_str), NOW);
+            let more: Vec<String> = (100..104).map(|at| format!(r"C:\files\{at}.txt")).collect();
+            shelf.add(more.iter().map(String::as_str), NOW + 1);
+            assert_eq!(shelf.made_room(), 4);
+            shelf
+        };
+        let mut shelf = full();
+        assert!(shelf.remove(r"C:\files\103.txt"));
+        assert_eq!(shelf.made_room(), 0);
+        // Taking off a link that is not there changes nothing.
+        let mut shelf = full();
+        assert!(!shelf.remove(r"C:\files\nowhere.txt"));
+        assert_eq!(shelf.made_room(), 4);
+        shelf.clear();
+        assert_eq!(shelf.made_room(), 0);
+        assert_eq!(made_room_words(0, 0), "");
+    }
+
+    #[test]
+    fn more_files_at_once_than_the_shelf_holds_says_how_many_did_not_fit() {
+        // 104 files let go on an empty shelf: none of the oldest went,
+        // four of these found no room.
+        let mut shelf = Shelf::default();
+        let paths: Vec<String> = (0..104).map(|at| format!(r"C:\files\{at}.txt")).collect();
+        assert_eq!(shelf.add(paths.iter().map(String::as_str), NOW), 104);
+        assert_eq!(shelf.entries().len(), MAX);
+        assert_eq!((shelf.made_room(), shelf.not_fit()), (0, 4));
+        assert_eq!(
+            view(&shelf, |_| None).made_room,
+            "The shelf holds 100 files. 4 of these did not fit."
+        );
+        // The same on a shelf that held two: those went too.
+        let mut shelf = shelf_of_two();
+        shelf.add(paths.iter().map(String::as_str), NOW);
+        assert_eq!((shelf.made_room(), shelf.not_fit()), (2, 4));
+        assert_eq!(
+            view(&shelf, |_| None).made_room,
+            "The shelf holds 100 files: 2 came off, 4 did not fit."
+        );
+        assert_eq!(
+            made_room_words(1, 3),
+            "The shelf holds 100 files: 1 came off, 3 did not fit."
+        );
+    }
+
+    #[test]
+    fn every_line_about_making_room_is_short_enough_for_the_large_shelf() {
+        // KD-315: the sentence for both at once had 84 letters and ran
+        // 15 px past the large shelf's line, which so holds about 80. At
+        // their largest numbers every line now stays under 60, with room
+        // for wide letters.
+        for line in [
+            made_room_words(1, 0),
+            made_room_words(MAX, 0),
+            made_room_words(0, 9_999),
+            made_room_words(1, 1),
+            made_room_words(MAX, 9_999),
+        ] {
+            assert!(line.chars().count() < 60, "{line}");
+            assert!(!line.contains('!') && !line.contains('\u{2014}'), "{line}");
+        }
+    }
+
+    fn shelf_of_two() -> Shelf {
+        let mut shelf = Shelf::default();
+        shelf.add([r"C:\held\a.txt", r"C:\held\b.txt"], NOW - 1);
+        shelf
     }
 
     #[test]

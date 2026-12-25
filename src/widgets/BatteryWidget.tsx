@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { lengthText } from "../island/length";
+import { Switch } from "../design/Switch";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
 
 /** The battery as the dock sends it: every field present. */
@@ -97,15 +99,6 @@ export function useBattery(read: Read, fixed: BatteryReading | undefined): Box |
 /** The chart's span, minutes. */
 const DAY = 24 * 60;
 
-/** "5h 10m", "45m", "2h": as the tray's tooltip writes them. */
-export function duration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  if (rest === 0) return `${String(hours)}h`;
-  return `${String(hours)}h ${String(rest)}m`;
-}
-
 const MODES: Record<PowerModeView, string> = {
   bestPowerEfficiency: "Best power efficiency",
   balanced: "Balanced",
@@ -114,9 +107,9 @@ const MODES: Record<PowerModeView, string> = {
 
 /** The line under the charge: the time left, the time to full, or the state. */
 export function timeLine(view: BatteryReading): string {
-  if (view.charging) return view.minutesToFull === null ? "Charging" : `Full in ${duration(view.minutesToFull)}`;
+  if (view.charging) return view.minutesToFull === null ? "Charging" : `Full in ${lengthText(view.minutesToFull)}`;
   if (view.plugged) return view.percent >= 100 ? "Fully charged" : "Plugged in";
-  return view.minutesLeft === null ? "Working it out" : `${duration(view.minutesLeft)} left`;
+  return view.minutesLeft === null ? "Working it out" : `${lengthText(view.minutesLeft)} left`;
 }
 
 /** The power mode, or battery saver when it's on. */
@@ -215,7 +208,7 @@ export function marks(now: Date, format: (date: Date) => string): { at: number; 
     const at = 1 - minutesAgo / DAY;
     const label = format(mark);
     // "6:00 pm" is wider than "18:00", and must end before "Now".
-    if (at >= 0.08 && at <= (label.length > 5 ? 0.81 : 0.86)) found.unshift({ at, label });
+    if (at >= 0.08 && at <= (label.length > 5 ? 0.79 : 0.82)) found.unshift({ at, label });
     mark.setHours(mark.getHours() - 6);
   }
   return found;
@@ -293,7 +286,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
             <span className="kd-w-label kd-batt-primary">{view ? timeLine(view) : ""}</span>
           </span>
           {/* "100%" is wide: the gauge keeps its distance. */}
-          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={100} radius={10} /> : null}
+          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={99} radius={10} /> : null}
         </span>
       </div>
     );
@@ -352,16 +345,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
         <span className="kd-batt-panel">
           <span className="kd-batt-saver">
             <span className="kd-w-title kd-batt-primary">Battery saver</span>
-            <button
-              type="button"
-              role="switch"
-              className="kd-toggle"
-              aria-checked={view?.saver ?? false}
-              aria-label="Battery saver, in Windows Settings"
-              onClick={openSaver}
-            >
-              <span className="kd-toggle-knob" />
-            </button>
+            <Switch on={view?.saver ?? false} label="Battery saver, in Windows Settings" onChange={openSaver} />
           </span>
           <span className="kd-batt-health kd-w-label">
             <span>Health</span>

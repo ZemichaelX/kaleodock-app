@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
@@ -15,9 +15,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HWND_TOPMOST, IsWindow, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
-    WM_NCDESTROY,
+    GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible,
+    KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer,
+    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -74,6 +74,32 @@ pub fn show(hwnd: HWND) {
     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
 }
 
+/// Whether `hwnd` is shown, behind its [`veil`] or not.
+#[must_use]
+pub fn is_shown(hwnd: HWND) -> bool {
+    // SAFETY: plain values; Windows checks the handle.
+    unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
+/// Where the card of `hwnd` (ours) is on the screen, in physical pixels, if
+/// it shows one: not while hidden, behind the [`veil`] or without a clip.
+#[must_use]
+pub fn card(hwnd: HWND) -> Option<Rect> {
+    let (width, height, _) = super::backdrop::card(hwnd)?;
+    if !is_shown(hwnd) {
+        return None;
+    }
+    let mut at = RECT::default();
+    // SAFETY: `at` is a valid out-pointer; Windows checks the handle.
+    unsafe { GetWindowRect(hwnd, &raw mut at) }.ok()?;
+    Some(Rect {
+        left: at.left,
+        top: at.top,
+        right: at.left + width,
+        bottom: at.top + height,
+    })
+}
+
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
@@ -110,6 +136,10 @@ const TAKE_RETRY_GAP: Duration = Duration::from_millis(15);
 /// the Windows key's releases) are still arriving, and a macro key or
 /// typing tool sends them all at once. Windows then says no, so the empty
 /// event and the ask are made again, a few times, once those keys are in.
+///
+/// It sleeps between tries and waits for the window's page: a popup, which
+/// opens while its page is busy, takes the keyboard with
+/// [`super::handoff::take`] instead.
 pub fn take_foreground(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle.
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
@@ -119,19 +149,7 @@ pub fn take_foreground(hwnd: HWND) -> bool {
         if attempt > 0 {
             std::thread::sleep(TAKE_RETRY_GAP);
         }
-        let input = INPUT {
-            r#type: INPUT_MOUSE,
-            ..Default::default()
-        };
-        // SAFETY: one valid INPUT of the size passed.
-        unsafe {
-            SendInput(
-                &[input],
-                i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
-            )
-        };
-        // SAFETY: plain call on a window handle; a stale handle just fails.
-        if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+        if ask_foreground(hwnd) {
             if attempt > 0 {
                 tracing::debug!(attempt, "popup: Windows gave the keyboard on a later try");
             }
@@ -139,6 +157,31 @@ pub fn take_foreground(hwnd: HWND) -> bool {
         }
     }
     false
+}
+
+/// Whether `hwnd` is the window in front.
+#[must_use]
+pub fn is_front(hwnd: HWND) -> bool {
+    // SAFETY: no arguments; it only asks.
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+/// One try of [`take_foreground`], without the wait: the empty input event,
+/// then the ask.
+pub(super) fn ask_foreground(hwnd: HWND) -> bool {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: one valid INPUT of the size passed.
+    unsafe {
+        SendInput(
+            &[input],
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    // SAFETY: plain call on a window handle; a stale handle just fails.
+    unsafe { SetForegroundWindow(hwnd) }.as_bool()
 }
 
 /// Called on `hwnd`'s thread when it loses the keyboard.
@@ -315,6 +358,18 @@ pub fn blur_behind(hwnd: HWND) -> bool {
         return true;
     }
     set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
+}
+
+/// Makes [`blur_behind`]'s blur behind `hwnd` anew, in the same shape: for
+/// a blur that came out black. Call it with the window on screen. Returns
+/// `false` where Windows refused.
+pub fn renew_blur(hwnd: HWND) -> bool {
+    if super::backdrop::renew(hwnd) {
+        return true;
+    }
+    // The older accent blur, off and on again.
+    set_accent(hwnd, ACCENT_DISABLED);
+    blur_behind(hwnd)
 }
 
 /// Turns [`blur_behind`] off again for `hwnd` (ours, transparent), and

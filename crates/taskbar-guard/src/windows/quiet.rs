@@ -6,15 +6,16 @@
 
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CO_E_SERVER_EXEC_FAILURE, HANDLE, WIN32_ERROR};
+use windows::Win32::Foundation::{CO_E_SERVER_EXEC_FAILURE, FILETIME, HANDLE, WIN32_ERROR};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RegCloseKey,
-    RegNotifyChangeKeyValue, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET, REG_SAM_FLAGS,
+    RRF_RT_REG_BINARY, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegNotifyChangeKeyValue,
+    RegOpenKeyExW,
 };
 use windows::core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, PWSTR, interface, w};
 
-use crate::quiet::{QuietError, QuietHours};
+use crate::quiet::{QuietError, QuietHours, ask_or_saved, saved_profile, why_no_name};
 
 /// The shell's quiet-hours settings class.
 const CLSID_QUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0xf533_21fa_34f8_4b7f_b9a3_3618_77cb_94cf);
@@ -109,37 +110,19 @@ fn settings() -> Result<IQuietHoursSettings, QuietError> {
 }
 
 /// Windows' quiet-hours setting through the shell's own object.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ShellQuietHours;
+#[derive(Debug, Clone, Copy)]
+pub struct ShellQuietHours {
+    /// Hears what Windows said when it wasn't a profile's name, and what
+    /// became of the name it saved.
+    pub log: fn(&str),
+    /// How long it waits before it asks Windows again after that
+    /// ([`crate::quiet::QuietCall::garbled_wait`]).
+    pub wait: Duration,
+}
 
 impl QuietHours for ShellQuietHours {
     fn profile(&self) -> Result<String, QuietError> {
-        let mut name = PWSTR::null();
-        let mut tried = 1;
-        loop {
-            let settings = settings()?;
-            // SAFETY: `name` is a valid out pointer; on success it holds a
-            // string the callee allocated with the COM allocator.
-            match unsafe { settings.get_UserSelectedProfile(&raw mut name) }.ok() {
-                Ok(()) => break,
-                // The server went away between handing the object over and
-                // the read. A read changes nothing, so asking again is safe;
-                // a switch is never repeated this way.
-                Err(err) if restarting(&err) && tried < TRIES_WHILE_RESTARTING => {
-                    tried += 1;
-                    std::thread::sleep(TRY_AGAIN_AFTER);
-                }
-                Err(err) => return Err(unavailable(&err)),
-            }
-        }
-        if name.is_null() {
-            return Err(QuietError::Unavailable("no profile".to_owned()));
-        }
-        // SAFETY: a non-null, NUL-terminated string from the call above.
-        let text = unsafe { name.to_string() };
-        // SAFETY: freed once, with the allocator that made it.
-        unsafe { CoTaskMemFree(Some(name.as_ptr().cast())) };
-        text.map_err(|err| QuietError::Unavailable(err.to_string()))
+        ask_or_saved(ask, saved, || std::thread::sleep(self.wait), self.log)
     }
 
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
@@ -150,6 +133,37 @@ impl QuietHours for ShellQuietHours {
             .ok()
             .map_err(|err| unavailable(&err))
     }
+}
+
+/// What Windows' object says the profile is, as it gives it: UTF-16,
+/// garbage included.
+fn ask() -> Result<Vec<u16>, QuietError> {
+    let mut name = PWSTR::null();
+    let mut tried = 1;
+    loop {
+        let settings = settings()?;
+        // SAFETY: `name` is a valid out pointer; on success it holds a
+        // string the callee allocated with the COM allocator.
+        match unsafe { settings.get_UserSelectedProfile(&raw mut name) }.ok() {
+            Ok(()) => break,
+            // The server went away between handing the object over and
+            // the read. A read changes nothing, so asking again is safe;
+            // a switch is never repeated this way.
+            Err(err) if restarting(&err) && tried < TRIES_WHILE_RESTARTING => {
+                tried += 1;
+                std::thread::sleep(TRY_AGAIN_AFTER);
+            }
+            Err(err) => return Err(unavailable(&err)),
+        }
+    }
+    if name.is_null() {
+        return Err(QuietError::Unavailable("no profile".to_owned()));
+    }
+    // SAFETY: a non-null, NUL-terminated string from the call above.
+    let units = unsafe { name.as_wide() }.to_vec();
+    // SAFETY: freed once, with the allocator that made it.
+    unsafe { CoTaskMemFree(Some(name.as_ptr().cast())) };
+    Ok(units)
 }
 
 /// Where Windows saves the setting, in the user's `CloudStore`. A change to
@@ -171,18 +185,81 @@ const STORE_KEYS: [PCWSTR; 2] = [
 #[derive(Debug)]
 pub struct QuietKey(HKEY);
 
+/// The profile as Windows saved it: in the value `Data` of the only key
+/// under [`STORE_KEYS`]' first one that is there. The way it is saved is
+/// undocumented, so anything unexpected is an error, in words for the log:
+/// what is there, and when Windows wrote it (Unix time, as the log's lines).
+pub fn saved() -> Result<String, String> {
+    let key = QuietKey::open_for(KEY_READ).ok_or("Windows has no key for it")?;
+    let mut name = [0u16; 256];
+    let mut len = 256;
+    let mut written = FILETIME::default();
+    // SAFETY: the key is open, and `name` and `len` outlive the call, which
+    // ends the name with a NUL.
+    unsafe {
+        RegEnumKeyExW(
+            key.0,
+            0,
+            Some(PWSTR(name.as_mut_ptr())),
+            &raw mut len,
+            None,
+            None,
+            None,
+            Some(&raw mut written),
+        )
+    }
+    .ok()
+    .map_err(|err| format!("nothing under its key ({:#010x})", err.code().0))?;
+    let written = unix_seconds(written);
+    // Windows' own is a few hundred bytes; a longer one isn't it.
+    let mut bytes = [0u8; 4096];
+    let mut size = 4096;
+    // SAFETY: both strings are NUL-terminated, `bytes` holds `size` bytes,
+    // and all of them outlive the call.
+    unsafe {
+        RegGetValueW(
+            key.0,
+            PCWSTR(name.as_ptr()),
+            w!("Data"),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(bytes.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    }
+    .ok()
+    .map_err(|err| {
+        format!(
+            "no value that can be read ({:#010x}), its key written at {written}",
+            err.code().0
+        )
+    })?;
+    let bytes = bytes.get(..size as usize).unwrap_or_default();
+    saved_profile(bytes).ok_or_else(|| format!("{}, written at {written}", why_no_name(bytes)))
+}
+
+/// A Windows time (100 ns since 1601) in Unix seconds.
+fn unix_seconds(time: FILETIME) -> u64 {
+    let since_1601 = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    (since_1601 / 10_000_000).saturating_sub(11_644_473_600)
+}
+
 impl QuietKey {
     /// Opens the key for notifications: the first of [`STORE_KEYS`] this
     /// Windows has. `None` when it has neither (a Windows that never saved
     /// the setting).
     #[must_use]
     pub fn open() -> Option<Self> {
+        Self::open_for(KEY_NOTIFY)
+    }
+
+    fn open_for(access: REG_SAM_FLAGS) -> Option<Self> {
         STORE_KEYS.into_iter().find_map(|path| {
             let mut key = HKEY::default();
             // SAFETY: valid root, NUL-terminated path, and an out pointer
             // that outlives the call.
             let opened =
-                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY, &raw mut key) };
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path, None, access, &raw mut key) };
             opened.is_ok().then_some(Self(key))
         })
     }

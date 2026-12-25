@@ -203,6 +203,12 @@ describe("Warm screen", () => {
     expect(setEvening).toHaveBeenLastCalledWith(4, null);
   });
 
+  it("says its hours as every other time, not as the browser's field does (KD-251)", () => {
+    render(<WarmWidget id={1} size="L" calendar={{ ...calendar, locale: "en-US", hour12: true }} core={coreWith()} warm={OFF} now={NOW} />);
+    const said = screen.getByLabelText("Turn on").parentElement?.textContent.replace(/\s/g, " ");
+    expect(said).toBe("Turn on9:00 PM");
+  });
+
   it("takes a new hour once the field is left", () => {
     render(<WarmWidget id={1} size="L" calendar={calendar} core={coreWith()} warm={OFF} now={NOW} />);
     const field = screen.getByLabelText("Turn on");
@@ -236,9 +242,10 @@ describe("Uptime", () => {
   it("writes the time without the parts that are nothing", () => {
     expect(wholeSpan(NOW - since)).toBe("3d 6h 15m");
     expect(wholeSpan(3 * DAY)).toBe("3d");
-    expect(wholeSpan(40 * MINUTE)).toBe("40m");
+    expect(wholeSpan(3 * DAY + 15 * MINUTE)).toBe("3d 15m");
+    expect(wholeSpan(40 * MINUTE)).toBe("40 min");
     expect(hoursText(12.6 * HOUR)).toBe("13h");
-    expect(hoursText(40 * MINUTE)).toBe("40m");
+    expect(hoursText(40 * MINUTE)).toBe("40 min");
   });
 
   it("says since when, by weekday while that is clear", () => {

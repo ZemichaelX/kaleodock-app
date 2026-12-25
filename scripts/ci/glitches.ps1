@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Still.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
@@ -832,7 +832,7 @@ $script:rates = [Collections.Generic.List[double]]::new()
 $script:traced = [Collections.Generic.HashSet[string]]::new()
 try {
     Note "## $Name"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
     function Start-Watched {
@@ -1281,10 +1281,19 @@ try {
             Note "- the dock at rest on the left edge matches a caption by at most $($most.ToString('0.00')); frames are judged from there"
         } catch { Stopped 'hover, left edge' $_ }
 
-        # 9. The dock going from edge to edge while it runs.
+        # 9. The dock going from edge to edge while it runs. Windows moves
+        # the windows on the desktop as the work area changes; the backdrop
+        # must not follow (Still.cs), or its end is taken for the dock's.
         try {
             Note ''
             Note "### $Name, from edge to edge"
+            $under = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+            $was = [KaleoCi.Still]::State($under)
+            [void][KaleoCi.Still]::Push($under, 70)
+            $held = [KaleoCi.Still]::State($under)
+            if (-not $held[0] -or $held[1] -le $was[1] -or $held[2] -gt $was[2]) {
+                throw "the backdrop does not keep its place (held $($held[0]), refused $($was[1]) then $($held[1]) moves, stood elsewhere $($was[2]) then $($held[2]) times), so its end could be taken for the dock's"
+            }
             Move-Pointer 5 5
             Start-Sleep -Milliseconds 500
             foreach ($pair in @('left', 'right'), @('top', 'bottom')) {
@@ -1294,6 +1303,8 @@ try {
                     Watch-EdgeChange $pair[1] $pair[0]
                 }
             }
+            $now = [KaleoCi.Still]::State($under)
+            Note "- the backdrop meanwhile: refused $($now[1] - $held[1]) moves, stood elsewhere $($now[2] - $held[2]) times"
         } catch { Stopped 'edge change' $_ }
     }
     }

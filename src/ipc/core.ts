@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { lazy } from "react";
 import { commands, events } from "./bindings";
+import type { Solid } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
@@ -12,8 +13,8 @@ import type { SolidSource } from "../styles/solid";
 import type { ZoneSource } from "../zone/zone";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
-import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
-import type { WeatherCore } from "../widgets/WeatherWidget";
+import type { NowPlayingCore } from "../widgets/nowPlaying";
+import type { WeatherCore } from "../widgets/useWeather";
 import type { LocalCore } from "../widgets/local/core";
 import type { CommandCore } from "../widgets/local/commands";
 import type { SavedCore, Unsaved } from "../widgets/local/saved";
@@ -49,6 +50,7 @@ import type {
   AppIcon,
   ControlView_Serialize as ControlView,
   PanelOpener,
+  PageFit,
   PanelView,
   PxRect,
   RadioTile,
@@ -61,6 +63,7 @@ import type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -116,6 +119,7 @@ export type {
   AppIcon,
   ControlView,
   PanelOpener,
+  PageFit,
   PanelView,
   PxRect,
   RadioTile,
@@ -128,6 +132,7 @@ export type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -188,6 +193,8 @@ export interface DockCore extends IconSource {
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
+  /** The page in its window, for the log: its sizes, the scale and how far it reaches past the window (KD-265). */
+  reportPageFit?: (fit: PageFit) => Promise<void>;
   /** How far from the dock's end the tray begins, in physical px. */
   reportTray: (px: number) => Promise<void>;
   /** The dock was launched again while running. */
@@ -219,6 +226,17 @@ export interface DockCore extends IconSource {
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+  /**
+   * A file is being dragged over the dock, at this point of the page (CSS
+   * pixels), or has left it or been dropped (`null`). Told only when the
+   * file has moved.
+   */
+  onFileOver?: (listener: (at: { x: number; y: number; visit: number } | null) => void) => Promise<() => void>;
+  /**
+   * The app whose icon the dragged file is on, with its slot (physical
+   * px), or `null` for none. A rest there brings its window forward.
+   */
+  fileOnIcon?: (key: string | null, anchor: PxRect | null, visit: number) => Promise<void>;
   /** The app's tooltip beside its slot (physical px); not while a menu or previews show. */
   showTooltip: (key: string, anchor: PxRect) => Promise<void>;
   /** The pointer left or pressed: the tooltip goes. */
@@ -259,6 +277,8 @@ export interface WindowsTrayCore {
   needed: () => Promise<boolean>;
   /** The pointer came onto the tile (`true`) or left it. */
   pointer: (on: boolean) => Promise<void>;
+  /** Enter (`keyboard`) or a tap or click on the tile: the taskbar comes up. */
+  open: (keyboard: boolean) => Promise<void>;
 }
 
 /** What the tray tiles ask of the core. */
@@ -395,8 +415,8 @@ export interface FlyoutCore {
 export interface SwitcherCore {
   getSwitcher: () => Promise<SwitcherView | null>;
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
-  /** Switcher `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
-  switcherDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
+  switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -433,6 +453,7 @@ export const tauriCore: DockCore = {
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
+  reportPageFit: (fit) => commands.reportPageFit(fit),
   reportTray: (px) => commands.reportTray(px),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
@@ -465,6 +486,13 @@ export const tauriCore: DockCore = {
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
+  // The core speaks in the window's physical pixels.
+  onFileOver: (listener) =>
+    events.dockDragOver.listen(({ payload }) => {
+      const ratio = window.devicePixelRatio || 1;
+      listener(payload ? { x: (payload.x ?? 0) / ratio, y: (payload.y ?? 0) / ratio, visit: payload.visit } : null);
+    }),
+  fileOnIcon: (key, anchor, visit) => commands.dockDragIcon(key, anchor, visit),
   showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
   hideTooltip: () => commands.hideTooltip(),
   getDragThreshold: () => commands.getDragThreshold(),
@@ -477,14 +505,17 @@ export const tauriCore: DockCore = {
     }),
 };
 
-/** Windows' transparency effects, for every page. */
-export const tauriSolid: SolidSource = {
-  getSolid: () => commands.getSolid(),
+/**
+ * What is drawn solid, for every page: for Settings and the license window
+ * (`windows`) also where Windows' blur stays black.
+ */
+export const tauriSolid = (page: keyof Solid): SolidSource => ({
+  getSolid: async () => (await commands.getSolid())[page],
   onSolid: (listener) =>
     events.solidChanged.listen((event) => {
-      listener(event.payload);
+      listener(event.payload[page]);
     }),
-};
+});
 
 /** The PC's clock and its time zone, for every page. */
 export const tauriZone: ZoneSource = {
@@ -576,7 +607,7 @@ export const tauriSwitcherCore: SwitcherCore = {
     events.switcherChanged.listen((event) => {
       listener(event.payload);
     }),
-  switcherDrawn: (seq, width, height) => commands.switcherDrawn(seq, width, height),
+  switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
 };
 
 export const tauriTray: TrayCore = {
@@ -616,6 +647,7 @@ export const tauriTray: TrayCore = {
   windowsTray: {
     needed: () => commands.windowsTrayNeeded(),
     pointer: (on) => commands.windowsTrayPointer(on),
+    open: (keyboard) => commands.windowsTrayOpen(keyboard),
   },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
@@ -673,6 +705,20 @@ const tauriShelf: ShelfCore = {
   takeDropped: () => {
     void commands.shelfTakeDropped();
   },
+  // Where a dropped file is taken, so a dragged one is told "copy" there
+  // and nowhere else (src/shelf/dropPlaces.ts).
+  placesAsked: (hear) =>
+    events.dropPlacesAsked.listen(() => {
+      hear();
+    }),
+  sayPlaces: (places) => {
+    void commands.dropPlaces(places);
+  },
+  // The dock's page is told where a dragged file is, each time it moves.
+  fileMoved: (hear) =>
+    events.dockDragOver.listen(({ payload }) => {
+      if (payload) hear();
+    }),
   openFlyout: (anchor, keyboard) => {
     void commands.openShelf(anchor, keyboard);
   },
@@ -1301,6 +1347,13 @@ export const tauriWidgetsCore: WidgetsCore = {
       pinDropped: () => {
         void commands.pinDropped();
       },
+      placesAsked: (hear) =>
+        events.dropPlacesAsked.listen(() => {
+          hear();
+        }),
+      sayPlaces: (places) => {
+        void commands.dropPlaces(places);
+      },
     },
     agenda: {
       read: () => commands.readAgenda(),
@@ -1418,6 +1471,14 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // When Do Not Disturb ends by itself, for the Island's "Until 21:49".
+  quietUntil: {
+    read: () => commands.islandQuietUntil(),
+    listen: (listener) =>
+      events.islandQuietUntil.listen((event) => {
+        listener(event.payload);
+      }),
+  },
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
   // A Scene that starts with a timer came on: the Island's page starts it.
@@ -1503,6 +1564,10 @@ export const tauriLicenseCore: LicenseCore = {
   open: (link) => {
     void commands.openLicenseLink(link).catch(() => undefined);
   },
+  onStartedAgain: (listener) =>
+    events.dockPulse.listen(() => {
+      listener();
+    }),
 };
 
 /** A command the page doesn't wait for. */

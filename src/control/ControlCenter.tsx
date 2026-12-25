@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { ClockFlyout } from "../clock/ClockFlyout";
 import { HiddenIcons } from "../tray/HiddenIcons";
@@ -8,16 +8,17 @@ import type { IconName } from "../design/icons";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import type { ControlCore, ControlView, PanelCore, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { later } from "./later";
 import { batteryLine, networkTile, outputLabels } from "./text";
 import "./ControlCenter.css";
 
 // The notifications list, loaded when the bell first opens it: most
 // sessions never do, and the popups' window is lighter without it.
-const BellPanel = lazy(() => import("../notifications/BellPanel"));
+const BellPanel = later(() => import("../notifications/BellPanel"));
 // And the File shelf's flyout, when its tile first opens it.
-const ShelfPanel = lazy(() => import("../shelf/ShelfWidget"));
+const ShelfPanel = later(() => import("../shelf/ShelfWidget"));
 // And the keyboard layouts, when the language tile first opens them.
-const LanguagePanel = lazy(() => import("../language/LanguagePanel"));
+const LanguagePanel = later(() => import("../language/LanguagePanel"));
 
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
@@ -202,13 +203,15 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
   const outputs = control?.outputs ?? [];
   const labels = outputLabels(outputs);
   const battery = tray.battery;
+  // As the Island and the bell: a bell while off, crossed out while on (KD-278).
+  const quietGlyph: IconName = tray.quiet.on ? "bell-off" : "bell";
   const wifi = tray.wifi;
   const warm = control?.warmScreen ?? false;
   // Wi-Fi's own bars while it is in use; the full drawing while it is on
   // with nothing to measure.
   const wifiGlyph: IconName = !(network.kind === "wifi" && network.on)
     ? "wifi-off"
-    : wifi && wifi.state !== "wired" && wifi.state !== "off"
+    : wifi && wifi.state !== "wired" && wifi.state !== "off" && wifi.state !== "online"
       ? networkIcon(wifi)
       : "wifi";
   return (
@@ -216,6 +219,8 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
       <div className="cc-tiles">
         {network.kind === "ethernet" ? (
           <Tile glyph="router" name="Ethernet" detail={network.detail} opens onClick={settings("ethernet")} />
+        ) : network.kind === "online" ? (
+          <Tile glyph="globe" name={network.name} detail={network.detail} opens onClick={settings("network")} />
         ) : (
           <Tile
             glyph={wifiGlyph}
@@ -256,7 +261,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         <Tile glyph="plane" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
         {tray.quiet.windows || tray.quiet.pending ? (
           <Tile
-            glyph="bell-off"
+            glyph={quietGlyph}
             name="Do not disturb"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
@@ -266,9 +271,10 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         ) : (
           // Windows' own switch can't be reached on this PC: Kaleo keeps
           // its own alerts quiet, and Windows' setting is one click away.
+          // "Kaleo quiet": the long name was cut beside the link (KD-231).
           <Tile
-            glyph="bell-off"
-            name="Kaleo Dock quiet"
+            glyph={quietGlyph}
+            name="Kaleo quiet"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
             onClick={() => void core.setQuiet(!tray.quiet.on)}
@@ -591,19 +597,13 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
       {panel.kind === "hidden" && <HiddenIcons core={core} />}
       {panel.kind === "notifications" && core.notifications ? (
-        <Suspense fallback={null}>
-          <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
-        </Suspense>
+        <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
       ) : null}
       {panel.kind === "shelf" && core.shelf ? (
-        <Suspense fallback={null}>
-          <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
-        </Suspense>
+        <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
       ) : null}
       {panel.kind === "language" && core.language ? (
-        <Suspense fallback={null}>
-          <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
-        </Suspense>
+        <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
       ) : null}
     </section>
   );

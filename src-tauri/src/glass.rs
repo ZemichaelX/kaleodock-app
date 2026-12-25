@@ -26,8 +26,8 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_tone, looked, scene, scene_on, settings, settle_dock,
-    start, tray_begins, widget_looks,
+    ask_dark, choose_style, choose_tone, dock_tone, dock_well, looked, scene, scene_on, settings,
+    settle_dock, start, tray_begins, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -179,8 +179,8 @@ mod win {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
-        Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
-        ToneChoice, desk_guard, fine_size, frost, screen_cells,
+        Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small, Surface,
+        TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
@@ -229,7 +229,7 @@ mod win {
         tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
-        widgets: Looks,
+        widgets: Looks<Vec<InTone>>,
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
@@ -427,7 +427,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned) = with(|state| {
+        let (before, after, look, toned, tray) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -443,10 +443,10 @@ mod win {
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned)
+            (before, state.view(), look, toned, state.tray)
         });
         if toned || before != after {
-            info!(?look, "glass: the dock's look");
+            info!(?look, tray, "glass: the dock's look");
         }
         if before != after {
             tell(app, after);
@@ -464,18 +464,41 @@ mod win {
         with(|state| state.dock_look.map(|look| look.tone))
     }
 
-    /// The look of each widget, given what it is and where (physical
-    /// pixels). `None` is as the desk is, on the style's own glass.
+    /// The well another app's tray icon needs on the dock as it looks now,
+    /// when the icon is a glyph in one flat `ink`: none where it can be
+    /// seen on the dock's glass there (`Desk::well_for`), and none before
+    /// the dock was looked at.
+    pub fn dock_well(ink: [u8; 3]) -> Option<Well> {
+        with(|state| {
+            let (Some((desk, _)), Some(look)) = (&state.desk, state.dock_look) else {
+                return None;
+            };
+            // The tray's end only, where the icons stand. With a widget
+            // pinned the dock's own lines span all of it, and over a
+            // mixed wallpaper an icon would get a well for a spot it
+            // doesn't stand on (lane 2's reading of this).
+            let dock = Surface {
+                shows: Shows::Dock(Vec::new(), state.tray),
+                area: state.dock_area,
+            };
+            desk.well_for(&dock, look, ink)
+        })
+    }
+
+    /// The look of each widget on the desktop, given what it is and where
+    /// (physical pixels): one tone for all of them ([`together`]). `None` is
+    /// as the desk is, on the style's own glass.
     pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<TextLook>> {
         with(|state| {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
             };
-            let looks = state.widgets.of(widgets, |widget| {
-                let look = desk.look(widget);
-                debug!(?widget, ?look, "glass: a widget's look");
-                look
+            let each = state.widgets.of(widgets, |widget| {
+                let looks = desk.look_in_each(widget);
+                debug!(?widget, ?looks, "glass: a widget's look in each tone");
+                looks
             });
+            let looks = together(&each);
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,

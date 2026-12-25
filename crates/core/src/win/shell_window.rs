@@ -93,6 +93,23 @@ pub enum ShellEvent {
     BandAnswered,
     /// The PC's clock or its time zone was set, by the user or by Windows.
     TimeSet,
+    /// Posted by the dock to itself: look again whether an app has the
+    /// whole screen (KD-211: Windows' notice alone isn't enough).
+    FullscreenLook,
+    /// Told by the window tracker while the dock has stepped back for a
+    /// full-screen app: a window went, hid or gave up the front, so the
+    /// dock looks now whether the app still has the screen.
+    FullscreenStirred,
+    /// Told by the window tracker when a clear, click-through window came
+    /// over the whole of a screen (an overlay started after the dock): the
+    /// dock asks again whether an app has the screen, and guards for one
+    /// that starts under it (KD-346). The dock tells it itself too, when
+    /// an ask's answer came back while it was busy.
+    FullscreenAsk,
+    /// A look for a full-screen app came back while the dock was busy, so
+    /// its answer was lost: the dock looks once more (KD-353). As every
+    /// event here it is tried again each turn until the dock is free.
+    FullscreenLookAgain,
 }
 
 impl ShellEvent {
@@ -117,6 +134,10 @@ impl ShellEvent {
             Self::TaskbarInFront => 17,
             Self::BandAnswered => 18,
             Self::TimeSet => 19,
+            Self::FullscreenLook => 20,
+            Self::FullscreenStirred => 21,
+            Self::FullscreenAsk => 22,
+            Self::FullscreenLookAgain => 23,
         }
     }
 
@@ -141,6 +162,10 @@ impl ShellEvent {
             17 => Self::TaskbarInFront,
             18 => Self::BandAnswered,
             19 => Self::TimeSet,
+            20 => Self::FullscreenLook,
+            21 => Self::FullscreenStirred,
+            22 => Self::FullscreenAsk,
+            23 => Self::FullscreenLookAgain,
             _ => return None,
         })
     }
@@ -445,6 +470,10 @@ mod tests {
             ShellEvent::TaskbarInFront,
             ShellEvent::BandAnswered,
             ShellEvent::TimeSet,
+            ShellEvent::FullscreenLook,
+            ShellEvent::FullscreenStirred,
+            ShellEvent::FullscreenAsk,
+            ShellEvent::FullscreenLookAgain,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

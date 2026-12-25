@@ -4,7 +4,7 @@
 //! Every page follows [`ScenesChanged`]: the Scene's accent is Figma's
 //! Scene mode, `data-scene` on the page's root (`src/scenes/follow.ts`).
 
-use kaleo_core::scenes::auto::When;
+use kaleo_core::scenes::auto::{Kind, When};
 use kaleo_core::scenes::{SceneId, ScenesSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -18,9 +18,67 @@ mod win;
 pub use auto::{apps_changed, look as time_set};
 #[cfg(windows)]
 pub use win::{
-    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, pins_saved, quiet_reached,
-    set_games, set_keys, set_quiet, set_when, start, switch, take_over_quiet,
+    Hint, answered, away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed,
+    pins_saved, quiet_reached, say_hint, set_games, set_keys, set_quiet, set_when, start, switch,
+    take_hint, take_over_quiet,
 };
+
+/// What the first Scene that turned on by itself says, once no app has the
+/// whole screen: why it came and the way back (KD-292). A toast's title is
+/// one line, its text two.
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has toasts"))]
+#[derive(Debug, PartialEq, Eq)]
+struct SelfHint {
+    title: String,
+    text: &'static str,
+    go_back: bool,
+    /// The button that stops it.
+    not_again: &'static str,
+}
+
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has toasts"))]
+impl SelfHint {
+    /// `still_on`: the Scene is on, for the reason it came with. `alt_0`:
+    /// that key goes back to what was on before. `None` when there is
+    /// nothing to say any more: the user set it, and it came and went.
+    fn new(scene: SceneId, why: Kind, still_on: bool, alt_0: bool) -> Option<Self> {
+        let title = format!("{} turned on by itself", scene.name());
+        match (why, still_on) {
+            (Kind::Game, true) => Some(Self {
+                title,
+                text: if alt_0 {
+                    "It does that with a full-screen game. Alt+0 goes back to your desktop."
+                } else {
+                    "It does that with a full-screen game."
+                },
+                go_back: true,
+                not_again: "Not for games",
+            }),
+            (Kind::Game, false) => Some(Self {
+                title: format!("{} was on while you played", scene.name()),
+                text: "It turns on by itself with a full-screen game.",
+                go_back: false,
+                not_again: "Not for games",
+            }),
+            (Kind::App | Kind::Time, true) => Some(Self {
+                title,
+                text: match (why, alt_0) {
+                    (Kind::App, true) => {
+                        "The app you chose for it is open. Alt+0 goes back to your desktop."
+                    }
+                    (Kind::App, false) => "The app you chose for it is open.",
+                    (_, true) => {
+                        "This is the time you chose for it. Alt+0 goes back to your desktop."
+                    }
+                    (_, false) => "This is the time you chose for it.",
+                },
+                go_back: true,
+                not_again: "Not by itself",
+            }),
+            (Kind::App | Kind::Time, false) => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +128,8 @@ pub struct SceneView {
     pub quiet: bool,
     /// When it turns on by itself; `null` for never.
     pub when: Option<SceneWhen>,
+    /// The widgets it starts with in this build, by name.
+    pub starts: Vec<String>,
 }
 
 /// When a Scene turns on by itself.
@@ -146,6 +206,11 @@ impl ScenesView {
                         id: id.into(),
                         quiet: scene.quiet,
                         when: scene.when.map(Into::into),
+                        starts: id
+                            .comes_with()
+                            .iter()
+                            .map(|kind| kind.name().to_owned())
+                            .collect(),
                     }
                 })
                 .collect(),
@@ -259,7 +324,34 @@ pub fn open_scenes(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    use kaleo_core::widgets::WidgetKind;
+
     use super::*;
+
+    #[test]
+    fn the_first_scene_by_itself_says_why_and_how_to_go_back() {
+        let hint = |why, on, alt_0| SelfHint::new(SceneId::Game, why, on, alt_0);
+        let game = hint(Kind::Game, true, true);
+        assert!(game.as_ref().is_some_and(|hint| hint.go_back
+            && hint.not_again == "Not for games"
+            && hint.title == "Game turned on by itself"
+            && hint.text.contains("Alt+0")));
+        // Another app has the key, or a Scene was on before.
+        assert!(hint(Kind::Game, true, false).is_some_and(|hint| !hint.text.contains("Alt+0")));
+        // The game is closed, and the Scene went with it: nothing to go back
+        // from.
+        assert!(
+            hint(Kind::Game, false, true)
+                .is_some_and(|hint| !hint.go_back && hint.not_again == "Not for games")
+        );
+        for why in [Kind::App, Kind::Time] {
+            assert!(
+                hint(why, true, true)
+                    .is_some_and(|hint| hint.go_back && hint.not_again == "Not by itself")
+            );
+            assert_eq!(hint(why, false, true), None);
+        }
+    }
 
     #[test]
     fn a_page_sees_the_scenes_in_the_order_of_their_keys() {
@@ -273,6 +365,14 @@ mod tests {
         assert_eq!(view.taken, [3]);
         let ids: Vec<SceneId> = view.scenes.iter().map(|one| one.id.into()).collect();
         assert_eq!(ids, SceneId::ALL);
+        assert_eq!(view.scenes[0].starts, ["Focus timer", "Next event"]);
+        let github = WidgetKind::GithubPulls.offered();
+        let code: &[&str] = if github {
+            &["CPU", "Clock", "GitHub PRs", "GitHub CI"]
+        } else {
+            &["CPU", "Clock"]
+        };
+        assert_eq!(view.scenes[5].starts, code);
         let quiet: Vec<SceneName> = view
             .scenes
             .iter()

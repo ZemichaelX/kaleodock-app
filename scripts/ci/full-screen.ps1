@@ -16,7 +16,19 @@
 # game), on each dock edge, with a second one that comes and goes ten
 # times over it; one in real exclusive full screen (Direct3D 9), where
 # this PC can make one; a video in full screen in a browser window; and a
-# topmost one, as a slide show is.
+# topmost one, as a slide show is. Over each kind a toast and an Island
+# moment fall due (KD-211: they came over all of them).
+#
+# For each window the check also notes what Windows' own
+# SHQueryUserNotificationState says, which the app must not depend on
+# (KD-211: on CI's Windows it never said "full screen", not even for
+# exclusive Direct3D), and any other window of Kaleo's that stands above
+# the full-screen one. A kind this PC can't make is NOT JUDGED, and the
+# verdict says how many were.
+#
+# And one window that is not full screen though it reaches every edge: a
+# maximised one with a resize frame and no title bar, with the dock hidden
+# automatically. The dock takes no notice of it and comes in at the edge.
 #
 # -Expect caught runs the test build with the fault put back
 # (fullscreen-ignored: the dock takes no notice of a full-screen app) and
@@ -47,8 +59,94 @@ public static class Full {
     delegate bool EnumProc(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd, int index);
+    // GWL_STYLE.
+    public static uint StyleOf(IntPtr hwnd) { return unchecked((uint)GetWindowLongW(hwnd, -16)); }
+    public static uint StyleOf(IntPtr hwnd, int index) { return unchecked((uint)GetWindowLongW(hwnd, index)); }
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint how);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Box box);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int Left, Top, Right, Bottom; }
+    // What Windows itself says about showing notifications now, as a word.
+    public static string ShellState() {
+        int state;
+        int hr = SHQueryUserNotificationState(out state);
+        if (hr != 0) return "no answer (0x" + hr.ToString("x8") + ")";
+        string[] names = { "?", "not present", "busy", "Direct3D full screen", "presentation", "accepts notifications", "quiet time", "app" };
+        return (state > 0 && state < names.Length ? names[state] : "?") + " (" + state + ")";
+    }
+    // The shown windows of process `pid` that stand above the first of
+    // `full` in Windows' order, on the screen and larger than a few
+    // pixels: what of Kaleo's is over a full-screen window.
+    public static string[] Above(IntPtr[] full, uint pid) {
+        var found = new System.Collections.Generic.List<string>();
+        // GW_HWNDNEXT: the next window down.
+        for (IntPtr hwnd = GetTopWindow(IntPtr.Zero); hwnd != IntPtr.Zero; hwnd = GetWindow(hwnd, 2)) {
+            if (Array.IndexOf(full, hwnd) >= 0) break;
+            if (!IsWindowVisible(hwnd) || PidOf(hwnd) != pid) continue;
+            int cloaked;
+            // DWMWA_CLOAKED: there, but not drawn.
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
+            Box box;
+            if (!GetWindowRect(hwnd, out box)) continue;
+            int w = box.Right - box.Left, h = box.Bottom - box.Top;
+            if (w < 8 || h < 8) continue;
+            found.Add("'" + TitleOf(hwnd) + "' (" + ClassOf(hwnd) + ") " + w + "x" + h + " at " + box.Left + "," + box.Top);
+        }
+        return found.ToArray();
+    }
+    // Every shown top-level window that reaches the screen, from the top
+    // one down: its handle, process, class, title, place and whether it
+    // is topmost or cloaked. For reading what still stands over the
+    // screen when something of Kaleo's has not come back.
+    public static string[] Over(int width, int height) {
+        var found = new System.Collections.Generic.List<string>();
+        var names = new System.Collections.Generic.Dictionary<uint, string>();
+        for (IntPtr hwnd = GetTopWindow(IntPtr.Zero); hwnd != IntPtr.Zero; hwnd = GetWindow(hwnd, 2)) {
+            if (!IsWindowVisible(hwnd)) continue;
+            Box box;
+            if (!GetWindowRect(hwnd, out box)) continue;
+            if (box.Right <= 0 || box.Bottom <= 0 || box.Left >= width || box.Top >= height) continue;
+            uint pid = PidOf(hwnd);
+            string name;
+            if (!names.TryGetValue(pid, out name)) {
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { name = "?"; }
+                names[pid] = name;
+            }
+            int cloaked;
+            bool hidden = DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0;
+            // GWL_EXSTYLE, WS_EX_TOPMOST.
+            bool topmost = (StyleOf(hwnd, -20) & 0x8) != 0;
+            bool fills = box.Left <= 0 && box.Top <= 0 && box.Right >= width && box.Bottom >= height;
+            found.Add("0x" + hwnd.ToInt64().ToString("x") + " pid " + pid + " " + name + " '" + ClassOf(hwnd) + "' '" + TitleOf(hwnd) + "' " + box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom
+                + " style 0x" + StyleOf(hwnd, -16).ToString("x8") + " exstyle 0x" + StyleOf(hwnd, -20).ToString("x8") + (topmost ? " topmost" : "") + (hidden ? " cloaked" : "") + (fills ? " FILLS THE SCREEN" : ""));
+        }
+        return found.ToArray();
+    }
+    // One window, for a print: NULL, or its handle, process, class,
+    // title, place, extended style and whether it is cloaked.
+    public static string Describe(IntPtr hwnd) {
+        if (hwnd == IntPtr.Zero) return "NULL (no window)";
+        uint pid = PidOf(hwnd);
+        string name;
+        try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { name = "?"; }
+        Box box;
+        string place = GetWindowRect(hwnd, out box) ? box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom : "no place";
+        int cloaked;
+        bool hidden = DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0;
+        return "0x" + hwnd.ToInt64().ToString("x") + " pid " + pid + " " + name + " '" + ClassOf(hwnd) + "' '" + TitleOf(hwnd) + "' " + place
+            + " exstyle 0x" + StyleOf(hwnd, -20).ToString("x8") + (IsWindowVisible(hwnd) ? "" : " not shown") + (hidden ? " cloaked" : "");
+    }
     // WM_CLOSE, as the window's own close button sends.
     public static void Close(IntPtr hwnd) { PostMessageW(hwnd, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // SWP_NOZORDER | SWP_NOACTIVATE: smaller, in the same place in front.
+    public static bool Shrink(IntPtr hwnd) { return SetWindowPos(hwnd, IntPtr.Zero, 120, 80, 900, 600, 0x0004 | 0x0010); }
+    // Over the whole screen again, as a game that fills it late does.
+    public static bool Grow(IntPtr hwnd, int width, int height) { return SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0004 | 0x0010); }
     public static uint PidOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
     public static string TitleOf(IntPtr hwnd) { var text = new StringBuilder(256); GetWindowTextW(hwnd, text, 256); return text.ToString(); }
     public static string ClassOf(IntPtr hwnd) { var name = new StringBuilder(128); GetClassNameW(hwnd, name, 128); return name.ToString(); }
@@ -80,6 +178,11 @@ $Tree = [Windows.Automation.TreeScope]
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:notes = [System.Collections.Generic.List[string]]::new()
+$script:unjudged = [System.Collections.Generic.List[string]]::new()
+$script:hideWas = $null
+$script:islandDue = $false
+$script:caseFrom = 0
+$script:pointPrints = 0
 $script:shots = 0
 
 function Note([string]$Line) { Write-Host $Line; $script:notes.Add($Line) }
@@ -98,6 +201,11 @@ function Fail([string]$Line) {
     }
 }
 function Pass([string]$Line) { Write-Host "  ok   $Line" }
+# A case this PC can't stage: said so, counted, and never a pass.
+function Skip-Case([string]$Name, [string]$Why) {
+    Note "  NOT JUDGED: $Name. $Why"
+    $script:unjudged.Add($Name)
+}
 
 function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
 function Get-Named([string]$Title) { [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) }
@@ -114,24 +222,33 @@ function Send-Cue([string]$Name) {
 }
 
 # A dock tile: its centre, and the point at the screen's edge under it.
+# A dock that has just changed edges, or comes in from hiding, slides: its
+# tile is then named at a place it doesn't stay at, even off the screen, and
+# everything looked at there afterwards is wrong (KD-310). So the box counts
+# once all of it is on the screen and two looks 150 ms apart agree.
 function Get-TilePoints([string]$Edge) {
     $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
-    $script:tile = $null
-    Wait-Until -TimeoutMs 10000 -What 'a dock tile' -Condition {
-        $script:tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
-            Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
-        $null -ne $script:tile
-    } | Out-Null
-    $r = $script:tile.Current.BoundingRectangle
-    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $script:tileBox = $null
+    Wait-Until -TimeoutMs 10000 -What 'a dock tile that stands still on the screen' -Condition {
+        $tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
+            Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
+        if ($null -eq $tile) { return $false }
+        $first = $tile.Current.BoundingRectangle
+        Start-Sleep -Milliseconds 150
+        $script:tileBox = $tile.Current.BoundingRectangle
+        "$first" -eq "$($script:tileBox)" -and -not $first.IsEmpty -and
+            $first.Left -ge 0 -and $first.Top -ge 0 -and $first.Right -le $w -and $first.Bottom -le $h
+    } | Out-Null
+    $r = $script:tileBox
+    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     $atEdge = switch ($Edge) {
         'bottom' { @{ X = $x; Y = $h - 1 } }
         'top' { @{ X = $x; Y = 0 } }
         'left' { @{ X = 0; Y = $y } }
         'right' { @{ X = $w - 1; Y = $y } }
     }
-    return [pscustomobject]@{ X = $x; Y = $y; EdgeX = $atEdge.X; EdgeY = $atEdge.Y }
+    return [pscustomobject]@{ X = $x; Y = $y; EdgeX = $atEdge.X; EdgeY = $atEdge.Y; Box = "$r"; Edge = $Edge }
 }
 
 # A full-screen window of one kind. $null, with the reason noted, where
@@ -139,8 +256,8 @@ function Get-TilePoints([string]$Edge) {
 function Start-Full([string]$Kind) {
     $pwsh = (Get-Process -Id $PID).Path
     switch ($Kind) {
-        { $_ -in 'borderless', 'topmost' } {
-            $look = if ($Kind -eq 'topmost') { 'topmost' } else { 'opaque' }
+        { $_ -in 'borderless', 'topmost', 'frame' } {
+            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } default { 'opaque' } }
             $process = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', $look
             $script:made = [IntPtr]::Zero
             Wait-Until -TimeoutMs 30000 -What "the $Kind window" -Condition {
@@ -159,7 +276,7 @@ function Start-Full([string]$Kind) {
             $word = if (Test-Path $said) { (Get-Content $said -Raw).Trim() } else { "cannot: the helper ended with $($process.ExitCode)" }
             if ($word -notmatch '^ready') {
                 if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-                Note "  NOT JUDGED: exclusive full screen. This PC makes no such window ($word)."
+                Skip-Case 'exclusive full screen' "This PC makes no such window ($word)."
                 return $null
             }
             Note "  exclusive full screen: $word"
@@ -168,7 +285,7 @@ function Start-Full([string]$Kind) {
         }
         'video' {
             $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-            if (-not $browser) { Note '  NOT JUDGED: a video in full screen. No Edge on this PC.'; return $null }
+            if (-not $browser) { Skip-Case 'a video in full screen' 'No Edge on this PC.'; return $null }
             $browserData = Join-Path $OutDir 'edge-profile'
             $page = 'file:///' + ((Join-Path $PSScriptRoot 'full-screen-video.html') -replace '\\', '/')
             $process = Start-Process $browser -PassThru -ArgumentList "--app=$page", "--user-data-dir=`"$browserData`"", '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=900,600', '--window-position=120,80'
@@ -183,12 +300,12 @@ function Start-Full([string]$Kind) {
                 Send-Click ([int](($box.Left + $box.Right) / 2)) ([int](($box.Top + $box.Bottom) / 2))
                 Wait-Until -TimeoutMs 10000 -What 'the video in full screen' -Condition { [KaleoCi.Full]::TitleOf($script:made) -match 'full screen|refused' } | Out-Null
             } catch {
-                Note "  NOT JUDGED: a video in full screen. $_"
+                Skip-Case 'a video in full screen' "$_"
                 & taskkill /PID $process.Id /T /F 2>$null | Out-Null
                 return $null
             }
             if ([KaleoCi.Full]::TitleOf($script:made) -match 'refused') {
-                Note "  NOT JUDGED: a video in full screen. The browser said: $([KaleoCi.Full]::TitleOf($script:made))"
+                Skip-Case 'a video in full screen' "The browser said: $([KaleoCi.Full]::TitleOf($script:made))"
                 & taskkill /PID $process.Id /T /F 2>$null | Out-Null
                 return $null
             }
@@ -243,12 +360,60 @@ function Watch-Full([string]$What, $Tile, [IntPtr[]]$Full, [int]$Ms) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $looks = 0
     while ($clock.ElapsedMilliseconds -lt $Ms) {
-        foreach ($wrong in (Get-Wrong $Tile $Full)) { if (-not $seen.ContainsKey($wrong)) { $seen[$wrong] = [int]$clock.ElapsedMilliseconds } }
+        foreach ($wrong in (Get-Wrong $Tile $Full)) {
+            if (-not $seen.ContainsKey($wrong)) {
+                $seen[$wrong] = [int]$clock.ElapsedMilliseconds
+                # The first time a point is not the full-screen window's:
+                # what the check looked at, and what Windows has there.
+                if ($wrong -match 'Windows finds' -and $script:pointPrints -lt 10) { $script:pointPrints++; Note "  $What, after $($clock.ElapsedMilliseconds) ms: $wrong"; Write-Points $Tile; Write-Windows }
+            }
+        }
         $looks++
         Start-Sleep -Milliseconds 30
     }
     foreach ($wrong in $seen.Keys) { Fail "$What`: $wrong (first after $($seen[$wrong]) ms)" }
     if ($seen.Count -eq 0) { Pass "$What`: nothing of Kaleo or of Windows' taskbar over it, in $looks looks over $Ms ms" }
+}
+
+# For a red run: the dock tile the check goes by (its UI Automation box
+# as read when the case began and as it reads now, and the two points
+# taken from it), and what Windows has at each point: the window
+# WindowFromPoint gives and its top-level one.
+function Write-Points($Tile) {
+    $now = 'not found'
+    try {
+        $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
+        $found = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) | Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
+        if ($found) { $now = "$($found.Current.BoundingRectangle)" }
+    } catch { $now = "could not be read ($($_.Exception.Message))" }
+    Note "    the tile's box when the case began: $($Tile.Box); now: $now; the dock's edge then: $($Tile.Edge); the dock's window: $([KaleoCi.Full]::Describe((Get-DockHwnd)))"
+    foreach ($at in @(@{ X = $Tile.X; Y = $Tile.Y; What = 'the tile' }, @{ X = $Tile.EdgeX; Y = $Tile.EdgeY; What = "the screen's edge under it" })) {
+        $point = New-Object KaleoCi.Native+POINT
+        $point.X = $at.X; $point.Y = $at.Y
+        $raw = [KaleoCi.Native]::WindowFromPoint($point)
+        $root = [KaleoCi.Native]::GetAncestor($raw, 2)
+        Note "    at $($at.What) ($($at.X),$($at.Y)) Windows gives: $([KaleoCi.Full]::Describe($raw)); its top-level window: $([KaleoCi.Full]::Describe($root))"
+    }
+}
+
+# Every shown window that reaches the screen, the top one first.
+function Write-Windows {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    Note "    the windows over the screen, the top one first:"
+    foreach ($window in [KaleoCi.Full]::Over($w, $h)) { Note "      $window" }
+}
+
+# For a red run: what still stands over the screen when the dock or the
+# Island has not come back, and what the dock logged since the case
+# began. A print, not a judgement.
+function Write-Stayed($Tile) {
+    Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState())"
+    if ($Tile) { Write-Points $Tile }
+    Write-Windows
+    Note "  the dock's log since the case began:"
+    (Read-LogSince $script:caseFrom) -split "`n" |
+        Where-Object { $_ -match 'island|toast:|quiet|moments|full-screen app|still fills|asked again|own look' -and $_ -notmatch 'own full-screen answer|surface spans|surface at rest|surface on its way' } |
+        Select-Object -Last 40 | ForEach-Object { Note "    $("$_".Trim())" }
 }
 
 # After the full-screen window has gone: the dock on top again within a
@@ -264,35 +429,162 @@ function Assert-Back([string]$What, $Tile, $Clock, [bool]$Island) {
     if ($dockAt -lt 0) { Fail "$What`: the dock is not back on top 5 s after the window has gone" }
     elseif ($dockAt -gt 1000) { Fail "$What`: the dock was back on top after $dockAt ms, the limit is 1000" }
     else { Pass "$What`: the dock was back on top after $dockAt ms" }
+    if ($dockAt -lt 0) { Write-Stayed $Tile }
     if ($Island) {
-        if ($islandAt -lt 0) { Fail "$What`: the Island is not back 5 s after the window has gone" }
+        if ($islandAt -lt 0) { Fail "$What`: the Island is not back 5 s after the window has gone"; Write-Stayed $Tile }
         elseif ($islandAt -gt 1000) { Fail "$What`: the Island was back after $islandAt ms, the limit is 1000" }
         else { Pass "$What`: the Island was back after $islandAt ms" }
     }
     if (Test-TaskbarVisible) { Fail "$What`: Windows' taskbar shows after the window has gone" }
 }
 
-# One full-screen window from start to end. -Whole also sends a toast and
-# an Island moment while it is there, clicks at the screen's edge, and has
-# a second full-screen window come and go ten times.
-function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [bool]$Whole) {
-    $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })"
+# What else is known about this moment, for whoever reads a red run:
+# what Windows itself says, what the dock logged, and any window of
+# Kaleo's above the full-screen one. Noted, not judged: the named
+# windows are judged in Get-Wrong.
+function Note-Moment([int]$From, [IntPtr[]]$Full) {
+    Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState())"
+    $said = @((Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'full-screen|full screen' } | Select-Object -Last 3)
+    if ($said) { foreach ($line in $said) { Note "  the dock's log: $(("$line" -replace '^\S+\s+', '').Trim())" } }
+    else { Note "  the dock's log: nothing about a full-screen app" }
+    foreach ($above in [KaleoCi.Full]::Above($Full, [uint32]$script:dockPid)) { Note "  above it, of Kaleo's (noted, not judged): $above" }
+}
+
+# The dock's own "hide" setting, as Settings writes it. Returns what it
+# was. The dock must not be running.
+function Set-DockHide([string]$Mode) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $was = if ($settings.dock.PSObject.Properties['hide']) { "$($settings.dock.hide)" } else { 'never' }
+    $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Mode -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    return $was
+}
+
+# A maximised window with a resize frame and no title bar, as the apps
+# that draw their own title bar have (Discord, Spotify), with "Hide the
+# dock automatically" on. It reaches every edge of the screen and is an
+# ordinary window all the same: the dock doesn't take it for a full-screen
+# app, and still comes in at the screen's edge (KD-211, the orchestrator's
+# case). Where this PC doesn't make such a window, nothing is judged.
+function Test-Frame {
+    $what = 'a maximised window with a resize frame and no title bar, the dock hidden automatically'
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $dock = Get-DockHwnd
+    $tile = Get-TilePoints 'bottom'
+    $in = { (Get-WindowAtPoint $tile.X $tile.Y) -eq $dock }
+    # With the pointer away the dock goes by itself.
+    Send-PointerTo 100 60
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { -not (& $in) } | Out-Null
+    } catch {
+        Skip-Case $what "The dock did not hide by itself, so the edge can't be tried: $_"
+        return
+    }
+    $from = Get-LogLength
+    $full = Start-Full 'frame'
+    try {
+        Start-Sleep -Milliseconds 2000
+        $style = [KaleoCi.Full]::StyleOf($full.Hwnd)
+        $box = Get-WindowRect $full.Hwnd
+        $zoomed = [KaleoCi.Full]::IsZoomed($full.Hwnd)
+        Note ("  the window: style 0x{0:x8}, maximised {1}, at {2},{3}-{4},{5} on a {6} x {7} screen" -f $style, $zoomed, $box.Left, $box.Top, $box.Right, $box.Bottom, $w, $h)
+        # WS_THICKFRAME, not all of WS_CAPTION, and no edge of the screen left free.
+        $staged = $zoomed -and ($style -band 0x40000) -ne 0 -and ($style -band 0xC00000) -ne 0xC00000 -and
+            $box.Left -le 0 -and $box.Top -le 0 -and $box.Right -ge $w -and $box.Bottom -ge $h
+        if (-not $staged) {
+            Skip-Case $what 'This PC did not make the window as meant (the line above).'
+            return
+        }
+        Note-Moment $from @($full.Hwnd)
+        $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'a full-screen app opened or closed' } | Select-Object -Last 1)
+        if ($said) { Fail "$what`: the dock took it for a full-screen app ($("$said".Trim()))" }
+        else { Pass "$what`: the dock's log has no `"a full-screen app opened or closed`"" }
+        if (& $in) { Fail "$what`: the dock is in over the window with the pointer away" }
+        # The pointer rests at the screen's edge: the dock comes in over it.
+        Send-PointerTo $tile.X ($h - 1)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 3000 -and -not (& $in)) { Start-Sleep -Milliseconds 10 }
+        if (& $in) { Pass "$what`: the dock came in at the screen's edge after $($clock.ElapsedMilliseconds) ms" }
+        else { Fail "$what`: the dock did not come in at the screen's edge within 3 s" }
+    } finally {
+        [void](Stop-Full $full $true)
+        Send-PointerTo 100 60
+    }
+    Start-Sleep -Milliseconds 800
+}
+
+# Gives the dock up to 3 s to go under a full-screen window that has just
+# come, and the Island the same once its timer runs, since it is on screen
+# as the window comes. Not judged here: the watch that follows fails for
+# whichever is still there.
+function Wait-Under($Tile, [IntPtr]$Full) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $Tile.X $Tile.Y) -eq $Full } | Out-Null
+    } catch { }
+    if (-not $script:islandDue) { return }
+    try {
+        Wait-Until -TimeoutMs ([Math]::Max(200, 3000 - [int]$clock.ElapsedMilliseconds)) -What 'the Island hidden under the full-screen window' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null
+        Note "  the Island was hidden $($clock.ElapsedMilliseconds) ms after the window came"
+    } catch {
+        Note "  the Island still shows $($clock.ElapsedMilliseconds) ms after the window came"
+    }
+}
+
+# The Island's moment in this check: the test build starts the Island's
+# own timer (the call a Scene with a timer makes), which Windows has no
+# part in. It used to be a switch of Do Not Disturb, and on the test
+# machine Windows answers those in its own time: 0.1 s, 2.0 s, 14.0 s,
+# then a read of 121.6 s (run 51596017160), so this job was red in every
+# run for a reason that is not a full-screen window's. Do Not Disturb has
+# jobs of its own.
+#
+# Asked for once, while a full-screen window is there: the Island must
+# wait, as it must for any moment. The timer then runs for the rest of
+# the check (180 minutes), so from here on the Island has something to
+# show: it must be hidden while every later window is there and back
+# within a second after each. A second ask leaves a running timer alone.
+# True once the dock's log says the ask arrived.
+function Send-IslandMoment {
+    if ($script:islandDue) { return $true }
+    $from = Get-LogLength
+    Send-Cue 'KaleoBench.IslandTimer'
+    try {
+        Wait-Until -TimeoutMs 10000 -What "the Island's timer asked for" -Condition { (Read-LogSince $from) -match 'island: a Scene asks for its timer' } | Out-Null
+        $script:islandDue = $true
+        Note "  the Island's own timer was asked for: a moment of the Island is due from here on"
+    } catch {
+        Note "  the test build did not take the cue for the Island's timer within 10 s. The dock's log since:"
+        (Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'bench|island' } | Select-Object -Last 8 | ForEach-Object { Note "    $("$_".Trim())" }
+    }
+    return $script:islandDue
+}
+
+# One full-screen window from start to end. -With moments also sends a
+# toast and an Island moment while it is there; -With whole clicks at the
+# screen's edge too and has a second full-screen window come and go ten
+# times. -Under says what else is on the screen, for the lines it prints.
+function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('nothing', 'moments', 'whole')] [string]$With, [string]$Under = '') {
+    $Whole = $With -eq 'whole'
+    $moments = $With -ne 'nothing'
+    $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })$(if ($Under) { ", $Under" })"
     $tile = Get-TilePoints $Edge
     $from = Get-LogLength
+    $script:caseFrom = $from
     $full = Start-Full $Kind
     if ($null -eq $full) { return }
     try {
         # Windows tells the dock, which goes under.
-        try {
-            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
-        } catch { }
+        Wait-Under $tile $full.Hwnd
         Watch-Full "$what" $tile @($full.Hwnd) 1500
-        $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'a full-screen app opened or closed' } | Select-Object -Last 1)
-        Note "  the dock's log: $(if ($said) { ("$said" -replace '^\S+\s+', '').Trim() } else { 'nothing about a full-screen app' })"
-        if ($Whole) {
+        Note-Moment $from @($full.Hwnd)
+        if ($moments) {
             # A toast of Kaleo's own: it waits.
             Send-Cue 'KaleoBench.Toast'
             Watch-Full "$what, a toast is due" $tile @($full.Hwnd) 2500
+        }
+        if ($Whole) {
             # A click on a tile's place, and at the screen's edge under it:
             # the full-screen window's, and nothing opens.
             $folders = [KaleoCi.Full]::Count('CabinetWClass')
@@ -310,67 +602,344 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [bool]$Whole) {
                 [void](Stop-Full $second $true)
                 Watch-Full "$what, the second window gone ($round of 10)" $tile @($full.Hwnd, $second.Hwnd) 300
             }
-            # An Island moment (Do not disturb goes on): it waits too, and
+        }
+        if ($moments) {
+            # An Island moment (its own timer starts): it waits too, and
             # shows once the window has gone.
-            Send-Cue 'KaleoBench.QuietAuto.On'
-            Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500
+            if (Send-IslandMoment) { Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500 }
+            else { Fail "$what`: the Island's own timer was not asked for, so no moment of the Island was due and the Island after this window is not judged" }
         }
     } finally {
         $clock = Stop-Full $full $Kill
     }
-    Assert-Back $what $tile $clock $Whole
-    if ($Whole) {
-        Send-Cue 'KaleoBench.QuietAuto.Off'
-        try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" }
+    # Once its timer runs the Island is due back after every window.
+    Assert-Back $what $tile $clock $script:islandDue
+    Start-Sleep -Milliseconds 800
+}
+
+# KD-333: a clear, click-through window over the whole screen, as a
+# recorder's or NVIDIA's overlay keeps for as long as it runs, while
+# Windows says "busy". Windows says that of such a window on some PCs
+# (the orchestrator's), and the dock took its word alone: the Island
+# went, the Scenes' keys were let go and a hidden dock stayed away, on and
+# off every few seconds, over nothing but the desktop. The runner's
+# Windows says nothing of its own for any window (KD-211), so the test
+# build is given the answer (shell=busy).
+#
+# With only the overlay there the dock stays on top and the Island on
+# screen, for ten seconds, and the dock's log has no full-screen app.
+#
+# KD-346: a borderless window under the same overlay still gets the whole
+# screen, and the dock and the Island are back within a second of its
+# going, with the overlay and Windows' word unchanged. Windows sends the
+# dock no notice for a window under such an overlay (run 51793807572), so
+# the dock has to look for itself at each change of the window in front.
+# A second one after the first is seen as the first was. Then the dock
+# starts again with no overlay and with Windows' word left as the runner
+# gives it, the overlay comes up after it, and a borderless window under
+# that one gets the screen too.
+#
+# The dock must not be running. The dock it started last is left running,
+# in $script:overlayRun (not returned: a function's stray output would
+# come back with it).
+function Start-Overlay {
+    $pwsh = (Get-Process -Id $PID).Path
+    $script:overlay = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'clear'
+    $script:made = [IntPtr]::Zero
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'the overlay' -Condition {
+            $script:made = [KaleoCi.Full]::Find('Kaleo CI over all', [uint32]$script:overlay.Id)
+            $script:made -ne [IntPtr]::Zero
+        } | Out-Null
+    } catch {
+        Stop-Overlay
+        $script:overlayWhy = "$_"
+        $script:overlay = $null
+    }
+}
+
+function Stop-Overlay {
+    if ($script:overlay -and -not $script:overlay.HasExited) { Stop-Process -Id $script:overlay.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# What the dock's log says since $From of its guard under an overlay: a
+# note, no verdict. The windows decide each case.
+function Note-Guard([int]$From) {
+    $lines = @((Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'dock: a clear window is over the whole screen|a clear window came over a screen' })
+    if ($lines.Count -eq 0) { Note "  the dock's log: nothing about a clear window over the screen" }
+    else { $lines | Select-Object -Last 4 | ForEach-Object { Note "  the dock's log: $("$_".Trim())" } }
+}
+
+function Test-Overlay([string]$Bench, [string]$Scenario) {
+    $what = 'a clear overlay over the whole screen, Windows says busy'
+    Start-Overlay
+    if ($null -eq $script:overlay) {
+        Skip-Case 'a clear overlay while Windows says busy' "The overlay's window did not come up ($script:overlayWhy)."
+        Skip-Case 'a full-screen window under a clear overlay' 'No overlay.'
+        Skip-Case 'a second full-screen window under a clear overlay' 'No overlay.'
+        Skip-Case 'a full-screen window under an overlay that started after the dock' 'No overlay.'
+        $script:overlayRun = Start-Dock $Bench $Scenario
+        Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+        $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+        return
+    }
+    $script:caseFrom = Get-LogLength
+    $guardFrom = $script:caseFrom
+    # The dock starts with the overlay there and Windows' word given.
+    $script:overlayRun = Start-Dock $Bench "$Scenario,shell=busy"
+    Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+    $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+    try {
+        # Past start-up.
+        Start-Sleep -Seconds 3
+        $tile = Get-TilePoints 'bottom'
+        $dock = Get-DockHwnd
+        # A new dock: the Island's timer is asked for again.
+        $script:islandDue = $false
+        $due = Send-IslandMoment
+        if ($due) {
+            try { Wait-Until -TimeoutMs 5000 -What 'the Island' -Condition { Test-Shown 'Kaleo Dock Island' } | Out-Null }
+            catch { Fail "$what`: the Island does not show within 5 s of its moment"; Write-Stayed $tile; $due = $false }
+        } else {
+            Skip-Case 'the Island with a clear overlay while Windows says busy' "The test build did not take the cue for the Island's timer."
+        }
+        $seen = @{}
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $looks = 0
+        while ($clock.ElapsedMilliseconds -lt 10000) {
+            $wrong = @()
+            $top = Get-WindowAtPoint $tile.X $tile.Y
+            if ($top -ne $dock) { $wrong += "at a dock tile Windows finds '$([KaleoCi.Full]::TitleOf($top))' ($([KaleoCi.Full]::ClassOf($top))), not the dock" }
+            if ($due -and -not (Test-Shown 'Kaleo Dock Island')) { $wrong += 'the Island is not on screen' }
+            if (Test-TaskbarVisible) { $wrong += "Windows' taskbar shows" }
+            foreach ($one in $wrong) { if (-not $seen.ContainsKey($one)) { $seen[$one] = [int]$clock.ElapsedMilliseconds } }
+            $looks++
+            Start-Sleep -Milliseconds 50
+        }
+        foreach ($one in $seen.Keys) { Fail "$what`: $one (first after $($seen[$one]) ms)" }
+        if ($seen.Count -eq 0) { Pass "$what`: the dock stayed on top$(if ($due) { ' and the Island on screen' }), in $looks looks over 10 s" }
+        else { Write-Stayed $tile }
+        $stepped = @((Read-LogSince $script:caseFrom) -split "`n" | Where-Object { $_ -match 'dock: a full-screen app opened or closed' }).Count
+        if ($stepped -gt 0) { Fail "$what`: the dock's log says $stepped time(s) that a full-screen app opened or closed, with none there" }
+        else { Pass "$what`: the dock's log has no full-screen app" }
+        Note-Guard $guardFrom
+        # A game under the same overlay still has the whole screen, and
+        # the dock is back after it with Windows' word unchanged. Then a
+        # second one: the dock looks again after the first has gone.
+        Test-Full 'borderless' 'bottom' $false 'nothing' 'under a clear overlay'
+        Test-Full 'borderless' 'bottom' $true 'nothing' 'under a clear overlay, the second one'
+        if ($script:overlay.HasExited) { Fail "$what`: the overlay ended during the case, so the windows under it were not under it" }
+    } catch {
+        Fail "$what`: the case stopped: $_"
+    } finally {
+        Stop-Overlay
+    }
+    # An overlay that starts after the dock, with Windows' word as the
+    # runner gives it: the dock is told of nothing but the window itself.
+    $what = 'a clear overlay that started after the dock'
+    if ($script:overlayRun.Process.HasExited) { Fail 'the dock ended during the check' }
+    Stop-Dock $Bench $script:overlayRun.Process
+    $script:overlayRun = Start-Dock $Bench $Scenario
+    Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+    $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+    # Past start-up, with nothing over the screen.
+    Start-Sleep -Seconds 3
+    $script:islandDue = $false
+    $guardFrom = Get-LogLength
+    Start-Overlay
+    if ($null -eq $script:overlay) {
+        Skip-Case 'a full-screen window under an overlay that started after the dock' "The overlay's window did not come up ($script:overlayWhy)."
+        return
+    }
+    try {
+        # The overlay's window is up; the dock hears of it as Windows
+        # tells of a shown window.
+        Start-Sleep -Milliseconds 1500
+        Note-Guard $guardFrom
+        Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState())"
+        Test-Full 'borderless' 'bottom' $false 'nothing' 'under a clear overlay that started after the dock'
+        if ($script:overlay.HasExited) { Fail "$what`: the overlay ended during the case, so the window under it was not under it" }
+    } catch {
+        Fail "$what`: the case stopped: $_"
+    } finally {
+        Stop-Overlay
+    }
+}
+
+# A full-screen window that stays open but stops filling the screen
+# (a game put in a window): Windows may say nothing, and the dock is
+# back within a second all the same (KD-211).
+function Test-Shrink([string]$Edge) {
+    $what = "borderless, dock on the $Edge edge, made smaller and left open"
+    $tile = Get-TilePoints $Edge
+    $script:caseFrom = Get-LogLength
+    $full = Start-Full 'borderless'
+    try {
+        Wait-Under $tile $full.Hwnd
+        Watch-Full "$what" $tile @($full.Hwnd) 1500
+        if (-not [KaleoCi.Full]::Shrink($full.Hwnd)) { Fail "$what`: the window could not be made smaller"; return }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Assert-Back $what $tile $clock $false
+        # Round 2B: the same window fills the screen again two seconds
+        # later, as a game does after a slow change of resolution, with no
+        # new window in front.
+        Start-Sleep -Seconds 2
+        $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+        if (-not [KaleoCi.Full]::Grow($full.Hwnd, $w, $h)) { Fail "$what`: the window could not fill the screen again"; return }
+        Assert-Behind "$what, then over the whole screen again 2 s later" $tile @($full.Hwnd)
+    } finally {
+        [void](Stop-Full $full $true)
     }
     Start-Sleep -Milliseconds 800
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+# The dock steps back under $Full within a second, and stays there.
+function Assert-Behind([string]$What, $Tile, [IntPtr[]]$Full) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $at = -1
+    while ($clock.ElapsedMilliseconds -lt 5000 -and $at -lt 0) {
+        if ($Full -contains (Get-WindowAtPoint $Tile.X $Tile.Y)) { $at = [int]$clock.ElapsedMilliseconds }
+        Start-Sleep -Milliseconds 10
+    }
+    if ($at -lt 0) { Fail "$What`: the dock is still on top 5 s later"; Note-Moment $script:caseFrom $Full; Write-Points $Tile; Write-Windows; return }
+    if ($at -gt 1000) { Fail "$What`: the dock stepped back after $at ms, the limit is 1000" }
+    else { Pass "$What`: the dock stepped back after $at ms" }
+    Watch-Full $What $Tile $Full 1500
+}
+
+# Round 2B, 1: a small ordinary window comes in front of the game and goes
+# again. While it is there the dock may come up; once it has gone, the
+# game has the whole screen again, with no word from Windows.
+function Test-InFront([string]$Edge) {
+    $what = "borderless, dock on the $Edge edge, a small window in front and gone again"
+    $tile = Get-TilePoints $Edge
+    $script:caseFrom = Get-LogLength
+    $full = Start-Full 'borderless'
+    $small = $null
+    try {
+        Wait-Under $tile $full.Hwnd
+        Watch-Full "$what, before" $tile @($full.Hwnd) 1500
+        $small = Start-Process notepad -PassThru
+        Wait-Until -TimeoutMs 15000 -What 'the small window in front' -Condition {
+            $script:note = [KaleoCi.Full]::GetForegroundWindow()
+            $script:note -ne [IntPtr]::Zero -and [KaleoCi.Full]::PidOf($script:note) -eq [uint32]$small.Id
+        } | Out-Null
+        # Noted, not judged: the dock may come up while it is in front.
+        Start-Sleep -Milliseconds 1500
+        $up = (Get-WindowAtPoint $tile.X $tile.Y) -eq (Get-DockHwnd)
+        Note "  with the small window in front, the dock is $(if ($up) { 'on top' } else { 'behind the full-screen window' })"
+        Stop-Process -Id $small.Id -Force
+        $small = $null
+        Assert-Behind "$what, after it has gone" $tile @($full.Hwnd)
+    } finally {
+        if ($small) { Stop-Process -Id $small.Id -Force -ErrorAction SilentlyContinue }
+        [void](Stop-Full $full $true)
+    }
+    Start-Sleep -Milliseconds 800
+}
+
+# Round 2B: a game that changes the resolution, and fills the new size
+# two seconds later. The screen change brings the dock up and asks again;
+# the game filling the new size sends it back.
+function Test-Resolution([string]$Edge) {
+    $what = "borderless, dock on the $Edge edge, the resolution changed under it"
+    $was = Get-DisplayResolution
+    $to = if ($was.Width -ne 1280) { @{ W = 1280; H = 720 } } else { @{ W = 1024; H = 768 } }
+    $tile = Get-TilePoints $Edge
+    $script:caseFrom = Get-LogLength
+    $full = Start-Full 'borderless'
+    $changed = $false
+    try {
+        Wait-Under $tile $full.Hwnd
+        Watch-Full "$what, before" $tile @($full.Hwnd) 1000
+        $said = Set-DisplayResolution $to.W $to.H
+        if ($said -ne 0) { Skip-Case 'a change of resolution' "Windows refused $($to.W) x $($to.H) (DISP_CHANGE $said)."; return }
+        $changed = $true
+        Start-Sleep -Seconds 2
+        [void][KaleoCi.Full]::Grow($full.Hwnd, $to.W, $to.H)
+        $tile = Get-TilePoints $Edge
+        Assert-Behind "$what to $($to.W) x $($to.H), filled 2 s later" $tile @($full.Hwnd)
+    } finally {
+        if ($changed) { [void](Set-DisplayResolution $was.Width $was.Height); Start-Sleep -Seconds 2 }
+        [void](Stop-Full $full $true)
+    }
+    Start-Sleep -Milliseconds 800
+}
+
+$null = Install-Dock $Installer
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
-$scenario = 'renderer-limit,quiet-auto,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
+# The half with the fault put back gets no moment of the Island: its two
+# red lines are the dock's, and they are what proves the check sees it.
+$scenario = 'renderer-limit,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { ',island-timer-cue' })
 $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
 Note "### Full screen ($Expect): the screen is $w x $h, the test build runs with $scenario"
 $run = Start-Dock $bench $scenario
 $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
 $edgeWas = Get-DockEdge
 try {
-    Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do not disturb stands' -Condition { (Read-LogSince 0) -match 'quiet: ready' } | Out-Null
     if ($Expect -eq 'caught') {
         # The fault put back: one case is enough to see the check go red.
         Note '- borderless, on the bottom edge, with the dock taking no notice'
         Set-DockEdge 'bottom'
-        Test-Full 'borderless' 'bottom' $false $false
+        Test-Full 'borderless' 'bottom' $false 'nothing'
     } else {
         foreach ($edge in 'bottom', 'top', 'left', 'right') {
             Note "- borderless, the dock on the $edge edge"
             Set-DockEdge $edge
-            Test-Full 'borderless' $edge $false $true
-            Test-Full 'borderless' $edge $true $false
+            Test-Full 'borderless' $edge $false 'whole'
+            Test-Full 'borderless' $edge $true 'nothing'
         }
         Set-DockEdge 'bottom'
+        Note '- borderless, made smaller and left open, then over the whole screen again'
+        Test-Shrink 'bottom'
+        Note '- borderless, a small window in front of it and gone again'
+        Test-InFront 'bottom'
+        Note '- borderless, the resolution changed under it'
+        Test-Resolution 'bottom'
+        # One screen on the runner: the rule for several (the look at that
+        # screen's windows decides, not Windows' word) is tested by rule.
+        Skip-Case 'a second screen' 'The runner has one screen; the several-screens rule is tested in the core.'
         foreach ($kind in 'exclusive', 'video', 'topmost') {
             Note "- $kind"
-            Test-Full $kind 'bottom' $false $false
-            Test-Full $kind 'bottom' $true $false
+            Test-Full $kind 'bottom' $false 'moments'
+            Test-Full $kind 'bottom' $true 'nothing'
         }
+        # The dock starts again for this one too, told what Windows says.
+        Note '- a clear, click-through overlay over the whole screen, while Windows says busy'
+        if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
+        Stop-Dock $bench $run.Process
+        Test-Overlay $bench $scenario
+        $run = $script:overlayRun
+        # Last, since the dock starts again for it with its own "hide" on.
+        Note '- a maximised window with a resize frame and no title bar, the dock hidden automatically'
+        if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
+        Stop-Dock $bench $run.Process
+        $script:hideWas = Set-DockHide 'always'
+        $run = Start-Dock $bench $scenario
+        Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+        $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+        # Past start-up, whose first hide waits.
+        Start-Sleep -Seconds 3
+        Test-Frame
     }
 } catch {
     Fail "the full-screen check stopped: $_"
 } finally {
-    try { Send-Cue 'KaleoBench.QuietAuto.Off' } catch { }
     Get-Process pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowTitle -match '^Kaleo CI ' } | Stop-Process -Force -ErrorAction SilentlyContinue
     try { Set-DockEdge $edgeWas } catch { }
     if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
     Stop-Dock $bench $run.Process
+    if ($script:hideWas) { try { [void](Set-DockHide $script:hideWas) } catch { Note "  the dock's hide setting was not put back: $_" } }
 }
 
 $verdict = if ($Expect -eq 'caught') {
     if ($script:failures.Count -gt 0) { "caught: with the fault put back the check went red $($script:failures.Count) time(s), as it should" }
     else { 'NOT caught: with the fault put back the check stayed green' }
 } else {
-    if ($script:failures.Count -eq 0) { 'clean: every full-screen window had the whole screen' } else { "$($script:failures.Count) failed" }
+    if ($script:failures.Count -eq 0) { 'clean: every full-screen window that could be made had the whole screen' } else { "$($script:failures.Count) failed" }
 }
+$kinds = @($script:unjudged | Select-Object -Unique)
+$verdict += if ($kinds.Count -gt 0) { "; $($kinds.Count) kind(s) judged nothing ($($kinds -join ', '))" } else { '; 0 kinds judged nothing' }
 Note "Verdict: $verdict"
 if ($env:GITHUB_STEP_SUMMARY) { ($script:notes -join "`n") + "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 ($script:notes + $script:failures) -join "`n" | Set-Content (Join-Path $OutDir "full-screen-$Expect.txt")

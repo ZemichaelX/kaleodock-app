@@ -13,7 +13,7 @@ function Assert([bool]$Condition, [string]$What) {
 
 try { $dock = Find-InstalledDock } catch { $dock = $null }
 if (-not $dock) {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
 }
 $original = Get-DisplayResolution
@@ -40,6 +40,8 @@ try {
                     $r.IsEmpty -or $r.Top -lt $menu.Top - 1 -or $r.Bottom -gt $menu.Bottom + 1
                 } | ForEach-Object { $_.Current.Name })
             Assert ($outside.Count -eq 0) "${percent}%: every row is inside the menu$(if ($outside) { ", not $($outside -join ', ')" })"
+            $pages = @($items | Where-Object { $_ -in 'Widgets', 'Scenes', 'Settings' }) -join ', '
+            Assert ($pages -eq 'Widgets, Scenes, Settings') "${percent}%: Settings' pages are in it in this order ($pages)"
             Assert (-not ($items -match '^Add .* widget$')) "${percent}%: widgets are added in the library, not here ($($items -join ' | '))"
         } catch {
             Assert $false "${percent}%: $($_.Exception.Message)"

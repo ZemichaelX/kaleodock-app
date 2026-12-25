@@ -2,13 +2,15 @@
 
 use super::*;
 
-const POPUPS: [&str; 6] = [
+const POPUPS: [&str; 8] = [
     "menu",
     "panel",
     "previews",
+    "switcher",
     "tooltip",
     "dragged icon",
     "settings",
+    "license",
 ];
 const TONES: [ToneChoice; 3] = [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark];
 
@@ -109,30 +111,67 @@ fn a_popup_that_could_not_read_the_screen_is_guarded_in_the_windows_tone() {
 /// picked from what is behind it.
 #[test]
 fn settings_read_over_anything() {
-    let css = include_str!("../../../../../../src/settings/settings.css");
-    let (_, dark) = css
-        .split_once("rgb(from var(--kd-glass-guard) r g b / ")
-        .unwrap_or_default();
-    let dark: u8 = dark
-        .split_once('%')
-        .and_then(|(percent, _)| percent.parse().ok())
-        .unwrap_or_default();
-    for (tone, percent) in [(Tone::Light, least_guard(Tone::Light)), (Tone::Dark, dark)] {
+    reads_over_anything(
+        "settings",
+        include_str!("../../../../../../src/settings/settings.css"),
+        [
+            ".kd-set[data-tone=\"light\"]",
+            ".kd-set[data-tone=\"dark\"]",
+        ],
+    );
+}
+
+/// Nor can the license window's, and what is behind it was black on the
+/// owner's PC (KD-343).
+#[test]
+fn the_license_window_reads_over_anything() {
+    reads_over_anything(
+        "license",
+        include_str!("../../../../../../src/license/license.css"),
+        [
+            "html:not([data-surface=\"solid\"]) .kd-lic",
+            "@media (prefers-color-scheme: dark)",
+        ],
+    );
+}
+
+/// The window `name` over every grey, its cover read from its `css` after
+/// the Light and the Dark rule.
+fn reads_over_anything(name: &str, css: &str, rules: [&str; 2]) {
+    // Its cover in a tone, as the page sets it.
+    let cover = |rule: &str| -> u8 {
+        let (_, after) = css.split_once(rule).unwrap_or_default();
+        let (_, percent) = after
+            .split_once("rgb(from var(--kd-glass-guard) r g b / ")
+            .unwrap_or_default();
+        percent
+            .split_once('%')
+            .and_then(|(percent, _)| percent.parse().ok())
+            .unwrap_or_default()
+    };
+    for (tone, percent) in [
+        (Tone::Light, cover(rules[0])),
+        (Tone::Dark, cover(rules[1])),
+    ] {
         let under = fill_of(Fills::CLEAR, tone);
         for scene in SCENES {
             for value in 0..=255 {
                 // The cover lies over Clear's own fill.
                 let base = over(under, [value; 3].map(f64::from));
                 let glass = over(guard_at(tone, percent), base);
-                for text in in_scene(scene, of_popup("settings")) {
+                for text in in_scene(scene, of_popup(name)) {
                     let pair = match tone {
                         Tone::Light => text.light,
                         Tone::Dark => text.dark,
                     };
+                    // Its texts 4.5:1, its marks in the accent 3:1: by
+                    // more cover, not another blue (the orchestrator's
+                    // ruling on KD-324).
                     let least = contrast(pair, glass);
                     assert!(
-                        least >= TEXT_CONTRAST,
-                        "{tone:?} {percent}% on {value}: {least}"
+                        least >= text.needs(TEXT_CONTRAST),
+                        "{name} {tone:?} {percent}% on {value}, mark {}: {least}",
+                        text.mark
                     );
                 }
             }

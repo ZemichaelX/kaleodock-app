@@ -34,7 +34,11 @@ Function ${UN}KaleoAccountOf
       System::Call 'advapi32::ConvertSidToStringSidW(p r3, *p .r3) i .s'
       Pop $0
       ${If} $0 <> 0
-        System::Call '*$3(&w${NSIS_MAX_STRLEN} .r0)'
+        ; lstrcpynW stops where the text ends. '*$3(&w1024 .r0)' would
+        ; copy 2048 bytes whatever is there, out of a block of about 100:
+        ; now and then that ran into memory that can't be read, and the
+        ; installer was gone without a word, before it copied a file.
+        System::Call 'kernel32::lstrcpynW(w .r0, p r3, i ${NSIS_MAX_STRLEN})'
         System::Call 'kernel32::LocalFree(p r3)'
       ${Else}
         StrCpy $0 ""
@@ -191,12 +195,9 @@ Var KaleoDockLeft
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
   ; A watchdog that was left running keeps its file. Windows lets a running
-  ; program be renamed, so the new one can take its place.
+  ; program be renamed, so it steps aside with the others (replace.nsh). This
+  ; is what builds before that one left.
   Delete "$INSTDIR\kaleo-watchdog.old"
-  ${If} $KaleoTaskbarNotSeen = 1
-  ${OrIf} $KaleoDockLeft <> 0
-    Rename "$INSTDIR\kaleo-watchdog.exe" "$INSTDIR\kaleo-watchdog.old"
-  ${EndIf}
 !macroend
 
 ; Whether this installer runs elevated, from its own token (TokenElevation):
@@ -331,6 +332,43 @@ FunctionEnd
   RMDir "$LOCALAPPDATA\KaleoDock\WebView2"
 !macroend
 
+; The calendar's secret link goes with the connected accounts (KD-296), with
+; the copy a save can leave on its way. As the app does it
+; (crates/core/src/online/kept_link.rs): a file another program holds is
+; tried for a moment and then emptied, and if that fails too, the mark
+; "calendar.removed" beside it keeps a reinstall from using it.
+!macro KALEO_FORGET_CALENDAR_FILE NAME
+  StrCpy $R0 0
+  ${DoWhile} $R0 < 10
+    Delete "$LOCALAPPDATA\KaleoDock\${NAME}"
+    ${IfNot} ${FileExists} "$LOCALAPPDATA\KaleoDock\${NAME}"
+      ${ExitDo}
+    ${EndIf}
+    Sleep 200
+    IntOp $R0 $R0 + 1
+  ${Loop}
+  ${If} ${FileExists} "$LOCALAPPDATA\KaleoDock\${NAME}"
+    ClearErrors
+    FileOpen $R1 "$LOCALAPPDATA\KaleoDock\${NAME}" w
+    ${If} ${Errors}
+      StrCpy $R2 1
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+  ${EndIf}
+!macroend
+!macro KALEO_FORGET_CALENDAR
+  StrCpy $R2 0
+  !insertmacro KALEO_FORGET_CALENDAR_FILE "calendar.json"
+  !insertmacro KALEO_FORGET_CALENDAR_FILE "calendar.tmp"
+  ${If} $R2 = 1
+    FileOpen $R1 "$LOCALAPPDATA\KaleoDock\calendar.removed" w
+    FileClose $R1
+  ${Else}
+    Delete "$LOCALAPPDATA\KaleoDock\calendar.removed"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
     ; An update's guard (crates/core/src/update.rs) would put the programs
@@ -365,6 +403,7 @@ FunctionEnd
   Delete "$INSTDIR\kaleo-watchdog.back"
   ; A watchdog an install left running.
   Delete "$INSTDIR\kaleo-watchdog.old"
+  !insertmacro KALEO_EACH KALEO_FORGET
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
@@ -377,9 +416,12 @@ FunctionEnd
   ; - the installer's note of where the app was,
   ; - what comes back by itself: the WebView2 profile but for what the user
   ;   put into widgets, the logs, a downloaded update and the downloaded
-  ;   wallpapers (a picked one is downloaded again when its Scene is on).
-  ; Settings, what is in the widgets and the license key stay for a
-  ; reinstall, in %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
+  ;   wallpapers (a picked one is downloaded again when its Scene is on), and
+  ;   what was found out about this PC's blur,
+  ; - the calendar's secret link, as the accounts.
+  ; Settings, what is in the widgets, the app times (usage.json), the last
+  ; songs (played.json) and the license key stay for a reinstall, in
+  ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
   ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1
   ${AndIf} $KaleoTaskbarNotSeen <> 1
@@ -398,6 +440,8 @@ FunctionEnd
       !insertmacro KALEO_KEEP_WIDGET_CONTENTS
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
+      ; What the dock found out about this PC's blur: it does so again.
+      Delete "$LOCALAPPDATA\KaleoDock\blur.json"
       ${If} $KaleoTaskbarNotSeen = 1
         ; The safety net puts the user's own wallpaper back too, by the
         ; journal in this folder: only the pictures go.
@@ -406,5 +450,7 @@ FunctionEnd
         RMDir /r "$LOCALAPPDATA\KaleoDock\wallpapers"
       ${EndIf}
     ${EndIf}
+    ; Also with the whole folder gone: a file another program holds isn't.
+    !insertmacro KALEO_FORGET_CALENDAR
   ${EndIf}
 !macroend

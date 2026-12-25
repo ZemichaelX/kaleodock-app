@@ -7,7 +7,9 @@ import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
 import { heldStates, hold } from "./held";
-import { over, parse, texts } from "./measure";
+import { laid, signOf, titled, worded } from "./layout";
+import type { Fault } from "./layout";
+import { marks, over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 import { nameOf, parts, states } from "./parts";
 import type { Part } from "./parts";
@@ -23,7 +25,7 @@ interface Face {
   root?: string;
 }
 
-type Both = Pick<Text, "words" | "pictured" | "at"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
+type Both = Pick<Text, "words" | "pictured" | "at" | "mark"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
 
 /** A face's texts and marks in one tone, and each of its states with the other way round. */
 interface Standing {
@@ -37,14 +39,14 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[] };
   }
 }
 
 const still = document.createElement("style");
 still.textContent = `
   html, body { overflow: auto; }
-  * { pointer-events: auto !important; animation: none !important; transition: none !important; }
+  *, *::before, *::after { pointer-events: auto !important; animation: none !important; transition: none !important; }
   .face { position: relative !important; float: left; margin: 8px; color: var(--kd-ink-primary); }
   /* A window: what is fixed in it stays in it. */
   .face.page { width: 1000px; height: 700px; transform: translateZ(0); }
@@ -71,18 +73,18 @@ function draw(faces: readonly Face[], scene: string) {
   document.body.replaceChildren(...drawn);
 }
 
-/** Each face's texts, in both tones: the same texts, so in the same order. */
+/** Each face's texts, then its marks, in both tones: the same ones, so in the same order. */
 function read(): Both[][] {
   return drawn.map((face) => {
     face.scrollIntoView({ block: "center" });
     const inTone = (tone: "light" | "dark") => {
       face.dataset.tone = tone;
-      return texts(face);
+      return [...texts(face), ...marks(face)];
     };
     const dark = inTone("dark");
-    return inTone("light").flatMap(({ words, pictured, at, ink, ground }, nth) => {
+    return inTone("light").flatMap(({ words, mark = false, pictured, at, ink, ground }, nth) => {
       const other = dark[nth];
-      return other ? [{ words, pictured, at, light: { ink, ground }, dark: { ink: other.ink, ground: other.ground } }] : [];
+      return other && (other.mark ?? false) === mark ? [{ words, mark, pictured, at, light: { ink, ground }, dark: { ink: other.ink, ground: other.ground } }] : [];
     });
   });
 }
@@ -104,7 +106,7 @@ const asked = (element: Element) => [element.tagName, ...[...element.attributes]
 function first(element: Element, attribute: string, face: Element): boolean {
   let around = "";
   for (let at = element.parentElement; at && at !== face.parentElement; at = at.parentElement) around += ` ${asked(at)} >`;
-  const key = `${attribute} ${around} ${held.has(attribute) ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
+  const key = `${attribute} ${around} ${held.has(attribute) || attribute === "still" ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
   return !turned.has(key) && turned.add(key).has(key);
 }
 
@@ -140,4 +142,38 @@ function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Stan
   });
 }
 
-window.readable = { draw, read, stand };
+const BUTTONS = ":is(button, [role='button'], [role='switch'], [role='tab'], [role='checkbox'], [role='radio'], [role='menuitem'], [role='option']):not(:disabled, [aria-disabled='true'])";
+/** The one picked of several: pressing it does nothing, so it needs no look for that. */
+const PICKED = "[aria-selected='true'], [aria-current]:not([aria-current='false']), [role='radio'][aria-checked='true']";
+const LOOKS = ["backgroundColor", "backgroundImage", "borderColor", "boxShadow", "color", "fill", "filter", "opacity", "outline", "scale", "stroke", "textDecorationLine", "transform", "translate", "visibility"] as const;
+
+/** All that shows of a button: its own, what is in it, and the row it lies on. */
+const looks = (button: Element) =>
+  [button.parentElement, button, ...button.querySelectorAll("*")]
+    .flatMap((one) => (one ? [null, "::before", "::after"].map((pseudo) => getComputedStyle(one, pseudo)) : []))
+    .map((style) => LOOKS.map((look) => style[look]).join(";"))
+    .join("|");
+
+/** The buttons that stay as they are under the pointer or while pressed, one for each look. */
+function unmoved(face: Element): Fault[] {
+  return [...face.querySelectorAll(BUTTONS)].filter((button) => getComputedStyle(button).visibility === "visible" && button.childNodes.length > 0 && !button.closest("[data-dragging]") && !button.matches(PICKED) && first(button, "still", face)).flatMap((button): Fault[] => {
+    const rest = looks(button);
+    const held = (state: string) => {
+      const back = hold(button, state, face);
+      const now = looks(button);
+      back();
+      return now;
+    };
+    const [hover, press] = [held("hover"), held("press")];
+    const name = `${nameOf(button)} ("${button.getAttribute("aria-label") ?? button.textContent}")`;
+    return [...(hover === rest ? [["hover", `${name}: the same under the pointer`] as const] : []), ...(press === hover || press === rest ? [["press", `${name}: the same while it is pressed`] as const] : [])];
+  });
+}
+
+/** What each face breaks of the rules it is laid out by. */
+const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("size" in face.dataset ? laid(face) : []), ...worded(face), ...unmoved(face)] }));
+
+/** The sign beside each widget's title. */
+const signs = () => drawn.map((face) => ("size" in face.dataset ? signOf(face) : null));
+
+window.readable = { draw, read, stand, lay, signs };

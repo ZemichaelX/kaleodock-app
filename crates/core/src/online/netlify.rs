@@ -10,10 +10,10 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::answer::{Answer, Body, Outcome, Request, encode, sort};
+use super::answer::{Answer, Body, Outcome, Request, encode, sort, unread};
 use super::deploys::{
     DEPLOYS, DEPLOYS_MS, Deploy, MINUTE, SITES_MS, Site, Stage, WATCHED, first_line, good_id,
-    of_one_site, paced, seconds,
+    known, of_one_site, paced, seconds,
 };
 use super::desk::{Desk, Reading};
 use super::key::{Account, Key, Made, Stand, Why, clean};
@@ -21,7 +21,10 @@ use super::link::web;
 use super::{Host, Parts};
 use crate::weather::http_or_iso_ms;
 
-const API: &str = "https://api.netlify.com/api/v1";
+/// Netlify's own address for its API.
+pub const API: &str = "https://api.netlify.com/api/v1";
+/// What the user's sites are asked with.
+pub const SITES: &str = "/sites?filter=all&per_page=100";
 const APP: &str = "https://app.netlify.com";
 /// How often the ticket is looked at, and for how long.
 const LOOK_MS: i64 = 3_000;
@@ -38,7 +41,7 @@ pub enum Standing {
 }
 
 fn read<T: DeserializeOwned>(answer: &Answer) -> Result<T, Outcome> {
-    serde_json::from_str(&answer.body).map_err(|_| Outcome::Refused)
+    serde_json::from_str(&answer.body).map_err(|_| unread(answer))
 }
 
 // ---- Signing in -------------------------------------------------------
@@ -142,7 +145,7 @@ struct NetlifySite {
 }
 
 fn sites(key: &Key) -> Made<Vec<Site>> {
-    let answer = get(key, "/sites?filter=all&per_page=100").map_err(|(outcome, _)| outcome)?;
+    let answer = get(key, SITES).map_err(|(outcome, _)| outcome)?;
     let mut all: Vec<NetlifySite> = read(&answer)?;
     // ISO times in UTC sort as text.
     all.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));
@@ -206,7 +209,7 @@ impl NetlifyDeploy {
         };
         Some(Deploy {
             title: self.title.as_deref().and_then(first_line),
-            branch: self.branch.filter(|branch| !branch.is_empty()),
+            branch: self.branch.as_deref().and_then(first_line),
             by: None,
             stage,
             production: self.context.as_deref() == Some("production"),
@@ -235,9 +238,7 @@ fn deploys(key: &Key, site: &str) -> Made<Vec<Deploy>> {
     let answer = get(key, &format!("/sites/{site}/deploys?per_page={DEPLOYS}"))
         .map_err(|(outcome, status)| of_one_site(outcome, status))?;
     let all: Vec<NetlifyDeploy> = read(&answer)?;
-    Ok(paced(
-        all.into_iter().filter_map(NetlifyDeploy::deploy).collect(),
-    ))
+    Ok(paced(known(all.into_iter().map(NetlifyDeploy::deploy))?))
 }
 
 /// The user's Netlify, as the widgets use it. The commands in

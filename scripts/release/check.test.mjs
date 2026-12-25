@@ -2,11 +2,11 @@
 // Run: node --test scripts/release/check.test.mjs
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { licenseKey, look, notInside, signedWith, updateKey } from "./check.mjs";
+import { fromSite, licenseKey, look, notInside, signedWith, updateKey } from "./check.mjs";
 
 const at = mkdtempSync(join(tmpdir(), "kaleo-check-test-"));
 after(() => rmSync(at, { recursive: true, force: true }));
@@ -86,10 +86,38 @@ function randomKey() {
   return generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" }).toString("base64");
 }
 
-test("a site that doesn't answer is said, and stops nothing", async () => {
-  const { wrong, said } = await looked({}, { why: "it answered 503" });
-  assert.deepEqual(wrong, []);
-  assert.match(said.join("\n"), /not compared with the site's: it answered 503/);
+test("a site that doesn't give its key stops it", async () => {
+  for (const [answer, says] of [
+    [{ why: "it answered 503" }, /\(it answered 503\)/],
+    [{ ok: false, error: "unavailable" }, /there is none in its answer/],
+  ]) {
+    // With no key of our own to compare, too: everything is named at once.
+    for (const more of [{}, { KALEO_LICENSE_PUBLIC_KEY: "" }]) {
+      const { wrong } = await looked(more, answer);
+      const line = wrong.filter((one) => one.includes("api/license/public-key"));
+      assert.equal(line.length, 1, wrong.join("\n"));
+      assert.match(line[0], says);
+      assert.match(line[0], /docs\/launch-day-app\.md, Add the license key/);
+    }
+  }
+});
+
+test("the site is asked again after a slow or bad answer, three times in all", async () => {
+  let asked = 0;
+  const second = () => {
+    asked += 1;
+    if (asked === 1) throw new Error("timed out");
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(live) });
+  };
+  assert.deepEqual(await fromSite(second, 0), live);
+  assert.equal(asked, 2);
+  asked = 0;
+  const never = () => {
+    asked += 1;
+    return Promise.resolve({ ok: false, status: 503 });
+  };
+  assert.deepEqual(await fromSite(never, 0), { why: "it answered 503" });
+  assert.equal(asked, 3);
 });
 
 test("the license key is read in both forms the site gives", () => {
@@ -110,4 +138,33 @@ test("what the finished app doesn't hold is named", () => {
   const { KALEO_GITHUB_CLIENT_ID: _, ...others } = all;
   const program = Buffer.from(Object.values(others).join("\0"));
   assert.deepEqual(notInside(program, all), ["KALEO_GITHUB_CLIENT_ID"]);
+});
+
+// The site's list was put in another order once, and every number in ours was
+// wrong (KD-267). A title stays right, or is missed at once.
+test("the owner's lists name a step by its title, and the title is there", () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const read = (path) => readFileSync(join(root, path), "utf8").replace(/\s+/g, " ");
+  const page = readFileSync(join(root, "docs/launch-day-app.md"), "utf8").replaceAll("\r", "");
+  const titles = [...page.matchAll(/^#{2,3} (.+)$/gm)].map(([, title]) => title);
+  const readers = ["docs/launch-day-app.md", "docs/code-signing.md", "docs/updates.md", "scripts/release/check.mjs"];
+  for (const file of readers) {
+    assert.doesNotMatch(read(file), /\b[Ss]teps? ([A-Z]|\d+)\b/, file);
+    for (const [, named] of read(file).matchAll(/docs\/launch-day-app\.md, ([A-Z][^.`):]+)/g)) {
+      assert.ok(titles.includes(named), `${file} sends the owner to "${named}", which isn't there`);
+    }
+  }
+  // What our own page sends the owner to: its own steps, or the site's.
+  const theirs = [
+    "Paddle account and website approval",
+    "Redeploy, then check the public key",
+    "Upload the wallpaper pack",
+    "Set LAUNCH_AT",
+    "Merge the launch PR",
+    "When the deploy is Ready",
+    "The test purchase",
+  ];
+  for (const title of theirs) assert.ok(read("docs/launch-day-app.md").includes(`**${title}**`) || page.includes(title), title);
+  const bold = [...read("docs/launch-day-app.md").matchAll(/(?:in|the site's|of|with) \*\*([A-Z][^*]+)\*\*/g)].map(([, name]) => name);
+  for (const name of bold) assert.ok([...titles, ...theirs, "Client ID"].includes(name), `there is no step "${name}"`);
 });

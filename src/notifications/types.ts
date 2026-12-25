@@ -1,4 +1,5 @@
 import type { IconName } from "../design/icons";
+import type { SceneName } from "../ipc/bindings";
 
 // What the notification list and the toast draw, as the core gives it
 // (crates/core/src/notifications.rs keeps the same shapes).
@@ -13,7 +14,7 @@ export interface Item {
   key: ItemKey;
   title: string;
   body: string;
-  /** "now", "2 min", "1 h", "3 d". */
+  /** "now", "2 min", "1h", "3d". */
   age: string;
 }
 
@@ -91,6 +92,13 @@ export interface Note {
    * were missed).
    */
   stays: boolean;
+  /**
+   * A second question in the same toast, under a hairline: its own title,
+   * line and buttons. Left out of every other toast.
+   */
+  more?: { title: string; body: string; actions: ToastAction[] } | null;
+  /** The Scene it is about, whose icon it shows. Left out of every other toast. */
+  scene?: SceneName | null;
   /** Alarms that were missed, each with what it is called (may be empty) and when it was set for. */
   rows: { label: string; atMs: number }[];
   /** Windows' regional format, and whether its clock is a 12 hour one. */
@@ -106,6 +114,17 @@ export const SOURCE_ICON: Record<Source, IconName> = {
   moment: "lightning",
   trial: "key",
   alarm: "alarm",
+};
+
+/** The Kitset icon that stands for each Scene in a toast about it. */
+export const SCENE_ICON: Record<SceneName, IconName> = {
+  focus: "target",
+  game: "gamepad",
+  stream: "broadcast",
+  chill: "coffee",
+  night: "moon",
+  code: "braces",
+  create: "palette",
 };
 
 /** The words that head a source's toast. */

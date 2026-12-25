@@ -4,7 +4,19 @@
 // empty ones too, and a state someone adds with its test is seen by itself.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { configure } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+
+/**
+ * A wait ends as soon as what it is for is there. When it gives up says how
+ * fast the computer is, and by itself that is after one second, whatever
+ * testTimeout says (vitest.config.ts). Four browsers measure beside these
+ * tests, so none of their waits gives up sooner than this.
+ */
+const WAIT = 30_000;
+configure({ asyncUtilTimeout: WAIT });
+const { waitFor } = vi;
+vi.waitFor = (look, limits) => waitFor(look, { ...(typeof limits === "object" && limits), timeout: WAIT });
 
 /** One face: `kind` as the page names it, or its component where it was drawn without one. */
 export interface State {
@@ -19,7 +31,7 @@ export interface State {
 
 /**
  * The popups, by the test that draws them: what the core calls each
- * (`tone::look_behind`), and its card's classes, for a test that draws only
+ * (`tone::look_behind`; the license window reads nothing), and its card's classes, for a test that draws only
  * what is on it. A file that draws other things too says so: only the card
  * itself is the popup's then.
  */
@@ -28,6 +40,7 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "control/ControlCenter": ["panel", "cc"],
   "flyout/Flyout": ["tooltip", "tooltip"],
   "language/language": ["panel", "language-list", "and more"],
+  "license/LicenseWindow": ["license", "kd-lic"],
   "menu/Menu": ["menu", "menu"],
   "notifications/bell": ["panel", "note-list", "and more"],
   "notifications/notifications": ["panel", "note-list", "and more"],
@@ -35,10 +48,11 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "search/Search": ["panel", "cc cc-search"],
   "settings/SettingsWindow": ["settings", "kd-set"],
   "shelf/shelf": ["panel", "shelf-flyout", "and more"],
+  "switcher/Switcher": ["switcher", "switcher"],
   "tray/HiddenIcons": ["panel", "cc cc-hidden"],
 };
 
-/** The windows with no popup or widget of their own: the dock, the Island, the toast, the license window and the rest of Settings. */
+/** The windows with no popup or widget of their own: the dock, the Island, the toast and the rest of Settings. */
 const PAGES = /src\/(?:(?:dock|island|license|moments|privacy|scenes|switcher|wallpapers)\/(?!DockWidgets)\w+|notifications\/notifications)(?:\.core)?\.test/;
 
 /** These are drawn in a page of Settings. */

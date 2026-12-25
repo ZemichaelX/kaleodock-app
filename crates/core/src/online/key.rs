@@ -246,6 +246,7 @@ impl Account {
                     outcome: Outcome::Fresh,
                     value: Some(value),
                     every_ms,
+                    made_ms: None,
                 },
                 Err(outcome) => {
                     if outcome == Outcome::SignedOut && self.refused(&key.secret) {
@@ -310,10 +311,12 @@ impl Key {
 #[must_use]
 pub fn why(outcome: Outcome) -> Option<Why> {
     match outcome {
-        Outcome::Fresh | Outcome::Same => None,
+        Outcome::Fresh | Outcome::Same | Outcome::Old => None,
         Outcome::SignedOut => Some(Why::Key),
         Outcome::Offline => Some(Why::Offline),
-        Outcome::Limited(_) | Outcome::Refused | Outcome::Missing => Some(Why::Refused),
+        Outcome::Limited(_) | Outcome::Refused | Outcome::Unreadable | Outcome::Missing => {
+            Some(Why::Refused)
+        }
     }
 }
 

@@ -11,8 +11,9 @@
 #      takes the spot back by itself; an update asks nothing. What is in
 #      the widgets, their places and "Start with Windows" come back with the
 #      reinstall; nothing else of the web profile stays.
-#   3. The reminder shows on day 5, once, and its button opens the license
-#      window.
+#   3. The reminder shows with 48 hours left, once, and its button opens the
+#      license window.
+#   4. The trial's end waits for a full-screen app, then comes (KD-282).
 # The key, the token and the device ID must not be in the log.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -21,6 +22,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing, System.Security
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -28,6 +30,10 @@ $script:failures = 0
 function Assert([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
 }
+
+# A case that couldn't be judged is no pass.
+$script:unjudged = @()
+function Skip-Case([string]$Name, [string]$Why) { Write-Host "  NOT JUDGED $Name`: $Why"; $script:unjudged += $Name }
 
 $key = 'KD-2345-6789-ABCD-EFGH'
 $oldToken = 'ci-old-token'
@@ -64,18 +70,20 @@ function Assert-NothingPrivate([string]$Text, [string]$When) {
     }
     Assert $true "$When`: no key, token or device ID in the log"
 }
-function Assert-OneRequest([string]$Action, [string]$When) {
+function Assert-Requests([string[]]$Actions, [string]$When) {
     $asked = @(Get-Requests)
-    Assert ($asked.Count -eq 1 -and $asked[0].action -eq $Action) "$When`: one request, $Action (was: $(($asked | ForEach-Object { $_.action }) -join ', '))"
-    if ($asked.Count -eq 0) { return }
-    $names = ($asked[0].body.PSObject.Properties.Name | Sort-Object) -join ','
-    Assert ($names -eq 'deviceId,key' -and $asked[0].body.key -eq $key -and $asked[0].body.deviceId -match '^[0-9a-f]{32}$') "$When`: it holds the key and the device ID, nothing else"
+    $was = ($asked | ForEach-Object { $_.action }) -join ', '
+    Assert ($was -eq ($Actions -join ', ')) "$When`: the site was asked to $($Actions -join ', then ') (was: $was)"
+    foreach ($one in $asked) {
+        $names = ($one.body.PSObject.Properties.Name | Sort-Object) -join ','
+        Assert ($names -eq 'deviceId,key' -and $one.body.key -eq $key -and $one.body.deviceId -match '^[0-9a-f]{32}$') "$When`: $($one.action) holds the key and the device ID, nothing else"
+    }
 }
 
 # The installed app is the measurement build from here on, until the next
 # install puts the shipped one back.
 function Install-Bench {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $script:dock = Find-InstalledDock
     Copy-Item $bench $script:dock -Force
 }
@@ -154,7 +162,7 @@ try {
         Write-State @{ trialStartedMs = (Get-Started 8); key = $key; token = $oldToken; checkedMs = (Get-Started 0) }
         $done = Invoke-Release
         Assert ($done.Code -eq 0 -and $done.Ms -lt $case.Within) "$mode`: it ends with 0 in $($done.Ms) ms (under $($case.Within))"
-        if ($mode -eq 'offline') { Assert (@(Get-Requests).Count -eq 0) 'offline: no request arrived' } else { Assert-OneRequest 'deactivate' $mode }
+        if ($mode -eq 'offline') { Assert (@(Get-Requests).Count -eq 0) 'offline: no request arrived' } else { Assert-Requests 'deactivate' $mode }
         $state = Read-State
         Assert ($state.key -eq $key -and $state.uninstalled -eq $true) "$mode`: the key stays for a reinstall, marked"
         Assert ([bool]($null -eq $state.token) -eq $case.Freed) "$mode`: the token is $(if ($case.Freed) { 'gone' } else { 'kept' })"
@@ -167,7 +175,8 @@ try {
     Write-State @{ trialStartedMs = (Get-Started 8); key = $key; uninstalled = $true }
     $since = Get-LogLength
     $run = Start-Dock $script:dock
-    Assert-OneRequest 'activate' 'reinstalled'
+    # The site is asked first: support may have taken this PC off the key.
+    Assert-Requests 'validate', 'activate' 'reinstalled'
     $state = Read-State
     Assert ([bool]$state.token -and $state.uninstalled -eq $false) 'the dock starts, licensed again, with no key typed'
     Assert-NothingPrivate (Read-LogSince $since) 'reinstalled'
@@ -192,7 +201,7 @@ try {
     Set-Mode 'ok'
     $ms = Invoke-Uninstall
     $run = $null
-    Assert-OneRequest 'deactivate' 'uninstall'
+    Assert-Requests 'deactivate' 'uninstall'
     $state = Read-State
     Assert ($state.key -eq $key -and -not $state.token -and $state.uninstalled -eq $true) "the spot is free and the key is kept ($ms ms)"
     $left = @(Get-ChildItem $webProfile -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($webProfile.Length + 1) })
@@ -213,7 +222,7 @@ try {
     Set-Mode 'silent'
     $slow = Invoke-Uninstall
     $run = $null
-    Assert-OneRequest 'deactivate' 'silent uninstall'
+    Assert-Requests 'deactivate' 'silent uninstall'
     Assert ($slow -lt $ms + 8000) "it took $slow ms, against $ms ms with an answer"
 
     Write-Host '== reinstalled, and other PCs have every spot'
@@ -230,13 +239,31 @@ try {
         Assert ((Read-State).key -eq $key) 'the key stays, for when a spot is free'
     } finally { Stop-Dock $script:dock $started }
 
-    Write-Host '== the trial reminder on day 5'
+    Write-Host '== the trial reminder with 48 hours left'
     Set-Mode 'ok'
     Assert (-not (Test-StartsWithWindows)) 'a start with Windows that was turned off stays off after a reinstall'
-    Write-State @{ trialStartedMs = (Get-Started 4.5) }
+    Write-State @{ trialStartedMs = (Get-Started 5.5) }
+
+    # KD-211: a game has the screen when it is due. It neither shows over it
+    # nor counts as shown, so the day's reminder still comes below.
     $since = Get-LogLength
     $run = Start-Dock $script:dock
-    Wait-Until -TimeoutMs 90000 -What "the trial's reminder" -Condition { (Read-LogSince $since) -match "the trial's reminder shows day=5 days_left=2" } | Out-Null
+    $full = Start-FullWindow
+    try {
+        Wait-Until -TimeoutMs 90000 -What "the trial's reminder, due" -Condition { (Read-LogSince $since) -match "the trial's reminder" } | Out-Null
+        Start-Sleep -Seconds 1
+        Assert (Test-FullWindowInFront $full) 'over a game: the full-screen window still has the screen'
+        Assert ((Read-LogSince $since) -match "the trial's reminder waits for a better time day=6") 'over a game: the reminder waits'
+        $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
+        Assert ($toast -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($toast)) 'over a game: no toast is on screen'
+        Assert ((Read-State).remindedDay -ne 6) 'over a game: the day does not count as reminded'
+    } finally { Stop-FullWindow $full }
+    Stop-Dock $script:dock $run.Process
+    $run = $null
+
+    $since = Get-LogLength
+    $run = Start-Dock $script:dock
+    Wait-Until -TimeoutMs 90000 -What "the trial's reminder" -Condition { (Read-LogSince $since) -match "the trial's reminder shows day=6 days_left=2" } | Out-Null
     $script:button = $null
     Wait-Until -TimeoutMs 5000 -What 'its Enter license key button' -Condition {
         $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
@@ -249,7 +276,7 @@ try {
     Start-Sleep -Milliseconds 700
     $at = $script:button.Current.BoundingRectangle
     $shot = Get-ScreenBitmap 0 0 (Get-DisplayResolution).Width (Get-DisplayResolution).Height
-    $shot.Save((Join-Path $OutDir 'trial-day-5.png'))
+    $shot.Save((Join-Path $OutDir 'trial-48-hours.png'))
     $shot.Dispose()
     Send-Click ([int]($at.X + $at.Width / 2)) ([int]($at.Y + $at.Height / 2))
     try {
@@ -259,17 +286,60 @@ try {
         } | Out-Null
         Assert $true 'Enter license key opens the license window'
     } catch { Assert $false 'Enter license key opens the license window' }
-    Assert ((Read-State).remindedDay -eq 5) 'the day is remembered, so it shows once'
+    Assert ((Read-State).remindedDay -eq 6) 'the day is remembered, so it shows once'
     Assert (@(Get-Requests).Count -eq 0) 'the trial asked the site nothing'
     Stop-Dock $script:dock $run.Process
     $run = $null
     $since = Get-LogLength
     $run = Start-Dock $script:dock
     Start-Sleep -Seconds 70
-    Assert ((Read-LogSince $since) -notmatch "the trial's reminder") 'a second start on day 5 shows nothing'
+    Assert ((Read-LogSince $since) -notmatch "the trial's reminder") 'a second start on that day shows nothing'
+    Stop-Dock $script:dock $run.Process
+    $run = $null
+
+    # KD-282. The end is due while an app has the whole screen: the dock runs
+    # on, its next look a minute later too, and it goes once the app is gone.
+    Write-Host "== the trial's end during a full-screen app"
+    $case = "the trial's end waits for a full-screen app"
+    $dueMs = 100000
+    Write-State @{ trialStartedMs = (Get-Started 7) + $dueMs; remindedDay = 7 }
+    $since = Get-LogLength
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $run = Start-Dock $script:dock
+    $full = Start-FullWindow
+    $left = '(license: the end waits for the full-screen app|the taskbar comes back)'
+    try {
+        $early = $sw.ElapsedMilliseconds -lt $dueMs - 5000
+        Wait-Until -TimeoutMs ($dueMs + 30000) -What "the trial's end, due" -Condition { (Read-LogSince $since) -match $left } | Out-Null
+        if (-not $early -or -not (Test-FullWindowInFront $full)) {
+            Skip-Case $case 'the full-screen window was not in front in time'
+        } else {
+            Assert ((Read-LogSince $since) -match 'license: the end waits for the full-screen app') "$case`: it is held back"
+            # Past the next look.
+            Start-Sleep -Seconds 70
+            if (-not (Test-FullWindowInFront $full)) {
+                Skip-Case "$case, a minute later" 'the full-screen window lost the screen'
+            } else {
+                Assert (-not $run.Process.HasExited) "$case`: a minute later the dock still runs"
+                Assert ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') -eq [IntPtr]::Zero) "$case`: no window over the app"
+            }
+        }
+    } finally { Stop-FullWindow $full }
+    try {
+        Wait-Until -TimeoutMs 90000 -What 'the end' -Condition { $run.Process.HasExited } | Out-Null
+        Wait-Until -TimeoutMs 30000 -What 'the license window' -Condition {
+            $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+            $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+        } | Out-Null
+        Assert $true "$case`: within a look of the app's end the license window comes"
+        Assert ((Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)) "$case`: and the taskbar is back"
+    } catch { Assert $false "$case`: within a look of the app's end the license window comes ($_)" }
+    Start-Process -FilePath $script:dock -ArgumentList '--quit' -Wait -NoNewWindow
+    $run = $null
 } finally {
     if ($run -and -not $run.Process.HasExited) { Stop-Dock $script:dock $run.Process }
     if (-not $node.HasExited) { $node.Kill() }
     Remove-Item Env:\KALEO_BENCH_LICENSE_API, Env:\KALEO_BENCH_LICENSE_PUBLIC_KEY -ErrorAction SilentlyContinue
 }
+if ($script:unjudged) { Write-Host "$($script:unjudged.Count) case(s) NOT JUDGED: $($script:unjudged -join '; ')" }
 if ($script:failures) { throw "$($script:failures) check(s) failed" }

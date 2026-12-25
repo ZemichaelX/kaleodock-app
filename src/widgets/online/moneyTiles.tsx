@@ -24,17 +24,17 @@ function usePair({ id, calendar, core, now: fixed }: TileProps) {
 
 export function ExchangeRatesTile(props: TileProps) {
   const { money, to, pair, locales, say } = usePair(props);
-  const change = pair && percent(pair.change, locales);
+  const change = pair && pair.change !== null ? percent(pair.change, locales) : null;
   const rate = pair ? briefRate(pair.rate, locales) : "";
   return props.frame({
-    label: labelled(change ? `1 ${nameOf(money.from)} is ${rate} ${nameOf(to)}, ${change.words}` : "Exchange rates", say),
+    label: labelled(pair ? `1 ${nameOf(money.from)} is ${rate} ${nameOf(to)}${change ? `, ${change.words}` : ""}` : "Exchange rates", say),
     children: (
       <>
         <TileIcon name="exchange" />
-        {change && (
+        {pair && (
           <>
             <span className="dock-w-label kd-on-ink">{`${to} ${rate}`}</span>
-            {!say && (
+            {!say && change && (
               <span className="dock-w-label kd-on-moved" data-tone-ink={change.tone}>
                 {change.words}
               </span>
@@ -43,7 +43,7 @@ export function ExchangeRatesTile(props: TileProps) {
             <Beside say={say} />
           </>
         )}
-        {!change && <Figure say={say} />}
+        {!pair && <Figure say={say} />}
       </>
     ),
   });

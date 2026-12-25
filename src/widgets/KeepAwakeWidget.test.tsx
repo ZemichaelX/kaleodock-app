@@ -2,7 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CalendarView, KeepAwakeView } from "../ipc/bindings";
 import type { KeepAwakeCore } from "./KeepAwakeWidget";
-import { KeepAwakeWidget, clockLeft, minutesLeft, wordsLeft } from "./KeepAwakeWidget";
+import { KeepAwakeWidget, clockLeft, minutesLeft } from "./KeepAwakeWidget";
 
 const gb: CalendarView = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false };
 
@@ -36,9 +36,6 @@ describe("Keep awake", () => {
     expect(minutesLeft(now - 1_000, now)).toBe(0);
     expect(clockLeft(100)).toBe("1:40");
     expect(clockLeft(5)).toBe("0:05");
-    expect(wordsLeft(100)).toBe("1h 40m");
-    expect(wordsLeft(40)).toBe("40m");
-    expect(wordsLeft(120)).toBe("2h");
   });
 
   it("S: the time left and when it ends", () => {
@@ -70,7 +67,7 @@ describe("Keep awake", () => {
     );
     expect(getByText("1h 40m")).toBeTruthy();
     expect(getByText("Screen stays on until 23:30")).toBeTruthy();
-    expect(getByRole("radio", { name: "2 h" }).getAttribute("aria-checked")).toBe("true");
+    expect(getByRole("radio", { name: "2h" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(getByRole("radio", { name: "Until I stop" }));
     expect(core.start).toHaveBeenCalledWith(null);
   });

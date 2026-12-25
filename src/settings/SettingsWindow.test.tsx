@@ -21,12 +21,15 @@ const saved: SettingsView = {
   glass: "clear",
   tone: "auto",
   transparency: true,
+  energySaver: false,
   version: "0.1.0",
+  commit: "",
 };
 const trial: LicenseView = {
   standing: "trial",
   day: 5,
-  daysLeft: 2,
+  daysLeft: 3,
+  clockJumped: false,
   keyHint: null,
   max: 0,
   gated: false,
@@ -39,6 +42,7 @@ const licensed: LicenseView = {
   standing: "licensed",
   day: 0,
   daysLeft: 0,
+  clockJumped: false,
   keyHint: "KD-7Q4M-••••-••••-LW3B",
   max: 3,
 };
@@ -47,13 +51,18 @@ const scenes: ScenesView = {
   on: null,
   byItself: false,
   games: true,
-  scenes: [{ id: "focus", quiet: false, when: null }],
+  scenes: [{ id: "focus", quiet: false, when: null, starts: ["Focus timer", "Next event"] }],
   keys: true,
   taken: [],
   unsaved: null,
 };
 
-const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
+const noUpdates: UpdateView = {
+  phase: "off",
+  version: null,
+  failed: null,
+  refusal: null,
+};
 
 function fakeCore(
   view = saved,
@@ -62,6 +71,8 @@ function fakeCore(
   update = noUpdates,
 ) {
   const heard: { tell?: (view: SettingsView) => void } = {};
+  // What the core tells later of the license and of an update.
+  const later: { license?: (view: LicenseView) => void; update?: (view: UpdateView) => void } = {};
   const core = {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn((next: (view: SettingsView) => void) => {
@@ -116,19 +127,30 @@ function fakeCore(
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
-      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      listen: vi.fn((next: (view: UpdateView) => void) => {
+        later.update = next;
+        return Promise.resolve(() => undefined);
+      }),
       check: vi.fn(),
       restart: vi.fn(),
     },
     license: {
       read: vi.fn(() => Promise.resolve(license)),
-      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      listen: vi.fn((next: (view: LicenseView) => void) => {
+        later.license = next;
+        return Promise.resolve(() => undefined);
+      }),
       enterKey: vi.fn(),
       free: vi.fn(() => Promise.resolve(freed)),
       open: vi.fn(),
     },
   } satisfies SettingsCore;
-  return { core, heard };
+  return {
+    core,
+    heard,
+    licensed: (view: LicenseView) => later.license?.(view),
+    updated: (view: UpdateView) => later.update?.(view),
+  };
 }
 
 async function settle() {
@@ -406,7 +428,7 @@ describe("Settings window", () => {
 describe("Settings > License", () => {
   it("shows the trial's days, and leads to a key", async () => {
     const { core } = await open("License");
-    expect(screen.getByText("2 days left")).toBeTruthy();
+    expect(screen.getByText("3 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
@@ -415,11 +437,14 @@ describe("Settings > License", () => {
   });
 
   it.each([
-    [0, "Last day"],
-    [1, "1 day left"],
-  ])("counts %i days left as %s", async (daysLeft, text) => {
-    await open("License", saved, { ...trial, daysLeft });
+    [{ daysLeft: 7 }, "7 days left"],
+    [{ daysLeft: 1, ends: "today at 18:40" }, "Ends today at 18:40"],
+    [{ daysLeft: 1, ends: "tomorrow at 10:42" }, "Ends tomorrow at 10:42"],
+    [{ daysLeft: 1, ends: null }, "1 day left"],
+  ])("counts what is left of the trial: %o", async (part, text) => {
+    await open("License", saved, { ...trial, ...part });
     expect(screen.getByText(text)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/end of day 7/);
   });
 
   it("asks once before it releases this PC, in the same place", async () => {
@@ -451,6 +476,25 @@ describe("Settings > License", () => {
     press("Release");
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
+  });
+
+  // KD-186: the page changes under the press, and the focus was lost.
+  it("goes on to the way back once this PC is released", async () => {
+    const { core, licensed: tell } = await open("License", saved, licensed, "done");
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    const release = screen.getByRole("button", { name: "Release" });
+    release.focus();
+    fireEvent.click(release);
+    expect(document.activeElement).toBe(release);
+    await settle();
+    expect(core.license.free).toHaveBeenCalledTimes(1);
+    act(() => tell({ ...trial, trouble: "released", paid: true }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Enter license key" }));
+  });
+
+  it("says which day of the trial it is, not only its number", async () => {
+    await open("License", saved, { ...trial, day: 1 });
+    expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("Day 1 of 7");
   });
 
   it("frees this PC, and says so when the site can't be reached", async () => {
@@ -524,6 +568,14 @@ describe("Settings > General", () => {
 });
 
 describe("Settings > About", () => {
+  it("names the commit beside the version, except in a release", async () => {
+    await open("About", { ...saved, commit: "71dc5545" });
+    expect(screen.getByText("Kaleo Dock 0.1.0 (71dc5545)")).toBeTruthy();
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(".github/workflows/ci.yml", "utf8")).toContain("KALEO_COMMIT:");
+    expect(readFileSync(".github/workflows/release.yml", "utf8")).not.toContain("KALEO_COMMIT");
+  });
+
   it("has the version, feedback and diagnostics", async () => {
     const { core } = await open("About");
     expect(screen.getByText("Kaleo Dock 0.1.0")).toBeTruthy();
@@ -574,11 +626,47 @@ describe("Settings > About", () => {
     expect(core.change).toHaveBeenCalledWith({ checkForUpdates: false });
   });
 
+  // KD-186: "Check now" switched itself off and dropped the focus, and
+  // what it found was never read out.
+  it("keeps the focus on Check now, and reads out what it found", async () => {
+    const { core, updated } = await withUpdate({ phase: "latest" });
+    const check = screen.getByRole<HTMLButtonElement>("button", { name: "Check now" });
+    check.focus();
+    act(() => updated({ phase: "looking", version: null, failed: null, refusal: null }));
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-disabled")).toBe("true");
+    expect(check.disabled).toBe(false);
+    fireEvent.click(check);
+    expect(core.update.check).not.toHaveBeenCalled();
+    act(() => updated({ phase: "latest", version: null, failed: null, refusal: null }));
+    expect(screen.getByText("This is the latest version.").closest("[role='status']")).toBeTruthy();
+    expect(document.activeElement).toBe(check);
+  });
+
   it("restarts to update only when the user presses it", async () => {
     const { core } = await withUpdate({ phase: "ready", version: "0.2.0" });
     expect(core.update.restart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
     expect(core.update.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what is in the way of an update, and offers it again", async () => {
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "noRoom", mb: 120 },
+    });
+    expect(screen.getByText(/enough room .* It needs 120 MB more\./)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Restart to update" }),
+    ).toBeTruthy();
+    cleanup();
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "held" },
+    });
+    expect(screen.getByText(/Another program is using/)).toBeTruthy();
   });
 
   it("says when a version didn't start, until a newer one is ready", async () => {
@@ -591,5 +679,18 @@ describe("Settings > About", () => {
     cleanup();
     await withUpdate({ phase: "ready", version: "0.2.1", failed });
     expect(screen.queryByText(/didn’t start/)).toBeNull();
+  });
+
+  // Four of the library's 164 px previews with 8 between them, in a window
+  // of 960: Windows' own bar of 15 px left room for three.
+  it("leaves the widget library room for four columns beside its bar", async () => {
+    const { readFileSync } = await import("node:fs");
+    const settings = readFileSync("src/settings/settings.css", "utf8");
+    const px = (css: string, what: RegExp) => Number(what.exec(css)?.[1]);
+    const bar = px(settings, /\.kd-set-content::-webkit-scrollbar \{\s+width: (\d+)px/);
+    const nav = px(settings, /\.kd-set-nav-item \{[^}]*width: (\d+)px/) + 2 * 12 + 1;
+    const library = readFileSync("src/library/library.css", "utf8");
+    const preview = px(library, /repeat\(auto-fill, (\d+)px\)/);
+    expect(960 - 2 - nav - 2 * 24 - bar).toBeGreaterThanOrEqual(4 * preview + 3 * 8);
   });
 });

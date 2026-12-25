@@ -35,7 +35,11 @@ export interface SettingsView {
   tone: ToneChoice;
   /** Windows' transparency effects are on. Off, every glass is solid. */
   transparency: boolean;
+  /** Energy saver is on, and every glass is solid until it goes off. */
+  energySaver: boolean;
   version: string;
+  /** The commit this build is of; empty in a release. */
+  commit: string;
 }
 
 /** One setting and its new value. */
@@ -65,6 +69,8 @@ export interface UpdateView {
   version: string | null;
   /** The last version that was tried and isn't there. */
   failed: { version: string; installed: boolean } | null;
+  /** Why it was refused, when that is known. */
+  refusal: { kind: "noRoom"; mb: number } | { kind: "held" } | null;
 }
 
 export interface SettingsCore {

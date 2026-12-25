@@ -16,6 +16,11 @@
 //! What still takes the keyboard (a menu, a panel, the dock's shortcut)
 //! asks for it explicitly (`popup::take_foreground`); a click never gives
 //! it.
+//!
+//! One window is more like an app's ([`adopt_as`]): the license window. It
+//! doesn't stand above the others, so a click on what shows of it has to
+//! bring it forward, and while no dock runs it is all there is of Kaleo Dock:
+//! then it has a button on Windows' taskbar and stands in Alt+Tab (KD-350).
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -68,16 +73,53 @@ const NO_EX_STYLE: u32 = WS_EX_WINDOWEDGE.0
 /// never activated by a click.
 const EX_STYLE: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
 
+/// How far a window of ours is one of the user's windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A part of the dock: every window but the license window.
+    Surface,
+    /// A click brings it forward, with the keyboard. Out of the taskbar and
+    /// Alt+Tab, which aren't there while the dock is.
+    Window,
+    /// The same, on Windows' taskbar and in its Alt+Tab.
+    OnTaskbar,
+}
+
+impl Kind {
+    /// As the subclass keeps it.
+    const fn data(self) -> usize {
+        match self {
+            Self::Surface => 0,
+            Self::Window => 1,
+            Self::OnTaskbar => 2,
+        }
+    }
+
+    const fn from_data(data: usize) -> Self {
+        match data {
+            1 => Self::Window,
+            2 => Self::OnTaskbar,
+            _ => Self::Surface,
+        }
+    }
+}
+
 /// `style` with the frame taken off and the pop-up style on.
 #[must_use]
 pub const fn style(style: u32) -> u32 {
     (style & !NO_STYLE) | STYLE
 }
 
-/// `ex_style` with the edges taken off and tool window and no-activate on.
+/// `ex_style` with the edges taken off, and tool window and no-activate on
+/// as far as a window of `kind` has them.
 #[must_use]
-pub const fn ex_style(ex_style: u32) -> u32 {
-    (ex_style & !NO_EX_STYLE) | EX_STYLE
+pub const fn ex_style(ex_style: u32, kind: Kind) -> u32 {
+    let bare = ex_style & !(NO_EX_STYLE | EX_STYLE);
+    match kind {
+        Kind::Surface => bare | EX_STYLE,
+        Kind::Window => bare | WS_EX_TOOLWINDOW.0,
+        Kind::OnTaskbar => bare | WS_EX_APPWINDOW.0,
+    }
 }
 
 /// What a hit test answers on a window of ours: any part of a frame (a
@@ -123,27 +165,38 @@ pub fn refused_command(command: usize) -> bool {
 /// # Errors
 /// Windows refused the subclass (the window is gone).
 pub fn adopt(hwnd: HWND) -> windows::core::Result<()> {
+    adopt_as(hwnd, Kind::Surface)
+}
+
+/// [`adopt`], for a window of `kind`. Called again before the window first
+/// shows, it only changes the kind.
+///
+/// # Errors
+/// As [`adopt`].
+pub fn adopt_as(hwnd: HWND, kind: Kind) -> windows::core::Result<()> {
     // SAFETY: the subclass procedure is a plain function that lives for the
-    // program; it removes itself in WM_NCDESTROY.
-    let attached = unsafe { SetWindowSubclass(hwnd, Some(frameless_proc), SUBCLASS_ID, 0) };
+    // program; it removes itself in WM_NCDESTROY. Set again with the same
+    // id, Windows only takes the new data.
+    let attached =
+        unsafe { SetWindowSubclass(hwnd, Some(frameless_proc), SUBCLASS_ID, kind.data()) };
     if !attached.as_bool() {
         return Err(windows::core::Error::from_thread());
     }
-    reshape(hwnd);
+    reshape(hwnd, kind);
     no_dwm_frame(hwnd);
     Ok(())
 }
 
 /// Writes the frameless styles (the subclass corrects them on the way in
 /// too) and has Windows recompute the frame: none.
-fn reshape(hwnd: HWND) {
+fn reshape(hwnd: HWND, kind: Kind) {
     // SAFETY: reading the style of our own window.
     let current = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
     // SAFETY: as above, the extended style.
     let current_ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
     // The styles are 32-bit flags in the low half.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (next, next_ex) = (style(current as u32), ex_style(current_ex as u32));
+    let (next, next_ex) = (style(current as u32), ex_style(current_ex as u32, kind));
     let (Ok(next), Ok(next_ex)) = (isize::try_from(next), isize::try_from(next_ex)) else {
         return;
     };
@@ -204,7 +257,7 @@ unsafe extern "system" fn frameless_proc(
     wparam: WPARAM,
     lparam: LPARAM,
     _id: usize,
-    _data: usize,
+    data: usize,
 ) -> LRESULT {
     match msg {
         // The whole window is client area: nothing outside it to paint, and
@@ -218,7 +271,9 @@ unsafe extern "system" fn frameless_proc(
         }
         // A click never activates: the keyboard stays with the app in
         // front. Whoever needs it asks (`popup::take_foreground`).
-        WM_MOUSEACTIVATE => return LRESULT(isize::try_from(MA_NOACTIVATE).unwrap_or(3)),
+        WM_MOUSEACTIVATE if Kind::from_data(data) == Kind::Surface => {
+            return LRESULT(isize::try_from(MA_NOACTIVATE).unwrap_or(3));
+        }
         WM_SYSCOMMAND if refused_command(wparam.0) => return LRESULT(0),
         WM_STYLECHANGING => {
             // SAFETY: for WM_STYLECHANGING, `lparam` points to the
@@ -229,7 +284,7 @@ unsafe extern "system" fn frameless_proc(
                 if which == GWL_STYLE.0 as isize {
                     change.styleNew = style(change.styleNew);
                 } else if which == GWL_EXSTYLE.0 as isize {
-                    change.styleNew = ex_style(change.styleNew);
+                    change.styleNew = ex_style(change.styleNew, Kind::from_data(data));
                 }
             }
         }
@@ -250,6 +305,7 @@ unsafe extern "system" fn frameless_proc(
         WM_NCDESTROY => {
             // SAFETY: last message the window gets: unhook.
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(frameless_proc), SUBCLASS_ID) };
+            super::apps::drop_work_window(hwnd);
         }
         _ => {}
     }
@@ -301,11 +357,29 @@ mod tests {
 
     #[test]
     fn makes_a_tool_window_a_click_never_activates() {
-        let fixed = ex_style(TAO_EX | WS_EX_APPWINDOW.0);
+        let fixed = ex_style(TAO_EX | WS_EX_APPWINDOW.0, Kind::Surface);
         assert_eq!(fixed & NO_EX_STYLE, 0);
         assert_eq!(fixed & EX_STYLE, EX_STYLE);
         assert_eq!(fixed & WS_EX_TOPMOST.0, WS_EX_TOPMOST.0);
-        assert_eq!(ex_style(fixed), fixed);
+        assert_eq!(ex_style(fixed, Kind::Surface), fixed);
+    }
+
+    /// The license window with no dock running, whatever it was before.
+    #[test]
+    fn a_window_on_the_taskbar_is_no_tool_window() {
+        for before in [TAO_EX, ex_style(TAO_EX, Kind::Surface)] {
+            let fixed = ex_style(before, Kind::OnTaskbar);
+            assert_eq!(fixed & EX_STYLE, 0);
+            assert_eq!(fixed & WS_EX_APPWINDOW.0, WS_EX_APPWINDOW.0);
+            assert_eq!(fixed & WS_EX_WINDOWEDGE.0, 0);
+            assert_eq!(ex_style(fixed, Kind::OnTaskbar), fixed);
+        }
+        let beside_the_dock = ex_style(TAO_EX, Kind::Window);
+        assert_eq!(beside_the_dock & EX_STYLE, WS_EX_TOOLWINDOW.0);
+        assert_eq!(beside_the_dock & WS_EX_APPWINDOW.0, 0);
+        for kind in [Kind::Surface, Kind::Window, Kind::OnTaskbar] {
+            assert_eq!(Kind::from_data(kind.data()), kind);
+        }
     }
 
     #[test]

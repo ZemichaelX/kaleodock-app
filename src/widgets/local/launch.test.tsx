@@ -83,16 +83,16 @@ describe("screen time", () => {
   });
 
   it("counts a long week in hours", () => {
-    expect([0, 59 * MINUTE, 23 * HOUR + MINUTE, 35.5 * HOUR].map(hoursText)).toEqual(["0m", "59m", "23h 1m", "35h"]);
+    expect([0, 59 * MINUTE, 23 * HOUR + MINUTE, 35.5 * HOUR].map(hoursText)).toEqual(["0 min", "59 min", "23h 1m", "35h"]);
     // In a column the minutes have two figures.
-    expect([0, 5 * MINUTE, 2 * HOUR + 5 * MINUTE, 23 * HOUR + 40 * MINUTE, 35.5 * HOUR].map(columnText)).toEqual(["0m", "5m", "2h 05m", "23h 40m", "35h"]);
+    expect([0, 5 * MINUTE, 2 * HOUR + 5 * MINUTE, 23 * HOUR + 40 * MINUTE, 35.5 * HOUR].map(columnText)).toEqual(["0 min", "5 min", "2h 05m", "23h 40m", "35h"]);
   });
 
   it("draws the empty first day", async () => {
     const core = { readUsage: () => Promise.resolve(usage()) };
     const { container } = render(<ScreenTimeWidget size="L" calendar={calendar} core={core} />);
     await settle();
-    expect(container.textContent).toContain("0m");
+    expect(container.textContent).toContain("0 min");
     expect(container.textContent).toContain("It stays on this PC");
     fireEvent.click(screen.getByRole("button", { name: "Week" }));
     expect(container.textContent).toContain("Mon");
@@ -171,8 +171,8 @@ describe("search", () => {
     expect(nextEngine("duckDuckGo")).toBe("google");
   });
 
-  function core(files: Found[], quick: Found[] = []) {
-    return { takeKeyboard: vi.fn(), find: { quick: vi.fn(() => Promise.resolve(quick)), files: vi.fn(() => Promise.resolve(files)), open: vi.fn(), web: vi.fn() } } satisfies Partial<LocalCore>;
+  function core(files: Found[], quick: Found[] = [], all = true) {
+    return { takeKeyboard: vi.fn(), find: { quick: vi.fn(() => Promise.resolve(quick)), files: vi.fn(() => Promise.resolve({ found: files, all })), open: vi.fn(), web: vi.fn() } } satisfies Partial<LocalCore>;
   }
 
   const type = (words: string) => {
@@ -205,6 +205,31 @@ describe("search", () => {
     await settle(200);
     key("Enter");
     expect(asked.find.web).toHaveBeenCalledWith("tide times", "google");
+  });
+
+  it.each(["S", "M", "L"] as const)("says so when not every file was searched, at %s (KD-261)", async (size) => {
+    const said = /^(?:Too many files|Files\. Too many) to search them all\.$/u;
+    const { rerender } = render(<SearchWidget key="all" id={5} size={size} core={core(release ? [release] : [])} />);
+    const search = async () => {
+      if (size === "S") fireEvent.click(screen.getByRole("button", { name: "Search this PC" }));
+      type("note");
+      await settle(200);
+    };
+    await search();
+    expect(screen.queryByText(said)).toBeNull();
+    rerender(<SearchWidget key="some" id={5} size={size} core={core(release ? [release] : [], hits, false)} />);
+    await search();
+    expect(screen.getByText(said)).toBeTruthy();
+    // It takes a row's place, so it shows without scrolling.
+    if (size !== "L") expect(screen.getAllByRole("button", { name: /^(?:Open|Search Google)/u })).toHaveLength(2);
+    // At L it stands over the files, or on its own without one.
+    else {
+      rerender(<SearchWidget key="none" id={5} size={size} core={core([], [], false)} />);
+      await search();
+      expect(screen.getByText("Too many files to search them all.")).toBeTruthy();
+    }
+    type("");
+    expect(screen.queryByText(said)).toBeNull();
   });
 
   it("asks for the files once typing rests", async () => {

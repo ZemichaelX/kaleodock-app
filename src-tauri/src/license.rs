@@ -37,21 +37,25 @@
 //! `license-sandbox` feature, made for testing activation end to end
 //! before launch and never released, takes "sandbox" tokens only.
 
+use std::ops::{Deref, DerefMut};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+use kaleo_core::appbar::Rect;
 use kaleo_core::license::held::{
-    Freed, Gone, Held, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed, prepare,
+    Freed, Gone, Held, Hold, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed,
+    prepare,
 };
 use kaleo_core::license::store::{Found, Store};
 use kaleo_core::license::{self, Answer, Devices, Env, Refusal, Standing};
 use kaleo_core::notifications::{Action, Source};
-use kaleo_core::win::{apps::shell, cover, dpapi, http, machine, monitor, popup};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+use kaleo_core::win::frameless::{self, Kind};
+use kaleo_core::win::{apps::shell, clock, cover, dpapi, http, machine, monitor, popup};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_specta::Event;
 use tracing::{info, warn};
 
@@ -83,6 +87,8 @@ const RADIUS: f64 = 24.0;
 const MARGIN: f64 = 12.0;
 /// After a save that failed, the next try. The site isn't asked again.
 const SAVE_AGAIN: Duration = Duration::from_secs(30);
+/// A save that takes this long is worth a line in the log.
+const SLOW_SAVE: Duration = Duration::from_millis(250);
 /// How long a saved state that can't be read gets at the start, before the
 /// second copy counts.
 const READ_PATIENCE: Duration = Duration::from_secs(3);
@@ -99,10 +105,14 @@ const TAKE_BACK_WITHIN: Duration = Duration::from_secs(5);
 /// for a full-screen app or Do Not Disturb to end.
 const REMIND_AFTER_START: Duration = Duration::from_mins(1);
 const REMIND_AGAIN: Duration = Duration::from_mins(10);
+/// With the window up because the trial is over, how often this PC's clock
+/// is looked at again: one that was wrong as Windows started is soon right.
+const CLOCK_AGAIN_MS: i64 = 60_000;
 /// What the reminder's two buttons send back.
 const REMIND_BUY: &str = "buy";
 const REMIND_KEY: &str = "key";
 
+#[derive(Clone)]
 struct State {
     held: Held,
     api: String,
@@ -114,14 +124,58 @@ struct State {
     unread: Option<Instant>,
     /// When the trial's reminder was last put off, and for how long.
     remind: (Instant, Duration),
+    /// The dock's end, held back while an app has the whole screen.
+    hold: Hold,
+    /// The latest time seen, as the last save for its sake has it.
+    seen_ms: i64,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static WATCHER: OnceLock<Thread> = OnceLock::new();
 
-fn state() -> Option<MutexGuard<'static, State>> {
-    STATE.get()?.lock().ok()
+/// What [`state`] left behind last, for the UI thread ([`seen`]).
+static SEEN: Mutex<Option<State>> = Mutex::new(None);
+
+/// The state, to change it. Whoever has it may be saving it, and a slow disk
+/// or Windows' sealing can take seconds: never on the UI thread, which asks
+/// [`seen`].
+fn state() -> Option<Taken> {
+    STATE.get()?.lock().ok().map(Taken)
+}
+
+/// [`STATE`] while it is taken. Given back, [`seen`] has what it is now.
+struct Taken(MutexGuard<'static, State>);
+
+impl Deref for Taken {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.0
+    }
+}
+
+impl DerefMut for Taken {
+    fn deref_mut(&mut self) -> &mut State {
+        &mut self.0
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        leave(&self.0);
+    }
+}
+
+fn leave(state: &State) {
+    let now = state.clone();
+    *SEEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+}
+
+/// Asks the state as it was last given back. It never waits for a save: a
+/// menu's label and a window's text are asked for on the UI thread.
+fn seen<T>(ask: impl FnOnce(&State) -> T) -> Option<T> {
+    let seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    seen.as_ref().map(ask)
 }
 
 fn now_ms() -> i64 {
@@ -154,7 +208,13 @@ fn save(state: &mut State) -> bool {
     if state.unread.is_some() {
         return false;
     }
-    match store().write(&state.held.stored) {
+    let began = Instant::now();
+    let written = store().write(&state.held.stored);
+    let took = began.elapsed();
+    if took >= SLOW_SAVE {
+        info!(ms = took.as_millis(), "license: a slow save");
+    }
+    match written {
         Ok(()) => {
             if state.unsaved.take().is_some() {
                 info!("license: saved at last");
@@ -238,12 +298,24 @@ fn api() -> String {
     API.to_owned()
 }
 
-/// Moves the latest time seen up to `now`; saves when it moved. A save
-/// that already waits for its next try takes it along.
+/// Moves the latest time seen up to `now`, and saves it about once an hour,
+/// however often the watcher looks. A save that already waits for its next
+/// try takes it along.
 fn observe(state: &mut State, now: i64) {
-    if state.held.observe(now) && state.unsaved.is_none() {
+    let moved = state.held.observe(now);
+    if moved && state.unsaved.is_none() && now - state.seen_ms >= LONGEST_WAIT_MS {
+        state.seen_ms = now;
         save(state);
     }
+}
+
+/// When a trial that ends at `ends_ms` does so, by this PC's clock.
+fn ends(ends_ms: i64, now: i64) -> license::Ends {
+    license::ends(
+        clock::shown(now),
+        clock::shown(ends_ms),
+        clock::format().hour12,
+    )
 }
 
 /// [`prepare`], with this PC's machine GUID.
@@ -288,6 +360,8 @@ pub fn load() -> bool {
         unsaved: None,
         unread,
         remind: (Instant::now(), REMIND_AFTER_START),
+        hold: Hold::default(),
+        seen_ms: now,
     };
     if rewrite || changed {
         save(&mut state);
@@ -295,6 +369,7 @@ pub fn load() -> bool {
     let mut standing = state.held.gate(now);
     let back = state.held.key_to_take_back(now);
     let off = state.held.off_key().is_some();
+    leave(&state);
     let _ = STATE.set(Mutex::new(state));
     if let Some(key) = back {
         standing = taken_back(key).unwrap_or(standing);
@@ -343,7 +418,7 @@ fn taken_back(key: String) -> Option<Standing> {
 /// Whether the dock stays off: the trial ended with no key, or a saved
 /// key waits for the site.
 pub fn gated() -> bool {
-    state().is_some_and(|state| state.held.gated)
+    seen(|state| state.held.gated).unwrap_or(false)
 }
 
 /// Keeps the app's handle and starts the watcher: with the dock running
@@ -354,7 +429,7 @@ pub fn gated() -> bool {
 pub fn start(app: &AppHandle) -> bool {
     let _ = APP.set(app.clone());
     let gated = gated();
-    if gated || state().is_some_and(|state| state.unread.is_some()) {
+    if gated || seen(|state| state.unread.is_some()).unwrap_or(false) {
         open(app);
     }
     match std::thread::Builder::new()
@@ -371,12 +446,13 @@ pub fn start(app: &AppHandle) -> bool {
 
 /// The dock menu's entry: the key while the trial runs, else the license.
 pub fn menu_label() -> &'static str {
-    if state().is_some_and(|state| {
+    let has_key = seen(|state| {
         matches!(
             state.held.standing(now_ms()),
             Standing::Licensed | Standing::KeyToCheck
         )
-    }) {
+    });
+    if has_key.unwrap_or(false) {
         "License"
     } else {
         "Enter license key"
@@ -405,12 +481,22 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
         Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
+    let ends = match state.held.standing(now) {
+        Standing::Trial {
+            days_left: 1,
+            ends_ms,
+            ..
+        } => ends(ends_ms, now).soon,
+        _ => None,
+    };
     let shown_key =
         claims.is_some() || standing == LicenseStanding::Check || state.held.off_key().is_some();
     LicenseView {
         standing,
         day,
         days_left,
+        ends,
+        clock_jumped: state.held.ended_by_a_jump(now),
         key_hint: state
             .held
             .stored
@@ -455,7 +541,7 @@ fn trouble(state: &State) -> Option<LicenseTrouble> {
 }
 
 pub fn view() -> LicenseView {
-    state().map_or_else(LicenseView::default, |state| view_of(&state, now_ms()))
+    seen(|state| view_of(state, now_ms())).unwrap_or_default()
 }
 
 fn tell() {
@@ -670,14 +756,19 @@ pub fn free() -> FreeOutcome {
 }
 
 /// The daily check of a held key, and the check of a saved key whose
-/// token can't be used or that is off. The key goes only when the site took
+/// token can't be used or that is off. The key goes only when support took
 /// this PC off it; then the user types a key to come back.
-/// Only a key our own uninstaller marked is activated again by itself: that
-/// takes back the spot the uninstall freed. After any other answer, or
-/// none, the key stays and the site is asked again later.
+/// A PC that has no spot and that support didn't take off asks for one
+/// again: an uninstall freed it, or another Windows account of this PC, which
+/// has the same device ID (KD-161). After any other answer, or none, the key
+/// stays and the site is asked again later.
 fn check(key: &str) {
-    let back = state().is_some_and(|state| state.held.stored.uninstalled);
-    let reply = ask(if back { "activate" } else { "validate" }, key);
+    let mut reply = ask("validate", key);
+    let back = reply.as_ref().is_some_and(Reply::may_take_back);
+    if back {
+        info!("license: this PC has no spot on the key; asking for one");
+        reply = ask("activate", key);
+    }
     if let Some(mut state) = state()
         && state.held.settle(key, back, reply, now()) == Settled::Save
     {
@@ -707,11 +798,16 @@ fn next(now: Now) -> Next {
         return Next::Wait(LONGEST_WAIT_MS);
     };
     let state = &mut *state;
-    let next = match state.held.plan(
+    let plan = state.held.plan(
         now,
         state.unread.is_some(),
         left(Some(state.remind.0), state.remind.1),
-    ) {
+    );
+    if matches!(plan, Next::Wait(_) | Next::Remind { .. }) {
+        // A key was activated meanwhile: no end is due any more.
+        state.hold = Hold::default();
+    }
+    let next = match plan {
         restart @ (Next::End | Next::StartDock) => {
             if in_file(state) || (state.unsaved.is_none() && save(state)) {
                 return restart;
@@ -734,18 +830,37 @@ fn next(now: Now) -> Next {
     if state.unread.is_some() {
         wait = wait.min(left(state.unread, READ_AGAIN));
     }
+    match state.held.standing(now.ms) {
+        // The last day's "tomorrow" is "today" from midnight on.
+        Standing::Trial { days_left: 1, .. } => {
+            wait = wait.min(license::DAY_MS - clock::shown(now.ms).rem_euclid(license::DAY_MS));
+        }
+        Standing::TrialEnded if state.held.gated => wait = wait.min(CLOCK_AGAIN_MS),
+        _ => {}
+    }
     Next::Wait(wait)
 }
 
+/// The dock's end is due: how long it still waits, because an app has the
+/// whole screen (KD-282).
+fn held_back() -> Option<Duration> {
+    let fullscreen = cover::fullscreen_in_front();
+    let mut state = state()?;
+    let before = state.hold.on();
+    let wait = state.hold.wait(now().up, fullscreen);
+    if wait.is_some() && !before {
+        info!("license: the end waits for the full-screen app");
+    }
+    wait
+}
+
 /// Before each step: the latest time seen, a save that waits for its next
-/// try, and files that couldn't be read. Returns whether what the license
-/// window shows changed.
-fn upkeep(now: i64) -> bool {
+/// try, and files that couldn't be read.
+fn upkeep(now: i64) {
     let Some(mut state) = state() else {
-        return false;
+        return;
     };
     let state = &mut *state;
-    let before = view_of(state, now);
     if state.unread.is_some() && left(state.unread, READ_AGAIN) == 0 {
         match read(Duration::ZERO) {
             Found::Unreadable => state.unread = Some(Instant::now()),
@@ -767,15 +882,14 @@ fn upkeep(now: i64) -> bool {
     if state.unsaved.is_some() && left(state.unsaved, SAVE_AGAIN) == 0 {
         save(state);
     }
-    view_of(state, now) != before
 }
 
 /// Shows the trial's reminder as Kaleo's own toast (Figma "Trial toast"
 /// 687:63708), once for its day. Not over a full-screen app or while Do
 /// Not Disturb is on: a toast nobody sees doesn't count, so it tries again.
-fn remind(day: u32, days_left: u32) {
+fn remind(day: u32, days_left: u32, ends_ms: i64) {
     let quiet = crate::tray::current().is_some_and(|tray| tray.quiet.on);
-    if quiet || cover::shell_sees_fullscreen() {
+    if quiet || cover::fullscreen_in_front() {
         if let Some(mut state) = state() {
             state.remind = (Instant::now(), REMIND_AGAIN);
         }
@@ -784,7 +898,7 @@ fn remind(day: u32, days_left: u32) {
     }
     // A key was here once: the reminder asks for it, and sells nothing.
     let paid = state().is_some_and(|state| state.held.paid());
-    let (title, text) = license::reminder_words(days_left, paid);
+    let (title, text) = license::reminder_words(days_left, &ends(ends_ms, now_ms()), paid);
     let button = |label: &str, id: &str| Action {
         label: label.to_owned(),
         id: id.to_owned(),
@@ -792,7 +906,7 @@ fn remind(day: u32, days_left: u32) {
     crate::notifications::post(
         Source::Trial,
         &title,
-        text,
+        &text,
         if paid {
             vec![button("Enter license key", REMIND_KEY)]
         } else {
@@ -821,11 +935,17 @@ pub fn answered(app: &AppHandle, action: &str) {
     }
 }
 
-/// Ends the trial on time, reminds of its end, checks a held key daily, and checks a saved key
-/// whose token can't be used until the site answers.
+/// Ends the trial on time, or once no app has the whole screen, reminds of
+/// its end, checks a held key daily, and checks a saved key whose token can't
+/// be used until the site answers.
 fn watcher() {
+    let mut shown = view();
     loop {
-        if upkeep(now_ms()) {
+        upkeep(now_ms());
+        // A new day, an hour that is now today's, a clock that was set right.
+        let view = view();
+        if view != shown {
+            shown = view;
             tell();
         }
         match next(now()) {
@@ -835,8 +955,16 @@ fn watcher() {
                 restart(false);
                 return;
             }
-            Next::Remind { day, days_left } => remind(day, days_left),
+            Next::Remind {
+                day,
+                days_left,
+                ends_ms,
+            } => remind(day, days_left, ends_ms),
             end @ (Next::End | Next::EndFromMemory) => {
+                if let Some(wait) = held_back() {
+                    std::thread::park_timeout(wait);
+                    continue;
+                }
                 info!(
                     "license: no usable license (the trial is over, or the key couldn't be checked); the taskbar comes back"
                 );
@@ -889,25 +1017,73 @@ fn restart(trial_over: bool) {
 
 /// Opens the license window, or brings it forward.
 pub fn open(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        if let Ok(hwnd) = window.hwnd() {
-            popup::take_foreground(hwnd);
-        }
+    let handle = app.clone();
+    crate::surfaces::on_main_when_free(app, move || match handle.get_webview_window(LABEL) {
+        Some(window) => come_forward(&window),
+        None => create(&handle),
+    });
+}
+
+/// Kaleo Dock was started again: an open license window comes to the front,
+/// from behind the browser too. With no dock it is all there is to show, so
+/// it opens then if it isn't there. The page puts the cursor in the key box.
+pub fn started_again(app: &AppHandle) {
+    if gated() || app.get_webview_window(LABEL).is_some() {
+        open(app);
+    }
+}
+
+/// In front, with the keyboard in the page. Before it first shows
+/// (`sized`), nothing: then it comes so by itself.
+fn come_forward(window: &WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
         return;
     }
-    let handle = app.clone();
-    crate::surfaces::on_main_when_free(app, move || create(&handle));
+    if popup::take_foreground(hwnd) {
+        info!("license: the window came to the front");
+    } else {
+        warn!("license: Windows kept the keyboard elsewhere");
+    }
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "license: the page could not take the keyboard");
+    }
 }
 
 fn create(app: &AppHandle) {
     if app.get_webview_window(LABEL).is_some() {
         return;
     }
+    // Not above every other window, as Settings isn't: a person may have to
+    // look the key up in another one.
     let builder =
         crate::surfaces::builder(app, LABEL, "index.html?view=license", "Kaleo Dock license")
+            .always_on_top(false)
             .focused(true);
-    if let Err(err) = crate::surfaces::build(builder) {
-        warn!(%err, "license: no window");
+    let hwnd = match crate::surfaces::build(builder) {
+        Ok((_, hwnd)) => hwnd,
+        Err(err) => {
+            warn!(%err, "license: no window");
+            // The menu it was chosen in kept the keyboard for it.
+            crate::apps::return_keyboard();
+            return;
+        }
+    };
+    kaleo_core::win::apps::add_work_window(hwnd);
+    // Other windows cover it, so it has to be found again: by a click on
+    // what shows of it, and while no dock runs on Windows' own taskbar and
+    // in its Alt+Tab. With the dock, that taskbar isn't there: the dock's
+    // menu and a second start bring it forward.
+    let kind = if gated() {
+        Kind::OnTaskbar
+    } else {
+        Kind::Window
+    };
+    if let Err(err) = frameless::adopt_as(hwnd, kind) {
+        warn!(%err, "license: the window may be hard to find behind others");
     }
 }
 
@@ -963,13 +1139,29 @@ pub fn sized(height: u32) {
         warn!(%err, "license: not placed");
     }
     crate::page_scale::apply(&window);
-    popup::round(hwnd, width, height, px(RADIUS, scale));
-    popup::blur_behind(hwnd);
     let first = !window.is_visible().unwrap_or(false);
     if first {
+        let rect = Rect {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        };
+        crate::popup_blur::behind_license(rect, scale);
+        // As Settings: on screen behind its veil first, then the blur, then
+        // the shape that lifts the veil. Made before the window was on
+        // screen, the blur came out black on some PCs (KD-343).
+        popup::veil(hwnd);
         if let Err(err) = window.show() {
             warn!(%err, "license: not shown");
         }
+        popup::settle();
+    }
+    crate::dock::popup_blur(hwnd);
+    popup::round(hwnd, width, height, px(RADIUS, scale));
+    // At rest it is seen whether that blur is one (KD-371).
+    crate::popup_blur::ask_window(app, hwnd, crate::popup_blur::LICENSE);
+    if first {
         popup::take_foreground(hwnd);
     }
 }
@@ -1014,7 +1206,10 @@ pub fn open_link(link: LicenseLink) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActivateOutcome, Refusal, mask, refused};
+    use super::{
+        ActivateOutcome, Duration, Env, Held, Instant, Mutex, REMIND_AFTER_START, Refusal, STATE,
+        State, Stored, gated, leave, mask, menu_label, refused, state, view,
+    };
 
     #[test]
     fn a_refused_key_gets_the_true_reason() {
@@ -1039,6 +1234,36 @@ mod tests {
             refused(Refusal::InvalidKey, false, true),
             ActivateOutcome::Unconfirmed
         );
+    }
+
+    /// A save on a slow disk held the UI thread for 1.7 s as the dock's menu
+    /// opened: its label asked for the state that was being saved.
+    #[test]
+    fn a_menu_and_a_window_never_wait_for_a_save() {
+        let first = State {
+            held: Held::new(Stored::default(), String::new(), None, Env::Live),
+            api: String::new(),
+            unsaved: None,
+            unread: None,
+            remind: (Instant::now(), REMIND_AFTER_START),
+            hold: super::Hold::default(),
+            seen_ms: 0,
+        };
+        leave(&first);
+        assert!(STATE.set(Mutex::new(first)).is_ok());
+        let saving = state();
+        assert!(saving.is_some());
+        let (done, answered) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send((menu_label(), view().gated, gated()));
+        });
+        let asked = answered.recv_timeout(Duration::from_secs(10));
+        assert_eq!(asked, Ok(("Enter license key", false, false)));
+        // Given back, they have what it is now.
+        if let Some(mut saving) = saving {
+            saving.held.gated = true;
+        }
+        assert!(gated() && view().gated);
     }
 
     #[test]

@@ -9,6 +9,8 @@
 
 use std::path::Path;
 
+use kaleo_core::outside;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Something a browser could show.
@@ -162,7 +164,8 @@ fn runs(program: &str, words: &[String]) -> (Option<String>, Option<String>) {
     let folder =
         folder.filter(|folder| !matches!(*folder, "" | "." | "..") && !folder.ends_with(':'));
     let project = project.or_else(|| folder.map(str::to_owned));
-    (Some(name).filter(|name| name != program), project)
+    let name = Some(name).filter(|name| name != program);
+    (name.map(outside::words), project.map(outside::words))
 }
 
 /// `file` is the program's path, if Windows gives it; `name` its file name.
@@ -505,6 +508,15 @@ mod here {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_no_row_has_room_for_is_cut() {
+        let long = "a".repeat(10_000);
+        let line = format!("node {long}.js");
+        let about = about(3000, "node.exe", None, Some(&line));
+        let runs = about.runs.map(|runs| runs.chars().count());
+        assert_eq!(runs, Some(outside::MOST + 1));
+    }
 
     fn seen(port: u16, file: &str, line: &str) -> About {
         let name = file.rsplit('\\').next().unwrap_or(file);

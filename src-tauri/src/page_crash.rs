@@ -48,6 +48,13 @@ static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
 /// How many exited page processes [`Tracker::gone`] remembers.
 const GONE_KEPT: usize = 32;
 
+/// How long a report of a page process ending waits for Windows to mark a
+/// held one ended, when none is yet. WebView2 can tell of the ending before
+/// the process is over (CI 51793807572, KD-361: a new page process killed
+/// after a recycle was told with nothing seen exited, and so taken for the
+/// recycle's). Short: this is the UI thread.
+const END_SEEN_WITHIN: u32 = 40;
+
 thread_local! {
     /// The one WebView2 environment every web view shares. UI thread.
     static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment8>> = const { RefCell::new(None) };
@@ -66,6 +73,49 @@ pub fn recycle_ends(pids: &[u32]) {
         if !tracker.recycle_ended.contains(&pid) {
             tracker.recycle_ended.push(pid);
         }
+    }
+}
+
+/// The recycle saw every process in `ended` exit and every page hear it:
+/// those endings are settled, so they are let go of here. Until then a
+/// page process that ends unseen is taken for one of the recycle's; after
+/// it, an ending counts (CI 51596017160: a page process killed 19 ms after
+/// a recycle, before anything held it, was judged the recycle's).
+pub fn recycle_settled(ended: &[u32]) {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+
+    let mut tracker = tracker();
+    let mut closing = Vec::new();
+    tracker.held.retain(|&(pid, raw)| {
+        let settled = ended.contains(&pid);
+        if settled {
+            closing.push(raw);
+        }
+        !settled
+    });
+    for raw in closing {
+        // SAFETY: the handle was ours (taken in `hold`) and has just left
+        // the list, so it is closed once, here.
+        let _ = unsafe { CloseHandle(HANDLE(raw as *mut _)) };
+    }
+    tracker.recycle_ended.retain(|pid| !ended.contains(pid));
+    for &pid in ended {
+        if tracker.gone.contains(&pid) {
+            continue;
+        }
+        if tracker.gone.len() == GONE_KEPT {
+            tracker.gone.remove(0);
+        }
+        tracker.gone.push(pid);
+    }
+}
+
+/// The page processes the recycle started: held at once, so one that ends
+/// in the next moment is seen with its exit code.
+pub fn hold_new(pids: &[u32]) {
+    let mut tracker = tracker();
+    for &pid in pids {
+        hold(&mut tracker, pid);
     }
 }
 
@@ -336,13 +386,40 @@ fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
     gone
 }
 
+/// Waits up to [`END_SEEN_WITHIN`] ms for any held page process to be
+/// over. Whether one is.
+fn any_ends_soon(tracker: &Tracker) -> bool {
+    use windows::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::WaitForMultipleObjects;
+
+    // Windows waits on at most this many at once (MAXIMUM_WAIT_OBJECTS).
+    const AT_ONCE: usize = 64;
+
+    let handles: Vec<HANDLE> = tracker
+        .held
+        .iter()
+        .take(AT_ONCE)
+        .map(|&(_, raw)| HANDLE(raw as *mut _))
+        .collect();
+    if handles.is_empty() {
+        return false;
+    }
+    // SAFETY: every handle is ours and open (taken in `hold`, closed only
+    // in `exited` and `recycle_settled`, under the same lock we hold).
+    let waited = unsafe { WaitForMultipleObjects(&handles, false, END_SEEN_WITHIN) };
+    waited != WAIT_TIMEOUT && usize::try_from(waited.0).is_ok_and(|index| index < handles.len())
+}
+
 /// What a report of the page process ending comes to: whose it is, and
 /// for a crash, what to do. Counts each crash once.
 fn judge(label: &str) -> (Whose, Option<Answer>, Vec<(u32, u32)>, bool) {
     hold_current();
     let mut tracker = tracker();
     let running: Vec<u32> = tracker.held.iter().map(|(pid, _)| *pid).collect();
-    let gone = exited(&mut tracker);
+    let mut gone = exited(&mut tracker);
+    if gone.is_empty() && any_ends_soon(&tracker) {
+        gone = exited(&mut tracker);
+    }
     let recycle_ended = tracker.recycle_ended.clone();
     let judged = tracker
         .reports

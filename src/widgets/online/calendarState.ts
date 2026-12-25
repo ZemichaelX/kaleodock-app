@@ -25,7 +25,7 @@ function readingOf(view: AgendaView): Reading<true> {
 /** Read every 15 minutes, so its events are old only after half an hour. */
 const isOld = (view: AgendaView, now: number) => Math.abs(now - (view.updatedMs ?? 0)) >= HALF_HOUR;
 
-/** "Offline, 2 h old", or null while there is nothing to say. Short enough for S. */
+/** "Offline, 2h old", or null while there is nothing to say. Short enough for S. */
 export function calendarOld(view: AgendaView, now: number): string | null {
   const reading = readingOf(view);
   if (reading.clockWrong) return stale(reading, now);

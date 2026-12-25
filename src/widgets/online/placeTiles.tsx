@@ -1,5 +1,9 @@
+import { useMemo } from "react";
 import { Small } from "../../dock/Small";
-import { CREDIT, useHistory, yearWord } from "./history";
+import { CREDIT, dayOf, useHistory, yearWord } from "./history";
+import { localesOf } from "../../tray/clock";
+import { dates } from "../../zone/dates";
+import { apart } from "../apart";
 import { figure, lineOf, useLatency } from "./latency";
 import { Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
@@ -7,9 +11,10 @@ import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
 
 /** The day's event; a press opens its article. */
-export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps) {
+export function HistoryTile({ core: { history }, calendar, frame, now: fixed }: TileProps) {
   const now = useMinute(fixed);
   const reading = useHistory(history, now);
+  const days = useMemo(() => dates(localesOf(calendar.locale), { day: "numeric", month: "short" }), [calendar.locale]);
   const first = reading?.value?.events[0];
   if (!first) {
     const say = told(reading, now);
@@ -23,17 +28,19 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
       ),
     });
   }
+  const { at, today } = dayOf(reading.value, now);
+  const date = apart(days.format(at));
   return frame({
-    label: `On this day in ${yearWord(first.year)}: ${first.text} ${CREDIT}`,
+    label: `${today ? "On this day" : date} in ${yearWord(first.year)}: ${first.text} ${CREDIT}`,
     onPress: () => {
       history.open(first.link);
     },
     children: (
       <>
         <TileIcon name="calendar-today" />
-        <span className="dock-w-label kd-on-ink">{yearWord(first.year)}</span>
-        <span className="dock-w-label kd-on-dock-story">{first.text}</span>
-        <Small forms={[yearWord(first.year)]} />
+        <span className="dock-w-label kd-on-ink">{today ? yearWord(first.year) : `${date} ${yearWord(first.year)}`}</span>
+        <span className="dock-w-label kd-on-dock-story" dir="auto">{first.text}</span>
+        <Small forms={[today ? yearWord(first.year) : date]} />
       </>
     ),
   });

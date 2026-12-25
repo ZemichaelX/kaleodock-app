@@ -140,6 +140,15 @@ the features, not as a separate PR.
   change, letting go of the object right after a switch, and holding it
   for 5 seconds. Not yet known: whether it happens on a home PC. The
   owner's log answers that (each helper call is logged with its time).
+- The rhythm on the test machine, and the owner's PC beside it (25 Dec):
+  on the test machine the switches answer in a steady rhythm, 0.1 s, then
+  2.0 s, then 14.0 s, then a read of 121.6 s (run 51596017160, the
+  full-screen job). The owner's PC answers in 33 to 189 ms. So the stall
+  is the test machine's so far, and a check that waits for a switch of Do
+  Not Disturb is red there for Windows' reason, not for the app's. The
+  full-screen job waited for one as the Island's moment and was red in
+  every run for it; it now uses a cue of the test build's own (the
+  Island's timer). Do Not Disturb keeps its own jobs.
 - How the app lives with that stall (CI run 51027694307): a helper that
   Windows doesn't hand the object to (`CO_E_SERVER_EXEC_FAILURE` after its
   two minutes, or `RPC_S_SERVER_UNAVAILABLE`) asks once more a second

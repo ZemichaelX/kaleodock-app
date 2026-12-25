@@ -2,7 +2,7 @@
 // and switches, each with the colours it is painted in and what lies under
 // it. For scripts/forced.mjs, which reads the same face as we draw it and in
 // Windows' high contrast.
-import { over, parse } from "./measure";
+import { over, parse, piled } from "./measure";
 import type { Rgba } from "./measure";
 
 export interface Part {
@@ -97,7 +97,7 @@ function shown(element: Element, surface: Element): number {
 /** What is painted under the middle of `element`, over `ground`. */
 function underOf(element: Element, surface: Element, ground: Rgba, x: number, y: number): Rgba {
   // Only a mark can lie on something that doesn't hold it, a knob on its bar.
-  const stack = element.childElementCount === 0 && !(element instanceof SVGElement) ? document.elementsFromPoint(x, y) : [];
+  const stack = element.childElementCount === 0 && !(element instanceof SVGElement) ? piled(x, y) : [];
   const first = stack.indexOf(element);
   const below = first < 0 ? ancestors(element, surface) : stack.slice(first + 1).filter((one) => surface.contains(one) && !element.contains(one));
   let colour = ground;

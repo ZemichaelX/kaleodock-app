@@ -1,4 +1,7 @@
+import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
+import { hourFormatter } from "../weather";
+import { apart } from "../apart";
 import { AgendaFrame } from "./AgendaFrame";
 import type { AgendaProps, AgendaReady } from "./AgendaFrame";
 import { countOf, weekAhead, whenWord } from "./agendaDays";
@@ -15,7 +18,7 @@ export function WeekAgendaWidget(props: AgendaProps) {
   );
 }
 
-function Week({ size, events, now, time, days, old, head }: AgendaProps & AgendaReady) {
+function Week({ size, calendar, events, now, time, days, old, head }: AgendaProps & AgendaReady) {
   const week = weekAhead(events, now);
   const count = countOf(week);
   const busy = week.filter((day) => day.events.length > 0);
@@ -34,6 +37,9 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
       </span>
     );
   };
+  // "8 ጥዋት" for "8:00 ጥዋት": beside a wide word for the half of the day, the title needs the room of the noughts.
+  const hour = useMemo(() => hourFormatter(calendar), [calendar]);
+  const clock = (at: Date) => (at.getMinutes() === 0 && calendar.hour12 && !/[AP]M/i.test(hour(at)) ? apart(hour(at)) : time(at));
   if (size === "S") {
     return (
       <div className="kd-on" data-size={size}>
@@ -96,7 +102,7 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
                     <span className="kd-on-tick" />
                     <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{event.title}</span>
                     <span className="kd-w-caption">
-                      {event.allDay || event.startMs < day.at ? "All day" : time(new Date(event.startMs))}
+                      {event.allDay || event.startMs < day.at ? "All day" : clock(new Date(event.startMs))}
                     </span>
                   </span>
                 ) : (

@@ -19,6 +19,10 @@ pub enum OnlineHealth {
     Limited,
     /// It had a problem, or its answer didn't read.
     Refused,
+    /// Its answers have a form this version doesn't know.
+    Changed,
+    /// It answers with data that was made long ago; `updated_ms` is when.
+    Old,
     /// It has no such thing, or doesn't let this account see it.
     Missing,
     SignedOut,
@@ -32,6 +36,8 @@ impl From<Health> for OnlineHealth {
             Health::Offline => Self::Offline,
             Health::Limited => Self::Limited,
             Health::Refused => Self::Refused,
+            Health::Changed => Self::Changed,
+            Health::Old => Self::Old,
             Health::Missing => Self::Missing,
             Health::SignedOut => Self::SignedOut,
         }

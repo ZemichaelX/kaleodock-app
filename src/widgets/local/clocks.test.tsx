@@ -9,10 +9,13 @@ import type { Alarm, Alarms } from "./alarms";
 import { alarmStore, answered, comingRings, daysText, isOn, nextOfAll, replace, ringingNow, toggleDay, turn } from "./alarms";
 import type { AlarmAnswer, LocalCore } from "./core";
 import { countdownStore, first, leftUntil, put, waited } from "./countdowns";
+import { asOf } from "./newYear";
 import { bestHour } from "./overlap";
+import { TimeZonesWidget } from "./TimeZonesWidget";
 import { load } from "./store";
 import { LocalTile } from "./tiles";
 import { lightOn, nextSun, sinceSun } from "./sunday";
+import type { Trip } from "./trips";
 import { pack, tripStore } from "./trips";
 import { DAY, HOUR, MINUTE, daysBetween, fromFields, spanText, timeText } from "./when";
 
@@ -220,7 +223,7 @@ describe("Alarm", () => {
     const core = shell({ widget: 3, at: at(5, 21, 28) + 9_000, ring: at(5, 21, 28), again: at(5, 21, 38) });
     render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(screen.getByText("Today, snoozed, in 5m")).toBeTruthy();
+    expect(screen.getByText("Snoozed, in 5 min")).toBeTruthy();
     expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), wall: null, id: 1, alarm: true, name: "" }]));
   });
 
@@ -306,7 +309,7 @@ describe("spans and dates", () => {
     expect(spanText(5 * DAY + 11 * HOUR + 33 * MINUTE)).toBe("5d 11h");
     expect(spanText(9 * HOUR + 33 * MINUTE)).toBe("9h 33m");
     expect(spanText(2 * DAY + 5 * MINUTE)).toBe("2d");
-    expect(spanText(30_000)).toBe("0m");
+    expect(spanText(30_000)).toBe("0 min");
   });
 
   it("read fields and count midnights", () => {
@@ -345,6 +348,65 @@ describe("Time until", () => {
     expect(screen.getByText("The wait is over")).toBeTruthy();
   });
 
+  const untilNewYear = (year: number) => ({ id: 1, name: "New year", at: new Date(year, 0, 1).getTime(), since: new Date(year - 1, 0, 1).getTime() });
+  const inDock = (id: number) => (
+    <LocalTile kind="timeUntil" id={id} calendar={calendar} frame={({ label }) => <output aria-label={label} />} core={{} as LocalCore} />
+  );
+
+  it("goes on to the next New Year when one passes, on the desktop and in the dock", () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 58));
+    render(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} />);
+    render(inDock(1));
+    const minutes = (count: number) => {
+      act(() => {
+        vi.advanceTimersByTime(count * MINUTE + 100);
+      });
+    };
+    minutes(1);
+    expect(screen.getByText("Counting since 1 Jan 2026, 99% of the wait done")).toBeTruthy();
+    expect(screen.getByLabelText("Time until New year, 1 min")).toBeTruthy();
+    minutes(1);
+    expect(screen.queryByText("The wait is over")).toBeNull();
+    expect(screen.getByText("Counting since 1 Jan, 0% of the wait done")).toBeTruthy();
+    expect(screen.getByLabelText("Time until New year, 365d")).toBeTruthy();
+    // And it goes on counting.
+    minutes(24 * 60);
+    expect(screen.getByLabelText("Time until New year, 364d")).toBeTruthy();
+  });
+
+  it("goes on among dates of the user's, and leaves theirs over", () => {
+    const passed = new Date(2027, 0, 2, 9).getTime();
+    const trip = { id: 2, name: "Trip", at: new Date(2027, 0, 1, 12).getTime(), since: NOW };
+    expect(asOf([untilNewYear(2027), trip], passed)).toEqual([untilNewYear(2028), trip]);
+    // Their own New Year's Day, set on a day in December, is over when it is.
+    const own = { ...untilNewYear(2027), since: NOW };
+    expect(asOf([own], passed)).toEqual([own]);
+    const party = { ...untilNewYear(2027), name: "Party" };
+    expect(asOf([party], passed)).toEqual([party]);
+    // Over a leap year, and one saved in a time zone five hours away.
+    expect(asOf([untilNewYear(2029)], new Date(2029, 0, 1).getTime())).toEqual([untilNewYear(2030)]);
+    const away = { ...untilNewYear(2027), at: untilNewYear(2027).at - 5 * HOUR, since: untilNewYear(2027).since - 5 * HOUR };
+    expect(asOf([away], NOW)).toEqual([untilNewYear(2027)]);
+  });
+
+  it("says the year of a date in another year from 61 days on (KD-303)", () => {
+    const said = (size: "S" | "M" | "L", now: number, one = untilNewYear(2028)) => {
+      const { container, unmount } = render(<TimeUntilWidget id={1} size={size} calendar={calendar} takeKeyboard={vi.fn()} countdowns={[one]} now={now} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    for (const size of ["S", "M", "L"] as const) {
+      // 363 days ahead, on 2 January: "1 Jan" alone reads as yesterday.
+      expect(said(size, new Date(2027, 0, 2, 9).getTime())).toMatch(/1 Jan 2028.* 00:00/);
+      expect(said(size, new Date(2027, 9, 31, 12).getTime())).toContain("1 Jan 2028");
+      // 60 days and nearer, the next January is the one meant.
+      expect(said(size, new Date(2027, 10, 2, 0).getTime())).not.toContain("2028");
+      // Within the year the month says enough, however far.
+      expect(said(size, new Date(2027, 0, 2, 9).getTime(), { ...untilNewYear(2028), name: "Trip", at: new Date(2027, 10, 20).getTime() })).not.toContain("2027");
+    }
+  });
+
   it("sets a wait of years smaller and says its year", () => {
     const far = { ...release, at: NOW + 1234.8 * DAY };
     for (const [size, look] of [
@@ -367,10 +429,16 @@ describe("Time zones", () => {
     const best = bestHour("America/New_York", ["America/New_York", "Europe/Lisbon", "Asia/Tokyo"], now);
     expect(best?.at).toBe(Date.UTC(2026, 11, 7, 14));
     expect(best?.zones).toEqual(["America/New_York", "Europe/Lisbon"]);
-    // In the hour itself it is now.
-    expect(bestHour("America/New_York", ["America/New_York"], Date.UTC(2026, 11, 7, 14, 20))?.at).toBe(Date.UTC(2026, 11, 7, 14));
+    // In the hour itself it is now, to the minute.
+    expect(bestHour("America/New_York", ["America/New_York"], Date.UTC(2026, 11, 7, 14, 20))?.at).toBe(Date.UTC(2026, 11, 7, 14, 20));
     // Half-hour zones count hours as their own clock does.
     expect(bestHour("Asia/Kolkata", ["Asia/Kolkata"], now)?.at).toBe(Date.UTC(2026, 11, 7, 3, 30));
+  });
+
+  it("says the time it is beside Now, not the full hour before it (KD-247)", () => {
+    const now = Date.UTC(2026, 11, 7, 12, 44);
+    render(<TimeZonesWidget id={1} size="L" calendar={calendar} takeKeyboard={vi.fn()} home={{ name: "Here", zone: "Europe/London" }} places={[{ name: "Lisbon", zone: "Europe/Lisbon" }]} now={now} />);
+    expect(screen.getByText(/^Now 12:44 Here, 12:44 Lisbon$/)).toBeTruthy();
   });
 });
 
@@ -388,6 +456,25 @@ describe("Trip countdown", () => {
     expect(screen.getByText("Leaving at 18:40")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("One more packed"));
     expect(screen.getByText("1 of 2")).toBeTruthy();
+  });
+
+  it("says the year of a trip in another year from 61 days on (KD-309)", () => {
+    const trip: Trip = { place: "Lisbon", name: "", at: new Date(2028, 0, 1, 18, 40).getTime(), back: new Date(2028, 0, 9).getTime(), note: "", packed: 0, toPack: 0 };
+    const said = (size: "S" | "M" | "L", now: number, format = calendar) => {
+      const { container, unmount } = render(<TripWidget id={1} size={size} calendar={format} takeKeyboard={vi.fn()} trip={trip} now={now} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    const january = new Date(2027, 0, 2, 9).getTime();
+    expect(said("S", january)).toContain("Sat 1 Jan 2028, 18:40");
+    expect(said("M", january)).toContain("Sat 1 Jan 2028");
+    expect(said("L", january)).toMatch(/Sat 1 Jan 2028.*back Sun 9 Jan 2028/);
+    for (const size of ["S", "M", "L"] as const) expect(said(size, new Date(2027, 11, 1, 9).getTime())).not.toContain("2028");
+    // The day of the week goes before the time does, and the date stays.
+    const american = { ...calendar, locale: "en-US", hour12: true } as CalendarView;
+    expect(said("S", january, american)).toContain("Jan 1, 2028, 6:40 PM");
+    expect(said("S", january, { ...calendar, locale: "pt-BR" })).toMatch(/1 de jan\. de 2028$/);
   });
 
   it("packs within the list and refuses a broken entry", () => {

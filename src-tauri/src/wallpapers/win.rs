@@ -53,19 +53,27 @@ pub(super) fn run() -> MutexGuard<'static, Option<Run>> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Which shape of a wallpaper fits the main screen.
-fn shape() -> Shape {
-    kaleo_core::win::monitor::primary_monitor().map_or_else(Shape::default, |(rect, _)| {
-        Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs())
-    })
-}
-
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|since| u64::try_from(since.as_millis()).ok())
         .unwrap_or(0)
+}
+
+/// The main screen may be another one since: from here on, what is shown and
+/// downloaded has its shape. While Windows names none, the last one counts.
+pub(super) fn reshape() {
+    let Some((rect, _)) = kaleo_core::win::monitor::primary_monitor() else {
+        return;
+    };
+    let shape = Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs());
+    if let Some(run) = run().as_mut()
+        && run.desk.shape != shape
+    {
+        info!(?shape, "wallpapers: the main screen has another shape");
+        run.desk.shape = shape;
+    }
 }
 
 /// The wallpapers as they were saved.
@@ -84,8 +92,7 @@ pub fn configure(settings: WallpaperSettings) {
             return;
         }
     };
-    let mut desk = Desk::open(library, settings, installed, journal_dir());
-    desk.shape = shape();
+    let desk = Desk::open(library, settings, installed, journal_dir());
     *run() = Some(Run {
         desk,
         downloading: false,
@@ -94,6 +101,7 @@ pub fn configure(settings: WallpaperSettings) {
         asks: None,
         refused: false,
     });
+    reshape();
 }
 
 /// The library this build came with. The measurement build has the list
@@ -116,7 +124,7 @@ pub fn start(app: &AppHandle, scene: Scene) {
     if scene == Scene::Desktop {
         show::left_over();
     } else {
-        show::scene(scene);
+        show::still_on(scene);
     }
     let turns = run()
         .as_ref()
@@ -143,6 +151,7 @@ pub(super) fn look() {
     let started = std::thread::Builder::new()
         .name("wallpaper-folder".into())
         .spawn(move || {
+            no_disk_box();
             loop {
                 read_folder();
                 let left = run().as_ref().and_then(|run| run.desk.left_ms(now_ms()));
@@ -166,6 +175,17 @@ pub(super) fn look() {
     }
 }
 
+/// A drive with nothing in it (a card reader) is a folder that is gone, and
+/// no box of Windows' that asks for a disk: this thread looks again and again.
+fn no_disk_box() {
+    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
+
+    // SAFETY: changes this thread's own mode, and wants no old one back.
+    if let Err(err) = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, None) } {
+        debug!(%err, "wallpapers: Windows may ask for a disk");
+    }
+}
+
 /// Reads the folder without holding anything up: a drive that sleeps or a
 /// share that is away can take a while to answer.
 fn read_folder() {
@@ -180,11 +200,14 @@ fn read_folder() {
         // Never its path: that is the user's.
         debug!(kind = ?err.kind(), "wallpapers: the folder can't be read");
     }
-    if let Some(run) = run().as_mut() {
-        run.desk.read(&path, found, now_ms());
+    let news = run()
+        .as_mut()
+        .is_some_and(|run| run.desk.read(&path, found, now_ms()));
+    // One that is still gone changes nothing: Explorer isn't asked for it.
+    if news {
+        show::ask(show::Do::Turned);
+        tell();
     }
-    show::ask(show::Do::Turned);
-    tell();
 }
 
 pub fn read() -> Option<WallpapersView> {
@@ -246,12 +269,9 @@ pub(super) fn with_run(change: impl FnOnce(&mut Run)) {
 pub fn change(change: WallpaperChange) {
     match change {
         WallpaperChange::Pick { scene, id } => {
-            let shape = shape();
+            reshape();
             let scene = scene.into();
-            with(|desk| {
-                desk.shape = shape;
-                desk.pick(scene, Pick::Library(id));
-            });
+            with(|desk| desk.pick(scene, Pick::Library(id)));
             show::picked(&[scene]);
             download();
         }
@@ -298,12 +318,13 @@ pub fn choose_folder(scene: Scene) {
 }
 
 /// `scene` is on. A pick of the user's that is gone from this PC, after a
-/// reinstall say, is downloaded again; the Scene's own shows until then.
+/// reinstall say, is downloaded again; the Scene's own shows until then. So
+/// is one that is here only in another screen's shape, which shows until then.
 pub(super) fn again(scene: Scene) {
     let mut gone = false;
     with(|desk| gone = desk.again(scene));
     if gone {
-        info!("wallpapers: the Scene's pick isn't on this PC any more");
+        info!("wallpapers: the Scene's pick isn't on this PC, or not in this screen's shape");
         download();
     }
 }
@@ -389,8 +410,9 @@ fn listed(desk: &Desk, one: &Wallpaper) -> LibraryWallpaper {
         bytes: u32::try_from(file.bytes).unwrap_or(u32::MAX),
         state: match desk.picks.coming(&one.id) {
             Some(Coming::Bytes(bytes)) => WallpaperState::Coming(percent(bytes, file)),
+            // Also after a try at the shape for another screen that failed.
+            _ if desk.file(one).is_some() => WallpaperState::OnPc,
             Some(Coming::Failed(why)) => WallpaperState::Failed(why.into()),
-            None if desk.file(one).is_some() => WallpaperState::OnPc,
             None => WallpaperState::Away,
         },
     }
@@ -428,6 +450,7 @@ fn view(run: &Run) -> WallpapersView {
                 waits_for: desk.picks.waits_for(scene).map(str::to_owned),
             })
             .collect(),
+        on: run.on.into(),
         folder: settings.folder.clone().map(|path| WallpaperFolder {
             path,
             state: match desk.contents() {

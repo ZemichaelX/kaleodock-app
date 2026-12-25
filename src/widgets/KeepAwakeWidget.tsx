@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { lengthText } from "../island/length";
 import { Icon } from "../design/Icon";
+import { Switch } from "../design/Switch";
 import type { CalendarView, KeepAwakeSwitches, KeepAwakeView, WidgetSize } from "../ipc/bindings";
 import { shortTimeFormatter } from "../tray/clock";
 
@@ -24,8 +26,8 @@ interface KeepAwakeWidgetProps {
 
 /** The quick durations (Figma 101:815). */
 export const DURATIONS: readonly { minutes: number | null; label: string }[] = [
-  { minutes: 60, label: "1 h" },
-  { minutes: 120, label: "2 h" },
+  { minutes: 60, label: "1h" },
+  { minutes: 120, label: "2h" },
   { minutes: null, label: "Until I stop" },
 ];
 
@@ -39,14 +41,6 @@ export function minutesLeft(untilMs: number, now: number): number {
 /** "1:40", as S and L show it. */
 export function clockLeft(minutes: number): string {
   return `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
-/** "1h 40m", as M shows it; "40m" under an hour, "2h" on the hour. */
-export function wordsLeft(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  return rest === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(rest)}m`;
 }
 
 /** Keep awake as the page knows it: read once, then told of changes. */
@@ -107,23 +101,6 @@ export function useNow(untilMs: number | null, fixed: number | undefined): numbe
   return fixed ?? now;
 }
 
-function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="kd-toggle"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => {
-        onChange(!on);
-      }}
-    >
-      <span className="kd-toggle-knob" />
-    </button>
-  );
-}
-
 function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCore }) {
   const on = view?.on ?? false;
   return (
@@ -132,7 +109,7 @@ function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCo
         <Icon name="coffee" size={16} />
         <span>Keep awake</span>
       </span>
-      <Toggle
+      <Switch
         on={on}
         label="Keep awake"
         onChange={(next) => {
@@ -144,7 +121,7 @@ function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCo
   );
 }
 
-/** 1 h, 2 h, Until I stop: picking one starts it for that long. */
+/** 1h, 2h, Until I stop: picking one starts it for that long. */
 function Durations({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCore }) {
   return (
     <span className="kd-awake-tabs" role="radiogroup" aria-label="How long">
@@ -237,7 +214,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
         </span>
         <span className="kd-awake-row">
           <span className="kd-w-label kd-awake-primary">{screen ? "Screen on" : "PC awake"}</span>
-          <Toggle
+          <Switch
             on={on}
             label={screen ? "Keep awake, screen on" : "Keep awake"}
             onChange={(next) => {
@@ -253,7 +230,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
   const untilWords = left === null ? "until you stop it" : `until ${at}`;
 
   if (size === "M") {
-    const figure = !on ? "Off" : left === null ? "On" : wordsLeft(left);
+    const figure = !on ? "Off" : left === null ? "On" : lengthText(left);
     const line = !view
       ? ""
       : !on
@@ -307,7 +284,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
         <span className="kd-awake-options">
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Keep the screen on</span>
-            <Toggle
+            <Switch
               on={switches.screenOn}
               label="Keep the screen on"
               onChange={(next) => {
@@ -317,7 +294,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
           </span>
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Only while plugged in</span>
-            <Toggle
+            <Switch
               on={switches.pluggedOnly}
               label="Only while plugged in"
               onChange={(next) => {
@@ -327,7 +304,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
           </span>
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Stop when I lock the PC</span>
-            <Toggle
+            <Switch
               on={switches.stopOnLock}
               label="Stop when I lock the PC"
               onChange={(next) => {

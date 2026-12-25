@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
@@ -14,7 +15,7 @@ import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
-import { useListened, type NowPlayingCore } from "../widgets/NowPlayingWidget";
+import { useListened, type NowPlayingCore } from "../widgets/nowPlaying";
 import {
   ChargingHover,
   EventHover,
@@ -58,6 +59,7 @@ import {
   EventContent,
   LaunchedContent,
   QuietContent,
+  quietCaption,
   useNextEvent,
   useSources,
   type Charge,
@@ -86,6 +88,7 @@ import { ringUntilLeft } from "../dock/keysTo";
 import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
+import { lengthText } from "./length";
 
 export { timerCaption } from "./timer";
 
@@ -442,8 +445,13 @@ function useTimer(
   const ticking = (state.running !== null || (held && state.last !== null)) && shown;
   useEffect(() => {
     if (!ticking || fixedNow !== undefined) return undefined;
+    // Now, then each second: the time it kept while nothing ticked is
+    // old. The core has the page read it before a show (`useLook`); this
+    // is for a show that did not wait for the page.
+    const first = window.setTimeout(read, 0);
     const timer = window.setInterval(read, 1000);
     return () => {
+      window.clearTimeout(first);
       window.clearInterval(timer);
     };
   }, [ticking, fixedNow, read]);
@@ -496,12 +504,25 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  * scale changed).
  */
 /**
+ * How long the page waits for a frame before it says a look is drawn. A
+ * window that is hidden may be given no frame at all, and the show waits
+ * for this word.
+ */
+const FRAME_WAIT_MS = 60;
+
+/**
  * The look the core picked from what is behind the Island. Each one is
  * drawn (the attributes are on the root and a frame has passed) before the
  * core hears of it, because a show waits for that: the Island never shows
  * in one tone and turns to another.
+ *
+ * The core tells the look before every show, also the one the page has:
+ * while the window is hidden nothing on it moves, so what it last drew is
+ * as old as the hide. `fresh` reads the time again, in the same draw as
+ * the look, and the show then waits for that draw too (KD-335: a timer
+ * came back reading 19:03 where 16:30 was left, then jumped).
  */
-function useLook(core: IslandCore): GlassLook | null {
+function useLook(core: IslandCore, fresh: RefObject<() => void>): GlassLook | null {
   const [look, setLook] = useState<GlassLook | null>(null);
   const { onLook, lookDrawn } = core;
   useEffect(() => {
@@ -509,7 +530,9 @@ function useLook(core: IslandCore): GlassLook | null {
     let live = true;
     let stop: (() => void) | null = null;
     void onLook((next) => {
-      if (live) setLook(next);
+      if (!live) return;
+      fresh.current();
+      setLook(next);
     }).then((unlisten) => {
       if (live) stop = unlisten;
       else unlisten();
@@ -518,15 +541,22 @@ function useLook(core: IslandCore): GlassLook | null {
       live = false;
       stop?.();
     };
-  }, [onLook]);
+  }, [onLook, fresh]);
   useEffect(() => {
     if (!look || !lookDrawn) return;
-    // After the frame that carries it.
-    const frame = requestAnimationFrame(() => {
+    let said = false;
+    const say = () => {
+      if (said) return;
+      said = true;
       void lookDrawn().catch(() => undefined);
-    });
+    };
+    // After the frame that carries it, or after a moment where no frame
+    // comes: what is drawn is on the page by then either way.
+    const frame = requestAnimationFrame(say);
+    const late = window.setTimeout(say, FRAME_WAIT_MS);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(late);
     };
   }, [look, lookDrawn]);
   return look;
@@ -631,7 +661,7 @@ function DoneContent({
       </span>
       <span className="island-text">
         <span className="island-title">Timer done</span>
-        <span className="island-caption island-figure">{`${String(minutes)} min`}</span>
+        <span className="island-caption island-figure">{lengthText(minutes)}</span>
       </span>
       <button
         type="button"
@@ -671,6 +701,8 @@ export function islandLabel(
     launch?: Launch | null;
     event?: AgendaEvent | null;
     caption?: string;
+    /** "Until 21:49", or that Do Not Disturb has no end. */
+    quiet?: string;
     /** The minutes of the timer that has just ended. */
     done?: number | null;
   } = {},
@@ -682,8 +714,8 @@ export function islandLabel(
     );
   }
   if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
-  if (kind === "done") return `Timer done, ${String(more.done ?? 0)} min`;
-  if (kind === "quiet") return "Do not disturb, on until you turn it off";
+  if (kind === "done") return `Timer done, ${lengthText(more.done ?? 0)}`;
+  if (kind === "quiet") return `Do not disturb, on ${(more.quiet ?? "Until you turn it off").toLowerCase()}`;
   if (kind === "event" && more.event) return `Next event, ${more.event.title}, ${(more.caption ?? "").toLowerCase()}`;
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";
@@ -850,7 +882,9 @@ export function Island({
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
   const { shown, told } = useShown(core);
-  const look = useLook(core);
+  // What reads the time again before a show (see `useLook`).
+  const fresh = useRef<() => void>(() => undefined);
+  const look = useLook(core, fresh);
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
@@ -865,6 +899,10 @@ export function Island({
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
   const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow, core.sessionEnded);
+  const readAgain = timer.read;
+  useEffect(() => {
+    fresh.current = readAgain;
+  }, [readAgain]);
   useSceneTimer(core, controls?.timers);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
@@ -1880,7 +1918,8 @@ export function Island({
       : charge
         ? chargeCaption(charge, sources.tray)
         : "";
-  const more = { charge, launch, event, caption, done: timer.done ?? doneLast };
+  const quietWords = quietCaption(sources.quietUntil, sources.tray);
+  const more = { charge, launch, event, caption, quiet: quietWords, done: timer.done ?? doneLast };
   const one = islandLabel(kind, view, timing, more);
   // Split names both; more than two says how many more.
   const label =
@@ -1913,7 +1952,7 @@ export function Island({
     launched: launch ? <LaunchedContent launch={launch} /> : null,
     event: event ? <EventContent event={event} caption={eventWords} /> : null,
     // Always drawn (it never changes), so it can fade out.
-    quiet: <QuietContent />,
+    quiet: <QuietContent until={sources.quietUntil} tray={sources.tray} />,
   };
   const live = (each: Kind) => level === "hover" && kind === each;
   const hover: Record<Kind, ReactNode> = {
@@ -1937,7 +1976,13 @@ export function Island({
     event: event ? (
       <EventHover event={event} caption={eventWords} shown={live("event")} actions={actions} />
     ) : null,
-    quiet: <QuietHover shown={live("quiet")} actions={actions} />,
+    quiet: (
+      <QuietHover
+        shown={live("quiet")}
+        actions={actions}
+        caption={quietWords}
+      />
+    ),
   };
   /** A state's shortest form, for a capsule of a split (Figma 729:74122). */
   const short = (each: Kind): ReactNode => {

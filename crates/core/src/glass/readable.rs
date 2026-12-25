@@ -5,6 +5,8 @@
 //! widget keeps it wherever its own texts can be read in it. Where they
 //! can't, Auto gives it the other tone if they can be read in that one, and
 //! only where neither does its glass grow thicker, as little as it takes.
+//! The dock's tone is the wallpaper's alone ([`Desk::dock_tone`]): how long
+//! its tray is at the moment only says how thick its glass has to be.
 //! What its texts are is `texts.rs`, taken from the widgets as they are
 //! drawn, so the faintest one decides and not only the main ink.
 //!
@@ -20,7 +22,7 @@ use std::sync::{Arc, LazyLock};
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT};
+use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT};
 use crate::tone::{Fit, Linear, Placement, TEXT_CONTRAST, Tone, pick_patch_on, shown_at};
 use crate::widgets::{WidgetKind, WidgetSize};
 
@@ -31,11 +33,23 @@ pub struct Pair {
     pub ground: [u8; 4],
 }
 
-/// A text as it is in each tone.
+/// A text as it is in each tone, or a mark in the accent (a ring, a bar).
 #[derive(Clone, Copy, Debug)]
 pub struct Text {
     pub light: Pair,
     pub dark: Pair,
+    /// A mark: a graphic, read at [`GLYPH_CONTRAST`], not [`TEXT_CONTRAST`]
+    /// (WCAG 1.4.11). Without it a card whose texts read got no guard
+    /// although its ring didn't (KD-324: 1.87:1 on Light).
+    pub mark: bool,
+}
+
+impl Text {
+    /// The contrast it needs where a text needs `text`: a mark needs
+    /// [`GLYPH_CONTRAST`] everywhere, also where a text may have less.
+    fn needs(&self, text: f64) -> f64 {
+        if self.mark { GLYPH_CONTRAST } else { text }
+    }
 }
 
 /// Where a widget is drawn: its size on the desktop, or its tile.
@@ -221,8 +235,10 @@ const STEP: usize = 2;
 #[must_use]
 pub fn text_look(glass: GlassSettings, desk: Tone, cells: &[[u8; 3]], texts: &[Text]) -> TextLook {
     let cells = if cells.is_empty() { &UNREAD } else { cells };
-    first_that_reads(glass, desk, |fill, tone| {
-        cells.iter().all(|cell| read_on(fill, tone, *cell, texts))
+    look_that_reads(glass, &tones(glass, desk), |fill, tone, what| {
+        cells
+            .iter()
+            .all(|cell| read_on(fill, tone, *cell, texts, what))
     })
 }
 
@@ -278,24 +294,50 @@ pub fn popup_look(
     }
 }
 
-/// The first look `reads` says yes to: the style's own fill in the desk's
-/// tone, then in the other one, then as little guard as it takes.
+/// The tones a surface may take, the desk's first.
+fn tones(glass: GlassSettings, desk: Tone) -> Vec<Tone> {
+    let mut tones = vec![desk];
+    if glass.tone == ToneChoice::Auto {
+        tones.push(Tone::from_dark(!desk.is_dark()));
+    }
+    tones
+}
+
+/// What has to read for a look to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    /// The texts alone: they pick the tone.
+    Texts,
+    /// The marks in the accent too: they only ever ask for more glass.
+    All,
+}
+
+/// The look everything reads in, by `reads`. Where only a mark in the accent
+/// is too faint, the surface keeps the tone its texts picked and gets more
+/// glass (KD-328: a ring turned one Light card in five Dark).
+fn look_that_reads(
+    glass: GlassSettings,
+    tones: &[Tone],
+    reads: impl Fn([u8; 4], Tone, What) -> bool,
+) -> TextLook {
+    let by_texts = first_that_reads(glass, tones, |fill, tone| reads(fill, tone, What::Texts));
+    first_that_reads(glass, &[by_texts.tone], |fill, tone| {
+        reads(fill, tone, What::All)
+    })
+}
+
+/// The first look `reads` says yes to: the style's own fill in the first of
+/// `tones`, then in the next one, then as little guard as it takes.
 fn first_that_reads(
     glass: GlassSettings,
-    desk: Tone,
+    tones: &[Tone],
     reads: impl Fn([u8; 4], Tone) -> bool,
 ) -> TextLook {
     let bare = |tone| TextLook { tone, guard: None };
     if glass.style == GlassStyle::Solid {
-        return bare(desk);
+        return bare(tones[0]);
     }
     let fills = glass.style.fills();
-    let other = Tone::from_dark(!desk.is_dark());
-    let tones: &[Tone] = if glass.tone == ToneChoice::Auto {
-        &[desk, other]
-    } else {
-        &[desk]
-    };
     if let Some(tone) = tones
         .iter()
         .find(|tone| reads(fill_of(fills, **tone), **tone))
@@ -312,7 +354,7 @@ fn first_that_reads(
     // The desk's tone comes first, so the other needs less to be taken.
     let (percent, tone) = guarded
         .min_by_key(|(percent, _)| *percent)
-        .unwrap_or((100, desk));
+        .unwrap_or((100, tones[0]));
     TextLook {
         tone,
         guard: Some(percent),
@@ -342,13 +384,32 @@ fn guard_at(tone: Tone, percent: u8) -> [u8; 4] {
     [red, green, blue, alpha]
 }
 
-/// Whether each of `texts` can be read over `cell` through `fill`.
-fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text]) -> bool {
-    contrasts(fill, tone, cell, texts).all(|contrast| contrast >= TEXT_CONTRAST)
+/// Whether each of `texts` can be read over `cell` through `fill`: a text
+/// at [`TEXT_CONTRAST`], a mark at [`GLYPH_CONTRAST`].
+fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text], what: What) -> bool {
+    reads_at(fill, tone, cell, texts, what, TEXT_CONTRAST)
 }
 
+/// Whether each of `texts` has what it needs over `cell` through `fill`,
+/// where a text needs `text`.
+fn reads_at(
+    fill: [u8; 4],
+    tone: Tone,
+    cell: [u8; 3],
+    texts: &[Text],
+    what: What,
+    text: f64,
+) -> bool {
+    contrasts(fill, tone, cell, texts)
+        .all(|(one, contrast)| contrast >= one.needs(text) || (one.mark && what == What::Texts))
+}
+
+/// The least contrast over `cell`, on a text's scale: a mark that has the
+/// [`GLYPH_CONTRAST`] it needs counts as a text with [`TEXT_CONTRAST`].
 fn least_contrast(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text]) -> f64 {
-    contrasts(fill, tone, cell, texts).fold(f64::INFINITY, f64::min)
+    contrasts(fill, tone, cell, texts)
+        .map(|(one, contrast)| contrast * TEXT_CONTRAST / one.needs(TEXT_CONTRAST))
+        .fold(f64::INFINITY, f64::min)
 }
 
 fn contrasts(
@@ -356,14 +417,14 @@ fn contrasts(
     tone: Tone,
     cell: [u8; 3],
     texts: &[Text],
-) -> impl Iterator<Item = f64> {
+) -> impl Iterator<Item = (&Text, f64)> {
     let glass = over(fill, cell.map(f64::from));
     texts.iter().map(move |text| {
         let pair = match tone {
             Tone::Light => text.light,
             Tone::Dark => text.dark,
         };
-        contrast(pair, glass)
+        (text, contrast(pair, glass))
     })
 }
 
@@ -625,27 +686,83 @@ struct Line {
 }
 
 impl Line {
-    fn reads(&self, fill: [u8; 4], tone: Tone) -> bool {
+    fn reads(&self, fill: [u8; 4], tone: Tone, what: What) -> bool {
         self.on
             .iter()
             .zip(SPOTS)
-            .all(|(on, (_, needs))| least_contrast(fill, tone, *on, &self.texts) >= needs)
+            .all(|(on, (_, needs))| reads_at(fill, tone, *on, &self.texts, what, needs))
     }
 }
 
 impl Desk {
-    /// The look of `surface` on this desk.
+    /// The look of `surface` on this desk, by itself: the dock's.
     #[must_use]
     pub fn look(&self, surface: &Surface) -> TextLook {
+        let tones = match surface.shows {
+            Shows::Dock(..) => vec![self.dock_tone(surface.area)],
+            Shows::Widget(..) => tones(self.glass, self.tone),
+        };
+        self.with_reads(surface, |reads| look_that_reads(self.glass, &tones, reads))
+    }
+
+    /// The tone of a dock at `area`: the desk's, and the other one only where
+    /// its own texts read in that one as it is, all along the dock, and don't
+    /// in the desk's. Never by how thick either glass would have to be: Dark
+    /// needs less of it than Light over any wallpaper. And never by its tray
+    /// or its widgets, which come after the dock's first picture and change
+    /// all day: one more tray icon turned a Light dock Dark over a light
+    /// wallpaper (KD-359).
+    fn dock_tone(&self, area: Rect) -> Tone {
+        let whole = Surface {
+            shows: Shows::Dock(Vec::new(), Some(area.width().max(area.height()))),
+            area,
+        };
+        let fills = self.glass.style.fills();
+        self.with_reads(&whole, |reads| {
+            tones(self.glass, self.tone)
+                .into_iter()
+                .find(|tone| reads(fill_of(fills, *tone), *tone, What::Texts))
+                .unwrap_or(self.tone)
+        })
+    }
+
+    /// The look of `surface` in each tone it may take, the desk's first:
+    /// what [`together`] picks from.
+    #[must_use]
+    pub fn look_in_each(&self, surface: &Surface) -> Vec<InTone> {
+        self.with_reads(surface, |reads| {
+            tones(self.glass, self.tone)
+                .into_iter()
+                .map(|tone| {
+                    let look = |what| {
+                        first_that_reads(self.glass, &[tone], |fill, tone| reads(fill, tone, what))
+                    };
+                    InTone {
+                        texts: look(What::Texts).guard,
+                        look: look(What::All),
+                    }
+                })
+                .collect()
+        })
+    }
+
+    /// Gives `work` the rule for `surface`: whether what stands on it reads
+    /// through a fill in a tone.
+    fn with_reads<T>(
+        &self,
+        surface: &Surface,
+        work: impl FnOnce(&dyn Fn([u8; 4], Tone, What) -> bool) -> T,
+    ) -> T {
         if self.solid {
-            return TextLook {
-                tone: self.tone,
-                guard: None,
-            };
+            return work(&|_, _, _| true);
         }
         let Some(ground) = &self.ground else {
             let texts = surface.shows.texts(self.scene);
-            return text_look(self.glass, self.tone, &UNREAD, &texts);
+            return work(&|fill, tone, what| {
+                UNREAD
+                    .iter()
+                    .all(|cell| read_on(fill, tone, *cell, &texts, what))
+            });
         };
         let blurred = self.glass.style == GlassStyle::Frost;
         let lines: Vec<_> = surface
@@ -656,18 +773,146 @@ impl Desk {
                 on: ground.behind_line(line, blurred),
             })
             .collect();
-        first_that_reads(self.glass, self.tone, |fill, tone| {
-            lines.iter().all(|line| line.reads(fill, tone))
-        })
+        work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)))
+    }
+}
+
+/// A widget's look in one tone ([`Desk::look_in_each`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InTone {
+    /// The guard its texts alone need in it.
+    texts: Option<u8>,
+    look: TextLook,
+}
+
+/// One tone for all the widgets on the desktop, so none stands there in a
+/// glass of its own (the owner's PC, 25 December: a Light one among Dark
+/// ones). It is the tone in which their texts need the least guard over all
+/// of them, and the desk's where both need the same; a widget that can't be
+/// read in it gets more glass and no other tone. `each` is what
+/// [`Desk::look_in_each`] says of each widget.
+#[must_use]
+pub fn together(each: &[Vec<InTone>]) -> Vec<TextLook> {
+    let choices = each.iter().map(Vec::len).min().unwrap_or(0);
+    let guard = |choice: &usize| -> u32 {
+        let guards = each.iter().map(|looks| looks[*choice].texts);
+        guards.map(|guard| u32::from(guard.unwrap_or(0))).sum()
+    };
+    let Some(choice) = (0..choices).min_by_key(guard) else {
+        return Vec::new();
+    };
+    each.iter().map(|looks| looks[choice].look).collect()
+}
+
+/// The least contrast a glyph may have over what it is drawn on (WCAG
+/// 1.4.11, graphical objects): what scripts/readable.mjs holds the dock's
+/// own glyphs to.
+pub const GLYPH_CONTRAST: f64 = 3.0;
+
+/// The neutral drawn behind another app's tray icon that can't be seen on
+/// the dock: ink/800 behind a light one, paper/100 behind a dark one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Well {
+    Dark,
+    Light,
+}
+
+impl Well {
+    /// The neutral that sets `ink` off best.
+    #[must_use]
+    pub fn under(ink: [u8; 3]) -> Self {
+        let on = |ground: [u8; 4]| contrast(flat(ink, ground), [0.0; 3]);
+        // The light tone's ink is the dark neutral, and the other way round.
+        if on(INK_LIGHT) >= on(INK_DARK) {
+            Self::Dark
+        } else {
+            Self::Light
+        }
+    }
+}
+
+/// On which tone of list a glyph in one flat ink can't be seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaintOn {
+    Light,
+    Dark,
+    Both,
+}
+
+impl FaintOn {
+    /// Where `ink` is under [`GLYPH_CONTRAST`] on a panel's own ground:
+    /// the tiles of a list in a panel (Hidden icons) are almost the
+    /// panel's tone, so a light glyph is as faint on a light list as on a
+    /// light dock (KD-192: 1.21:1), and a dark one on a dark list
+    /// (1.63:1). Judged against the panel's ground in each tone at its
+    /// most (glass/guard, all of it), which a tile's fill hardly moves.
+    #[must_use]
+    pub fn of(ink: [u8; 3]) -> Option<Self> {
+        let faint = |tone| {
+            let [red, green, blue, _] = guard_at(tone, 100);
+            contrast(flat(ink, [red, green, blue, 255]), [0.0; 3]) < GLYPH_CONTRAST
+        };
+        match (faint(Tone::Light), faint(Tone::Dark)) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Light),
+            (false, true) => Some(Self::Dark),
+            (false, false) => None,
+        }
+    }
+}
+
+/// A flat ink on `ground` (clear: on the glass itself).
+const fn flat(ink: [u8; 3], ground: [u8; 4]) -> Pair {
+    Pair {
+        ink: [ink[0], ink[1], ink[2], 255],
+        ground,
+    }
+}
+
+impl Desk {
+    /// The well a glyph in one flat `ink` needs on `surface` as it is drawn
+    /// (`look`): none where it has [`GLYPH_CONTRAST`] over the glass
+    /// wherever on the surface it could stand. Judged against the glass as
+    /// it is there, its fill over what is behind it, not against light or
+    /// dark alone: a mid grey glyph on mid glass needs one as much as a
+    /// white one on light glass. Another app's tray icon is such a glyph:
+    /// often white, drawn for Windows' dark taskbar.
+    #[must_use]
+    pub fn well_for(&self, surface: &Surface, look: TextLook, ink: [u8; 3]) -> Option<Well> {
+        let fill = if self.solid || self.glass.style == GlassStyle::Solid {
+            // All of it is the page's own colour.
+            guard_at(look.tone, 100)
+        } else {
+            look.guard.map_or_else(
+                || fill_of(self.glass.style.fills(), look.tone),
+                |percent| guard_at(look.tone, percent),
+            )
+        };
+        let cells: Vec<[u8; 3]> = match &self.ground {
+            None => UNREAD.to_vec(),
+            Some(ground) => {
+                let blurred = self.glass.style == GlassStyle::Frost;
+                surface
+                    .lines(ground.scale)
+                    .into_iter()
+                    .flat_map(|(_, line)| ground.behind_line(line, blurred))
+                    .collect()
+            }
+        };
+        let glyph = flat(ink, [0; 4]);
+        let seen = cells
+            .iter()
+            .all(|cell| contrast(glyph, over(fill, cell.map(f64::from))) >= GLYPH_CONTRAST);
+        (!seen).then(|| Well::under(ink))
     }
 }
 
 /// The looks the surfaces have, so each is worked out once: again only when
 /// the desk changed ([`Self::forget`]) or the surface did.
 #[derive(Debug, Default)]
-pub struct Looks(Vec<(Surface, TextLook)>);
+pub struct Looks<Look = TextLook>(Vec<(Surface, Look)>);
 
-impl Looks {
+impl<Look: Clone> Looks<Look> {
     pub const fn new() -> Self {
         Self(Vec::new())
     }
@@ -677,20 +922,16 @@ impl Looks {
     }
 
     /// The look of each of `surfaces`, and only theirs are kept.
-    pub fn of(
-        &mut self,
-        surfaces: Vec<Surface>,
-        look: impl Fn(&Surface) -> TextLook,
-    ) -> Vec<TextLook> {
+    pub fn of(&mut self, surfaces: Vec<Surface>, look: impl Fn(&Surface) -> Look) -> Vec<Look> {
         self.0 = surfaces
             .into_iter()
             .map(|surface| {
                 let known = self.0.iter().find(|(known, _)| *known == surface);
-                let look = known.map_or_else(|| look(&surface), |(_, look)| *look);
+                let look = known.map_or_else(|| look(&surface), |(_, look)| look.clone());
                 (surface, look)
             })
             .collect();
-        self.0.iter().map(|(_, look)| *look).collect()
+        self.0.iter().map(|(_, look)| look.clone()).collect()
     }
 }
 

@@ -122,8 +122,8 @@ export function WaterWidget({ id, size, calendar, core, water: fixed, use: fixed
     return (
       <div className="kl" data-size="M">
         {head}
-        <span className="kl-foot kl-stack kl-gap-8 kl-most">
-          <span className="kl-between kl-fill kl-level">
+        <span className="kl-drink">
+          <span className="kl-between kl-fill">
             <Hero figure={figure} words={ofAll} />
             {button}
           </span>

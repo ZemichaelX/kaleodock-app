@@ -589,7 +589,7 @@ fn start_notifications(app: &tauri::AppHandle) {
                     action,
                     ..
                 } => {
-                    if !crate::wallpapers::answered(&action) {
+                    if !crate::scenes::answered(&action) && !crate::wallpapers::answered(&action) {
                         crate::license::answered(app, &action);
                     }
                     Ok(())
@@ -652,7 +652,7 @@ fn say_it_could_not_start() {
     #[cfg(all(windows, not(feature = "bench")))]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
-            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
         };
         use windows::core::{HSTRING, w};
         // SAFETY: plain strings that outlive the call; no owner window.
@@ -661,7 +661,10 @@ fn say_it_could_not_start() {
                 None,
                 &HSTRING::from(why),
                 w!("Kaleo Dock"),
-                MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+                // In front (KD-320): no window of ours is there to own it,
+                // and a start by Windows or the installer may not be given
+                // the foreground, so it stays above the others regardless.
+                MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
             );
         }
     }
@@ -731,6 +734,38 @@ fn start_dock(
     }
 }
 
+/// A file dragged over or dropped on one of the windows.
+#[cfg(windows)]
+fn on_drag(window: &tauri::Window, event: &WindowEvent) {
+    let WindowEvent::DragDrop(drag) = event else {
+        return;
+    };
+    // Over the dock: a rest on a running app's icon brings its window
+    // forward (`drag_hold.rs`). The drop itself is the File shelf's, below,
+    // as before.
+    if window.label() == dock::LABEL {
+        crate::drag_hold::dragged(window.app_handle(), drag);
+    }
+    let tauri::DragDropEvent::Drop { paths, position } = drag else {
+        return;
+    };
+    // Files dropped on the widgets: Pinned files takes them.
+    if window.label() == crate::widgets::LABEL {
+        crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
+    }
+    // And the File shelf, on the desktop or as a tile in the dock: the one
+    // under the drop takes them.
+    if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
+        crate::shelf::dropped(
+            window.app_handle(),
+            window.label(),
+            paths,
+            position.x,
+            position.y,
+        );
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -762,36 +797,43 @@ fn build_and_run(
             {
                 api.prevent_close();
             }
-            // Files dropped on the widgets: Pinned files takes them.
             #[cfg(windows)]
-            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
-                if window.label() == crate::widgets::LABEL {
-                    crate::local::files::dropped(
-                        window.app_handle(),
-                        paths,
-                        position.x,
-                        position.y,
-                    );
-                }
-                // And the File shelf, on the desktop or as a tile in the
-                // dock: the one under the drop takes them.
-                if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
-                    crate::shelf::dropped(
-                        window.app_handle(),
-                        window.label(),
-                        paths,
-                        position.x,
-                        position.y,
-                    );
-                }
-            }
+            on_drag(window, event);
         })
         .setup(move |app| {
             startup::mark("tauri_setup");
+            // No WebView2 on the PC (taken off since the install): asked for
+            // a web view, Tauri would first show its own box, with no owner
+            // and maybe behind other windows, and wait for OK; the dock's
+            // start then hangs until the watchdog ends it, and the user
+            // reads only that Kaleo couldn't start (run 51767329297). So no
+            // web view is asked for: the taskbar stays, and the user is told
+            // what is missing and what to do, as when the dock can't be made.
+            if tauri::webview_version().is_err() {
+                error!("WebView2 isn't on this PC; no web view is asked for, and Kaleo ends");
+                let restored = lock(&setup_taskbar).restore();
+                info!(
+                    ?restored,
+                    "the taskbar restored before saying Kaleo couldn't start"
+                );
+                watchdog::settled();
+                starting::over();
+                say_it_could_not_start();
+                // Ends the way a quit does, as in `start_dock`: an error
+                // from here would be a panic in Tauri, not a plain end.
+                app.handle().exit(1);
+                return Ok(());
+            }
+            // Before any surface's window is made: the first drop target a
+            // program registers is slow, and must not be the UI thread's.
+            #[cfg(windows)]
+            kaleo_core::win::drop_target::warm();
             #[cfg(windows)]
             log_raw_input();
             events.mount_events(app);
             crate::page_scale::start(app.handle());
+            // Before the license window too, which asks what is solid.
+            crate::popup_blur::start();
             if crate::license::start(app.handle()) {
                 // No dock in this run, so the taskbar is never hidden: the
                 // start is over as far as the watchdog goes.
@@ -814,7 +856,7 @@ fn build_and_run(
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
-            crate::solid::start();
+            crate::solid::start(app.handle());
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);
@@ -966,6 +1008,7 @@ fn listen(app: tauri::AppHandle, signals: Signals) {
                         info!("second launch; showing the dock");
                         signals.shown.set();
                         ipc::pulse(&app);
+                        crate::license::started_again(&app);
                     }
                     None => {
                         warn!(

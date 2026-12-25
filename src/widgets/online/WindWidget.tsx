@@ -136,7 +136,7 @@ function Face({ size, ready }: { size: WidgetSize; ready: Ready }) {
         <span className="kd-on-stats">
           {gust ? <Stat label="Gusts" value={gust} /> : most !== null && <Stat label="Most today" value={say(most)} />}
           {tomorrow !== null && <Stat label="Tomorrow" value={say(tomorrow)} />}
-          <Stat label="Direction" value={point?.short ?? "None"} />
+          <Stat label="Direction" value={point?.short ?? (speed > 0 ? "Not known" : "None")} />
         </span>
       </span>
       <Credit>{old}</Credit>
@@ -155,7 +155,6 @@ export function WindWidget(props: ForecastProps) {
       {...props}
       name="Wind"
       icon="wind"
-      iconSize={props.size === "M" ? 16 : 20}
       label={(city) => (props.size === "L" ? `Wind, ${city}` : "Wind")}
     >
       {(ready) => <Face size={props.size} ready={ready} />}

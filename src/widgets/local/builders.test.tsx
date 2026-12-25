@@ -192,7 +192,7 @@ describe("dev servers", () => {
   });
 
   it("says how long one runs", () => {
-    expect([MINUTE - 1, 48 * MINUTE, 134 * MINUTE, DAY + HOUR, 3 * DAY].map((ms) => runningFor(NOW - ms, NOW))).toEqual(["just started", "48m", "2h 14m", "1 day", "3 days"]);
+    expect([MINUTE - 1, 48 * MINUTE, 134 * MINUTE, DAY + HOUR, 3 * DAY].map((ms) => runningFor(NOW - ms, NOW))).toEqual(["just started", "48 min", "2h 14m", "1 day", "3 days"]);
   });
 
   it("remembers one that stopped, until its port is taken again or an hour went by", () => {

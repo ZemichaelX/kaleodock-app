@@ -24,6 +24,8 @@ const wiki = (page: string) => `https://en.wikipedia.org/wiki/${page}`;
 
 export const history: Reading<HistoryDay> = {
   value: {
+    month: 12,
+    day: 5,
     events: [
       { year: 1933, text: "Prohibition ended in the United States.", link: wiki("Prohibition_in_the_United_States") },
       { year: 1952, text: "A thick smog settled over London, and stayed for five days.", link: wiki("Great_Smog_of_London") },

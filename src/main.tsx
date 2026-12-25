@@ -41,6 +41,7 @@ import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+import "./styles/wells.css";
 import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so
@@ -172,7 +173,7 @@ function render() {
 // never shows the wrong look first. If the core can't say, the page starts as
 // Clear glass and as the Desktop, and still follows changes.
 void Promise.allSettled([
-  followSolid(tauriSolid),
+  followSolid(tauriSolid(license || settings ? "windows" : "everywhere")),
   followGlass(tauriGlass, { over }),
   followScene(tauriScenes),
 ]).then(render);

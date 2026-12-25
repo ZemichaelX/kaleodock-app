@@ -1,5 +1,6 @@
 // Dates and spans of time as the widgets write them, in the user's
 // regional format.
+import { lengthText } from "../../island/length";
 import type { CalendarView } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { apart, runsLeft } from "../apart";
@@ -27,8 +28,16 @@ export function written(locale: string, options: Intl.DateTimeFormatOptions, ms:
   return apart(format(locale, options).format(ms).replace(/^(\p{L}+\.?), /u, "$1 "));
 }
 
-/** The year too, for a date a year or more from `now`: without it, it reads as one of these months. */
-const far = (ms: number, now: number): Intl.DateTimeFormatOptions => (Math.abs(ms - now) >= 364 * DAY ? { year: "numeric" } : {});
+/**
+ * The year too, for a date in another year and more than 60 days from `now`:
+ * "1 Jan" read on 2 January is yesterday, not next year's. A date a whole
+ * year away has it in the same year too: 1 January, read on New Year's Eve.
+ */
+function far(ms: number, now: number): Intl.DateTimeFormatOptions {
+  const days = Math.abs(daysBetween(now, ms));
+  const other = new Date(ms).getFullYear() !== new Date(now).getFullYear();
+  return days >= 364 || (other && days > 60) ? { year: "numeric" } : {};
+}
 
 export const shortDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "short", day: "numeric", month: "short", ...far(ms, now) }, ms);
 export const longDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "long", day: "numeric", month: "long", ...far(ms, now) }, ms);
@@ -81,14 +90,13 @@ export function timeText(clock: Clock, ms: number, timeZone?: string): string {
   return timeWords(timeParts(clock, ms, timeZone));
 }
 
-/** "5d 11h", "9h 33m", "12m": the two largest units, rounded down to the minute. */
+/** "5d 11h", "9h 33m", "12 min": the two largest units, rounded down to the minute. */
 export function spanText(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / MINUTE);
   const days = Math.floor(minutes / 1440);
+  if (days === 0) return lengthText(minutes);
   const hours = Math.floor(minutes / 60) % 24;
-  const text = (value: number, unit: string) => (value > 0 ? `${String(value)}${unit}` : "");
-  const pair = days > 0 ? [text(days, "d"), text(hours, "h")] : [text(hours, "h"), text(minutes % 60, "m")];
-  return pair.filter((part) => part !== "").join(" ") || "0m";
+  return hours === 0 ? `${String(days)}d` : `${String(days)}d ${String(hours)}h`;
 }
 
 /** Whole minutes left: a time 30 seconds off is a minute away, as a clock without seconds reads it. */

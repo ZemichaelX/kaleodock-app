@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Icon } from "../design/Icon";
+import { takeFocus } from "../focus";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { useRelease } from "../license/useRelease";
@@ -11,12 +12,14 @@ import {
   RELEASE,
   SUPPORT,
   UNREADABLE,
+  daysLeft,
 } from "../license/words";
 import {
   Button,
   ChoiceRow,
   EdgeRow,
   PageHead,
+  Private,
   Row,
   Rows,
   ToggleRow,
@@ -240,21 +243,23 @@ export function KeyboardPage({ core, view }: PageProps) {
   );
 }
 
-function daysLeft(left: number): string {
-  if (left === 0) return "Last day";
-  return `${String(left)} ${left === 1 ? "day" : "days"} left`;
-}
-
-function Private({ children }: { children: string }) {
-  return (
-    <p className="kd-set-private">
-      <Icon name="lock" size={16} />
-      <span>{children}</span>
-    </p>
+function Trial({
+  core,
+  license,
+  released,
+}: {
+  core: SettingsCore;
+  license: LicenseView;
+  /** This PC was released on this page a moment ago. */
+  released: boolean;
+}) {
+  // The button that did it is gone; the keyboard goes on to the way back.
+  const focusKey = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (released) takeFocus(button);
+    },
+    [released],
   );
-}
-
-function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) {
   const over = license.standing === "ended";
   return (
     <>
@@ -269,7 +274,11 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             Free trial
           </span>
           <p className="kd-set-row-title">
-            {over ? "The trial is over" : daysLeft(license.daysLeft)}
+            {over
+              ? "The trial is over"
+              : license.ends
+                ? `Ends ${license.ends}`
+                : daysLeft(license.daysLeft)}
           </p>
         </div>
         <div className="kd-set-meter-block">
@@ -281,6 +290,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             aria-valuemin={0}
             aria-valuemax={7}
             aria-valuenow={license.day}
+            aria-valuetext={`Day ${String(license.day)} of 7`}
           >
             <span
               style={{
@@ -290,8 +300,8 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
           </div>
         </div>
         <p className="kd-set-body">
-          Every feature works until the end of day 7. Then the dock stops and
-          your Windows taskbar comes back.{" "}
+          Every feature works until it ends. Then the dock stops and your
+          Windows taskbar comes back.{" "}
           {license.paid ? "Entering a key" : "Buying or entering a key"} keeps
           everything as it is.
         </p>
@@ -308,6 +318,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             </Button>
           )}
           <Button
+            ref={focusKey}
             primary={license.paid}
             icon="key"
             onClick={core.license.enterKey}
@@ -352,12 +363,14 @@ const FAILED = {
 function Licensed({
   core,
   license,
+  onReleased,
 }: {
   core: SettingsCore;
   license: LicenseView;
+  onReleased: () => void;
 }) {
   const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
-    useRelease(core.license.free);
+    useRelease(core.license.free, onReleased);
   return (
     <>
       <PageHead
@@ -384,13 +397,13 @@ function Licensed({
               {RELEASE.text}
             </p>
             <div className="kd-set-actions">
-              <Button disabled={busy} onClick={release}>
+              <Button off={busy} onClick={release}>
                 Release
               </Button>
               <Button
                 ref={focusKeep}
                 primary
-                disabled={busy}
+                off={busy}
                 onClick={keep}
               >
                 Keep
@@ -423,17 +436,24 @@ function Licensed({
 /** Settings > License (Figma 687:63765). */
 export function LicensePage({ core }: PageProps) {
   const license = useCoreValue(core.license.read, core.license.listen);
+  const [released, setReleased] = useState(false);
   if (!license) return null;
   if (license.trouble === "unreadable") return <Unreadable core={core} />;
   // A saved key being checked is the user's license, never a trial.
   return license.standing === "licensed" || license.standing === "check" ? (
-    <Licensed core={core} license={license} />
+    <Licensed
+      core={core}
+      license={license}
+      onReleased={() => {
+        setReleased(true);
+      }}
+    />
   ) : (
-    <Trial core={core} license={license} />
+    <Trial core={core} license={license} released={released} />
   );
 }
 
-function updateText({ phase, version }: UpdateView): string {
+function updateText({ phase, version, refusal }: UpdateView): string {
   switch (phase) {
     case "looking":
       return "Looking for a newer version.";
@@ -444,7 +464,12 @@ function updateText({ phase, version }: UpdateView): string {
     case "unreachable":
       return "No answer. Check that this PC is online and try again.";
     case "refused":
-      return "The update couldn’t start. Nothing was changed.";
+      if (refusal?.kind === "noRoom") {
+        return `There isn’t enough room on the disk for the update. It needs ${String(refusal.mb)} MB more.`;
+      }
+      return refusal?.kind === "held"
+        ? "Another program is using Kaleo Dock’s files, maybe a virus scanner. Try again in a moment."
+        : "The update couldn’t start. Nothing was changed.";
     case "waiting":
     case "off":
       return "Not checked since the dock started.";
@@ -472,6 +497,7 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
       <Row
         title="Updates"
         text={updateRowText(update, view.version)}
+        live
         control={({ describedby }) =>
           update.version ? (
             <Button
@@ -483,7 +509,7 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
             </Button>
           ) : (
             <Button
-              disabled={update.phase === "looking"}
+              off={update.phase === "looking"}
               describedby={describedby}
               onClick={core.update.check}
             >
@@ -513,7 +539,7 @@ export function AboutPage({ core, view }: PageProps) {
   const updates = update !== null && update.phase !== "off";
   return (
     <>
-      <PageHead title="About" text={`Kaleo Dock ${view.version}`} />
+      <PageHead title="About" text={`Kaleo Dock ${view.version}${view.commit ? ` (${view.commit})` : ""}`} />
       <Rows>
         {updates && <UpdateRows core={core} view={view} update={update} />}
         <Row

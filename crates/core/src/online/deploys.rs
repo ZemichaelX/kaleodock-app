@@ -2,6 +2,7 @@
 //! picks, and its latest deploys. Read only.
 
 use super::answer::Outcome;
+use crate::outside;
 
 pub(super) const MINUTE: i64 = 60_000;
 /// How often a site's deploys are asked for: while one is going, and while
@@ -80,7 +81,7 @@ pub(super) fn good_id(id: &str) -> bool {
 #[must_use]
 pub(super) fn first_line(text: &str) -> Option<String> {
     let line = text.trim().lines().next()?.trim();
-    (!line.is_empty()).then(|| line.to_owned())
+    (!line.is_empty()).then(|| outside::words(line.to_owned()))
 }
 
 /// Whole seconds between two times, if that is an answer at all.
@@ -95,6 +96,16 @@ pub(super) fn paced(deploys: Vec<Deploy>) -> (Vec<Deploy>, Option<i64>) {
     let going = deploys.iter().take(5).any(|deploy| deploy.stage.going());
     let every = if going { GOING_MS } else { DEPLOYS_MS };
     (deploys, Some(every))
+}
+
+/// The deploys in a form we know. When the newest isn't in one, the one
+/// before it would pass for the latest: no reading, then.
+pub(super) fn known(all: impl Iterator<Item = Option<Deploy>>) -> Result<Vec<Deploy>, Outcome> {
+    let mut all = all.peekable();
+    if matches!(all.peek(), Some(None)) {
+        return Err(Outcome::Unreadable);
+    }
+    Ok(all.flatten().collect())
 }
 
 /// A 403 or a 404 about one site: gone, or not this account's to see.

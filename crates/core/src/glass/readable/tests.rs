@@ -123,7 +123,8 @@ fn places(size: WidgetSize) -> Vec<Rect> {
 
 /// The share of the contrast it needs that the least readable line has, with
 /// the contrast worked out apart from the rule: on the style's fill or as much
-/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends.
+/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends; a mark
+/// in the accent 3:1 everywhere (KD-324).
 fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
     if desk.solid {
         // Nothing shows through: glass/solid is opaque.
@@ -173,7 +174,8 @@ fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
                 let pair = if dark { text.dark } else { text.light };
                 let under = paint(pair.ground, glass);
                 let (one, two) = (light(paint(pair.ink, under)), light(under));
-                least = least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / needs);
+                least =
+                    least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / text.needs(needs));
             }
         }
     }
@@ -307,13 +309,14 @@ fn a_widget_that_reads_keeps_the_desks_tone_and_the_plain_glass() {
             for surface in apart(widgets().into_iter().chain(docks()).collect()) {
                 let look = desk.look(&surface);
                 assert_eq!(look, TextLook { tone, guard: None }, "{surface:?}");
+                assert_eq!(together(&[desk.look_in_each(&surface)]), [look]);
             }
         }
     }
 }
 
 #[test]
-fn a_widget_over_the_other_half_takes_the_other_tone_before_any_guard() {
+fn a_surface_over_the_other_half_takes_the_other_tone_before_any_guard() {
     let (_, ground) = wallpapers().remove(3);
     let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
     let look = |top: i32| {
@@ -334,6 +337,77 @@ fn a_widget_over_the_other_half_takes_the_other_tone_before_any_guard() {
     assert_eq!(look(100), plain(Tone::Light));
     // Over both, neither tone reads alone.
     assert!(look(570).guard.is_some());
+}
+
+/// The widgets at the tops `tops` of the wallpaper that is bright above and
+/// dark below, on a desk that is dark.
+fn on_the_desktop(tone: ToneChoice, tops: &[i32]) -> (Desk, Vec<TextLook>) {
+    let (_, ground) = wallpapers().remove(3);
+    let desk = desk(&ground, GlassStyle::Clear, tone, "desktop");
+    let widgets = (0..).step_by(180).zip(tops).map(|(left, top)| Surface {
+        shows: Shows::Widget(WidgetKind::Weather, WidgetSize::S),
+        area: Rect {
+            left,
+            top: *top,
+            right: left + 164,
+            bottom: top + 164,
+        },
+    });
+    let each: Vec<_> = widgets.map(|widget| desk.look_in_each(&widget)).collect();
+    let looks = together(&each);
+    (desk, looks)
+}
+
+/// What a widget needs in each tone, the desk's first: `texts` for its texts
+/// and `all` for its marks too.
+fn needs(desk: Tone, [first, other]: [(Option<u8>, Option<u8>); 2]) -> Vec<InTone> {
+    let one = |tone, (texts, guard)| InTone {
+        texts,
+        look: TextLook { tone, guard },
+    };
+    vec![
+        one(desk, first),
+        one(Tone::from_dark(!desk.is_dark()), other),
+    ]
+}
+
+/// KD-328: a ring that is too faint in the widgets' tone gets its own card
+/// more glass, and turns neither that card nor the others.
+#[test]
+fn a_faint_ring_never_turns_the_widgets() {
+    let ring = needs(Tone::Light, [(None, Some(70)), (None, None)]);
+    let plain = needs(Tone::Light, [(None, None), (None, None)]);
+    let look = |guard| TextLook {
+        tone: Tone::Light,
+        guard,
+    };
+    assert_eq!(together(std::slice::from_ref(&ring)), [look(Some(70))]);
+    assert_eq!(together(&[plain, ring]), [look(None), look(Some(70))]);
+}
+
+/// The owner's PC, 25 December: a Light widget among Dark ones.
+#[test]
+fn the_widgets_on_the_desktop_share_one_tone() {
+    let plain = |tone| TextLook { tone, guard: None };
+    let (desk, looks) = on_the_desktop(ToneChoice::Auto, &[800, 820]);
+    assert_eq!(desk.tone, Tone::Dark);
+    assert_eq!(looks, [plain(Tone::Dark); 2]);
+    // All over the bright part: no guard, though the dock stays dark.
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[100, 120, 140]);
+    assert_eq!(looks, [plain(Tone::Light); 3]);
+    // One is over the other part: it keeps their tone and gets more glass.
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[800, 820, 840, 100]);
+    assert_eq!(looks[..3], [plain(Tone::Dark); 3]);
+    assert_eq!(looks[3].tone, Tone::Dark);
+    assert!(looks[3].guard.is_some());
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[100, 120, 140, 800]);
+    assert_eq!(looks[..3], [plain(Tone::Light); 3]);
+    assert_eq!(looks[3].tone, Tone::Light);
+    assert!(looks[3].guard.is_some());
+    // A tone the user asked for is every widget's.
+    let (_, looks) = on_the_desktop(ToneChoice::Light, &[800, 820, 100]);
+    assert!(looks.iter().all(|look| look.tone == Tone::Light));
+    assert_eq!(together(&[]), []);
 }
 
 #[test]
@@ -358,6 +432,50 @@ fn an_asked_tone_stays_and_only_the_widgets_that_need_it_get_guard() {
     }
 }
 
+/// KD-324: over a mid grey a card's texts read on Clear, but a ring in the
+/// Desktop accent (#2A5BBA) doesn't; the ring alone gets the card its guard,
+/// and with it the ring has the 3:1 a graphic needs.
+#[test]
+fn a_ring_that_does_not_read_gets_more_glass() {
+    let glass = GlassSettings::default();
+    let main = Pair {
+        ink: crate::tokens::INK_LIGHT,
+        ground: [0; 4],
+    };
+    let main = Text {
+        light: main,
+        dark: main,
+        mark: false,
+    };
+    let ring = Pair {
+        ink: [42, 91, 186, 255],
+        ground: [0; 4],
+    };
+    let ring = Text {
+        light: ring,
+        dark: ring,
+        mark: true,
+    };
+    let mut held = 0;
+    for value in 0..=u8::MAX {
+        let cells = [[value; 3]];
+        let texts = text_look(glass, Tone::Light, &cells, &[main]);
+        let both = text_look(glass, Tone::Light, &cells, &[main, ring]);
+        // KD-328: the ring never turns the card.
+        assert_eq!(both.tone, texts.tone, "{value}");
+        if texts.tone == Tone::Light && texts.guard.is_none() && both.guard.is_some() {
+            held += 1;
+            let fill = both.guard.map(|percent| guard_at(Tone::Light, percent));
+            let fill = fill.unwrap_or_default();
+            assert!(
+                read_on(fill, Tone::Light, [value; 3], &[ring], What::All),
+                "{value}"
+            );
+        }
+    }
+    assert!(held > 0, "no grey where only the ring needs more glass");
+}
+
 /// The accent and a letter on a tile are fainter than the main ink: over this
 /// grey the main ink still reads and they don't.
 #[test]
@@ -371,6 +489,7 @@ fn the_faintest_text_decides_and_not_the_main_ink() {
     let main = Text {
         light: main,
         dark: main,
+        mark: false,
     };
     let plain = |texts: &[Text]| text_look(glass, Tone::Light, &cells, texts).guard;
     assert_eq!(plain(&[main]), None);
@@ -427,6 +546,68 @@ fn the_dock_is_judged_from_where_its_tray_begins() {
     };
     let lines = side.lines(1.0);
     assert_eq!(lines.iter().map(|(_, at)| at.top).min(), Some(500));
+}
+
+/// KD-359: over a light wallpaper with one dark spot the dock turned Dark as
+/// soon as its tray reached the spot, because Dark needs less extra glass
+/// than Light. Its tone is the wallpaper's, whatever stands on it; the spot
+/// only asks for more glass.
+#[test]
+fn the_docks_tone_is_the_same_however_long_its_tray_is() {
+    let looks = |spot: [u8; 3], around: [u8; 3], style| {
+        let ground = wallpaper(move |x, _| {
+            if (0.50..0.58).contains(&x) {
+                spot
+            } else {
+                around
+            }
+        });
+        let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+        let trays = [None].into_iter().chain((300..1800).step_by(20).map(Some));
+        let looks = trays.flat_map(|tray| {
+            [Vec::new(), vec![WidgetKind::Weather]].map(|kinds| {
+                desk.look(&Surface {
+                    shows: Shows::Dock(kinds, tray),
+                    area: DOCK,
+                })
+            })
+        });
+        looks.collect::<Vec<_>>()
+    };
+    let (light, dark) = ([225; 3], [20; 3]);
+    for (spot, around, tone) in [(dark, light, Tone::Light), (light, dark, Tone::Dark)] {
+        for style in STYLES {
+            let looks = looks(spot, around, style);
+            assert!(looks.iter().all(|look| look.tone == tone), "{style:?}");
+        }
+        // The spot was under a line: else this shows nothing.
+        let clear = looks(spot, around, GlassStyle::Clear);
+        assert!(clear.iter().any(|look| look.guard.is_some()));
+        assert!(clear.iter().any(|look| look.guard.is_none()));
+    }
+}
+
+/// Nothing read yet, or not to be read: Windows' own theme, never the other.
+#[test]
+fn a_dock_over_an_unread_wallpaper_is_in_windows_theme() {
+    for (apps_dark, tone) in [(false, Tone::Light), (true, Tone::Dark)] {
+        for style in STYLES {
+            let glass = GlassSettings {
+                style,
+                tone: ToneChoice::Auto,
+            };
+            let desk = Desk {
+                glass,
+                tone: crate::glass::desk_look(glass, None, apps_dark).tone,
+                solid: false,
+                ground: None,
+                scene: "desktop",
+            };
+            for dock in docks() {
+                assert_eq!(desk.look(&dock).tone, tone, "{style:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -502,4 +683,113 @@ fn a_look_is_kept_until_its_widget_or_the_desk_changes() {
     // The wallpaper, the style or the tone changed.
     looks.forget();
     assert_eq!(worked(&surfaces, &mut looks), 3);
+}
+
+/// The dock with nothing in it but its own tiles, over one flat colour.
+fn dock_over(colour: [u8; 3], style: GlassStyle) -> (Desk, Surface, TextLook) {
+    let ground = wallpaper(|_, _| colour);
+    let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+    let dock = docks().remove(0);
+    let look = desk.look(&dock);
+    (desk, dock, look)
+}
+
+const WHITE_GLYPH: [u8; 3] = [255, 255, 255];
+const BLACK_GLYPH: [u8; 3] = [0, 0, 0];
+
+#[test]
+fn a_white_tray_icon_on_a_light_dock_gets_the_dark_well() {
+    for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+        let (desk, dock, look) = dock_over([214, 222, 232], style);
+        assert_eq!(look.tone, Tone::Light, "{style:?}");
+        assert_eq!(
+            desk.well_for(&dock, look, WHITE_GLYPH),
+            Some(Well::Dark),
+            "{style:?}"
+        );
+        // One drawn for a light taskbar is seen as it is.
+        assert_eq!(desk.well_for(&dock, look, BLACK_GLYPH), None, "{style:?}");
+    }
+}
+
+#[test]
+fn a_black_tray_icon_on_a_dark_dock_gets_the_light_well() {
+    let (desk, dock, look) = dock_over([24, 28, 40], GlassStyle::Clear);
+    assert_eq!(look.tone, Tone::Dark);
+    assert_eq!(desk.well_for(&dock, look, BLACK_GLYPH), Some(Well::Light));
+    assert_eq!(desk.well_for(&dock, look, WHITE_GLYPH), None);
+}
+
+/// Not light or dark alone: the glass as it is there decides.
+#[test]
+fn a_mid_grey_icon_on_mid_glass_gets_a_well_whatever_the_tone() {
+    let (desk, dock, look) = dock_over([128, 128, 128], GlassStyle::Clear);
+    let grey = [140, 140, 140];
+    let well = desk.well_for(&dock, look, grey);
+    assert!(well.is_some(), "tone {:?}", look.tone);
+    // And the well it gets sets it off by the glyph's 3:1.
+    let ground = match well {
+        Some(Well::Dark) => INK_LIGHT,
+        _ => INK_DARK,
+    };
+    assert!(contrast(flat(grey, ground), [0.0; 3]) >= GLYPH_CONTRAST);
+    // The same grey over a wallpaper far from it needs none.
+    let (desk, dock, look) = dock_over([8, 8, 12], GlassStyle::Clear);
+    assert_eq!(desk.well_for(&dock, look, grey), None);
+}
+
+#[test]
+fn the_well_is_the_neutral_with_the_most_contrast_and_always_enough() {
+    assert_eq!(Well::under(WHITE_GLYPH), Well::Dark);
+    assert_eq!(Well::under(BLACK_GLYPH), Well::Light);
+    // Every grey has 3:1 on one of the two.
+    for step in 0..=255_u8 {
+        let ink = [step; 3];
+        let ground = match Well::under(ink) {
+            Well::Dark => INK_LIGHT,
+            Well::Light => INK_DARK,
+        };
+        assert!(
+            contrast(flat(ink, ground), [0.0; 3]) >= GLYPH_CONTRAST,
+            "grey {step}"
+        );
+    }
+}
+
+#[test]
+fn a_solid_dock_judges_the_icon_against_its_own_colour() {
+    let (desk, dock, look) = dock_over([24, 28, 40], GlassStyle::Solid);
+    // Solid keeps the tone Clear would have had: dark here.
+    assert_eq!(
+        desk.well_for(&dock, look, BLACK_GLYPH).is_some(),
+        look.tone == Tone::Dark
+    );
+    assert_eq!(
+        desk.well_for(&dock, look, WHITE_GLYPH).is_some(),
+        look.tone == Tone::Light
+    );
+}
+
+/// KD-192: in Hidden icons a faint icon was still faint.
+#[test]
+fn a_glyph_is_faint_on_a_list_of_its_own_tone() {
+    assert_eq!(FaintOn::of(WHITE_GLYPH), Some(FaintOn::Light));
+    assert_eq!(FaintOn::of(BLACK_GLYPH), Some(FaintOn::Dark));
+    // A strong mid tone reads on both.
+    assert_eq!(FaintOn::of([120, 120, 120]), None);
+    // On the list the tone's own ink is the backing: it sets the glyph
+    // off by 3:1 wherever the glyph is faint. And no grey is faint on
+    // both tones of list, where nothing would back it.
+    let mut both = Vec::new();
+    for step in 0..=255_u8 {
+        let ink = [step; 3];
+        let backs = |ground: [u8; 4]| contrast(flat(ink, ground), [0.0; 3]) >= GLYPH_CONTRAST;
+        match FaintOn::of(ink) {
+            Some(FaintOn::Light) => assert!(backs(INK_LIGHT), "grey {step} on a light list"),
+            Some(FaintOn::Dark) => assert!(backs(INK_DARK), "grey {step} on a dark list"),
+            Some(FaintOn::Both) => both.push(step),
+            None => {}
+        }
+    }
+    assert!(both.is_empty(), "faint on both tones: {both:?}");
 }

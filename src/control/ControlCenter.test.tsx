@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -87,7 +87,7 @@ describe("ControlCenter", () => {
     expect(screen.getByRole("slider", { name: "Volume" }).getAttribute("aria-valuenow")).toBe("64");
     expect(screen.getByRole("slider", { name: "Brightness" }).getAttribute("aria-valuenow")).toBe("70");
     expect(screen.getByText("82%")).toBeTruthy();
-    expect(screen.getByText("About 5 h 10 min left")).toBeTruthy();
+    expect(screen.getByText("About 5h 10m left")).toBeTruthy();
   });
 
   it("switches the radios and opens Settings for what apps can't switch", () => {
@@ -143,7 +143,7 @@ describe("ControlCenter", () => {
     expect(dnd.hasAttribute("data-on")).toBe(false);
     expect(dnd.textContent).toContain("Waiting for Windows");
     expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
-    expect(screen.queryByText("Kaleo Dock quiet")).toBeNull();
+    expect(screen.queryByText("Kaleo quiet")).toBeNull();
     fireEvent.click(dnd);
     expect(core.setQuiet).not.toHaveBeenCalled();
   });
@@ -151,7 +151,7 @@ describe("ControlCenter", () => {
   it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
     const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
     expect(screen.queryByText("Do not disturb")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Kaleo Dock quiet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
     expect(core.setQuiet).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
     expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
@@ -163,13 +163,24 @@ describe("ControlCenter", () => {
     expect(document.body.innerHTML).not.toMatch(/night light/i);
   });
 
+  it("crosses the bell out only while Do not disturb is on (KD-278)", () => {
+    const glyph = () =>
+      screen.getAllByRole("button", { name: /Do not disturb/ })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    shown({ tray: { ...tray, quiet: { on: false, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell");
+    cleanup();
+    shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell-off");
+  });
+
   it("draws the Kitset icons in their live states", () => {
     shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
     const glyph = (name: string | RegExp) =>
       screen.getAllByRole("button", { name })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
     expect(glyph(WIFI)).toBe("wifi-2");
     expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
-    expect(glyph(/Do not disturb/)).toBe("bell-off");
+    // A bell while off, crossed out while on, as the Island (KD-278).
+    expect(glyph(/Do not disturb/)).toBe(tray.quiet.on ? "bell-off" : "bell");
     expect(glyph(/Airplane mode/)).toBe("plane");
     expect(glyph(/Warm screen/)).toBe("sunset");
     expect(glyph("Mute")).toBe("volume-medium");
@@ -189,6 +200,16 @@ describe("ControlCenter", () => {
     expect(screen.queryByText("Wi-Fi")).toBeNull();
     fireEvent.click(screen.getByText("Ethernet"));
     expect(core.openSettings).toHaveBeenCalledWith("ethernet");
+  });
+
+  it("shows a phone network in place of Wi-Fi on a PC without it", () => {
+    const core = shown({
+      tray: { ...tray, wifi: { state: "online", cellular: true } },
+      control: { ...control, wifi: null },
+    });
+    expect(screen.queryByText("Wi-Fi")).toBeNull();
+    fireEvent.click(screen.getByText("Cellular"));
+    expect(core.openSettings).toHaveBeenCalledWith("network");
   });
 
   it("mutes, picks the playback device and mutes the microphone", () => {
@@ -288,7 +309,7 @@ describe("Panel", () => {
             {
               app: "Timer",
               source: "timer" as const,
-              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
             },
           ],
         }),
@@ -355,7 +376,7 @@ describe("Panel", () => {
           {
             app: "Timer",
             source: "timer",
-            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
           },
         ],
       });

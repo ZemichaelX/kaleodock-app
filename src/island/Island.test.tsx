@@ -10,6 +10,7 @@ import {
   type IslandCore,
 } from "./Island";
 import { chargeCaption } from "./sources";
+import { startQuick } from "./timer";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -352,6 +353,83 @@ describe("Island transients and Do Not Disturb", () => {
     expect(shown().getByText("Until you turn it off")).toBeTruthy();
   });
 
+  it("says when Do Not Disturb ends while it has an end, and follows a new one (KD-262)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const { island, send } = feeding();
+    let hear: ((until: number | null) => void) | null = null;
+    island.quietUntil = {
+      // The widget's "30 min", a meeting's end or the end of quiet hours.
+      read: vi.fn(() => Promise.resolve(NOW + 30 * 60_000)),
+      listen: vi.fn((listener: (until: number | null) => void) => {
+        hear = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
+    expect(shown().getByText("Until 09:30")).toBeTruthy();
+    expect(shown().queryByText("Until you turn it off")).toBeNull();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe("Do not disturb, on until 09:30");
+    // Another length is pressed: the new end, without a new read.
+    act(() => {
+      hear?.(NOW + 60 * 60_000);
+    });
+    expect(shown().getByText("Until 10:00")).toBeTruthy();
+    // The end is taken away (it is the user's own now): no time to name.
+    act(() => {
+      hear?.(null);
+    });
+    expect(shown().getByText("Until you turn it off")).toBeTruthy();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(
+      "Do not disturb, on until you turn it off",
+    );
+  });
+
+  it("never names an end that has passed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const { island, send } = feeding();
+    island.quietUntil = {
+      read: vi.fn(() => Promise.resolve(NOW + 30 * 60_000)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+    };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(shown().getByText("Until 09:30")).toBeTruthy();
+    // Windows is slow to switch it off: the time is not left standing.
+    act(() => {
+      vi.advanceTimersByTime(30 * 60_000);
+    });
+    expect(shown().getByText("Until you turn it off")).toBeTruthy();
+  });
+
+  it("asks for the end only while Do Not Disturb is on", async () => {
+    const { island, send } = feeding();
+    const read = vi.fn(() => Promise.resolve(null));
+    island.quietUntil = { read, listen: vi.fn(() => Promise.resolve(() => undefined)) };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, false));
+      await Promise.resolve();
+    });
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("chooses by the spec's priority", () => {
     const charge = { percent: 50, minutesToFull: null, at: 2 };
     const launch = { key: "a", name: "A", icon: null, at: 1 };
@@ -577,5 +655,62 @@ describe("Island look", () => {
       });
     });
     expect(lookDrawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("says it has drawn a look after a moment where no frame comes", async () => {
+    // A hidden window may be given no frame; the show waits for this word.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const { core: island, lookDrawn, tell } = lookCore();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    tell({ dark: false, guard: 0 });
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("has the right time on it before it is shown again (KD-335)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(NOW);
+    startQuick(20, NOW);
+    let show: ((shown: boolean) => void) | null = null;
+    const { core: island, lookDrawn, tell } = lookCore();
+    island.onShown = vi.fn((listener: (shown: boolean) => void) => {
+      show = listener;
+      return Promise.resolve(() => undefined);
+    });
+    render(<Island core={island} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(shown().getByText("20:00")).toBeTruthy();
+    // Hidden, for a full-screen app: nothing on it moves.
+    act(() => {
+      show?.(false);
+    });
+    act(() => {
+      vi.setSystemTime(NOW + 150_000);
+    });
+    expect(shown().getByText("20:00")).toBeTruthy();
+    // The core tells the look before it shows the window, also the one
+    // the page has: the time is read again in the same draw.
+    tell({ dark: true, guard: 0 });
+    expect(shown().getByText("17:30")).toBeTruthy();
+    expect(shown().queryByText("20:00")).toBeNull();
+    // And only then does the core hear that it is drawn. The page has
+    // not been told that it shows yet.
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });

@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use kaleo_core::outside;
 use kaleo_core::win::apps::{ClickInput, program_description, shell};
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -121,7 +122,9 @@ fn seen(known: &[Game]) -> Vec<Game> {
                     .file_stem()
                     .map(|name| name.to_string_lossy().into_owned())
             });
-        let Some(name) = name else { continue };
+        let Some(name) = name.map(outside::words) else {
+            continue;
+        };
         let played = number(HKEY_CURRENT_USER, &path, "LastAccessed").and_then(since_1970);
         let game = Game {
             id: format!("seen:{id}"),
@@ -202,7 +205,7 @@ pub fn read(app: AppHandle) -> View {
         .read(|log| (log.last.clone(), log.sessions.clone(), log.on.clone()))
         .unwrap_or_default();
     View {
-        games: sorted(games, &last),
+        games: sorted(games, &last, ring::now()),
         sessions,
         on,
     }
@@ -383,13 +386,14 @@ fn watch(asked: &Receiver<()>) {
         LOG.note(|log| {
             let on = running(&games, &open, log.on.as_deref());
             let was = log.on.clone();
+            let settled = log.settle(&games, ring::now());
             let changed = log.look(
                 on.map(|game| (game.id.as_str(), game.name.as_str())),
                 ring::now(),
             );
             other = was != log.on;
             noted = log.on.is_some().then(Instant::now);
-            changed
+            settled || changed
         });
         if other {
             debug!(playing = noted.is_some(), "games: another state");

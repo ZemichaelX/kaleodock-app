@@ -76,8 +76,8 @@ describe("the next event", () => {
 describe("words", () => {
   it("says how long until it starts", () => {
     expect(untilWord(words, notes, at(22, 21, 27))).toBe("In 48 min");
-    expect(untilWord(words, notes, at(22, 20, 15))).toBe("In 2 h");
-    expect(untilWord(words, notes, at(22, 20, 5))).toBe("In 2 h 10 min");
+    expect(untilWord(words, notes, at(22, 20, 15))).toBe("In 2h");
+    expect(untilWord(words, notes, at(22, 20, 5))).toBe("In 2h 10m");
     expect(untilWord(words, notes, at(22, 22, 20))).toBe("Now");
     expect(untilWord(words, brunch, at(22, 21))).toBe("Tomorrow");
     expect(untilWord(words, plan, at(21, 21))).toBe("Wednesday");

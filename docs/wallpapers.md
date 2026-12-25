@@ -66,7 +66,12 @@ for the user's.
 - **What Kaleo can't tell apart.** With Kaleo closed, a picture picked on one
   screen that Windows also gives to a screen coming back looks like one picked
   for both; it stays. A screen that Kaleo knew to be away gets its own then,
-  also if the user did pick the picture for all. Choices made one after the
+  also if the user did pick the picture for all. When a screen came back with
+  Kaleo closed, nobody knows whether a picture picked meanwhile on the other
+  is from before or after that. It then counts for that other one alone, and
+  every missing screen gets its own (KD-180): a picture too many goes with one
+  click, and one that is lost doesn't come back. While Kaleo runs it sees the
+  screen return, so a picture picked before that is for both. Choices made one after the
   other before Kaleo looks again (at the next Scene, Alt+0 or display change)
   are seen as one, so a choice for the whole desktop with a picture on a
   single screen after it may count as pictures on single screens. Where Windows doesn't name the picture of a screen that
@@ -86,6 +91,10 @@ for the user's.
 - **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
   by screen, and is what the next put-back returns to. A folder on the
   desktop stops turning once another wallpaper is picked in Windows.
+- **A folder that is away**, on a NAS or a USB drive: the Scene shows its own
+  01 meanwhile. Kaleo looks for the folder again after a minute, then after
+  2, 4 and every 8, however often its pictures turn, and at once when the PC
+  wakes (KD-221). Windows' wallpaper is left alone until the folder is there.
 - **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
   call for (the slideshow has one), and a picture whose file is gone. Kaleo
   asks before the first Scene; "Keep mine" leaves the wallpaper out of all
@@ -106,7 +115,7 @@ for the user's.
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- A small picture of all 73 for the list in Settings, 0.9 MB together.
+- A small picture of all 74 for the list in Settings, 1.0 MB together.
 - The pack's `manifest.json`: each wallpaper's id, Scene, tone, file names,
   sizes in bytes and SHA-256. It is part of the build, so a downloaded file
   is checked against a hash the installer brought, never one the server
@@ -119,6 +128,12 @@ Blue window) out on 24 Dec 2026, before anything was uploaded: too close to
 Microsoft's own. A wallpaper that has left the list and is still in someone's
 settings gives way to the Desktop's Four petals or the Scene's own 01. Nothing
 downloads, and what is on the screen stays until they pick another.
+
+Revision 3 of the pack (25 Dec 2026, 74 wallpapers): seven new abstract ones
+are each Scene's 05 in place of the waves, and Lamplight, Stairs to the sea,
+Shallow water, Clearing and Morning table came in. Out went the seven waves,
+Dusk skyline, Fog towers, Alpine dawn and Pine mist. The signatures, each
+Scene's 01, are the same files as before.
 
 ## Where a build gets them
 
@@ -160,6 +175,13 @@ one release of their own, separate from the installer's releases:
 - One the user picked and that is gone from the PC, as after an uninstall
   and a new install, downloads again when its Scene is on: one try each time
   the app starts. The Scene's 01 shows until then.
+- Each wallpaper comes in 16:9 and 21:9, and the main screen's shape says
+  which. It is read again each time a Scene comes on. If the user's pick for
+  that Scene is on the PC only in the other shape, as after a wide screen was
+  plugged into a laptop, the right one downloads the same way: one try each
+  time the app starts, and the one that is there shows until then (KD-222).
+  The Scenes' own 01 stay 16:9. A wide screen plugged in while a Scene is on
+  gets its shape at the next Scene.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall

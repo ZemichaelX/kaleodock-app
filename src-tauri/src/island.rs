@@ -30,8 +30,8 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
-    spans,
+    Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, due,
+    look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -62,6 +62,8 @@ struct State {
     area: Option<Beside>,
     live: bool,
     fullscreen: bool,
+    /// Held back by the Island's own look at the screen (KD-211).
+    held_back: HeldBack,
     shown: bool,
     /// The window on screen, in physical pixels: left, top, width, height.
     frame: Option<(i32, i32, i32, i32)>,
@@ -107,13 +109,24 @@ enum Told {
     /// Told, not drawn yet.
     Waiting(GlassLook),
     Drawn(GlassLook),
+    /// Drawn, and the window has been hidden since: what the page shows
+    /// of time is as old as that hide ([`draw_afresh`]).
+    Old(GlassLook),
 }
 
 impl Told {
     fn look(self) -> Option<GlassLook> {
         match self {
             Self::Nothing => None,
-            Self::Waiting(look) | Self::Drawn(look) => Some(look),
+            Self::Waiting(look) | Self::Drawn(look) | Self::Old(look) => Some(look),
+        }
+    }
+
+    /// The window was hidden: what is drawn grows old from here on.
+    fn hidden(self) -> Self {
+        match self {
+            Self::Drawn(look) => Self::Old(look),
+            other => other,
         }
     }
 }
@@ -243,6 +256,21 @@ pub fn start_timer(app: &AppHandle, minutes: u32, focus_widget: Option<u32>) {
     };
     if let Err(err) = told.emit(app) {
         warn!(%err, "island: the page was not told of the Scene's timer; it takes it when it loads");
+    }
+}
+
+/// Do Not Disturb has another end, or none any more: the Island's page
+/// hears it, and writes "Until 21:49" where it wrote "Until you turn it
+/// off" (KD-262). From any thread.
+pub fn quiet_end_changed() {
+    let Some(app) = relay(|relay| relay.app.clone()) else {
+        return;
+    };
+    let until = crate::moments::quiet_until_ms();
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    let told = crate::ipc::IslandQuietUntil(until.map(|at| at as f64));
+    if let Err(err) = told.emit(&app) {
+        warn!(%err, "island: the page was not told when Do Not Disturb ends; it asks when it shows it");
     }
 }
 
@@ -805,6 +833,36 @@ fn look_again(shown: bool) -> bool {
     true
 }
 
+/// Tells the page the look it already has once more, for a show that is
+/// coming, and has the show wait for the page's word as for a new look.
+///
+/// While the window is hidden nothing on the page moves: a timer's time
+/// is as old as the hide. The window was shown first and the page told
+/// after, so a timer came back reading 19:03 where 16:30 was left, and
+/// jumped a second later (KD-335). The page reads the time again when it
+/// is told a look, and says "drawn" after the frame that carries both.
+///
+/// Once for each show: whether it asked now. Not where the page is
+/// already asked ([`look_again`] has just told it a new look), nor where
+/// it has drawn since the window was last hidden.
+fn draw_afresh() -> bool {
+    let Some(Some((app, look))) = with(|state| {
+        let Told::Old(look) = state.look else {
+            return None;
+        };
+        let app = state.app.clone()?;
+        state.look = Told::Waiting(look);
+        state.told = state.told.wrapping_add(1);
+        Some((app, look))
+    }) else {
+        return false;
+    };
+    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
+        warn!(%err, "island: the page was not asked to draw afresh");
+    }
+    true
+}
+
 /// The page has drawn with the look it was last told: a show that waited
 /// for it goes on.
 pub fn look_drawn() {
@@ -843,24 +901,74 @@ fn watch_behind() {
     with(|state| state.behind = watch);
 }
 
+/// Whether an app has the screen `hwnd` is on, for the Island's and a
+/// toast's own look: an app's window fills that screen, or, with one
+/// screen only, Windows says full screen ([`screen_taken`]). Windows'
+/// word is for the whole PC, so with several screens a film on another
+/// one would keep them away from this one (round 2B).
+pub(crate) fn app_fills_screen_of(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
+
+    let Some(screen) = kaleo_core::win::monitor::bounds_for(hwnd) else {
+        return false;
+    };
+    let seen = kaleo_core::win::cover::fullscreen_on(screen);
+    // SAFETY: a plain read of how many screens there are.
+    let screens = u32::try_from(unsafe { GetSystemMetrics(SM_CMONITORS) }).unwrap_or(0);
+    screen_taken(screens, seen.shell, seen.window)
+}
+
+/// An app fills the screen and the dock said nothing of it, so nobody
+/// will say when it has gone: the Island stays away and looks again in a
+/// moment, one look at a time.
+fn look_for_room() {
+    let Some(Some((app, looks))) = with(|state| {
+        let looks = state.held_back.filled()?;
+        Some((state.app.clone()?, looks))
+    }) else {
+        return;
+    };
+    if HeldBack::first(looks) {
+        info!("island: an app fills the screen and the dock heard of none; the Island waits");
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(look_again_after_ms(looks)));
+        let _ = app.run_on_main_thread(|| {
+            with(|state| state.held_back.looked());
+            refresh();
+        });
+    });
+}
+
 /// Shows the window while something is live and no full-screen app is in
 /// front; hides it otherwise. Before it shows, what is behind is read (the
 /// window is hidden, so nothing of the Island is in it), and if that gives
 /// a look the page has not drawn, the page draws it first: the Island
 /// never shows in one tone and turns to another.
 fn refresh() {
-    let Some(Some((hwnd, show, shown))) =
-        with(|state| Some((state.hwnd?, state.live && !state.fullscreen, state.shown)))
+    let Some(Some((hwnd, live, fullscreen, shown))) =
+        with(|state| Some((state.hwnd?, state.live, state.fullscreen, state.shown)))
     else {
         return;
     };
+    // Before the Island comes up it looks at the screen itself where the
+    // dock heard of no full-screen app: nothing of Kaleo's over a game
+    // (KD-211).
+    if live && !shown && due(fullscreen, || app_fills_screen_of(hwnd)) == Due::LookAgain {
+        look_for_room();
+        return;
+    }
+    with(|state| state.held_back.free());
+    let show = live && !fullscreen;
     if show == shown {
         return;
     }
     if show {
-        let new = look_again(false);
-        let drawn = with(|state| matches!(state.look, Told::Drawn(_))).unwrap_or(true);
-        if new || !drawn {
+        // Before every show, not only for a new look: see `draw_afresh`.
+        let asked = look_again(false) || draw_afresh();
+        let drawn =
+            with(|state| matches!(state.look, Told::Drawn(_) | Told::Old(_))).unwrap_or(true);
+        if asked || !drawn {
             // Shown anyway after a moment: a slow page must not keep a
             // live state away.
             if let Some(Some((app, told))) = with(|state| Some((state.app.clone()?, state.told))) {
@@ -890,6 +998,8 @@ fn refresh() {
         info!("island: hidden");
         // Nothing is behind a window that is not there.
         drop(with(|state| state.behind.take()));
+        // And what the page has drawn grows old from here on.
+        with(|state| state.look = state.look.hidden());
     }
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;

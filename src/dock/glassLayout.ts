@@ -29,16 +29,24 @@ export interface Viewport {
 
 /**
  * How far the page reaches past the window's far side, in CSS px, given
- * the window's physical size: WebView2 rounds the page up to whole CSS
- * pixels, so at 125% a 108 px window holds an 87 px page (108.75 px),
- * and anything anchored to the page's bottom or right sits that much
- * outside the window. Always 0 to 2 px; anything else means the window
- * has just been resized and its new size isn't known yet, and counts
- * as 0 for that frame.
+ * the window's physical size. At a scale that is no whole number the two
+ * differ: at 125% a window 108 px wide is 86.4 CSS px, and the page
+ * WebView2 lays out in it is a little wider or a little narrower, never
+ * exactly that. Anything anchored to the page's bottom or right sits that
+ * much outside the window (or, negative, inside it).
+ *
+ * `page` has to be the size of the box the glass is placed in, with its
+ * fraction (`useViewport`): `window.innerWidth` is a whole number and
+ * loses up to a pixel, which at 125% put the glass 8 px from the right
+ * edge in place of 10 (KD-265).
+ *
+ * Between -1 and 2 px; anything else means the window has just been
+ * resized and its new size isn't known yet, and counts as 0 for that
+ * frame.
  */
 export function overreach(page: number, windowPx: number, ratio: number): number {
   const extra = page - windowPx / ratio;
-  return extra > 0 && extra < 2 ? extra : 0;
+  return extra > -1 && extra < 2 ? extra : 0;
 }
 
 /**

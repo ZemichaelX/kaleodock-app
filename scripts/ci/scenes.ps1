@@ -17,9 +17,12 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\Toast.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
+. "$PSScriptRoot\SavedQuiet.ps1"
 Add-Type -Namespace KaleoCi -Name SceneKeys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 '@
@@ -35,18 +38,28 @@ $QuietWaitMs = if ($env:GITHUB_ACTIONS -eq 'true') { 150000 } else { 30000 }
 $results = [System.Collections.Generic.List[object]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
+    $before = if (Test-Path $SettingsFile) { Get-Content $SettingsFile -Raw } else { $null }
+    $broken = $false
     try {
         & $Body
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         Write-Host "PASS $Name"
     } catch {
+        $broken = $true
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
         Write-Host "::error::FAIL $Name : $_"
-        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 30 | ForEach-Object { Write-Host "  log: $_" } }
+        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 80 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 500
         if (Test-Path $script:Watchdog) { Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow }
+        # A case that broke off can leave its Scene on. The next one starts
+        # from what this one found, so one fault is red once, not three times
+        # (run 51793807572). A case that passed leaves what it leaves.
+        if ($broken -and $null -ne $before) {
+            Set-Content -Path $SettingsFile -Value $before -Encoding utf8NoBOM -NoNewline
+            Write-Host '  the settings are as they were before this case'
+        }
         Write-Host '::endgroup::'
     }
 }
@@ -86,8 +99,14 @@ function Switch-Scene([int]$Number, $Expected) {
     } | Out-Null
 }
 
-function Wait-Profile([string]$Wanted, [string]$What) {
-    Wait-Until -TimeoutMs $QuietWaitMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
+function Wait-Profile([string]$Wanted, [string]$What, [int]$TimeoutMs = $QuietWaitMs) {
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
+    } catch {
+        Write-Host "  not in time: $What"
+        Show-Quiet
+        throw
+    }
     Write-Host "  Windows' Do Not Disturb: $([KaleoCi.Quiet]::Get()) ($What)"
 }
 
@@ -110,7 +129,7 @@ function Save-Screen([string]$Name) {
     $bitmap.Dispose()
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $userProfile = [KaleoCi.Quiet]::Get()
@@ -119,9 +138,60 @@ $userProfile = [KaleoCi.Quiet]::Get()
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
+# Before the first toast is looked at, with no dock running.
+Start-UiAutomation
 $settings = Read-Settings
 $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'stickyNote'; size = 'M'; x = 24; y = 24 })
 Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+
+$WayBack = 'Alt+0 goes back to your desktop.'
+
+# Tester round 1W: someone who hits Alt+1 by accident finds another desktop.
+Record 'The first Scene by its key says how to go back, once' {
+    [KaleoCi.Quiet]::Set($Off)
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Switch-Scene 1 'focus'
+    Wait-Until -TimeoutMs 10000 -What 'the toast' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'its words' -Condition { (Get-ToastNames | ForEach-Object { $_.Current.Name }) -contains $WayBack } | Out-Null
+    Save-Screen 'first-key'
+    Assert ((Read-Settings).scenes.keyHint -eq $true) 'that it was said should be saved'
+    Send-ToastClick 'Go back'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Go back' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+    # The second doesn't, nor the first after a restart.
+    Switch-Scene 4 'chill'
+    Start-Sleep -Seconds 4
+    Switch-Scene 0 $null
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast in all, there were $(Get-ToastsSince $at)"
+    Stop-Dock $script:Dock $run.Process
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Switch-Scene 1 'focus'
+    Start-Sleep -Seconds 4
+    Assert ((Get-ToastsSince $at) -eq 0) 'no toast after a restart'
+    Switch-Scene 0 $null
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'The first Scene''s toast turns the keys off, and goes back to the Desktop' {
+    $now = Read-Settings
+    $now.scenes.PSObject.Properties.Remove('keyHint')
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    Switch-Scene 1 'focus'
+    Send-ToastClick 'Turn these keys off'
+    Wait-Until -TimeoutMs 10000 -What 'the keys off in the settings' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false -and $null -eq $now.scenes.on } | Out-Null
+    Start-Sleep -Seconds 1
+    Send-SceneKey 4
+    Start-Sleep -Seconds 2
+    Assert ($null -eq (Read-Settings).scenes.on) 'Alt+4 should do nothing with the keys off'
+    Stop-Dock $script:Dock $run.Process
+    # The keys back, for the cases after this one.
+    $now = Read-Settings
+    $now.scenes.keys = $true
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
 
 Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
     [KaleoCi.Quiet]::Set($Off)
@@ -140,7 +210,9 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         create = 'Figma', 'Google Chrome', 'Spotify', 'Notion'
     }
     $since = Get-LogLength
-    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock,githubPulls,githubChecks'), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
+    # Without the GitHub App's ID the build can't sign in there, and Code comes without GitHub's two.
+    $code = if ($env:KALEO_GITHUB_CLIENT_ID) { 'cpu,clock,githubPulls,githubChecks' } else { 'cpu,clock' }
+    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', $code), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
         Switch-Scene $scene[0] $scene[1]
         $kinds = @((Read-Settings).widgets.items | ForEach-Object kind) -join ','
         Assert ($kinds -eq $scene[2]) "$($scene[1]) should start with $($scene[2]), it has $kinds"
@@ -273,8 +345,6 @@ function Assert-Marks([string]$When) {
 }
 
 # The dock's button of the test's own app, as UI Automation has it.
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
 function Get-CharMapPoint {
     $root = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
@@ -359,7 +429,11 @@ Record 'End task in the middle of fast switches: everything is as it was at the 
         Start-Sleep -Milliseconds $endAfterMs
         Stop-Process -Id $run.Process.Id -Force
         Wait-Until -TimeoutMs 15000 -What 'the taskbar' -Condition { Test-TaskbarVisible } | Out-Null
-        Wait-Profile $Off "put back, ended $endAfterMs ms after a key"
+        # Two answers of Windows, one after the other: a call that was under
+        # way as the dock ended is let finish, then the put-back asks. On
+        # GitHub's machine each can take 121 s, so one wait of 150 s was too
+        # short for both (KD-312).
+        Wait-Profile $Off "put back, ended $endAfterMs ms after a key" (2 * $QuietWaitMs)
         Assert ($null -ne (Read-Settings)) 'settings.json should be whole'
         Write-Host "  ended with $(if ($null -eq (Read-Settings).scenes.on) { 'the Desktop' } else { (Read-Settings).scenes.on }) on"
         Assert-Marks 'after End task'
@@ -438,6 +512,24 @@ function Wait-Scene($Expected, [int]$TimeoutMs, [string]$What) {
 
 $chosen = Join-Path $env:WINDIR 'System32\charmap.exe'
 $app = @{ kind = 'app'; key = "path:$($chosen.ToLowerInvariant())"; name = 'Character Map' }
+
+# A film, a slide show or a program that isn't known as a game: Windows
+# doesn't say which, and Kaleo doesn't guess.
+Record 'A full-screen window that is no known game turns no Scene on (KD-211)' {
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{} }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    $full = Start-FullWindow
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock to step aside' -Condition { (Read-LogSince $at) -match 'a full-screen app opened or closed.*open=true' } | Out-Null
+        Start-Sleep -Seconds 5
+        Assert (Test-FullWindowInFront $full) 'the full-screen window lost the screen: nothing was judged'
+        Assert ($null -eq (Read-Settings).scenes.on) "no Scene should turn on, $((Read-Settings).scenes.on) did"
+    } finally { Stop-FullWindow $full }
+    Stop-Dock $script:Dock $run.Process
+}
 
 Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Set-When 'code' $app
@@ -530,8 +622,137 @@ Record 'A time brings its Scene and takes it away' {
     Set-When 'chill' @{ kind = 'time'; from = ($minute + 2) % 1440; to = ($minute + 4) % 1440 }
     $run = Start-SceneDock
     Assert ($null -eq (Read-Settings).scenes.on) 'no Scene before its time'
-    Wait-Scene 'chill' 240000 'Chill at its time'
+    # It comes while a game has the screen (KD-211): under it, with nothing
+    # of Kaleo's over it and the keyboard still the game's.
+    $full = Start-FullWindow
+    try {
+        $game = [KaleoCi.Native]::GetForegroundWindow()
+        Wait-Scene 'chill' 240000 'Chill at its time'
+        $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+        $spots = @{ 'the middle' = @(($w / 2), ($h / 2)); 'the dock''s place' = @(($w / 2), ($h - 30)); 'the Island''s place' = @(($w / 2), 20); 'a toast''s place' = @(($w - 120), ($h - 130)) }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 4000) {
+            foreach ($spot in $spots.GetEnumerator()) {
+                $there = Get-WindowAtPoint ([int]$spot.Value[0]) ([int]$spot.Value[1])
+                Assert ($there -eq $game) "at $($spot.Key) there should be the full-screen window, not $there"
+            }
+            foreach ($title in 'Kaleo Dock toast', 'Kaleo Dock Island') {
+                $ours = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+                Assert ($ours -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($ours)) "$title should not show over a game"
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the keyboard'
+    } finally { Stop-FullWindow $full }
     Wait-Scene $null 240000 'the Desktop after it'
+    Stop-Dock $script:Dock $run.Process
+}
+
+# A game: a program of its own with the whole screen, and as Windows lists
+# the games it has seen for its Game Bar.
+$GameExe = Join-Path $env:LOCALAPPDATA 'KaleoCiGame\kaleo-ci-game.exe'
+$GameKey = 'HKCU:\System\GameConfigStore\Children\kaleo-ci-game'
+function New-Game {
+    New-Item -ItemType Directory -Force -Path (Split-Path $GameExe) | Out-Null
+    & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:winexe "/out:$GameExe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'FullGame.cs') | Out-Host
+    Assert (Test-Path $GameExe) 'the game for this test was not built'
+    New-Item -Path $GameKey -Force | Out-Null
+    Set-ItemProperty -Path $GameKey -Name 'MatchedExeFullPath' -Value $GameExe
+}
+function Start-Game {
+    $game = Start-Process $GameExe -PassThru
+    $null = $game.Handle
+    try { Wait-Until -TimeoutMs 30000 -What 'the game in front' -Condition { Test-FullWindowInFront $game } | Out-Null } catch { Stop-FullWindow $game; throw }
+    return $game
+}
+function Start-WithGames {
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{} }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    Move-Pointer 5 5
+    return Start-SceneDock
+}
+function Wait-ToastWords([string[]]$Words) {
+    Wait-Until -TimeoutMs 30000 -What 'the toast' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    $script:names = @()
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'its words' -Condition {
+            $script:names = @(Get-ToastNames | ForEach-Object { $_.Current.Name })
+            -not ($Words | Where-Object { $_ -notin $script:names })
+        } | Out-Null
+    } catch { throw "the toast should say $($Words -join ' / '), it says $($script:names -join ' / ')" }
+}
+
+Record 'The first Scene a game brings says why, once the game leaves the screen, and goes back (KD-292)' {
+    New-Game
+    $run = Start-WithGames
+    $at = Get-LogLength
+    $game = Start-Game
+    try {
+        Wait-Scene 'game' 15000 'Game with the game'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 8000) {
+            Assert (Test-FullWindowInFront $game) 'the game lost the screen: nothing was judged'
+            Assert ((Get-Toast) -eq [IntPtr]::Zero) 'no toast should show over the game'
+            Start-Sleep -Milliseconds 200
+        }
+        Assert ($null -eq (Read-Settings).scenes.gameHint) 'it should not count as said before it is'
+        # What Alt+Tab does to it.
+        [KaleoCi.Native]::ShowWindow([KaleoCi.Native]::GetForegroundWindow(), 6) | Out-Null
+        Wait-ToastWords 'Game turned on by itself', 'It does that with a full-screen game. Alt+0 goes back to your desktop.', 'Go back', 'Not for games'
+        Save-Screen 'first-by-itself'
+        Send-ToastClick 'Go back'
+        Wait-Scene $null 10000 'the Desktop, by Go back'
+        $now = Read-Settings
+        Assert ($now.scenes.games -eq $true) 'Go back should leave the switch for games on'
+        Assert ($now.scenes.gameHint -eq $true) 'that it was said should be saved'
+        # Still running, and left by hand: it stays left.
+        Start-Sleep -Seconds 4
+        Assert ($null -eq (Read-Settings).scenes.on) 'Game should stay off after Go back'
+    } finally { Stop-FullWindow $game }
+    # The second time it comes and says nothing.
+    Move-Pointer 5 5
+    Start-Sleep -Seconds 4
+    $game = Start-Game
+    try { Wait-Scene 'game' 90000 'Game with the game again' } finally { Stop-FullWindow $game }
+    Wait-Scene $null 15000 'the Desktop after it'
+    Start-Sleep -Seconds 6
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast in all, there were $(Get-ToastsSince $at)"
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Said only after the game is closed, it turns Game off for games (KD-292)' {
+    $run = Start-WithGames
+    $game = Start-Game
+    try { Wait-Scene 'game' 15000 'Game with the game' } finally { Stop-FullWindow $game }
+    Wait-ToastWords 'Game was on while you played', 'It turns on by itself with a full-screen game.', 'Not for games'
+    Assert ($script:names -notcontains 'Go back') 'there is nothing to go back from'
+    Assert ($null -eq (Read-Settings).scenes.on) 'the Desktop should be back with the game closed'
+    Send-ToastClick 'Not for games'
+    Wait-Until -TimeoutMs 10000 -What 'the switch for games off' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.games -eq $false } | Out-Null
+    Move-Pointer 5 5
+    $game = Start-Game
+    try {
+        Start-Sleep -Seconds 6
+        Assert (Test-FullWindowInFront $game) 'the game lost the screen: nothing was judged'
+        Assert ($null -eq (Read-Settings).scenes.on) 'a game should turn nothing on any more'
+    } finally { Stop-FullWindow $game }
+    Stop-Dock $script:Dock $run.Process
+}
+Remove-Item -Path $GameKey -Recurse -Force -ErrorAction SilentlyContinue
+
+Record 'The first Scene an app brings says why, and Not by itself takes its app away (KD-292)' {
+    Set-When 'code' $app
+    Move-Pointer 5 5
+    $run = Start-SceneDock
+    $opened = Start-Process $chosen -PassThru
+    try {
+        Wait-Scene 'code' 15000 'Code with its app'
+        Wait-ToastWords 'Code turned on by itself', 'The app you chose for it is open. Alt+0 goes back to your desktop.', 'Go back', 'Not by itself'
+        Send-ToastClick 'Not by itself'
+        Wait-Until -TimeoutMs 10000 -What 'the Desktop, and Code without its app' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on -and $null -eq $now.scenes.scenes.code.when } | Out-Null
+        Assert ($null -eq (Read-Settings).scenes.gameHint) 'games are not told of with it'
+    } finally { Stop-Process -Id $opened.Id -Force -ErrorAction SilentlyContinue }
     Stop-Dock $script:Dock $run.Process
 }
 

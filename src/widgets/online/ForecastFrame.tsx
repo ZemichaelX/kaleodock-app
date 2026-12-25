@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
-import type { IconSize } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { apart } from "../apart";
-import { NO_CITY, Picker, SetCity, noWeather, useWeather } from "../WeatherWidget";
-import type { WeatherCore } from "../WeatherWidget";
+import { NO_CITY, Picker, SetCity, noWeather } from "../WeatherWidget";
+import { useWeather } from "../useWeather";
+import type { WeatherCore } from "../useWeather";
 import { current, hourFormatter } from "../weather";
 import type { Place } from "../weather";
 import { Head, Quiet } from "./parts";
@@ -46,7 +46,7 @@ export interface Ready {
   now: number;
   hour: WeatherHour;
   place: Place;
-  /** "Offline, 2 h old" once the forecast is an old one. */
+  /** "Offline, 2h old" once the forecast is an old one. */
   old: string | null;
   words: ReturnType<typeof useWords>;
   head: (children?: ReactNode) => ReactNode;
@@ -65,14 +65,15 @@ export function Forecast({
   name,
   label,
   icon,
-  iconSize = 16,
+  sign = icon,
   children,
 }: ForecastProps & {
   /** The widget's name, for Narrator. */
   name: string;
   label: (city: string) => string;
   icon: IconName;
-  iconSize?: IconSize;
+  /** What stands beside its name, before there is a city to name. */
+  sign?: IconName;
   children: (ready: Ready) => ReactNode;
 }) {
   const [place, pick] = usePlace(id, core.search);
@@ -103,7 +104,7 @@ export function Forecast({
         size={size}
         head={
           <Head
-            mark={<Icon name={icon} size={iconSize} />}
+            mark={<Icon name={sign} size={16} />}
             label={name}
             opens="Set your city"
             onOpen={() => {
@@ -127,7 +128,7 @@ export function Forecast({
   }
   const head = (extra?: ReactNode) => (
     <Head
-      mark={<Icon name={icon} size={iconSize} />}
+      mark={<Icon name={icon} size={16} />}
       label={label(place.name)}
       name={`${name}, ${place.name}`}
       opens="Choose another city"

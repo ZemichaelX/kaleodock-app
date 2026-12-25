@@ -1,7 +1,8 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import type { ReactNode, RefObject, SyntheticEvent } from "react";
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../design/Icon";
+import { off, takeFocus } from "../focus";
 import type {
   ActivateOutcome,
   FreeOutcome,
@@ -27,6 +29,7 @@ import {
   RELEASE,
   SUPPORT,
   UNREADABLE,
+  daysLeft,
 } from "./words";
 import "./license.css";
 
@@ -41,6 +44,8 @@ export interface LicenseCore {
   close: () => void;
   startDock: () => void;
   open: (link: LicenseLink) => void;
+  /** Kaleo Dock was started a second time: the window came to the front. */
+  onStartedAgain: (listener: () => void) => Promise<() => void>;
 }
 
 type Problem = Exclude<ActivateOutcome, "done">;
@@ -50,6 +55,13 @@ type Notice = Problem | LicenseTrouble | "misread" | "notReleased";
 
 /** Shown as soon as a key has a character no key ever uses. */
 export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
+
+/**
+ * With a key to check and the dock still on, held back by a full-screen app
+ * (KD-282): nothing "starts by itself" then.
+ */
+const STILL_ON =
+  "The dock stays until no app has the whole screen. If your key isn’t checked by then, your Windows taskbar comes back until it is.";
 
 /** The same words as the window's title and text, and as a note. */
 const CLOCK_WRONG = {
@@ -83,6 +95,8 @@ const REVOKED = {
   text: `If you think that is wrong, write to us: ${SUPPORT}`,
   /** The key stays here and is asked about again. */
   back: "Once it is active again, Kaleo Dock starts by itself.",
+  /** With the dock still on, as in STILL_ON. */
+  held: "The dock stays until no app has the whole screen. Then your Windows taskbar comes back until the key is active again.",
 };
 const REFUNDED = {
   title: "Your license was refunded",
@@ -125,7 +139,7 @@ const PROBLEMS: Record<
   },
   offline: {
     icon: "alert-triangle",
-    text: () => `${OFFLINE} Your key stays here.`,
+    text: () => OFFLINE,
   },
   busy: {
     icon: "alert-triangle",
@@ -310,6 +324,8 @@ function KeyForm({
 }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
   const misread = misreadKey(key);
   const notice: Notice | null = misread ? "misread" : (problem ?? trouble);
   const saved = !misread && !problem && isGone(notice);
@@ -325,7 +341,12 @@ function KeyForm({
       .then((outcome) => {
         setBusy(false);
         if (outcome === "done") onDone();
-        else onProblem(outcome);
+        else {
+          onProblem(outcome);
+          // Back to what has to be put right, unless the user went elsewhere.
+          if (document.activeElement === action.current)
+            field.current?.focus({ preventScroll: true });
+        }
       });
   };
   return (
@@ -336,6 +357,7 @@ function KeyForm({
       <div className="kd-lic-field" data-error={invalid}>
         <Icon name="key" size={16} />
         <input
+          ref={field}
           id="kd-lic-key"
           className="kd-lic-input"
           value={key}
@@ -367,10 +389,12 @@ function KeyForm({
       )}
       <Actions>
         <button
+          ref={action}
           type="submit"
           form="kd-lic-form"
           className="kd-lic-action"
-          disabled={busy || misread || key.trim() === ""}
+          disabled={misread || key.trim() === ""}
+          {...off(busy)}
         >
           {busy ? "Activating" : "Activate"}
         </button>
@@ -383,28 +407,37 @@ function Success({
   core,
   max,
   devices,
+  gated,
 }: {
   core: LicenseCore;
   max: number;
   devices: LicenseDevices | null;
+  /** The dock is off, and starts from here. */
+  gated: boolean;
 }) {
   return (
     <>
       <span className="kd-lic-mark">
         <Icon name="check-circle" size={24} />
       </span>
-      <h1 className="kd-lic-title">You’re all set</h1>
-      <p className="kd-lic-body">
-        Kaleo Dock is active on this PC. When the dock starts, your taskbar
-        tucks away. Quit Kaleo Dock and it comes back.
+      <h1 className="kd-lic-title" id="kd-lic-set">
+        You’re all set
+      </h1>
+      <p className="kd-lic-body" id="kd-lic-set-text">
+        Kaleo Dock is active on this PC.
+        {gated &&
+          " When the dock starts, your taskbar tucks away. Quit Kaleo Dock and it comes back."}
       </p>
       <Actions>
+        {/* The keyboard goes on to it, and Narrator reads the news with it. */}
         <button
+          ref={takeFocus}
           type="button"
           className="kd-lic-mark-button"
-          onClick={core.startDock}
+          aria-describedby="kd-lic-set kd-lic-set-text"
+          onClick={gated ? core.startDock : core.close}
         >
-          Start Kaleo Dock
+          {gated ? "Start Kaleo Dock" : "Done"}
         </button>
         {devices ? (
           <p className="kd-lic-body kd-lic-centre">
@@ -457,8 +490,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
               <button
                 type="button"
                 className="kd-lic-secondary"
-                disabled={busy}
-                onClick={release}
+                {...off(busy, release)}
               >
                 Release
               </button>
@@ -466,8 +498,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
                 ref={focusKeep}
                 type="button"
                 className="kd-lic-secondary"
-                disabled={busy}
-                onClick={keep}
+                {...off(busy, keep)}
               >
                 Keep
               </button>
@@ -526,8 +557,7 @@ function TryAgain({ core }: { core: LicenseCore }) {
       <button
         type="button"
         className="kd-lic-secondary kd-lic-tall"
-        disabled={busy}
-        onClick={() => {
+        {...off(busy, () => {
           setBusy(true);
           void core
             .check()
@@ -535,7 +565,7 @@ function TryAgain({ core }: { core: LicenseCore }) {
             .then(() => {
               setBusy(false);
             });
-        }}
+        })}
       >
         {busy ? "Trying" : "Try again"}
       </button>
@@ -543,9 +573,30 @@ function TryAgain({ core }: { core: LicenseCore }) {
   );
 }
 
-function days(left: number): string {
-  if (left === 0) return "Free trial: last day";
-  return `Free trial: ${String(left)} ${left === 1 ? "day" : "days"} left`;
+/**
+ * What the window says changed, and the button that had the focus went with
+ * it: the new title gets it, so it is read. A key field takes it by itself.
+ */
+function FocusOnNews({
+  state,
+  card,
+}: {
+  state: string;
+  card: RefObject<HTMLElement | null>;
+}) {
+  const was = useRef(state);
+  useEffect(() => {
+    if (was.current === state) return;
+    was.current = state;
+    const title = card.current?.querySelector<HTMLElement>(".kd-lic-title");
+    title?.setAttribute("tabindex", "-1");
+    takeFocus(title ?? null);
+  }, [state, card]);
+  return null;
+}
+
+function trialLeft(view: LicenseView): string {
+  return `Free trial: ${view.ends ? `ends ${view.ends}` : daysLeft(view.daysLeft)}`;
 }
 
 /**
@@ -616,12 +667,53 @@ export function LicenseWindow({
     };
   }, [core]);
 
+  // To the key box. "Your 7 days are up" has none until it is asked for;
+  // the box takes the cursor by itself as it comes.
+  const toKey = useCallback(() => {
+    if (card.current?.dataset.state === "ended") setEntering(true);
+    else
+      card.current
+        ?.querySelector<HTMLInputElement>(".kd-lic-input")
+        ?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void core.onStartedAgain(toKey).then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [core, toKey]);
+
+  // A press on the bare card, as the one that brings the window forward from
+  // behind another, leaves the cursor in the key box: a key can be pasted.
+  // The support address stays a text to select, the scroll bar a bar.
+  useEffect(() => {
+    const onPress = (event: MouseEvent) => {
+      const at = event.target;
+      if (!(at instanceof Element) || at.matches(".kd-lic-scroll")) return;
+      if (!at.closest("button, input, label, .kd-lic-address"))
+        event.preventDefault();
+    };
+    window.addEventListener("mousedown", onPress);
+    return () => {
+      window.removeEventListener("mousedown", onPress);
+    };
+  }, []);
+
   if (!view) return null;
   const done = () => {
     setActivated(true);
   };
+  // The browser comes over the window. Whoever comes back has a key.
   const buy = () => {
     core.open("buy");
+    toKey();
   };
   const support = () => {
     core.open("support");
@@ -649,7 +741,12 @@ export function LicenseWindow({
     state = "success";
     foot = null;
     content = (
-      <Success core={core} max={view.max} devices={view.devices ?? null} />
+      <Success
+        core={core}
+        max={view.max}
+        devices={view.devices ?? null}
+        gated={view.gated}
+      />
     );
   } else if (view.trouble === "unreadable") {
     // Perhaps a paid key, and nobody can tell: no trial days, no "your 7
@@ -718,7 +815,15 @@ export function LicenseWindow({
       <>
         <Waiting
           title={off ? REVOKED.title : UNCONFIRMED.title}
-          text={off ? REVOKED.back : UNCONFIRMED.text}
+          text={
+            view.gated
+              ? off
+                ? REVOKED.back
+                : UNCONFIRMED.text
+              : off
+                ? REVOKED.held
+                : `Your key is still saved on this PC, and Kaleo Dock keeps asking the license server. ${STILL_ON}`
+          }
           keyHint={view.keyHint ?? null}
         />
         <p className="kd-lic-body">
@@ -762,23 +867,30 @@ export function LicenseWindow({
     // A saved key whose token can't be used: never "the trial is over", no
     // Buy, no retyping. The app checks the key and starts the dock by itself.
     state = "check";
+    const then = view.gated
+      ? "The dock starts by itself when it’s done."
+      : STILL_ON;
     content =
       view.trouble === "clockWrong" ? (
         <Waiting
           title={CLOCK_WRONG.title}
-          text={CLOCK_WRONG.text}
+          text={
+            view.gated
+              ? CLOCK_WRONG.text
+              : `Set the date and time, so Kaleo Dock can check your key. ${STILL_ON}`
+          }
           keyHint={view.keyHint ?? null}
         />
       ) : view.trouble === "offline" ? (
         <Waiting
           title="Connect once to check your license"
-          text="Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. The dock starts by itself when it’s done."
+          text={`Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. ${then}`}
           keyHint={view.keyHint ?? null}
         />
       ) : (
         <Waiting
           title="Checking your license"
-          text="Kaleo Dock is checking your key with the license server. The dock starts by itself when it’s done."
+          text={`Kaleo Dock is checking your key with the license server. ${then}`}
           keyHint={view.keyHint ?? null}
         />
       );
@@ -806,9 +918,13 @@ export function LicenseWindow({
       <>
         <h1 className="kd-lic-title">Your 7 days are up</h1>
         <p className="kd-lic-body">
-          Your Windows taskbar is already back. Buy a license, or enter the key
-          you have, and the dock returns just as you left it.
+          {view.gated
+            ? "Your Windows taskbar is already back. Buy a license, or enter the key you have, and the dock returns just as you left it."
+            : "Your Windows taskbar comes back once no app has the whole screen. Buy a license, or enter the key you have, and the dock stays."}
         </p>
+        {view.clockJumped && (
+          <p className="kd-lic-body">If that’s too early, write to us.</p>
+        )}
         <Actions>
           <div className="kd-lic-pair">
             <button type="button" className="kd-lic-mark-button" onClick={buy}>
@@ -837,10 +953,10 @@ export function LicenseWindow({
     state = "trial";
     content = (
       <>
-        <h1 className="kd-lic-title">{days(view.daysLeft)}</h1>
+        <h1 className="kd-lic-title">{trialLeft(view)}</h1>
         <p className="kd-lic-body">
-          Every feature works until the end of day 7. Enter a key any time to
-          keep going, nothing to reinstall.
+          Every feature works until it ends. Enter a key any time to keep going,
+          nothing to reinstall.
         </p>
         <div className="kd-lic-meter-block">
           <p className="kd-lic-field-label">Day {view.day} of 7</p>
@@ -851,6 +967,7 @@ export function LicenseWindow({
             aria-valuemin={0}
             aria-valuemax={7}
             aria-valuenow={view.day}
+            aria-valuetext={`Day ${String(view.day)} of 7`}
           >
             <span
               style={{
@@ -895,6 +1012,7 @@ export function LicenseWindow({
 
   return (
     <div className="kd-lic" ref={card} data-state={state}>
+      <FocusOnNews state={state} card={card} />
       <Head onClose={core.close} />
       <div className="kd-lic-scroll">
         <div className="kd-lic-main" ref={all}>

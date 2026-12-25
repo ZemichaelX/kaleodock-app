@@ -126,6 +126,10 @@ pub enum Outcome {
     Limited(Option<i64>),
     /// The service said no, or had a fault of its own.
     Refused,
+    /// It sent whole data in a form this version doesn't know ([`unread`]).
+    Unreadable,
+    /// It sent data that was made long ago.
+    Old,
     /// What was asked about isn't there, or isn't this account's to see.
     /// Only a reading that knows what a 404 means says so.
     Missing,
@@ -148,6 +152,36 @@ pub fn sort(answer: Option<&Answer>, now_ms: i64) -> Outcome {
         429 => Outcome::Limited(again),
         403 if again.is_some() => Outcome::Limited(again),
         _ => Outcome::Refused,
+    }
+}
+
+/// How an answer ended that gave no reading. Whole data that doesn't read
+/// has another form than we know, and stays so. Nothing at all, a web page
+/// where data belongs, or data that breaks off is a bad moment of theirs.
+#[must_use]
+pub fn unread(answer: &Answer) -> Outcome {
+    let body = answer.body.trim_start_matches('\u{feff}').trim();
+    let whole = if body.starts_with(['{', '[']) {
+        serde_json::from_str::<serde::de::IgnoredAny>(body).is_ok()
+    } else {
+        // The last tag of an XML file closes its first.
+        let page = |word: &str| {
+            body.get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word))
+        };
+        body.starts_with('<')
+            && !page("<!doctype html")
+            && !page("<html")
+            && body.ends_with('>')
+            && body
+                .rfind('<')
+                .and_then(|at| body.get(at..))
+                .is_some_and(|tag| tag.starts_with("</"))
+    };
+    if whole {
+        Outcome::Unreadable
+    } else {
+        Outcome::Refused
     }
 }
 
@@ -238,6 +272,36 @@ mod tests {
         assert_eq!(sort(Some(&answer(304, &[])), NOW), Outcome::Same);
         assert_eq!(sort(Some(&answer(401, &[])), NOW), Outcome::SignedOut);
         assert_eq!(sort(Some(&answer(500, &[])), NOW), Outcome::Refused);
+    }
+
+    #[test]
+    fn tells_a_new_form_from_a_bad_moment() {
+        let of = |body: &str| {
+            unread(&Answer {
+                body: body.into(),
+                ..answer(200, &[])
+            })
+        };
+        for changed in [
+            r#"{"forecast":[]}"#,
+            "[]",
+            " {}\n",
+            "\u{feff}<?xml version='1.0'?>\n<Rates><Rate/></Rates>\n",
+        ] {
+            assert_eq!(of(changed), Outcome::Unreadable, "{changed}");
+        }
+        for broken in [
+            "",
+            " \r\n ",
+            r#"{"properties":{"timeseries":[{"ti"#,
+            "<!DOCTYPE HTML><html><body>Maintenance</body></html>",
+            "\n<HTML><body>Sign in to this network</body></HTML>",
+            "<?xml version='1.0'?><Rates><Rate/>",
+            "<?xml version='1.0'?><Rates></Ra",
+            "Service unavailable",
+        ] {
+            assert_eq!(of(broken), Outcome::Refused, "{broken}");
+        }
     }
 
     #[test]

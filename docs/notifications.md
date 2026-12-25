@@ -17,7 +17,7 @@ It now picks its tone from what is behind it, the way the Island does:
 
 - **The bell's list** reads Windows' notifications **when it opens**, and only with the user's notification access on. Kaleo never changes that switch and never asks for it.
   - Access off: one line, "Windows notifications show here once access is on.", and a button that opens Windows' page (`ms-settings:privacy-notifications`). Kaleo's own notifications still show under it.
-  - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1 h", "3 d").
+  - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1h", "3d").
   - A group's close removes those notifications. **Clear all** removes everything, Windows' too, as Windows' own notification centre does.
   - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it, and a read that comes back after the list closed is dropped whole. The list's read is copied for the Notifications widget only while one is out (`notifications::widget_wanted`); with none out, nothing of Windows' outlives the list. Nothing is written to disk or logged in words, and nothing leaves the PC.
   - Until Windows has answered the list's first read, the list shows Kaleo's own and says nothing about access (`access` is null): it never says access is off for want of an answer.
@@ -100,6 +100,7 @@ Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is
 - **An alarm that rings** shows as a toast with Snooze and Stop: its name (or "Alarm"), "Set for 07:30." and "Ringing". It shows over any other toast and through Do Not Disturb and quiet hours. It has no time to run out and no close; it goes when the alarm no longer rings, by any route (the widget, the toast, or its minute is over). It is not in the list. A toast it covered comes back after it.
 - **Stop and Snooze** go to the Alarm widgets' core for that widget's alarm only. If a second alarm still rings, its toast shows next.
 - **In a full-screen app** the toast's window is hidden; when the dock is back it shows if the alarm still rings.
+  The dock says when a full-screen app is in front and when it has gone (`notifications::fullscreen`, `island::fullscreen`). Where it has said nothing, the toast and the Island each look at their own screen once before they come up (`island::app_fills_screen_of`: an app's window fills that screen, or, with one screen only, Windows says full screen; Windows' word is for the whole PC, so with several screens a film on another one doesn't keep them from this one, `kaleo_core::island::screen_taken`), since a notice from Windows can come late or not at all (KD-211: on CI's Windows the dock dropped every notice, and a toast came over the full-screen window after 479 ms). If an app fills the screen they stay away and look again, after 250 ms, then once a second, then every five seconds after half a minute, one look at a time, and only while something is due: nobody else would tell them the app has gone. The rule is `kaleo_core::island::due`, tested with no Windows in it. A reminder that waits for a good moment (`not_read::when_seen`) asks `cover::fullscreen_in_front()`.
 - **Alarms that were missed** (rang out unanswered, or were due while the PC slept or was off) are one toast: "Missed alarm" with its name and time, or "2 missed alarms" with each listed (four at most, then "and 2 more"), and one Dismiss for all. It stays until dismissed, makes no sound, and shows under an alarm that rings.
 
 The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). The four connections to the Alarm widgets' core (lane 2, PR 90). They are made, and `ipc::tests::the_alarms_and_kaleos_toast_are_joined` fails if one goes missing:
@@ -176,7 +177,7 @@ The notifications that wait, on the desktop and in the dock: S is the count and 
 - **Clear all** clears what the widget held when it was pressed, all of it and nothing else: the lines it lists and the ones it only counts, in Windows' Notification Center too (as Windows' own close button does, one by one). A notification that reached Windows after the widget's last read is not cleared unseen. Then Windows is read again.
 - **Times** are written the user's way: the time for one of today's, the day ("11 Dec") for an older one.
 - **Icons.** An app's own icon is read by Windows' id for the app (`aumid:` and its AppUserModelID), through the same reader the Quick launcher uses. An app without an id, or whose icon can't be read, shows the first letter of its name. Kaleo's own show their Kitset icon.
-- **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do not disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
+- **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one: set until a time in the Do not disturb widget, a meeting's end or the end of quiet hours (Smart moments), whichever comes first (`moments::quiet_until_ms`). Switched by the user or by Windows it has none, and the line reads "Do not disturb holds alerts". The Island names the same end ("Until 21:49") and says "Until you turn it off" only where there is none (KD-262).
 - **Nothing is stored or logged.** What the last read found is held in memory (`HELD` in `src-tauri/src/notifications.rs`) and replaced by the next read. The log has counts only: `notifications: the widget was read access=… read=… count=…`.
 
 Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget({ size, calendar, core })`), on the local widgets' sheet and parts; the dock's tile in `src/notifications/NotificationsTile.tsx` (`NotificationsTile({ core, frame })`, which imports none of the faces: the dock loads tiles only); what both ask of the core, and when, in `src/notifications/widgetCore.ts` (`NotificationsCore`, `useNotifications`).
@@ -219,3 +220,58 @@ For a toast from Rust with one button (the trial's reminder): `notifications::po
 - **Other apps' text is made one plain line** and cut at 80 (title) and 200 (body) characters before it is shown.
 - **The Do not disturb line reads "Quiet for now."** Figma's "Quiet until 08:00" needs an end time, which only quiet hours has (Smart moments).
 - **A toast's button dismisses its notification.** It has been answered.
+
+
+## The first Scene that comes by itself
+
+A game turns Game on, and what the person then finds with Alt+Tab is another
+wallpaper and other apps, with nothing that says why (KD-292). So the first
+one says it: "Game turned on by itself", with Go back and Not for games. It
+comes 4 seconds after no app has the whole screen (`scenes::say_why`): by
+then a game that closed has taken its Scene with it, and the toast says "Game
+was on while you played" with Not for games alone, since there is nothing to
+go back from. The first Scene that comes with an app or at a time the user
+chose says so too, once, with Go back and Not by itself. Each is said once
+per PC (`gameHint` and `selfHint` in the settings, saved with the toast, not
+before), and shows through Do Not Disturb as every question does. The log
+says game, app or time, never which.
+
+A toast about a Scene shows that Scene's own icon in place of Kaleo's key
+(`notifications::ask_scene`, `SCENE_ICON` in `src/notifications/types.ts`),
+and so does the one after the first Scene by its key. Figma has no icon per
+Scene (its Start search shows one half-filled circle for them all), so they
+are Kitset's: target for Focus, gamepad for Game, broadcast for Stream,
+coffee for Chill, moon for Night, braces for Code, palette for Create.
+
+## Two questions in one toast
+
+Two things to ask at one moment are one toast, never two (tester round
+1W: the first Scene started by its key says how to get back, and the
+wallpaper question may be due at the same moment). `notifications::ask_both`
+takes the first question as `ask` does and a `Part` for the second: whose
+it is (`source`), its title, its line and up to two buttons. The toast
+shows the first part as any toast, then a hairline, then the second
+part's title, line and buttons. It shows through Do Not Disturb, as every
+question does. Any button closes the whole toast and dismisses the note.
+A press on a button of the second part is told as that part's source's
+(`Store::asked_by`), so whoever asks that question alone hears the answer
+the same way here. The list shows the note under the first part's title.
+Toasts keep the monitor's scale whatever Windows' text size is (KD-144),
+so the four buttons fit the same at 100% and at 200%.
+
+It stays at least 12 seconds on the screen, twice a plain toast's time:
+there is twice as much to read (tester round 1Y). The page counts 13,
+since its time starts a moment before its window shows. No toast goes while the pointer is on
+it or the keyboard is on one of its buttons; its whole time starts again
+once both have left.
+
+The toast only tells presses. A question whose buttons nobody pressed,
+because the other part's button closed the toast or its time ran out, has
+no answer, and nothing here marks it answered. Whoever asked it decides
+when it comes again. The wallpaper question comes once more, at the next
+Scene, whatever the reason (the orchestrator's ruling on KD-225): Go back,
+Turn these keys off, Alt+0, its time ran out, or a game hid it. After that
+second time it only waits in Settings, never in a third toast. Two things
+don't use the second time up: a toast that a full-screen app would hide,
+and a Scene that comes while the first toast is still up
+(`WallpaperSettings::asks_now`).

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PxRect } from "../ipc/core";
+import { useDropPlace } from "./dropPlaces";
+import type { DropPlacesCore } from "./dropPlaces";
 import type { ShelfActions, ShelfView } from "./types";
 
 // What the File shelf's widget, its dock tile and its flyout ask of the
@@ -13,7 +15,7 @@ import type { ShelfActions, ShelfView } from "./types";
 // the disk, and nothing reads on a timer.
 
 /** What the shelf asks of the core. */
-export interface ShelfCore {
+export interface ShelfCore extends DropPlacesCore {
   /** The shelf, with what the disk says now. */
   read: () => Promise<ShelfView | null>;
   /** Hears when the shelf changed. Gives back how to stop hearing. */
@@ -50,6 +52,9 @@ export const NO_SHELF: ShelfCore = {
  * (`find` gives that element). A drop anywhere else stays what it was.
  */
 export function useShelfDrop(core: ShelfCore, find: () => Element | null): void {
+  // The core answers a dragged file "copy" over this face only if it
+  // knows where the face is.
+  useDropPlace(core, find);
   const where = useRef(find);
   useEffect(() => {
     where.current = find;

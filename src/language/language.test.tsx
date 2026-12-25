@@ -91,7 +91,7 @@ describe("LanguageTile", () => {
     const tile = screen.getByRole("button");
     expect(tile.textContent).toBe("ENGUS");
     expect(tile.getAttribute("aria-label")).toBe("Keyboard: English (United States), US keyboard");
-    // Win + Space in Windows: the core says so and the tile follows.
+    // Win+Space in Windows: the core says so and the tile follows.
     await tell(fake, { ...THREE, active: AMHARIC.id });
     expect(tile.textContent).toBe("AMHET");
   });

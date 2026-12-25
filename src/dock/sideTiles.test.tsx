@@ -59,7 +59,7 @@ describe("a dock on a side edge", () => {
 });
 
 describe("what is wrong with a small tile's reading", () => {
-  const say = { short: "Offline", long: "offline, 2 h old" };
+  const say = { short: "Offline", long: "offline, 2h old" };
   const drawn = (side: boolean, tile: React.ReactNode) =>
     [...render(<Side value={side}>{tile}</Side>).container.children].map((one) => `${one.className}: ${one.textContent}`);
 

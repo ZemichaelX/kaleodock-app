@@ -27,7 +27,6 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  min-height: 16px;
 }
 
 .kl-title {
@@ -161,15 +160,15 @@
   cursor: default;
 }
 
-.kl-plain:hover:not(:disabled) {
+.kl-plain:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.12);
 }
 
-.kl-plain:active:not(:disabled) {
+.kl-plain:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.88);
 }
 
-.kl-plain:disabled {
+.kl-plain:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
@@ -199,13 +198,11 @@
   gap: 8px;
 }
 
+/* Its words are in the middle, so the room beside them can be less: "Choose
+   folder" with its icon fits a small card. */
 .kl-button[data-wide] {
-  justify-content: center;
   width: 100%;
-}
-
-.kl-button[data-wide]:has(> .kd-icon) {
-  justify-content: flex-start;
+  padding: 0 8px;
 }
 
 .kl-chip-button {
@@ -244,16 +241,12 @@
   padding: 0 12px;
   border: none;
   border-radius: 8px;
-  background: none;
+  background-color: transparent;
   cursor: default;
 }
 
-.kl-tab:hover {
-  color: var(--kd-ink-primary);
-}
-
 .kl-tab[aria-pressed="true"] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -371,7 +364,6 @@
 
 .kl-form[data-size="S"] .kd-wbtn {
   flex: 1 0 0;
-  justify-content: center;
   padding: 0 4px;
 }
 
@@ -526,6 +518,10 @@
 }
 
 /* World clock (Figma 169:2892). */
+.kl-city-small {
+  font-size: 13px;
+}
+
 .kl-dials {
   display: flex;
   gap: 8px;
@@ -1061,7 +1057,7 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-alarm-m {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
@@ -1203,7 +1199,7 @@ input.kl-amount[class*="kd-w-display"] {
 }
 
 .kl-hours > span[data-state="work"] {
-  background: var(--kd-accent-soft);
+  background: color-mix(in srgb, var(--kd-accent-mark) 55%, transparent);
 }
 
 .kl-hours > span[data-state="now"] {
@@ -1263,6 +1259,14 @@ input.kl-amount[class*="kd-w-display"] {
   text-overflow: ellipsis;
 }
 
+/* Trimmed to their capitals, and cut there: room for the accent of an É
+   and the tails of g and p, without moving what is beside them. */
+.kl-place[class*="kd-w-display"],
+.kl-sticky > .kl-sticky-big {
+  margin-block: -0.28em -0.24em;
+  padding-block: 0.28em 0.24em;
+}
+
 /* Notes and lists */
 .kl-ink {
   color: var(--kd-ink-primary);
@@ -1281,11 +1285,6 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-pair {
   display: flex;
   min-width: 0;
-}
-
-/* A header that holds a 22 chip and is as tall as it (Figma L). */
-.kl-head.kl-head-chip {
-  min-height: 22px;
 }
 
 .kl-scroll {
@@ -1321,10 +1320,6 @@ input.kl-amount[class*="kd-w-display"] {
 /* To-dos (Figma 103:1403). */
 .kl.kl-todos-l {
   gap: 12px;
-}
-
-.kl-todos-l > .kl-head {
-  min-height: 28px;
 }
 
 .kl-todo-list {
@@ -1639,12 +1634,6 @@ button.kl-sticky:focus-visible {
   border-radius: 11px;
 }
 
-/* The date goes under a name that leaves it no room, and is never cut. */
-.kl-holiday-then {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.25em;
-}
 
 .kl-holiday-m {
   align-items: flex-start;
@@ -1774,7 +1763,7 @@ button.kl-sticky:focus-visible {
 }
 
 .kl-breath-press {
-  align-self: flex-start;
+  align-self: center;
   border-radius: 50%;
 }
 
@@ -1947,8 +1936,15 @@ button.kl-sticky:focus-visible {
   user-select: text;
 }
 
+/* Two lines and their gap are 40 of the well's 56 px (KD-239). */
+.kl[data-size="M"] > .kl-code {
+  padding-block: 8px;
+}
+
 .kl[data-size="M"] .kl-code-input {
-  max-height: 16px;
+  flex: none;
+  height: 1lh;
+  max-height: none;
   font: var(--kd-type-code-s-weight) var(--kd-type-code-s-size) / var(--kd-type-code-s-line) var(--kd-type-code-s-family);
 }
 
@@ -2363,6 +2359,22 @@ button.kl-swatch:focus-visible {
   outline: none;
 }
 
+/* The time is there twice: said as everywhere, and the field to change it. */
+.kl-hour:has(> input) {
+  position: relative;
+}
+
+.kl-hour:not(:focus-within) > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+
+.kl-hour:focus-within > span:has(+ input) {
+  display: none;
+}
+
 .kl-hour:focus-within {
   outline: 2px solid var(--kd-accent-mark);
 }
@@ -2373,6 +2385,10 @@ button.kl-swatch:focus-visible {
 
 .kl-hours-set {
   align-items: stretch;
+}
+
+.kl-hours-set > .kl-tabs > .kl-tab {
+  flex: 1 0 auto;
 }
 
 
@@ -2641,14 +2657,6 @@ button.kl-swatch:focus-visible {
   gap: 2px;
 }
 
-.kl-ears {
-  padding-inline: 8px;
-}
-
-.kl[data-size="M"] .kl-ears {
-  padding-inline: 12px;
-}
-
 /* Grey, and still easy to see: 3 to 1 or more. */
 [data-away] .kl-ring-part {
   opacity: 0.8;
@@ -2801,13 +2809,12 @@ button.kl-swatch:focus-visible {
 
 .kl > .kl-body.kl-health {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 
 .kl-health > .kl-stack:first-child {
   flex: none;
-  align-self: flex-end;
   width: 132px;
 }
 
@@ -2993,7 +3000,7 @@ button.kl-swatch:focus-visible {
   padding: 10px 12px;
 }
 
-.kl-chip-button:disabled {
+.kl-chip-button:is(:disabled, [aria-disabled="true"]) {
   filter: none;
   opacity: 0.4;
 }
@@ -3364,11 +3371,6 @@ button.kl-swatch:focus-visible {
   text-align: end;
 }
 
-/* Do not disturb. */
-.kl .kd-toggle:disabled {
-  opacity: 0.45;
-}
-
 /* Do not disturb at L: 12 inside, the header's 16 stays. */
 .kl.kl-quiet-l {
   gap: 12px;
@@ -3386,9 +3388,9 @@ button.kl-swatch:focus-visible {
 }
 
 /* A game that can't be pressed says why, so it stays easy to read. */
-.kl-game:disabled,
-.kl-games > .kl-plain:disabled,
-.kl-game-rows > .kl-plain:disabled {
+.kl-game:is(:disabled, [aria-disabled="true"]),
+.kl-games > .kl-plain:is(:disabled, [aria-disabled="true"]),
+.kl-game-rows > .kl-plain:is(:disabled, [aria-disabled="true"]) {
   opacity: 1;
 }
 
@@ -3414,10 +3416,6 @@ button.kl-swatch:focus-visible {
 
 .kl[data-size="M"] .kl-games .kl-cover {
   border-radius: var(--kd-radius-inner-s);
-}
-
-.kl-library > .kl-head {
-  min-height: 32px;
 }
 
 .kl-library > .kl-body > .kl-between > .kd-ibtn {
@@ -3687,7 +3685,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-shot[data-side="130"] {
-  height: 72px;
+  height: 68px;
 }
 
 .kl-shot[data-side="98"] {
@@ -3766,10 +3764,16 @@ button.kl-swatch:focus-visible {
   color: var(--kd-ink-secondary);
 }
 
-/* An app's name may be as long as it likes: it keeps its distance. */
-.kl-launch-app > .kl-cut {
+/* An app's name has two lines: "Microsoft Edge" doesn't fit in one (KD-239). */
+.kl-launch-name {
+  display: -webkit-box;
+  overflow: hidden;
   max-width: 100%;
-  margin-inline: 0;
+  color: var(--kd-ink-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .kl-launch-tile {
@@ -3978,7 +3982,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex: none;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 12px;
   width: 124px;
 }
 
@@ -3998,7 +4002,7 @@ button.kl-swatch:focus-visible {
 /* 12 under the line of the header beside them. */
 .kl-times-m > .kl-times {
   gap: 8px;
-  margin-block-start: 28px;
+  margin-block-start: 31px;
 }
 
 .kl-times-m > .kl-say {
@@ -4461,9 +4465,19 @@ button.kl-swatch:focus-visible {
   gap: 4px;
 }
 
-/* Three rows end 16 from the edge. */
-.kl[data-size="M"] > .kl-clips {
-  gap: 3px;
+/* Three rows, 4 apart, end 16 from the edge under a header (KD-250, KD-257). */
+.kl[data-size="M"] > .kl-containers {
+  gap: 4px;
+}
+
+.kl[data-size="M"] > .kl-clips > .kl-file,
+.kl[data-size="M"] > .kl-containers > .kl-container {
+  height: 30px;
+}
+
+.kl[data-size="M"] > .kl-clips .kl-file-tile {
+  width: 28px;
+  height: 28px;
 }
 
 /* The pin shows on a pinned one, and on the row in hand. */
@@ -4842,10 +4856,6 @@ button.kl-swatch:focus-visible {
 
 .kl-gauge[data-clips] > span {
   background: var(--kd-state-down);
-}
-
-.kd-on.kl-mic[data-size="S"] {
-  gap: 8px;
 }
 
 .kd-on.kl-mic[data-size="M"] {

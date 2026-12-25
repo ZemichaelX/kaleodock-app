@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { Alarm, Alarms, Ringing } from "./alarms";
 import {
   EVERY_DAY,
@@ -16,7 +17,7 @@ import {
   weekdays,
 } from "./alarms";
 import type { LocalCore } from "./core";
-import { Chip, Field, Form, Head, TextButton, Time, Toggle } from "./parts";
+import { Chip, Field, Form, Head, TextButton, Time } from "./parts";
 import { useAnswers, useRings } from "./rings";
 import { useTick } from "./ticker";
 import { daysBetween, spanText, timeParts, timeWords, untilMinute, weekday, weekdayLetter, MINUTE } from "./when";
@@ -193,7 +194,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     return (
       <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
-          {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
+          {next ? <Chip icon="hourglass">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>
         <span className="kl-body kl-gap-8">
           {alarms.list.map((alarm) => {
@@ -213,7 +214,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
                     )}
                   </span>
                 </button>
-                <Toggle on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
+                <Switch on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
               </span>
             );
           })}
@@ -243,13 +244,15 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
   }
 
   const on = isOn(main, now);
-  const toggle = <Toggle on={on} label={`Alarm at ${said(main)}`} onChange={flip(main)} />;
+  const toggle = <Switch on={on} label={`Alarm at ${said(main)}`} onChange={flip(main)} />;
   const time = (
     <button type="button" className="kl-plain" aria-label={`${said(main)}. Change alarm`} onClick={() => { setEditing(main.id); }}>
       <Time {...timeOf(main)} look="display-l" />
     </button>
   );
-  const wait = next ? `${next.at === alarms.snoozed?.at ? "snoozed, " : ""}in ${spanText(untilMinute(next.at, now))}` : "";
+  const snoozed = next !== undefined && next.at === alarms.snoozed?.at;
+  const wait = next ? `${snoozed ? "snoozed, " : ""}in ${spanText(untilMinute(next.at, now))}` : "";
+  const waiting = `${wait.charAt(0).toUpperCase()}${wait.slice(1)}`;
 
   if (size === "S") {
     return (
@@ -258,7 +261,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
           {toggle}
         </Head>
         {time}
-        <span className="kl-foot kd-w-label">{next ? `${dayWord(locale, now, next.at)}, ${wait}` : "Off"}</span>
+        <span className="kl-foot kd-w-label">{/* Ten minutes away at most, so no day: with one the line has no room. */}{!next ? "Off" : snoozed ? waiting : `${dayWord(locale, now, next.at)}, ${wait}`}</span>
       </div>
     );
   }
@@ -272,7 +275,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
         {time}
         <span className="kl-stack kl-gap-0">
           <span className="kd-w-title">{next ? dayWord(locale, now, next.at) : "Off"}</span>
-          <span className="kd-w-label kl-cut">{next ? `${wait.charAt(0).toUpperCase()}${wait.slice(1)}` : daysText(main.days, names.long, names.short, firstDay)}</span>
+          <span className="kd-w-label kl-cut">{next ? waiting : daysText(main.days, names.long, names.short, firstDay)}</span>
         </span>
       </span>
       <Days

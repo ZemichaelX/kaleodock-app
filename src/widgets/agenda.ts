@@ -1,3 +1,4 @@
+import { lengthText } from "../island/length";
 import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { apart } from "./apart";
@@ -26,15 +27,20 @@ export interface AgendaEvent {
 }
 
 /** Why a pasted calendar link wasn't kept. */
-export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "notSaved">;
+export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "busy" | "notSaved">;
 
 /** Whether the form stays open to say what went wrong. */
 export const isProblem = (answer: LinkAnswer): answer is LinkProblem =>
-  answer === "notLoaded" || answer === "notReached" || answer === "notSaved";
+  answer === "notLoaded" || answer === "notReached" || answer === "busy" || answer === "notSaved";
 
 /** What the form says then. */
 export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  // The server's own trouble: the link may be fine.
+  if (answer === "busy")
+    return size === "S"
+      ? "The calendar had a problem. Try again in a few minutes."
+      : "Your calendar’s server has a problem right now. Try again in a few minutes.";
   // Without a connection nobody can say whether the link is good.
   if (answer === "notReached")
     return size === "S"
@@ -154,7 +160,7 @@ export function dayWord(words: Words, time: number, now: number): string {
   return words.weekday(new Date(time));
 }
 
-/** "Now", "In 48 min", "In 2 h 10 min", "Tomorrow" or the weekday. */
+/** "Now", "In 48 min", "In 2h 10m", "Tomorrow" or the weekday. */
 export function untilWord(
   words: Words,
   event: AgendaEvent,
@@ -163,14 +169,9 @@ export function untilWord(
   if (event.allDay) return dayWord(words, Math.max(event.startMs, now), now);
   if (event.startMs <= now) return "Now";
   const minutes = Math.ceil((event.startMs - now) / 60_000);
-  if (minutes < 60) return `In ${String(minutes)} min`;
-  if (daysApart(now, event.startMs) > 0)
+  if (minutes >= 60 && daysApart(now, event.startMs) > 0)
     return dayWord(words, event.startMs, now);
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0
-    ? `In ${String(hours)} h`
-    : `In ${String(hours)} h ${String(rest)} min`;
+  return `In ${lengthText(minutes)}`;
 }
 
 /** "22:15 to 23:00", or the start alone when the event has no length. */

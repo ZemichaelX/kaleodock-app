@@ -224,6 +224,7 @@ impl Github {
                     outcome: Outcome::Fresh,
                     value: Some(value),
                     every_ms,
+                    made_ms: None,
                 },
                 Err(outcome) => Got::none(outcome),
             },

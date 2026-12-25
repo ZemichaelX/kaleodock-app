@@ -33,6 +33,19 @@ desktop.
   app's name: minimised, it couldn't be reached any other way (KD-171).
   Left out are Windows' own panes and the empty frame of a Store app that
   is still starting (`apps::shows_untitled`).
+- Which windows count is the taskbar's own rule and nothing more
+  (`is_taskbar_window`): visible, not cloaked, top-level, and either
+  marked as an app window, or unowned and neither a tool window nor one
+  that never takes the keyboard. No window is left out by its title or
+  class beyond Windows' own shell windows. Looked at for "Non Client Input
+  Sink Window", which another dock showed as an extra item (Seelen UI
+  1224): apps built on Windows' newer app kit put that window over their
+  title bar. As a part of the app's window (a child) or a window the app's
+  window owns, it is not top-level or not unowned, and the rule leaves it
+  out as the taskbar does. If an app ever made it top-level and unowned,
+  the taskbar would show it and so would the dock: it is only left out
+  where Windows' taskbar leaves it out (round 2F). Not tried on a PC with
+  such an app.
 - The dock's look is drawn from the tracker. Changes reach the dock in one
   message per burst of events, never more than one frame apart.
 - **Every click decides from Windows as it is at that moment**: the
@@ -160,6 +173,7 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
 | Up, Down (and Left, Right among the pinned apps) | | Moves the selection |
 | Enter | | Does the selected row's first action |
 | Tab | | Moves to the actions beside the results |
+| Right-click on an app, or the menu key (Shift+F10) on the selected app | | Opens its menu: "Pin to dock" or "Unpin from dock" |
 
 - It opens 12 px above the dock (the flyout gap) as the other panels do,
   lined up with the Start button's left edge (top edge on a side dock),
@@ -182,6 +196,16 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   offers New window, Run as administrator (not for Store apps) and Open
   file location (where the program is known); a running app lists its
   windows there.
+- An app's menu: one row, "Pin to dock" or "Unpin from dock", in the
+  words of the app's menu in the dock, and it does what that menu does
+  (pinned in the Scene that is on). It is drawn in the search card, not
+  as a window of its own, so search keeps the keyboard and stays open
+  for the next app. Esc closes the menu first, then search; a press
+  elsewhere or Tab closes it too. A press that closes the menu does
+  nothing else: the click it becomes is not handed to the row under it
+  (KD-287). An app of the Start menu that the dock
+  doesn't show is pinned from its Start entry; one the dock shows, as its
+  own menu would pin it. Windows, sums and commands have no menu.
 - Open windows: a window whose title matches is listed under "Windows"
   (an app whose name matches is listed once, as the app). Enter brings it
   forward. Titles are never logged.
@@ -413,6 +437,17 @@ Notes, row by row:
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off` and `alt-tab-on`.
+- In each box of the switcher Windows draws the window's live picture, whole
+  and never enlarged, as in the dock's previews. A minimised window has no
+  picture: its box holds the app's icon at 40 px. The pictures are asked for
+  right after the switcher shows, and only for the cards in sight, so many
+  windows don't cost it the 250 ms above. The switcher reads what is
+  behind it once, before it shows, and takes the tone and guard its titles
+  and help line need there, as the menu and the previews do. The CI `design`
+  job opens it over a white and a black window, and looks inside the boxes.
+- With more windows than fit the screen, the switcher shows as many whole
+  rows as there is room for, those round the chosen window, and the help
+  line says which ("5 to 16 of 17").
 
 ## App menu (right-click)
 
@@ -438,7 +473,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   - A divider, **New window** (or the app's name when it is not running:
     starts it), **Pin to dock** or **Unpin from dock**.
   - A divider, **End task** (see below) above **Close window** (one window,
-    with the Alt + F4 hint) or **Close all N windows**.
+    with the Alt+F4 hint) or **Close all N windows**.
   - A part with nothing in it is left out with its divider.
 - Choosing a pinned or recent item opens it as the jump list does; a
   shortcut item (a browser's page, a task) runs its program with its
@@ -462,8 +497,21 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   never a wrong one: an unknown `DestList` version gives no Pinned, and an
   entry in a custom category that isn't a shortcut (its length can't be
   known) ends the reading of that file there, with Recent added in case it
-  was further on. It all runs on the apps thread with a 250 ms budget per
-  menu; the log gets counts only, never names, paths or addresses.
+  was further on. The log gets counts only, never names, paths or
+  addresses.
+- The menu never waits on the jump list for more than 250 ms (KD-281).
+  Windows reads the list and can take as long as it likes: a recent file
+  on a network share that no longer answers held the read, which ran on
+  the apps thread, so the menu never opened and every other click on the
+  dock waited behind it. Now the list is read on a thread of its own
+  (`jumplist::read_within`, `kaleo_core::one_read`); after 250 ms the menu
+  opens without it, with the app's own rows (New window, Pin, Close). A
+  read that is still going for an app is waited on by the next
+  right-click, and a second one is never started beside it. Nothing is
+  asked about an item on a network share (a UNC path, or a drive Windows
+  has as a network drive): its name and its icon come from its path, and
+  a shortcut's from what the shortcut keeps. Opening it is the user's own
+  click and goes to the share as it would from File Explorer.
 - **End task**, as on the Windows 11 taskbar: shown only while the app is
   running and Windows' own setting is on (Settings, System, For
   developers, End task; read from
@@ -477,7 +525,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   administrator rights): nothing happens and the log says so. Logged as
   `apps: end task` with the app and counts. Scenario `end-task`.
 - Shift+right-click on a running app opens the **window menu** instead:
-  one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
+  one window gets Restore, Minimise, Maximise and Close (Alt+F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
 - Placement: centred over its icon, 12 px off the glass on the screen side
   (the flyout gap every part above the dock shares), slid along the dock
@@ -554,6 +602,117 @@ Figma "Window previews" (464:27495).
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
+
+## A file dragged over the dock
+
+As on the Windows 11 taskbar: a file or folder rested on a running app's
+icon brings the app forward, so it can be dropped in the app's window.
+Only files and folders, as File Explorer drags them: the dock is told of
+a drag only when it carries file paths. An attachment dragged out of
+Outlook, a link or a picture out of a browser, and text bring nothing
+forward yet; they come after launch (KD-290).
+
+| The file rests about 600 ms on | What happens |
+|---|---|
+| The icon of an app with one window | That window comes forward (restored if it was minimised). It is never minimised, also when it is in front already |
+| The icon of an app with several windows | Its previews open |
+| A preview | That window comes forward and the previews close |
+| The icon of an app that isn't running | Nothing. Opening the file with the app comes after launch |
+| Start, Search, "More apps", a widget, the glass | Nothing |
+| The File shelf's tile | Nothing while it rests; a drop there parks the file, as before |
+
+- Moving about on one icon doesn't start the wait over; moving to another
+  icon does. Leaving the dock cancels it. Once a rest has counted, staying
+  longer does nothing more.
+- A drop on an app's icon does nothing.
+- A dock that hides comes out for a file as it does for the pointer:
+  the file rests at the dock's edge for the same short moment (120 ms)
+  and the dock slides in, on every edge; it stays while the file is over
+  it and hides again 800 ms after the file has left, unless previews the
+  drag opened hold it (`drag_hold.rs` tells the dock's hide rule of a
+  drag as the page tells it of the pointer, KD-285). Seen on Windows on
+  all four edges: out after 119 to 152 ms, where the plain pointer takes
+  115 to 120 ms (run 51698611372).
+- No icon grows, lights up or shows its name while a file is dragged over
+  it: the page hears no pointer while another program drags, and nothing
+  is drawn for the rest either.
+- Previews a drag opened follow the file as they follow the pointer: they
+  stay while it is on their icon or on them, and close soon after it has
+  left both.
+- How: the dock's window hears the drag through a drop target of
+  Kaleo's own (`kaleo_core::win::drop_target`), the page says which app's
+  icon the file is on, once per change (`src/dock/useFileHold.ts`), and
+  the core waits and acts (`kaleo_core::drag_hold` is the rule,
+  `src-tauri/src/drag_hold.rs` the timer). Over the previews, their
+  pointer hook says where the file is. Nothing runs while no file is over
+  the dock.
+- Why a target of Kaleo's own: the web view library registers one on the
+  web view's windows once, when the web view is made. On the dock a drag
+  stops at `Chrome_WidgetWin_0`, which is registered and answers None to
+  every file, a program's own list and File Explorer's kind alike (run
+  51684211434), so Tauri's `DragDropEvent` never came and neither a rest
+  on an icon nor a drop on the File shelf's tile could work. Kaleo puts
+  its own target on the dock's windows: those of its own process and those
+  of the dock's own web view's browser process, which the web view names
+  itself. A window of any other process is left alone. What sits on a
+  window comes off first, and the target goes on again whenever those
+  windows can have changed: when the web view is built, when its page has
+  loaded, and when the dock has drawn. Never on a timer. One line in the
+  log says what each window answered, only when that changes; no path and
+  no file name is ever logged.
+- It has to be on the web view's windows. A file over an icon is over two
+  windows of the web view's browser process (`Chrome_RenderWidgetHostHWND`
+  and `Chrome_WidgetWin_1`), and Windows offers the drag to those. With
+  the target only on Kaleo's own windows above them, Windows let it on
+  and the file was still answered None (run 51692858724). With it on
+  those two as well, the file is answered Copy and the dock is told (run
+  51698611372). A fifth window under the dock, `Intermediate D3D Window`,
+  belongs to yet another process and is left alone.
+- Seen on Windows (run 51698611372, all cases judged): a rest on an icon
+  brings the window forward after about 595 ms, for a program's list of
+  files and for File Explorer's kind alike; a rest on an app with two
+  windows opens the previews and a rest on one picks it; a quick pass
+  brings nothing forward; a drop on the File shelf's tile parks the file;
+  a drop on an icon leaves the dock as it is, and its page loads nothing.
+  Windows never refused to bring a window forward in the middle of a drag.
+- What the pointer says (KD-300): a dragged file is told "copy" over the
+  File shelf's tile only, and "no drop" on the rest of the dock, an app's
+  icon included, where a drop does nothing. The page hears no pointer
+  while another program drags, so it tells the core where its file-taking
+  places are (`src/shelf/dropPlaces.ts`): when one comes or goes, when
+  the window changes size, and when the core asks, which it does as a
+  file comes over the dock, in case the tile has moved since. A page that
+  starts loading takes its places with it. Windows hands a drop over only
+  where the last answer was "copy", so a file let go on an icon ends the
+  drag and nothing more. The dock is told of the file either way: a rest
+  on an icon and a hidden dock coming out do not hang on the answer. Not
+  run on Windows yet.
+- A place can move while a file is held (KD-305). A dock that hides is
+  asked as the file reaches the strip at the screen's edge, where its
+  glass still stands off the screen, and then slides in with the file
+  never leaving the window; icons can shift along the dock too. So the
+  page says its places again each time it is told the file has moved,
+  and when something on it has finished sliding. It never says the same
+  twice, so a file over a dock that stands still costs nothing.
+- The page's word on which icon the file is on counts only while the
+  file is over the dock (KD-302). The page answers a moment after it is
+  told where the file is, so on a quick pass its answer comes when the
+  file has already left; heard then, it started a wait that nothing
+  ended, and the window came forward for a file long gone.
+- Nor does a word about an earlier visit count (KD-313). Each time the
+  file comes over the dock from outside is a visit with a number; the
+  core tells the page the number with the file's place, the page says it
+  back with its answer, and only an answer about the visit that is on is
+  heard. Without it a file that crossed an icon, left and was back over
+  plain glass within milliseconds was over the dock again when the word
+  about the icon arrived. The page also says "no icon" as the file
+  leaves.
+- The widgets' window has the same target and the same bound (KD-298):
+  a file let go on the File shelf on the desktop is parked and one let go
+  on Pinned files is pinned, and a dragged file is told "copy" over those
+  two and "no drop" on the other widgets. The target goes on as the
+  window is made and comes off before it is destroyed. Not run on Windows
+  yet.
 
 ## Tooltip
 

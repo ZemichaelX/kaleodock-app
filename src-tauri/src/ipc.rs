@@ -463,15 +463,23 @@ impl From<kaleo_core::island::Input> for IslandInput {
     }
 }
 
-/// Windows' transparency effects were switched: `true` when they are off
-/// and every surface is drawn solid (surface/cover), `false` back to glass.
-/// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
-/// changes at once.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct SolidChanged(pub bool);
+/// What is drawn solid (surface/cover) in place of glass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Solid {
+    /// Every surface: Windows' transparency effects are off, for one.
+    pub everywhere: bool,
+    /// Settings and the license window, which have Windows' blur behind
+    /// them: also where that blur stays black, which would draw them grey.
+    pub windows: bool,
+}
 
-/// Tells every page that the surfaces turn solid or back to glass.
-pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
+/// What is solid has changed. Each page sets it on its root
+/// (`data-surface="solid"`), so whatever is on screen changes at once.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct SolidChanged(pub Solid);
+
+/// Tells every page what is solid from now on.
+pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: Solid) {
     if let Err(err) = SolidChanged(solid).emit(app) {
         tracing::warn!(%err, "could not tell the pages about transparency effects");
     }
@@ -496,18 +504,21 @@ fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: boo
     }
 }
 
-/// Windows' transparency effects are off: every surface is drawn solid.
-/// A page asks once, as it starts, then follows `SolidChanged`.
+/// What is drawn solid. A page asks once, as it starts, then follows
+/// `SolidChanged`.
 #[tauri::command]
 #[specta::specta]
-fn get_solid() -> bool {
+fn get_solid() -> Solid {
     #[cfg(windows)]
     {
-        crate::solid::is_solid()
+        crate::solid::now()
     }
     #[cfg(not(windows))]
     {
-        false
+        Solid {
+            everywhere: false,
+            windows: false,
+        }
     }
 }
 
@@ -539,6 +550,11 @@ pub enum WifiView {
         name: String,
         /// The tray glyph's bars, 1 to 4.
         bars: u8,
+    },
+    /// Online with neither: a phone network, or a connection of a kind of
+    /// its own.
+    Online {
+        cellular: bool,
     },
 }
 
@@ -668,6 +684,38 @@ pub struct MirroredIcon {
     pub hidden: bool,
     /// In the dock, which has no room for it now: Hidden icons shows it.
     pub behind: bool,
+    /// The neutral the dock draws behind its picture, where the picture is
+    /// a glyph in one ink that can't be seen on the dock's glass as it is
+    /// now (under 3:1): a light icon made for Windows' dark taskbar on a
+    /// light dock, say. Left out where the picture can be seen as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub well: Option<IconWell>,
+    /// On which tone of Hidden icons its picture can't be seen, where it
+    /// is a glyph in one ink (KD-192): the list's tiles are almost the
+    /// panel's tone. The list backs it with the tone's own ink there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub list_faint: Option<ListFaint>,
+}
+
+/// The tone of list a tray icon is faint on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ListFaint {
+    Light,
+    Dark,
+    Both,
+}
+
+/// The neutral behind a tray icon that can't be seen on the dock: the
+/// dark one (ink/800) behind a light glyph, the light one (paper/100)
+/// behind a dark glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWell {
+    Dark,
+    Light,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
@@ -984,6 +1032,9 @@ pub enum SettingsTile {
     Settings,
     /// The wired connection, in place of Wi-Fi while it is in use.
     Ethernet,
+    /// Everything the PC is online with: a connection that is neither Wi-Fi
+    /// nor wired.
+    Network,
     /// Wi-Fi's networks, behind the tile's chevron: Windows' own network
     /// flyout.
     Wifi,
@@ -1013,6 +1064,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
             SettingsTile::Settings => SettingsPage::Home,
             SettingsTile::Ethernet => SettingsPage::Ethernet,
+            SettingsTile::Network => SettingsPage::Network,
             SettingsTile::Wifi => SettingsPage::Networks,
             SettingsTile::Display => SettingsPage::Display,
             SettingsTile::NightLight => SettingsPage::NightLight,
@@ -1182,6 +1234,60 @@ fn open_shelf(anchor: PxRect, keyboard: bool) {
 pub struct ShelfDropped {
     pub x: f64,
     pub y: f64,
+}
+
+/// A place on a window's page, in physical pixels, and which visit of
+/// the dragged file to the window this is: one more each time the file
+/// comes over it from outside. The page says the visit back with its
+/// answer, so an answer about an earlier visit is not taken for one
+/// about this (KD-313).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+pub struct DragPlace {
+    pub x: f64,
+    pub y: f64,
+    pub visit: u32,
+}
+
+/// A file is being dragged over the dock's window, at this place on its
+/// page, or has left it or been dropped (`None`). The page answers with
+/// `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+/// window is told, and only when the file has moved.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DockDragOver(pub Option<DragPlace>);
+
+/// The app whose icon a dragged file is on (`key` and its slot in the
+/// dock window), or that it is on none. Sent when that changes, not for
+/// every move. A rest of about 600 ms on a running app brings its window
+/// forward, or opens its previews when it has several (`drag_hold.rs`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>, visit: u32) {
+    #[cfg(windows)]
+    crate::drag_hold::on_icon(key.zip(anchor), visit);
+    #[cfg(not(windows))]
+    let _ = (key, anchor, visit);
+}
+
+/// A file is being dragged over this window: its page says where a
+/// dropped file would be taken, with `drop_places`. Only that window is
+/// told, once as the file comes over it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DropPlacesAsked;
+
+/// Where on this window's page a dropped file is taken (a File shelf's
+/// tile or widget), in physical pixels: all of them, or none. A dragged
+/// file is told "copy" there and "no drop" everywhere else on the window
+/// (KD-300). The page says so when such a place comes, goes or moves, and
+/// when it is asked (`DropPlacesAsked`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drop_places(window: tauri::WebviewWindow, places: Vec<PxRect>) {
+    #[cfg(windows)]
+    crate::drag_hold::places(&window, places);
+    #[cfg(not(windows))]
+    let _ = (window, places);
 }
 
 /// The File shelf under a drop takes what was dropped: its links are
@@ -1429,6 +1535,19 @@ fn windows_tray_pointer(app: AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+/// taskbar comes up for three seconds, or for as long as the pointer or
+/// the keyboard is there after that.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn windows_tray_open(app: AppHandle, keyboard: bool) {
+    #[cfg(windows)]
+    crate::windows_tray::open(&app, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, keyboard);
+}
+
 /// A click on the dots: Windows' own privacy settings.
 #[tauri::command]
 #[specta::specta]
@@ -1563,6 +1682,21 @@ pub struct SwitcherItem {
     pub app: String,
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
+    /// Windows draws the window's live picture in the box left for it.
+    /// Otherwise (it is minimised) the box holds the icon, large.
+    pub picture: bool,
+}
+
+/// The box the switcher's UI left for the picture of window `id`, in DIP
+/// from the card's top left corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherBox {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
@@ -1570,6 +1704,8 @@ pub struct SwitcherItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
+    /// How many rows of windows the screen has room for.
+    pub rows: u32,
     pub seq: u32,
     /// The windows the filter lets through, most recent first.
     pub windows: Vec<SwitcherItem>,
@@ -1586,14 +1722,15 @@ pub struct SwitcherView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
-/// The switcher's UI laid `seq` out at `width` x `height` (DIP).
+/// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+/// boxes for the windows' pictures.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height);
+    crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, boxes);
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -1818,7 +1955,7 @@ pub struct MenuItem {
     pub id: u32,
     pub label: String,
     pub icon: MenuIcon,
-    /// A key hint at the row's end ("Alt + F4").
+    /// A key hint at the row's end ("Alt+F4").
     pub hint: Option<String>,
 }
 
@@ -2307,6 +2444,26 @@ pub struct ToastNote {
     /// The user's regional format, for `Intl`, as the clock tile has it.
     pub locale: String,
     pub hour12: bool,
+    /// A second question in the same toast, under a hairline. Left out of
+    /// every other toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub more: Option<ToastPart>,
+    /// The Scene it is about, whose icon it shows. Left out of every other
+    /// toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub scene: Option<crate::scenes::SceneName>,
+}
+
+/// The second part of a toast that asks two things: its own title, line
+/// and buttons.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastPart {
+    pub title: String,
+    pub body: String,
+    pub actions: Vec<ToastAction>,
 }
 
 /// One alarm in a "missed" toast.
@@ -2385,6 +2542,19 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
                     at_ms: row.at_ms as f64,
                 })
                 .collect(),
+            more: note.more.map(|part| ToastPart {
+                title: part.title,
+                body: part.body,
+                actions: part
+                    .actions
+                    .into_iter()
+                    .map(|action| ToastAction {
+                        label: action.label,
+                        id: action.id,
+                    })
+                    .collect(),
+            }),
+            scene: note.scene.map(Into::into),
         }
     }
 }
@@ -2584,7 +2754,7 @@ pub struct NotificationsItem {
     pub key: NotificationKey,
     pub title: String,
     pub body: String,
-    /// "now", "2 min", "1 h", "3 d".
+    /// "now", "2 min", "1h", "3d".
     pub age: String,
 }
 
@@ -3375,6 +3545,9 @@ pub enum LinkAnswer {
     NotLoaded,
     /// Its server wasn't reached, so nobody can say whether the link is good.
     NotReached,
+    /// Its server answered that it can't right now: nothing said against the
+    /// link.
+    Busy,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one
@@ -3450,6 +3623,25 @@ fn island_take_timer() -> Option<IslandStartTimer> {
         minutes: ask.minutes,
         focus_widget: ask.focus_widget,
     });
+    #[cfg(not(windows))]
+    None
+}
+
+/// When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+/// set until a time, a meeting's end, the end of quiet hours. `None` when
+/// the user or Windows switched it, or it is off. Sent when it changes.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandQuietUntil(pub Option<f64>);
+
+/// When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+/// (KD-262). The page asks when Do Not Disturb goes on and hears
+/// [`IslandQuietUntil`] when the end changes.
+#[tauri::command]
+#[specta::specta]
+fn island_quiet_until() -> Option<f64> {
+    #[cfg(windows)]
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    return crate::moments::quiet_until_ms().map(|at| at as f64);
     #[cfg(not(windows))]
     None
 }
@@ -3594,9 +3786,16 @@ pub enum LicenseStanding {
 #[serde(rename_all = "camelCase")]
 pub struct LicenseView {
     pub standing: LicenseStanding,
-    /// The trial's day, 1 to 7, and the whole days after today.
+    /// The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+    /// start, 1 in the last 24 hours.
     pub day: u32,
     pub days_left: u32,
+    /// In the last 24 hours, when the trial ends by this PC's clock: "today at
+    /// 18:40", "tomorrow at 10:42".
+    pub ends: Option<String>,
+    /// The trial ended by a time this PC's clock isn't at any more, so
+    /// perhaps too early.
+    pub clock_jumped: bool,
     /// The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`.
     pub key_hint: Option<String>,
     /// How many PCs the key covers.
@@ -5393,6 +5592,9 @@ pub struct ShelfContents {
     /// The shelf's file could be neither read nor set aside: what is
     /// parked now is not kept after a restart, and the shelf says so.
     pub not_kept: bool,
+    /// "The 3 oldest files came off the shelf to make room.", when the
+    /// last parking went past the 100 the shelf holds; empty otherwise.
+    pub made_room: String,
 }
 
 #[cfg(windows)]
@@ -5427,6 +5629,7 @@ impl ShelfContents {
             total: view.total,
             summary: view.summary,
             not_kept: view.not_kept,
+            made_room: view.made_room,
         }
     }
 }
@@ -5808,23 +6011,17 @@ fn files_view(files: crate::local::files::Files) -> FilesView {
     #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
     let date = |ms: i64| ms as f64;
     let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
-    let name = |path: &std::path::Path| {
-        path.file_name().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-    };
     FilesView {
         files: files
             .list
             .into_iter()
             .map(|file| FileView {
                 id: file.path.to_string_lossy().into_owned(),
-                name: name(&file.path),
+                name: kaleo_core::outside::file(&file.path),
                 folder: file.folder,
                 bytes: bytes(file.bytes),
                 at: date(file.at),
-                place: file.path.parent().map(name),
+                place: file.path.parent().map(kaleo_core::outside::file),
                 app: file.app,
                 items: file.items.map(count),
                 gone: file.gone,
@@ -6022,6 +6219,15 @@ pub struct FoundView {
     pub kind: FoundKind,
 }
 
+/// What a search found among the user's files.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundFilesView {
+    pub found: Vec<FoundView>,
+    /// False when there are more files than Search reads.
+    pub all: bool,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WebSearch {
@@ -6198,18 +6404,21 @@ async fn find_quick(query: String) -> Vec<FoundView> {
 /// The user's own files, by their name.
 #[tauri::command]
 #[specta::specta]
-async fn find_files(query: String) -> Vec<FoundView> {
+async fn find_files(query: String) -> FoundFilesView {
     #[cfg(windows)]
+    if let Ok(answer) =
+        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query)).await
     {
-        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query))
-            .await
-            .map(found_view)
-            .unwrap_or_default()
+        return FoundFilesView {
+            found: found_view(answer.hits),
+            all: answer.all,
+        };
     }
     #[cfg(not(windows))]
-    {
-        let _ = query;
-        <Vec<FoundView>>::default()
+    let _ = query;
+    FoundFilesView {
+        found: Vec::new(),
+        all: true,
     }
 }
 
@@ -7093,11 +7302,7 @@ fn export_view(file: &crate::local::exports::Shown) -> ExportView {
     use crate::local::exports::State;
     ExportView {
         id: file.id,
-        name: file
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: kaleo_core::outside::file(&file.path),
         bytes: file.bytes as f64,
         speed: file.speed.map(|speed| speed as f64),
         state: match file.state {
@@ -7140,10 +7345,7 @@ async fn read_export_folders() -> Vec<ExportFolder> {
             .into_iter()
             .map(|folder| ExportFolder {
                 // A drive has no name but its letter.
-                name: folder.path.file_name().map_or_else(
-                    || folder.path.to_string_lossy().into_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                ),
+                name: kaleo_core::outside::file(&folder.path),
                 id: folder.path.to_string_lossy().into_owned(),
                 gone: folder.gone,
             })
@@ -7366,6 +7568,9 @@ pub struct SearchApp {
     pub packaged: bool,
     /// Its program is known: "Open file location" shows it.
     pub located: bool,
+    /// Pinned to the dock in the Scene that is on: its menu says "Unpin
+    /// from dock", else "Pin to dock".
+    pub pinned: bool,
 }
 
 /// A window whose title matches, of an app whose name doesn't.
@@ -7424,6 +7629,10 @@ pub enum SearchChoice {
     Window { id: String },
     /// Copy a calculation's result.
     Copy { text: String },
+    /// "Pin to dock" in the app's menu. Search stays open.
+    Pin { id: String },
+    /// "Unpin from dock" in the app's menu. Search stays open.
+    Unpin { id: String },
 }
 
 /// What Start search's query finds now. `all`: with an empty query, every
@@ -7700,6 +7909,50 @@ fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
     }
 }
 
+/// The dock's page in its window: the size of the box the glass is placed
+/// in as the page lays it out (`box_*`, CSS px with their fraction), what
+/// the browser's two other measures say (`visual_*`, `inner_*`), the
+/// scale, and how far that box reaches past the window's right and bottom
+/// sides (`beyond_*`, CSS px; below 0 where it ends short). Sent when any
+/// of it changes and logged, so a glass that stands a pixel off its place
+/// at a scale like 125% can be explained from the log (KD-265).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageFit {
+    pub box_width: f64,
+    pub box_height: f64,
+    pub visual_width: f64,
+    pub visual_height: f64,
+    pub inner_width: f64,
+    pub inner_height: f64,
+    pub ratio: f64,
+    pub window_width_px: i32,
+    pub window_height_px: i32,
+    pub beyond_right: f64,
+    pub beyond_bottom: f64,
+}
+
+/// See [`PageFit`]. Logged locally, never sent anywhere.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_page_fit(fit: PageFit) {
+    tracing::info!(
+        box_width = fit.box_width,
+        box_height = fit.box_height,
+        visual_width = fit.visual_width,
+        visual_height = fit.visual_height,
+        inner_width = fit.inner_width,
+        inner_height = fit.inner_height,
+        ratio = fit.ratio,
+        window_width_px = fit.window_width_px,
+        window_height_px = fit.window_height_px,
+        beyond_right = fit.beyond_right,
+        beyond_bottom = fit.beyond_bottom,
+        "dock: the page in its window"
+    );
+}
+
 /// Whether the dock follows reduced motion (Windows' animation effects
 /// off): then it does not magnify and slides jump. Sent at start and on
 /// change, and logged, so a dock that does not magnify can be explained.
@@ -7891,11 +8144,14 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_bell,
         open_shelf,
         shelf_take_dropped,
+        dock_drag_icon,
+        drop_places,
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
         windows_tray_needed,
         windows_tray_pointer,
+        windows_tray_open,
         language_view,
         language_switch,
         language_open_settings,
@@ -7906,6 +8162,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
+        report_page_fit,
         report_tray,
         set_brightness,
         set_dock_active::<tauri::Wry>,
@@ -8140,6 +8397,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         moments_switches,
         set_moments_switches,
         island_next_event,
+        island_quiet_until,
         island_take_timer,
         set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
@@ -8183,6 +8441,7 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         IslandNextEventChanged,
+        IslandQuietUntil,
         IslandStartTimer,
         AlarmAnswered,
         AlarmsRinging,
@@ -8218,6 +8477,8 @@ fn events() -> tauri_specta::Events {
         KeepAwakeChanged,
         ShelfChanged,
         ShelfDropped,
+        DockDragOver,
+        DropPlacesAsked,
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,

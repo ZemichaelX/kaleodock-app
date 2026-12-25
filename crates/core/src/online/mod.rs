@@ -61,6 +61,14 @@ pub mod windows;
 
 use answer::{Answer, Request};
 
+/// How the app names itself to a service, as MET Norway and Wikimedia ask:
+/// product contacts, never the user's.
+pub const USER_AGENT: &str = concat!(
+    "KaleoDock/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://kaleodock.com; support@kaleodock.com)"
+);
+
 /// Whatever sends requests: Windows' own HTTP stack in the app, recorded
 /// answers in the tests. `None` when the service wasn't reached.
 pub trait Net: Send + Sync {

@@ -40,9 +40,14 @@ describe("the words", () => {
   it("say why and how old", () => {
     const old = { updatedMs: NOW - 2 * HOUR };
     expect(stale(read(), NOW)).toBeNull();
-    expect(stale(read({ ...old, health: "offline" }), NOW)).toBe("No answer, 2 h old");
-    expect(stale(read({ ...old, health: "limited" }), NOW)).toBe("On hold, 2 h old");
-    expect(stale(read({ ...old, health: "refused" }), NOW)).toBe("No answer, 2 h old");
+    expect(stale(read({ ...old, health: "offline" }), NOW)).toBe("No answer, 2h old");
+    expect(stale(read({ ...old, health: "limited" }), NOW)).toBe("On hold, 2h old");
+    expect(stale(read({ ...old, health: "refused" }), NOW)).toBe("No answer, 2h old");
+    expect(stale(read({ ...old, health: "changed" }), NOW)).toBe("Update due, 2h old");
+    expect(stale(read({ updatedMs: NOW - 73 * HOUR, health: "old" }), NOW)).toBe("3d old");
+    expect(missing("GitHub", read({ value: null, health: "changed" }))).toBe(
+      "GitHub changed its answers. Kaleo Dock needs an update.",
+    );
   });
 
   it("say that the PC is offline only when it is, and else who doesn't answer", () => {
@@ -54,15 +59,15 @@ describe("the words", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     expect(missing("MET Norway", never)).toBe("This PC is offline. It updates once you’re back online.");
     expect(told(never, NOW)?.short).toBe("Offline");
-    expect(stale(old, NOW)).toBe("Offline, 2 h old");
+    expect(stale(old, NOW)).toBe("Offline, 2h old");
     // A service that had a problem did so before the PC went offline.
     expect(missing("GitHub", { ...never, health: "refused" })).toBe("GitHub had a problem. Trying again soon.");
   });
 
   it("call a good reading old once its time is long past", () => {
     const slept = read({ updatedMs: NOW - 8 * HOUR, nextMs: NOW - 7 * HOUR });
-    expect(stale(slept, NOW)).toBe("8 h old");
-    expect(told(slept, NOW)).toEqual({ short: "8 h old", long: "8 h old" });
+    expect(stale(slept, NOW)).toBe("8h old");
+    expect(told(slept, NOW)).toEqual({ short: "8h old", long: "8h old" });
     // Due this minute is no news.
     expect(stale(read({ nextMs: NOW - MINUTE }), NOW)).toBeNull();
   });
@@ -166,13 +171,14 @@ describe.each(TILES)("the %s tile", (kind) => {
   });
 
   it.each([
-    ["offline", "no answer, 2 h old"],
-    ["refused", "no answer, 2 h old"],
-    ["limited", "on hold, 2 h old"],
+    ["offline", "no answer, 2h old"],
+    ["refused", "no answer, 2h old"],
+    ["limited", "on hold, 2h old"],
+    ["changed", "update due, 2h old"],
   ] as const)("says that its figure is old: %s", async (health, words) => {
     const { label, text } = await tile(kind, troubled(() => ({ ...old(), health })));
     expect(label.endsWith(`, ${words}`), label).toBe(true);
-    expect(text).toContain("2 h old");
+    expect(text).toContain("2h old");
   });
 
   it("says why it has none", async () => {

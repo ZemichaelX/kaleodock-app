@@ -2,10 +2,11 @@ import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { dayWords } from "./agendaDays";
-import { CREDIT, useHistory, yearWord } from "./history";
+import { CREDIT, dayOf, useHistory, yearWord } from "./history";
 import type { HistoryCore } from "./history";
 import { Chip, Head, Quiet } from "./parts";
-import { missing } from "./words";
+import { apart } from "../apart";
+import { missing, whyNot } from "./words";
 import { useMinute } from "../useMinute";
 import { dates } from "../../zone/dates";
 
@@ -24,18 +25,20 @@ export function HistoryWidget({
   const now = useMinute(fixed);
   const reading = useHistory(core, now);
   const days = useMemo(() => dayWords(calendar.locale), [calendar.locale]);
-  const today = new Date(now);
-  const page = `https://en.wikipedia.org/wiki/${dates("en-US", { month: "long" }).format(today)}_${String(today.getDate())}`;
+  const { at, today } = dayOf(reading?.value ?? null, now);
+  const page = `https://en.wikipedia.org/wiki/${dates("en-US", { month: "long" }).format(at)}_${String(new Date(at).getDate())}`;
+  const why = today ? null : whyNot(reading);
   const head = (
     <Head
       mark={<Icon name="calendar-today" size={16} />}
-      label="On this day"
+      label={size === "S" && !today ? days.date(at) : "On this day"}
+      name={today ? "On this day" : `On this day, ${days.date(at)}`}
       opens="Wikipedia's page of the day"
       onOpen={() => {
         core.open(page);
       }}
     >
-      {size !== "S" && <Chip>{days.date(now)}</Chip>}
+      {size !== "S" && <Chip>{[apart(days.date(at)), why].filter(Boolean).join(", ")}</Chip>}
     </Head>
   );
   const events = reading?.value?.events ?? [];
@@ -61,7 +64,7 @@ export function HistoryWidget({
         {head}
         <button {...press(first)} className="kd-on-past kd-on-past-s">
           <span className="kd-w-display-l">{yearWord(first.year)}</span>
-          <span className="kd-w-caption kd-on-lines" data-lines="4">
+          <span className="kd-w-caption kd-on-lines" data-lines="4" dir="auto">
             {first.text}
           </span>
         </button>
@@ -71,7 +74,7 @@ export function HistoryWidget({
   const row = (event: typeof first) => (
     <button key={`${String(event.year)}-${event.text}`} {...press(event)} className="kd-on-past kd-on-past-row">
       <span className="kd-w-title kd-on-accent">{yearWord(event.year)}</span>
-      <span className="kd-w-label kd-on-lines" data-lines="2">
+      <span className="kd-w-label kd-on-lines" data-lines="2" dir="auto">
         {event.text}
       </span>
     </button>
@@ -91,14 +94,14 @@ export function HistoryWidget({
       <div className="kd-on-stack">
         <button {...press(first)} className="kd-on-past kd-on-past-l">
           <span className="kd-w-display-xl">{yearWord(first.year)}</span>
-          <span className="kd-w-body kd-on-lines" data-lines="3">
+          <span className="kd-w-body kd-on-lines" data-lines="3" dir="auto">
             {first.text}
           </span>
         </button>
         <div className="kd-on-pasts">{others.slice(0, 2).map(row)}</div>
         {also && (
           <button {...press(also)} className="kd-on-past">
-            <span className="kd-w-caption kd-on-lines" data-lines="2">
+            <span className="kd-w-caption kd-on-lines" data-lines="2" dir="auto">
               {`Also on this day in ${yearWord(also.year)}: ${also.text}`}
             </span>
           </button>

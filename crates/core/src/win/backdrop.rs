@@ -14,6 +14,10 @@
 //! it, [`on`] returns `false` and the caller keeps the accent blur. Main
 //! thread only: the visuals belong to the thread that owns the windows.
 //!
+//! Windows can also hand the brush a black picture and say nothing (KD-343):
+//! the caller reads the screen to tell, and asks for a new glass with
+//! [`renew`].
+//!
 //! [`release`] must run before the process ends. Left to the thread's own
 //! clean-up, the window targets were released inside `ExitProcess`, after
 //! Windows had taken down the messaging they need, and Windows ended the
@@ -45,6 +49,9 @@ struct Glass {
     shape: CompositionRoundedRectangleGeometry,
 }
 
+/// A card's width, height and corner radius, in physical pixels.
+type Card = (i32, i32, i32);
+
 /// What every window's glass shares on this thread.
 struct Shared {
     /// The queue composition commits on, when the thread had none.
@@ -55,6 +62,9 @@ struct Shared {
 thread_local! {
     static SHARED: RefCell<Option<Shared>> = const { RefCell::new(None) };
     static GLASS: RefCell<HashMap<isize, Glass>> = RefCell::new(HashMap::new());
+    /// The card each window was last given ([`shape`]), also before it has
+    /// any glass: glass made later is clipped to it.
+    static CARDS: RefCell<HashMap<isize, Card>> = RefCell::new(HashMap::new());
     /// Set by [`release`]: no glass is made after it.
     static RELEASED: Cell<bool> = const { Cell::new(false) };
 }
@@ -77,8 +87,8 @@ fn key(hwnd: HWND) -> isize {
 }
 
 /// Shows the glass behind `hwnd` (ours, transparent), making it the first
-/// time. It shows only inside the last [`shape`] given; none yet means
-/// none of it shows. Returns `false` where Windows doesn't offer it.
+/// time. It shows only inside the last [`shape`] given, also one given
+/// before the glass was there; none yet means none of it shows. Returns `false` where Windows doesn't offer it.
 pub fn on(hwnd: HWND) -> bool {
     let shown = GLASS.with_borrow(|all| {
         all.get(&key(hwnd))
@@ -93,6 +103,7 @@ pub fn on(hwnd: HWND) -> bool {
     match make(hwnd) {
         Ok(glass) => {
             let shown = glass.visual.SetIsVisible(true).is_ok();
+            clip(&glass, card(hwnd));
             GLASS.with_borrow_mut(|all| all.insert(key(hwnd), glass));
             info!("backdrop: rounded glass behind the popups");
             shown
@@ -113,21 +124,47 @@ pub fn off(hwnd: HWND) {
     });
 }
 
-/// Clips the glass behind `hwnd`, if it has any, to a rounded rectangle at
+/// Lets go of the glass behind `hwnd`, asks Windows for the backdrop from
+/// the start, and makes it a new one with the same shape. Returns `false`
+/// where it had none, or Windows refused.
+pub fn renew(hwnd: HWND) -> bool {
+    let Some(old) = GLASS.with_borrow_mut(|all| all.remove(&key(hwnd))) else {
+        return false;
+    };
+    drop(old);
+    if let Err(err) = allow(hwnd, false) {
+        warn!(%err, "backdrop: Windows kept the old one allowed");
+    }
+    on(hwnd)
+}
+
+/// The card `hwnd` shows now, if it is clipped to one.
+pub fn card(hwnd: HWND) -> Option<Card> {
+    CARDS.with_borrow(|all| all.get(&key(hwnd)).copied())
+}
+
+/// Clips the glass behind `hwnd`, now or once it has any, to a rounded rectangle at
 /// the window's top left of `width` x `height` with corners of `radius`,
 /// in physical pixels, or to nothing (`None`).
-pub fn shape(hwnd: HWND, card: Option<(i32, i32, i32)>) {
+pub fn shape(hwnd: HWND, card: Option<Card>) {
+    CARDS.with_borrow_mut(|all| match card {
+        Some(card) => all.insert(key(hwnd), card),
+        None => all.remove(&key(hwnd)),
+    });
     GLASS.with_borrow(|all| {
-        let Some(glass) = all.get(&key(hwnd)) else {
-            return;
-        };
-        let (width, height, radius) = card.unwrap_or((0, 0, 0));
-        let size = vector(width, height);
-        let corner = vector(radius, radius);
-        if glass.shape.SetSize(size).is_err() || glass.shape.SetCornerRadius(corner).is_err() {
-            warn!("backdrop: Windows refused the card's shape");
+        if let Some(glass) = all.get(&key(hwnd)) {
+            clip(glass, card);
         }
     });
+}
+
+fn clip(glass: &Glass, card: Option<Card>) {
+    let (width, height, radius) = card.unwrap_or((0, 0, 0));
+    let size = vector(width, height);
+    let corner = vector(radius, radius);
+    if glass.shape.SetSize(size).is_err() || glass.shape.SetCornerRadius(corner).is_err() {
+        warn!("backdrop: Windows refused the card's shape");
+    }
 }
 
 #[allow(clippy::cast_precision_loss)] // Window sizes are far below 2^24.
@@ -138,18 +175,23 @@ fn vector(x: i32, y: i32) -> Vector2 {
     }
 }
 
-fn make(hwnd: HWND) -> windows::core::Result<Glass> {
-    let allow = BOOL::from(true);
-    // SAFETY: our own window; `allow` outlives the call and is the BOOL
-    // this attribute takes.
+/// Whether Windows lets `hwnd` (ours) use what is behind it.
+fn allow(hwnd: HWND, yes: bool) -> windows::core::Result<()> {
+    let yes = BOOL::from(yes);
+    // SAFETY: our own window; `yes` outlives the call and is the BOOL this
+    // attribute takes.
     unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_HOSTBACKDROPBRUSH,
-            std::ptr::from_ref(&allow).cast(),
+            std::ptr::from_ref(&yes).cast(),
             4,
         )
-    }?;
+    }
+}
+
+fn make(hwnd: HWND) -> windows::core::Result<Glass> {
+    allow(hwnd, true)?;
     let compositor = compositor()?;
     let interop: ICompositorDesktopInterop = compositor.cast()?;
     // SAFETY: our own window, owned by this thread, which has a dispatcher

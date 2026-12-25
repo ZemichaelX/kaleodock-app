@@ -134,7 +134,7 @@ fn surfaces(every: usize) -> Vec<Surface> {
 /// The share of the contrast it needs that the least readable line of
 /// `surface` has, judged as the tester does: by how bright each pixel under it
 /// is on the screen, through the glass. The middle needs 4.5:1, the 5th and
-/// the 95th percentile 3:1.
+/// the 95th percentile 3:1; a mark in the accent 3:1 at all three.
 fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: TextLook) -> f64 {
     let fill = look.guard.map_or_else(
         || fill_of(glass.style.fills(), look.tone),
@@ -157,7 +157,7 @@ fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: Te
                 } else {
                     text.light
                 };
-                least = least.min(contrast(pair, pixels[nth].1) / needs);
+                least = least.min(contrast(pair, pixels[nth].1) / text.needs(needs));
             }
         }
     }

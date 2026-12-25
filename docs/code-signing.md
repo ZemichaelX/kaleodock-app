@@ -37,15 +37,13 @@ verified keeps that door open.
 3. Pass the identity check: government photo ID and a short video call.
    Address may be checked by post.
 4. Enrol in eSigner and keep the TOTP secret safe.
-5. In the repository's settings, create an environment called `release`
-   before anything else goes in it. Make yourself a required reviewer and
-   allow only `v*` tags and `main`. Then add four secrets to it:
-   `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID`, `ES_TOTP_SECRET`.
-   Nobody else needs to see them.
+5. Put the four values in the build's own place: docs/launch-day-app.md, Give
+   the build its keys. `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID` and
+   `ES_TOTP_SECRET`. Nobody else needs to see them.
 
 ## How it plugs into the build
 
-It is ready and waits for step 5. Until then releases are unsigned, and the
+It is ready and waits for those four values. Until then releases are unsigned, and the
 run's summary says so.
 
 - `.github/workflows/release.yml` runs for a version tag (`v0.2.0`), or by
@@ -71,8 +69,9 @@ certificate yet.
 - The first downloads still show SmartScreen's "Windows protected your PC",
   but with our name as publisher instead of "Unknown publisher". The warning
   fades as clean downloads build reputation, usually within weeks.
-- To speed that up, submit each release to Microsoft's file submission
-  portal as a software developer.
+- Each release also goes to Microsoft's file submission page, signed or not:
+  docs/launch-day-app.md, Send the installer to Microsoft. That page is about
+  wrong detections. It doesn't promise that the warning goes sooner.
 - Renewing the certificate with the same identity keeps most reputation; a
   new identity starts over.
 - Smart App Control (Windows 11 clean installs) may block the app until

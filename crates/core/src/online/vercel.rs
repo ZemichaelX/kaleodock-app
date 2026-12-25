@@ -6,10 +6,10 @@ use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 
 use super::Parts;
-use super::answer::{Answer, Outcome, encode};
+use super::answer::{Answer, Outcome, encode, unread};
 use super::deploys::{
-    DEPLOYS, DEPLOYS_MS, Deploy, SITES_MS, Site, Stage, WATCHED, first_line, good_id, of_one_site,
-    paced, seconds,
+    DEPLOYS, DEPLOYS_MS, Deploy, SITES_MS, Site, Stage, WATCHED, first_line, good_id, known,
+    of_one_site, paced, seconds,
 };
 use super::desk::{Desk, Reading};
 use super::key::{Account, Key, Made, Stand, Why, why};
@@ -51,7 +51,7 @@ fn ask(key: &Key, path: &str) -> Result<Answer, (Outcome, Option<u16>)> {
 }
 
 fn read<T: DeserializeOwned>(answer: &Answer) -> Result<T, Outcome> {
-    serde_json::from_str(&answer.body).map_err(|_| Outcome::Refused)
+    serde_json::from_str(&answer.body).map_err(|_| unread(answer))
 }
 
 /// Whether Vercel knows the token. One for a single project may not read
@@ -249,9 +249,7 @@ fn deploys(key: &Key, project: &str, team: Option<&str>) -> Made<Vec<Deploy>> {
     );
     let answer = ask(key, &path).map_err(|(outcome, status)| of_one_site(outcome, status))?;
     let all = read::<Deployments>(&answer)?.deployments;
-    Ok(paced(
-        all.into_iter().filter_map(Deployment::deploy).collect(),
-    ))
+    Ok(paced(known(all.into_iter().map(Deployment::deploy))?))
 }
 
 /// The user's Vercel, as the widgets use it. The commands in

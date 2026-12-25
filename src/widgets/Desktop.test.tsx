@@ -204,6 +204,30 @@ describe("Desktop widgets", () => {
     expect(widget.style.left).toBe("640px");
   });
 
+  it("lines up with the widget it comes beside, before it is let go (KD-338)", async () => {
+    vi.stubGlobal("innerWidth", 1920);
+    vi.stubGlobal("innerHeight", 1032);
+    const { core } = await mounted({
+      ...base,
+      items: [
+        { id: 1, kind: "date", size: "M", x: 600, y: 24 },
+        { id: 2, kind: "quickNote", size: "S", x: 600, y: 400 },
+      ],
+    });
+    const widget = screen.getByRole("group", { name: "Date widget" });
+    fireEvent.pointerDown(widget, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    // 1 px over the note and 7 px to its left.
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    expect(widget.style.transform).toBe("translate(0px, 196px)");
+    // The pointer still has it: away from the note it follows again.
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 60, clientY: 90 });
+    expect(widget.style.transform).toBe("translate(50px, 80px)");
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    fireEvent.pointerUp(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    expect(core.move).toHaveBeenCalledWith(1, 600, 400 - 16 - 164);
+    vi.unstubAllGlobals();
+  });
+
   it("a cancelled drag gives the clip back", async () => {
     const { core } = await mounted();
     const widget = screen.getByRole("group", { name: "Date widget" });
@@ -245,7 +269,7 @@ describe("Desktop widgets", () => {
     fake.unsaved({ keys: [], full: false });
     fake.unsaved({ keys: ["kd.notes.0"], full: false });
     expect(said()).toEqual(["2"]);
-    expect(screen.getByText("Not saved yet. Kaleo keeps trying.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Not saved yet. Kaleo keeps trying.");
   });
 
   it("one widget that can't be drawn says so on its card, and the others stay", async () => {
@@ -282,13 +306,17 @@ describe("Desktop widgets", () => {
     const fake = fakeCore({ ...base, items, calendar: { ...base.calendar, locale: "de-DE_phoneb-u-ca-gregory" } });
     // With readings to write, as the library shows them.
     render(<Desktop core={{ ...fake.core, ...sampleCore, getWidgets: fake.core.getWidgets, onWidgets: fake.core.onWidgets, onKeysToWidget: fake.core.onKeysToWidget }} />);
-    // The one that writes tokens gets no further.
-    await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
-    });
+    // The one that writes tokens gets no further. All kinds draw first, which
+    // takes a busy PC more than waitFor's own second.
+    await waitFor(
+      () => {
+        expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
+      },
+      { timeout: 30_000 },
+    );
     expect(document.querySelectorAll(".kd-widget")).toHaveLength(kinds.length);
     expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
-  });
+  }, 40_000);
 
   it("draws every size", async () => {
     await mounted({

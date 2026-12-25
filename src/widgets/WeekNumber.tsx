@@ -26,6 +26,11 @@ export function weekFacts(day: Day, rule: WeekRule) {
     left: weeks - week,
     /** Through the calendar year, by days: 339 of 365 is 93%. */
     done: Math.round((100 * dayOfYear(day)) / daysInYear(day.year)),
+    /**
+     * Around New Year the week can count in another year than the day does:
+     * what counts days then says its own year.
+     */
+    apart: year !== day.year,
   };
 }
 
@@ -74,18 +79,19 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
   const first = asDate(days[0] ?? day);
   const last = asDate(days[6] ?? day);
   const left = weeksLeft(facts.left);
+  const ofYear = `${left === null ? "The last week of" : `${left} in`} ${String(facts.year)}`;
 
   if (size === "S") {
     return (
       <div className="kd-week-s">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <span className="kd-week-number kd-w-display-l">{facts.week}</span>
         <div className="kd-week-foot">
           <WeekBars week={facts.week} weeks={facts.weeks} />
-          <span className="kd-w-label">{left ? `${left} in ${String(facts.year)}` : `The last week of ${String(facts.year)}`}</span>
+          <span className="kd-w-label">{ofYear}</span>
         </div>
       </div>
     );
@@ -94,7 +100,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
     return (
       <div className="kd-week-m">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <div className="kd-week-row">
@@ -107,7 +113,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
               <span className="kd-w-title">{facts.year}</span>
               <span className="kd-chip kd-w-label">
                 <span className="kd-chip-dot" />
-                {`${String(facts.done)}% done`}
+                {`${facts.apart ? `${String(day.year)}, ` : ""}${String(facts.done)}% done`}
               </span>
             </div>
             <WeekBars week={facts.week} weeks={facts.weeks} />
@@ -122,16 +128,18 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
   }
   return (
     <div className="kd-week-l">
+      <span className="kd-week-head kd-w-label">
+        <Icon name="calendar-week" size={16} />
+        Week
+        <span className="kd-chip kd-w-label">
+          <Icon name="calendar" size={12} />
+          {facts.year}
+        </span>
+      </span>
       <div className="kd-week-top">
-        <div className="kd-week-title">
-          <div className="kd-week-this">
-            <span className="kd-w-display-xl">{`Week ${String(facts.week)}`}</span>
-            <span className="kd-w-label">{`${long.format(first)} to ${long.format(last)}`}</span>
-          </div>
-          <span className="kd-chip kd-w-label">
-            <Icon name="calendar" size={12} />
-            {facts.year}
-          </span>
+        <div className="kd-week-this">
+          <span className="kd-w-display-xl">{facts.week}</span>
+          <span className="kd-w-label">{`${long.format(first)} to ${long.format(last)}`}</span>
         </div>
         <div className="kd-week-grid" role="list" aria-label={`Weeks of ${String(facts.year)}`}>
           {Array.from({ length: facts.weeks }, (_, index) => {
@@ -146,8 +154,8 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
         </div>
       </div>
       <div className="kd-week-ends kd-w-label">
-        <span>{left ?? "The last week"}</span>
-        <span>{`Day ${String(dayOfYear(day))} of ${String(daysInYear(day.year))}`}</span>
+        <span>{facts.apart ? ofYear : (left ?? "The last week")}</span>
+        <span>{`Day ${String(dayOfYear(day))} of ${String(daysInYear(day.year))}${facts.apart ? ` in ${String(day.year)}` : ""}`}</span>
       </div>
     </div>
   );

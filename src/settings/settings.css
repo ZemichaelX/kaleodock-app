@@ -1,22 +1,28 @@
 /* The Settings window (Figma 653:47347): 960 by 658 with corners of 20, in
    Surface mode Guard, since it stays open over whatever is behind it. The
-   blur is the window's. `.kd-set[data-tone]` sets the cover over the tokens'
-   own, and Surface mode Solid still wins (same weight, later in order). */
+   blur is the window's. */
 
 html:has(.kd-set),
 body:has(.kd-set) {
+  /* No word alone on a last line. */
+  text-wrap: pretty;
   background: transparent;
   overflow: hidden;
 }
 
-.kd-set[data-tone] {
-  --kd-surface-cover: var(--kd-glass-guard);
+/* It can be moved over anything, so its cover can't be picked from what is
+   behind it: enough that its texts have 4.5:1 and its marks in the accent
+   (a switch, a ring, the open page's bar) 3:1 over the darkest and the
+   brightest window. Guard's own 62% (Light) and 55% (Dark) leave a mark at 2.6:1.
+
+   Not in Surface mode Solid, and that is said here: this file is loaded with
+   the window, after the tokens, so at the same weight it would win (KD-371). */
+html:not([data-surface="solid"]) .kd-set[data-tone="light"] {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 85%);
 }
 
-/* It can be moved over anything, and Dark guard's own 55% leaves its captions
-   at 3.4:1 over a bright window. */
-.kd-set[data-tone="dark"] {
-  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 70%);
+html:not([data-surface="solid"]) .kd-set[data-tone="dark"] {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 83%);
 }
 
 .kd-set {
@@ -169,6 +175,36 @@ body:has(.kd-set) {
   padding: 8px 24px 28px;
 }
 
+/* The menus' bar (3 px, radius 2, tertiary ink, no track) in 8 px, so it can
+   be caught with the mouse. Windows' own took 15 px, which left the widget
+   library three columns of four. In high contrast Windows' own is drawn. */
+@media not (forced-colors: active) {
+  .kd-set-nav::-webkit-scrollbar,
+  .kd-set-content::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-track,
+  .kd-set-content::-webkit-scrollbar-track {
+    margin-block: 4px 20px;
+    background: none;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-thumb,
+  .kd-set-content::-webkit-scrollbar-thumb {
+    border: solid transparent;
+    border-width: 0 3px 0 2px;
+    border-radius: 5px;
+    background: var(--kd-ink-tertiary);
+    background-clip: padding-box;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-thumb:is(:hover, :active),
+  .kd-set-content::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--kd-ink-secondary);
+  }
+}
+
 .kd-set-content > * {
   flex: none;
   box-sizing: border-box;
@@ -179,6 +215,14 @@ body:has(.kd-set) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* A last line of one word is taken in by the line before it (KD-245). */
+.kd-set-lead,
+.kd-set-body,
+.kd-set-caption,
+.kd-set-private {
+  text-wrap: pretty;
 }
 
 .kd-set-title {
@@ -231,48 +275,35 @@ body:has(.kd-set) {
   min-width: 0;
 }
 
-/* Toggle: 36 by 22, its hit area 44 by 32 */
+/* A field in a row: a time, or a list to choose from */
 
-.kd-set-toggle {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 32px;
-  margin: 0 -4px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
+.kd-set-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.kd-set-track {
-  display: block;
+.kd-set-field {
   box-sizing: border-box;
-  width: 36px;
-  height: 22px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--kd-fill-track);
-  transition: background-color 160ms;
+  height: 32px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  color: inherit;
+  color-scheme: light;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
 }
 
-.kd-set-knob {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--kd-paper-50);
-  box-shadow: 0 1px 3px #00000038;
-  transition: transform 160ms;
+[data-tone="dark"] .kd-set-field {
+  color-scheme: dark;
 }
 
-.kd-set-toggle[aria-checked="true"] .kd-set-track {
-  background: var(--kd-accent-mark);
-}
-
-.kd-set-toggle[aria-checked="true"] .kd-set-knob {
-  transform: translateX(14px);
+.kd-set-time {
+  width: 88px;
+  text-align: center;
 }
 
 /* Segments */
@@ -399,11 +430,13 @@ body:has(.kd-set) {
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 32px;
   padding: 0 12px;
   border: 0;
   border-radius: 10px;
+  white-space: nowrap;
   background: var(--kd-fill-well-strong);
   box-shadow:
     inset 0 -1px 0 #0000001a,
@@ -418,15 +451,15 @@ body:has(.kd-set) {
   color: var(--kd-action-on);
 }
 
-.kd-set-button:disabled {
+.kd-set-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
-.kd-set-button:not(:disabled):hover {
+.kd-set-button:not(:disabled, [aria-disabled="true"]):hover {
   filter: brightness(1.12);
 }
 
-.kd-set-button:not(:disabled):active {
+.kd-set-button:not(:disabled, [aria-disabled="true"]):active {
   filter: brightness(0.88);
 }
 
@@ -596,12 +629,5 @@ body:has(.kd-set) {
   .kd-set-segments {
     flex: 0 1 auto;
     flex-wrap: wrap;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kd-set-track,
-  .kd-set-knob {
-    transition: none;
   }
 }

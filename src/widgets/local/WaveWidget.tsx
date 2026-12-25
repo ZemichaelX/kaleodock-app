@@ -1,5 +1,5 @@
 import type { NowPlayingView, WidgetSize } from "../../ipc/bindings";
-import { clock, positionAt } from "../NowPlayingWidget";
+import { clock, positionAt } from "../nowPlaying";
 import type { LocalCore, WaveParts } from "./core";
 import { Glyph } from "./Glyph";
 import { OpenApp } from "./OpenAppButton";
@@ -21,7 +21,7 @@ interface WaveWidgetProps {
 }
 
 const BOXES: Record<WidgetSize, WaveBox> = {
-  S: { wide: 130, high: 78, bars: 22, thick: 5.9 },
+  S: { wide: 130, high: 71, bars: 22, thick: 5.9 },
   M: { wide: 310, high: 56, bars: 46, thick: 6.7 },
   L: { wide: 310, high: 120, bars: 46, thick: 6.7 },
 };
