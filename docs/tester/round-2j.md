@@ -629,3 +629,24 @@ Job 160232837013: 21 passed, 1 failed, 0 not judged. With it the second wave has
 ## 25 DECEMBER, 23:00
 
 The rest until 11:00 is cancelled, all lanes work on tonight. KD-336 goes to lane 2 tonight. KD-357 goes from lane 5 to lane 4. Its cause isn't proven: a run's log, a failing test or line 73 of the real PC list has to show it before a mend. Lane 5 works on KD-380. Site #50 is live (535af3cf), its files are the same as 6ba112f, the commit checked here.
+
+## THE LANDING CHECKED, 25 DECEMBER, 23:05
+
+The Lead's side branch at df6ed5ce is byte for byte the plain merge of both waves and #405 to #409, plus one mark in the generated `texts.rs`. #392, #395, #389 and #384 aren't in it yet. On df6ed5ce #392 conflicts in `texts.rs`; on 7898ac9a, one step earlier, all four merge clean. With them the file has sha1 976ada75.
+
+## KD-336, THE MEND READ AND MEASURED ([#410](https://github.com/ZemichaelX/kaleodock-app/pull/410), 30f2ef42)
+
+Old code against new in a browser: four edges, S, M and L, 100 to 200 %, 17 and 30 pins, with mic and camera in use, two languages and the bell. 96 cases.
+
+- **It holds:** no slot under 34 px, no icon under 20 px (14.5 before), nothing outside the glass, the apps end before the tray. 322 dock tests pass. Not run on Windows, so not passed.
+- **What it costs:** fewer pins in sight at the side when the tray is full. The rest is behind "More apps".
+
+| Side dock, 17 pins, full tray | Pins in sight before | Now |
+| --- | --- | --- |
+| S, 150 % | 9 | 5 |
+| M, 100 % | 17 | 12 |
+| M, 150 % | 6 | 3 |
+| L, 150 % | 2 | 1 |
+| M or L, 200 % | 0 | 0 |
+
+Picture (left dock, 150 %: M before, M now, S now, L now, and M at 200 % now): `docs/tester/2j/kd-336-side.png`.
