@@ -43,6 +43,7 @@ Add-Type -Namespace KaleoCi -Name Dpi -MemberDefinition @'
 [void][KaleoCi.Dpi]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Still.cs')
 if ($EventLog) {
     Add-Type -TypeDefinition @'
 using System;
@@ -195,6 +196,9 @@ $hold = {
 }.GetNewClosure()
 $form.Add_SizeChanged($hold)
 $form.Add_LocationChanged($hold)
+# Undoing a move leaves it on screen for a frame, so once shown it refuses
+# any (Still.cs). The hold above stays for what comes some other way.
+$form.Add_Shown({ [KaleoCi.Still]::Hold($form.Handle) }.GetNewClosure())
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 if ($SplitX -ge 0 -and $Right) {
     $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))
