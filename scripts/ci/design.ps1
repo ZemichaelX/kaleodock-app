@@ -1556,6 +1556,78 @@ function Get-ClockSecondsSaved {
     return [bool]$settings.dock.clockSeconds
 }
 
+# How bright the dock's glass is, 0 to 255, all along its lower edge, where
+# nothing is drawn on it. $null while there is no dock.
+function Get-GlassBrightness([double]$Scale) {
+    $d = Get-DockWindowRect
+    if ($null -eq $d) { return $null }
+    $left = $d.Left + [int](24 * $Scale); $width = $d.Right - [int](24 * $Scale) - $left
+    if ($width -lt 100) { return $null }
+    $strip = Get-ScreenBitmap $left ($d.Bottom - [int](12 * $Scale)) $width 1
+    $sum = 0.0; $count = 0
+    for ($x = 0; $x -lt $width; $x += 12) { $c = $strip.GetPixel($x, 0); $sum += ($c.R + $c.G + $c.B) / 3; $count++ }
+    $strip.Dispose()
+    return $sum / $count
+}
+
+# KD-359: the dock's first picture has the tone it keeps, however long its
+# tray is. In run 51793807572 one more tray icon turned the whole dock dark
+# over the light wallpaper, and no check looked. With the test build's full
+# tray, over both wallpapers, from the moment the dock is seen and for five
+# seconds with nothing changed: every look at its glass has the wallpaper's
+# tone. At 150% the tray always reaches the dark spot that turned it, with or
+# without the chevron. The glass is at least 55% of its colour where it is
+# thick, so 150 of 255 tells the tones apart over either wallpaper.
+function Test-FirstTone {
+    if (-not $BenchDir) { Write-NotJudged 'the dock keeps the tone of its first picture: no bench build given'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    foreach ($tone in 'light', 'dark') {
+        Set-Tone $tone
+        foreach ($percent in 100, 125, 150) {
+            Set-DisplayScale $percent
+            $scale = $percent / 100
+            $script:prefix = "$percent-$tone-first-tone"
+            Write-Host "== The dock's first picture and the tone it keeps at $percent%, $tone"
+            Move-Pointer 0 0
+            $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+            $at = Get-LogLength
+            $run = Start-Dock $bench 'renderer-limit'
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+            try {
+                $looks = [System.Collections.Generic.List[object]]::new()
+                $first = Get-GlassBrightness $scale
+                if ($null -ne $first) { $looks.Add(@{ Ms = 0; Bright = $first }) }
+                Save-Dock 'a-first'
+                while ($watch.ElapsedMilliseconds -lt 5000) {
+                    $ms = $watch.ElapsedMilliseconds
+                    $bright = Get-GlassBrightness $scale
+                    if ($null -ne $bright) { $looks.Add(@{ Ms = $ms; Bright = $bright }) }
+                    Start-Sleep -Milliseconds 100
+                }
+                Save-Dock 'b-five-seconds-later'
+                $lines = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match "tone: picked tone|glass: the dock's look" })
+                $lines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                if ($looks.Count -lt 10) {
+                    Write-NotJudged "$script:prefix the dock keeps the tone of its first picture: its glass was seen $($looks.Count) time(s) in 5 s"
+                    continue
+                }
+                $wrong = @($looks | Where-Object { ($_.Bright -gt 150) -ne ($tone -eq 'light') })
+                $seen = "$($looks.Count) looks, brightness $([int]$looks[0].Bright) at first and $([int]$looks[$looks.Count - 1].Bright) at the end"
+                if ($wrong.Count) { $seen += ", $($wrong.Count) in the other tone from $($wrong[0].Ms) to $($wrong[$wrong.Count - 1].Ms) ms" }
+                Assert ($wrong.Count -eq 0) "$script:prefix the dock is $tone in its first picture and stays so ($seen)"
+                $logged = @($lines | ForEach-Object { if ($_ -match 'tone: (Light|Dark), guard') { $Matches[1] } } | Select-Object -Unique)
+                Assert ($logged.Count -eq 1 -and $logged[0] -eq $tone) "$script:prefix the dock logs that one tone ($($logged -join ', '))"
+            } catch {
+                Assert $false "$script:prefix`: $($_.Exception.Message)"
+            } finally {
+                Stop-Dock $bench $run.Process
+            }
+        }
+    }
+    Set-DisplayScale 100
+}
+
 # The tiles in each state Figma draws (425:22901), from the bench build's
 # KALEO_TRAY_SAMPLE, over both wallpapers; then solid with transparency
 # effects off; the battery's and the sound's tooltips; then the clock's
@@ -4052,6 +4124,8 @@ try {
         }
     }
     Test-WallpaperTone
+    Save-Looks
+    Test-FirstTone
     Save-Looks
     Test-PopupTone
     Save-Looks

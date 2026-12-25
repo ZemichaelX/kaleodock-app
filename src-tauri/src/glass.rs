@@ -427,7 +427,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned) = with(|state| {
+        let (before, after, look, toned, tray) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -443,10 +443,10 @@ mod win {
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned)
+            (before, state.view(), look, toned, state.tray)
         });
         if toned || before != after {
-            info!(?look, "glass: the dock's look");
+            info!(?look, tray, "glass: the dock's look");
         }
         if before != after {
             tell(app, after);

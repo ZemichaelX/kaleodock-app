@@ -5,6 +5,8 @@
 //! widget keeps it wherever its own texts can be read in it. Where they
 //! can't, Auto gives it the other tone if they can be read in that one, and
 //! only where neither does its glass grow thicker, as little as it takes.
+//! The dock's tone is the wallpaper's alone ([`Desk::dock_tone`]): how long
+//! its tray is at the moment only says how thick its glass has to be.
 //! What its texts are is `texts.rs`, taken from the widgets as they are
 //! drawn, so the faintest one decides and not only the main ink.
 //!
@@ -696,8 +698,32 @@ impl Desk {
     /// The look of `surface` on this desk, by itself: the dock's.
     #[must_use]
     pub fn look(&self, surface: &Surface) -> TextLook {
-        let tones = tones(self.glass, self.tone);
+        let tones = match surface.shows {
+            Shows::Dock(..) => vec![self.dock_tone(surface.area)],
+            Shows::Widget(..) => tones(self.glass, self.tone),
+        };
         self.with_reads(surface, |reads| look_that_reads(self.glass, &tones, reads))
+    }
+
+    /// The tone of a dock at `area`: the desk's, and the other one only where
+    /// its own texts read in that one as it is, all along the dock, and don't
+    /// in the desk's. Never by how thick either glass would have to be: Dark
+    /// needs less of it than Light over any wallpaper. And never by its tray
+    /// or its widgets, which come after the dock's first picture and change
+    /// all day: one more tray icon turned a Light dock Dark over a light
+    /// wallpaper (KD-359).
+    fn dock_tone(&self, area: Rect) -> Tone {
+        let whole = Surface {
+            shows: Shows::Dock(Vec::new(), Some(area.width().max(area.height()))),
+            area,
+        };
+        let fills = self.glass.style.fills();
+        self.with_reads(&whole, |reads| {
+            tones(self.glass, self.tone)
+                .into_iter()
+                .find(|tone| reads(fill_of(fills, *tone), *tone, What::Texts))
+                .unwrap_or(self.tone)
+        })
     }
 
     /// The look of `surface` in each tone it may take, the desk's first:
