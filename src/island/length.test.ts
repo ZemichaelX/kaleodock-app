@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { lengthText } from "./length";
 
@@ -22,5 +23,54 @@ describe("a length of time in words (KD-255)", () => {
     expect(lengthText(19.4)).toBe("19 min");
     expect(lengthText(-5)).toBe("0 min");
     expect(lengthText(Number.NaN)).toBe("0 min");
+  });
+});
+
+// KD-277: the Island had the one way and the rest of the app each had its
+// own ("5 h 10 min" in the Control Center, "In 2 h 5 min" in the agenda,
+// "43m" on Focus, Keep awake and Deploys). They all call `lengthText` now,
+// and this keeps the next one from writing its own.
+describe("a length of time is written in one place", () => {
+  /** Every script under `dir`, with forward slashes on every system. */
+  function scripts(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return scripts(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+  }
+
+  // A stopwatch reading is not a length in words: a build that took
+  // "2m 10s" or "1h 04m" counts seconds and keeps its two digits.
+  const STOPWATCH = new Set(["src/widgets/online/words.ts"]);
+
+  const BY_HAND: readonly [RegExp, string][] = [
+    [/\} h\b/, 'hours with a space, as in "2 h"'],
+    [/["'`] h["'`]/, 'hours with a space, as in "2 h"'],
+    [/\d h["'`]/, 'hours with a space, as in "2 h"'],
+    [/\}m[`"']/, 'minutes as a bare "m", as in "43m"'],
+    [/\}m \$\{/, 'minutes as a bare "m", as in "43m"'],
+    [/, "m"\)/, 'minutes as a bare "m", as in "43m"'],
+  ];
+
+  it("nothing outside length.ts writes hours with a space or minutes as a bare m", () => {
+    const found: string[] = [];
+    for (const file of scripts("src")) {
+      if (file === "src/island/length.ts" || STOPWATCH.has(file) || file.includes("/fixtures/")) continue;
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((line, index) => {
+          for (const [pattern, what] of BY_HAND) {
+            if (pattern.test(line)) found.push(`${file}:${String(index + 1)}: ${what}`);
+          }
+        });
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("the stopwatch's file still has its reading, or it leaves the list above", () => {
+    for (const file of STOPWATCH) {
+      expect(readFileSync(file, "utf8")).toMatch(/\}m \$\{two\(/);
+    }
   });
 });
