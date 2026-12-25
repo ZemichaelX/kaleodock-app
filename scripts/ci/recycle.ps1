@@ -447,7 +447,7 @@ try {
                 $problems += 'a crash of the new page process soon after a recycle was not counted as a crash'
                 # What the dock said instead, for whoever reads a red run:
                 # the recycle and every page process line since.
-                foreach ($line in @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'page process|memory: recycle|page_crash' } | Select-Object -Last 15)) {
+                foreach ($line in @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'page process|memory: |page_crash' } | Select-Object -Last 15)) {
                     Write-Host "  dock log: $(("$line" -replace '^\S+\s+', '').Trim())"
                 }
             }
