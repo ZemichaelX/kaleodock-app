@@ -627,13 +627,13 @@ describe("Settings > About", () => {
     const { core, updated } = await withUpdate({ phase: "latest" });
     const check = screen.getByRole<HTMLButtonElement>("button", { name: "Check now" });
     check.focus();
-    act(() => updated({ phase: "looking", version: null, failed: null }));
+    act(() => updated({ phase: "looking", version: null, failed: null, refusal: null }));
     expect(document.activeElement).toBe(check);
     expect(check.getAttribute("aria-disabled")).toBe("true");
     expect(check.disabled).toBe(false);
     fireEvent.click(check);
     expect(core.update.check).not.toHaveBeenCalled();
-    act(() => updated({ phase: "latest", version: null, failed: null }));
+    act(() => updated({ phase: "latest", version: null, failed: null, refusal: null }));
     expect(screen.getByText("This is the latest version.").closest("[role='status']")).toBeTruthy();
     expect(document.activeElement).toBe(check);
   });
