@@ -675,6 +675,7 @@ function Show-WebView2Left {
 # shown, closed as a person would, and counted.
 function Wait-DocksMessage([int]$TimeoutMs) {
     $script:others = 0
+    $script:taskbarAway = $false
     Wait-Until -TimeoutMs $TimeoutMs -What 'what a start without WebView2 says' -Condition {
         $other = Find-Window 'Error'
         if ($other -ne [IntPtr]::Zero -and [KaleoCi.Pages]::IsWindowVisible($other)) {
@@ -685,7 +686,14 @@ function Wait-DocksMessage([int]$TimeoutMs) {
             [KaleoCi.Pages]::Close($other)
             Wait-Until -TimeoutMs 10000 -What 'that box to go' -Condition { -not [KaleoCi.Pages]::IsWindow($other) } | Out-Null
         }
-        [KaleoCi.Pages]::MessageBox('Kaleo Dock') -ne [IntPtr]::Zero
+        if (-not (Test-TaskbarVisible)) { $script:taskbarAway = $true }
+        $box = [KaleoCi.Pages]::MessageBox('Kaleo Dock')
+        if ($box -eq [IntPtr]::Zero) { return $false }
+        $script:shownAt = Get-Date
+        # Before anything here brings it there.
+        Start-Sleep -Milliseconds 300
+        $script:inFront = [KaleoCi.Native]::GetForegroundWindow() -eq $box
+        return $true
     } | Out-Null
     return Wait-MessageBox 'Kaleo Dock' 5000 'what a start without WebView2 says'
 }
@@ -829,11 +837,17 @@ function Test-WithoutWebView2 {
     Invoke-AsBuyer "`"$dock`""
     $text = Wait-DocksMessage 120000
     $started = Get-Owner $script:box
-    Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
+    $took = ($script:shownAt - $started.StartTime).TotalSeconds
+    Write-Host ('  {0:N1} s after {1} started' -f $took, $started.ProcessName)
     $names = $text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again'
     Assert $names 'the message names what is missing and what to do'
     Assert ($script:others -eq 0) "no other box came before it ($script:others)"
-    Assert ($clock.Elapsed.TotalSeconds -lt 20) "it came at once, not after a minute ($([int]$clock.Elapsed.TotalSeconds) s)"
+    # The orchestrator's ruling for KD-320: looked for before any window is
+    # made or the taskbar hidden, said within 3 seconds, in front.
+    Assert ($started.ProcessName -eq 'kaleo-dock' -and $took -le 3) ('the dock itself says it within 3 s ({0}, {1:N1} s)' -f $started.ProcessName, $took)
+    Assert $script:inFront 'the message is in front by itself'
+    Assert ((Read-LogSince $offset) -notmatch 'a web view is asked for') 'no window was asked for before it'
+    Assert (-not $script:taskbarAway) 'the Windows taskbar was never away until then'
     if (-not $names) {
         # The dock's own words since its start, and the watchdog's.
         Write-Host "  $($started.ProcessName) says it"
