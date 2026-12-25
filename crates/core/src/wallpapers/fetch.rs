@@ -8,13 +8,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::library::File as Listed;
+use super::library::{FILE_HOSTS, File as Listed};
 
-/// GitHub's file hosts: a release answers with a redirect to one of them.
-const FILE_HOSTS: [&str; 2] = [
-    "release-assets.githubusercontent.com",
-    "objects.githubusercontent.com",
-];
 /// Redirects followed for one file.
 const HOPS: usize = 3;
 /// What a file is called until it is whole and checked.
@@ -79,7 +74,7 @@ pub fn right(one: &Listed, path: &Path) -> io::Result<bool> {
     Ok(fs::metadata(path)?.len() == one.bytes && hash(&fs::read(path)?) == one.sha256)
 }
 
-/// Whether a redirect goes to one of GitHub's file hosts, over https.
+/// Whether a redirect goes to one of the release's file hosts, over https.
 fn allowed(url: &str) -> bool {
     url.strip_prefix("https://")
         .and_then(|rest| rest.split_once('/'))

@@ -18,9 +18,16 @@ use super::Scene;
 /// pack's own list and files (docs/wallpapers.md). The tests have a list and
 /// made-up files of their own in `test/` (scripts/gen-test-wallpapers.py).
 const LIST: &str = include_str!("library.json");
-/// The release with the files.
+/// The release with the files. To move the wallpapers to another host,
+/// change this and [`FILE_HOSTS`]: scripts/release/wallpapers.mjs reads the
+/// address from here.
 const RELEASE: &str =
     "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1";
+/// Where that address may send the app on to: GitHub's file hosts.
+pub(super) const FILE_HOSTS: [&str; 2] = [
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
 /// The version of the list's form that this reads.
 const VERSION: u32 = 1;
 /// No wallpaper is bigger; a list that says so is wrong.
