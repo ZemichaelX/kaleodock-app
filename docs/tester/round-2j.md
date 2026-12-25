@@ -565,4 +565,4 @@ Red: 2 failed, 3 not judged. 430 pictures. I looked through the popups, the edge
 
 ## KD-375, THE MEND READ ([#406](https://github.com/ZemichaelX/kaleodock-app/pull/406), 3b9104a1)
 
-Check script only. It waits up to 2 min 15 s for Windows' word, then 30 s for the Island, says how long each took, and stays red either way. One thing sent back to lane 4: Windows' word is "on=true" with "pending=false". With "pending=true" it is the state before the switch, or what was asked for. Not run on Windows.
+Now at f02f7a67, check script only. Each of the three switches waits up to 2 min 15 s for the answer of Windows, then 30 s for the Island. The log says how long each took, and a timeout stays red either way. The answer counts only with "on=true" and "pending=false", as asked. Not run on Windows, so KD-375 stays open.
