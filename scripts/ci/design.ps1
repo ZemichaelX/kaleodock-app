@@ -91,6 +91,14 @@ function Write-NotJudged([string]$What) {
     Write-Host "  NOT JUDGED: $What"
     $script:notJudged.Add($What)
 }
+# Surfaces whose glass could not be judged, for one reason each: there are
+# many of a kind, so the last line counts each group and names the reason
+# and the place where a real PC judges it (KD-378).
+$script:glassNotJudged = [ordered]@{}
+function Write-GlassNotJudged([string]$What, [string]$Why, [string]$Detail) {
+    Write-Host "  NOT JUDGED: $script:prefix $What drawn: $Why ($Detail)"
+    $script:glassNotJudged[$Why] = 1 + [int]$script:glassNotJudged[$Why]
+}
 
 # Keep awake's power request, as Windows lists it.
 function Test-AwakeRequest { ((powercfg /requests) -join "`n") -match 'Keep awake is on' }
@@ -599,9 +607,9 @@ function Assert-CardDrawn($Rect, [string]$Name) {
     $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
     $detail = "card $cardMid, around it $aroundMid"
     if ($script:blurCheck -notlike 'blur*') {
-        Write-Host "  $script:prefix $Name drawn: not judged, this machine draws the blur black ($detail)"
+        Write-GlassNotJudged $Name 'this machine draws the blur black' $detail
     } elseif ($aroundMid -lt 48) {
-        Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
+        Write-GlassNotJudged $Name 'over a dark backdrop black glass looks the same' $detail
     } else {
         Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
     }
@@ -5029,6 +5037,9 @@ try {
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
-if ($script:notJudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) NOT JUDGED" }
-Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) judged nothing$(if ($script:notJudged.Count) { ": $($script:notJudged -join '; ')" })"
+$groups = @($script:glassNotJudged.Keys | ForEach-Object { "the glass of $($script:glassNotJudged[$_]) surfaces ($_)" })
+if ($groups.Count) { $groups[-1] += '; still to be judged on a real PC: real PC list, lines 15, 28 and 77' }
+$unjudged = @($script:notJudged) + $groups
+if ($unjudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) and $($groups.Count) group(s) of glass NOT JUDGED" }
+Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) case(s) and $($groups.Count) group(s) of glass judged nothing$(if ($unjudged.Count) { ": $($unjudged -join '; ')" })"
 if ($script:failures -gt 0) { throw "$script:failures check(s) failed" }
