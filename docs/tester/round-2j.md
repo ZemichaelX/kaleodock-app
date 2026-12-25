@@ -122,3 +122,17 @@ REPORT READY - ROUND 2J
 ### Not tested
 - #49 in a real browser on Windows, Frost and Solid glass over the new pictures, and screens wider than 1920
 - KD-324's mend on Windows, and Large widgets
+
+---
+
+## RECHECK, 25 DECEMBER: APP #377 AT 90b74dc1
+
+[#377](https://github.com/ZemichaelX/kaleodock-app/pull/377), against group 11 at 8ab5ca4b and the app before KD-324's mend (73f88362). The app's own rule, 42 pictures at 1920x1080, all 110 widgets in S and M, Clear and Prism, tone on Auto: 877,800 looks per build.
+
+- **KD-328 PASSED by the count.** No Light spot turns Dark for a mark any more. It was 11,287 on Clear and 13,604 on Prism at 8ab5ca4b. Those spots stay Light with more glass, most at 60 to 64%.
+- **KD-331 PASSED by the count.** 2,520 made-up desktops of six widgets each: none has two tones. Before it was 915 on Clear and 875 on Prism.
+- **KD-330 PASSED in the browser.** With Stream on, the Wallpapers page opens on Stream. It stays where the user goes, and the other tabs say when a pick will be seen.
+- **KD-332 PASSED in the browser.** The bar takes 8 px instead of 15, and the library has four columns instead of three at 960 by 658.
+- **KD-329 NOT JUDGED.** Only Windows can show it: the new case in `wallpaper.ps1` in tonight's full run.
+
+What the shared tone costs: 17% of the widgets on those desktops get more glass than before, and 47 of 15,120 need 80% or more. A widget moved across the screen turned all six in 42 of 2,100 tries, one moved by 40 px in 2. Working out six widgets takes about 1 ms here.
