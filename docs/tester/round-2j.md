@@ -589,3 +589,8 @@ Now at f02f7a67, check script only. Each of the three switches waits up to 2 min
   Who meets it: a dark wallpaper, an icon pulled off the dock and on over a white window. Then "Let go to cancel" can't be read. #407 mends only the check. Sent back to lane 5 with the wish for 4.5 to 1 wherever the label goes.
 - **KD-379, S4.** An app's name tooltip in the dock's first second is lost the same way as KD-376's previews, until the pointer moves to another app. Found by lane 5 in the code. The orchestrator decides whether it waits until after launch.
 - The pictures not opened before (125 % tray, widgets and dark edges, Hidden icons, solid, first tone) are opened now: nothing new.
+
+## KD-377 AND KD-378, THE MENDS READ, 25 DECEMBER, 22:40
+
+- **KD-377, [#409](https://github.com/ZemichaelX/kaleodock-app/pull/409) at 4a87229a, on #407:** the label "Let go to cancel" is solid in every glass style. Drawn here with the app's own styles over black, white and grey, in Clear, Prism and Frost, both tones, with and without a guard: 11.98 to 1 at worst. It differs from Figma 682:56984, which has it in Clear glass, and the docs say so. The check now carries the label from black to white and back and measures the ink where it ends. Not run on Windows, so not passed.
+- **KD-378, #407 at 5a5b20c0:** the last line counts the surfaces whose real blur wasn't judged, with the reason and lines 15, 28 and 77. It doesn't turn the job red. The gap itself closes only on a real PC.
