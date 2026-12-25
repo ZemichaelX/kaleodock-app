@@ -226,6 +226,8 @@ $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
+# Before the first toast is looked at, with no dock running.
+Start-UiAutomation
 
 # The first Scene by its key has one toast on purpose, how to go back. It is
 # told apart by the line before it; a question would be a second one.
