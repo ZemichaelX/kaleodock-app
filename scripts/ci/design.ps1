@@ -1355,7 +1355,7 @@ function Test-BlackBlurWindows {
         [void](Open-ContextMenu $empty.X $empty.Y)
         Start-Sleep -Milliseconds 300
         Assert-CardReads (Get-WindowRect (Get-MenuWindow)) 'light' 'the first menu after it'
-        Assert-WindowSolid (Get-WindowRect (Get-MenuWindow)) 'Light' 'the first menu after it'
+        Assert-WindowSolid (Get-WindowRect (Get-MenuWindow)) 'Light' 'the first menu after it' -Popup
         Save-Popup (Get-MenuWindow) 'b-menu'
         Send-Keys ([byte[]](0x1B))
         Stop-Dock $exe $process
@@ -1670,6 +1670,10 @@ function Set-Transparency([bool]$On) {
 # the surface's tone, so the Light and Dark page/raised.
 $covers = [regex]::Matches($tokens, '--kd-page-raised:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
 $script:cover = @{ Light = $covers[0]; Dark = $covers[1] }
+# A popup whose blur stays black is drawn in glass/guard's colour, all of it
+# (popup_blur::look), not in surface/cover.
+$guards = [regex]::Matches($tokens, '--kd-glass-guard:\s*(#[0-9A-Fa-f]{6})[0-9A-Fa-f]{2}') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+$script:fullGuard = @{ Light = $guards[0]; Dark = $guards[1] }
 
 # A 3 x 3 average of the screen at (x, y).
 function Get-ScreenColour([int]$X, [int]$Y) {
@@ -1707,10 +1711,12 @@ function Assert-Solid([string]$Surface, [string]$Tone, [string]$What) {
 
 # The same for a window with a blur of its own: at its left edge, half way
 # down, where neither Settings nor the license window has anything drawn.
-function Assert-WindowSolid($Rect, [string]$Tone, [string]$Name) {
+function Assert-WindowSolid($Rect, [string]$Tone, [string]$Name, [switch]$Popup) {
     $seen = Get-ScreenColour ($Rect.Left + 8) ([int](($Rect.Top + $Rect.Bottom) / 2))
-    $diff = Get-ColourDistance $seen $script:cover[$Tone]
-    Assert ($diff -le 4) "$script:prefix $Name is solid $Tone surface/cover $(Format-Colour $script:cover[$Tone]) (drawn $(Format-Colour $seen), off by $diff)"
+    $wanted = if ($Popup) { $script:fullGuard[$Tone] } else { $script:cover[$Tone] }
+    $called = if ($Popup) { 'glass/guard' } else { 'surface/cover' }
+    $diff = Get-ColourDistance $seen $wanted
+    Assert ($diff -le 4) "$script:prefix $Name is solid $Tone $called $(Format-Colour $wanted) (drawn $(Format-Colour $seen), off by $diff)"
 }
 
 # The dock's tone, as the core last logged it.
@@ -2087,6 +2093,18 @@ function Test-FirstTone {
             Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
             try {
                 $looks = [System.Collections.Generic.List[object]]::new()
+                # The Windows taskbar hides only once the dock is drawn, so for
+                # a moment it shows through the glass, light over any wallpaper.
+                # The dock's own tone is judged from when it has gone; the log's
+                # one tone below holds for the moment before too.
+                if (Test-TaskbarVisible) {
+                    Save-Dock 'a0-taskbar-still-there'
+                    while ((Test-TaskbarVisible) -and $watch.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 5 }
+                    Write-Host "  note: the Windows taskbar was still there when the dock was first seen, for $($watch.ElapsedMilliseconds) ms at most"
+                    Assert (-not (Test-TaskbarVisible)) "$script:prefix the Windows taskbar goes once the dock is drawn"
+                    Start-Sleep -Milliseconds 50 # the screen without it
+                }
+                $watch.Restart()
                 $first = Get-GlassBrightness $scale
                 if ($null -ne $first) { $looks.Add(@{ Ms = 0; Bright = $first }) }
                 Save-Dock 'a-first'
