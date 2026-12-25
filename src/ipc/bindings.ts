@@ -3783,21 +3783,30 @@ export type LinkLeft =
  */
 "unread";
 
+/**  What a connection goes over, as the Control Center's first tile has it. */
+export type LinkOver = "wifi" | 
+/**  What Windows counts as Ethernet. */
+"cable" | 
+/**  A phone network. */
+"cellular" | 
+/**  None of them. */
+"other";
+
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView_Deserialize = {
-	wireless: boolean,
+	over: LinkOver,
 	/**  The internet goes over this one. */
 	main: boolean,
 	name: string,
 	/**  None when Windows doesn't say. */
 	secured?: boolean | null,
-	/**  Wi-Fi's signal, 0 to 5. */
+	/**  Wi-Fi's or a phone network's signal, 0 to 5. */
 	bars?: number | null,
 	internet: boolean,
-	/**  Bits a second the adapter agreed on. */
+	/**  Bits a second the adapter agreed on; 0 for one that is only software. */
 	most: number | null,
 	/**  The last minute, oldest first. */
 	trace: SpeedView[],
@@ -3807,16 +3816,16 @@ export type LinkView_Deserialize = {
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView_Serialize = {
-	wireless: boolean,
+	over: LinkOver,
 	/**  The internet goes over this one. */
 	main: boolean,
 	name: string,
 	/**  None when Windows doesn't say. */
 	secured: boolean | null,
-	/**  Wi-Fi's signal, 0 to 5. */
+	/**  Wi-Fi's or a phone network's signal, 0 to 5. */
 	bars: number | null,
 	internet: boolean,
-	/**  Bits a second the adapter agreed on. */
+	/**  Bits a second the adapter agreed on; 0 for one that is only software. */
 	most: number | null,
 	/**  The last minute, oldest first. */
 	trace: SpeedView[],

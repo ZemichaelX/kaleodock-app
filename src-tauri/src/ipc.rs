@@ -4590,20 +4590,33 @@ async fn read_uptime(history: bool) -> Option<UptimeView> {
     })
 }
 
+/// What a connection goes over, as the Control Center's first tile has it.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkOver {
+    Wifi,
+    /// What Windows counts as Ethernet.
+    Cable,
+    /// A phone network.
+    Cellular,
+    /// None of them.
+    Other,
+}
+
 /// A connection in use (Network speed, Wi-Fi).
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkView {
-    pub wireless: bool,
+    pub over: LinkOver,
     /// The internet goes over this one.
     pub main: bool,
     pub name: String,
     /// None when Windows doesn't say.
     pub secured: Option<bool>,
-    /// Wi-Fi's signal, 0 to 5.
+    /// Wi-Fi's or a phone network's signal, 0 to 5.
     pub bars: Option<u8>,
     pub internet: bool,
-    /// Bits a second the adapter agreed on.
+    /// Bits a second the adapter agreed on; 0 for one that is only software.
     pub most: f64,
     /// The last minute, oldest first.
     pub trace: Vec<SpeedView>,
@@ -4624,6 +4637,7 @@ pub struct SpeedView {
 async fn read_network(since: Option<f64>) -> Vec<LinkView> {
     #[cfg(windows)]
     {
+        use crate::local::network::Over;
         #[allow(clippy::cast_precision_loss, reason = "far below 2^53")]
         let number = |value: u64| value as f64;
         let since = since.map(date);
@@ -4632,7 +4646,12 @@ async fn read_network(since: Option<f64>) -> Vec<LinkView> {
             .unwrap_or_default()
             .into_iter()
             .map(|one| LinkView {
-                wireless: one.wireless,
+                over: match one.over {
+                    Over::Wifi => LinkOver::Wifi,
+                    Over::Cable => LinkOver::Cable,
+                    Over::Cellular => LinkOver::Cellular,
+                    Over::Other => LinkOver::Other,
+                },
                 main: one.main,
                 name: one.name,
                 secured: one.secured,
