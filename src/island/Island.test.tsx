@@ -10,6 +10,7 @@ import {
   type IslandCore,
 } from "./Island";
 import { chargeCaption } from "./sources";
+import { startQuick } from "./timer";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -654,5 +655,62 @@ describe("Island look", () => {
       });
     });
     expect(lookDrawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("says it has drawn a look after a moment where no frame comes", async () => {
+    // A hidden window may be given no frame; the show waits for this word.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const { core: island, lookDrawn, tell } = lookCore();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    tell({ dark: false, guard: 0 });
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("has the right time on it before it is shown again (KD-335)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(NOW);
+    startQuick(20, NOW);
+    let show: ((shown: boolean) => void) | null = null;
+    const { core: island, lookDrawn, tell } = lookCore();
+    island.onShown = vi.fn((listener: (shown: boolean) => void) => {
+      show = listener;
+      return Promise.resolve(() => undefined);
+    });
+    render(<Island core={island} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(shown().getByText("20:00")).toBeTruthy();
+    // Hidden, for a full-screen app: nothing on it moves.
+    act(() => {
+      show?.(false);
+    });
+    act(() => {
+      vi.setSystemTime(NOW + 150_000);
+    });
+    expect(shown().getByText("20:00")).toBeTruthy();
+    // The core tells the look before it shows the window, also the one
+    // the page has: the time is read again in the same draw.
+    tell({ dark: true, guard: 0 });
+    expect(shown().getByText("17:30")).toBeTruthy();
+    expect(shown().queryByText("20:00")).toBeNull();
+    // And only then does the core hear that it is drawn. The page has
+    // not been told that it shows yet.
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });

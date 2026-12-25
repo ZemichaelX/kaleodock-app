@@ -109,13 +109,24 @@ enum Told {
     /// Told, not drawn yet.
     Waiting(GlassLook),
     Drawn(GlassLook),
+    /// Drawn, and the window has been hidden since: what the page shows
+    /// of time is as old as that hide ([`draw_afresh`]).
+    Old(GlassLook),
 }
 
 impl Told {
     fn look(self) -> Option<GlassLook> {
         match self {
             Self::Nothing => None,
-            Self::Waiting(look) | Self::Drawn(look) => Some(look),
+            Self::Waiting(look) | Self::Drawn(look) | Self::Old(look) => Some(look),
+        }
+    }
+
+    /// The window was hidden: what is drawn grows old from here on.
+    fn hidden(self) -> Self {
+        match self {
+            Self::Drawn(look) => Self::Old(look),
+            other => other,
         }
     }
 }
@@ -822,6 +833,36 @@ fn look_again(shown: bool) -> bool {
     true
 }
 
+/// Tells the page the look it already has once more, for a show that is
+/// coming, and has the show wait for the page's word as for a new look.
+///
+/// While the window is hidden nothing on the page moves: a timer's time
+/// is as old as the hide. The window was shown first and the page told
+/// after, so a timer came back reading 19:03 where 16:30 was left, and
+/// jumped a second later (KD-335). The page reads the time again when it
+/// is told a look, and says "drawn" after the frame that carries both.
+///
+/// Once for each show: whether it asked now. Not where the page is
+/// already asked ([`look_again`] has just told it a new look), nor where
+/// it has drawn since the window was last hidden.
+fn draw_afresh() -> bool {
+    let Some(Some((app, look))) = with(|state| {
+        let Told::Old(look) = state.look else {
+            return None;
+        };
+        let app = state.app.clone()?;
+        state.look = Told::Waiting(look);
+        state.told = state.told.wrapping_add(1);
+        Some((app, look))
+    }) else {
+        return false;
+    };
+    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
+        warn!(%err, "island: the page was not asked to draw afresh");
+    }
+    true
+}
+
 /// The page has drawn with the look it was last told: a show that waited
 /// for it goes on.
 pub fn look_drawn() {
@@ -923,9 +964,11 @@ fn refresh() {
         return;
     }
     if show {
-        let new = look_again(false);
-        let drawn = with(|state| matches!(state.look, Told::Drawn(_))).unwrap_or(true);
-        if new || !drawn {
+        // Before every show, not only for a new look: see `draw_afresh`.
+        let asked = look_again(false) || draw_afresh();
+        let drawn =
+            with(|state| matches!(state.look, Told::Drawn(_) | Told::Old(_))).unwrap_or(true);
+        if asked || !drawn {
             // Shown anyway after a moment: a slow page must not keep a
             // live state away.
             if let Some(Some((app, told))) = with(|state| Some((state.app.clone()?, state.told))) {
@@ -955,6 +998,8 @@ fn refresh() {
         info!("island: hidden");
         // Nothing is behind a window that is not there.
         drop(with(|state| state.behind.take()));
+        // And what the page has drawn grows old from here on.
+        with(|state| state.look = state.look.hidden());
     }
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;
