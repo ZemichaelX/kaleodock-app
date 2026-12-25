@@ -54,6 +54,7 @@ namespace KaleoCi {
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
         [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
         // Where a window is on the screen and what of it Windows lets
         // through: its rectangle, and the box of its region in the window's
@@ -63,10 +64,14 @@ namespace KaleoCi {
             RECT rect, box;
             if (!GetWindowRect(hwnd, out rect)) return "no window";
             int kind = GetWindowRgnBox(hwnd, out box);
+            // Cloaked (DWMWA_CLOAKED, 14): on the screen for nobody.
+            int cloaked;
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) != 0) cloaked = -1;
             return string.Format(
-                "window {0},{1}-{2},{3}; region kind {4} box {5},{6}-{7},{8}, on the screen {9},{10}-{11},{12}",
+                "window {0},{1}-{2},{3}; region kind {4} box {5},{6}-{7},{8}, on the screen {9},{10}-{11},{12}; shown={13} enabled={14} ex=0x{15:x8} cloaked={16}",
                 rect.Left, rect.Top, rect.Right, rect.Bottom, kind, box.Left, box.Top, box.Right, box.Bottom,
-                rect.Left + box.Left, rect.Top + box.Top, rect.Left + box.Right, rect.Top + box.Bottom);
+                rect.Left + box.Left, rect.Top + box.Top, rect.Left + box.Right, rect.Top + box.Bottom,
+                IsWindowVisible(hwnd), IsWindowEnabled(hwnd), GetWindowLongW(hwnd, -20), cloaked);
         }
 
         // One line per window, from the one at the point up to its top
@@ -232,13 +237,39 @@ function Test-HiddenDock([string]$Edge) {
         Skip-Case $what 'the dock did not hide by itself, so nothing could bring it out'
         return
     }
+    # A control, before any drag: the plain pointer rested on the same
+    # point. Run 51684211434 showed the hidden dock's strip under that
+    # point on every edge and Windows naming the desktop there all the
+    # same. Whether the dock comes out for the pointer in this very
+    # staging, and what Windows finds under it as it arrives, says whether
+    # that is the drag's or the strip's. A note, never a verdict.
+    $edge = Get-EdgePoint $Edge
+    Move-To $edge.X $edge.Y
+    $under = @([KaleoCi.DropProbe]::At($edge.X, $edge.Y))
+    $place = [KaleoCi.DropProbe]::Place((Get-DockHwnd))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $came = -1
+    while ($clock.ElapsedMilliseconds -le 1500) {
+        if (Test-DockIn) { $came = [int]$clock.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 20
+    }
+    Note "control, the plain pointer at $($edge.X),$($edge.Y): the dock $(if ($came -ge 0) { "came out after $came ms" } else { 'did not come out within 1.5 s' })"
+    Note "control, as the pointer arrived Windows found under it: $(if ($under.Count) { $under[0] } else { 'nothing' })"
+    Note "control, the hidden dock then: $place"
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+    $script:at = [pscustomobject]@{ X = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2); Y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2) }
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden again after the control' -Condition { -not (Test-DockIn) } | Out-Null
+    } catch {
+        Skip-Case $what 'the dock did not hide again after the pointer had been at its edge'
+        return
+    }
     $from = Get-LogLength
     if (-not (Start-Drag)) {
         Skip-Case $what "the drag did not begin: $((Get-Said) -join ', ')"
         Send-Button $false
         return
     }
-    $edge = Get-EdgePoint $Edge
     Move-To $edge.X $edge.Y
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $out = -1
