@@ -499,6 +499,10 @@ try {
                 $shown = @($all | Where-Object { $_.Current.Name -match 'carried by drag-hold' }).Count
             } catch { Note "the dock's content could not be read for the file's text: $($_.Exception.Message)" }
             Check ($shown -eq 0) "the file's own text is nowhere in the dock"
+            # A page that went anywhere starts a load, and the dock logs
+            # every one of its page's ("startup mark step=page_started").
+            $loads = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'step="?page_started' }).Count
+            Check ($loads -eq 0) "the dock's page did not start loading anything after the drop$(if ($loads) { " ($loads load(s) in the log)" })"
         }
         Write-HoldLog $from
         Save-Screen 'dropped'
