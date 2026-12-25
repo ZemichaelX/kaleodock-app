@@ -203,6 +203,22 @@ function Set-DockHide([string]$Mode) {
     return $was
 }
 
+# The File shelf pinned to the dock, as the dock's menu writes it: one more
+# widget in the saved layout, and its id in the list of those in the dock.
+# Returns the settings file's text as it was. The dock must not be running.
+function Add-ShelfTile {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $settings = $was | ConvertFrom-Json
+    if (-not $settings.PSObject.Properties['widgets']) { $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = @() }) }
+    $items = @($settings.widgets.items) + [pscustomobject]@{ id = 9001; kind = 'fileShelf'; size = 'S'; x = 24; y = 24 }
+    $settings.widgets | Add-Member -NotePropertyName items -NotePropertyValue $items -Force
+    $inDock = @(if ($settings.widgets.PSObject.Properties['dock']) { $settings.widgets.dock }) + 9001
+    $settings.widgets | Add-Member -NotePropertyName dock -NotePropertyValue $inDock -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    return $was
+}
+
 # Whether the dock is in view: hidden, its window is clipped to a strip a
 # few pixels deep at the screen's edge.
 function Test-DockIn {
@@ -569,12 +585,63 @@ try {
         Save-Screen 'two-windows'
     }
 
-    # KD-285, with "Hide the dock automatically" on: the dock starts again
-    # for it, then goes round the four edges.
+    # The drop the owner will try: a file onto the File shelf's tile in the
+    # dock parks it there. The dock starts again with the tile pinned and an
+    # empty shelf, and its settings and the shelf go back as they were.
+    Write-Host "== A file dropped on the File shelf's tile in the dock is parked there"
+    $parked = "a file dropped on the File shelf's tile"
     Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
     $edgeWas = Get-DockEdge
     Stop-Dock $dock $run.Process
     $run = $null
+    $shelfFile = Join-Path $script:DataDir 'shelf.json'
+    $shelfKept = "$shelfFile.kept-by-drag-hold"
+    if (Test-Path $shelfFile) { Move-Item $shelfFile $shelfKept -Force }
+    $settingsWas = Add-ShelfTile
+    try {
+        $env:KALEO_LOG = 'debug'
+        $run = Start-Dock $dock
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        $tile = Wait-AppButton '^File shelf' 15000
+        if ($null -eq $tile) {
+            Skip-Case $parked 'the dock never showed the File shelf tile that was pinned to it'
+        } else {
+            Note "the tile before the drop: '$($tile.Current.Name)'"
+            $on = Get-Centre $tile
+            $from = Get-LogLength
+            if (-not (Start-Drag)) {
+                Skip-Case $parked "the drag did not begin: $((Get-Said) -join ', ')"
+                Send-Button $false
+            } else {
+                Move-To $on.X $on.Y
+                Start-Sleep -Milliseconds 300
+                Write-DropChain $on.X $on.Y "on the File shelf's tile"
+                Send-Button $false
+                if (-not (Wait-Said '^ended')) {
+                    Skip-Case $parked "the drag did not end when the button was let go: $((Get-Said) -join ', ')"
+                } else {
+                    Note "the drag said: $((Get-Said | Where-Object { $_ -match '^ended' }) -join ', ')"
+                    $now = Wait-AppButton '^File shelf, 1 file' 5000
+                    Check ($null -ne $now) "the tile says 'File shelf, 1 file' within 5 s of the drop$(if ($null -eq $now) { ": it says '$((Get-Buttons (Get-DockHwnd) | Where-Object { $_.Current.Name -match '^File shelf' } | Select-Object -First 1).Current.Name)'" })"
+                    Check (Test-Path $shelfFile) 'the shelf kept the file (shelf.json is there)'
+                    $loads = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'step="?page_started' }).Count
+                    Check ($loads -eq 0) "the dock's page did not start loading anything after the drop$(if ($loads) { " ($loads load(s) in the log)" })"
+                }
+                Write-HoldLog $from
+                Save-Screen 'shelf-tile'
+            }
+        }
+    } finally {
+        if ($run) { try { Stop-Dock $dock $run.Process } catch { Fail "quit after the shelf's case: $($_.Exception.Message)" } }
+        $run = $null
+        Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $settingsWas -Encoding utf8NoBOM -NoNewline
+        Remove-Item $shelfFile -ErrorAction SilentlyContinue
+        if (Test-Path $shelfKept) { Move-Item $shelfKept $shelfFile -Force }
+    }
+
+    # KD-285, with "Hide the dock automatically" on: the dock starts again
+    # for it, then goes round the four edges.
     $hideWas = Set-DockHide 'always'
     $env:KALEO_LOG = 'debug'
     $run = Start-Dock $dock
