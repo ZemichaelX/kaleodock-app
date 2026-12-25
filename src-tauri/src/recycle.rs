@@ -658,7 +658,10 @@ fn held_now(app: &AppHandle) -> Held {
         panel: crate::panel::current().is_some(),
         previews: crate::preview::showing(),
         drag: crate::dock::dragging_now(),
-        keyboard: crate::shortcut::dock_in_front(app),
+        keyboard: app
+            .get_webview_window(crate::DOCK_LABEL)
+            .and_then(|dock| dock.is_focused().ok())
+            .unwrap_or(false),
     }
 }
 
