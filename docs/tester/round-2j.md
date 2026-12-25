@@ -802,3 +802,10 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 - **Four shorter memory runs: clean,** 60 and 90 minutes each by their own readings. 94.9 MB at most of 150, no stall. The storm runs held flat. **The hour in use was close:** 160302005538 grew by 0.095 MB a minute of private bytes over its last 40 minutes, limit 0.1 (144 to about 149 MB in the hour). It passed, but only the 5.5-hour run in use (160302005554) can say whether it levels off. Corrected: this line first said "no growth"; lane 2 pointed at the number.
 - Count: 47 green, 2 red (KD-386, KD-384), 4 running.
 - Left: the four long memory runs, two of them for KD-382. They started at 00:39 and end at about 06:20.
+
+## KD-357, A SLOW FIRST LOOK, THE CAUSE IS SHOWN (26 December, 02:45)
+
+- Memory job 160302005491 (33dcbd6a): the first look at the wallpaper took 1171 ms, 1169 of them reading its pixels. The dock was on screen 749 ms after its start, so by lane 4's times its text had the ink of Windows' theme for about 0.9 s and then changed. The second wave had one such look too (1090 ms). One in 45 jobs of this run.
+- The 17 s of job 160133229281 is **not** explained by this. It stays open, with line 73 of the real PC list.
+- No mend yet. Lane 4's idea is to start with the ink picked last time, which means a new saved value. The orchestrator is asked whether that comes before launch. My advice: after, unless line 73 shows it on the owner's PC.
+- The Design run for KD-358 and KD-384 is 51864548801 (9f03fc95), started 02:30.
