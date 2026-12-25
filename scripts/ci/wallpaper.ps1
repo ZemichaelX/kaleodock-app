@@ -7,9 +7,10 @@
 # says what is up (IDesktopWallpaper). The taskbar never waits for
 # it. Exits non-zero on any failure.
 #
-# The installer of this public repository has no wallpapers, and first shows
-# that a Scene then changes and says nothing. The rest runs the measurement
-# build in its place, which reads the list beside the pictures.
+# First the build as it is installed, with the pictures that came with it. The
+# rest runs the measurement build in its place, which reads the list beside
+# the pictures: first this repository's own, which has none (a build made
+# without the pack), then the made-up ones.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -226,7 +227,30 @@ $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
 
+$library = Join-Path (Split-Path $script:Dock) 'wallpapers'
+Record 'With the wallpapers that came with it, a Scene shows its own, and Alt+0 brings the user''s back' {
+    $brought = @(Get-ChildItem $library -Filter 'chill-*.jpg' -ErrorAction SilentlyContinue)
+    if (-not $brought) { $script:unjudged = 'this build was made without the pack'; return }
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    Send-SceneKey $Numbers.chill
+    Wait-Up $brought[0].FullName | Out-Null
+    Assert (Get-Owed) 'the journal should hold what was there'
+    Send-SceneKey 0
+    Assert-Mine
+    Stop-Dock $script:Dock $run.Process
+}
+
+New-Item -ItemType Directory -Force -Path $library | Out-Null
+Copy-Item (Join-Path $BenchDir 'kaleo-dock-bench.exe') $script:Dock -Force
+Copy-Item (Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\library.json') $library -Force
 Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
+    Assert (@((Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json).wallpapers).Count -eq 0) "the repository's own list should have none"
+    # The case before took the first Scene's hint.
+    $now = Read-Settings
+    $now.scenes.PSObject.Properties.Remove('keyHint')
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
@@ -239,18 +263,14 @@ Record 'With no wallpapers in the build, a Scene changes nothing and says nothin
     # The first Scene by its key has one toast on purpose, how to go back. It
     # is told apart by the line before it; a question would be a second one.
     $lines = @((Read-LogSince $at) -split "`n")
-    $hints = @($lines -match 'scenes: the first by its key; says how to go back').Count
+    $hints = @($lines -match 'scenes: the first by its key or by itself; says how to go back').Count
     $posted = @($lines -match 'notifications: posted')
     Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
     Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
     Stop-Dock $script:Dock $run.Process
 }
 
-# From here on with the made-up pictures: the measurement build reads their
-# list beside them.
-Copy-Item (Join-Path $BenchDir 'kaleo-dock-bench.exe') $script:Dock -Force
-$library = Join-Path (Split-Path $script:Dock) 'wallpapers'
-New-Item -ItemType Directory -Force -Path $library | Out-Null
+# From here on with the made-up pictures and their list.
 Copy-Item (Join-Path $Pictures '*.jpg'), (Join-Path $Pictures 'library.json') $library -Force
 
 Record 'A Scene shows its own, a Scene to a Scene never the user''s, Alt+0 brings it back' {
@@ -545,7 +565,7 @@ Record 'A picture whose file is gone: one question, once more after its time ran
     Assert (-not (Get-Owed)) 'there should be no journal'
     $asked = Get-Questions $at
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
-    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=true') 'the way back should be in the same toast'
+    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=Some\(Key\)') 'the way back should be in the same toast'
     Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
     Assert ((Get-ToastsSince $at) -eq 1) "one toast for both, there were $(Get-ToastsSince $at)"
     # Two things to read take their time: 12 seconds at least.
