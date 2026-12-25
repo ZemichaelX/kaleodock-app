@@ -41,9 +41,9 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
     HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, TranslateMessage,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST, WM_SYSCOMMAND,
-    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, SwitchToThisWindow,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST,
+    WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use ::windows::core::w;
 use tracing::{debug, info, warn};
@@ -58,7 +58,7 @@ use crate::apps::{
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
-use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
+use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
@@ -1510,8 +1510,25 @@ fn act_on_windows(state: &mut State, key: &str, action: WindowAction) {
     }
 }
 
+/// How long a window is given to be in front after the ask: a restore is
+/// posted to its own program, which answers in its own time.
+const FRONT_WAIT: Duration = Duration::from_millis(120);
+/// And after Windows' own switch, which restores the window itself.
+const SWITCH_WAIT: Duration = Duration::from_millis(250);
+/// How often the window in front is read while waiting.
+const FRONT_LOOK: Duration = Duration::from_millis(10);
+
 /// Brings a window to the front, restoring it if minimised, and records
-/// that the dock asked for it. Returns whether Windows agreed.
+/// that the dock asked for it. Returns whether it is in front now: read
+/// from Windows, not taken from its answer to the ask.
+///
+/// For the window of a program that runs as administrator (Task Manager)
+/// Windows says yes to the ask and does nothing, and it does not let a
+/// program with ordinary rights restore such a window at all. The click
+/// was then logged as "brought to the front" with nothing on the screen
+/// (KD-337). Where the window is not in front a moment after the ask, it
+/// is switched to the way Alt+Tab does it: Windows restores and activates
+/// it itself, whoever runs it.
 fn bring_forward(state: &mut State, window: u64) -> bool {
     let hwnd = hwnd_of(window);
     state.tracker.expect(window, false, Instant::now());
@@ -1521,10 +1538,36 @@ fn bring_forward(state: &mut State, window: u64) -> bool {
         let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
     }
     let agreed = crate::win::popup::take_foreground(hwnd);
-    if !agreed {
+    let mut front = agreed && comes_forward(state.own_pid, window, FRONT_WAIT);
+    if !front {
+        // SAFETY: plain call on a window handle; a stale handle just fails.
+        unsafe { SwitchToThisWindow(hwnd, true) };
+        front = comes_forward(state.own_pid, window, SWITCH_WAIT);
+        info!(
+            agreed,
+            front, "apps: the window was not in front after the ask; switched to as Alt+Tab does"
+        );
+    }
+    if !front {
         warn!("apps: Windows did not bring the window to the front");
     }
-    agreed
+    front
+}
+
+/// Waits up to `within` for `window` to be in front ([`came_forward`]).
+fn comes_forward(own_pid: u32, window: u64, within: Duration) -> bool {
+    let began = Instant::now();
+    loop {
+        // SAFETY: plain query on a window handle; a stale handle reads false.
+        let minimised = unsafe { IsIconic(hwnd_of(window)) }.as_bool();
+        if came_forward(front_now(own_pid), window, minimised) {
+            return true;
+        }
+        if began.elapsed() >= within {
+            return false;
+        }
+        std::thread::sleep(FRONT_LOOK);
+    }
 }
 
 /// Asks a window to close, as its title bar's close button would.

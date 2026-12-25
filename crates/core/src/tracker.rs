@@ -55,6 +55,18 @@ pub enum Front {
     Dock,
 }
 
+/// Whether `window` is in front, as a person would say it: it has the
+/// keyboard (a dialog of its own counts as it) and it is not minimised.
+///
+/// Windows saying yes to the ask is not that. For the window of a program
+/// that runs as administrator it says yes and does nothing: a click on
+/// Task Manager's icon was logged as "brought to the front" while the
+/// window stayed where it was (KD-337).
+#[must_use]
+pub fn came_forward(front: Front, window: u64, minimised: bool) -> bool {
+    front == Front::Window(window) && !minimised
+}
+
 /// What the dock asked Windows to do to a window, not confirmed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Expect {
@@ -430,6 +442,18 @@ pub fn decide(live: &Live, input: ClickInput) -> Decision {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_came_forward_only_when_it_has_the_keyboard_and_is_not_minimised() {
+        use super::{Front, came_forward};
+        assert!(came_forward(Front::Window(7), 7, false));
+        // Windows said yes and left it minimised (KD-337).
+        assert!(!came_forward(Front::Window(7), 7, true));
+        // Another window, the dock itself or nothing has the keyboard.
+        assert!(!came_forward(Front::Window(8), 7, false));
+        assert!(!came_forward(Front::Dock, 7, false));
+        assert!(!came_forward(Front::Nothing, 7, false));
+    }
+
     use super::*;
 
     fn seen(id: u64) -> Seen {
