@@ -513,3 +513,14 @@ Decided: from 7a367518 with [#402](https://github.com/ZemichaelX/kaleodock-app/p
 - **KD-373:** the red is accepted as one slow look of the runner. #403's timing is first seen in the full run on `next`, since this wave has no Scenes jobs. Line 78 stays.
 - **#390 at 668d476b, read:** the 18 windows at 150%, Dark, added in `design.ps1` alone, with the same checks as at 100 and 125%. Only the case is new, so what was tried on 9b735c78 still counts. Run 51830855714 is on 9b735c78 and shows 100 and 125% only.
 - **The third wave's merge at f0918dba is right** (7a367518 with #402, #401 and #390 at 9b735c78): the same tree as my own merge of these commits, so the results above count for it. #403 and 668d476b still to go on. Not run on Windows.
+
+## SITE #52 ([#52](https://github.com/ZemichaelX/kaleodock-site/pull/52), b34fcdc, on top of #51), 25 DECEMBER, 22:00
+
+Built here. 80 views as for #51 (10 sizes, before and after launch, the desktop, Focus, Stream and Chill), and the contrast tool at tablet sizes.
+
+- **KD-365: PASSED.** At 768x1024, 810x1080, 820x1180 and 834x1194 the hint stands 16 px above the Scenes keys and reads whole. Nothing overlaps in any of the 80 views.
+- **KD-354: PASSED.** The pale slice is gone. The front disc ends on its own curve at 1512x803 and in the square crop; its far edge is soft when enlarged, and at real size it reads as a disc.
+- **KD-364: PASSED.** Chill's stones have no pale rim.
+- **KD-363: three of the four texts PASSED, one STILL FAILING.** All Scenes, 0 failing at 820x1180 before and after launch, 768x1024 after and 1194x834 before. The chip at 1024x768 passes. What is left is the dock's "ENG" over Code at 1024x768: 4.43 where 4.5 is asked, the same before and after launch. The text already has the brightest ink, so only a darker ground helps. As a remainder S4.
+
+Not looked at: 1194x834 after launch and CI's five sizes for contrast, the preview on Vercel, Safari, a real tablet.
