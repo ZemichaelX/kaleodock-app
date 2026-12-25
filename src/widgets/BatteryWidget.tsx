@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { Switch } from "../design/Switch";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
 
 /** The battery as the dock sends it: every field present. */
@@ -215,7 +216,7 @@ export function marks(now: Date, format: (date: Date) => string): { at: number; 
     const at = 1 - minutesAgo / DAY;
     const label = format(mark);
     // "6:00 pm" is wider than "18:00", and must end before "Now".
-    if (at >= 0.08 && at <= (label.length > 5 ? 0.81 : 0.86)) found.unshift({ at, label });
+    if (at >= 0.08 && at <= (label.length > 5 ? 0.79 : 0.82)) found.unshift({ at, label });
     mark.setHours(mark.getHours() - 6);
   }
   return found;
@@ -293,7 +294,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
             <span className="kd-w-label kd-batt-primary">{view ? timeLine(view) : ""}</span>
           </span>
           {/* "100%" is wide: the gauge keeps its distance. */}
-          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={100} radius={10} /> : null}
+          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={99} radius={10} /> : null}
         </span>
       </div>
     );
@@ -352,16 +353,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
         <span className="kd-batt-panel">
           <span className="kd-batt-saver">
             <span className="kd-w-title kd-batt-primary">Battery saver</span>
-            <button
-              type="button"
-              role="switch"
-              className="kd-toggle"
-              aria-checked={view?.saver ?? false}
-              aria-label="Battery saver, in Windows Settings"
-              onClick={openSaver}
-            >
-              <span className="kd-toggle-knob" />
-            </button>
+            <Switch on={view?.saver ?? false} label="Battery saver, in Windows Settings" onChange={openSaver} />
           </span>
           <span className="kd-batt-health kd-w-label">
             <span>Health</span>

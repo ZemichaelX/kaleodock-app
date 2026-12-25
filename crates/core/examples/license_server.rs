@@ -15,8 +15,10 @@
 //!   read on every request. Its first word is the answer: `token` (a fresh
 //!   30-day token), `revoked`, `refunded` (`revoked` with the refund for its
 //!   reason), `invalid_key`, `not_activated`,
-//!   `device_limit`, `unavailable`, or `reactivate` (`validate` says `not_activated`,
-//!   `activate` gives a token). A number after it is how many seconds the
+//!   `device_limit`, `unavailable`, or one of three for a PC with no spot,
+//!   whose `validate` says `not_activated`: `reactivate` (`activate` gives a
+//!   token), `full` (`activate` says `device_limit`) and `support` (support
+//!   took this PC off, and `activate` gives a token). A number after it is how many seconds the
 //!   site's clock is from this PC's: `token -5184000` is what a PC sees
 //!   whose own clock is 60 days ahead. Each request is printed as one line:
 //!   its action and the answer, never the key.
@@ -187,7 +189,9 @@ fn answer(stream: &TcpStream, answers: &str) {
         .unwrap_or_default();
     let word = match (word, action.as_str()) {
         ("reactivate", "activate") => "token",
-        ("reactivate", _) => "not_activated",
+        ("reactivate" | "full", "validate") => "not_activated",
+        ("full", _) => "device_limit",
+        ("support", "activate") => "token",
         (word, _) => word,
     };
     // As the site answers: src/lib/server/licenseApi.ts, licenseStore.ts.
@@ -208,6 +212,11 @@ fn answer(stream: &TcpStream, answers: &str) {
         "not_activated" => (
             "404 Not Found",
             r#"{"ok":false,"error":"not_activated","devices":{"used":1,"max":3}}"#.to_owned(),
+        ),
+        "support" => (
+            "404 Not Found",
+            r#"{"ok":false,"error":"not_activated","reason":"support","devices":{"used":1,"max":3}}"#
+                .to_owned(),
         ),
         "device_limit" => (
             "409 Conflict",

@@ -783,7 +783,7 @@ const parts: Partial<WidgetsCore> = {
     readUsage: () => Promise.resolve(usage()),
     find: {
       quick: () => Promise.resolve([]),
-      files: () => Promise.resolve([]),
+      files: () => Promise.resolve({ found: [], all: true }),
       open: nothing,
       web: nothing,
     },

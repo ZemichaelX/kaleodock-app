@@ -104,6 +104,7 @@ function Quiet({ size, calendar, core, news, folders: fixed, today, onFolders }:
         {folders?.length === 0 ? (
           <TextButton
             icon="folder"
+            wide={size === "S"}
             onClick={() => {
               void core.exports?.addFolder();
             }}

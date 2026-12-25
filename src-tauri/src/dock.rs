@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch};
+use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
@@ -255,6 +256,8 @@ struct DockController {
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
     fullscreen: bool,
+    /// When the screen went off, if it is off (KD-224).
+    display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
     fullscreen_watch: FullscreenWatch,
     /// Looks posted and not yet heard: at most one at a time.
@@ -464,6 +467,15 @@ pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));
 }
 
+/// Holds Esc (`on`) for the Windows taskbar tile, while Enter on it has the
+/// taskbar up with the keyboard in it, or gives it back. Never while an
+/// app is dragged: that Esc is the drag's. Main thread only.
+pub fn tile_escape(on: bool) {
+    if !dragging_now() {
+        with_dock(|dock| dock.catch_escape(on));
+    }
+}
+
 /// An app is being dragged now.
 static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -598,6 +610,7 @@ pub fn start(
         arrival: Arrival::Hidden,
         shadow_deferred: false,
         fullscreen: false,
+        display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
         fullscreen_looks_out: 0,
         reloading: false,
@@ -954,9 +967,9 @@ impl DockController {
         note_shell_answers();
         let seen = self.fullscreen_seen();
         info!(
-            shell = seen.shell,
+            state = cover::shell_state(),
             window = seen.window,
-            "dock: Windows said a full-screen app opened"
+            "dock: Windows said a full-screen app opened; its own word and the dock's look"
         );
         self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() });
     }
@@ -964,7 +977,13 @@ impl DockController {
     /// Windows said the full-screen app closed. A window that still fills
     /// the screen keeps the dock back until it goes.
     fn fullscreen_closed(&mut self) {
-        let filled = self.fullscreen && self.fullscreen_seen().window;
+        let seen = self.fullscreen_seen();
+        info!(
+            state = cover::shell_state(),
+            window = seen.window,
+            "dock: Windows said the full-screen app closed; its own word and the dock's look"
+        );
+        let filled = self.fullscreen && seen.window;
         if filled {
             info!(
                 "dock: Windows said the full-screen app closed, but an app still fills the screen"
@@ -1014,7 +1033,7 @@ impl DockController {
     fn fullscreen_step(&mut self, heard: FullscreenHeard) {
         let (watch, step) = self.fullscreen_watch.step(heard, self.fullscreen);
         self.fullscreen_watch = watch;
-        kaleo_core::win::apps::watch_fullscreen(watch == FullscreenWatch::Watching);
+        kaleo_core::win::apps::watch_fullscreen(watch.hears_windows());
         match step {
             FullscreenStep::Set(open) => self.set_fullscreen(open),
             FullscreenStep::LookIn(ms) => self.look_for_fullscreen(ms),
@@ -1023,6 +1042,8 @@ impl DockController {
                 self.look_for_fullscreen(ms);
             }
             FullscreenStep::StayOnTop => {
+                // It keeps guarding: a game that fills the screen later
+                // still gets it (KD-211, round 2B).
                 // Owner's PC on 5b3b640: after Windows took a Win+T, a
                 // plain window covered the dock until a display change
                 // put it back on top, with nothing logged.
@@ -1057,6 +1078,36 @@ impl DockController {
         }
     }
 
+    /// What is looked at again after the PC was away: Keep awake whose time
+    /// ran out ends, a wallpaper that was due comes up, a moment that began
+    /// or ended is seen, and the clock is read again.
+    fn woke(&mut self) {
+        crate::keep_awake::check();
+        crate::wallpapers::woke();
+        crate::moments::woke();
+        crate::local::time_set::look(&self.app);
+    }
+
+    /// The screen went off or on. On laptops with Modern Standby Windows
+    /// may never send the resume message: the screen coming on after a
+    /// while off counts as waking up too (KD-224).
+    fn display_seen(&mut self, on: bool) {
+        if !on {
+            self.display_off_at.get_or_insert_with(Instant::now);
+            return;
+        }
+        let Some(off_at) = self.display_off_at.take() else {
+            return;
+        };
+        if screen_on_is_a_wake(off_at.elapsed()) {
+            info!(
+                off_s = off_at.elapsed().as_secs(),
+                "dock: the screen is on again after a while; looking again as after a wake"
+            );
+            self.woke();
+        }
+    }
+
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
@@ -1065,6 +1116,11 @@ impl DockController {
                 }
             }
             ShellEvent::DisplayChanged => {
+                // A menu or panel open now would keep its old pixels at a
+                // new scale, cut off and away from its tile (KD-220): it
+                // closes, as for a change of edge.
+                crate::menu::close_now();
+                crate::panel::close_now();
                 self.own_change();
                 self.place();
                 self.fullscreen_ask("the screens changed");
@@ -1089,7 +1145,7 @@ impl DockController {
             }
             ShellEvent::FullscreenStirred => {
                 kaleo_core::win::apps::fullscreen_looked();
-                if self.fullscreen_watch == FullscreenWatch::Watching {
+                if self.fullscreen_watch.hears_windows() {
                     self.fullscreen_look();
                 }
             }
@@ -1108,13 +1164,7 @@ impl DockController {
                     taskbar.reassert();
                 });
                 self.place();
-                // A Keep awake whose time ran out while the PC slept ends now.
-                crate::keep_awake::check();
-                // A wallpaper that was due meanwhile comes up now.
-                crate::wallpapers::woke();
-                // And a moment that began or ended meanwhile is seen now.
-                crate::moments::woke();
-                crate::local::time_set::look(&self.app);
+                self.woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}
@@ -1159,11 +1209,17 @@ impl DockController {
             ShellEvent::Display(on) => {
                 crate::recycle::sight_changed(&self.app, Change::Display(on));
                 crate::widgets::sight_changed(Change::Display(on));
+                self.display_seen(on);
             }
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,
                 // it holds at most this one press.
                 self.catch_escape(false);
+                // The Windows taskbar tile holds Esc too, while Enter on
+                // it has the taskbar up with the keyboard in it.
+                if crate::windows_tray::escape(self.hwnd) {
+                    return;
+                }
                 info!("drag: Esc pressed, the drag is cancelled");
                 crate::ipc::drag_escape(&self.app);
             }

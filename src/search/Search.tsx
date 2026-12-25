@@ -27,12 +27,13 @@ import {
   itemsOf,
   labelOf,
   linesOf,
+  menuOf,
   moved,
   primaryOf,
   viewOf,
   windowCount,
 } from "./results";
-import type { Choice, Found, Item, View } from "./results";
+import type { Action, Choice, Found, Item, View } from "./results";
 import "./Search.css";
 
 /** The card's height in Figma (689:64611), less where the screen has no room. */
@@ -190,6 +191,35 @@ function SearchCard({ core, panel }: CardProps) {
   const current = at >= 0 ? items[at] : undefined;
   const optionId = (item: Item) => `${ids}-${item.id}`;
   const shown = panel.stage === "show";
+  // An app's menu ("Pin to dock"), where it opens in the card.
+  const [menu, setMenu] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    /** Opened by the menu key: its row shows the keyboard's ring. */
+    keyed: boolean;
+  } | null>(null);
+  const menuItem = menu
+    ? items.find((item) => item.id === menu.id)
+    : undefined;
+  const offered = menuOf(menuItem);
+  const menuOpen = offered !== null;
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    // Typing goes to the field again.
+    input.current?.focus();
+  }, []);
+  /** Opens `item`'s menu at a point of the window, kept inside the card. */
+  const openMenu = (item: Item, x: number, y: number, keyed: boolean) => {
+    const card = root.current?.getBoundingClientRect();
+    if (!card || !menuOf(item)) return;
+    setMenu({
+      id: item.id,
+      keyed,
+      x: Math.max(8, Math.min(x - card.left, card.width - MENU_WIDTH - 8)),
+      y: Math.max(8, Math.min(y - card.top, card.height - MENU_HEIGHT - 8)),
+    });
+  };
 
   useEffect(() => {
     // It took the keyboard: typing goes to the field.
@@ -204,14 +234,16 @@ function SearchCard({ core, panel }: CardProps) {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        close();
+        // Esc closes the menu first, then search.
+        if (menuOpen) closeMenu();
+        else close();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [close]);
+  }, [close, closeMenu, menuOpen]);
 
   const choose = useCallback(
     (choice: Choice) => {
@@ -248,6 +280,19 @@ function SearchCard({ core, panel }: CardProps) {
       event.preventDefault();
       setKeyed(true);
       setSelected(moved(at, step, items.length));
+    } else if (
+      event.key === "ContextMenu" ||
+      (event.key === "F10" && event.shiftKey)
+    ) {
+      // The menu key: the chosen row's menu, under the row.
+      event.preventDefault();
+      const row = current
+        ? document.getElementById(optionId(current))?.getBoundingClientRect()
+        : undefined;
+      if (current && row) {
+        setKeyed(true);
+        openMenu(current, row.left + 24, row.bottom - 4, true);
+      }
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (current) choose(primaryOf(current));
@@ -292,6 +337,10 @@ function SearchCard({ core, panel }: CardProps) {
       onChoose={() => {
         setSelected(at);
         choose(primaryOf(item));
+      }}
+      onMenu={(x, y) => {
+        setSelected(at);
+        openMenu(item, x, y, false);
       }}
     />
   );
@@ -422,7 +471,127 @@ function SearchCard({ core, panel }: CardProps) {
       </div>
       {body}
       {view.kind !== "none" && <p className="search-hint">{hintOf(current)}</p>}
+      {menu && menuItem && offered && (
+        <RowMenu
+          label={linesOf(menuItem).title}
+          action={offered}
+          x={menu.x}
+          y={menu.y}
+          keyed={menu.keyed}
+          onChoose={() => {
+            choose(offered.choice);
+            closeMenu();
+          }}
+          onClose={closeMenu}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * The click a press is about to become is taken away, once. A press that
+ * closes a menu does nothing else, as in Windows' own menus: without this
+ * the menu closed on the press and the click still reached the row under
+ * it, which opened that app (KD-287). A press that never becomes a click
+ * (the pointer let go elsewhere) leaves nothing behind: the next press
+ * starts afresh.
+ */
+function swallowItsClick() {
+  const eat = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("click", eat, { capture: true, once: true });
+  // Not heard for the press that is under way: only for the next one.
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      window.removeEventListener("click", eat, true);
+    },
+    { capture: true, once: true },
+  );
+}
+
+/** The row's menu is one row of the app's menu in the dock (src/menu/Menu.css). */
+const MENU_WIDTH = 184;
+const MENU_HEIGHT = 40;
+
+interface RowMenuProps {
+  /** The app it is for: what Narrator reads for the menu. */
+  label: string;
+  action: Action;
+  x: number;
+  y: number;
+  keyed: boolean;
+  onChoose: () => void;
+  onClose: () => void;
+}
+
+/**
+ * An app's menu in Start search: "Pin to dock" or "Unpin from dock". It is
+ * drawn in the card, not as a window of its own, so search keeps the
+ * keyboard and stays open. It takes the keyboard while it is open; Esc,
+ * Tab, a press elsewhere and losing the keyboard close it.
+ */
+function RowMenu({
+  label,
+  action,
+  x,
+  y,
+  keyed,
+  onChoose,
+  onClose,
+}: RowMenuProps) {
+  const row = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    row.current?.focus();
+  }, []);
+  useEffect(() => {
+    const onPress = (event: PointerEvent) => {
+      if (event.target instanceof Node && box.current?.contains(event.target))
+        return;
+      // The press only closes the menu: the click it becomes goes with
+      // it, and never opens the app it landed on (KD-287).
+      if (event.button === 0) swallowItsClick();
+      onClose();
+    };
+    window.addEventListener("pointerdown", onPress, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+    };
+  }, [onClose]);
+  return (
+    <div
+      ref={box}
+      className="search-menu"
+      role="menu"
+      aria-label={label}
+      data-keyed={keyed ? "" : undefined}
+      style={{ left: `${String(x)}px`, top: `${String(y)}px` }}
+      onKeyDown={(event) => {
+        if (event.key === "Tab") {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+      }}
+    >
+      <button
+        ref={row}
+        type="button"
+        role="menuitem"
+        className="menu-row search-menu-row"
+        onClick={onChoose}
+        onBlur={onClose}
+      >
+        <Icon name={action.icon} size={16} />
+        <span className="search-menu-label">{action.label}</span>
+      </button>
+    </div>
   );
 }
 
@@ -435,6 +604,8 @@ interface RowProps {
   keyed: boolean;
   icon: string | undefined;
   onChoose: () => void;
+  /** A right-click on it, at this point of the window. */
+  onMenu: (x: number, y: number) => void;
 }
 
 function ResultRow({
@@ -445,6 +616,7 @@ function ResultRow({
   keyed,
   icon,
   onChoose,
+  onMenu,
 }: RowProps) {
   const { title, detail } = linesOf(item);
   return (
@@ -461,6 +633,11 @@ function ResultRow({
         event.preventDefault();
       }}
       onClick={onChoose}
+      onContextMenu={(event) => {
+        // Never the browser's own menu; an app's row has ours.
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
+      }}
     >
       <Picture item={item} icon={icon} size={tile ? 32 : 28} />
       {tile ? (

@@ -27,7 +27,7 @@ pub use act::{
     show, take_dropped, unpin,
 };
 #[cfg(windows)]
-pub use found::{known, own_folders, read};
+pub use found::{known, media_folders, own_folders, read, written_folders};
 
 const MINUTE: i64 = 60_000;
 

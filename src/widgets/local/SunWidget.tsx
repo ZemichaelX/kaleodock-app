@@ -91,10 +91,10 @@ export function SunWidget({ size, calendar, search, takeKeyboard, home: fixedHom
   if (!home.spot) {
     return (
       <div className="kl" data-size={size}>
-        <Head big icon="sunrise" title={size === "S" ? "Sunrise" : "Sunrise and sunset"} />
+        <Head icon="sunrise" title={size === "S" ? "Sunrise" : "Sunrise and sunset"} />
         <span className="kd-w-label kl-say">Set your city to see the sun&rsquo;s times.</span>
         <span className="kl-foot">
-          <TextButton onClick={open}>Set city</TextButton>
+          <TextButton primary onClick={open}>Set city</TextButton>
         </span>
       </div>
     );
@@ -109,7 +109,7 @@ export function SunWidget({ size, calendar, search, takeKeyboard, home: fixedHom
   const place = `${home.name ?? ""}. Change city`;
   const head = (text: string) => (
     <button type="button" className="kl-plain" aria-label={`${text}, ${place}`} title={home.name ?? undefined} onClick={open}>
-      <Head big icon="sunrise" title={text} />
+      <Head icon="sunrise" title={text} />
     </button>
   );
   // The other of today's two, once the next one is the big figure.

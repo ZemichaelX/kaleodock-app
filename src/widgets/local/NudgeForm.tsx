@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
-import { Asked, Field, Form, Head, Toggle } from "./parts";
+import { Switch } from "../../design/Switch";
+import { Asked, Field, Form, Head } from "./parts";
 import type { GlyphName } from "./Glyph";
 
 interface Asking {
@@ -60,7 +61,7 @@ export function NudgeForm({ size, icon, title, numbers, sound, takeKeyboard, onS
           </Asked>
         ))}
         <Asked words="Sound">
-          <Toggle on={on} label="Sound" onChange={setOn} />
+          <Switch on={on} label="Sound" onChange={setOn} />
         </Asked>
       </Form>
     </div>

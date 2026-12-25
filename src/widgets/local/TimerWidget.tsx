@@ -157,7 +157,7 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
           </span>
         </button>
         <button type="button" className="kl-plain kl-centre" aria-label={`${verb} ${nameOf(main)}, ${clockOf(rest)} left`} onClick={toggle}>
-          <Ring px={88} stroke={6} share={rest / main.length}>
+          <Ring px={88} stroke={8} share={rest / main.length}>
             <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{over ? "Done" : on || ready(main) ? of : "Paused"}</span>
           </Ring>
@@ -187,18 +187,15 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
   if (size === "M") {
     return (
       <div className="kl kl-timer" data-size="M">
-        <Head icon="timer" title="Timer" />
+        <Head icon="hourglass" title="Timer" />
         <span className="kl-beside">
-          <Ring px={88} stroke={7} share={rest / main.length}>
+          <Ring px={88} stroke={8} share={rest / main.length}>
             <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{of}</span>
           </Ring>
           <span className="kl-stack">
             <button type="button" className="kl-plain kl-stack" aria-label={`${nameOf(main)}, ${status}. New timer`} onClick={() => { setEditing(true); }}>
-              <span className="kl-title kd-w-label">
-                <Glyph name="hourglass" size={16} />
-                <span dir="auto">{nameOf(main)}</span>
-              </span>
+              {main.name === "" ? null : <span className="kd-w-label kl-cut" dir="auto">{main.name}</span>}
               <span className="kd-w-title">{status}</span>
             </button>
             <span className="kl-actions">
@@ -251,7 +248,7 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
       <span className="kl-actions kl-quick">
         <span className="kd-w-label">Quick start</span>
         {QUICK.map((minutes) => (
-          <ChipButton key={minutes} icon="timer" onClick={() => { start("", minutes * MINUTE); }}>
+          <ChipButton key={minutes} icon="hourglass" onClick={() => { start("", minutes * MINUTE); }}>
             {`${String(minutes)} min`}
           </ChipButton>
         ))}

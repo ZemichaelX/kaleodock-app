@@ -286,6 +286,7 @@
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #2a5bba;
 }
 
 :root {
@@ -309,7 +310,7 @@
   --kd-state-up: #0f6340;
   --kd-state-down: #9a2b18;
   --kd-accent-text: var(--kd-accent-text-on-light);
-  --kd-accent-mark: var(--kd-accent-base);
+  --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
   --kd-github-level-1: #9be9a8;
   --kd-github-level-2: #40c463;
@@ -320,7 +321,7 @@
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
   --kd-page-line: #16181b1a;
-  --kd-accent-on-mark: var(--kd-accent-on);
+  --kd-accent-on-mark: #f4f1ea;
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;
@@ -410,6 +411,7 @@
   --kd-rim-prism-side: #7fd8c64d;
   --kd-rim-prism-bottom: #7fd8c60f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #1b6a5d;
 }
 
 [data-scene="game"] {
@@ -424,6 +426,7 @@
   --kd-rim-prism-side: #ff9b824d;
   --kd-rim-prism-bottom: #ff9b820f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #bc1424;
 }
 
 [data-scene="stream"] {
@@ -438,6 +441,7 @@
   --kd-rim-prism-side: #c6f24e4d;
   --kd-rim-prism-bottom: #c6f24e0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #4b680d;
 }
 
 [data-scene="chill"] {
@@ -452,6 +456,7 @@
   --kd-rim-prism-side: #f5b39a4d;
   --kd-rim-prism-bottom: #f5b39a0f;
   --kd-accent-on-chip: #1c1210;
+  --kd-accent-mark-on-light: #97431a;
 }
 
 [data-scene="night"] {
@@ -466,6 +471,7 @@
   --kd-rim-prism-side: #ffd99a4d;
   --kd-rim-prism-bottom: #ffd99a0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #815209;
 }
 
 [data-scene="code"] {
@@ -480,6 +486,7 @@
   --kd-rim-prism-side: #cfc8ff4d;
   --kd-rim-prism-bottom: #cfc8ff0f;
   --kd-accent-on-chip: #14102e;
+  --kd-accent-mark-on-light: #5a47cc;
 }
 
 [data-scene="create"] {
@@ -494,6 +501,7 @@
   --kd-rim-prism-side: #ffc2d84d;
   --kd-rim-prism-bottom: #ffc2d80f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #ab2c60;
 }
 
 [data-scene="desktop"] {
@@ -508,6 +516,7 @@
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #2a5bba;
 }
 
 [data-tone="light"] {
@@ -531,7 +540,7 @@
   --kd-state-up: #0f6340;
   --kd-state-down: #9a2b18;
   --kd-accent-text: var(--kd-accent-text-on-light);
-  --kd-accent-mark: var(--kd-accent-base);
+  --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
   --kd-github-level-1: #9be9a8;
   --kd-github-level-2: #40c463;
@@ -542,7 +551,7 @@
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
   --kd-page-line: #16181b1a;
-  --kd-accent-on-mark: var(--kd-accent-on);
+  --kd-accent-on-mark: #f4f1ea;
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;

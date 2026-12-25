@@ -6,7 +6,8 @@
 //   node license-api.mjs <folder>
 //
 // In <folder>: `ready.json` ({port, publicKey}) once it listens, `mode.txt`
-// (read at each request: ok, full, unavailable or silent) and
+// (read at each request: ok, full, unavailable or silent; full: other PCs
+// have every spot) and
 // `requests.jsonl`, one line a request.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -37,17 +38,24 @@ function token(deviceId) {
   return `${body}.${sign(null, Buffer.from(body), privateKey).toString("base64url")}`;
 }
 
+// Whether this PC has a spot on the key. As licenseStore.ts: `validate`
+// never gives one, `activate` does while one is free.
+let here = true;
+
 function answer(action, deviceId) {
-  switch (mode()) {
-    case "full":
-      return [409, { error: "device_limit", devices: { used: 3, max: 3 } }];
-    case "unavailable":
-      return [503, { error: "unavailable" }];
-    default:
-      return action === "deactivate"
-        ? [200, { ok: true, released: true, devices: { used: 0, max: 3 } }]
-        : [200, { ok: true, token: token(deviceId), devices: { used: 1, max: 3 } }];
+  const now = mode();
+  if (now === "unavailable") return [503, { error: "unavailable" }];
+  if (now === "full") here = false;
+  const devices = () => ({ used: now === "full" ? 3 : Number(here), max: 3 });
+  if (action === "deactivate") {
+    const released = here;
+    here = false;
+    return [200, { ok: true, released, devices: devices() }];
   }
+  if (action === "validate" && !here) return [404, { ok: false, error: "not_activated", devices: devices() }];
+  if (!here && now === "full") return [409, { ok: false, error: "device_limit", devices: devices() }];
+  here = true;
+  return [200, { ok: true, token: token(deviceId), devices: devices() }];
 }
 
 const server = createServer((request, response) => {

@@ -14,15 +14,19 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
-use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, WIN32_FIND_DATAW};
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_DIRECTORY, GetDriveTypeW, WIN32_FIND_DATAW,
+};
 use windows::Win32::System::Com::StructuredStorage::{
     CreateILockBytesOnHGlobal, IStorage, StgOpenStorageOnILockBytes,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistStream, STGM_READ, STGM_SHARE_EXCLUSIVE,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    IPersistStream, STGM_READ, STGM_SHARE_EXCLUSIVE,
 };
 use windows::Win32::System::SystemServices::{SFGAO_FOLDER, SFGAO_STREAM};
 use windows::Win32::UI::Shell::Common::IObjectArray;
@@ -38,8 +42,10 @@ use windows::core::{HSTRING, Interface};
 use super::shell::{display_name, execute, expand, take_string};
 use super::windows::property_string;
 use crate::jumplist::{
-    Category, ItemKind, Known, app_id_hash, custom_destinations, item_kind, pinned_streams,
+    Category, ItemKind, Known, app_id_hash, custom_destinations, drive_root, is_unc, item_kind,
+    last_part, looks_like_folder, pinned_streams,
 };
+use crate::one_read::Reads;
 use crate::outside;
 
 /// The most items shown: pinned, in each category, and tasks.
@@ -102,9 +108,44 @@ pub fn open(item: &JumpOpen) -> windows::core::Result<()> {
     execute(&item.file, arguments, directory, false)
 }
 
+/// The reads of jump lists that are going, one per app at most.
+static READS: LazyLock<Reads<JumpList>> = LazyLock::new(Reads::default);
+
+/// The jump list of the app with this `AppUserModelID`, if Windows hands
+/// it over within `wait`; `None` when it doesn't, and the menu opens
+/// without it. Never on the caller's thread: Windows reads the list, and a
+/// recent file on a network share that no longer answers can hold that
+/// read for as long as Windows waits for the share (KD-281: the read ran
+/// on the apps thread, the menu never opened, and every other click on the
+/// dock waited behind it). A read that is still going for this app is
+/// waited on; a second one is never started beside it.
+#[must_use]
+pub fn read_within(app_id: &str, wait: Duration) -> Option<JumpList> {
+    let id = app_id.to_owned();
+    READS.read(app_id, wait, move || {
+        // SAFETY: first COM call on a fresh thread that ends after the read.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        read(&id, Instant::now() + wait)
+    })
+}
+
+/// Whether `path` is on another computer: a UNC path, or a drive Windows
+/// has as a network drive. `GetDriveTypeW` asks this PC about the drive
+/// letter; it does not go to the network.
+fn on_network(path: &str) -> bool {
+    /// `GetDriveTypeW`: a network drive.
+    const DRIVE_REMOTE: u32 = 4;
+    is_unc(path)
+        || drive_root(path).is_some_and(|root| {
+            // SAFETY: plain call with a NUL-terminated string.
+            let kind = unsafe { GetDriveTypeW(&HSTRING::from(root.as_str())) };
+            kind == DRIVE_REMOTE
+        })
+}
+
 /// The jump list of the app with this `AppUserModelID`. Stops loading items
 /// once `deadline` passes.
-pub fn read(app_id: &str, deadline: Instant) -> JumpList {
+fn read(app_id: &str, deadline: Instant) -> JumpList {
     let mut list = JumpList::default();
     let Some(folder) = recent_folder() else {
         list.groups.push(known(app_id, Known::Recent));
@@ -214,10 +255,18 @@ fn document_list(app_id: &str, kind: APPDOCLISTTYPE, max: u32) -> Vec<JumpItem> 
             // SAFETY: `at` is below the array's count. Links (tasks) are
             // not shell items and are skipped.
             let item: IShellItem = unsafe { array.GetAt(at) }.ok()?;
+            // The path is in the item itself. Its name and whether it is
+            // a folder are questions to the file's own folder: for one on
+            // a network share they are not asked, and its path answers.
             let file = display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING)?;
+            let (name, folder) = if on_network(&file) {
+                (last_part(&file).to_owned(), looks_like_folder(&file))
+            } else {
+                (display_name(&item, SIGDN_NORMALDISPLAY)?, is_folder(&item))
+            };
             Some(JumpItem {
-                name: display_name(&item, SIGDN_NORMALDISPLAY)?,
-                kind: item_kind(&file, "", is_folder(&item), false),
+                name,
+                kind: item_kind(&file, "", folder, false),
                 open: JumpOpen {
                     file,
                     arguments: String::new(),
@@ -379,11 +428,16 @@ fn link_item(bytes: &[u8], task: bool) -> Option<JumpItem> {
     let directory = unsafe { link.GetWorkingDirectory(&mut buffer) }
         .map(|()| expand(&buffer_string(&buffer)))
         .unwrap_or_default();
-    let item = link_target(&link);
+    // A shortcut to something on a network share: nothing is asked about
+    // its target, and what the shortcut itself keeps answers (KD-281).
+    let remote = path.as_deref().is_some_and(on_network);
+    let item = if remote { None } else { link_target(&link) };
     let file = path.or_else(|| {
         item.as_ref()
             .and_then(|item| display_name(item, SIGDN_DESKTOPABSOLUTEPARSING))
     })?;
+    // A target known only by its ID list may be on a share too.
+    let item = item.filter(|_| !on_network(&file));
     let folder = find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0
         || item.as_ref().is_some_and(is_folder);
     let name = title

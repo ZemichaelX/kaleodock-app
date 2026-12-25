@@ -257,7 +257,8 @@ function WidgetPage({
         </p>
         <Button
           primary
-          disabled={toDock && (!docks || inDock)}
+          disabled={toDock && !docks}
+          off={toDock && inDock}
           describedby={textId}
           onClick={() => {
             core.add(kind, place);
