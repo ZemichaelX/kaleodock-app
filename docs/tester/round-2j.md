@@ -438,3 +438,7 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 **Decided by the orchestrator (25 December, 20:42).** Lane 5 mends KD-371 in a pull request of its own, not in the running second wave. Settings and the license window get the check the popups have. Where the blur is black both go solid, and one black blur found anywhere settles it for all and is remembered. Where it is real, nothing changes in the look. The missing pictures come with it: Settings in Dark, the license window in Dark at 125% and at text sizes 150% and 200%.
 
 To check when it comes: a look at Settings or the license window must not drop the one at an open menu, or KD-368 is back. #401 (KD-370) lands with the next wave. #390 waits for run 51820434339 and for "switcher" in IN_WINDOW.
+
+## #390 WITH THE SECOND WAVE IN IT (c9d25475), 25 DECEMBER, 20:45
+
+**The merge is right.** Against a plain merge of 7a367518 and 8897750d only `popup_blur.rs` differs: "switcher" stands in both lists, and #399's test names it. On this commit 4,056 page tests and 1,233 core tests are green, and the app compiles for Windows with its tests. Not run on Windows, so KD-344, 345 and 358 are **not passed**: run 51820434339 on 8897750d is the first to show pictures.
