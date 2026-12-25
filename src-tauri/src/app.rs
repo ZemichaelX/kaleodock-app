@@ -652,7 +652,7 @@ fn say_it_could_not_start() {
     #[cfg(all(windows, not(feature = "bench")))]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
-            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
         };
         use windows::core::{HSTRING, w};
         // SAFETY: plain strings that outlive the call; no owner window.
@@ -661,7 +661,10 @@ fn say_it_could_not_start() {
                 None,
                 &HSTRING::from(why),
                 w!("Kaleo Dock"),
-                MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+                // In front (KD-320): no window of ours is there to own it,
+                // and a start by Windows or the installer may not be given
+                // the foreground, so it stays above the others regardless.
+                MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
             );
         }
     }
