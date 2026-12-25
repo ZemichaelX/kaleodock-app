@@ -1,7 +1,6 @@
 /* The Settings window (Figma 653:47347): 960 by 658 with corners of 20, in
    Surface mode Guard, since it stays open over whatever is behind it. The
-   blur is the window's. `.kd-set[data-tone]` sets the cover over the tokens'
-   own, and Surface mode Solid still wins (same weight, later in order). */
+   blur is the window's. */
 
 html:has(.kd-set),
 body:has(.kd-set) {
@@ -11,19 +10,18 @@ body:has(.kd-set) {
   overflow: hidden;
 }
 
-.kd-set[data-tone] {
-  --kd-surface-cover: var(--kd-glass-guard);
-}
-
 /* It can be moved over anything, so its cover can't be picked from what is
    behind it: enough that its texts have 4.5:1 and its marks in the accent
    (a switch, a ring, the open page's bar) 3:1 over the darkest and the
-   brightest window. Guard's own 62% (Light) and 55% (Dark) leave a mark at 2.6:1. */
-.kd-set[data-tone="light"] {
+   brightest window. Guard's own 62% (Light) and 55% (Dark) leave a mark at 2.6:1.
+
+   Not in Surface mode Solid, and that is said here: this file is loaded with
+   the window, after the tokens, so at the same weight it would win (KD-371). */
+html:not([data-surface="solid"]) .kd-set[data-tone="light"] {
   --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 85%);
 }
 
-.kd-set[data-tone="dark"] {
+html:not([data-surface="solid"]) .kd-set[data-tone="dark"] {
   --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 83%);
 }
 
