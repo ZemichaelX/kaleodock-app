@@ -194,34 +194,43 @@ Record 'A dock whose mirror finds no tray shows the tile by itself' {
         # the dock hid it (win/rehide.rs). So each show is timed, and the
         # dock's own lines about it are counted and printed.
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $looks = 0; $upFor = 0; $upSince = -1
+        $looks = 0; $upFor = 0; $upSince = -1; $inRow = 0
         $shows = New-Object System.Collections.Generic.List[object]
         while ($clock.ElapsedMilliseconds -lt 2000) {
             $looks++
             $now = [int]$clock.ElapsedMilliseconds
             if (Test-TaskbarUp) {
                 $upFor++
+                $inRow++
                 if ($upSince -lt 0) { $upSince = $now }
             } elseif ($upSince -ge 0) {
-                $shows.Add([pscustomobject]@{ At = $upSince; Ms = $now - $upSince })
-                $upSince = -1
+                $shows.Add([pscustomobject]@{ At = $upSince; Ms = $now - $upSince; Looks = $inRow })
+                $upSince = -1; $inRow = 0
             }
             Start-Sleep -Milliseconds 20
         }
-        if ($upSince -ge 0) { $shows.Add([pscustomobject]@{ At = $upSince; Ms = [int]$clock.ElapsedMilliseconds - $upSince }) }
+        if ($upSince -ge 0) { $shows.Add([pscustomobject]@{ At = $upSince; Ms = [int]$clock.ElapsedMilliseconds - $upSince; Looks = $inRow }) }
+        $lines = (Read-LogSince $at) -split "`n"
+        $held = @($lines | Where-Object { $_ -match 'windows taskbar tile: the taskbar is held up' }).Count
+        $answered = @($lines | Where-Object { $_ -match 'taskbar: Windows showed it again' })
+        $longest = 0
+        foreach ($show in $shows) { if ($show.Looks -gt $longest) { $longest = $show.Looks } }
         if ($shows.Count) {
-            $lines = (Read-LogSince $at) -split "`n"
-            $held = @($lines | Where-Object { $_ -match 'windows taskbar tile: the taskbar is held up' }).Count
-            $answered = @($lines | Where-Object { $_ -match 'taskbar: Windows showed it again' })
             $pointer = [System.Windows.Forms.Cursor]::Position
             $box = if ($script:tile) { "$($script:tile.Current.BoundingRectangle)" } else { 'no tile' }
-            $each = ($shows | ForEach-Object { "at $($_.At) ms for at most $($_.Ms) ms" }) -join '; '
+            $each = ($shows | ForEach-Object { "at $($_.At) ms in $($_.Looks) look(s) in a row, for at most $($_.Ms) ms" }) -join '; '
             Write-Host "  the taskbar was up in $upFor of $looks looks over 2 s after the tile came: $each; the pointer is at $($pointer.X),$($pointer.Y), the tile at $box"
             Write-Host "  the dock's log since its start: the tile held the taskbar up $held time(s); Windows showed the taskbar again and the dock hid it $($answered.Count) time(s)"
             $answered | Select-Object -Last 10 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
             $lines | Where-Object { $_ -match 'windows taskbar tile|taskbar|tray icons|WARN|ERROR' } | Select-Object -Last 25 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
         }
-        Assert ($shows.Count -eq 0) 'the taskbar stays hidden while nobody points at the tile, for two seconds after it came'
+        # The orchestrator's ruling, 25 Dec (passed on by KD Tester): a
+        # show the dock's hook answered passes, with ONE look as the limit.
+        # A show seen in two looks in a row fails, whoever made it,
+        # because the owner sees a flash too. Looks are 20 ms apart.
+        Assert ($held -eq 0) "the tile holds the taskbar up only for a pointer or the keyboard, and neither was on it: its log says it held the taskbar up $held time(s)"
+        Assert ($longest -le 1) "the taskbar stays hidden while nobody points at the tile, for two seconds after it came: it was up in $longest looks in a row"
+        Assert ($shows.Count -le $answered.Count) "a taskbar seen up for an instant has to be Windows' own show, which the dock hides and says in its log: seen $($shows.Count) time(s), said $($answered.Count) time(s)"
     } finally {
         Stop-Dock $bench $run.Process
     }
