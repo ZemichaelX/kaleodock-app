@@ -654,3 +654,17 @@ Picture (left dock, 150 %: M before, M now, S now, L now, and M at 200 % now): `
 ## KD-357, THE CAUSE, FIRST STEP ([#411](https://github.com/ZemichaelX/kaleodock-app/pull/411), 677c01ba)
 
 Lane 4 searched the 33 jobs of the second wave: one first look at the wallpaper took 1.1 s, and all of it was reading the picture, not asking Windows (11 ms). That doesn't prove the long look of job 160133229281 was the same. #411 changes nothing the user sees: the log line names each step with its time, without a path or a file name. Read here, and it compiles for Windows on top of tonight's landing. KD-357 stays open until such a line names the slow step.
+
+## KD-380, THE MEND READ AND TESTED ([#412](https://github.com/ZemichaelX/kaleodock-app/pull/412), 9f912553)
+
+Read, 47 tests of the Do not disturb rules pass here (one of them mine), it compiles for Windows and merges clean on tonight's landing. Not run on Windows, so not passed.
+
+- **It does what was asked:** while Windows has only garbage after Kaleo's own switch, the name goes out again, three times at most. If the note says the last change was Kaleo's, it also goes out at the next start. After a switch by hand nothing is sent.
+- **If Windows never takes the name:** Kaleo waits 1.8 s in all (my own test), just inside Quit's two seconds with 0.2 s left for Windows. It then leaves the note for the next start, so nothing is lost.
+- **Limit, said in the pull request:** a switch in Windows' own settings that Windows garbles while Kaleo isn't running can't be told from Kaleo's own.
+
+## LAUNCH REHEARSAL, FIRST HALF (lane 5, 74731ce4)
+
+Everything before the Windows build is gone through. It wasn't repeated here. The rest needs two release builds. `release.yml` isn't on `main` yet, so no tag builds anything until the pull request for 1.0.0 brings it.
+
+**KD-381, S4, site. "About 30 seconds" to install doesn't hold for a PC without WebView2.** The home page's Install step and the thank-you page before launch say it (read on main, 535af3cf). On such a PC the installer first fetches about 300 MB: about 1 minute at 50 Mbit/s and 4 at 10 Mbit/s, by lane 5's sums. Windows 11 has WebView2 already; an older Windows 10 may not. Wanted: one short line that says so, on the install page at least.
