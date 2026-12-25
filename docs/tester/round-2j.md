@@ -40,10 +40,10 @@
 | Installer | Its pages read well, for one account and for two | Windows, `next` |
 | First start | The dock copies the taskbar's pins. The taskbar hides only after the dock has drawn twice | Code. The first-start job was still running |
 | Trial | "Free trial: 7 days left", day 1 of 7 | Page |
-| First Scene | The toast names the Scene. Its empty widgets say what to do: "Set your city to see the weather", "Nothing playing, Play music in any app" | Page |
+| First Scene | The toast shows the Scene's icon and says "Alt+0 goes back to your desktop." The Scene's empty widgets say what to do: "Set your city to see the weather", "Nothing playing, Play music in any app" | Page |
 | First widget | Pick one, choose S, M, L or Dock, then "Add to the desktop". The text says where it goes and that you can drag it | Page |
 | The dock's menu | Has "Scenes" beside "Widgets" now, with Quit Kaleo Dock at the end | Code |
-| Settings | All ten pages, light and dark, two window heights: nothing cut, no errors. First time I could see Scenes and Wallpapers | Page |
+| Settings | All ten pages, light and dark: nothing cut, no errors. Scenes and Wallpapers for the first time, at two window heights | Page |
 | Quit | The taskbar comes back. The user's own wallpaper came back after every way out (24 of 24 cases) | Windows, `next` |
 | Start again | The Scene that was on comes on again with its picture and Do Not Disturb. Its focus timer doesn't restart, on purpose | Code |
 
