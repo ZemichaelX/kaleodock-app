@@ -672,3 +672,13 @@ Everything before the Windows build is gone through. It wasn't repeated here. Th
 ## THE LANDING, SECOND TRY, 25 DECEMBER, 23:15
 
 20c5d204 is right: the plain merge with the four extra pull requests (tree 1252d776) and the one generated line, the same file as made here. #412, #411 and #385's last commit merge clean on top (tree 70889e7c) and wait for the orchestrator's yes. Two of the four long memory runs have ended green, two are still going.
+
+## GO FOR THE LANDING, 25 DECEMBER, 23:20
+
+The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn't wait for the last two memory runs.
+
+- **The whole landing is green here:** tree 321825cc compiles for Windows, 1235 and 120 Rust tests, 4071 page tests and the type check pass.
+- **Memory, 330 minutes each:** left alone 83.4 MB at most and no growth, in use 92 MB at most and +0.01 MB a minute (both logs read by me). In use with recycles 108.4 MB at most, by lane 2.
+- **KD-382, not judged, lane 2.** That the page recycle holds over 5.5 hours in the layout the app ships with. The runs so far used three page processes instead of one, and the check saw only the last recycle, because the app starts a new log at 1 MB. #395's newer commit 52fec23c mends both checks; read here, it holds. Place: the two recycle runs of tonight's full run.
+- **Site:** no pill behind ENG. A little more cover on the dock's glass in Code until ENG has 4.5 to 1. KD-381's sentence goes into the install guide. Both in #52.
+- **Release:** the rehearsal's second half comes after the full run is read. Nothing gets published, no 1.0.0 tag, no `release.yml` on `main` before the owner says launch.
