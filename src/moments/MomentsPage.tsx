@@ -8,9 +8,9 @@ import {
 } from "./SmartMoments";
 
 /**
- * Settings > Smart moments: the card, with the switches as the core keeps
+ * Settings > Smart moments: the rows, with the switches as the core keeps
  * them. It reads them when it opens and saves each change at once. Until
- * they are read the card shows every moment off, which is how they start,
+ * they are read the page shows every moment off, which is how they start,
  * and takes no change, so a click cannot write over what is saved.
  */
 export function MomentsPage({
@@ -42,7 +42,6 @@ export function MomentsPage({
 
   return (
     <>
-      {/* The heading of the card in Figma (476:30609) is the page's own here, as on every Settings page. */}
       <PageHead
         title="Smart moments"
         text="Small things Kaleo Dock does for you. Each one tells you in a notification, never on the Island, and has its own switch."

@@ -44,8 +44,18 @@ function Record([string]$Name, [scriptblock]$Body) {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         Write-Host "PASS $Name"
     } catch {
-        $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
-        Write-Host "::error::FAIL $Name : $_"
+        # This script's own question to Windows went unanswered after every
+        # try (Quiet.cs): nothing Kaleo did was judged. Not a failure of the
+        # app, and never a pass: it is counted and named at the end.
+        $own = $null
+        for ($e = $_.Exception; $null -ne $e -and $null -eq $own; $e = $e.InnerException) { if ($e -is [KaleoCi.QuietUnreadable]) { $own = $e } }
+        if ($null -ne $own) {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'NOT JUDGED'; Detail = $own.Message })
+            Write-Host "::error::NOT JUDGED $Name : $($own.Message)"
+        } else {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
+            Write-Host "::error::FAIL $Name : $_"
+        }
         if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 30 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -92,6 +102,20 @@ function Get-ReadNow {
     if ($said -notmatch '^Microsoft\.QuietHoursProfile\.[A-Za-z0-9]+$') { $said = "$($said.Length) characters: $(($said.ToCharArray() | ForEach-Object { '{0:x4}' -f [int]$_ }) -join ' ')" }
     return "This script reads Windows' profile as $said ($($timer.ElapsedMilliseconds) ms)"
 }
+# What Windows saved, byte by byte: nobody documents its shape. While its
+# object says garbage this is all Kaleo has to go by, and in run 51580033475
+# there was no name in it that Kaleo could use.
+function Show-SavedQuiet([string]$When) {
+    $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
+    $keys = @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)
+    if (-not $keys) { Write-Host "  saved ${When}: nothing" }
+    foreach ($key in $keys) {
+        $data = $key.GetValue('Data')
+        $bytes = if ($data -is [byte[]]) { "$($data.Length) bytes: $([Convert]::ToHexString($data))" } else { 'no bytes' }
+        Write-Host "  saved ${When}, in $($key.PSChildName): $bytes"
+    }
+}
+
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
     $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -100,6 +124,7 @@ function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
     } catch {
         # Whether Windows says garbage to everybody, or only to Kaleo.
         Write-Host "  not in time: ${What}. $(Get-ReadNow)"
+        Show-SavedQuiet 'at that moment'
         $log = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $log) { Select-String -Path $log -SimpleMatch 'a profile name that can''t be read' | Select-Object -Last 4 | ForEach-Object { Write-Host "  watchdog: $($_.Line)" } }
         throw
@@ -338,7 +363,7 @@ function Wait-TileSettled([string]$State) {
 
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
@@ -387,7 +412,7 @@ if (-not $Stall) {
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
         [KaleoCi.Quiet]::Set($Off)
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -397,7 +422,7 @@ if (-not $Stall) {
             Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -505,7 +530,9 @@ if (-not $Stall) {
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
         Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Show-SavedQuiet 'while it is on'
         Stop-Everything $run
+        Show-SavedQuiet 'with Kaleo gone'
         Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
         Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
         $at = Get-LogLength
@@ -530,12 +557,7 @@ if (-not $Stall) {
             Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
             Stop-Everything $run
             Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
-            # What Windows saved, byte by byte: nobody documents its shape.
-            $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
-            foreach ($key in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
-                $data = $key.GetValue('Data')
-                if ($data -is [byte[]]) { Write-Host "  saved in $($key.PSChildName), $($data.Length) bytes: $([Convert]::ToHexString($data))" } else { Write-Host "  no bytes in $($key.PSChildName)" }
-            }
+            Show-SavedQuiet 'while it is on'
             Set-Content -Path $words -Value 'garbled' -NoNewline
             $run = Start-QuietDock
             Wait-Quiet 'off again, the journal gone' 30000 {
@@ -980,7 +1002,7 @@ if ($Stall -eq 'uninstall') {
         Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should be back once uninstall finishes (has $([KaleoCi.Quiet]::Get()))"
         Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
         Set-Content -Path $script:StallFile -Value 0 -NoNewline
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 }
@@ -1034,4 +1056,8 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
 "### Do Not Disturb $(if ($Stall) { "while Windows stalls ($Stall)" } else { 'and Warm screen' })`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $OutDir 'quiet.json')
+$unjudged = @($results | Where-Object Result -eq 'NOT JUDGED')
+$failed = @($results | Where-Object Result -eq 'FAIL')
+Write-Host "Do Not Disturb: $(@($results | Where-Object Result -eq 'pass').Count) case(s) passed, $($failed.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { ": $(($unjudged | ForEach-Object Test) -join '; ')" })"
+# A case that judged nothing is not a pass.
 if ($results | Where-Object Result -ne 'pass') { exit 1 }

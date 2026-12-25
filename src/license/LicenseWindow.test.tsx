@@ -142,6 +142,69 @@ describe("LicenseWindow", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("License key"));
   });
 
+  // KD-185: whoever works by keyboard lost the focus at every step.
+  it("keeps the keyboard's place while a key is checked", async () => {
+    let answer: (outcome: ActivateOutcome) => void = () => undefined;
+    const core = {
+      ...fakeCore(trial),
+      activate: vi.fn(
+        () =>
+          new Promise<ActivateOutcome>((done) => {
+            answer = done;
+          }),
+      ),
+    };
+    render(<LicenseWindow core={core} view={trial} />);
+    const field = screen.getByLabelText<HTMLInputElement>("License key");
+    fireEvent.change(field, { target: { value: "KD-7Q4M-2XRT-9HCP-MW3B" } });
+    const button = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Activate",
+    });
+    const press = () => {
+      button.focus();
+      fireEvent.click(button);
+    };
+    const say = async (outcome: ActivateOutcome) => {
+      await act(async () => {
+        answer(outcome);
+        await Promise.resolve();
+      });
+    };
+
+    press();
+    expect(button.textContent).toBe("Activating");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    // Neither a second press nor Enter in the field asks twice.
+    fireEvent.click(button);
+    fireEvent.submit(document.getElementById("kd-lic-form") ?? field);
+    expect(core.activate).toHaveBeenCalledTimes(1);
+
+    // Refused: back to the field, where it is put right.
+    await say("offline");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(document.activeElement).toBe(field);
+
+    // The user went elsewhere while it worked: they stay there.
+    press();
+    const close = screen.getByRole("button", { name: "Close" });
+    close.focus();
+    await say("offline");
+    expect(document.activeElement).toBe(close);
+
+    // Taken: on to Start Kaleo Dock, which reads the news with it.
+    press();
+    await say("done");
+    const start = screen.getByRole("button", { name: "Start Kaleo Dock" });
+    expect(document.activeElement).toBe(start);
+    const said = (start.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "");
+    expect(said[0]).toBe("You’re all set");
+    expect(said[1]).toContain("Kaleo Dock is active on this PC.");
+  });
+
   it("shows the trial's days, the meter and the key field", () => {
     const core = fakeCore(trial);
     render(<LicenseWindow core={core} view={trial} />);
@@ -436,13 +499,18 @@ describe("a saved key the site has to check", () => {
     render(<LicenseWindow core={core} view={full} />);
     expect(title()).toBe("Your key is on 3 other PCs");
     expect(screen.queryByText(/Connect once/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(
-      screen.getByRole("button", { name: "Trying" }).hasAttribute("disabled"),
-    ).toBe(true);
+    const again = screen.getByRole("button", { name: "Try again" });
+    again.focus();
+    fireEvent.click(again);
+    // At work it takes no second press, and keeps the keyboard's focus.
+    expect(again.textContent).toBe("Trying");
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(again);
+    expect(document.activeElement).toBe(again);
     await settle();
     expect(core.check).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(again.textContent).toBe("Try again");
+    expect(document.activeElement).toBe(again);
     await activate("KD-2222-3333-4444-5555");
     expect(core.activate).toHaveBeenCalledWith("KD-2222-3333-4444-5555");
   });
@@ -697,5 +765,15 @@ describe("key characters", () => {
 
   it("counts PCs", () => {
     expect(pcs({ used: 1, max: 3 })).toBe("1 of 3 PCs");
+  });
+});
+
+describe("the window's foot", () => {
+  it("has its links in one colour, the ended trial's too (KD-260)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/license/license.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // The text colour, not background-color (KD-276).
+    const links = [...css.matchAll(/([^{}]*\.kd-lic-link[^{}]*)\{([^{}]*)\}/g)].filter((rule) => /(^|\s)color:/.test(rule[2] ?? ""));
+    expect(links.map((rule) => [rule[1]?.trim(), /(?:^|\s)color: ([^;]+)/.exec(rule[2] ?? "")?.[1]])).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
   });
 });

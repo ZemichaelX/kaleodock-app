@@ -22,8 +22,13 @@ export function batteryLine(battery: Battery, control: ControlView | null): stri
   return left ? `About ${duration(left)} left` : "Working out the time left";
 }
 
-/** The first tile: Wi-Fi, or Ethernet while a wired connection is in use. */
+/**
+ * The first tile: Wi-Fi, or Ethernet while a wired connection is in use. A
+ * PC without Wi-Fi that is online some other way says that; one with Wi-Fi
+ * keeps its switch.
+ */
 export type NetworkTile =
+  | { kind: "online"; name: string; detail: string }
   | { kind: "ethernet"; detail: string }
   | { kind: "wifi"; on: boolean; detail: string };
 
@@ -32,6 +37,9 @@ export function networkTile(network: Network, wifi: ControlView["wifi"]): Networ
     const detail = { internet: "Connected", local: "No internet", none: "Not connected" }[network.link];
     return { kind: "ethernet", detail };
   }
+  if (network?.state === "online" && wifi === null) {
+    return { kind: "online", name: network.cellular ? "Cellular" : "Internet", detail: "Connected" };
+  }
   const on = wifi === "on" || (wifi === null && network !== null && network.state !== "off");
   if (!on) return { kind: "wifi", on: false, detail: "Off" };
   switch (network?.state) {
@@ -39,6 +47,8 @@ export function networkTile(network: Network, wifi: ControlView["wifi"]): Networ
       return { kind: "wifi", on, detail: network.name || "Connected" };
     case "connecting":
       return { kind: "wifi", on, detail: "Connecting" };
+    case "online":
+      return { kind: "wifi", on, detail: "Not in use" };
     default:
       return { kind: "wifi", on, detail: "Not connected" };
   }

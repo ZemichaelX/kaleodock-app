@@ -1209,7 +1209,7 @@ $script:loweredSameLevel = $false
 # windows printed yet (once a run, to read a try with a move against).
 $script:cleanGoneShown = $false
 try {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $installed = Find-InstalledDock
     if (-not $Lowered) {
         # A first start on a cold profile stalls for about a second while
@@ -1244,7 +1244,9 @@ try {
         if (Test-Path $webViewDir) {
             $failures.Add('the WebView2 folder could not be removed before the install, so who makes it first was not judged')
         } else {
+            $began = Get-Date
             $setup = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
+            $null = $setup.Handle
             $warmer = $null
             $clock = [Diagnostics.Stopwatch]::StartNew()
             while (-not $setup.HasExited -and $clock.Elapsed.TotalMinutes -lt 3) {
@@ -1256,6 +1258,7 @@ try {
                 Start-Sleep -Milliseconds 50
             }
             if (-not $setup.HasExited) { $failures.Add('the installer (/S) had not ended after 3 minutes') }
+            else { $null = Confirm-Install $setup $Installer $began $clock.ElapsedMilliseconds }
             $line = if (Test-Path $installLog) { "$(Get-Content $installLog -Raw)".Trim() } else { '' }
             $made = Test-Path $webViewDir
             Note "The installer, run by this job with $((Get-Level $PID).Token): install.log says '$line'; the WebView2 folder is $(if ($made) { 'there' } else { 'not there' }) after it."
@@ -1277,8 +1280,12 @@ try {
         $offset = Get-LogLength
         # The installer alone is waited for: -Wait would also wait for the
         # dock it launches, which stays.
+        $began = Get-Date
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
+        $null = $setup.Handle
         if (-not $setup.WaitForExit(180000)) { $failures.Add('the installer (/S /R) had not ended after 3 minutes') }
+        else { $null = Confirm-Install $setup $Installer $began $clock.ElapsedMilliseconds }
         $launched = $null
         try {
             Wait-Until -TimeoutMs 40000 -What 'the dock the installer launched' -Condition {

@@ -37,7 +37,7 @@ function Head({ children }: { children?: ReactNode }) {
   return (
     <span className="shelf-head">
       <span className="shelf-title">
-        <ShelfIcon name="tray-add" size={20} />
+        <ShelfIcon name="tray-add" size={16} />
         <span>File shelf</span>
       </span>
       {children}

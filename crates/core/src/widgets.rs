@@ -129,9 +129,24 @@ pub enum WidgetKind {
     NetlifyDeploys,
 }
 
-/// Netlify's client ID for the app, from the build's environment.
-const fn netlify_client() -> Option<&'static str> {
-    option_env!("KALEO_NETLIFY_CLIENT_ID")
+/// The services a build can sign in to. Each needs the app's client ID
+/// there, from the build's environment; without it nobody could connect, so
+/// the widgets that need the sign-in are held back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SignIns {
+    github: bool,
+    netlify: bool,
+}
+
+/// This build's.
+const SIGN_INS: SignIns = SignIns {
+    github: is_set(option_env!("KALEO_GITHUB_CLIENT_ID")),
+    netlify: is_set(option_env!("KALEO_NETLIFY_CLIENT_ID")),
+};
+
+/// A repository variable that isn't set reaches the build empty.
+const fn is_set(id: Option<&str>) -> bool {
+    matches!(id, Some(id) if !id.is_empty())
 }
 
 impl WidgetKind {
@@ -345,17 +360,21 @@ impl WidgetKind {
     /// Whether the menu and the widget library offer it, in this build.
     #[must_use]
     pub fn offered(self) -> bool {
-        self.offered_with(netlify_client())
+        self.offered_with(SIGN_INS)
     }
 
     /// Vercel deploys is hidden until after launch: its sign-in needs a
-    /// server-side exchange we haven't built. Netlify deploys is hidden in
-    /// a build without the app's client ID, where nobody could sign in.
-    fn offered_with(self, netlify_client: Option<&str>) -> bool {
+    /// server-side exchange we haven't built. The GitHub widgets and Netlify
+    /// deploys are hidden in a build that can't sign in there.
+    const fn offered_with(self, sign_ins: SignIns) -> bool {
         match self {
             Self::VercelDeploys => false,
-            // A repository variable that isn't set reaches the build empty.
-            Self::NetlifyDeploys => netlify_client.is_some_and(|id| !id.is_empty()),
+            Self::NetlifyDeploys => sign_ins.netlify,
+            Self::GithubStreak
+            | Self::GithubPulls
+            | Self::GithubChecks
+            | Self::GithubStars
+            | Self::BuildStatus => sign_ins.github,
             _ => true,
         }
     }
@@ -635,14 +654,14 @@ impl WidgetLayout {
     /// saving it would lose them.
     #[must_use]
     pub fn shown(&self) -> Self {
-        self.shown_with(netlify_client())
+        self.shown_with(SIGN_INS)
     }
 
-    fn shown_with(&self, netlify_client: Option<&str>) -> Self {
+    fn shown_with(&self, sign_ins: SignIns) -> Self {
         let (waiting, items): (Vec<_>, Vec<_>) = self
             .items
             .iter()
-            .filter(|item| item.kind.offered_with(netlify_client))
+            .filter(|item| item.kind.offered_with(sign_ins))
             .copied()
             .partition(|item| self.waiting.contains(&item.id));
         let offered = |id: &&u32| items.iter().chain(&waiting).any(|item| item.id == **id);
@@ -660,13 +679,13 @@ impl WidgetLayout {
     /// The widgets this build holds back, by id.
     #[must_use]
     pub fn held(&self) -> Vec<u32> {
-        self.held_with(netlify_client())
+        self.held_with(SIGN_INS)
     }
 
-    fn held_with(&self, netlify_client: Option<&str>) -> Vec<u32> {
+    fn held_with(&self, sign_ins: SignIns) -> Vec<u32> {
         self.items
             .iter()
-            .filter(|item| !item.kind.offered_with(netlify_client))
+            .filter(|item| !item.kind.offered_with(sign_ins))
             .map(|item| item.id)
             .collect()
     }
@@ -700,21 +719,21 @@ impl WidgetLayout {
     /// off its edge back on, gives those held back until now a free place,
     /// then those waiting. Returns whether there is something to save.
     pub fn arrange(&mut self, area: (i32, i32)) -> bool {
-        self.arrange_with(netlify_client(), area)
+        self.arrange_with(SIGN_INS, area)
     }
 
-    fn arrange_with(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
-        let fitted = self.fit(netlify_client, area);
-        let back = self.bring_back(netlify_client, area);
-        let settled = self.settle_with(netlify_client, area);
+    fn arrange_with(&mut self, sign_ins: SignIns, area: (i32, i32)) -> bool {
+        let fitted = self.fit(sign_ins, area);
+        let back = self.bring_back(sign_ins, area);
+        let settled = self.settle_with(sign_ins, area);
         fitted || back || settled
     }
 
     /// Widgets held back until now are drawn again: one whose place was
     /// taken meanwhile makes way, and the widget that took it stays.
     /// Widgets the user laid over each other are left alone.
-    fn bring_back(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
-        let held = self.held_with(netlify_client);
+    fn bring_back(&mut self, sign_ins: SignIns, area: (i32, i32)) -> bool {
+        let held = self.held_with(sign_ins);
         if held == self.held_back {
             return false;
         }
@@ -722,8 +741,8 @@ impl WidgetLayout {
         back.retain(|id| !self.held_back.contains(id) && !self.waiting.contains(id));
         for id in back {
             // Two that come back over each other: the first one moves.
-            if self.covered(id, netlify_client).next().is_some() {
-                self.make_way(id, &[], netlify_client, area);
+            if self.covered(id, sign_ins).next().is_some() {
+                self.make_way(id, &[], sign_ins, area);
             }
         }
         true
@@ -733,13 +752,13 @@ impl WidgetLayout {
     /// nearest to where each was. For after every change that can make
     /// room. Returns whether any came back.
     pub fn settle(&mut self, area: (i32, i32)) -> bool {
-        self.settle_with(netlify_client(), area)
+        self.settle_with(SIGN_INS, area)
     }
 
-    fn settle_with(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
+    fn settle_with(&mut self, sign_ins: SignIns, area: (i32, i32)) -> bool {
         let before = self.waiting.len();
         for id in self.waiting.clone() {
-            self.place(id, None, netlify_client, area);
+            self.place(id, None, sign_ins, area);
         }
         self.waiting.len() != before
     }
@@ -753,7 +772,7 @@ impl WidgetLayout {
         if size > item.size {
             return Placing::Refused;
         }
-        if self.place(id, Some(size), netlify_client(), area) {
+        if self.place(id, Some(size), SIGN_INS, area) {
             return Placing::Placed;
         }
         let others = self.shown().items;
@@ -777,14 +796,14 @@ impl WidgetLayout {
         &mut self,
         id: u32,
         size: Option<WidgetSize>,
-        netlify_client: Option<&str>,
+        sign_ins: SignIns,
         area: (i32, i32),
     ) -> bool {
-        let others = self.shown_with(netlify_client).items;
+        let others = self.shown_with(sign_ins).items;
         let Some(item) = self
             .items
             .iter_mut()
-            .find(|item| item.id == id && item.kind.offered_with(netlify_client))
+            .find(|item| item.id == id && item.kind.offered_with(sign_ins))
         else {
             return false;
         };
@@ -1003,7 +1022,7 @@ impl WidgetLayout {
     /// and keeps its home; one pushed onto another by that makes way.
     /// Returns whether there is something to save. One that isn't drawn
     /// keeps its place.
-    fn fit(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
+    fn fit(&mut self, sign_ins: SignIns, area: (i32, i32)) -> bool {
         let before = self.clone();
         // The widgets that may be over another now, in the order they take
         // their places: those that come home, those pushed in, then those
@@ -1022,7 +1041,7 @@ impl WidgetLayout {
             back.retain(|id| !waited.contains(id));
         }
         let own = self.clone();
-        let drawn = own.shown_with(netlify_client).items;
+        let drawn = own.shown_with(sign_ins).items;
         for item in &mut self.items {
             if !drawn.contains(item) {
                 back.retain(|id| *id != item.id);
@@ -1047,7 +1066,7 @@ impl WidgetLayout {
             if own.home(*id).is_none()
                 && let Some(item) = own.items.iter().find(|item| item.id == *id)
             {
-                let over = own.covered(*id, netlify_client);
+                let over = own.covered(*id, sign_ins);
                 self.homes.push(Home {
                     id: *id,
                     x: item.x,
@@ -1067,10 +1086,10 @@ impl WidgetLayout {
             // Pushed together, the earlier one keeps its place.
             later.retain(|other| *other != id);
             let over = self
-                .covered(id, netlify_client)
+                .covered(id, sign_ins)
                 .any(|other| !self.together(id, other) && !later.contains(&other));
             if over
-                && !self.make_way(id, &later, netlify_client, area)
+                && !self.make_way(id, &later, sign_ins, area)
                 && let Some(home) = self.home(id).cloned()
                 && let Some(item) = self.items.iter_mut().find(|item| item.id == id)
             {
@@ -1102,9 +1121,9 @@ impl WidgetLayout {
     }
 
     /// The drawn widgets that `id` lies over or under.
-    fn covered(&self, id: u32, netlify_client: Option<&str>) -> impl Iterator<Item = u32> {
+    fn covered(&self, id: u32, sign_ins: SignIns) -> impl Iterator<Item = u32> {
         let place = self.items.iter().find(|item| item.id == id).copied();
-        self.shown_with(netlify_client)
+        self.shown_with(sign_ins)
             .items
             .into_iter()
             .filter(move |other| {
@@ -1120,14 +1139,8 @@ impl WidgetLayout {
     /// Moves `id` to the nearest place clear of every other drawn widget but
     /// those placed `later`. With none it waits for room, and the answer is
     /// `false`.
-    fn make_way(
-        &mut self,
-        id: u32,
-        later: &[u32],
-        netlify_client: Option<&str>,
-        area: (i32, i32),
-    ) -> bool {
-        let mut others = self.shown_with(netlify_client).items;
+    fn make_way(&mut self, id: u32, later: &[u32], sign_ins: SignIns, area: (i32, i32)) -> bool {
+        let mut others = self.shown_with(sign_ins).items;
         others.retain(|item| item.id != id && !later.contains(&item.id));
         let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
             return false;
@@ -1214,6 +1227,15 @@ fn clamp(x: i32, y: i32, size: WidgetSize, area: (i32, i32)) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NONE: SignIns = SignIns {
+        github: false,
+        netlify: false,
+    };
+    const NETLIFY: SignIns = SignIns {
+        netlify: true,
+        ..NONE
+    };
 
     const AREA: (i32, i32) = (1920, 1032);
 
@@ -1419,21 +1441,51 @@ mod tests {
     }
 
     #[test]
-    fn vercel_is_held_back_and_netlify_without_its_client_id() {
-        let held = |client: Option<&str>| -> Vec<WidgetKind> {
+    fn vercel_is_held_back_and_what_this_build_cannot_sign_in_to() {
+        let held = |client: SignIns| -> Vec<WidgetKind> {
             WidgetKind::ALL
                 .into_iter()
                 .filter(|kind| !kind.offered_with(client))
                 .collect()
         };
-        let both = [WidgetKind::VercelDeploys, WidgetKind::NetlifyDeploys];
-        assert_eq!(held(None), both);
-        assert_eq!(held(Some("")), both);
-        assert_eq!(held(Some("an-id")), [WidgetKind::VercelDeploys]);
+        let github = [
+            WidgetKind::GithubStreak,
+            WidgetKind::GithubPulls,
+            WidgetKind::GithubChecks,
+            WidgetKind::GithubStars,
+            WidgetKind::BuildStatus,
+        ];
+        let deploys = [WidgetKind::VercelDeploys, WidgetKind::NetlifyDeploys];
+        let is = |held: Vec<WidgetKind>, wanted: &[WidgetKind]| {
+            assert_eq!(held.len(), wanted.len(), "{held:?}");
+            assert!(wanted.iter().all(|kind| held.contains(kind)), "{held:?}");
+        };
+        is(held(NONE), &[&github[..], &deploys].concat());
+        is(
+            held(NETLIFY),
+            &[&github[..], &[WidgetKind::VercelDeploys]].concat(),
+        );
+        is(
+            held(SignIns {
+                github: true,
+                ..NONE
+            }),
+            &deploys,
+        );
+        // With both, as a release has: 109 at launch.
+        is(
+            held(SignIns {
+                github: true,
+                netlify: true,
+            }),
+            &[WidgetKind::VercelDeploys],
+        );
+        assert_eq!(WidgetKind::ALL.len() - 1, 109);
+        assert!(!is_set(None) && !is_set(Some("")) && is_set(Some("an-id")));
 
         // This build goes by the ID it was made with.
         for kind in WidgetKind::ALL {
-            assert_eq!(kind.offered(), kind.offered_with(netlify_client()));
+            assert_eq!(kind.offered(), kind.offered_with(SIGN_INS));
         }
     }
 
@@ -1456,7 +1508,7 @@ mod tests {
     #[test]
     fn a_saved_widget_that_is_held_back_isnt_drawn_and_leaves_no_gap() {
         let layout = with_deploys();
-        let drawn = |client: Option<&str>| {
+        let drawn = |client: SignIns| {
             let shown = layout.shown_with(client);
             let ids: Vec<u32> = shown.items.iter().map(|item| item.id).collect();
             for item in &shown.items {
@@ -1464,13 +1516,12 @@ mod tests {
             }
             (ids, shown.dock)
         };
-        assert_eq!(drawn(None), (vec![1, 4], vec![1, 4]));
-        assert_eq!(drawn(Some("")), (vec![1, 4], vec![1, 4]));
-        assert_eq!(drawn(Some("an-id")), (vec![1, 3, 4], vec![1, 3, 4]));
+        assert_eq!(drawn(NONE), (vec![1, 4], vec![1, 4]));
+        assert_eq!(drawn(NETLIFY), (vec![1, 3, 4], vec![1, 3, 4]));
 
         // This build goes by the ID it was made with.
         let netlify = WidgetKind::NetlifyDeploys.offered();
-        assert_eq!(layout.shown(), layout.shown_with(netlify_client()));
+        assert_eq!(layout.shown(), layout.shown_with(SIGN_INS));
         assert_eq!(layout.has(WidgetKind::NetlifyDeploys), netlify);
         assert!(!layout.has(WidgetKind::VercelDeploys));
         assert_eq!(
@@ -1525,7 +1576,7 @@ mod tests {
 
     /// What a build with that client ID does when it loads `layout`, and
     /// what it saves.
-    fn loaded(mut layout: WidgetLayout, client: Option<&str>) -> WidgetLayout {
+    fn loaded(mut layout: WidgetLayout, client: SignIns) -> WidgetLayout {
         layout.arrange_with(client, AREA);
         assert!(!layout.arrange_with(client, AREA), "once is enough");
         let file = serde_json::to_string(&layout).unwrap_or_default();
@@ -1538,7 +1589,7 @@ mod tests {
     }
 
     /// Whether no two of the drawn widgets lie over each other.
-    fn clear(layout: &WidgetLayout, client: Option<&str>) -> bool {
+    fn clear(layout: &WidgetLayout, client: SignIns) -> bool {
         let shown = layout.shown_with(client);
         let mut ids = shown.items.iter().map(|item| item.id);
         ids.all(|id| shown.covered(id, client).next().is_none())
@@ -1553,22 +1604,22 @@ mod tests {
         assert!(layout.move_to(netlify, 600, 500, AREA));
 
         // Held back, a Date goes on its spot, a little lower.
-        let mut layout = loaded(layout, None);
+        let mut layout = loaded(layout, NONE);
         assert_eq!(layout.held_back, [netlify]);
         let date = layout.add(WidgetKind::Date, WidgetSize::S, AREA).id();
         assert!(layout.move_to(date, 600, 520, AREA));
 
         // Offered again: the Date stays, and Netlify goes just above it,
         // not to the top right where a new widget would.
-        let layout = loaded(layout, Some("an-id"));
+        let layout = loaded(layout, NETLIFY);
         assert_eq!(at(&layout, date), Some((600, 520)));
         assert_eq!(at(&layout, netlify), Some((600, 520 - GAP - 164)));
         let new = layout.clone().add(WidgetKind::Cpu, WidgetSize::S, AREA);
         assert_eq!(new, Added::Placed(3));
-        assert!(clear(&layout, Some("an-id")));
+        assert!(clear(&layout, NETLIFY));
         assert!(layout.held_back.is_empty());
         // Loaded again, it is still there.
-        assert_eq!(loaded(layout.clone(), Some("an-id")), layout);
+        assert_eq!(loaded(layout.clone(), NETLIFY), layout);
     }
 
     /// `layout` as it is after being saved and read back.
@@ -1623,7 +1674,7 @@ mod tests {
         // So does the larger screen, where it was before.
         assert!(layout.arrange(AREA));
         assert_eq!(at(&saved(&layout), cpu), place);
-        assert!(clear(&layout, None));
+        assert!(clear(&layout, NONE));
     }
 
     #[test]
@@ -1640,7 +1691,7 @@ mod tests {
         assert!(layout.resize(1, WidgetSize::S, area));
         assert!(layout.settle(area));
         assert_eq!(drawn(&saved(&layout)), [1, 2]);
-        assert!(clear(&layout, None));
+        assert!(clear(&layout, NONE));
 
         let mut layout = full();
         // In the middle there is room for an S on neither side.
@@ -1649,7 +1700,7 @@ mod tests {
         assert!(!layout.settle(area));
         assert!(layout.move_to(1, 24, 42, area));
         assert!(layout.settle(area));
-        assert!(clear(&saved(&layout), None));
+        assert!(clear(&saved(&layout), NONE));
     }
 
     #[test]
@@ -1659,7 +1710,7 @@ mod tests {
         let netlify = layout
             .add(WidgetKind::NetlifyDeploys, WidgetSize::S, area)
             .id();
-        assert!(layout.arrange_with(None, area));
+        assert!(layout.arrange_with(NONE, area));
         // Added in a build that holds Netlify back.
         let date = netlify + 1;
         layout.items.push(PlacedWidget {
@@ -1668,23 +1719,23 @@ mod tests {
             ..layout.items[0]
         });
         let place = at(&layout, netlify);
-        assert!(layout.arrange_with(Some("an-id"), area));
+        assert!(layout.arrange_with(NETLIFY, area));
         let layout = saved(&layout);
         assert_eq!(layout.waiting, [netlify]);
         assert_eq!((at(&layout, netlify), at(&layout, date)), (place, place));
-        assert!(clear(&layout, Some("an-id")));
+        assert!(clear(&layout, NETLIFY));
 
         // Held back again while it waits, it isn't on the waiting list
         // either, and neither is lost.
         let mut layout = layout;
-        assert!(layout.arrange_with(None, area));
+        assert!(layout.arrange_with(NONE, area));
         assert_eq!(
             layout.waiting_items().len(),
             usize::from(WidgetKind::NetlifyDeploys.offered())
         );
-        assert!(layout.arrange_with(Some("an-id"), AREA));
+        assert!(layout.arrange_with(NETLIFY, AREA));
         assert!(layout.waiting.is_empty());
-        assert!(clear(&layout, Some("an-id")));
+        assert!(clear(&layout, NETLIFY));
     }
 
     #[test]
@@ -1716,7 +1767,7 @@ mod tests {
         let mut layout = saved(&layout);
         assert_eq!(layout.items[1].size, WidgetSize::S);
         assert!(layout.waiting.is_empty());
-        assert!(clear(&layout, None));
+        assert!(clear(&layout, NONE));
         assert_eq!(
             layout.place_waiting(date, WidgetSize::S, area),
             Placing::Refused
@@ -1780,12 +1831,12 @@ mod tests {
         let netlify = layout
             .add(WidgetKind::NetlifyDeploys, WidgetSize::S, AREA)
             .id();
-        let mut layout = loaded(layout, None);
+        let mut layout = loaded(layout, NONE);
         let date = layout.add(WidgetKind::Date, WidgetSize::S, AREA).id();
         assert!(layout.move_to(date, 1732, 24, AREA));
         // Both are pushed to the same place: the Date takes it.
         let small = (1280, 680);
-        assert!(layout.arrange_with(Some("an-id"), small));
+        assert!(layout.arrange_with(NETLIFY, small));
         assert_eq!(at(&layout, date), Some((1280 - 164 - EDGE, 24)));
         assert_eq!(
             at(&layout, netlify),
@@ -1833,7 +1884,7 @@ mod tests {
         // Closer than the gap, as a user may leave them.
         assert!(layout.move_to(date, 1732, 24 + 164 + 2, AREA));
         let before = layout.items.clone();
-        let layout = loaded(loaded(layout, None), Some("an-id"));
+        let layout = loaded(loaded(layout, NONE), NETLIFY);
         assert_eq!(layout.items, before);
     }
 
@@ -1849,7 +1900,7 @@ mod tests {
             assert!(layout.move_to(id, 300, 300, AREA));
         }
         let before = layout.clone();
-        assert_eq!(loaded(layout, Some("an-id")), before);
+        assert_eq!(loaded(layout, NETLIFY), before);
     }
 
     #[test]
@@ -1937,11 +1988,11 @@ mod tests {
             let before = layout.clone();
             // Each step after a restart, and through a size in between.
             assert!(layout.arrange(LAPTOP), "{many}");
-            assert!(clear(&layout, None));
+            assert!(clear(&layout, NONE));
             layout = saved(&layout);
             assert!(!layout.arrange(LAPTOP), "{many}: nothing new to save");
             layout.arrange((1920, 1032));
-            assert!(clear(&layout, None));
+            assert!(clear(&layout, NONE));
             layout = saved(&layout);
             layout.arrange(LAPTOP);
             layout = saved(&layout);
@@ -2021,7 +2072,7 @@ mod tests {
         assert!(layout.remove(layout.items[3].id));
         let new = layout.add(WidgetKind::Cpu, WidgetSize::S, LAPTOP);
         assert!(matches!(new, Added::Placed(_)));
-        assert!(clear(&layout, None));
+        assert!(clear(&layout, NONE));
         assert!(layout.arrange(BIG));
         for item in before
             .items
@@ -2030,7 +2081,7 @@ mod tests {
         {
             assert_eq!(at(&layout, item.id), Some((item.x, item.y)), "{}", item.id);
         }
-        assert!(clear(&layout, None));
+        assert!(clear(&layout, NONE));
     }
 
     #[test]

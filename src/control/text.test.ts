@@ -49,6 +49,17 @@ describe("networkTile", () => {
     expect(networkTile({ state: "wired", link: "local" }, "on")).toEqual({ kind: "ethernet", detail: "No internet" });
   });
 
+  it("never says there is no connection while there is one", () => {
+    const cellular = { state: "online", cellular: true } as const;
+    const other = { state: "online", cellular: false } as const;
+    // With Wi-Fi, its switch stays.
+    expect(networkTile(cellular, "on")).toEqual({ kind: "wifi", on: true, detail: "Not in use" });
+    expect(networkTile(other, "on")).toEqual({ kind: "wifi", on: true, detail: "Not in use" });
+    expect(networkTile(cellular, "off")).toEqual({ kind: "wifi", on: false, detail: "Off" });
+    expect(networkTile(cellular, null)).toEqual({ kind: "online", name: "Cellular", detail: "Connected" });
+    expect(networkTile(other, null)).toEqual({ kind: "online", name: "Internet", detail: "Connected" });
+  });
+
   it("shows Wi-Fi's network, or why there is none", () => {
     expect(networkTile({ state: "connected", name: "Home", bars: 4 }, "on")).toEqual({
       kind: "wifi",

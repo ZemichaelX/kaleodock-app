@@ -39,9 +39,11 @@ export function GlassPage({ core, view }: PageProps) {
         <ChoiceRow
           title="Style"
           text={
-            view.transparency
-              ? STYLE_TEXT[view.glass]
-              : "Windows’ transparency effects are off, so everything is solid until you turn them on."
+            !view.transparency
+              ? "Windows’ transparency effects are off, so everything is solid until you turn them on."
+              : view.energySaver
+                ? "Energy saver is on, so everything is solid until it’s off."
+                : STYLE_TEXT[view.glass]
           }
           options={STYLES}
           value={view.glass}

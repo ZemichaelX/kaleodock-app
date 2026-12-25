@@ -241,6 +241,43 @@ pub fn in_hours(minute: u16, from: u16, to: u16) -> bool {
     }
 }
 
+/// When the clock on the wall next shows minute `to` of the day, in ms
+/// since 1970, seen from `now_ms`: the end of quiet hours. `shown` is
+/// what the PC's clock shows at a moment ([`crate::wall`]). A whole day
+/// ahead when it shows `to` right now.
+///
+/// The moment is looked up on the clock, never counted in minutes from
+/// now: on the two nights the clocks change a day has 23 or 25 hours, and
+/// counting said "Until 08:00" in March and "Until 06:00" in October for
+/// hours that end at 07:00 (KD-271).
+#[must_use]
+pub fn hours_end(now_ms: u64, to: u16, shown: impl Fn(i64) -> i64) -> u64 {
+    const MINUTE: i64 = 60_000;
+    const DAY: i64 = 1440 * MINUTE;
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let wall = shown(now);
+    let today = wall - wall.rem_euclid(DAY) + i64::from(to % 1440) * MINUTE;
+    // Today's, or tomorrow's when today's has passed. A day after that
+    // only stands in for a clock that gives no later moment at all.
+    [today, today + DAY, today + 2 * DAY]
+        .into_iter()
+        .flat_map(|at| crate::wall::moments(at, &shown))
+        .find(|at| *at > now)
+        .and_then(|at| u64::try_from(at).ok())
+        .unwrap_or(now_ms)
+}
+
+/// The earlier of two ends of Do Not Disturb: the one set by hand for a
+/// while (the widget's "30 min") and the one of a moment. Either may be
+/// missing.
+#[must_use]
+pub fn earlier_end(timed: Option<u64>, moment: Option<u64>) -> Option<u64> {
+    match (timed, moment) {
+        (Some(timed), Some(moment)) => Some(timed.min(moment)),
+        (one, other) => one.or(other),
+    }
+}
+
 /// The calendar event that is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Meeting {
@@ -249,6 +286,68 @@ pub struct Meeting {
     pub end_ms: u64,
     /// When it ends, in the user's clock format: "15:00".
     pub until: String,
+}
+
+/// What a player says: which app it is (Windows' id for it) and whether
+/// it plays. `Heard::default()` is no player at all.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Heard {
+    pub source: String,
+    pub playing: bool,
+}
+
+/// What Kaleo may send a player for a call (KD-223). Never the toggle:
+/// sent to a player that had just stopped by itself, it started the music
+/// in the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Pause,
+    Play,
+}
+
+/// How a player stands when the press is about to go out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    Playing,
+    Paused,
+    /// Stopped, closed, changing, or gone.
+    Other,
+}
+
+/// Whether the press goes out: a pause only to a player that plays, a
+/// play only to one that is paused. Anything else has changed by itself
+/// or by the user's hand, and is left as it is.
+#[must_use]
+pub fn sends(press: Press, stands: Stands) -> bool {
+    matches!(
+        (press, stands),
+        (Press::Pause, Stands::Playing) | (Press::Play, Stands::Paused)
+    )
+}
+
+/// What came of a press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    /// It went out, and the player took it.
+    Sent,
+    /// Nothing went out, or the player said no: it stands as it stood.
+    NotSent,
+    /// It went out, and no answer came in time. The player may still
+    /// act on it a moment later.
+    NoAnswer,
+}
+
+impl Pressed {
+    /// Whether a pause that ended this way counts as Kaleo's, so that the
+    /// music is played again after the call. One without an answer does:
+    /// a player that takes longer than the wait to pause was still paused
+    /// by Kaleo, and left paused it would stay off for good (round 2B).
+    /// The play after the call only goes out if the player is paused by
+    /// then ([`sends`]), so a pause that never took hold starts nothing.
+    #[must_use]
+    pub const fn pause_is_ours(self) -> bool {
+        matches!(self, Self::Sent | Self::NoAnswer)
+    }
 }
 
 /// What happened.
@@ -276,8 +375,12 @@ pub enum Event {
     QuietReached(bool),
     /// The mic or the camera turned on (`true`) or both are off.
     Call(bool),
-    /// Something plays (`true`) or nothing does. Sent on every change.
-    Music(bool),
+    /// What the player Windows calls current says now. Sent on every
+    /// change.
+    Music(Heard),
+    /// The pause for a call was not sent: the player had stopped by
+    /// itself by then (KD-223). Nothing is Kaleo's to play again.
+    PauseNotSent,
     /// The toast's "End Focus".
     EndFocus,
     /// The toast's "Keep it on".
@@ -341,10 +444,10 @@ pub enum Action {
     /// Control Center's tile does, so that no exit puts it back
     /// (KD-108). Kaleo turned it on; from here it is the user's.
     KeepQuiet,
-    /// Pause what plays.
-    PauseMusic,
-    /// Play it again.
-    PlayMusic,
+    /// Pause this player (its app's id), if it still plays.
+    PauseMusic(String),
+    /// Play this player again, if it is still paused.
+    PlayMusic(String),
     /// Show a toast.
     Toast(Said),
 }
@@ -392,10 +495,12 @@ pub struct Moments {
 struct Player {
     /// The mic or the camera is on.
     call: bool,
-    playing: bool,
-    /// Kaleo paused the music for this call, and the user has not played
-    /// it again since.
-    paused: bool,
+    /// What the current player last said.
+    heard: Heard,
+    /// The player Kaleo paused for this call, while the user has not
+    /// played it again since. Another player that plays and stops
+    /// meanwhile (a video in the browser) changes nothing (KD-223).
+    paused: Option<String>,
 }
 
 impl Moments {
@@ -496,13 +601,15 @@ impl Moments {
                 self.settle(&mut actions);
             }
             Event::Call(on) => self.call_changed(on, &mut actions),
-            Event::Music(playing) => {
-                // Played again during the call: the user wants it on.
-                if playing && self.player.paused {
-                    self.player.paused = false;
+            Event::Music(heard) => {
+                // The paused player played again during the call: the
+                // user wants it on.
+                if heard.playing && self.player.paused.as_deref() == Some(heard.source.as_str()) {
+                    self.player.paused = None;
                 }
-                self.player.playing = playing;
+                self.player.heard = heard;
             }
+            Event::PauseNotSent => self.player.paused = None,
             Event::EndFocus => {
                 let was_ours = self.ours;
                 self.hand_over();
@@ -559,6 +666,20 @@ impl Moments {
         }
         self.holds_hours()
             .then_some(Until::Hours(self.switches.quiet_to))
+    }
+
+    /// When Do Not Disturb ends by Kaleo's doing, in ms since 1970: the
+    /// meeting's end, or the next time the clock shows the end of quiet
+    /// hours (`shown` is what the PC's clock shows at a moment). `None`
+    /// when it isn't Kaleo's. For the Island and the Notifications widget,
+    /// which name the time (KD-262: the Island said "Until you turn it
+    /// off" through a meeting and quiet hours).
+    #[must_use]
+    pub fn until_ms(&self, now_ms: u64, shown: impl Fn(i64) -> i64) -> Option<u64> {
+        match self.until()? {
+            Until::Meeting(_) => self.meeting.as_ref().map(|meeting| meeting.end_ms),
+            Until::Hours(to) => Some(hours_end(now_ms, to, shown)),
+        }
     }
 
     /// A moment that is on wants Do Not Disturb, whoever turned it on.
@@ -690,13 +811,17 @@ impl Moments {
         }
         self.player.call = on;
         if on {
-            if self.switches.pause_on_call && self.player.playing {
-                self.player.paused = true;
-                actions.push(Action::PauseMusic);
+            if self.switches.pause_on_call && self.player.heard.playing {
+                let source = self.player.heard.source.clone();
+                self.player.paused = Some(source.clone());
+                actions.push(Action::PauseMusic(source));
             }
-        } else if std::mem::take(&mut self.player.paused) && !self.player.playing {
-            // Kaleo paused it and nobody has touched it since.
-            actions.push(Action::PlayMusic);
+        } else if let Some(source) = self.player.paused.take()
+            && !self.player.heard.playing
+        {
+            // Kaleo paused it, nobody has played it since, and nothing
+            // else plays now.
+            actions.push(Action::PlayMusic(source));
         }
     }
 }
@@ -892,7 +1017,7 @@ mod tests {
     fn nothing_happens_with_every_switch_off() {
         let mut moments = Moments::new(Switches::default());
         moments.on(Event::Quiet(false));
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         assert!(moments.on(clock(23 * 60, Some(review()))).is_empty());
         assert!(moments.on(Event::Call(true)).is_empty());
         assert!(moments.on(Event::Exit).is_empty());
@@ -920,12 +1045,110 @@ mod tests {
         // Windows confirms. Nothing more to do, and it says until when.
         assert!(moments.on(Event::Quiet(true)).is_empty());
         assert_eq!(moments.until(), Some(Until::Meeting("15:00".to_owned())));
+        // KD-262: and in ms, for the Island, which names the time.
+        assert_eq!(
+            moments.until_ms(START + 60_000, |at| at),
+            Some(START + HOUR)
+        );
         // The clock moves on inside the meeting: no second toast.
         assert!(moments.on(clock(14 * 60 + 30, Some(review()))).is_empty());
         // The meeting ends: Focus goes off.
         assert_eq!(quiet(&moments.on(clock(15 * 60, None))), [false]);
         assert!(moments.on(Event::Quiet(false)).is_empty());
         assert_eq!(moments.until(), None);
+    }
+
+    const MIN: u64 = 60_000;
+
+    /// Berlin in 2027: an hour ahead of UTC, two from 28 March to
+    /// 31 October, both at 01:00 UTC.
+    fn berlin(at: i64) -> i64 {
+        const SUMMER: std::ops::Range<i64> = 1_806_195_600_000..1_824_944_400_000;
+        at + if SUMMER.contains(&at) { 2 } else { 1 } * 3_600_000
+    }
+
+    #[test]
+    fn quiet_hours_end_the_next_time_the_clock_shows_their_end() {
+        // 12 January 2027, 23:10 and 20 s in Berlin, quiet until 07:00:
+        // 13 January, 06:00 UTC.
+        let now = 1_799_791_820_000;
+        assert_eq!(hours_end(now, 7 * 60, berlin), 1_799_820_000_000);
+        // 03:00, the same night: four hours.
+        let night = now + (3 * 60 + 50) * MIN - 20_000;
+        assert_eq!(hours_end(night, 7 * 60, berlin), 1_799_820_000_000);
+        // An end later the same day: 12:00, until 14:00.
+        let noon = 1_799_820_000_000 + 5 * 60 * MIN;
+        assert_eq!(hours_end(noon, 14 * 60, berlin), noon + 2 * 60 * MIN);
+        // Never "now": in the end's own minute it is a day ahead.
+        assert_eq!(
+            hours_end(1_799_820_000_000 + 20_000, 7 * 60, berlin),
+            1_799_820_000_000 + 1440 * MIN
+        );
+    }
+
+    #[test]
+    fn the_night_the_clocks_go_forward_still_ends_at_seven() {
+        // KD-271. 27 March 2027, 23:00 in Berlin (22:00 UTC). The night
+        // has seven hours, not eight: 07:00 is 05:00 UTC. Counted in
+        // minutes it said "Until 08:00".
+        let now = 1_806_184_800_000;
+        let end = hours_end(now, 7 * 60, berlin);
+        assert_eq!(end, 1_806_210_000_000);
+        assert_eq!(end - now, 7 * 60 * MIN);
+        let shown = berlin(i64::try_from(end).unwrap_or(0));
+        assert_eq!(shown.rem_euclid(1440 * 60_000), 7 * 60 * 60_000);
+    }
+
+    #[test]
+    fn the_night_the_clocks_go_back_still_ends_at_seven() {
+        // KD-271. 30 October 2027, 23:00 in Berlin (21:00 UTC). The night
+        // has nine hours: 07:00 is 06:00 UTC. Counted in minutes it said
+        // "Until 06:00".
+        let now = 1_824_930_000_000;
+        let end = hours_end(now, 7 * 60, berlin);
+        assert_eq!(end, 1_824_962_400_000);
+        assert_eq!(end - now, 9 * 60 * MIN);
+        let shown = berlin(i64::try_from(end).unwrap_or(0));
+        assert_eq!(shown.rem_euclid(1440 * 60_000), 7 * 60 * 60_000);
+    }
+
+    #[test]
+    fn an_end_the_clocks_pass_over_is_the_moment_they_do() {
+        // Quiet hours until 02:30 on the night the clocks go forward:
+        // 02:30 is never shown, the hours end as the clock turns to 03:00
+        // (01:00 UTC on 28 March 2027).
+        let now = 1_806_184_800_000;
+        assert_eq!(hours_end(now, 2 * 60 + 30, berlin), 1_806_195_600_000);
+    }
+
+    #[test]
+    fn the_island_names_the_end_of_kaleos_own_do_not_disturb_and_none_of_the_users() {
+        // KD-262. Quiet hours, on by Kaleo: the time they end.
+        let mut moments = Moments::new(all_on());
+        moments.on(Event::Quiet(false));
+        moments.on(clock(23 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        // 12 January 2027, 23:00 in Berlin: 13 January, 06:00 UTC.
+        assert_eq!(
+            moments.until_ms(1_799_791_200_000, berlin),
+            Some(1_799_820_000_000)
+        );
+        // The user's own: no end to name.
+        let mut moments = Moments::new(all_on());
+        moments.on(clock(12 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until_ms(1_799_791_200_000, berlin), None);
+    }
+
+    #[test]
+    fn the_earlier_of_two_ends_is_named() {
+        // The widget's "30 min" inside quiet hours ends first.
+        assert_eq!(earlier_end(Some(10), Some(50)), Some(10));
+        assert_eq!(earlier_end(Some(90), Some(50)), Some(50));
+        assert_eq!(earlier_end(None, Some(50)), Some(50));
+        assert_eq!(earlier_end(Some(10), None), Some(10));
+        assert_eq!(earlier_end(None, None), None);
     }
 
     #[test]
@@ -1617,25 +1840,48 @@ mod tests {
     fn music(actions: &[Action]) -> Vec<&Action> {
         actions
             .iter()
-            .filter(|action| matches!(action, Action::PauseMusic | Action::PlayMusic))
+            .filter(|action| matches!(action, Action::PauseMusic(_) | Action::PlayMusic(_)))
             .collect()
+    }
+
+    const PLAYER: &str = "Spotify.exe";
+    const BROWSER: &str = "MSEdge";
+
+    /// The music player says it plays, or doesn't.
+    fn player(playing: bool) -> Event {
+        said(PLAYER, playing)
+    }
+
+    fn said(source: &str, playing: bool) -> Event {
+        Event::Music(Heard {
+            source: source.to_owned(),
+            playing,
+        })
+    }
+
+    fn pause() -> Action {
+        Action::PauseMusic(PLAYER.to_owned())
+    }
+
+    fn play() -> Action {
+        Action::PlayMusic(PLAYER.to_owned())
     }
 
     #[test]
     fn a_call_pauses_the_music_and_its_end_plays_it_again() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
-        assert_eq!(music(&moments.on(Event::Call(true))), [&Action::PauseMusic]);
-        moments.on(Event::Music(false));
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        moments.on(player(false));
         // A second "call on" (the camera after the mic) changes nothing.
         assert!(moments.on(Event::Call(true)).is_empty());
-        assert_eq!(music(&moments.on(Event::Call(false))), [&Action::PlayMusic]);
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
     }
 
     #[test]
     fn music_that_was_not_playing_is_not_started_after_a_call() {
         let mut moments = afternoon();
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         assert!(moments.on(Event::Call(true)).is_empty());
         assert!(moments.on(Event::Call(false)).is_empty());
     }
@@ -1643,21 +1889,103 @@ mod tests {
     #[test]
     fn played_again_by_hand_during_the_call_it_is_left_alone() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         moments.on(Event::Call(true));
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         // The user presses play mid-call, then pauses it themselves.
-        moments.on(Event::Music(true));
-        moments.on(Event::Music(false));
+        moments.on(player(true));
+        moments.on(player(false));
         assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn the_pause_goes_to_the_player_that_was_playing() {
+        // KD-223: it went to whatever player Windows named at that moment.
+        let mut moments = afternoon();
+        moments.on(said(BROWSER, false));
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        // By the end of the call Windows names the browser as current.
+        moments.on(player(false));
+        moments.on(said(BROWSER, false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+    }
+
+    #[test]
+    fn music_that_stopped_by_itself_as_the_call_began_gets_nothing() {
+        // KD-223, case 1. Heard in time: no pause at all.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        moments.on(player(false));
+        assert!(moments.on(Event::Call(true)).is_empty());
+        assert!(moments.on(Event::Call(false)).is_empty());
+        // Heard too late: the pause is not sent to a player that no longer
+        // plays, and what was not paused is not played after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        assert!(!sends(Press::Pause, Stands::Paused));
+        assert!(!sends(Press::Pause, Stands::Other));
+        assert!(moments.on(Event::PauseNotSent).is_empty());
+        moments.on(player(false));
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn a_video_that_plays_and_stops_during_the_call_is_not_the_user_playing_the_music() {
+        // KD-223, case 2: the music stayed off after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        moments.on(player(false));
+        moments.on(said(BROWSER, true));
+        moments.on(said(BROWSER, false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+    }
+
+    #[test]
+    fn music_is_not_played_over_something_else_that_plays_when_the_call_ends() {
+        let mut moments = afternoon();
+        moments.on(player(true));
+        moments.on(Event::Call(true));
+        moments.on(player(false));
+        moments.on(said(BROWSER, true));
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn a_pause_whose_answer_came_too_late_is_still_ours() {
+        // Round 2B: a player that takes longer than the wait to pause.
+        assert!(Pressed::Sent.pause_is_ours());
+        assert!(Pressed::NoAnswer.pause_is_ours());
+        assert!(!Pressed::NotSent.pause_is_ours());
+        // So the rule is not told "not sent", and the play goes to that
+        // player after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        // The player pauses a moment after the wait ran out.
+        moments.on(player(false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+        // And a play only goes out to a player that is paused by then.
+        assert!(!sends(Press::Play, Stands::Playing));
+    }
+
+    #[test]
+    fn a_press_only_goes_to_a_player_it_would_change() {
+        assert!(sends(Press::Pause, Stands::Playing));
+        assert!(sends(Press::Play, Stands::Paused));
+        // Played again by hand, or closed, while the call ran.
+        assert!(!sends(Press::Play, Stands::Playing));
+        assert!(!sends(Press::Play, Stands::Other));
     }
 
     #[test]
     fn quitting_mid_call_does_not_play_music_into_the_call() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         moments.on(Event::Call(true));
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         assert!(moments.on(Event::Exit).is_empty());
     }
 

@@ -14,6 +14,8 @@ name: CI
 # By hand only, with windows10: a finished run's installer on Windows 10's
 # kind of shell (the windows-2022 runner). It builds nothing and runs
 # nothing else, in a queue of its own, so it never holds a landing back.
+# The same with installs: a finished run's installer, installed and removed
+# sixty times on one machine.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -45,6 +47,14 @@ on:
         description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design). Empty for all"
         type: string
         default: ""
+      installs:
+        description: "Only this: install, check and uninstall a finished run's installer many times on one machine. That run's id"
+        type: string
+        default: ""
+      installs_times:
+        description: "With installs: how many times"
+        type: string
+        default: "60"
       build_only:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
@@ -54,8 +64,10 @@ concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
   # So has a run on Windows 10's kind of shell, and its facts-only run
-  # another, so that asking for the facts never cancels a run under way.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}
+  # another, so that asking for the facts never cancels a run under way;
+  # and so has the job that installs many times, one for each run it takes
+  # the installer from.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -66,10 +78,14 @@ permissions:
 
 env:
   # The GitHub App's public client ID (a repository variable, not a secret).
-  # Without it the GitHub widgets say sign-in isn't set up in this build.
+  # Without it nobody can sign in, so the build leaves the GitHub widgets out.
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
   # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
   KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
+  # Settings, About names the commit beside the version, so two builds of one
+  # version can be told apart. release.yml doesn't set it: a release says
+  # only its version.
+  KALEO_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
@@ -81,7 +97,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 }}
+    if: ${{ !inputs.windows10 && !inputs.installs }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -140,10 +156,10 @@ jobs:
         # The landing checks that it is current.
         run: node scripts/readable.mjs --contrast-only
       - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
+        run: node --test scripts/release/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -252,7 +268,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 }}
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -715,6 +731,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold"
+      - name: An app's menu with a recent file on a share that doesn't answer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/jump-list-share.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/jump-list-share"
       - name: Settings opens from the dock's menu
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -881,7 +903,9 @@ jobs:
     # check is seen to go red.
     name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Not in a build_only or Windows 10 run: those build, or test the old
+    # shell, and nothing else (run 51607390706 ran it beside a build alone).
+    if: ${{ !inputs.build_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -987,7 +1011,7 @@ jobs:
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
     # Only by hand: a landing's run on `next` doesn't wait for them.
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
@@ -1350,7 +1374,7 @@ jobs:
     # By hand only, with `update`: it builds the app twice, about 90 minutes.
     name: Update (an older build to this one with its settings, and back from one that doesn't start)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.update }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -1415,7 +1439,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 }}
+    if: ${{ !inputs.windows10 && !inputs.installs }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1742,6 +1766,42 @@ jobs:
   # site sells Windows 10 too. GitHub has no Windows 10 runner; windows-2022
   # is Server 2022 (build 20348) with Windows 10's kind of taskbar, tray,
   # Action Center and Focus assist: not Windows 10 itself, but far closer.
+  # Start the workflow by hand with installs = the id of a finished run: its
+  # installer is installed, checked and removed that many times on one
+  # machine, then once more with Windows' page heap on (installs.ps1). Two
+  # silent installs of 24 Dec 2026 left no program behind, among some sixty
+  # that worked.
+  installs:
+    name: Install, check and uninstall, many times on one machine
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installs != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # The installer, from the run named in installs.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.installs }}
+          github-token: ${{ github.token }}
+      - name: Install, check and uninstall
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.installs }}
+          TIMES: ${{ inputs.installs_times }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+      - name: Logs
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
   # (scripts/ci/windows10.ps1). A red here is to be read and sorted: the

@@ -33,6 +33,19 @@ desktop.
   app's name: minimised, it couldn't be reached any other way (KD-171).
   Left out are Windows' own panes and the empty frame of a Store app that
   is still starting (`apps::shows_untitled`).
+- Which windows count is the taskbar's own rule and nothing more
+  (`is_taskbar_window`): visible, not cloaked, top-level, and either
+  marked as an app window, or unowned and neither a tool window nor one
+  that never takes the keyboard. No window is left out by its title or
+  class beyond Windows' own shell windows. Looked at for "Non Client Input
+  Sink Window", which another dock showed as an extra item (Seelen UI
+  1224): apps built on Windows' newer app kit put that window over their
+  title bar. As a part of the app's window (a child) or a window the app's
+  window owns, it is not top-level or not unowned, and the rule leaves it
+  out as the taskbar does. If an app ever made it top-level and unowned,
+  the taskbar would show it and so would the dock: it is only left out
+  where Windows' taskbar leaves it out (round 2F). Not tried on a PC with
+  such an app.
 - The dock's look is drawn from the tracker. Changes reach the dock in one
   message per burst of events, never more than one frame apart.
 - **Every click decides from Windows as it is at that moment**: the
@@ -160,6 +173,7 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
 | Up, Down (and Left, Right among the pinned apps) | | Moves the selection |
 | Enter | | Does the selected row's first action |
 | Tab | | Moves to the actions beside the results |
+| Right-click on an app, or the menu key (Shift+F10) on the selected app | | Opens its menu: "Pin to dock" or "Unpin from dock" |
 
 - It opens 12 px above the dock (the flyout gap) as the other panels do,
   lined up with the Start button's left edge (top edge on a side dock),
@@ -182,6 +196,16 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   offers New window, Run as administrator (not for Store apps) and Open
   file location (where the program is known); a running app lists its
   windows there.
+- An app's menu: one row, "Pin to dock" or "Unpin from dock", in the
+  words of the app's menu in the dock, and it does what that menu does
+  (pinned in the Scene that is on). It is drawn in the search card, not
+  as a window of its own, so search keeps the keyboard and stays open
+  for the next app. Esc closes the menu first, then search; a press
+  elsewhere or Tab closes it too. A press that closes the menu does
+  nothing else: the click it becomes is not handed to the row under it
+  (KD-287). An app of the Start menu that the dock
+  doesn't show is pinned from its Start entry; one the dock shows, as its
+  own menu would pin it. Windows, sums and commands have no menu.
 - Open windows: a window whose title matches is listed under "Windows"
   (an app whose name matches is listed once, as the app). Enter brings it
   forward. Titles are never logged.
@@ -438,7 +462,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   - A divider, **New window** (or the app's name when it is not running:
     starts it), **Pin to dock** or **Unpin from dock**.
   - A divider, **End task** (see below) above **Close window** (one window,
-    with the Alt + F4 hint) or **Close all N windows**.
+    with the Alt+F4 hint) or **Close all N windows**.
   - A part with nothing in it is left out with its divider.
 - Choosing a pinned or recent item opens it as the jump list does; a
   shortcut item (a browser's page, a task) runs its program with its
@@ -462,8 +486,21 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   never a wrong one: an unknown `DestList` version gives no Pinned, and an
   entry in a custom category that isn't a shortcut (its length can't be
   known) ends the reading of that file there, with Recent added in case it
-  was further on. It all runs on the apps thread with a 250 ms budget per
-  menu; the log gets counts only, never names, paths or addresses.
+  was further on. The log gets counts only, never names, paths or
+  addresses.
+- The menu never waits on the jump list for more than 250 ms (KD-281).
+  Windows reads the list and can take as long as it likes: a recent file
+  on a network share that no longer answers held the read, which ran on
+  the apps thread, so the menu never opened and every other click on the
+  dock waited behind it. Now the list is read on a thread of its own
+  (`jumplist::read_within`, `kaleo_core::one_read`); after 250 ms the menu
+  opens without it, with the app's own rows (New window, Pin, Close). A
+  read that is still going for an app is waited on by the next
+  right-click, and a second one is never started beside it. Nothing is
+  asked about an item on a network share (a UNC path, or a drive Windows
+  has as a network drive): its name and its icon come from its path, and
+  a shortcut's from what the shortcut keeps. Opening it is the user's own
+  click and goes to the share as it would from File Explorer.
 - **End task**, as on the Windows 11 taskbar: shown only while the app is
   running and Windows' own setting is on (Settings, System, For
   developers, End task; read from
@@ -477,7 +514,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   administrator rights): nothing happens and the log says so. Logged as
   `apps: end task` with the app and counts. Scenario `end-task`.
 - Shift+right-click on a running app opens the **window menu** instead:
-  one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
+  one window gets Restore, Minimise, Maximise and Close (Alt+F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
 - Placement: centred over its icon, 12 px off the glass on the screen side
   (the flyout gap every part above the dock shares), slid along the dock

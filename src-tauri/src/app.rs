@@ -814,7 +814,7 @@ fn build_and_run(
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
-            crate::solid::start();
+            crate::solid::start(app.handle());
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);

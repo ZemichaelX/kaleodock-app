@@ -108,6 +108,7 @@
     "allow-privacy-open-settings",
     "allow-windows-tray-needed",
     "allow-windows-tray-pointer",
+    "allow-windows-tray-open",
     "allow-language-view",
     "allow-open-language",
     "allow-shelf-drag",
