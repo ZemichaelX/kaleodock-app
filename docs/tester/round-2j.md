@@ -794,3 +794,11 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 - **#416 again, now 1dc0c4ba: holds.** A parent counts only if it started before its child, and the log says why a process was kept and its number, no names. It compiles for Windows, its tests pass, it merges clean with #413 and #414. At d5a3f670 the matrix also has a case that opens an app by a click on its pin, checks that the dock is its parent and ends it (`end-task-opened-from-dock`). Read here, right. It judges line 79 on the test machine once it runs.
 - **KD-387, [#417](https://github.com/ZemichaelX/kaleodock-app/pull/417) (fb1c0c7b): STILL FAILING in one case.** The Island now hears when an icon is made and takes it. But if its first question is answered with "none" after that, the answer wipes the icon and the plain glyph is back. Shown by a test of mine on that commit. Back with lane 4.
 - **KD-387, #417 again, now 05c36b28: holds.** A late answer neither takes the icon away nor swaps it, and a second app never shows the first one's picture (my own test). Not run on Windows. It closes when the launch pictures at 100 and 125% show the icon.
+
+### The full run, second part, 26 December, 02:20
+
+- **Performance 160302005520: green, whole.** Idle 0.03 to 0.17% CPU for the plain dock, 0.17% with 21 widgets as installed; start 0.60 to 0.73 s, 1.56 s with a cold web view. **KD-374: PASSED**, everything it used to miss was measured.
+- Its log says "3 stalls, longest 800 ms". Not a finding: two are made by the test on purpose, one came before the dock was on screen. KD-388 stays at one case.
+- **Four shorter memory runs: clean,** 60 and 90 minutes each by their own readings. 94.9 MB at most of 150, no growth, no stall.
+- Count: 47 green, 2 red (KD-386, KD-384), 4 running.
+- Left: the four long memory runs, two of them for KD-382. They end at about 05:30.
