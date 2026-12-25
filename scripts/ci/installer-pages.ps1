@@ -601,7 +601,9 @@ function Remove-WebView2 {
         Start-Process -FilePath $_.FullName -ArgumentList '--uninstall', '--msedgewebview', '--force-uninstall', '--system-level' -Wait
     }
     Get-ChildItem "$script:local\$its" -ErrorAction SilentlyContinue | ForEach-Object {
+        $took = [Diagnostics.Stopwatch]::StartNew()
         Invoke-AsBuyer "`"$($_.FullName)`" --uninstall --msedgewebview --force-uninstall" 120000
+        Write-Host "  Microsoft's uninstaller in the account: $([int]$took.Elapsed.TotalSeconds) s"
     }
     # The account's uninstaller may still be at it when its command has ended.
     try { Wait-Until -TimeoutMs 60000 -What 'WebView2 to go' -Condition { -not (Get-WebView2) } | Out-Null } catch { Write-Host "  $_" }
@@ -650,6 +652,21 @@ function Get-WebView2Places {
 }
 function Get-MicrosoftsPrograms {
     (Get-Process -Name 'MicrosoftEdge*', 'setup' -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
+}
+# What is left of WebView2 where a program looks for it: the installer reads
+# Clients, WebView2's own loader ClientState and the folder it names.
+function Show-WebView2Left {
+    Write-Host "  Microsoft's programs: $(Get-MicrosoftsPrograms)"
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', "$script:hkcu\SOFTWARE") {
+        foreach ($list in 'Clients', 'ClientState') {
+            $key = Get-Item "$root\Microsoft\EdgeUpdate\$list\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+            if ($key) { Write-Host "  left in $($root -replace 'Registry::HKEY_USERS\\[^\\]+', 'HKCU') ${list}: $(($key.GetValueNames() | ForEach-Object { "$_ = $("$($key.GetValue($_))" -replace [regex]::Escape($script:buyerFolder), '~')" }) -join '; ')" }
+        }
+    }
+    foreach ($place in "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView", "$script:local\Microsoft\EdgeWebView") {
+        $files = @(Get-ChildItem $place -Recurse -File -ErrorAction SilentlyContinue)
+        Write-Host "  $($files.Count) files left in $($place -replace [regex]::Escape($script:buyerFolder), '~')$(if ($files) { ": $(($files | Select-Object -First 12 | ForEach-Object { $_.FullName.Substring($place.Length) }) -join ', ')" })"
+    }
 }
 # What the installer and Microsoft's are at, for a wait that didn't end well.
 function Show-Getting {
@@ -785,12 +802,25 @@ function Test-WithoutWebView2 {
     Set-Judged 'Finish and Quit'
     Write-Host '== Installed, and WebView2 taken off the PC later'
     Remove-WebView2
+    Show-WebView2Left
+    $offset = Get-LogLength
     $clock.Restart()
     Invoke-AsBuyer "`"$dock`""
     $text = Wait-MessageBox 'Kaleo Dock' 120000 'what a start without WebView2 says'
     $started = Get-Owner $script:box
     Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
-    Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again') 'the message names what is missing and what to do'
+    $names = $text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again'
+    Assert $names 'the message names what is missing and what to do'
+    if (-not $names) {
+        # The dock's own words since its start, and the watchdog's.
+        Write-Host "  $($started.ProcessName) says it"
+        Show-WebView2Left
+        (Read-LogSince $offset) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 80 | ForEach-Object { Write-Host "    dock: $($_.Trim())" }
+        Get-ChildItem (Split-Path $script:LogFile) -Filter '*.log' | Where-Object { $_.Name -notlike 'kaleo*' } | ForEach-Object {
+            $log = $_
+            Get-Content $log.FullName -Tail 25 | ForEach-Object { Write-Host "    $($log.BaseName): $_" }
+        }
+    }
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there'
     Save-Shot $script:box 'webview2-4-start'
     Select-Answer 2, 1 # 2 is the only button of a box with OK alone
