@@ -503,3 +503,11 @@ Logs read by me: Smoke 160232837018, Taskbar safety 160232837182 and alongside T
 - **KD-362, green in both jobs that test it:** Settings in front at its page 10 of 10 in Smoke and 10 of 10 in Apps in the dock, the other program got the keyboard 0 of 20 times, and in Smoke Settings kept its place after Esc 10 times (KD-367). NOT PASSED yet: the three further Smoke runs asked for, then line 75.
 - **Installer pages 160232837227:** all 29 pictures opened by me: 100 to 200%, elevated, uninstall, no WebView2. Nothing cut, black, grey or hard to read. The three Settings pictures of Smoke are right too, all in Dark.
 - **Line 5 stays open:** #389's case isn't in this wave.
+
+## THE THIRD WAVE, TRIED HERE BEFORE IT STANDS (25 December, 21:55)
+
+Decided: from 7a367518 with [#402](https://github.com/ZemichaelX/kaleodock-app/pull/402) 078631bd, [#401](https://github.com/ZemichaelX/kaleodock-app/pull/401) a58016c2, [#390](https://github.com/ZemichaelX/kaleodock-app/pull/390) 9b735c78 and [#403](https://github.com/ZemichaelX/kaleodock-app/pull/403) 0910b146 once green. Checks, Windows build and Design shots only.
+
+- **#402 and #390 clash in `popup_blur.rs`.** Taking one side whole would leave an open switcher see-through over black, or undo #402. The Lead has the way to join them. Joined so, it compiles for Windows and 4,064 page tests and all core tests are green here.
+- **KD-358 has to come up as Kaleo's switcher with 18 windows at 100, 125 and 150%** before 27 December 18:00, or the switch goes away for launch. The case has no 150% yet; lane 3 was asked.
+- **KD-373:** the red is accepted as one slow look of the runner. #403's timing is first seen in the full run on `next`, since this wave has no Scenes jobs. Line 78 stays.
