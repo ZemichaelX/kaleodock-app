@@ -3694,9 +3694,16 @@ pub enum LicenseStanding {
 #[serde(rename_all = "camelCase")]
 pub struct LicenseView {
     pub standing: LicenseStanding,
-    /// The trial's day, 1 to 7, and the whole days after today.
+    /// The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+    /// start, 1 in the last 24 hours.
     pub day: u32,
     pub days_left: u32,
+    /// In the last 24 hours, when the trial ends by this PC's clock: "today at
+    /// 18:40", "tomorrow at 10:42".
+    pub ends: Option<String>,
+    /// The trial ended by a time this PC's clock isn't at any more, so
+    /// perhaps too early.
+    pub clock_jumped: bool,
     /// The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`.
     pub key_hint: Option<String>,
     /// How many PCs the key covers.

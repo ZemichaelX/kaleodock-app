@@ -475,8 +475,9 @@ pub fn request_body(key: &str, device: &str) -> String {
 pub enum Standing {
     /// A verified, unexpired token is held.
     Licensed,
-    /// In the free trial. `day` is 1 to 7; `days_left` is the whole days
-    /// after today (day 5 of 7 has 2 left); `ends_ms` is when it ends.
+    /// In the free trial. `day` is 1 to 7; `days_left` counts the hours
+    /// left in days, rounded up: 7 at the start, 2 with 48 hours left, 1 in
+    /// the last 24 (KD-288). `ends_ms` is when it ends.
     Trial {
         day: u32,
         days_left: u32,
@@ -524,18 +525,17 @@ pub fn standing(licensed: bool, trial_started_ms: i64, now_ms: i64) -> Standing 
         .clamp(1, TRIAL_DAYS);
     Standing::Trial {
         day,
-        days_left: TRIAL_DAYS - day,
+        days_left: TRIAL_DAYS + 1 - day,
         ends_ms,
     }
 }
 
-/// The trial days with a reminder (Figma "Trial toast" 687:63708): day 5,
-/// with 2 days left, and day 7, the last.
-const REMIND_ON: [u32; 2] = [5, 7];
+/// The trial days with a reminder (Figma "Trial toast" 687:63708): day 6
+/// starts with 48 hours left, and day 7 is the last (KD-288).
+const REMIND_ON: [u32; 2] = [6, 7];
 
 /// Whether day `day` of the trial has a reminder that hasn't shown yet.
-/// `reminded` is the trial day the last one showed on. A PC that was off
-/// on day 5 is reminded on day 6.
+/// `reminded` is the trial day the last one showed on.
 pub fn reminder_due(day: u32, reminded: Option<u32>) -> bool {
     REMIND_ON
         .into_iter()
@@ -543,35 +543,66 @@ pub fn reminder_due(day: u32, reminded: Option<u32>) -> bool {
         .is_some_and(|on| reminded.is_none_or(|last| last < on))
 }
 
-/// When the next day with a reminder starts, after day `day`, in the
-/// trial's own days of 24 h from its start.
-pub fn next_reminder_ms(trial_started_ms: i64, day: u32) -> Option<i64> {
-    REMIND_ON
-        .into_iter()
-        .find(|on| *on > day)
-        .map(|on| trial_started_ms.saturating_add(i64::from(on - 1).saturating_mul(DAY_MS)))
+/// When the trial's next day starts, after day `day`, in its own days of
+/// 24 h from its start. After the last day that is the trial's end.
+pub fn next_day_ms(trial_started_ms: i64, day: u32) -> i64 {
+    trial_started_ms.saturating_add(i64::from(day.min(TRIAL_DAYS)).saturating_mul(DAY_MS))
+}
+
+/// The hour the trial ends, by the PC's own clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ends {
+    /// "today at 18:40" or "tomorrow at 10:42"; `None` on any other day.
+    pub soon: Option<String>,
+    /// "Friday at 10:42": what still holds when it is read the next day.
+    pub on: String,
+}
+
+/// [`Ends`] from two moments as the PC's clock shows them, ms since the
+/// start of 1970 there.
+pub fn ends(now_shown_ms: i64, ends_shown_ms: i64, hour12: bool) -> Ends {
+    const WEEKDAYS: [&str; 7] = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    let day = ends_shown_ms.div_euclid(DAY_MS);
+    let minute = u16::try_from(ends_shown_ms.rem_euclid(DAY_MS) / 60_000).unwrap_or(0);
+    let time = crate::moments::clock_text(minute, hour12);
+    // The first day of 1970 was a Thursday.
+    let weekday = usize::try_from(day.rem_euclid(7))
+        .ok()
+        .and_then(|at| WEEKDAYS.get(at))
+        .unwrap_or(&WEEKDAYS[0]);
+    Ends {
+        soon: match day - now_shown_ms.div_euclid(DAY_MS) {
+            0 => Some(format!("today at {time}")),
+            1 => Some(format!("tomorrow at {time}")),
+            _ => None,
+        },
+        on: format!("{weekday} at {time}"),
+    }
 }
 
 /// What the reminder says: its title and its text. A PC that has held a
-/// key (`paid`) is asked for a key, never told to buy one.
-pub fn reminder_words(days_left: u32, paid: bool) -> (String, &'static str) {
-    let keep = if paid {
-        "Every feature keeps working until then. Enter a key to keep the dock after day 7."
-    } else {
-        "Every feature keeps working until then. Buy a key to keep the dock after day 7."
+/// key (`paid`) is asked for a key, never told to buy one. The text names the
+/// weekday, since the bell's list still has the reminder the next day.
+pub fn reminder_words(days_left: u32, ends: &Ends, paid: bool) -> (String, String) {
+    let title = match (&ends.soon, days_left) {
+        (Some(soon), 0 | 1) => format!("Your free trial ends {soon}"),
+        (None, 0 | 1) => "1 day left in your free trial".to_owned(),
+        (_, more) => format!("{more} days left in your free trial"),
     };
-    match days_left {
-        0 => (
-            "Last day of your free trial".to_owned(),
-            if paid {
-                "Every feature keeps working until it ends. Enter a key to keep the dock."
-            } else {
-                "Every feature keeps working until it ends. Buy a key to keep the dock."
-            },
-        ),
-        1 => ("1 day left in your free trial".to_owned(), keep),
-        more => (format!("{more} days left in your free trial"), keep),
-    }
+    let how = if paid { "Enter" } else { "Buy" };
+    let text = format!(
+        "Every feature keeps working until {}. {how} a key to keep the dock.",
+        ends.on
+    );
+    (title, text)
 }
 
 /// Whether to re-validate now: never checked, the last good check is a day
@@ -1345,49 +1376,116 @@ mod tests {
         }
     }
 
+    /// KD-288: the reminder comes with 48 hours left, and once more with 24.
     #[test]
-    fn the_trial_reminds_on_day_5_and_on_the_last_day() {
+    fn the_trial_reminds_with_48_hours_left_and_on_the_last_day() {
         let due = |day, reminded| reminder_due(day, reminded);
-        for day in 1..=4 {
+        for day in 1..=5 {
             assert!(!due(day, None), "day {day}");
         }
-        assert!(due(5, None));
-        // Once a day with a reminder, however often the dock starts.
-        assert!(!due(5, Some(5)));
-        assert!(!due(6, Some(5)));
-        // Off on day 5: day 6 makes up for it, and day 7 still has its own.
         assert!(due(6, None));
+        // Once a day with a reminder, however often the dock starts.
         assert!(!due(6, Some(6)));
         assert!(due(7, Some(6)));
+        // Off on day 6: the last day has its own.
         assert!(due(7, None));
         assert!(!due(7, Some(7)));
-    }
+        // A build before this one reminded on day 5.
+        assert!(due(6, Some(5)));
 
-    #[test]
-    fn the_next_reminder_is_at_the_start_of_its_day() {
         let start = 1_000;
-        assert_eq!(next_reminder_ms(start, 1), Some(start + 4 * DAY_MS));
-        assert_eq!(next_reminder_ms(start, 5), Some(start + 6 * DAY_MS));
-        assert_eq!(next_reminder_ms(start, 7), None);
-        // `standing` agrees on when that day is.
-        assert!(matches!(
-            standing(false, start, start + 4 * DAY_MS),
-            Standing::Trial {
-                day: 5,
-                days_left: 2,
-                ..
-            }
-        ));
+        let ends_ms = start + 7 * DAY_MS;
+        let day = |left_ms| match standing(false, start, ends_ms - left_ms) {
+            Standing::Trial { day, .. } => day,
+            _ => 0,
+        };
+        assert!(!due(day(48 * 60 * 60_000 + 1), None));
+        assert!(due(day(48 * 60 * 60_000), None));
     }
 
     #[test]
-    fn the_reminder_says_the_days_left() {
-        assert_eq!(reminder_words(2, false).0, "2 days left in your free trial");
-        assert_eq!(reminder_words(1, false).0, "1 day left in your free trial");
-        assert_eq!(reminder_words(0, false).0, "Last day of your free trial");
-        for left in 0..=2 {
+    fn the_trials_next_day_is_when_its_count_changes() {
+        let start = 1_000;
+        let mut at = start;
+        for day in 1..=TRIAL_DAYS {
+            let left = TRIAL_DAYS + 1 - day;
+            for at in [at, next_day_ms(start, day) - 1] {
+                assert!(
+                    matches!(
+                        standing(false, start, at),
+                        Standing::Trial { day: on, days_left, .. }
+                            if on == day && days_left == left
+                    ),
+                    "day {day}"
+                );
+            }
+            at = next_day_ms(start, day);
+        }
+        assert_eq!(standing(false, start, at), Standing::TrialEnded);
+    }
+
+    /// The words against the hours really left (KD-288).
+    #[test]
+    fn the_days_left_are_the_hours_left_rounded_up() {
+        const HOUR_MS: i64 = 60 * 60_000;
+        let ends_ms = 7 * DAY_MS;
+        for hours in 1..=7 * 24 {
+            let left = match standing(false, 0, ends_ms - hours * HOUR_MS) {
+                Standing::Trial { days_left, .. } => i64::from(days_left),
+                _ => 0,
+            };
+            assert_eq!(left, (hours + 23) / 24, "{hours} hours left");
+        }
+    }
+
+    #[test]
+    fn the_end_is_said_by_the_pcs_clock() {
+        // Thursday the 24th of December 2026, 10:42.
+        let day = 20_811 * DAY_MS;
+        let ends_ms = day + (10 * 60 + 42) * 60_000;
+        let soon = |now, hour12| ends(now, ends_ms, hour12).soon;
+        assert_eq!(soon(day, false).as_deref(), Some("today at 10:42"));
+        assert_eq!(soon(day - 1, false).as_deref(), Some("tomorrow at 10:42"));
+        assert_eq!(soon(day - 1, true).as_deref(), Some("tomorrow at 10:42 AM"));
+        // A clock that was set back: no day is named that isn't so.
+        assert_eq!(soon(day - 2 * DAY_MS, false), None);
+        assert_eq!(soon(day + DAY_MS, false), None);
+        assert_eq!(ends(day, ends_ms, false).on, "Thursday at 10:42");
+        let evening = ends(day, day + (18 * 60 + 40) * 60_000 + 59_999, false);
+        assert_eq!(evening.soon.as_deref(), Some("today at 18:40"));
+    }
+
+    #[test]
+    fn the_reminder_says_when_the_trial_ends() {
+        let at = |soon: Option<&str>| Ends {
+            soon: soon.map(ToOwned::to_owned),
+            on: "Friday at 10:42".to_owned(),
+        };
+        let later = at(None);
+        assert_eq!(
+            reminder_words(2, &later, false),
+            (
+                "2 days left in your free trial".to_owned(),
+                "Every feature keeps working until Friday at 10:42. Buy a key to keep the dock."
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            reminder_words(1, &at(Some("tomorrow at 10:42")), false).0,
+            "Your free trial ends tomorrow at 10:42"
+        );
+        // 48 hours before an end at 00:10, the end is two dates on.
+        assert_eq!(
+            reminder_words(2, &at(Some("tomorrow at 23:59")), false).0,
+            "2 days left in your free trial"
+        );
+        assert_eq!(
+            reminder_words(1, &later, false).0,
+            "1 day left in your free trial"
+        );
+        for left in 1..=2 {
             for paid in [false, true] {
-                let (title, text) = reminder_words(left, paid);
+                let (title, text) = reminder_words(left, &later, paid);
                 assert!(!format!("{title}{text}").contains(['!', '\u{2014}']));
                 assert_eq!(text.contains("Buy"), !paid);
             }
@@ -1431,7 +1529,7 @@ mod tests {
             standing(false, start, start),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms
             }
         );
@@ -1439,7 +1537,7 @@ mod tests {
             standing(false, start, start + DAY_MS - 1),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms
             }
         );
@@ -1447,7 +1545,7 @@ mod tests {
             standing(false, start, start + 4 * DAY_MS + 5),
             Standing::Trial {
                 day: 5,
-                days_left: 2,
+                days_left: 3,
                 ends_ms
             }
         );
@@ -1455,7 +1553,7 @@ mod tests {
             standing(false, start, ends_ms - 1),
             Standing::Trial {
                 day: 7,
-                days_left: 0,
+                days_left: 1,
                 ends_ms
             }
         );
@@ -1471,7 +1569,7 @@ mod tests {
             standing(false, start, start - 30 * DAY_MS),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms
             }
         );
@@ -1479,7 +1577,7 @@ mod tests {
             standing(false, start, i64::MIN),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms
             }
         );
@@ -1488,7 +1586,7 @@ mod tests {
             standing(false, i64::MAX, 0),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms: i64::MAX
             }
         );
@@ -1670,7 +1768,7 @@ mod tests {
             standing(false, trial_start(Some(i64::MAX), now), now),
             Standing::Trial {
                 day: 1,
-                days_left: 6,
+                days_left: 7,
                 ends_ms: now + 7 * DAY_MS
             }
         );

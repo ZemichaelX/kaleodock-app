@@ -3594,9 +3594,22 @@ export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView_Deserialize = {
 	standing: LicenseStanding,
-	/**  The trial's day, 1 to 7, and the whole days after today. */
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
 	day: number,
 	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends?: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
 	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
 	keyHint?: string | null,
 	/**  How many PCs the key covers. */
@@ -3626,9 +3639,22 @@ export type LicenseView_Deserialize = {
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView_Serialize = {
 	standing: LicenseStanding,
-	/**  The trial's day, 1 to 7, and the whole days after today. */
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
 	day: number,
 	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
 	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
 	keyHint: string | null,
 	/**  How many PCs the key covers. */

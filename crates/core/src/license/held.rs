@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use super::{
-    Answer, Claims, DAY_MS, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TokenError,
-    answer, device_id, devices, http_date_ms, judge_fresh, judged_now, next_reminder_ms,
+    Answer, Claims, DAY_MS, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TRIAL_DAYS,
+    TokenError, answer, device_id, devices, http_date_ms, judge_fresh, judged_now, next_day_ms,
     raise_high_water, refunded, released, reminder_due, revalidate_due, standing_with_key,
     taken_off_by_support, trial_start, verify,
 };
@@ -212,13 +212,49 @@ pub enum Next {
     Remind {
         day: u32,
         days_left: u32,
+        ends_ms: i64,
     },
+    /// The dock's end: the trial is over, or the key has to be checked. It
+    /// waits while an app has the whole screen ([`Hold`]).
     End,
     /// The same for a trial that no file knows. Only the app can tell.
     EndFromMemory,
     /// A saved key the dock was held back for checked out.
     StartDock,
     Wait(i64),
+}
+
+/// While an app has the whole screen, how often the end looks again.
+pub const HOLD_LOOK: Duration = Duration::from_mins(1);
+/// How long the end waits for that at most.
+pub const HOLD_MOST: Duration = Duration::from_hours(4);
+
+/// The dock's end never cuts into a full-screen game, film or slide show: it
+/// waits until that is over, for [`HOLD_MOST`] at most (KD-282). Nothing else
+/// delays it.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Hold {
+    /// When the end was first held back, by [`Now::up`].
+    since: Option<Duration>,
+}
+
+impl Hold {
+    /// The end is due. How long it still waits before the next look; `None`
+    /// is now.
+    pub fn wait(&mut self, up: Duration, fullscreen: bool) -> Option<Duration> {
+        if !fullscreen {
+            return None;
+        }
+        let since = *self.since.get_or_insert(up);
+        let left = HOLD_MOST.saturating_sub(up.saturating_sub(since));
+        (!left.is_zero()).then(|| left.min(HOLD_LOOK))
+    }
+
+    /// Whether the end is held back at the moment.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.since.is_some()
+    }
 }
 
 /// Brings a state that was read, or a new one, up to `now_ms`: the latest
@@ -333,6 +369,15 @@ impl Held {
             trial_start(self.stored.trial_started_ms, at),
             at,
         )
+    }
+
+    /// Whether the trial is over only by a time that this PC's clock was at
+    /// once and isn't any more: it had jumped, and the seven days may not
+    /// have passed (KD-288).
+    #[must_use]
+    pub fn ended_by_a_jump(&self, now_ms: i64) -> bool {
+        let start = trial_start(self.stored.trial_started_ms, self.judged(now_ms));
+        self.standing(now_ms) == Standing::TrialEnded && now_ms < next_day_ms(start, TRIAL_DAYS)
     }
 
     /// Whether this PC holds a paid license, or has held one: nothing here
@@ -652,12 +697,18 @@ impl Held {
                 // the key in them may be a paid one.
                 if !unread && reminder_due(day, self.stored.reminded_day) {
                     return match remind_left {
-                        0 => Next::Remind { day, days_left },
+                        0 => Next::Remind {
+                            day,
+                            days_left,
+                            ends_ms,
+                        },
                         wait => Next::Wait(wait.min(ends)),
                     };
                 }
                 let start = trial_start(self.stored.trial_started_ms, at);
-                Next::Wait(next_reminder_ms(start, day).map_or(ends, |next| (next - at).min(ends)))
+                // Awake at each new day: the next reminder, the end, and
+                // an open window counts one less.
+                Next::Wait((next_day_ms(start, day) - at).min(ends))
             }
             Standing::Licensed => {
                 let Some(key) = key else {
@@ -734,6 +785,53 @@ mod tests {
         assert!(matches!(plan(false, ago(1)), Next::End));
         // A failed daily check long ago doesn't skip the first try.
         assert!(matches!(plan(false, Some(RETRY)), Next::Check(_)));
+    }
+
+    /// KD-282: the end waits for a game, not for ever.
+    #[test]
+    fn the_end_waits_for_a_full_screen_app_for_four_hours_at_most() {
+        let mut hold = Hold::default();
+        // Nothing in front: it comes at once, as before.
+        assert_eq!(hold.wait(Duration::ZERO, false), None);
+        assert!(!hold.on());
+
+        let due = Duration::from_hours(9);
+        let mut waited = Duration::ZERO;
+        let mut looks = 0;
+        while let Some(wait) = hold.wait(due + waited, true) {
+            assert!(hold.on() && wait <= HOLD_LOOK && !wait.is_zero());
+            waited += wait;
+            looks += 1;
+        }
+        assert_eq!(waited, HOLD_MOST);
+        assert_eq!(looks, 240);
+
+        // The game ends: the next look lets it go.
+        let mut hold = Hold::default();
+        assert_eq!(hold.wait(due, true), Some(HOLD_LOOK));
+        assert_eq!(hold.wait(due + HOLD_LOOK, false), None);
+
+        // Another one straight after doesn't start the four hours anew.
+        let mut hold = Hold::default();
+        assert!(hold.wait(due, true).is_some());
+        assert!(hold.wait(due + HOLD_MOST, true).is_none());
+    }
+
+    /// KD-288: a clock that was ahead for a moment ended the trial.
+    #[test]
+    fn a_trial_a_clock_ended_too_early_is_told_from_one_that_ran_out() {
+        let start = 100 * DAY_MS;
+        let mut stored = Stored::default();
+        let (device, _) = prepare(&mut stored, start, Some("guid"), "made");
+        let mut held = Held::new(stored, device, None, Env::Live);
+        assert!(!held.ended_by_a_jump(start));
+        held.observe(start + 365 * DAY_MS);
+        // Set right again, on day 2.
+        let now = start + DAY_MS;
+        assert_eq!(held.standing(now), Standing::TrialEnded);
+        assert!(held.ended_by_a_jump(now));
+        // Seven days did pass.
+        assert!(!held.ended_by_a_jump(start + 7 * DAY_MS));
     }
 
     /// A state from before [`Gone`] still reads, its key included.

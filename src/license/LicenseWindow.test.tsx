@@ -11,7 +11,8 @@ import type { LicenseCore } from "./LicenseWindow";
 const trial: LicenseView = {
   standing: "trial",
   day: 5,
-  daysLeft: 2,
+  daysLeft: 3,
+  clockJumped: false,
   keyHint: null,
   max: 0,
   devices: null,
@@ -31,6 +32,7 @@ const licensed: LicenseView = {
   standing: "licensed",
   day: 0,
   daysLeft: 0,
+  clockJumped: false,
   keyHint: "KD-7Q4M-••••-••••-MW3B",
   max: 3,
   devices: { used: 2, max: 3 },
@@ -193,10 +195,10 @@ describe("LicenseWindow", () => {
     await say("offline");
     expect(document.activeElement).toBe(close);
 
-    // Taken: on to Start Kaleo Dock, which reads the news with it.
+    // Taken: on to Done, which reads the news with it.
     press();
     await say("done");
-    const start = screen.getByRole("button", { name: "Start Kaleo Dock" });
+    const start = screen.getByRole("button", { name: "Done" });
     expect(document.activeElement).toBe(start);
     const said = (start.getAttribute("aria-describedby") ?? "")
       .split(" ")
@@ -209,7 +211,7 @@ describe("LicenseWindow", () => {
     const core = fakeCore(trial);
     render(<LicenseWindow core={core} view={trial} />);
     expect(screen.getByRole("heading").textContent).toBe(
-      "Free trial: 2 days left",
+      "Free trial: 3 days left",
     );
     expect(screen.getByText("Day 5 of 7")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
@@ -220,12 +222,59 @@ describe("LicenseWindow", () => {
     expect(core.size).toHaveBeenCalled();
   });
 
-  it("says when it is the trial's last day", () => {
-    const last = { ...trial, day: 7, daysLeft: 0 };
-    render(<LicenseWindow core={fakeCore(last)} view={last} />);
-    expect(screen.getByRole("heading").textContent).toBe(
-      "Free trial: last day",
+  // KD-288: the last day said "until the end of day 7", as if at midnight.
+  it.each([
+    [{ daysLeft: 7 }, "Free trial: 7 days left"],
+    [
+      { daysLeft: 1, ends: "tomorrow at 10:42" },
+      "Free trial: ends tomorrow at 10:42",
+    ],
+    [{ daysLeft: 1, ends: "today at 18:40" }, "Free trial: ends today at 18:40"],
+    [{ daysLeft: 1, ends: null }, "Free trial: 1 day left"],
+  ])("says when the trial ends: %o", (part, title) => {
+    const view = { ...trial, ...part };
+    render(<LicenseWindow core={fakeCore(view)} view={view} />);
+    expect(screen.getByRole("heading").textContent).toBe(title);
+    expect(document.body.textContent).not.toMatch(/end of day 7/);
+  });
+
+  it("asks for a word where a clock ended the trial too early", () => {
+    const { unmount } = render(
+      <LicenseWindow core={fakeCore(ended)} view={ended} />,
     );
+    expect(screen.queryByText(/too early/)).toBeNull();
+    unmount();
+    const jumped = { ...ended, clockJumped: true };
+    render(<LicenseWindow core={fakeCore(jumped)} view={jumped} />);
+    expect(screen.getByRole("heading").textContent).toBe("Your 7 days are up");
+    expect(
+      screen.getByText("If that’s too early, write to us."),
+    ).toBeTruthy();
+  });
+
+  // KD-282: the end is held back while a game has the screen.
+  it("doesn't say that the taskbar is back while the dock still runs", () => {
+    const held = { ...ended, gated: false };
+    render(<LicenseWindow core={fakeCore(held)} view={held} />);
+    expect(screen.queryByText(/already back/)).toBeNull();
+  });
+
+  // KD-289: "When the dock starts", with the dock right there.
+  it("is done after paying while the dock runs", async () => {
+    const core = fakeCore(trial);
+    render(<LicenseWindow core={core} view={trial} />);
+    await activate("kd-7q4m-2xrt-9hcp-mw3b");
+    expect(screen.getByRole("heading").textContent).toBe("You’re all set");
+    expect(screen.getByText("Kaleo Dock is active on this PC.")).toBeTruthy();
+    expect(screen.queryByText(/When the dock starts/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start Kaleo Dock" }),
+    ).toBeNull();
+    const button = screen.getByRole("button", { name: "Done" });
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(core.close).toHaveBeenCalledTimes(1);
+    expect(core.startDock).not.toHaveBeenCalled();
   });
 
   it("activates a key and offers to start the dock", async () => {
@@ -262,7 +311,7 @@ describe("LicenseWindow", () => {
     ],
     [
       "offline",
-      "Can’t reach the license server. Check your connection and try again. Your key stays here.",
+      "Can’t reach the license server. Check your connection and try again.",
     ],
     ["busy", "The license server is busy. Try again in a minute."],
     [
@@ -376,7 +425,7 @@ describe("LicenseWindow", () => {
     render(<LicenseWindow core={core} />);
     await settle();
     expect(screen.getByRole("heading").textContent).toBe(
-      "Free trial: 2 days left",
+      "Free trial: 3 days left",
     );
   });
 

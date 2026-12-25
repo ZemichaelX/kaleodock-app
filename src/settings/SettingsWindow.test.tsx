@@ -28,7 +28,8 @@ const saved: SettingsView = {
 const trial: LicenseView = {
   standing: "trial",
   day: 5,
-  daysLeft: 2,
+  daysLeft: 3,
+  clockJumped: false,
   keyHint: null,
   max: 0,
   gated: false,
@@ -41,6 +42,7 @@ const licensed: LicenseView = {
   standing: "licensed",
   day: 0,
   daysLeft: 0,
+  clockJumped: false,
   keyHint: "KD-7Q4M-••••-••••-LW3B",
   max: 3,
 };
@@ -421,7 +423,7 @@ describe("Settings window", () => {
 describe("Settings > License", () => {
   it("shows the trial's days, and leads to a key", async () => {
     const { core } = await open("License");
-    expect(screen.getByText("2 days left")).toBeTruthy();
+    expect(screen.getByText("3 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
@@ -430,11 +432,14 @@ describe("Settings > License", () => {
   });
 
   it.each([
-    [0, "Last day"],
-    [1, "1 day left"],
-  ])("counts %i days left as %s", async (daysLeft, text) => {
-    await open("License", saved, { ...trial, daysLeft });
+    [{ daysLeft: 7 }, "7 days left"],
+    [{ daysLeft: 1, ends: "today at 18:40" }, "Ends today at 18:40"],
+    [{ daysLeft: 1, ends: "tomorrow at 10:42" }, "Ends tomorrow at 10:42"],
+    [{ daysLeft: 1, ends: null }, "1 day left"],
+  ])("counts what is left of the trial: %o", async (part, text) => {
+    await open("License", saved, { ...trial, ...part });
     expect(screen.getByText(text)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/end of day 7/);
   });
 
   it("asks once before it releases this PC, in the same place", async () => {
