@@ -53,7 +53,7 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 | --- | --- | --- | --- | --- | --- |
 | 15 | Dock menu, "Enter license key". **LD** | Every word easy to read, also the grey ones. No black card (**KD-343**). In Dark over a white window too: by calculation that was 1.2 to 1 before the mend | A | Owner's PC | Lead |
 | 16 | The same at text size 200%, in a low window | It scrolls. The bar is Kaleo's thin one, not a white Windows one (**KD-347**) | A | Owner's PC | Lead |
-| 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back | A | Owner's PC | Lead |
+| 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back. Then press Buy with the browser full size: there is a clear way back to this window, and a key can be pasted in it after one click (**KD-350**) | A | Owner's PC | Lead |
 | 18 | Buy, get the mail, type the key | The owner's own purchase. The key comes, the window thanks, the dock stays | B | Owner's PC, by the owner | Lead, Site Builder |
 | 19 | Type a wrong key. Type a key with the network off | A clear sentence that says what to do | B | Owner's PC | Lead |
 | 20 | The trial ends while a game is on | Nothing happens until the game is closed (KD-282) | A | Owner's PC | Lead |

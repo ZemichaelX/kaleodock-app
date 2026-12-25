@@ -234,3 +234,11 @@ A bar of 40 percent gives no verdict in the Control Center or a tooltip. Preview
 - **Full screen: 3 red,** all KD-346.
 - **NOT JUDGED, now in the list:** a second screen (43), a tray icon's new picture, a white icon, an app that dies (35), Esc with a menu of the taskbar open (34), a real lock (11), a real update (65).
 - **Still going:** Design shots, Scenes, Do not disturb, Island pointer, behaviour matrix, Glitch watcher, Performance, First start, the memory jobs.
+
+## KD-343, THE MEND READ ([#386](https://github.com/ZemichaelX/kaleodock-app/pull/386), b9a0ced0)
+
+Read only. Nothing of it had run on Windows when this was written, so KD-343 is **not passed**.
+
+- **As agreed:** 20 percent of the cells and at least 6, previews and Alt+Tab not judged, the license window through `dock::popup_blur`, the black case with `glass-anyway` and no `KALEO_BLUR`, the license pictures judged at 4.5 to 1.
+- **KD-350, S2, new with this commit. The license window can get lost behind the browser.** It is no longer on top of other windows. It is also a tool window (`frameless.rs`, `EX_STYLE`), so it has no taskbar button and isn't in Alt+Tab. After the trial there is no dock either. Press "Buy a license", the browser opens over it, and the person comes back with a key and finds no window. Starting Kaleo again doesn't help: `app.rs`, `listen`, only pulses the dock, which isn't there. Read in the code, not seen on a PC. During the trial the dock's menu brings it back.
+- **KD-351, S3, open. On a PC where the blur stays black, every start begins black again.** It takes two looks, each 0.9 s after a menu or panel is up. Previews and Alt+Tab are not looked at, and a tooltip rarely decides. So a person who only rests on icons, or closes menus within a second, keeps the black ones. The verdict is forgotten at quit. Read in the code. It matters only if glass made on screen doesn't mend the black.
