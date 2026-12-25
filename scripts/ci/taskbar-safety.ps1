@@ -1456,8 +1456,9 @@ $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) 
 $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.json")
 }
 
-function Test-UninstallWhileRunning([string]$Arguments) {
+function Test-UninstallWhileRunning([string]$Arguments, [scriptblock]$WhileItRuns = {}) {
     $run = Start-Dock $dock
+    & $WhileItRuns
     $uninstaller = Join-Path $installDir 'uninstall.exe'
     # As if "Start with Windows" had been turned on.
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -1677,7 +1678,27 @@ Record 'Explorer hung when Quit is pressed: the dock quits in time, the taskbar 
 Record 'Uninstall while running restores the taskbar and keeps settings' {
     Set-TestAccount
     Assert (Test-TestAccount) 'the test account should be in Credential Manager'
-    Test-UninstallWhileRunning '/S'
+    # KD-296: the calendar's secret link goes with the accounts, also the copy
+    # a save left on its way. The app times and the last songs stay. At its
+    # start the dock deletes these two, with no widget here that shows them:
+    # once it has, the files the uninstaller finds are written. (With damaged
+    # settings from a case above it leaves them for good: no less right.)
+    $kept = @{ 'usage.json' = '{"ci":"times"}'; 'played.json' = '{"ci":"songs"}' }
+    $links = 'calendar.json', 'calendar.tmp'
+    foreach ($name in $kept.Keys) { Set-Content -Path (Join-Path $script:DataDir $name) -Value '{}' -NoNewline }
+    Test-UninstallWhileRunning '/S' {
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'the dock deleting the lists no widget shows' -Condition {
+                -not ($kept.Keys | Where-Object { Test-Path (Join-Path $script:DataDir $_) })
+            } | Out-Null
+        } catch { Write-Host 'The dock left usage.json and played.json where they were' }
+        foreach ($name in $kept.Keys) { Set-Content -Path (Join-Path $script:DataDir $name) -Value $kept[$name] -NoNewline }
+        foreach ($name in $links) { Set-Content -Path (Join-Path $script:DataDir $name) -Value '{"link":"https://calendar.invalid/made-up.ics"}' -NoNewline }
+    }
+    foreach ($name in $links + 'calendar.removed') { Assert (-not (Test-Path (Join-Path $script:DataDir $name))) "$name is gone after the uninstall" }
+    foreach ($name in $kept.Keys) {
+        Assert ((Get-Content (Join-Path $script:DataDir $name) -Raw -ErrorAction SilentlyContinue) -eq $kept[$name]) "$name is kept for a reinstall, as it was"
+    }
     Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
     # What the widgets hold is kept for a reinstall, and is all that is kept of
     # the web profile (license-uninstall.ps1 reinstalls and reads it again).

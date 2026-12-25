@@ -1559,12 +1559,12 @@ its first page says so. The "Also remove my settings" checkbox there (or
 
 | | Uninstalled and installed again |
 |---|---|
-| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the app times (`usage.json`), the last songs (`played.json`) | Kept, each in its file here; the uninstaller names the last two |
 | What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
 | The license key | Kept, and the start after a reinstall takes the PC's spot back |
 | Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
 | Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
-| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+| Accounts connected in widgets, and the calendar's secret link (KD-296) | Go, from Windows Credential Manager and from `calendar.json`; the uninstaller says so. If another program holds that file it is emptied, or marked with `calendar.removed` as the app does it |
 
 What widgets hold has to be read by every later version. One entry of each
 kind, as written in December 2026, is in

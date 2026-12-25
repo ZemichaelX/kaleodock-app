@@ -26,5 +26,5 @@ LangString webview2DownloadSuccess ${LANG_ENGLISH} "WebView2 installer downloade
 LangString webview2Downloading ${LANG_ENGLISH} "Downloading the WebView2 installer..."
 LangString webview2InstallError ${LANG_ENGLISH} "WebView2 couldn't be installed (exit code $Webview2InstallExitCode)"
 LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 installed"
-LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install. Tick the box below to remove them too. Accounts you connected in widgets are disconnected."
+LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install, with the app times and the last songs your widgets kept. Tick the box below to remove them too. The accounts and the calendar link you connected go either way."
 LangString deleteAppData ${LANG_ENGLISH} "Also remove my settings"
