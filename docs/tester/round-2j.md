@@ -562,3 +562,7 @@ Red: 2 failed, 3 not judged. 430 pictures. I looked through the popups, the edge
 - **KD-378, NOT JUDGED: how a popup looks with Windows' real blur.** 158 lines say "drawn: not judged, this machine draws the blur black", and the job's last line counts only the 3 of KD-359. The runner can't judge it. Place: the owner's PC, lines 15, 28 and 77. The last line should count them. Lane 5.
 - **Known and still there, the mend is in the third wave:** Alt+Tab in Dark over a white window can't be read (KD-344) and its boxes are empty (KD-345).
 - Nothing else broken. The sharp see-through glass is the test's own switch, and widgets lie over desktop icons because the test puts them there.
+
+## KD-375, THE MEND READ ([#406](https://github.com/ZemichaelX/kaleodock-app/pull/406), 3b9104a1)
+
+Check script only. It waits up to 2 min 15 s for Windows' word, then 30 s for the Island, says how long each took, and stays red either way. One thing sent back to lane 4: Windows' word is "on=true" with "pending=false". With "pending=true" it is the state before the switch, or what was asked for. Not run on Windows.
