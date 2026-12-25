@@ -480,3 +480,19 @@ To check when it comes: a look at Settings or the license window must not drop t
 Its logs read by me: Scenes 160187519439 green, 20 of 20. Do Not Disturb and Warm screen 160187519496 green, 22 of 22, none unjudged.
 
 **Cancelled on the orchestrator's word, so NOT JUDGED in this run:** Performance (160187520088, 51 minutes in: hover after 3 minutes idle, the hang detector, the owner's memory check and memory with widgets waiting for room never ran) and the Dock behaviour matrix (160187519899). Place: the second wave's run, 51821602055.
+
+## THE SECOND WAVE'S FOUR JOBS ARE GREEN ([51821602055](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51821602055), 7a367518), 25 DECEMBER, 21:45
+
+Logs read by me: Smoke 160232837018, Taskbar safety 160232837182 and alongside TranslucentTB 160232837199, Apps in the dock 160232837813. Quit, End task, End process tree, both processes killed, trial over and uninstall while running: the taskbar comes back each time. Page process recycle with the lock (160232837584), red in the first wave, is green.
+
+**Not judged in Apps in the dock, 3:** a new picture of a tray icon, a white tray icon's well, an app that ended without taking its icon away. This Windows doesn't tell of them.
+
+**Red: A Scene's wallpaper (160232837172), 1 of its cases.** "Go back leaves the question open". The log says the toast was shown after 624 ms with its size laid out. The test's one look at it took 5.4 s, longer than the 5 s it allows, and found no button. The toast was still up. The user's own wallpaper came back in every other case. The same case passed in the first wave (160187519474): once in two runs. So the case is NOT JUDGED here, and the test should look a second time while the toast is up, as the tile case does. Place: the next run. Owner: lane 3.
+
+## #390's PICTURES (run 51820434339, 160217454966, on 8897750d), OPENED BY ME
+
+- **KD-358 FAILS.** With 18 windows, at 100% and at 125%, Windows' own Alt+Tab is in the picture, not Kaleo's. 2 of 2. Kaleo's wasn't up within its 250 ms.
+- **KD-344 and KD-345 PASSED on the runner:** titles and help line are easy to read over white and over black, each window has its picture, in the 28 other pictures. The card has an edge on a white window and only the chosen card is lit.
+- **NOT JUDGED:** the blur behind the switcher. The pictures are made with the blur off. Line 28.
+- **The mend, 9b735c78, read:** pictures are asked for after the switcher shows, and only for cards in sight. It compiles for Windows here. The cause is read from the code, not measured; the next run prints the times. Not run on Windows.
+- **A red of the test's own:** `100-license-found-trial-over a-second-start: the card is 440 wide (440 px)`, here and in the first wave. The card is right. The test still divides by the 125% of the case before it.
