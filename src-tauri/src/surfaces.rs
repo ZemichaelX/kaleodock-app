@@ -191,5 +191,6 @@ pub fn build<R: Runtime, M: Manager<R>>(
             warn!(%err, label = window.label(), "a window may show on the taskbar");
         }
     }
+    crate::page_focus::watch(&window, hwnd);
     Ok((window, hwnd))
 }

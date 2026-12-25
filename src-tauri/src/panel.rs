@@ -46,7 +46,7 @@ use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::flyout::{across, early_click, early_click_stands, place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -411,7 +411,8 @@ pub fn focus_hidden() {
         };
         open.focus = true;
         if open.stage == PanelStage::Show {
-            take_keyboard(panels.hwnd);
+            let (seq, kind) = (open.seq, open.kind);
+            take_keyboard(panels.hwnd, seq, kind);
         }
     });
 }
@@ -430,19 +431,36 @@ pub fn hidden_rect() -> Option<Rect> {
     rect
 }
 
-/// Hands the panel the keyboard: its window to the front, then its page.
-fn take_keyboard(hwnd: HWND) {
-    if !popup::take_foreground(hwnd) {
-        warn!("panels: Windows kept the keyboard elsewhere");
-    }
-    if let Some(app) = APP.get()
-        && let Some(window) = app.get_webview_window(popups::LABEL)
-    {
-        let webview: &tauri::Webview = window.as_ref();
-        if let Err(err) = webview.set_focus() {
-            warn!(%err, "panels: the panel could not take the keyboard");
+/// Hands panel `seq` the keyboard: its window to the front, then its page.
+/// The panel shows and moves meanwhile: a page still busy drawing it gets
+/// the keyboard when it is done (KD-334).
+fn take_keyboard(hwnd: HWND, seq: u32, kind: PanelKind) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let wanted = move || {
+        SHOWN.lock().is_ok_and(|shown| {
+            shown
+                .as_ref()
+                .is_some_and(|view| view.seq == seq && view.stage == PanelStage::Show)
+        })
+    };
+    popups::take_keyboard(app, hwnd, wanted, move |took| {
+        if !took.agreed {
+            warn!("panels: Windows kept the keyboard elsewhere");
         }
-    }
+        // `held`: the longest this thread stood still for it.
+        info!(
+            seq,
+            ?kind,
+            agreed = took.agreed,
+            tries = took.tries,
+            waited = popups::ms(took.waited),
+            held = popups::ms(took.held),
+            ms = popups::ms(took.total),
+            "panels: keyboard"
+        );
+    });
 }
 
 /// The UI laid panel `seq` out at `width` x `height` DIP.
@@ -923,7 +941,7 @@ impl Panels {
         self.fade_shadow(FADE_IN, 255);
         self.publish();
         if focus {
-            take_keyboard(self.hwnd);
+            take_keyboard(self.hwnd, seq, kind);
         }
         // From the press to the panel on screen: a press must never look
         // dead (the bell's list waits for Windows at most 300 ms).

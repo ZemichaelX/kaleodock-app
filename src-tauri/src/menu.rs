@@ -31,7 +31,7 @@ use kaleo_core::menu::{
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{monitor, popup};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -739,19 +739,30 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        let active = popup::take_foreground(self.hwnd);
-        if !active {
-            warn!("menus: Windows kept the keyboard elsewhere");
-        }
-        if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window(popups::LABEL)
-        {
-            let webview: &tauri::Webview = window.as_ref();
-            if let Err(err) = webview.set_focus() {
-                warn!(%err, "menus: the menu could not take the keyboard");
+        debug!(seq, "menus: revealed");
+        let Some(app) = APP.get() else {
+            return;
+        };
+        // Never on this thread's time: the page may still be drawing.
+        let wanted = move || {
+            SHOWN
+                .lock()
+                .is_ok_and(|shown| shown.as_ref().is_some_and(|menu| menu.seq == seq))
+        };
+        popups::take_keyboard(app, self.hwnd, wanted, move |took| {
+            if !took.agreed {
+                warn!("menus: Windows kept the keyboard elsewhere");
             }
-        }
-        debug!(seq, active, "menus: revealed");
+            debug!(
+                seq,
+                agreed = took.agreed,
+                tries = took.tries,
+                waited = popups::ms(took.waited),
+                held = popups::ms(took.held),
+                ms = popups::ms(took.total),
+                "menus: keyboard"
+            );
+        });
     }
 
     /// Takes the menu off the screen without giving the keyboard back.

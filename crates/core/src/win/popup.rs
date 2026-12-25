@@ -110,6 +110,10 @@ const TAKE_RETRY_GAP: Duration = Duration::from_millis(15);
 /// the Windows key's releases) are still arriving, and a macro key or
 /// typing tool sends them all at once. Windows then says no, so the empty
 /// event and the ask are made again, a few times, once those keys are in.
+///
+/// It sleeps between tries and waits for the window's page: a popup, which
+/// opens while its page is busy, takes the keyboard with
+/// [`super::handoff::take`] instead.
 pub fn take_foreground(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle.
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
@@ -119,19 +123,7 @@ pub fn take_foreground(hwnd: HWND) -> bool {
         if attempt > 0 {
             std::thread::sleep(TAKE_RETRY_GAP);
         }
-        let input = INPUT {
-            r#type: INPUT_MOUSE,
-            ..Default::default()
-        };
-        // SAFETY: one valid INPUT of the size passed.
-        unsafe {
-            SendInput(
-                &[input],
-                i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
-            )
-        };
-        // SAFETY: plain call on a window handle; a stale handle just fails.
-        if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+        if ask_foreground(hwnd) {
             if attempt > 0 {
                 tracing::debug!(attempt, "popup: Windows gave the keyboard on a later try");
             }
@@ -139,6 +131,24 @@ pub fn take_foreground(hwnd: HWND) -> bool {
         }
     }
     false
+}
+
+/// One try of [`take_foreground`], without the wait: the empty input event,
+/// then the ask.
+pub(super) fn ask_foreground(hwnd: HWND) -> bool {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: one valid INPUT of the size passed.
+    unsafe {
+        SendInput(
+            &[input],
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    // SAFETY: plain call on a window handle; a stale handle just fails.
+    unsafe { SetForegroundWindow(hwnd) }.as_bool()
 }
 
 /// Called on `hwnd`'s thread when it loses the keyboard.
