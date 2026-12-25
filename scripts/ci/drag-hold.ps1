@@ -18,9 +18,15 @@
 # one of them brings that window forward. A case that could not be judged
 # says NOT JUDGED and is never counted as passed; the last line says how
 # many passed, failed and judged nothing.
+#
+# With -BenchDir (the test build): the dock must still hear a file after
+# the things that can give its web view new windows (KD-298): the page
+# process recycled, a long hide, and a new browser process. After each,
+# one rest on an icon and one drop on the File shelf's tile.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    [string]$BenchDir = ''
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -182,9 +188,9 @@ function Wait-Said([string]$Pattern, [int]$TimeoutMs = 4000) {
         return $true
     } catch { return $false }
 }
-function Start-DragWindows([string]$Kind = 'list') {
+function Start-DragWindows([string]$Kind = 'list', [string]$File = $carried) {
     Remove-Item $script:said -ErrorAction SilentlyContinue
-    $process = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'DragSource.ps1')`"", '-Carried', "`"$carried`"", '-Out', "`"$script:said`"", '-Kind', $Kind
+    $process = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'DragSource.ps1')`"", '-Carried', "`"$File`"", '-Out', "`"$script:said`"", '-Kind', $Kind
     if (-not (Wait-Said '^ready$' 30000)) { throw "the drag's windows did not come up" }
     return $process
 }
@@ -217,6 +223,114 @@ function Add-ShelfTile {
     $settings.widgets | Add-Member -NotePropertyName dock -NotePropertyValue $inDock -Force
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     return $was
+}
+
+# A cue for the test build (a named event it waits on).
+function Send-Bench([string]$Name) {
+    $handle = [Threading.EventWaitHandle]::OpenExisting("Local\$Name")
+    try { [void]$handle.Set() } finally { $handle.Dispose() }
+}
+
+# How many files the File shelf's tile in the dock says it holds, -1 when
+# there is no such tile.
+function Get-ShelfCount {
+    $tile = Get-Buttons (Get-DockHwnd) | Where-Object { $_.Current.Name -match '^File shelf' } | Select-Object -First 1
+    if ($null -eq $tile) { return -1 }
+    if ($tile.Current.Name -match '^File shelf, (\d+) file') { return [int]$Matches[1] }
+    return 0
+}
+
+# KD-298: does the dock still hear a file after $After? One rest on
+# Notepad's icon, which must bring Notepad forward, and one drop on the
+# File shelf's tile, which must park the file. $Round names a file of its
+# own for the drop: the shelf keeps one file once, so the same file
+# dropped again would not count up. $From is where the dock's log stood
+# before $After began.
+function Test-StillHears([string]$After, [int]$Round, [long]$From) {
+    $rest = "a rest on an icon after $After"
+    $park = "a drop on the File shelf's tile after $After"
+    $took = @((Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'drop target:' -and $_ -notmatch 'a drag came over' })
+    if ($took.Count) { foreach ($line in $took) { Write-Host "    log | $($line.Trim())" } }
+    else { Note "the dock's log has no new 'drop target:' line since $After began: its windows answered as before, or nobody looked again" }
+    $button = Wait-AppButton '^Notepad, 1 window'
+    if ($null -eq $button) { Skip-Case $rest 'Notepad is not in the dock'; Skip-Case $park 'Notepad is not in the dock'; return }
+    $icon = Get-Centre $button
+    $notepad = (Get-NotepadWindows)[0].MainWindowHandle
+    $folder = Join-Path $notes "after-$Round"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $file = Join-Path $folder 'carried.txt'
+    Set-Content -Path $file -Value "carried by drag-hold.ps1, round $Round"
+    $own = $null
+    try { $own = Start-DragWindows 'list' $file } catch { Skip-Case $rest "the drag's windows did not come up: $($_.Exception.Message)"; Skip-Case $park 'no drag'; return }
+    try {
+        $log = Get-LogLength
+        if (-not (Start-Drag)) {
+            Skip-Case $rest "the drag did not begin: $((Get-Said) -join ', ')"
+            Send-Button $false
+        } elseif ((Get-Front) -eq $notepad) {
+            Skip-Case $rest 'Notepad was in front before the file reached the dock'
+            [void](Complete-Drag)
+        } else {
+            Move-To $icon.X $icon.Y
+            $ms = Wait-Front $notepad 1500
+            Check ($ms -ge 0) "after $After, Notepad's window is in front within 1.5 s of the file resting on its icon$(if ($ms -ge 0) { " (after $ms ms)" })"
+            if ($ms -lt 0) { Write-DropChain $icon.X $icon.Y "on Notepad's icon after $After" }
+            Check (Complete-Drag) "after $After, the drag was still alive: the drop arrived on the other window"
+        }
+        Write-HoldLog $log
+
+        $tile = Wait-AppButton '^File shelf' 15000
+        $had = Get-ShelfCount
+        if ($null -eq $tile -or $had -lt 0) {
+            Skip-Case $park 'the dock does not show the File shelf tile that was pinned to it'
+        } else {
+            $on = Get-Centre $tile
+            $log = Get-LogLength
+            if (-not (Start-Drag)) {
+                Skip-Case $park "the drag did not begin: $((Get-Said) -join ', ')"
+                Send-Button $false
+            } else {
+                Move-To $on.X $on.Y
+                Start-Sleep -Milliseconds 300
+                Send-Button $false
+                if (-not (Wait-Said '^ended')) {
+                    Skip-Case $park "the drag did not end when the button was let go: $((Get-Said) -join ', ')"
+                } else {
+                    $now = -1
+                    try { Wait-Until -TimeoutMs 5000 -What 'the tile counting one more' -Condition { (Get-ShelfCount) -eq ($had + 1) } | Out-Null; $now = $had + 1 } catch { $now = Get-ShelfCount }
+                    Check ($now -eq $had + 1) "after $After, the File shelf's tile holds one file more within 5 s of the drop ($had before, $now now)"
+                    if ($now -ne $had + 1) { Write-DropChain $on.X $on.Y "on the File shelf's tile after $After" }
+                    $loads = @((Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'step="?page_started' }).Count
+                    Check ($loads -eq 0) "after $After, the dock's page did not start loading anything after the drop$(if ($loads) { " ($loads load(s) in the log)" })"
+                }
+            }
+            Write-HoldLog $log
+        }
+    } finally {
+        Send-Button $false
+        if ($own -and -not $own.HasExited) { Stop-Process -Id $own.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# The dock's page process recycled by one of the test build's cues, and
+# the cue that ends it. True when the recycle happened; a recycle the dock
+# skipped judges nothing.
+function Invoke-Recycle([string]$Cue, [string]$Back, [string]$What) {
+    $from = Get-LogLength
+    Send-Bench $Cue
+    try {
+        Wait-Until -TimeoutMs 30000 -What "the recycle's log line" -Condition { (Read-LogSince $from) -match 'memory: (recycled page process|recycle skipped)' } | Out-Null
+    } catch { } finally { Send-Bench $Back }
+    $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'memory: (recycled page process|recycle skipped|the reloaded dock page)' })
+    foreach ($line in $said) { Write-Host "    log | $($line.Trim())" }
+    if (-not ($said -match 'recycled page process')) {
+        Skip-Case "a rest on an icon after $What" 'the dock did not recycle its page process'
+        Skip-Case "a drop on the File shelf's tile after $What" 'the dock did not recycle its page process'
+        return $false
+    }
+    # The dock's page loads again in a new process and draws.
+    Start-Sleep -Seconds 3
+    return $true
 }
 
 # Whether the dock is in view: hidden, its window is clipped to a strip a
@@ -641,6 +755,95 @@ try {
         Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $settingsWas -Encoding utf8NoBOM -NoNewline
         Remove-Item $shelfFile -ErrorAction SilentlyContinue
         if (Test-Path $shelfKept) { Move-Item $shelfKept $shelfFile -Force }
+    }
+
+    # KD-298: what gives the dock's web view new windows must not cost the
+    # dock its ear for a file. With the test build, which has the cues.
+    if ($BenchDir) {
+        Write-Host '== The dock still hears a file after its page process is recycled, after a long hide, and with a new browser process'
+        $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+        if ($windows -and -not $windows.HasExited) { Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue }
+        $windows = $null
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        if (Test-Path $shelfFile) { Move-Item $shelfFile $shelfKept -Force }
+        $settingsWas = Add-ShelfTile
+        try {
+            $env:KALEO_LOG = 'debug'
+            $begun = Get-LogLength
+            $run = Start-Dock $bench 'renderer-limit,recycle-now'
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            Set-NotepadWindows 1
+            # First as it starts, so a later red case is the change's and
+            # not the test build's.
+            Test-StillHears 'the test build has started' 1 $begun
+
+            $begun = Get-LogLength
+            if (Invoke-Recycle 'KaleoBenchRecycle' 'KaleoBenchUnlock' 'the page process was recycled') {
+                Test-StillHears 'the page process was recycled' 2 $begun
+            }
+
+            $begun = Get-LogLength
+            if (Invoke-Recycle 'KaleoBenchHiddenIdle' 'KaleoBenchShow' 'a long hide') {
+                Test-StillHears 'a long hide' 3 $begun
+            }
+
+            # A new browser process: when WebView2's browser process ends
+            # the app quits through its usual exit, which puts the taskbar
+            # back, and the dock that starts next builds its web view anew.
+            $fresh = 'a new browser process'
+            $dockPid = $run.Process.Id
+            # The browser process is the dock's own child without a
+            # --type; pages, the GPU process and the rest are its children.
+            $browser = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$dockPid" -ErrorAction SilentlyContinue |
+                Where-Object { "$($_.CommandLine)" -notmatch '--type=' })
+            if ($browser.Count -ne 1) {
+                Skip-Case "a rest on an icon after $fresh" "the dock has $($browser.Count) browser processes of its own, not one"
+                Skip-Case "a drop on the File shelf's tile after $fresh" 'no browser process to end'
+            } else {
+                $null = $run.Process.Handle
+                $begun = Get-LogLength
+                Stop-Process -Id $browser[0].ProcessId -Force
+                $left = $false
+                try { Wait-Until -TimeoutMs 20000 -What 'the dock quitting after its browser process ended' -Condition { $run.Process.HasExited } | Out-Null; $left = $true } catch { }
+                Check $left 'the dock quits when its browser process ends'
+                if ($left) {
+                    $run = $null
+                    Start-Sleep -Seconds 2
+                    Check (Test-TaskbarVisible) "Windows' taskbar is back after the dock quit for its browser process"
+                    foreach ($line in @((Read-LogSince $begun) -split "`n" | Where-Object { $_ -match 'browser process ended' })) { Write-Host "    log | $($line.Trim())" }
+                    # Nothing is meant to start the dock again after a
+                    # quit; if something did, that dock is the one to try.
+                    $again = Get-Process -Name 'kaleo-dock-bench' -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if ($again) {
+                        Note "a dock was started again by itself after the quit (process $($again.Id)); the cases go on with it"
+                        $null = $again.Handle
+                        $run = [pscustomobject]@{ Process = $again }
+                        try { Wait-Until -TimeoutMs 30000 -What 'that dock on screen' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null } catch { }
+                    } else {
+                        $env:KALEO_LOG = 'debug'
+                        $begun = Get-LogLength
+                        $run = Start-Dock $bench 'renderer-limit,recycle-now'
+                        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+                    }
+                    Start-Sleep -Seconds 2
+                    Test-StillHears $fresh 4 $begun
+                } else {
+                    Skip-Case "a rest on an icon after $fresh" 'the dock did not quit, so no new browser process came'
+                    Skip-Case "a drop on the File shelf's tile after $fresh" 'the dock did not quit'
+                }
+            }
+        } finally {
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $bench $run.Process } catch { Fail "quit of the test build: $($_.Exception.Message)" } }
+            $run = $null
+            Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $settingsWas -Encoding utf8NoBOM -NoNewline
+            Remove-Item $shelfFile -ErrorAction SilentlyContinue
+            if (Test-Path $shelfKept) { Move-Item $shelfKept $shelfFile -Force }
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        }
+        # The hidden-dock cases drag a program's own list again.
+        $windows = Start-DragWindows
     }
 
     # KD-285, with "Hide the dock automatically" on: the dock starts again
