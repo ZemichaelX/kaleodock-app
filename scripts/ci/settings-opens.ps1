@@ -13,7 +13,8 @@
 # keyboard, the menu brings it forward ten times, and it stays there. The
 # dock used to give the keyboard back to that program as the menu closed, on
 # another thread: where that came second, Settings ended up behind it
-# (KD-362).
+# (KD-362). And from there, a menu closed with Esc leaves Settings in front
+# (KD-367).
 #
 # Then a change that can't be saved (KD-163): the user is told once, the page
 # keeps showing it, and it is in the file once that can be written. The build
@@ -28,6 +29,9 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace KaleoCi -Name SettingsKeys -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+'@
 
 $script:failures = 0
 function Assert([bool]$Condition, [string]$What) {
@@ -179,7 +183,7 @@ try {
         # What comes late would come now.
         Start-Sleep -Milliseconds 700
         $log = Read-LogSince $from
-        if ($log -match 'apps: keyboard given back') { $given++ }
+        if ($log -match 'apps: keyboard (given back|not taken back)') { $given++ }
         if (-not (Test-SettingsShown) -or -not (Test-InSettings $page)) {
             $behind += "$round ($entry; $(Get-SettingsMiddle); at its page: $(Test-InSettings $page))"
             Write-SettingsShot "settings-opens-over-another-program-$round-red"
@@ -189,6 +193,32 @@ try {
     Assert ($behind.Count -eq 0) "Settings is in front at its page after the menu's choice, $($rounds - $behind.Count) of $rounds times$(if ($behind) { ": not in round $($behind -join ', ')" })"
     # True or false whichever of the two came second that time.
     Assert ($given -eq 0) "the other program isn't given the keyboard while Settings comes forward (it was, $given of $rounds times)"
+
+    # Now Settings is in front, over the other program. The menu opened and
+    # closed with Esc gives the keyboard back to Settings, not to the window
+    # behind it, which would then cover it.
+    $behind = @()
+    for ($round = 1; $round -le $rounds; $round++) {
+        $settingsHwnd = Get-SettingsHwnd
+        Wait-Until -TimeoutMs 5000 -What 'Settings in front, with the keyboard' -Condition {
+            (Test-SettingsShown) -and [KaleoCi.Native]::GetForegroundWindow() -eq $settingsHwnd
+        } | Out-Null
+        $from = Get-LogLength
+        $at = Get-DockEmptyPoint
+        [void](Open-ContextMenu $at.X $at.Y)
+        Start-Sleep -Milliseconds 200
+        [KaleoCi.SettingsKeys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero) # Esc
+        [KaleoCi.SettingsKeys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+        Wait-Until -TimeoutMs 3000 -What 'the menu closed with Esc' -Condition { -not (Test-MenuShown) } | Out-Null
+        Start-Sleep -Milliseconds 700
+        $front = [KaleoCi.Native]::GetForegroundWindow() -eq $settingsHwnd
+        if (-not $front -or -not (Test-SettingsShown)) {
+            $behind += "$round ($(Get-SettingsMiddle); it has the keyboard: $front)"
+            (Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+            break
+        }
+    }
+    Assert ($behind.Count -eq 0) "Settings keeps its place after a menu closed with Esc, $rounds times$(if ($behind) { ": not in round $($behind -join ', ')" })"
 } catch {
     Assert $false "Settings in front of another program: $($_.Exception.Message)"
     (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }

@@ -80,7 +80,8 @@ are never on screen together share a window. See "Measurements" for why.
   press on the dock or a second right-click on its app. Closing without a
   choice gives the keyboard back to the window that was in front, and so
   does a choice, except one that opens Settings or the license window: that
-  window takes it. It
+  window takes it. With Settings or the license window in front before, it
+  goes back there (`Tracker::returns_to`), not to the app behind it. It
   shares the dock's renderer process and drops to Low memory with it.
 - **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
   window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the
