@@ -736,6 +736,53 @@ try {
         Write-HoldLog $from
     }
 
+    # KD-313: the file crosses an icon, leaves the dock and is back over
+    # plain glass within milliseconds. The page's word about the icon can
+    # arrive when the file is over the dock again, and must not count: the
+    # file rests on plain glass, and nothing may come forward.
+    Write-Host '== A file that crossed an icon, left the dock and came back onto plain glass brings nothing forward'
+    $back = 'a file back on plain glass after crossing an icon'
+    $from = Get-LogLength
+    $dockRect = Get-DockWindowRect
+    if ($null -eq $dockRect) {
+        Skip-Case $back "the dock's window was not found"
+    } elseif (-not (Start-Drag)) {
+        Skip-Case $back "the drag did not begin: $((Get-Said) -join ', ')"
+        Send-Button $false
+    } elseif ((Get-Front) -eq $notepad) {
+        Skip-Case $back 'Notepad was in front before the file reached the dock'
+        [void](Complete-Drag)
+    } else {
+        # Plain glass: the dock's own padding at its left end, level with
+        # the icons, where no button is.
+        $glass = [pscustomobject]@{ X = $dockRect.Left + 5; Y = $icon.Y }
+        $names = @(Get-Buttons (Get-DockHwnd) | Where-Object {
+                $r = $_.Current.BoundingRectangle
+                $glass.X -ge $r.X -and $glass.X -lt ($r.X + $r.Width) -and $glass.Y -ge $r.Y -and $glass.Y -lt ($r.Y + $r.Height)
+            } | ForEach-Object { $_.Current.Name })
+        if ($names.Count) {
+            Skip-Case $back "the point taken for plain glass ($($glass.X),$($glass.Y)) is on '$($names -join "', '")'"
+            [void](Complete-Drag)
+        } else {
+            $above = [pscustomobject]@{ X = $icon.X; Y = [math]::Max(0, $icon.Y - 220) }
+            $came = 0
+            for ($n = 1; $n -le 10; $n++) {
+                Move-To $above.X $above.Y 2 6
+                # Across the icon, out above the dock, and straight back
+                # onto plain glass.
+                Move-To $icon.X $icon.Y 2 4
+                Move-To $above.X $above.Y 1 2
+                Move-To $glass.X $glass.Y 1 2
+                # Longer than a rest takes, on plain glass.
+                if ((Wait-Front $notepad 900) -ge 0) { $came = $n; break }
+            }
+            Check ($came -eq 0) "ten times across Notepad's icon, out and back onto plain glass, and Notepad did not come forward$(if ($came) { ": it came at round $came" })"
+            Check (-not (Test-PreviewsShown)) 'no previews opened for a file resting on plain glass'
+            Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
+        }
+        Write-HoldLog $from
+    }
+
     Write-Host '== A file rested on the icon of an app with one window brings that window forward'
     $from = Get-LogLength
     if (-not (Start-Drag)) {

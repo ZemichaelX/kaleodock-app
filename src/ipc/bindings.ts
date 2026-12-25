@@ -213,7 +213,7 @@ export const commands = {
 	 *  every move. A rest of about 600 ms on a running app brings its window
 	 *  forward, or opens its previews when it has several (`drag_hold.rs`).
 	 */
-	dockDragIcon: (key: string | null, anchor: PxRect | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor }, options),
+	dockDragIcon: (key: string | null, anchor: PxRect | null, visit: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor, visit }, options),
 	/**
 	 *  Where on this window's page a dropped file is taken (a File shelf's
 	 *  tile or widget), in physical pixels: all of them, or none. A dragged
@@ -2108,10 +2108,17 @@ export type DownloadView_Serialize = {
  */
 export type DragEscape = null;
 
-/**  A place on a window's page, in physical pixels. */
+/**
+ *  A place on a window's page, in physical pixels, and which visit of
+ *  the dragged file to the window this is: one more each time the file
+ *  comes over it from outside. The page says the visit back with its
+ *  answer, so an answer about an earlier visit is not taken for one
+ *  about this (KD-313).
+ */
 export type DragPlace = {
 	x: number | null,
 	y: number | null,
+	visit: number,
 };
 
 /**

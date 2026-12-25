@@ -298,11 +298,11 @@ fn over_dock(app: &AppHandle, x: f64, y: f64) {
             debug!("drag hold: a file is over the dock");
         }
         state.dragging = true;
-        state.hold.arrived();
+        let visit = state.hold.arrived();
         let arrived = !std::mem::replace(&mut state.over_dock, true);
         let moved = state.told != Some(at);
         state.told = Some(at);
-        (arrived, moved)
+        (arrived, moved.then_some(visit))
     };
     if arrived {
         // The page hears no pointer while another program drags, and only
@@ -312,8 +312,8 @@ fn over_dock(app: &AppHandle, x: f64, y: f64) {
         // the file is over it (KD-285).
         crate::dock::pointer(app, true);
     }
-    if moved {
-        tell(app, Some((x, y)));
+    if let Some(visit) = moved {
+        tell(app, Some((x, y, visit)));
     }
 }
 
@@ -349,28 +349,31 @@ fn left_dock(app: &AppHandle, dropped: bool) {
     }
 }
 
-fn tell(app: &AppHandle, at: Option<(f64, f64)>) {
-    let told = DockDragOver(at.map(|(x, y)| crate::ipc::DragPlace { x, y }));
+fn tell(app: &AppHandle, at: Option<(f64, f64, u32)>) {
+    let told = DockDragOver(at.map(|(x, y, visit)| crate::ipc::DragPlace { x, y, visit }));
     if let Err(err) = told.emit_to(app, crate::dock::LABEL) {
         warn!(%err, "drag hold: the dock's page was not told where the file is");
     }
 }
 
 /// The dock's page says which app's icon the file is on (`None`: on none),
-/// and where that icon is in the dock window.
-pub fn on_icon(icon: Option<(String, PxRect)>) {
+/// where that icon is in the dock window, and which visit of the file to
+/// the dock it speaks of.
+pub fn on_icon(icon: Option<(String, PxRect)>, visit: u32) {
     let (close, keep) = {
         let mut state = state();
         // The page answers a moment after it is told where the file is.
         // An answer that comes once the file has left the dock is about
-        // a place the file is no longer at: not heard (KD-302).
-        if !state.dragging || !state.hold.here() {
+        // a place the file is no longer at: not heard (KD-302). Nor is
+        // one about an earlier visit, which can come when the file has
+        // left and is back within milliseconds (KD-313).
+        if !state.dragging || !state.hold.hears(visit) {
             return;
         }
         let key = icon.as_ref().map(|(key, _)| key.clone());
         state.icon.clone_from(&icon);
         let now = state.now();
-        if let Some(wait) = state.hold.on_icon(key.clone(), now) {
+        if let Some(wait) = state.hold.on_icon(key.clone(), visit, now) {
             wait_for(wait);
         }
         // Previews this drag opened follow the file as they follow the

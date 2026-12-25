@@ -688,6 +688,14 @@ forward yet; they come after launch (KD-290).
   told where the file is, so on a quick pass its answer comes when the
   file has already left; heard then, it started a wait that nothing
   ended, and the window came forward for a file long gone.
+- Nor does a word about an earlier visit count (KD-313). Each time the
+  file comes over the dock from outside is a visit with a number; the
+  core tells the page the number with the file's place, the page says it
+  back with its answer, and only an answer about the visit that is on is
+  heard. Without it a file that crossed an icon, left and was back over
+  plain glass within milliseconds was over the dock again when the word
+  about the icon arrived. The page also says "no icon" as the file
+  leaves.
 - The widgets' window has the same target and the same bound (KD-298):
   a file let go on the File shelf on the desktop is parked and one let go
   on Pinned files is pinned, and a dragged file is told "copy" over those

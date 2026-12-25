@@ -62,6 +62,10 @@ pub struct Hold {
     /// The file is over the dock's own window now. Only then does the
     /// page's word on which icon it is on count (KD-302).
     here: bool,
+    /// One per arrival of the file over the dock's window. The page is
+    /// told it with the file's place and says it back with its answer, so
+    /// an answer about an earlier visit is known for what it is (KD-313).
+    visit: u32,
 }
 
 impl Hold {
@@ -74,12 +78,19 @@ impl Hold {
             done: false,
             turn: 0,
             here: false,
+            visit: 0,
         }
     }
 
-    /// The file is over the dock's window.
-    pub const fn arrived(&mut self) {
-        self.here = true;
+    /// The file is over the dock's window. Coming over it from outside
+    /// begins a new visit; moving about on it does not. Gives the visit
+    /// that is on, for the page to say back.
+    pub const fn arrived(&mut self) -> u32 {
+        if !self.here {
+            self.here = true;
+            self.visit = self.visit.wrapping_add(1);
+        }
+        self.visit
     }
 
     /// The file left the dock's window, or was dropped on it: whatever it
@@ -95,14 +106,26 @@ impl Hold {
         self.here
     }
 
+    /// Whether a word of the page about `visit` is about the visit that
+    /// is on: the file is over the dock, and has not left since.
+    #[must_use]
+    pub const fn hears(&self, visit: u32) -> bool {
+        self.here && visit == self.visit
+    }
+
     /// The dock's page says which app's icon the file is on (`None`: on
-    /// none). The page answers a moment after it is told where the file
-    /// is, so its word can come when the file has already left the dock:
-    /// a quick pass across an icon. Such a late word is not heard, or it
-    /// would start a wait that nothing ends and bring a window forward
-    /// for a file that is long gone (KD-302).
-    pub fn on_icon(&mut self, app: Option<String>, now: u64) -> Option<Wait> {
-        if !self.here {
+    /// none), for the visit it was told of. The page answers a moment
+    /// after it is told where the file is, so its word can come late:
+    /// - when the file has already left the dock, a quick pass across an
+    ///   icon. Heard then, it would start a wait that nothing ends and
+    ///   bring a window forward for a file long gone (KD-302);
+    /// - when the file has left and is back within milliseconds, over
+    ///   plain glass: the file is over the dock again, and the word is
+    ///   still about where it was a visit ago (KD-313).
+    ///
+    /// So only a word about the visit that is on is heard.
+    pub fn on_icon(&mut self, app: Option<String>, visit: u32, now: u64) -> Option<Wait> {
+        if !self.hears(visit) {
             return None;
         }
         self.over(app.map(Target::App), now)
@@ -325,16 +348,16 @@ mod tests {
     #[test]
     fn the_page_s_word_after_the_file_has_left_starts_no_wait() {
         let mut hold = Hold::new();
-        hold.arrived();
+        let visit = hold.arrived();
         let wait = Wait {
             turn: 1,
             ms: HOLD_MS,
         };
-        assert_eq!(hold.on_icon(Some("notepad".into()), 0), Some(wait));
+        assert_eq!(hold.on_icon(Some("notepad".into()), visit, 0), Some(wait));
         // The file leaves the dock 30 ms later: a quick pass.
         hold.left(30);
         // The page's answer to the last place it was told comes after.
-        assert_eq!(hold.on_icon(Some("notepad".into()), 40), None);
+        assert_eq!(hold.on_icon(Some("notepad".into()), visit, 40), None);
         assert_eq!(hold.target(), None);
         // Nothing is due, however long anyone waits.
         assert_eq!(hold.due(wait.turn, 700), None);
@@ -347,12 +370,12 @@ mod tests {
         let mut waits = Vec::new();
         for pass in 0..20_u64 {
             let at = pass * 100;
-            hold.arrived();
-            waits.extend(hold.on_icon(Some("notepad".into()), at));
+            let visit = hold.arrived();
+            waits.extend(hold.on_icon(Some("notepad".into()), visit, at));
             hold.left(at + 20);
             // Each pass's late word, and one that comes twice.
-            waits.extend(hold.on_icon(Some("notepad".into()), at + 35));
-            waits.extend(hold.on_icon(Some("notepad".into()), at + 50));
+            waits.extend(hold.on_icon(Some("notepad".into()), visit, at + 35));
+            waits.extend(hold.on_icon(Some("notepad".into()), visit, at + 50));
         }
         assert_eq!(waits.len(), 20);
         for wait in waits {
@@ -363,11 +386,12 @@ mod tests {
     #[test]
     fn a_file_that_comes_back_over_the_dock_is_heard_again() {
         let mut hold = Hold::new();
-        hold.arrived();
+        let first = hold.arrived();
         hold.left(10);
-        assert_eq!(hold.on_icon(Some("notepad".into()), 20), None);
-        hold.arrived();
-        let wait = hold.on_icon(Some("notepad".into()), 100);
+        assert_eq!(hold.on_icon(Some("notepad".into()), first, 20), None);
+        let second = hold.arrived();
+        assert_ne!(first, second);
+        let wait = hold.on_icon(Some("notepad".into()), second, 100);
         assert!(wait.is_some());
         let wait = wait.unwrap_or(Wait { turn: 0, ms: 0 });
         assert_eq!(
@@ -390,5 +414,42 @@ mod tests {
             hold.due(wait.turn, 20 + HOLD_MS),
             Some(Target::Tile("w1".into()))
         );
+    }
+
+    #[test]
+    fn a_late_word_about_an_icon_is_not_heard_once_the_file_is_back_over_plain_glass() {
+        // KD-313: the file crosses an icon, leaves the dock and is back
+        // over plain glass within milliseconds. The file is over the dock
+        // again when the page's word about the icon arrives.
+        let mut hold = Hold::new();
+        let first = hold.arrived();
+        hold.left(8);
+        let second = hold.arrived();
+        // The word about the first visit's icon, 4 ms after the return.
+        assert_eq!(hold.on_icon(Some("notepad".into()), first, 16), None);
+        assert_eq!(hold.target(), None);
+        // The page's "no icon" for the leave is as stale, and does no harm.
+        assert_eq!(hold.on_icon(None, first, 17), None);
+        // What the page says of this visit is heard: plain glass, nothing.
+        assert_eq!(hold.on_icon(None, second, 18), None);
+        assert_eq!(hold.target(), None);
+        // And an icon of this visit counts as ever.
+        let wait = hold.on_icon(Some("paint".into()), second, 40);
+        assert!(wait.is_some());
+        let wait = wait.unwrap_or(Wait { turn: 0, ms: 0 });
+        assert_eq!(
+            hold.due(wait.turn, 40 + HOLD_MS),
+            Some(Target::App("paint".into()))
+        );
+    }
+
+    #[test]
+    fn moving_about_on_the_dock_is_one_visit() {
+        let mut hold = Hold::new();
+        let visit = hold.arrived();
+        assert_eq!(hold.arrived(), visit);
+        assert_eq!(hold.arrived(), visit);
+        hold.left(5);
+        assert_eq!(hold.arrived(), visit + 1);
     }
 }
