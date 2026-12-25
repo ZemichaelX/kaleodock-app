@@ -1,4 +1,5 @@
 // The Time until widget's state (Figma 199:1552): dates the user counts to.
+import { newYear } from "./newYear";
 import type { Store } from "./store";
 import { MINUTE, untilMinute } from "./when";
 
@@ -25,10 +26,7 @@ function valid(value: unknown): value is Countdown {
 export const countdownStore: Store<Countdowns> = {
   prefix: "kd.until",
   // Until the user sets one: the next New Year's Day.
-  fresh: () => {
-    const year = new Date().getFullYear();
-    return [{ id: 1, name: "New year", at: new Date(year + 1, 0, 1).getTime(), since: new Date(year, 0, 1).getTime() }];
-  },
+  fresh: () => [newYear(Date.now())],
   read: (value) => (Array.isArray(value) && value.length > 0 && value.every(valid) ? value.slice(0, MOST_COUNTDOWNS) : null),
 };
 
