@@ -12,7 +12,8 @@
 # Then, with Settings open behind another program's window that has the
 # keyboard, the menu brings it forward ten times, and it stays there. The
 # dock used to give the keyboard back to that program as the menu closed, on
-# another thread: where that came second, Settings ended up behind it.
+# another thread: where that came second, Settings ended up behind it
+# (KD-362).
 #
 # Then a change that can't be saved (KD-163): the user is told once, the page
 # keeps showing it, and it is in the file once that can be written. The build
@@ -56,8 +57,11 @@ function Get-SettingsMiddle {
     $at = Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
     if ($at -eq $hwnd) { return 'in its middle: itself' }
     $class = New-Object System.Text.StringBuilder 128
-    [void][KaleoCi.Native]::GetClassNameW($at, $class, $class.Capacity)
-    return "in its middle: a window of class $class"
+    [void][KaleoCi.Layers]::GetClassNameW($at, $class, 128)
+    [uint32]$owner = 0
+    [void][KaleoCi.Layers]::GetWindowThreadProcessId($at, [ref]$owner)
+    $process = if ($owner -ne 0) { Get-Process -Id $owner -ErrorAction SilentlyContinue }
+    return "in its middle: a window of $(if ($process) { $process.ProcessName } else { 'no known program' }), class $class"
 }
 
 # When the first line matching $Pattern was logged, or nothing.
@@ -133,6 +137,9 @@ foreach ($case in @(
         # Two questions, so a red line says which one it is.
         Assert (Test-SettingsShown) "$entry, then $($case.Then): the open window is in front ($(Get-SettingsMiddle))"
         Assert (Test-InSettings $library) "$entry, then $($case.Then): the open window is at the library"
+        if (-not (Test-SettingsShown) -or -not (Test-InSettings $library)) {
+            Write-SettingsShot "settings-opens-$($entry.ToLowerInvariant())-then-$($case.Then.ToLowerInvariant())-red"
+        }
         Assert ([regex]::Matches((Read-LogSince $since), 'settings window: made').Count -eq 1) "$entry, then $($case.Then): one window made"
     } catch {
         Assert $false "$entry`: $($_.Exception.Message)"
@@ -175,6 +182,7 @@ try {
         if ($log -match 'apps: keyboard given back') { $given++ }
         if (-not (Test-SettingsShown) -or -not (Test-InSettings $page)) {
             $behind += "$round ($entry; $(Get-SettingsMiddle); at its page: $(Test-InSettings $page))"
+            Write-SettingsShot "settings-opens-over-another-program-$round-red"
             $log -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | ForEach-Object { Write-Host "    log | $($_.Trim())" }
         }
     }
