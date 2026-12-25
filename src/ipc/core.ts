@@ -703,6 +703,11 @@ const tauriShelf: ShelfCore = {
   sayPlaces: (places) => {
     void commands.dropPlaces(places);
   },
+  // The dock's page is told where a dragged file is, each time it moves.
+  fileMoved: (hear) =>
+    events.dockDragOver.listen(({ payload }) => {
+      if (payload) hear();
+    }),
   openFlyout: (anchor, keyboard) => {
     void commands.openShelf(anchor, keyboard);
   },
