@@ -511,3 +511,4 @@ Decided: from 7a367518 with [#402](https://github.com/ZemichaelX/kaleodock-app/p
 - **#402 and #390 clash in `popup_blur.rs`.** Taking one side whole would leave an open switcher see-through over black, or undo #402. The Lead has the way to join them. Joined so, it compiles for Windows and 4,064 page tests and all core tests are green here.
 - **KD-358 has to come up as Kaleo's switcher with 18 windows at 100, 125 and 150%** before 27 December 18:00, or the switch goes away for launch. The case has no 150% yet; lane 3 was asked.
 - **KD-373:** the red is accepted as one slow look of the runner. #403's timing is first seen in the full run on `next`, since this wave has no Scenes jobs. Line 78 stays.
+- **#390 at 668d476b, read:** the 18 windows at 150%, Dark, added in `design.ps1` alone, with the same checks as at 100 and 125%. Only the case is new, so what was tried on 9b735c78 still counts. Run 51830855714 is on 9b735c78 and shows 100 and 125% only.
