@@ -526,3 +526,13 @@ Built here. 80 views as for #51 (10 sizes, before and after launch, the desktop,
 Not looked at: 1194x834 after launch and CI's five sizes for contrast, the preview on Vercel, Safari, a real tablet.
 
 **The third wave's run is [51832824294](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51832824294) at be772329:** f0918dba with 668d476b (the 150% case) and #403 at 0910b146. Checked: only test scripts differ from f0918dba, and both are in whole. Checks, Windows build and Design shots only.
+
+## MORE OF THE SECOND WAVE (51821602055), 25 DECEMBER, 22:05
+
+- **KD-374, NOT JUDGED: Performance is red (160232837618), and most of it never ran.** After 45 s with 21 widgets the script looked once for the dock's network tile, through UI Automation, didn't find it and stopped. No picture shows whether the tile was there. The same look passed in the first wave: once in two runs. It is the script's first look through UI Automation, as in KD-373, so the look is the likely reason, not proven. The script should look again for some seconds, and keep a picture when it finds nothing. Not judged because of it: memory in use, ten minutes after the start, hover after 3 minutes idle, the hang detector, the owner's memory check. The first wave was cancelled before most of these. Place: Performance run again on 7a367518, or the full run on `next`. Owner: the Lead.
+  - Judged in the same job and clean: idle CPU 0.05 to 0.14 % for the plain dock, 0.09 % with 21 widgets; memory with widgets waiting for room 52 to 75 MB (limit 150), the waiting ones add 4.1 MB at most (limit 5); no UI stall over 250 ms.
+- **KD-366: the clean reading is there.** Glitch watcher 160232837835 is green: "refused 7 moves, stood elsewhere 0 times", 0 frames with the dock on the wrong edge. PASSED on the runner, line 76 stays open for a real PC.
+- **KD-346: PASSED on the runner, the second time.** Full screen 160232837742 is green: under a clear overlay the first game, the second after it, and an overlay that started after the dock. A real overlay is line 41. Not judged there: a second screen.
+- **KD-337 and #391's lost ask:** neither came up in this run (0 lines each in the logs), so nothing new. Line 33 stays.
+- **The Windows taskbar tile 160232837738:** 10 passed, 1 not judged (Esc with a taskbar menu open).
+- **Glitch watcher, popup corners 160232837590:** green.
