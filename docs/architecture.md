@@ -78,7 +78,9 @@ are never on screen together share a window. See "Measurements" for why.
   stale menu never flashes. It takes the keyboard while open, as the
   taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
   press on the dock or a second right-click on its app. Closing without a
-  choice gives the keyboard back to the window that was in front. It
+  choice gives the keyboard back to the window that was in front, and so
+  does a choice, except one that opens Settings or the license window: that
+  window takes it. It
   shares the dock's renderer process and drops to Low memory with it.
 - **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
   window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the

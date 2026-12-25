@@ -799,11 +799,20 @@ impl Menus {
                 Owner::Widget(id) if open.on_desk => crate::widgets::refocus(id),
                 _ => crate::shortcut::refocus_dock(),
             }
-        } else {
+        } else if !opens_a_window(&open.owner, choice) {
             crate::apps::return_keyboard();
         }
         Some((open.seq, open.chosen?))
     }
+}
+
+/// Whether the choice opens a window of ours that comes forward with the
+/// keyboard, or brings it forward if it is open already. The keyboard isn't
+/// given back then: that is asked for on another thread, and where it came
+/// second the app that had the keyboard ended up over the Settings window
+/// just asked for. Whoever can't make the window gives it back.
+fn opens_a_window(owner: &Owner, choice: Option<u32>) -> bool {
+    *owner == Owner::Dock && matches!(choice, Some(LICENSE | LIBRARY | SCENES | SETTINGS))
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
@@ -1086,6 +1095,25 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), rows.len() + 1);
+    }
+
+    /// The keyboard goes to the window, never first back to the app: that
+    /// put the app over Settings when it came second.
+    #[test]
+    fn a_choice_that_opens_a_window_of_ours_gives_no_keyboard_back() {
+        for label in ["Widgets", "Scenes", "Settings", "License"] {
+            let row = dock_rows(None, false, true, "License")
+                .into_iter()
+                .find(|row| row.label == label)
+                .map(|row| row.id);
+            assert!(row.is_some(), "{label}");
+            assert!(opens_a_window(&Owner::Dock, row), "{label}");
+            // The same number in another menu is another choice.
+            assert!(!opens_a_window(&Owner::MoreWidgets, row), "{label}");
+        }
+        for choice in [None, Some(HIDE_DOCK), Some(ALT_TAB), Some(COPY_DIAGNOSTICS)] {
+            assert!(!opens_a_window(&Owner::Dock, choice), "{choice:?}");
+        }
     }
 
     #[test]
