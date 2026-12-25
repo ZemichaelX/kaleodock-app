@@ -125,7 +125,14 @@ pub fn look(what: &str, look: GlassLook) -> GlassLook {
 
 /// The popup `what` is about to show over `cells`, the screen in `area` in
 /// cells of `cell` pixels. Main thread.
+///
+/// The Island, Settings and the others in a window of their own pick their
+/// tone the same way, also while a popup is open: the look at that popup
+/// goes on.
 pub fn behind(what: &'static str, area: Rect, cell: u32, cells: Vec<Linear>, look: GlassLook) {
+    if !BLURRED.contains(&what) {
+        return;
+    }
     let known =
         !JUDGED.contains(&what) || stays_black() || REAL.with_borrow(|real| real.contains(&what));
     let seq = SEQ.get().wrapping_add(1);
@@ -207,7 +214,16 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
     };
     let same = BEHIND.with_borrow(|was| was.as_ref().is_some_and(|was| was.seq == seq));
     // It closed or moved meanwhile: what was read may not have been it.
-    if !same || popup::card(hwnd) != Some(card) || crate::solid::is_solid() {
+    let moved = popup::card(hwnd) != Some(card);
+    let solid = crate::solid::is_solid();
+    if !same || moved || solid {
+        debug!(
+            what,
+            same,
+            moved,
+            solid,
+            "popups: what its blur is wasn't settled, the next one is looked at"
+        );
         return;
     }
     match verdict {
@@ -247,5 +263,41 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
                 crate::flyout::retone(look);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opens(what: &'static str) {
+        let area = Rect {
+            left: 0,
+            top: 0,
+            right: 8,
+            bottom: 8,
+        };
+        let look = GlassLook {
+            dark: false,
+            guard: 0,
+        };
+        behind(what, area, 8, vec![Linear([0.5; 3])], look);
+    }
+
+    fn looked_at() -> Option<(u32, &'static str)> {
+        BEHIND.with_borrow(|was| was.as_ref().map(|was| (was.seq, was.what)))
+    }
+
+    #[test]
+    fn the_islands_own_look_leaves_the_popups_alone() {
+        opens("menu");
+        let menu = looked_at();
+        assert!(menu.is_some_and(|(_, what)| what == "menu"));
+        opens("island");
+        opens("settings");
+        assert_eq!(looked_at(), menu);
+        // Another popup in the same window does take its place.
+        opens("previews");
+        assert_eq!(looked_at(), None);
     }
 }
