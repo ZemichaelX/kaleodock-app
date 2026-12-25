@@ -664,10 +664,21 @@ forward yet; they come after launch (KD-290).
   brings nothing forward; a drop on the File shelf's tile parks the file;
   a drop on an icon leaves the dock as it is, and its page loads nothing.
   Windows never refused to bring a window forward in the middle of a drag.
+- What the pointer says (KD-300): a dragged file is told "copy" over the
+  File shelf's tile only, and "no drop" on the rest of the dock, an app's
+  icon included, where a drop does nothing. The page hears no pointer
+  while another program drags, so it tells the core where its file-taking
+  places are (`src/shelf/dropPlaces.ts`): when one comes or goes, when
+  the window changes size, and when the core asks, which it does as a
+  file comes over the dock, in case the tile has moved since. A page that
+  starts loading takes its places with it. Windows hands a drop over only
+  where the last answer was "copy", so a file let go on an icon ends the
+  drag and nothing more. The dock is told of the file either way: a rest
+  on an icon and a hidden dock coming out do not hang on the answer. Not
+  run on Windows yet.
 - Not done yet: the widgets' window (Pinned files, the shelf on the
   desktop) still relies on the library's target and very likely has the
-  fault the dock had. And a dragged file is told "copy" over the whole
-  dock, also over an icon, where a drop does nothing.
+  fault the dock had.
 
 ## Tooltip
 
