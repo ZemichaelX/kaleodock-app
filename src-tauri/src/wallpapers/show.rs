@@ -16,7 +16,7 @@ use kaleo_core::wallpapers::{InScenes, Pick, Scene};
 use taskbar_guard::windows::instance::{self, Claim};
 use tracing::{info, warn};
 
-use super::win::{again, look, run, tell, with_run};
+use super::win::{again, look, reshape, run, tell, with_run};
 use crate::local::com::Com;
 
 /// What the thread is asked, one after the other.
@@ -325,6 +325,8 @@ fn desktop(keeper: &Walls) {
 
 fn in_scene(keeper: &Walls) -> Option<Trouble> {
     let on = run().as_ref().map(|run| run.on)?;
+    // A dock with a wide screen may have come since the last one (KD-222).
+    reshape();
     let sound = sound(on);
     let (file, may, asked, unread) = {
         let guard = run();
@@ -579,12 +581,13 @@ fn kept(file: &Path) -> std::io::Result<PathBuf> {
 /// Deletes the copy of the library wallpaper the desktop had before. Never
 /// a file that isn't one of those.
 fn let_go(before: &Path) {
-    let ours =
-        run().as_ref().is_some_and(|run| {
-            run.desk.library.all().iter().any(|one| {
-                before.file_name() == Path::new(&one.file(run.desk.shape).file).file_name()
-            })
-        });
+    let ours = run().as_ref().is_some_and(|run| {
+        run.desk
+            .library
+            .all()
+            .iter()
+            .any(|one| one.is_named(before))
+    });
     if ours && pictures().is_ok_and(|folder| before.parent() == Some(folder.as_path())) {
         let _ = std::fs::remove_file(before);
     }
