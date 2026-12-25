@@ -474,3 +474,9 @@ To check when it comes: a look at Settings or the license window must not drop t
 **KD-372's Windows case (#402, 8cabaf71), read: it would be red without a fault of the app.** Only `design.ps1` changed since 1e58ab82. The case opens Settings over black in Light and over white in Dark. But Settings picks its tone from what is behind it: run here on this commit, it is Dark over black and Light over white, in either Windows theme. The case then compares with the wrong colour. Lane 5 knows, with two ways out. The new pictures of Settings in Dark need the same look: is the window really Dark there? KD-372 stays NOT JUDGED.
 
 **Mended at 078631bd, read.** Only `design.ps1` changed. The case now sets Kaleo's own tone before the dock starts, checks in the log which tone Settings opened in, and goes back to Auto afterwards. The Dark pictures of Settings do the same. By reading, no hole left. Not run on Windows: KD-371 is not passed, KD-372 is NOT JUDGED.
+
+## THE FIRST WAVE IS OVER ([51807930879](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51807930879), e0f6b731), 25 DECEMBER, 21:15
+
+Its logs read by me: Scenes 160187519439 green, 20 of 20. Do Not Disturb and Warm screen 160187519496 green, 22 of 22, none unjudged.
+
+**Cancelled on the orchestrator's word, so NOT JUDGED in this run:** Performance (160187520088, 51 minutes in: hover after 3 minutes idle, the hang detector, the owner's memory check and memory with widgets waiting for room never ran) and the Dock behaviour matrix (160187519899). Place: the second wave's run, 51821602055.
