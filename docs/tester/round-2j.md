@@ -496,3 +496,10 @@ Logs read by me: Smoke 160232837018, Taskbar safety 160232837182 and alongside T
 - **NOT JUDGED:** the blur behind the switcher. The pictures are made with the blur off. Line 28.
 - **The mend, 9b735c78, read:** pictures are asked for after the switcher shows, and only for cards in sight. It compiles for Windows here. The cause is read from the code, not measured; the next run prints the times. Not run on Windows.
 - **A red of the test's own:** `100-license-found-trial-over a-second-start: the card is 440 wide (440 px)`, here and in the first wave. The card is right. The test still divides by the 125% of the case before it.
+
+## KD-373, KD-362, AND THE INSTALLER'S PICTURES (second wave, 51821602055)
+
+- **KD-373, NOT JUDGED:** "Go back leaves the question open" in A Scene's wallpaper, as above. [#403](https://github.com/ZemichaelX/kaleodock-app/pull/403) at 0910b146, read: it starts UI Automation on the desktop before the first toast, and times it. Then the next run says whether the start or the toast is slow. It changes only test scripts. Both slow looks so far were a script's first one. Not proven: the first wave's first look at the same place wasn't slow. Owner: lane 5. Line 78.
+- **KD-362, green in both jobs that test it:** Settings in front at its page 10 of 10 in Smoke and 10 of 10 in Apps in the dock, the other program got the keyboard 0 of 20 times, and in Smoke Settings kept its place after Esc 10 times (KD-367). NOT PASSED yet: the three further Smoke runs asked for, then line 75.
+- **Installer pages 160232837227:** all 29 pictures opened by me: 100 to 200%, elevated, uninstall, no WebView2. Nothing cut, black, grey or hard to read. The three Settings pictures of Smoke are right too, all in Dark.
+- **Line 5 stays open:** #389's case isn't in this wave.
