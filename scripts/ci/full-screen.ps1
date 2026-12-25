@@ -564,11 +564,11 @@ function Send-IslandMoment {
 # One full-screen window from start to end. -With moments also sends a
 # toast and an Island moment while it is there; -With whole clicks at the
 # screen's edge too and has a second full-screen window come and go ten
-# times.
-function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('nothing', 'moments', 'whole')] [string]$With) {
+# times. -Under says what else is on the screen, for the lines it prints.
+function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('nothing', 'moments', 'whole')] [string]$With, [string]$Under = '') {
     $Whole = $With -eq 'whole'
     $moments = $With -ne 'nothing'
-    $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })"
+    $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })$(if ($Under) { ", $Under" })"
     $tile = Get-TilePoints $Edge
     $from = Get-LogLength
     $script:caseFrom = $from
@@ -627,33 +627,64 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
 # build is given the answer (shell=busy).
 #
 # With only the overlay there the dock stays on top and the Island on
-# screen, for ten seconds, and the dock's log has no full-screen app. A
-# borderless window under the same overlay still gets the whole screen,
-# and the dock and the Island are back within a second of its going,
-# with the overlay and Windows' word unchanged.
+# screen, for ten seconds, and the dock's log has no full-screen app.
 #
-# The dock must not be running. The dock it started is left running, in
-# $script:overlayRun (not returned: a function's stray output would come
-# back with it).
-function Test-Overlay([string]$Bench, [string]$Scenario) {
-    $what = 'a clear overlay over the whole screen, Windows says busy'
+# KD-346: a borderless window under the same overlay still gets the whole
+# screen, and the dock and the Island are back within a second of its
+# going, with the overlay and Windows' word unchanged. Windows sends the
+# dock no notice for a window under such an overlay (run 51793807572), so
+# the dock has to look for itself at each change of the window in front.
+# A second one after the first is seen as the first was. Then the dock
+# starts again with no overlay and with Windows' word left as the runner
+# gives it, the overlay comes up after it, and a borderless window under
+# that one gets the screen too.
+#
+# The dock must not be running. The dock it started last is left running,
+# in $script:overlayRun (not returned: a function's stray output would
+# come back with it).
+function Start-Overlay {
     $pwsh = (Get-Process -Id $PID).Path
-    $overlay = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'clear'
+    $script:overlay = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'clear'
     $script:made = [IntPtr]::Zero
     try {
         Wait-Until -TimeoutMs 30000 -What 'the overlay' -Condition {
-            $script:made = [KaleoCi.Full]::Find('Kaleo CI over all', [uint32]$overlay.Id)
+            $script:made = [KaleoCi.Full]::Find('Kaleo CI over all', [uint32]$script:overlay.Id)
             $script:made -ne [IntPtr]::Zero
         } | Out-Null
     } catch {
-        if (-not $overlay.HasExited) { Stop-Process -Id $overlay.Id -Force -ErrorAction SilentlyContinue }
-        Skip-Case 'a clear overlay while Windows says busy' "The overlay's window did not come up ($_)."
+        Stop-Overlay
+        $script:overlayWhy = "$_"
+        $script:overlay = $null
+    }
+}
+
+function Stop-Overlay {
+    if ($script:overlay -and -not $script:overlay.HasExited) { Stop-Process -Id $script:overlay.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# What the dock's log says since $From of its guard under an overlay: a
+# note, no verdict. The windows decide each case.
+function Note-Guard([int]$From) {
+    $lines = @((Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'dock: a clear window is over the whole screen|a clear window came over a screen' })
+    if ($lines.Count -eq 0) { Note "  the dock's log: nothing about a clear window over the screen" }
+    else { $lines | Select-Object -Last 4 | ForEach-Object { Note "  the dock's log: $("$_".Trim())" } }
+}
+
+function Test-Overlay([string]$Bench, [string]$Scenario) {
+    $what = 'a clear overlay over the whole screen, Windows says busy'
+    Start-Overlay
+    if ($null -eq $script:overlay) {
+        Skip-Case 'a clear overlay while Windows says busy' "The overlay's window did not come up ($script:overlayWhy)."
+        Skip-Case 'a full-screen window under a clear overlay' 'No overlay.'
+        Skip-Case 'a second full-screen window under a clear overlay' 'No overlay.'
+        Skip-Case 'a full-screen window under an overlay that started after the dock' 'No overlay.'
         $script:overlayRun = Start-Dock $Bench $Scenario
         Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
         $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
         return
     }
     $script:caseFrom = Get-LogLength
+    $guardFrom = $script:caseFrom
     # The dock starts with the overlay there and Windows' word given.
     $script:overlayRun = Start-Dock $Bench "$Scenario,shell=busy"
     Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
@@ -691,13 +722,47 @@ function Test-Overlay([string]$Bench, [string]$Scenario) {
         $stepped = @((Read-LogSince $script:caseFrom) -split "`n" | Where-Object { $_ -match 'dock: a full-screen app opened or closed' }).Count
         if ($stepped -gt 0) { Fail "$what`: the dock's log says $stepped time(s) that a full-screen app opened or closed, with none there" }
         else { Pass "$what`: the dock's log has no full-screen app" }
+        Note-Guard $guardFrom
         # A game under the same overlay still has the whole screen, and
-        # the dock is back after it with Windows' word unchanged.
-        Test-Full 'borderless' 'bottom' $false 'nothing'
+        # the dock is back after it with Windows' word unchanged. Then a
+        # second one: the dock looks again after the first has gone.
+        Test-Full 'borderless' 'bottom' $false 'nothing' 'under a clear overlay'
+        Test-Full 'borderless' 'bottom' $true 'nothing' 'under a clear overlay, the second one'
+        if ($script:overlay.HasExited) { Fail "$what`: the overlay ended during the case, so the windows under it were not under it" }
     } catch {
         Fail "$what`: the case stopped: $_"
     } finally {
-        if (-not $overlay.HasExited) { Stop-Process -Id $overlay.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Overlay
+    }
+    # An overlay that starts after the dock, with Windows' word as the
+    # runner gives it: the dock is told of nothing but the window itself.
+    $what = 'a clear overlay that started after the dock'
+    if ($script:overlayRun.Process.HasExited) { Fail 'the dock ended during the check' }
+    Stop-Dock $Bench $script:overlayRun.Process
+    $script:overlayRun = Start-Dock $Bench $Scenario
+    Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+    $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+    # Past start-up, with nothing over the screen.
+    Start-Sleep -Seconds 3
+    $script:islandDue = $false
+    $guardFrom = Get-LogLength
+    Start-Overlay
+    if ($null -eq $script:overlay) {
+        Skip-Case 'a full-screen window under an overlay that started after the dock' "The overlay's window did not come up ($script:overlayWhy)."
+        return
+    }
+    try {
+        # The overlay's window is up; the dock hears of it as Windows
+        # tells of a shown window.
+        Start-Sleep -Milliseconds 1500
+        Note-Guard $guardFrom
+        Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState())"
+        Test-Full 'borderless' 'bottom' $false 'nothing' 'under a clear overlay that started after the dock'
+        if ($script:overlay.HasExited) { Fail "$what`: the overlay ended during the case, so the window under it was not under it" }
+    } catch {
+        Fail "$what`: the case stopped: $_"
+    } finally {
+        Stop-Overlay
     }
 }
 

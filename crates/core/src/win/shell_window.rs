@@ -100,6 +100,11 @@ pub enum ShellEvent {
     /// full-screen app: a window went, hid or gave up the front, so the
     /// dock looks now whether the app still has the screen.
     FullscreenStirred,
+    /// Told by the window tracker when a clear, click-through window came
+    /// over the whole of a screen (an overlay started after the dock): the
+    /// dock asks again whether an app has the screen, and guards for one
+    /// that starts under it (KD-346).
+    FullscreenAsk,
 }
 
 impl ShellEvent {
@@ -126,6 +131,7 @@ impl ShellEvent {
             Self::TimeSet => 19,
             Self::FullscreenLook => 20,
             Self::FullscreenStirred => 21,
+            Self::FullscreenAsk => 22,
         }
     }
 
@@ -152,6 +158,7 @@ impl ShellEvent {
             19 => Self::TimeSet,
             20 => Self::FullscreenLook,
             21 => Self::FullscreenStirred,
+            22 => Self::FullscreenAsk,
             _ => return None,
         })
     }
@@ -458,6 +465,7 @@ mod tests {
             ShellEvent::TimeSet,
             ShellEvent::FullscreenLook,
             ShellEvent::FullscreenStirred,
+            ShellEvent::FullscreenAsk,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

@@ -124,6 +124,22 @@ pub fn shell_says_fullscreen(state: ShellState, fillers: impl IntoIterator<Item 
     !overlay || other
 }
 
+/// Whether the dock guards for an app that starts under an overlay: a
+/// clear, click-through window fills a screen, and no app has the screen
+/// by Windows' word.
+///
+/// Windows tells the dock of a full-screen app by the top window at the
+/// screen. With an overlay over it Windows said nothing of a borderless
+/// game that came under it, so the dock and the Island stayed on top of
+/// the game (KD-346, run 51793807572). There Windows' own word was not
+/// even "busy", so the guard goes by the overlay, whatever Windows says
+/// of it: "busy" discounted for it (KD-333), or nothing at all.
+#[must_use]
+pub fn guards_under_overlay(state: ShellState, fillers: &[Filler]) -> bool {
+    fillers.iter().any(|filler| filler.overlay)
+        && !shell_says_fullscreen(state, fillers.iter().copied())
+}
+
 /// Whether an app has the whole of `monitor`: the top window that reaches
 /// it fills all of it. A topmost one that doesn't fill it, or that is
 /// clear, is passed over: what is under it decides. Windows on other
@@ -167,6 +183,10 @@ pub enum FullscreenWatch {
     /// the moment an app has the screen; Windows' closing notice ends it
     /// (KD-211, round 2B). No timer: only windows that change wake it.
     Guarding,
+    /// Guarding because a clear overlay fills a screen: Windows sends no
+    /// notice for a game that starts under it (KD-346). Ends when the
+    /// overlay goes.
+    GuardingOverlay,
 }
 
 /// Looks again this long after a notice with nothing to show for it, this
@@ -219,7 +239,7 @@ impl FullscreenWatch {
         match (self, heard) {
             // An app has the screen: step back, and watch whether it keeps it.
             (_, Opened { seen: true } | Asked { seen: true })
-            | (Self::Waiting(_) | Self::Guarding, Looked { seen: true }) => {
+            | (Self::Waiting(_) | Self::Guarding | Self::GuardingOverlay, Looked { seen: true }) => {
                 (Self::Watching, SetAndLookIn(true, FULLSCREEN_WATCH_MS))
             }
             // Stepped back already: a notice that sees nothing, or a closing
@@ -241,20 +261,56 @@ impl FullscreenWatch {
             }
             (Self::Waiting(_), Looked { seen: false }) => (Self::Guarding, StayOnTop),
             (Self::Watching, Looked { seen: true }) if back => (self, LookIn(FULLSCREEN_WATCH_MS)),
-            (Self::Off | Self::Guarding, Looked { .. }) | (_, Asked { seen: false }) => {
-                (self, Nothing)
-            }
+            (Self::Off | Self::Guarding | Self::GuardingOverlay, Looked { .. })
+            | (_, Asked { seen: false }) => (self, Nothing),
             // Not stepped back: a closing notice or a watch's look has
             // nothing left to do.
             (_, Closed { .. }) | (Self::Watching, Looked { .. }) => (Self::Off, Nothing),
         }
     }
 
+    /// [`Self::step`], with whether a clear overlay fills a screen and no
+    /// app has it by Windows' word (`overlay`, [`guards_under_overlay`]).
+    /// While that holds the watch never rests at Off: it guards
+    /// ([`Self::GuardingOverlay`]).
+    ///
+    /// No notice comes from Windows for a game that starts under the
+    /// overlay, and a dock that only hears notices never looks again:
+    /// with the overlay there the dock and the Island stayed on top of a
+    /// borderless game (KD-346). Guarding, the dock asks at every change of the
+    /// window in front, and of its size, whether an app has the screen,
+    /// and steps back at once. When the game goes and the overlay stays
+    /// it comes back and guards again, also where Windows itself says
+    /// that the app closed: the next game would be missed otherwise. No
+    /// timer. Once the overlay is gone that guard ends at the next look.
+    ///
+    /// A guard that Windows' own open notice began ([`Self::Guarding`])
+    /// is left as it is: it ends with Windows' closing notice, overlay or
+    /// not.
+    #[must_use]
+    pub fn step_under(
+        self,
+        heard: FullscreenHeard,
+        back: bool,
+        overlay: bool,
+    ) -> (Self, FullscreenStep) {
+        let (next, step) = self.step(heard, back);
+        let next = match (next, overlay) {
+            (Self::Off, true) => Self::GuardingOverlay,
+            (Self::GuardingOverlay, false) => Self::Off,
+            _ => next,
+        };
+        (next, step)
+    }
+
     /// Whether the dock looks again when a window changes: while it has
     /// stepped back, and while it guards.
     #[must_use]
     pub fn hears_windows(self) -> bool {
-        matches!(self, Self::Watching | Self::Guarding)
+        matches!(
+            self,
+            Self::Watching | Self::Guarding | Self::GuardingOverlay
+        )
     }
 }
 
@@ -952,6 +1008,180 @@ mod tests {
                 SetAndLookIn(true, FULLSCREEN_WATCH_MS),
             ]
         );
+    }
+
+    /// The guard goes by the overlay: with one over a screen and no app
+    /// there by Windows' word, whatever that word is. A game under it
+    /// makes "busy" count again, and Direct3D always counts: then an app
+    /// has the screen and there is nothing to guard for.
+    #[test]
+    fn the_dock_guards_while_an_overlay_fills_a_screen_and_no_app_has_it() {
+        let overlay = Filler {
+            overlay: true,
+            ordinary_maximised: false,
+        };
+        let game = Filler {
+            overlay: false,
+            ordinary_maximised: false,
+        };
+        let editor = Filler {
+            overlay: false,
+            ordinary_maximised: true,
+        };
+        for state in [
+            ShellState::Busy,
+            ShellState::QuietTime,
+            ShellState::AcceptsNotifications,
+        ] {
+            assert!(guards_under_overlay(state, &[overlay]), "{state:?}");
+            assert!(guards_under_overlay(state, &[overlay, editor]), "{state:?}");
+            assert!(!guards_under_overlay(state, &[]), "{state:?}");
+            assert!(!guards_under_overlay(state, &[game]), "{state:?}");
+            assert!(!guards_under_overlay(state, &[editor]), "{state:?}");
+        }
+        // Windows speaks of the game: an app has the screen.
+        assert!(!guards_under_overlay(ShellState::Busy, &[overlay, game]));
+        assert!(!guards_under_overlay(ShellState::Direct3d, &[overlay]));
+        assert!(!guards_under_overlay(ShellState::Presentation, &[overlay]));
+        // Windows says nothing of the game under the overlay: the dock's
+        // own look finds it, and the guard is what has it look.
+        assert!(guards_under_overlay(
+            ShellState::AcceptsNotifications,
+            &[overlay, game]
+        ));
+    }
+
+    /// KD-346: with a clear overlay over the screen the dock guards from
+    /// its first ask on.
+    #[test]
+    fn a_dock_that_starts_under_an_overlay_guards() {
+        use FullscreenHeard::Asked;
+        let (watch, step) = FullscreenWatch::Off.step_under(Asked { seen: false }, false, true);
+        assert_eq!(
+            (watch, step),
+            (FullscreenWatch::GuardingOverlay, FullscreenStep::Nothing)
+        );
+        assert!(watch.hears_windows());
+        // Without an overlay nothing changes: it rests.
+        let (watch, step) = FullscreenWatch::Off.step_under(Asked { seen: false }, false, false);
+        assert_eq!(
+            (watch, step),
+            (FullscreenWatch::Off, FullscreenStep::Nothing)
+        );
+    }
+
+    /// A game under the overlay is seen at a change of the window in
+    /// front, with no notice from Windows. When it goes the dock is back
+    /// and guards again, by its own look or by Windows' closing notice,
+    /// and the second game is seen as the first was.
+    #[test]
+    fn under_an_overlay_every_game_is_seen_and_the_dock_guards_again_after_each() {
+        use FullscreenHeard::{Asked, Closed, Looked};
+        let mut watch = FullscreenWatch::Off
+            .step_under(Asked { seen: false }, false, true)
+            .0;
+        for gone in [Looked { seen: false }, Closed { filled: false }] {
+            // A look with nothing there changes nothing.
+            assert_eq!(
+                watch.step_under(Looked { seen: false }, false, true),
+                (watch, FullscreenStep::Nothing)
+            );
+            // The game comes in front.
+            let (there, step) = watch.step_under(Looked { seen: true }, false, false);
+            assert_eq!(there, FullscreenWatch::Watching);
+            assert_eq!(
+                step,
+                FullscreenStep::SetAndLookIn(true, FULLSCREEN_WATCH_MS)
+            );
+            // It goes, the overlay stays.
+            let (after, step) = there.step_under(gone, true, true);
+            assert_eq!(step, FullscreenStep::Set(false), "{gone:?}");
+            assert!(after.hears_windows(), "{gone:?} leaves {after:?}");
+            watch = after;
+        }
+    }
+
+    /// Windows says the app closed while the overlay stays: the dock
+    /// guards, stepped back or not. This is the step that ended at Off.
+    #[test]
+    fn a_closing_notice_under_an_overlay_leaves_the_dock_guarding() {
+        use FullscreenHeard::Closed;
+        for (from, back, step) in [
+            (FullscreenWatch::Watching, true, FullscreenStep::Set(false)),
+            (FullscreenWatch::Guarding, true, FullscreenStep::Set(false)),
+            (FullscreenWatch::Guarding, false, FullscreenStep::Nothing),
+            (
+                FullscreenWatch::GuardingOverlay,
+                false,
+                FullscreenStep::Nothing,
+            ),
+            (FullscreenWatch::Off, false, FullscreenStep::Nothing),
+        ] {
+            assert_eq!(
+                from.step_under(Closed { filled: false }, back, true),
+                (FullscreenWatch::GuardingOverlay, step),
+                "{from:?} back={back}"
+            );
+            // Without the overlay it rests, as it always did.
+            assert_eq!(
+                from.step_under(Closed { filled: false }, back, false),
+                (FullscreenWatch::Off, step),
+                "{from:?} back={back}"
+            );
+        }
+    }
+
+    /// The overlay goes: the guard that stood for it ends at the next
+    /// look or ask. A guard that Windows' open notice began stays until
+    /// Windows' closing notice.
+    #[test]
+    fn the_guard_for_an_overlay_ends_when_the_overlay_goes() {
+        use FullscreenHeard::{Asked, Looked};
+        for heard in [Looked { seen: false }, Asked { seen: false }] {
+            assert_eq!(
+                FullscreenWatch::GuardingOverlay.step_under(heard, false, false),
+                (FullscreenWatch::Off, FullscreenStep::Nothing)
+            );
+            assert_eq!(
+                FullscreenWatch::Guarding.step_under(heard, false, false),
+                (FullscreenWatch::Guarding, FullscreenStep::Nothing)
+            );
+        }
+        assert!(!FullscreenWatch::Off.hears_windows());
+    }
+
+    /// With no overlay `step_under` is `step`, whatever is heard.
+    #[test]
+    fn without_an_overlay_the_watch_steps_as_it_always_did() {
+        use FullscreenHeard::{Asked, Closed, Looked, Opened};
+        let watches = [
+            FullscreenWatch::Off,
+            FullscreenWatch::Waiting(2),
+            FullscreenWatch::Watching,
+            FullscreenWatch::Guarding,
+        ];
+        // (The overlay's own guard is no state without one: it ends.)
+        let heard = [
+            Opened { seen: true },
+            Opened { seen: false },
+            Closed { filled: true },
+            Closed { filled: false },
+            Looked { seen: true },
+            Looked { seen: false },
+            Asked { seen: true },
+            Asked { seen: false },
+        ];
+        for watch in watches {
+            for one in heard {
+                for back in [false, true] {
+                    assert_eq!(
+                        watch.step_under(one, back, false),
+                        watch.step(one, back),
+                        "{watch:?} {one:?} back={back}"
+                    );
+                }
+            }
+        }
     }
 
     /// Windows' closing notice ends the guard: after it, a window that

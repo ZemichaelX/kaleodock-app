@@ -611,7 +611,15 @@ unsafe extern "system" fn on_front_moved(
         return;
     }
     // SAFETY: takes no arguments.
-    if hwnd == unsafe { GetForegroundWindow() } {
+    if hwnd != unsafe { GetForegroundWindow() } {
+        return;
+    }
+    // While the dock is back any move of the window in front can give the
+    // screen up. While it only guards, which under an overlay lasts as
+    // long as the overlay (KD-346), a move tells it something only when
+    // the window now covers its screen: a window dragged about is no
+    // reason to look, however many moves it makes.
+    if crate::win::cover::dock_is_back() || crate::win::cover::covers_its_screen(hwnd) {
         stir_fullscreen(EVENT_OBJECT_LOCATIONCHANGE);
     }
 }
@@ -704,6 +712,12 @@ unsafe extern "system" fn on_event(
         return;
     }
     stir_fullscreen(event);
+    // An overlay that starts after the dock: the dock asked whether an
+    // app has the screen before it was there, and nothing else has it ask
+    // again (KD-346). One read of the window's styles for any other.
+    if event == EVENT_OBJECT_SHOW && crate::win::cover::is_overlay_over_a_screen(hwnd) {
+        super::shell_window::tell(super::shell_window::ShellEvent::FullscreenAsk);
+    }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
     }

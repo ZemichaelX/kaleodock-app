@@ -260,6 +260,8 @@ struct DockController {
     display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
     fullscreen_watch: FullscreenWatch,
+    /// A look for a full-screen app that is on its way.
+    fullscreen_look_out: LookOut,
     /// Looks posted and not yet heard: at most one at a time.
     fullscreen_looks_out: u8,
     /// The dock page is loading again after a page process recycle: the
@@ -379,13 +381,24 @@ thread_local! {
 /// look. Windows' word waits on Explorer: keep it off the UI thread where
 /// it can be.
 fn fullscreen_seen_on(monitor: Option<Rect>) -> Fullscreen {
-    monitor.map_or_else(
-        || Fullscreen {
-            shell: cover::shell_sees_fullscreen(),
-            window: false,
-        },
-        cover::fullscreen_on,
-    )
+    monitor.map_or_else(cover::fullscreen_anywhere, cover::fullscreen_on)
+}
+
+/// A look that is on its way on a thread of its own
+/// ([`DockController::fullscreen_look`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum LookOut {
+    /// None.
+    #[default]
+    No,
+    /// One, not answered yet.
+    Out,
+    /// One, and the windows changed again since: look once more after it.
+    Again,
+    /// One, and Windows said since that an app opened or closed, or was
+    /// asked afresh: what the look finds is older than that word, so it
+    /// is not taken, and the dock looks once more.
+    Stale,
 }
 
 /// Runs `f` on the dock controller, if it exists and isn't busy.
@@ -641,6 +654,7 @@ pub fn start(
         fullscreen: false,
         display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
+        fullscreen_look_out: LookOut::No,
         fullscreen_looks_out: 0,
         reloading: false,
         hide_sent: None,
@@ -998,7 +1012,7 @@ impl DockController {
             window = seen.window,
             "dock: Windows said a full-screen app opened; its own word and the dock's look"
         );
-        self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() });
+        self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() }, seen.overlay);
     }
 
     /// Windows said the full-screen app closed. A window that still fills
@@ -1016,14 +1030,59 @@ impl DockController {
                 "dock: Windows said the full-screen app closed, but an app still fills the screen"
             );
         }
-        self.fullscreen_step(FullscreenHeard::Closed { filled });
+        self.fullscreen_step(FullscreenHeard::Closed { filled }, seen.overlay);
     }
 
+    /// Looks whether an app has the screen, at a change of the window in
+    /// front or when a look is due.
+    ///
+    /// Windows' word is asked on a thread of its own, as at a start
+    /// ([`Self::fullscreen_ask`]): it waits on Explorer, and the dock can
+    /// guard for hours with a look at every change of the window in front
+    /// (KD-346). One look at a time: a change that comes while one is out
+    /// is looked at once it is back, so the last look is never older than
+    /// the last change. The answer comes to [`Self::fullscreen_looked`].
     fn fullscreen_look(&mut self) {
         if self.fullscreen_watch == FullscreenWatch::Off {
             return;
         }
-        let seen = self.fullscreen_seen();
+        match self.fullscreen_look_out {
+            LookOut::No => {}
+            LookOut::Out => {
+                self.fullscreen_look_out = LookOut::Again;
+                return;
+            }
+            LookOut::Again | LookOut::Stale => return,
+        }
+        self.fullscreen_look_out = LookOut::Out;
+        let monitor = self.fullscreen_monitor();
+        let app = self.app.clone();
+        let asked = std::thread::Builder::new()
+            .name("fullscreen-look".to_owned())
+            .spawn(move || {
+                let seen = fullscreen_seen_on(monitor);
+                let _ = app.run_on_main_thread(move || {
+                    with_dock(|dock| dock.fullscreen_looked(seen));
+                });
+            });
+        if let Err(err) = asked {
+            warn!(%err, "dock: no thread to look whether an app has the whole screen");
+            self.fullscreen_look_out = LookOut::No;
+        }
+    }
+
+    /// What [`Self::fullscreen_look`] found.
+    fn fullscreen_looked(&mut self, seen: Fullscreen) {
+        let was = std::mem::take(&mut self.fullscreen_look_out);
+        if was != LookOut::Stale && self.fullscreen_watch != FullscreenWatch::Off {
+            self.fullscreen_found(seen);
+        }
+        if was != LookOut::Out {
+            self.fullscreen_look();
+        }
+    }
+
+    fn fullscreen_found(&mut self, seen: Fullscreen) {
         if seen.any() && !self.fullscreen {
             info!(
                 shell = seen.shell,
@@ -1033,7 +1092,7 @@ impl DockController {
         } else if !seen.any() && self.fullscreen {
             info!("dock: the full-screen app is gone, with no word from Windows; the dock is back");
         }
-        self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() });
+        self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() }, seen.overlay);
     }
 
     /// Asks again whether an app has the screen, whatever Windows said
@@ -1072,7 +1131,7 @@ impl DockController {
                 "dock: asked again whether an app has the whole screen"
             );
         }
-        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() });
+        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() }, seen.overlay);
         if self.fullscreen
             && let Some(appbar) = &self.appbar
         {
@@ -1080,8 +1139,25 @@ impl DockController {
         }
     }
 
-    fn fullscreen_step(&mut self, heard: FullscreenHeard) {
-        let (watch, step) = self.fullscreen_watch.step(heard, self.fullscreen);
+    /// `overlay`: a clear overlay fills a screen and no app has it by
+    /// Windows' word. The watch then guards where it would rest
+    /// (`FullscreenWatch::step_under`, KD-346).
+    fn fullscreen_step(&mut self, heard: FullscreenHeard, overlay: bool) {
+        let (watch, step) = self
+            .fullscreen_watch
+            .step_under(heard, self.fullscreen, overlay);
+        if !matches!(heard, FullscreenHeard::Looked { .. })
+            && self.fullscreen_look_out != LookOut::No
+        {
+            self.fullscreen_look_out = LookOut::Stale;
+        }
+        let guards = watch == FullscreenWatch::GuardingOverlay;
+        if guards != (self.fullscreen_watch == FullscreenWatch::GuardingOverlay) {
+            info!(
+                guards,
+                "dock: a clear window is over the whole screen, or went; while one is the dock looks at each change of the window in front"
+            );
+        }
         self.fullscreen_watch = watch;
         kaleo_core::win::apps::watch_fullscreen(watch.hears_windows());
         match step {
@@ -1193,6 +1269,7 @@ impl DockController {
                 self.fullscreen_looks_out = self.fullscreen_looks_out.saturating_sub(1);
                 self.fullscreen_look();
             }
+            ShellEvent::FullscreenAsk => self.fullscreen_ask("a clear window came over a screen"),
             ShellEvent::FullscreenStirred => {
                 kaleo_core::win::apps::fullscreen_looked();
                 if self.fullscreen_watch.hears_windows() {
