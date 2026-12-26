@@ -71,6 +71,56 @@ function Test-Cover([long]$CameAt, [object[]]$Looks, [int]$LimitMs, [string]$And
     return & $say 'PASS' "$And, its cover after $took ms"
 }
 
+# Where the verdicts go, by their name. Taken by index: a list that comes out
+# of a switch or an if is unrolled on the way, an empty one to nothing.
+function New-Verdicts {
+    return @{
+        'PASS'       = [Collections.Generic.List[string]]::new()
+        'FAIL'       = [Collections.Generic.List[string]]::new()
+        'NOT JUDGED' = [Collections.Generic.List[string]]::new()
+    }
+}
+function Add-Verdict([hashtable]$Verdicts, [string]$What, $Verdict) {
+    $Verdicts[$Verdict.Verdict].Add($(if ($Verdict.Verdict -eq 'PASS') { $What } else { "$What`: $($Verdict.Why)" }))
+    Write-Host "$(if ($Verdict.Verdict -eq 'FAIL') { '::error::' })$($Verdict.Verdict) $What`: $($Verdict.Why)"
+}
+
+# One case of songs.ps1, from what was written down of it: the players'
+# lines (At, Words, Player), the dock's log, and for each surface its looks
+# and, with $Cover, the looks for the cover's colour. $Says: what Windows
+# itself said of the players at the end.
+function Add-CaseVerdicts {
+    param(
+        [hashtable]$Verdicts, [string]$Name, [object[]]$Lines, [string]$Log, [string[]]$Says, [string[]]$Surfaces,
+        [hashtable]$Samples, [hashtable]$Colours, [int]$Song, [int]$LimitMs, [string]$Counts,
+        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly
+    )
+    # What the case rests on. Without it nothing was tried.
+    $why = ''
+    $events = @($Lines | Where-Object { $_.Words -match $Counts } | ForEach-Object {
+            [pscustomobject]@{ At = $_.At; Song = $(if ($_.Words -match ' (\d+)$') { [int]$Matches[1] } else { 0 }) }
+        })
+    if ($Lines | Where-Object { $_.Words -match '^(failed|unknown)' }) { $why = 'the player could not do what it was told' }
+    elseif (-not $events.Count -or $events[-1].Song -ne $Song) { $why = "the player never came to song $Song" }
+    elseif (-not $WindowOnly -and -not ($Says -match "\[Kaleo song $Song\] of \S+ plays")) { $why = "Windows itself did not have song $Song playing" }
+    elseif ($Beside -and -not ($Says -match [regex]::Escape($Beside))) { $why = "Windows itself did not have $Beside" }
+    elseif ($Beside -and -not ($Says -match "\[Kaleo song $Song\] of \S+ plays, current")) { $why = "song $Song is not of the player Windows calls current" }
+    elseif ($WordDropped -and $Log -notmatch "bench: Windows' word about the song is dropped") { $why = 'no word of Windows was dropped, so none was missing' }
+    foreach ($surface in $Surfaces) {
+        $verdict = [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = $why }
+        if (-not $why) { $verdict = Test-Songs $events $Samples[$surface].ToArray() $LimitMs }
+        if ($verdict.Verdict -eq 'PASS' -and $Cover) {
+            $came = @($Lines | Where-Object { $_.Words -match '^cover' })
+            $verdict = if ($came.Count) { Test-Cover $came[-1].At $Colours[$surface].ToArray() ($LimitMs + 500) $verdict.Why }
+            else { [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = 'the cover was never given' } }
+        }
+        if ($verdict.Verdict -eq 'PASS' -and $LogSays -and $Log -notmatch $LogSays) {
+            $verdict = [pscustomobject]@{ Verdict = 'FAIL'; Why = "the dock's log has no line '$LogSays'" }
+        }
+        Add-Verdict $Verdicts "$Name, $surface" $verdict
+    }
+}
+
 # The judge itself, tried on made-up looks before it judges real ones: a
 # judge that calls everything right would make every run green.
 function Test-Judge {
@@ -103,5 +153,20 @@ function Test-Judge {
         $got = Test-Cover 1000 $case.Looks 1500 'song 2'
         if ($got.Verdict -ne $case.Want) { throw "the judge is wrong about '$($case.What)': $($got.Verdict) ($($got.Why)), not $($case.Want)" }
     }
-    Write-Host "The judge is right about $($cases.Count + $covers.Count) made-up runs."
+    # A whole case, twice over, down to the lists the run's result is made of:
+    # the first of each kind goes into an empty list, the second doesn't.
+    $listed = @{}
+    foreach ($at in 'right', 'old', 'unread') { $listed[$at] = [Collections.Generic.List[object]]::new() }
+    foreach ($look in & $looks @{ 0 = 1; 1000 = 1; 2000 = 1; 3000 = 1; 3500 = 2; 4500 = 2 }) { $listed.right.Add($look) }
+    foreach ($look in & $looks @{ 0 = 1; 1000 = 1; 2000 = 1; 3000 = 1; 4100 = 1; 5000 = 1 }) { $listed.old.Add($look) }
+    $listed.unread.Add([pscustomobject]@{ From = 0; To = 100; Song = -1 })
+    $did = @([pscustomobject]@{ At = 0; Words = 'song 1'; Player = 'made-up' }, [pscustomobject]@{ At = 3000; Words = 'song 2'; Player = 'made-up' })
+    $verdicts = New-Verdicts
+    foreach ($time in 1, 2) {
+        Add-CaseVerdicts -Verdicts $verdicts -Name "made up, time $time" -Lines $did -Log '' -Says '[Kaleo song 2] of made-up.exe plays, current' `
+            -Surfaces 'right', 'old', 'unread' -Samples $listed -Colours @{} -Song 2 -LimitMs 1000 -Counts '^song' 6>$null
+    }
+    $counted = "$($verdicts['PASS'].Count) $($verdicts['FAIL'].Count) $($verdicts['NOT JUDGED'].Count)"
+    if ($counted -ne '2 2 2') { throw "the made-up case came to $counted (passed, failed, not judged), not 2 2 2" }
+    Write-Host "The judge is right about $($cases.Count + $covers.Count) made-up runs and a whole made-up case."
 }
