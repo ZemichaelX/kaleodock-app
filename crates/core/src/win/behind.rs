@@ -4,10 +4,10 @@
 //! One thread, only while someone watches, asleep until Windows says
 //! something changed: another window in front, one minimised or restored,
 //! a virtual desktop switched (cloaked), the desktop lifted over all windows
-//! or put back (Win+D), or the window under the place moved, sized, hidden
-//! or closed. That one is the topmost app window over
-//! the place, or the one in front while there is none, so the busy "a
-//! window moved" event is only heard from one program. Nothing polls: a
+//! or put back (Win+D), or one of two windows moved, sized, hidden or
+//! closed: the topmost app window over the place, and the one in front,
+//! which can be snapped or dragged there. So the busy "a window moved" event
+//! is only heard from two programs at most. Nothing polls: a
 //! change is told at once, and once more when the windows have settled.
 //! What a window draws inside itself (a page scrolled from dark to light)
 //! raises no event and is not heard.
@@ -48,8 +48,9 @@ pub type Changed = Box<dyn Fn() + Send>;
 struct State {
     place: Arc<Mutex<Rect>>,
     changed: Changed,
-    /// The window whose moves are heard, and the hooks on its thread.
-    followed: Option<HWND>,
+    /// The windows whose moves are heard, the one under the place and the
+    /// one in front, and the hooks on their threads.
+    followed: [Option<HWND>; 2],
     hooks: Vec<HWINEVENTHOOK>,
     order: ShellOrder,
     settling: bool,
@@ -120,7 +121,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
     STATE.set(Some(State {
         place,
         changed,
-        followed: None,
+        followed: [None; 2],
         hooks: Vec::new(),
         order: ShellOrder::hear(EVENT_OBJECT_REORDER, Some(on_event)),
         settling: false,
@@ -154,7 +155,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
             _ => drop(unsafe { DispatchMessageW(&raw const msg) }),
         }
     }
-    with(|state| follow(state, None));
+    with(|state| follow(state, [None; 2]));
     unhook(everywhere);
     STATE.set(None);
 }
@@ -202,7 +203,7 @@ unsafe extern "system" fn on_event(
         }
         let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
             || event == EVENT_OBJECT_LOCATIONCHANGE;
-        if !one_window || state.followed == Some(hwnd) {
+        if !one_window || state.followed.contains(&Some(hwnd)) {
             stirred(state);
         }
     });
@@ -246,13 +247,15 @@ pub fn window_in_hand() -> bool {
     unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
 }
 
-/// Follows the window that is under the place now.
+/// Follows the window that is under the place now, and the one in front: it
+/// can be snapped or dragged over that one (KD-470).
 fn look(state: &mut State) {
     let place = *state.place.lock().unwrap_or_else(PoisonError::into_inner);
     let under = under(place).map(|(handle, _)| HWND(handle as *mut core::ffi::c_void));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
-    follow(state, under.or((!front.is_invalid()).then_some(front)));
+    let front = (!front.is_invalid()).then_some(front);
+    follow(state, [under, front.filter(|_| front != under)]);
 }
 
 /// Whether `frame` and `place` share any of the screen.
@@ -263,26 +266,28 @@ fn meets(frame: Rect, place: Rect) -> bool {
         && place.top < frame.bottom
 }
 
-/// Hears the moves of `target` instead of the window followed so far.
-fn follow(state: &mut State, target: Option<HWND>) {
-    if state.followed == target {
+/// Hears the moves of `targets` instead of the windows followed so far.
+fn follow(state: &mut State, targets: [Option<HWND>; 2]) {
+    if state.followed == targets {
         return;
     }
     unhook(std::mem::take(&mut state.hooks));
-    state.followed = target;
-    let Some(hwnd) = target else {
-        return;
-    };
-    // SAFETY: plain query on a window handle; a stale one reads 0.
-    let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
-    // 0 would hear every program.
-    if thread == 0 {
-        return;
+    state.followed = targets;
+    let mut threads: Vec<u32> = targets
+        .into_iter()
+        .flatten()
+        // SAFETY: plain query on a window handle; a stale one reads 0.
+        .map(|hwnd| unsafe { GetWindowThreadProcessId(hwnd, None) })
+        // 0 would hear every program.
+        .filter(|thread| *thread != 0)
+        .collect();
+    threads.dedup();
+    for thread in threads {
+        let hooks = [
+            (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+            (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        ]
+        .map(|(min, max)| hook(min, max, thread));
+        state.hooks.extend(hooks.into_iter().flatten());
     }
-    let hooks = [
-        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
-        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
-    ]
-    .map(|(min, max)| hook(min, max, thread));
-    state.hooks.extend(hooks.into_iter().flatten());
 }
