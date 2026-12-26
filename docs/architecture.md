@@ -996,6 +996,16 @@ windows is read on what the screen shows at its place
   `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
   read on the wallpaper alone: the names of the desktop's icons pick no tone
   and add no glass.
+- **Without a slide** (KD-478). As Kaleo starts, the dock is shown over
+  Windows' taskbar, which goes once the dock has drawn. What will be behind it
+  is read before its window is shown, right beside the taskbar
+  (`glass::comes::off_the_taskbar`: the last lines of a window in full size,
+  which ends there), and the watch runs from then on. It is read once more as
+  it shows, though Windows tells of nothing: once the taskbar has gone, after
+  Hide goes from Never to another choice, a new size or screen, a full-screen
+  app and a page drawn again. On a new edge it is read before it slides in.
+  While its page isn't drawn or an app has the whole screen no read is waited
+  for.
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of

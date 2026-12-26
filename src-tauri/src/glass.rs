@@ -26,9 +26,9 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_made,
-    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons, icons_are, looked, scene, scene_on,
-    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
+    ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_on_wallpaper,
+    dock_tone, dock_under, dock_well, icons, icons_are, looked, scene, scene_on, settings,
+    settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -515,12 +515,6 @@ mod win {
     /// the next start (`tone_kept`).
     pub fn dock_on_wallpaper() -> Option<Tone> {
         with(|state| state.dock_plain.map(|look| look.tone))
-    }
-
-    /// The dock's glass, in physical pixels, as the tone thread was last
-    /// told it; empty before that.
-    pub fn dock_area() -> Rect {
-        with(|state| state.dock_area)
     }
 
     /// The window the dock's look is for, if one is behind it.

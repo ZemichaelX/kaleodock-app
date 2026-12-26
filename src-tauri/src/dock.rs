@@ -605,6 +605,14 @@ pub fn shown(made: Made) -> Option<(Shown, Rect)> {
     shown
 }
 
+/// The dock is on the screen with its page drawn, and no app has the whole
+/// screen. Main thread only.
+pub fn in_sight() -> bool {
+    let mut seen = false;
+    with_dock(|dock| seen = dock.in_sight());
+    seen
+}
+
 /// The tone changed (on the main thread): the shadow follows it.
 pub fn tone_changed() {
     with_dock(DockController::redraw_shadow);
@@ -943,6 +951,15 @@ impl DockController {
         // Where it will stay: the band isn't claimed until the taskbar is
         // hidden, so nothing moves meanwhile.
         self.place();
+        if self.settings.hide != DockHide::Never
+            && let Some(placed) = self.placed
+        {
+            // Nothing of it is on the screen yet, and it comes without a
+            // slide (KD-478).
+            let taskbar = taskbar_guard::windows::primary_taskbar()
+                .and_then(kaleo_core::win::behind::taskbar_place);
+            crate::dock_behind::first_shows(&self.app, taskbar, placed.monitor);
+        }
         match &self.appbar {
             Some(appbar) => appbar.show(),
             None => {
@@ -969,6 +986,7 @@ impl DockController {
                     self.reloading = false;
                     info!("memory: the dock page drew again");
                     self.show_shadow();
+                    crate::dock_behind::look_again(&self.app);
                     crate::recycle::dock_drew_again();
                 }
                 return true;
@@ -1071,10 +1089,14 @@ impl DockController {
         crate::widgets::sight_changed(Change::Fullscreen(open));
         if open {
             crate::panel::edit_put_away("a full-screen app opened");
+            crate::dock_behind::covered();
             self.step_back();
             self.show_shadow();
         } else {
             self.keep_on_top("the full-screen app is gone");
+            if self.over_windows() {
+                crate::dock_behind::uncovered(&self.app);
+            }
         }
     }
 
@@ -1495,6 +1517,8 @@ impl DockController {
             self.watch_taskbar(state);
         }
         self.place();
+        // The taskbar was behind the dock, or is there again.
+        crate::dock_behind::look_again(&self.app);
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
@@ -1735,6 +1759,7 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        crate::dock_behind::placed(&self.app, placed.glass);
         if let Some(watch) = &self.in_the_way {
             watch.set_glass(placed.glass);
         }
@@ -1829,7 +1854,8 @@ impl DockController {
         let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
-        if crate::dock_behind::mode(&self.app, settings.hide != DockHide::Never) {
+        let over = settings.hide != DockHide::Never;
+        if crate::dock_behind::mode(&self.app, over, self.over_windows()) {
             self.redraw_shadow();
         }
         self.watch_in_the_way();
@@ -1892,6 +1918,7 @@ impl DockController {
         let window = self.window_for(&placed);
         self.move_window(window);
         self.placed = Some(placed);
+        crate::dock_behind::placed(&self.app, placed.glass);
         if let Some(watch) = &self.in_the_way {
             watch.set_glass(placed.glass);
         }
@@ -2232,7 +2259,24 @@ impl DockController {
         });
     }
 
+    /// See [`in_sight`].
+    fn in_sight(&self) -> bool {
+        self.arrival == Arrival::TookOver && !self.fullscreen && !self.reloading
+    }
+
+    /// The dock can lie over windows, and is there now: not hidden, on its
+    /// way out or under a full-screen app.
+    fn over_windows(&self) -> bool {
+        self.settings.hide != DockHide::Never
+            && self.arrival == Arrival::TookOver
+            && !self.fullscreen
+            && !self.autohide.hidden()
+    }
+
     fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
+        if !self.in_sight() {
+            return None;
+        }
         let placed = self.placed?;
         let still = matches!(self.slide, Slide::Still) && !self.autohide.hidden();
         if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
@@ -2433,6 +2477,8 @@ impl DockController {
         let token = self.slide_count;
         self.edge_change = Some(EdgeChange::Moved(token));
         self.place();
+        // Nothing of it is drawn there until it slides in.
+        crate::dock_behind::away();
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(SLIDE_TIMEOUT).await;

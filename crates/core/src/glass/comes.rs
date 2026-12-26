@@ -13,6 +13,7 @@
 use std::time::Duration;
 
 use super::Under;
+use crate::appbar::Rect;
 
 /// How long a window has to stay as it is before it is read. Windows' own
 /// opening and maximising take up to 250 ms.
@@ -71,6 +72,17 @@ impl Comes {
         }
     }
 
+    /// The dock itself is why the picture may be another one: it was shown,
+    /// moved or sized, or something that hid it is gone (KD-478). The same
+    /// window in the same place is read again too.
+    pub fn look_again(&mut self, known: Option<Under>, now: Option<Under>) -> Next {
+        match (now, self.waiting) {
+            (None, _) => self.heard(known, now),
+            (Some(now), Some(waiting)) if waiting.under == now && !waiting.again => Next::Nothing,
+            (Some(now), _) => self.wait(now, false),
+        }
+    }
+
     /// The wait with `token` is over, and `now` is there. `free`: the dock
     /// is at rest and the user holds no window.
     pub fn rang(&mut self, token: u32, now: Option<Under>, free: bool) -> Next {
@@ -113,10 +125,43 @@ impl Comes {
     }
 }
 
+/// Where to read what will be behind the dock's `glass` once Windows'
+/// `taskbar` has gone from `monitor`. Kaleo starts over the taskbar and
+/// takes it away only when the dock has drawn (KD-478): until then the
+/// taskbar is what the screen shows at the glass's place, and a window in
+/// full size ends above it. Right beside the taskbar are the lines of the
+/// window that will be there.
+#[must_use]
+pub fn off_the_taskbar(glass: Rect, taskbar: Option<Rect>, monitor: Rect) -> Rect {
+    let Some(bar) = taskbar
+        .and_then(|bar| bar.intersection(&monitor))
+        .filter(|bar| bar.intersection(&glass).is_some())
+    else {
+        return glass;
+    };
+    let (across, down) = if bar.width() >= bar.height() {
+        let at_the_bottom = bar.top + bar.bottom > monitor.top + monitor.bottom;
+        if at_the_bottom {
+            (0, bar.top - glass.bottom)
+        } else {
+            (0, bar.bottom - glass.top)
+        }
+    } else if bar.left + bar.right > monitor.left + monitor.right {
+        (bar.left - glass.right, 0)
+    } else {
+        (bar.right - glass.left, 0)
+    };
+    let beside = glass.offset(across, down);
+    if beside.intersection(&monitor) == Some(beside) {
+        beside
+    } else {
+        glass
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::appbar::Rect;
 
     const fn window(handle: isize, left: i32) -> Under {
         let rect = Rect {
@@ -184,6 +229,75 @@ mod tests {
         let next = comes.heard(known, Some(window(2, 0)));
         assert_eq!(next, Next::Wait(token(next), STILL));
         assert_eq!(comes.rang(token(next), None, true), Next::Bare);
+    }
+
+    /// The taskbar goes from behind the dock, the dock gets another size, a
+    /// game ends: the window is the one the dock knows, in the same place,
+    /// and Windows tells of nothing. It is read all the same, once (KD-478).
+    #[test]
+    fn the_same_window_is_read_again_when_the_dock_changed() {
+        let mut comes = Comes::default();
+        let there = Some(window(1, 0));
+        assert_eq!(comes.heard(there, there), Next::Nothing);
+        let wait = comes.look_again(there, there);
+        assert_eq!(wait, Next::Wait(token(wait), STILL));
+        assert_eq!(
+            comes.look_again(there, there),
+            Next::Nothing,
+            "it waits already"
+        );
+        assert_eq!(
+            comes.rang(token(wait), there, true),
+            Next::Read(window(1, 0))
+        );
+        let late = comes.read();
+        assert_eq!(late, Next::Wait(token(late), DRAWN));
+        // The dock moved before the second read: from the start.
+        let anew = comes.look_again(there, there);
+        assert_eq!(anew, Next::Wait(token(anew), STILL));
+        assert_eq!(comes.rang(token(late), there, true), Next::Nothing);
+        // With no window there it is the wallpaper, or stays that.
+        assert_eq!(comes.look_again(there, None), Next::Bare);
+        assert_eq!(comes.look_again(None, None), Next::Nothing);
+    }
+
+    /// At the start the taskbar is still there, right where the dock is.
+    #[test]
+    fn the_first_look_leaves_the_taskbar_out() {
+        let rect = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let screen = rect(0, 0, 1920, 1200);
+        let glass = rect(300, 1114, 1620, 1192);
+        let bar = rect(0, 1140, 1920, 1200);
+        assert_eq!(
+            off_the_taskbar(glass, Some(bar), screen),
+            rect(300, 1062, 1620, 1140),
+            "the last lines above it"
+        );
+        assert_eq!(off_the_taskbar(glass, None, screen), glass);
+        // One that hides by itself has 2 px on the screen, below the dock.
+        let away = rect(0, 1198, 1920, 1258);
+        assert_eq!(off_the_taskbar(glass, Some(away), screen), glass);
+        // Windows 10 can have it at any edge.
+        let top = rect(300, 8, 1620, 86);
+        assert_eq!(
+            off_the_taskbar(top, Some(rect(0, 0, 1920, 60)), screen),
+            rect(300, 60, 1620, 138)
+        );
+        let left = rect(8, 200, 86, 1000);
+        assert_eq!(
+            off_the_taskbar(left, Some(rect(0, 0, 80, 1200)), screen),
+            rect(80, 200, 158, 1000)
+        );
+        let right = rect(1834, 200, 1912, 1000);
+        assert_eq!(
+            off_the_taskbar(right, Some(rect(1840, 0, 1920, 1200)), screen),
+            rect(1762, 200, 1840, 1000)
+        );
     }
 
     /// One that came and went before it was read changes nothing, and a

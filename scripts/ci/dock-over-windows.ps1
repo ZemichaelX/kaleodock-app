@@ -43,6 +43,12 @@
 # most, and on "When a window is in the way" it has to come and stay; with
 # the second Win+D the window is behind it, or in its way, again.
 #
+# Then a dock that comes to be over a window without sliding in (KD-478):
+# Kaleo starts with a window in full size already there, Hide goes from
+# Never to Always, the dock gets another size, and another edge. Each time
+# it has the look for that window; at the start before the first frame that
+# is drawn. It had the wallpaper's look until it had been away once.
+#
 # All of that is about glass, and a dock that starts solid stops the check
 # at once with one line that says so. Last, on purpose, the solid dock
 # (transparency effects off, or no blur drawn here): it keeps the
@@ -312,6 +318,70 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 1200
     }
+}
+
+# KD-478: Kaleo starts, the pointer already at the dock's edge so that it
+# stays, and a window in full size is there before it.
+function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone) {
+    Write-Host "== $Case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $wasLookAt = $script:lookAt
+    $window = $null
+    $run = $null
+    try {
+        Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force }
+        $window = Open-ColourWindow $Colour $Ink
+        Start-Sleep -Milliseconds 1000
+        Save-Band "$Case-a-before"
+        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        $script:lookAt = Get-LogLength
+        $run = Start-Dock $script:dock
+        foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n"; Start-Sleep -Milliseconds 200 }
+        Start-Sleep -Milliseconds 2500
+        Save-Band "$Case-c-at-rest"
+        $log = [string](Read-LogSince $script:lookAt)
+        @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
+        Assert $read.Success "$Case`: the dock read what is behind it before it was shown"
+        if ($read.Success) { Assert ([double]$read.Groups[1].Value -lt 20) "$Case`: the start waited $($read.Groups[1].Value) ms for it (under 20)" }
+        $words = { param($look) $look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
+        $drawn = $log.IndexOf('step="drawn_on_screen"')
+        $first = [regex]::Matches($log.Substring(0, [Math]::Max(0, $drawn)), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))")
+        $look = if ($first.Count) { [pscustomobject]@{ Tone = $first[$first.Count - 1].Groups[1].Value; Guard = $first[$first.Count - 1].Groups[3].Value } } else { [pscustomobject]@{ Tone = ''; Guard = '' } }
+        Assert (& $words $look) "$Case`: drawn for the first time it is $Tone, with glass over the words ($($look.Tone), guard '$($look.Guard)')"
+        $look = Get-LoggedLook
+        Assert (& $words $look) "$Case`: and so it stays ($($look.Tone), guard '$($look.Guard)')"
+        Assert ($log -match 'dock: read the window behind it while it shows') "$Case`: it is read again once the taskbar has gone from behind it"
+        Assert (Test-DockAtRest) "$Case`: the dock is there"
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
+        $glass = Get-DockGlassRect
+        $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
+        if ($null -eq $after) { Write-NotJudged "$Case`: KD-478, lane 2, the next run of this job: the words behind in the glass's margin: the glass was not found" }
+        else { Assert ($after -lt 3) "$Case`: the words behind have $after to 1 through the dock (under 3)" }
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        Send-PointerTo 100 60
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $script:dock $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 800
+    }
+}
+
+# KD-478: the dock changes while a window is there and shows on. $Change is
+# a setting, as Settings would save it.
+function Test-ChangesOver([string]$Case, [string]$Tone, [scriptblock]$Change, [string]$Reads = 'dock: read the window behind it while it shows') {
+    $at = Get-LogLength
+    Edit-Settings $Change
+    Start-Sleep -Milliseconds 3000
+    Save-Band $Case
+    $log = [string](Read-LogSince $at)
+    @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|dock settings changed|dock: on its new edge" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Assert ($log.Contains($Reads)) "$Case`: what is behind the dock is read"
+    $look = Get-LoggedLook
+    Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the dock is $Tone, with glass over the words (logged last: $($look.Tone), guard '$($look.Guard)')"
 }
 
 # What is behind the dock in one case, and what the dock has to be there.
@@ -613,6 +683,28 @@ try {
     Test-ComesBehind 'comes-light-words' $light $lightInk 'Light'
     Stop-Dock $dock $run.Process
     $run = $null
+    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    # Over a window without a slide (KD-478), on the light wallpaper and on
+    # the dark one, so that the wallpaper's look is always the wrong one.
+    Test-StartsOver 'starts-over-dark-words' $dark $darkInk 'Dark'
+    Write-Host '== changes, a dark window full of words'
+    $run = Start-Styled 'clear' 'never'
+    $window = Open-ColourWindow $dark $darkInk
+    try {
+        Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+        Start-Sleep -Milliseconds 1000
+        Test-ChangesOver 'changes-never-to-always' 'Dark' { param($settings) $settings.dock.hide = 'always' }
+        Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 'S' }
+        Test-ChangesOver 'changes-edge' 'Dark' { param($settings) $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue 'top' -Force } 'dock: read what is behind it before it comes in'
+    } finally {
+        Send-PointerTo 100 60
+        if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+    Stop-Dock $dock $run.Process
+    $run = $null
+    Edit-Settings { param($settings) $settings.dock.size = 'M'; $settings.dock.edge = 'bottom' }
+    Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+    Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # The solid dock, as it is on a PC without a graphics card or with
     # transparency effects off.
