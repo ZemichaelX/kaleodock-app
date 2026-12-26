@@ -227,7 +227,8 @@ key that the app refuses.
 4. Open https://github.com/ZemichaelX/kaleodock-app/actions/workflows/release.yml. The newest run says
    it's waiting. Click it, then Review deployments, tick `release`, and click Approve and
    deploy.
-5. Wait. Count on an hour. The page can be closed meanwhile.
+5. Wait. The two builds of the rehearsal took 11 and 16 minutes, so count on 20. The page
+   can be closed meanwhile.
 
 **You should see** a green tick at the run, and on its page "Kaleo Dock 1.0.0: all set".
 
@@ -372,14 +373,14 @@ Then:
 | Write to the Lead chat: what happens, on which Windows, "1.0.1 from the tag v1.0.0, this fix only" | You | 2 |
 | The fix with a test, on a branch from `v1.0.0`, so nothing unfinished comes with it. Version 1.0.1 in the same pull request | Lead | 15 |
 | **Build the installer**, with 1.0.1 and `v1.0.1` | You | 2 |
-| The build itself | GitHub | Not timed yet, count on 60 |
+| The build itself | GitHub | 20. The rehearsal's two took 11 and 16 |
 | **Take the files**, then install `KaleoDock-Setup.exe` over your 1.0.0. Your pins, widgets and license are still there, and the bug is gone | You | 5 |
 | **Upload the five files**, into a new release `v1.0.1` | You | 4 |
 | **Send the installer to Microsoft**, the new file. It can wait until 1.0.1 is out and works | You | 3 |
 | On a PC that still has 1.0.0: Settings, About, Check now. It says "Version 1.0.1 is ready". Click Restart to update | You | 3 |
 
-That's about half an hour of work, plus the build. If the build takes an hour, 1.0.1 won't
-be out within the hour. Stopping the spread is what helps people meanwhile.
+That's a little under an hour, if nothing gets in the way. The fix itself is the part nobody
+can time beforehand. Stopping the spread is what helps people meanwhile.
 
 What people get: a running copy looks once a day, so most have 1.0.1 ready within 24
 hours, and take it when they click Restart to update. Anyone who writes to support can
