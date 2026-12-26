@@ -178,10 +178,13 @@ pub fn take_keys(app: &AppHandle) {
         let at = Instant::now();
         let _ = handle.run_on_main_thread(move || match press {
             Pressed::Shortcut(shortcut) => pressed(&app, shortcut),
-            Pressed::Switch(SwitchKey::Choose) if at.elapsed() >= CHOOSE_WITHIN => {
-                crate::switcher::key(SwitchKey::Cancel);
+            Pressed::Switch {
+                key: SwitchKey::Choose,
+                opening,
+            } if at.elapsed() >= CHOOSE_WITHIN => {
+                crate::switcher::key(SwitchKey::Cancel, opening);
             }
-            Pressed::Switch(key) => crate::switcher::key(key),
+            Pressed::Switch { key, opening } => crate::switcher::key(key, opening),
             // Start opens: a hidden dock comes in, as the taskbar does
             // (Figma, "Auto-hide - motion and rules": Reveal).
             Pressed::WindowsKey => dock::shortcut(),

@@ -445,10 +445,12 @@ Notes, row by row:
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one
   chosen. Most recent is by when each was last in front, not by what lies
-  on what: an always-on-top window lies over the one in use (KD-407).
-  Windows not in front since the dock started come after those, the higher
-  one first and always-on-top ones after the rest, and minimised windows
-  come last (`alt_tab::Place`). Tab and Right move
+  on what: an always-on-top window lies over the one in use (KD-407). Nor
+  does it matter whether a window is minimised: one that was just put away is
+  the second card, as in Windows' own (KD-440). Windows not in front since
+  the dock started come after those, the higher one first, then always-on-top
+  ones, then minimised ones, the one minimised last first
+  (`alt_tab::Place`). Tab and Right move
   on, Shift+Tab and Left go back, Up and Down go to the nearest window in
   the row above or below, and typing filters ("No windows match" when nothing does), with what the
   keys type on the keyboard that is on, so ü, ж and Space too, and with
@@ -462,12 +464,13 @@ Notes, row by row:
   letting go of Alt brings the chosen window forward. Alt+Tab let go
   within 150 ms shows nothing and switches straight to the previous
   window. If the switcher isn't on screen 250 ms after the Tab, the dock
-  sends Windows a Tab and Windows' own switcher opens instead. Alt's
+  sends Windows a Tab and Windows' own switcher opens instead; the dock's
+  doesn't show any more then, however soon after it is ready (KD-439). Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
-  `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead` and
-  `alt-tab-always-on-top`, which has Windows' own Alt+Tab take the same
-  steps first.
+  `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead`, and
+  `alt-tab-always-on-top` and `alt-tab-minimised`, which have Windows' own
+  Alt+Tab take the same steps first.
 - The mouse works in it too (KD-418). A click on a card brings that window
   forward and closes the switcher, also while Alt is still held: its release
   is masked as after Esc. The pointer chooses a card once it has moved by 4
