@@ -2065,6 +2065,7 @@ jobs:
           - { name: "light 2", tone: light, scenes: "chill,night,code,create" }
           - { name: "dark 1", tone: dark, scenes: "desktop,focus,game,stream" }
           - { name: "dark 2", tone: dark, scenes: "chill,night,code,create" }
+          - { name: "Auto, and the four glasses", tone: auto, scenes: "desktop,focus,game,stream,chill,night,code,create" }
           - { name: "beside Windows", tone: light, scenes: beside }
     steps:
       - uses: actions/checkout@v4

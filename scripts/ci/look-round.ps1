@@ -17,8 +17,13 @@
 # both closed; every window minimised; the wallpaper changed; the dock away
 # and back; the next Scene and back; the Island hovered, opened, closed.
 #
-# With -Beside, instead: the same desk and the same Alt+Tab, once as Windows
-# has them and once as Kaleo does.
+# On Auto, which most buyers have, a state is only the start, the first time
+# the dock comes back and the light window. After those: the Desktop in each
+# of the four glasses, Clear, Prism, Frost and Solid, in Light and Dark.
+#
+# With -Beside, instead: the wallpaper alone, which is what Clear is held
+# against, then the same desk and the same Alt+Tab, once as Windows has them
+# and once as Kaleo does.
 #
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
@@ -29,7 +34,7 @@ param(
     [Parameter(Mandatory)] [string]$OutDir,
     # Which states: the Scenes by name and "desktop", with commas between.
     [string]$Scenes = 'desktop,focus,game,stream,chill,night,code,create',
-    [ValidateSet('light', 'dark')] [string]$Tone = 'light',
+    [ValidateSet('light', 'dark', 'auto')] [string]$Tone = 'light',
     [switch]$Beside
 )
 $ErrorActionPreference = 'Stop'
@@ -110,6 +115,9 @@ public static class LookDesk {
 
 $Numbers = [ordered]@{ desktop = 0; focus = 1; game = 2; stream = 3; chill = 4; night = 5; code = 6; create = 7 }
 $Other = @{ light = 'dark'; dark = 'light' }
+# On Auto the dock takes its ink from the wallpaper: a light one, as the
+# app's own.
+$script:paper = if ($Tone -eq 'dark') { 'dark' } else { 'light' }
 $SettingsFile = Join-Path $script:DataDir 'settings.json'
 $desk = Join-Path $env:RUNNER_TEMP 'look-round-desk'
 New-Item -ItemType Directory -Force -Path $OutDir, $desk | Out-Null
@@ -137,7 +145,10 @@ function Update-Looks {
     foreach ($line in ((Read-LogSince $script:looksAt) -split "`r?`n")) {
         if ($line -match "glass: the dock's look (.+)$") { $script:dockSays = $Matches[1] }
         elseif ($line -match 'island: look (.+)$') { $script:islandSays = $Matches[1] }
-        elseif ($line -match "glass: a widget's look in each tone .*?Widget\((\w+), (\w+)\).*?looks=(.+)$") { $script:widgetsSay["$($Matches[1]) $($Matches[2])"] = "$($Matches[3]) (at $script:step)" }
+        # From KD-443 on: a surface on the desktop with more glass than its
+        # style's own, how much, and which of its texts asked for it.
+        elseif ($line -match "glass: more than the style's own on the desktop shows=(.+?) (percent=.+)$") { $script:widgetsSay["$($Matches[1]), more than the style's own"] = "$($Matches[2]) (at $script:step)" }
+        elseif ($line -match "glass: a widget's look in each tone .*?Widget\((\w+), (\w+)\).*?looks=(.+)$") { $script:widgetsSay["$($Matches[1]) $($Matches[2]), in each tone"] = "$($Matches[3]) (at $script:step)" }
     }
     $script:looksAt = $now
 }
@@ -148,7 +159,7 @@ function Write-Looks([string]$Name) {
     # it works it out anew: the step's number says when. A Scene left keeps
     # its widgets in this list. The one tone they all get together isn't in
     # the log.
-    $lines += if ($script:widgetsSay.Count) { $script:widgetsSay.GetEnumerator() | ForEach-Object { "  widget  $($_.Key), in each tone: $($_.Value)" } } else { '  widget  -' }
+    $lines += if ($script:widgetsSay.Count) { $script:widgetsSay.GetEnumerator() | ForEach-Object { "  widget  $($_.Key): $($_.Value)" } } else { '  widget  -' }
     $lines | ForEach-Object { Write-Host "  $_" }
     Add-Content -Path $sheet -Value $lines -Encoding utf8NoBOM
 }
@@ -233,11 +244,27 @@ function Start-LookDock {
     Wait-Until -TimeoutMs 20000 -What 'the keys' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1' } | Out-Null
     Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     $said = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency effects.*surfaces (solid|glass)' }) | Select-Object -Last 1
-    if ($said -notmatch 'surfaces glass\b') { throw "the dock has to start as glass here, and says: '$("$said".Trim())'" }
+    $want = if ($script:style -eq 'solid') { 'solid' } else { 'glass' }
+    if ($said -notmatch "surfaces $want\b") { throw "the dock has to start $want here, and says: '$("$said".Trim())'" }
 }
 function Stop-LookDock {
     if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $script:Dock $script:run.Process }
     $script:run = $null
+}
+# However a state ended, the next one starts from the Desktop with no dock
+# running. A dock that had to be ended by force is brought back by its
+# watchdog, so that one is asked to quit too.
+function Reset-Dock {
+    if (-not $script:run) { return }
+    try { if ((Read-Settings).scenes.on) { Switch-Scene 'desktop' } } catch { Write-Host "  still in its Scene: $_" }
+    try { Stop-LookDock } catch {
+        Write-Host "  the dock did not quit: $_"
+        $script:run.Process | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 5
+        Stop-LeftDocks
+        Start-Sleep -Seconds 2
+        $script:run = $null
+    }
 }
 function Switch-Scene([string]$Scene) {
     $key = [byte](0x30 + $Numbers[$Scene])
@@ -424,7 +451,7 @@ function Start-Music {
 # A Scene is come to by its key, as a user does, which gives it its widgets
 # and apps, and then the dock starts in it.
 function Start-State([string]$Scene) {
-    [KaleoCi.Walls]::Set($script:own[$Tone], 4)
+    [KaleoCi.Walls]::Set($script:own[$script:paper], 4)
     Set-Windows
     if ($Scene -ne 'desktop') {
         Start-LookDock
@@ -439,13 +466,19 @@ function Get-IslandPoint {
     $rect = Get-WindowRect $island
     return @([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 20 * (Get-DisplayScale)))
 }
-function Test-State([string]$Scene) {
-    $script:state = "$Scene-$Tone"
+# With -Glass only the first two pictures, with -Short a third.
+function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glass) {
+    $script:state = $Name
     $script:step = 0
     Write-Host "::group::$script:state"
     try {
         Start-State $Scene
         Step 'start' { Show-Dock; Confirm-Names }
+        if ($Short -or $Glass) {
+            Step 'away-and-back' { Hide-Dock; Show-Dock }
+            if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
+            return
+        }
         foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
         Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
         Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
@@ -457,7 +490,7 @@ function Test-State([string]$Scene) {
             Show-Dock
         }
         # The dock stays on screen while its wallpaper changes under it.
-        Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$Tone]], 4); Start-Sleep -Seconds 4 }
+        Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$script:paper]], 4); Start-Sleep -Seconds 4 }
         Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
         $names = @($Numbers.Keys)
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
@@ -478,15 +511,12 @@ function Test-State([string]$Scene) {
             Start-Sleep -Seconds 1
             Show-Dock
         }
-        if ($Scene -ne 'desktop') { Switch-Scene 'desktop' }
-        Stop-LookDock
     } catch {
         Write-NotTaken "$script:state after $script:taken pictures in all" "$_"
         Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $_" }
     } finally {
         Close-Words
-        # Whatever broke off, the next state starts from the Desktop.
-        if ($script:run) { try { Stop-LookDock } catch { Write-Host "  the dock did not quit: $_"; $script:run.Process | Stop-Process -Force -ErrorAction SilentlyContinue; $script:run = $null } }
+        Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
         Write-Host '::endgroup::'
     }
@@ -509,8 +539,17 @@ function Test-Beside([string]$Tone) {
     Write-Host "::group::$script:state"
     try {
         [KaleoCi.Walls]::Set($script:own[$Tone], 4)
-        Set-Windows
         Reset-Looks
+        # No taskbar, no icons, no window, for this one picture.
+        $bare = @([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value), (Get-Icons))
+        try {
+            Step 'wallpaper-alone' {
+                (New-Object -ComObject Shell.Application).MinimizeAll()
+                $bare | ForEach-Object { [void][KaleoCi.Native]::ShowWindow($_, 0) }
+                Start-Sleep -Seconds 2
+            }
+        } finally { $bare | ForEach-Object { [void][KaleoCi.Native]::ShowWindow($_, 8) } }
+        Set-Windows
         Step 'desk-windows' { Start-Sleep -Seconds 2 }
         Step-AltTab 'alt-tab-windows'
         Set-Windows
@@ -523,18 +562,19 @@ function Test-Beside([string]$Tone) {
         if (-not ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown')) { Write-NotTaken "$script:state alt-tab-kaleo" "the picture has Windows' own Alt+Tab: the dock logged none of its own" }
         Stop-LookDock
     } catch { Write-NotTaken "$script:state" "$_" } finally {
-        if ($script:run) { $script:run.Process | Stop-Process -Force -ErrorAction SilentlyContinue; $script:run = $null }
+        Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
         Write-Host '::endgroup::'
     }
 }
-# Kaleo's settings for one tone: the Clear glass, always hiding, and music
-# and the Focus timer in the dock, as on the owner's PC.
-function Set-StartSettings([string]$Tone) {
+# Kaleo's settings for one tone and one glass: always hiding, and music and
+# the Focus timer in the dock, as on the owner's PC.
+function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
+    $script:style = $Style
     Edit-Settings {
         param($settings)
         $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
-        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = $Tone }) -Force
+        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $Style; tone = $Tone }) -Force
         $widgets = [pscustomobject]@{
             items = @(
                 [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = 24; y = 24 }
@@ -551,7 +591,8 @@ function Set-StartSettings([string]$Tone) {
     $script:start = Get-Content $SettingsFile -Raw
     $settings = Read-Settings
     Write-Host "Kaleo's settings: glass $($settings.glass | ConvertTo-Json -Compress), hide $($settings.dock.hide), dock size $($settings.dock.size), edge $($settings.dock.edge)"
-    Set-Mode $Tone
+    # On Auto, Windows is in its own first mode, light.
+    Set-Mode $(if ($Tone -eq 'dark') { 'dark' } else { 'light' })
 }
 
 $script:run = $null
@@ -582,8 +623,17 @@ try {
         Set-StartSettings $Tone
         foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) {
             if (-not $Numbers.Contains($scene)) { Write-NotTaken $scene 'no such Scene'; continue }
-            Test-State $scene
+            Test-State $scene "$scene-$Tone" -Short:($Tone -eq 'auto')
             Write-Host "  $scene done after $([int]$clock.Elapsed.TotalSeconds) s in all"
+        }
+        if ($Tone -eq 'auto') {
+            foreach ($one in 'light', 'dark') {
+                foreach ($style in 'clear', 'prism', 'frost', 'solid') {
+                    Set-StartSettings $one $style
+                    $script:paper = $one
+                    Test-State 'desktop' "glass-$one-$style" -Glass
+                }
+            }
         }
     }
 } catch {
