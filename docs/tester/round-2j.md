@@ -829,3 +829,18 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 #413 27feaa21, #414 233866e7, #415 b370d976, #416 d5a3f670, #417 05c36b28 and #418 b4191e33 on 33dcbd6a: no conflict, compiles for Windows, 4073 page tests, 1366 core and guard tests, type check and workflow test pass. Only #414 has been judged on Windows. My advice: #413 to #417 in the morning, #418 after launch. The orchestrator decides.
 - **KD-389, S4, Lead, NOT JUDGED: does Windows' taskbar flash under the dock at the start?** The log of matrix job 160302005165 has Windows showing it again five times in 30 ms right after the dock hid it, and three times in about 100 ms at another moment; the dock hid it each time. By lane 5 the First start job's 40 to 47 pictures a second never show it back in 7 starts. That can miss a flash of a few ms. Line 80 of the real PC list.
 - The Lead has built both batches, checked here: 9232f258 is #413 to #417 (tree c4da4751), 57ad3d1f the same with #418 (tree 9ce73546). Both are the trees tried above and go onto `next` 33dcbd6a without a merge. Neither is on `next`; the orchestrator says which.
+
+## THE LONG MEMORY RUNS OF 51843048295, 26 December, 06:15
+
+Three of four have ended, green, each about 5 h 30 min long by its own times. The plain one at rest (160302005618) still runs.
+
+- **KD-382: PASSED on the test machine.** One page process, as the app ships: restarted 6 times at rest (160302005563) and 11 times in use (160302005529). All 17 settled again within 3 MB of the first at rest and within its limit in use, in 221 to 467 ms, and the page process stayed under its ceiling. No crash, no stall. At rest +1.5 MB of private bytes in 315 minutes, 10 allowed.
+- In the run in use one round of 642 missed its previews and its menu. The plain run in use missed none of 659. Whether that round fell on a restart isn't in the log; lane 2 is asked.
+- **In use the growth levels off** (160302005554): 0.011 MB a minute of private bytes over the last 110 minutes, against 0.095 in the hour's run. In all 143.5 MB at minute 15 and 153.6 at minute 330, most of it in the first three hours. Task Manager's Memory 92.8 MB at most.
+
+### KD-357, how often: corrected
+
+"Once in 45 jobs" is wrong, and so is my word "rare". Lane 4 withdrew the count: the jobs print only the end of each log. Counted anew here from the 22 starts of this run whose logs hold both lines: in 16 the ink was right before the dock was drawn, in 2 it came 33 ms after, in **4 it came 398, 540, 591 and 888 ms after**. All 4 with Windows Light over a wallpaper that asks for dark, where the change can be seen. So about one start in five on the test machine. How often on a real PC isn't known: line 73.
+
+- [#419](https://github.com/ZemichaelX/kaleodock-app/pull/419) (58420eb5) prints the count in every job and judges nothing. Read, right.
+- My advice on #418 changes with it: not in the morning's five, but one Design run of its own (57ad3d1f, it brings ten starts) and then the orchestrator's decision, not simply after launch.
