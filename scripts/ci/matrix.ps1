@@ -17,16 +17,11 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
     [string[]]$Only = @(),
-    # Only what comes after this scenario, for a run that stopped there.
-    [string]$After = '',
     # A control for the Windows-key scenarios: 'no-dock' runs them with
     # Kaleo not installed at all, 'taskbar-hidden' the same with Windows'
     # taskbar hidden by this script alone, to see how often Windows opens
     # Start by itself on these injected bursts.
-    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock',
-    # Milliseconds between Alt and Tab in Windows' own Alt+Tab, for the two
-    # scenarios with Kaleo gone (KD-493): a hand takes 50 to 150.
-    [ValidateRange(0, 1000)] [int]$KeyGap = 0
+    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock'
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -1267,9 +1262,11 @@ $scenarios['alt-tab-mouse'] = @{
             Open-Switcher $since
             Start-Sleep -Milliseconds 300
             Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a pointer at rest chose a card: $(Get-SwitcherChoice)"
-            Expect ($null -eq (Get-InSwitcher 'Close ProbeB 1' 'Button')) 'a pointer at rest has a close button'
+            # By its pixels: UI Automation names no X at all, drawn or not
+            # (KD-492). The X on ProbeA below shows that they can tell.
             $inkAtRest = Get-CloseInk $onB.Close
             if ($n -eq 1) { Write-Switcher 'alt-tab-mouse-at-rest' }
+            Expect ($inkAtRest -le 20) "a pointer at rest has a close button: the pixels where it goes differ by $inkAtRest"
             Send-PointerTo ($onB.X + 12) ($onB.Y + 9)
             Wait-Until -TimeoutMs 2000 -What 'the moved pointer choosing ProbeB' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
 
@@ -1293,11 +1290,11 @@ $scenarios['alt-tab-mouse'] = @{
             Start-Sleep -Milliseconds 300
             # Clicked where it is drawn: an X that isn't there makes this a
             # click on the card, which brings ProbeA forward, and that is red.
-            $byName = Get-InSwitcher 'Close ProbeA 1' 'Button'
             $x = (Get-InSwitcher 'ProbeA 1').Close
-            Write-Host "    run $n`: the X by UI Automation: $(if ($byName) { "$($byName.X),$($byName.Y)" } else { 'none' }), by the card $($x.X),$($x.Y); its pixels differ by $(Get-CloseInk $x), at rest $inkAtRest"
+            $ink = Get-CloseInk $x
+            Write-Host "    run $n`: where the X goes the pixels differ by $ink, with the pointer at rest by $inkAtRest"
             if ($n -eq 1) { Write-Switcher 'alt-tab-mouse-the-x' }
-            if ($n -eq 1 -and -not $byName) { Write-NotJudged 'alt-tab-mouse: KD-492, lane 3: that a pointer at rest has no X. UI Automation names none with the pointer on the card either' }
+            Expect ($ink -ge 100) "no close button on the card under the pointer: the pixels where it goes differ by $ink"
             Click-At $x
             Wait-Stable { -not [KaleoCi.Matrix]::IsWindow($a) } 'the close button closes ProbeA' 3000 100
             Wait-Until -TimeoutMs 2000 -What "ProbeA's card gone" -Condition { $null -eq (Get-InSwitcher 'ProbeA 1') } | Out-Null
@@ -1400,9 +1397,7 @@ function Write-Desk([string]$When) {
 function Invoke-WindowsAltTab {
     Key-Down 0x12
     try {
-        # Without -KeyGap Tab comes a millisecond after Alt and is up in the
-        # same one, faster than any hand.
-        if ($KeyGap) { Start-Sleep -Milliseconds $KeyGap; Key-Down 0x09; Start-Sleep -Milliseconds 60; Key-Up 0x09 } else { Press-Key 0x09 }
+        Press-Key 0x09
         Start-Sleep -Milliseconds 2000
         $script:heldFront = Describe (Get-Front)
     } finally { Key-Up 0x12 }
@@ -1410,22 +1405,40 @@ function Invoke-WindowsAltTab {
 
 # On a miss: how the desk stands, the keys Windows had, and a second try.
 function Write-Missed {
-    Write-Host "    in front while Alt was held: $script:heldFront"
     Write-Desk 'after the miss'
     if ($script:watchKeys) { [KaleoCi.PassedKeys]::Take() | Select-Object -Last 20 | ForEach-Object { Write-Host "    keys | $_" } }
-    Invoke-WindowsAltTab
-    Start-Sleep -Milliseconds 1000
-    Write-Host "    a second Alt+Tab: in front while held $script:heldFront, afterwards $(Describe (Get-Front))"
+}
+# Which of Windows' own Alt+Tabs brings $To forward: 1, 2, or 0 for neither.
+# After an Alt pressed alone Windows often misses the first by itself, with
+# Kaleo never installed (6 of 10, KD-493), and never the second.
+$script:altTabs = @{}
+function Get-WindowsAltTabThatWorks([string]$Id, [int]$Run, $To) {
+    if (-not $script:altTabs[$Id]) { $script:altTabs[$Id] = @(0, 0, 0) }
+    $right = 0
+    foreach ($try in 1, 2) {
+        Invoke-WindowsAltTab
+        try { Wait-Stable { Test-InFront $To } "Windows' own Alt+Tab" 6000 300; $right = $try; break }
+        catch { Write-Host "    run $Run`: Alt+Tab number $try missed; in front while held: $script:heldFront, afterwards $(Describe (Get-Front))" }
+    }
+    $script:altTabs[$Id][$right]++
+    Write-Host "    run $Run`: $(if ($right) { "right on Windows' $(if ($right -eq 1) { 'first' } else { 'second' }) Alt+Tab" } else { 'both missed' })"
+    return $right
 }
 
-# The watchdog puts the taskbar back; then the dock starts anew.
-function Start-AfterKill {
-    Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back after the kill" -Condition { (Test-TaskbarVisible) -and (Get-Watchers).Count -eq 0 } | Out-Null
+# After a dock that ended by itself or was killed: the watchdog puts the
+# taskbar back, then the dock starts anew. -Fresh: as after a fresh install.
+function Start-DockAgain([switch]$Fresh) {
+    if (-not $script:run.Process.HasExited) { Stop-Process -Id $script:run.Process.Id -Force; [void]$script:run.Process.WaitForExit(5000) }
+    Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back with the dock gone" -Condition { (Test-TaskbarVisible) -and (Get-Watchers).Count -eq 0 } | Out-Null
+    if ($Fresh) { Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue }
     $since = Get-LogLength
     $env:KALEO_LOG = 'debug'
-    $script:run = Start-Dock $dock
-    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-    Wait-Until -TimeoutMs 10000 -What 'every window made after a kill' -Condition { (Read-LogSince $since) -match 'tooltips ready' } | Out-Null
+    try { $script:run = Start-Dock $dock } finally { Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue }
+    Wait-Until -TimeoutMs 10000 -What 'every window made, the dock started again' -Condition { (Read-LogSince $since) -match 'tooltips ready' } | Out-Null
+}
+function Start-AfterKill {
+    $since = Get-LogLength
+    Start-DockAgain
     Wait-Until -TimeoutMs 10000 -What "Kaleo's Alt+Tab on after a kill" -Condition { (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab is on" } | Out-Null
     foreach ($name in 'ProbeA', 'ProbeB') { [void](Wait-Button "^$name, ") }
 }
@@ -1456,19 +1469,13 @@ $scenarios['alt-tab-dead'] = @{
             # Windows waits for a hung hook before it goes on, key by key.
             Start-Sleep -Milliseconds 1500
             Wait-Stable { Test-InFront $b } "ProbeB stays in front, Kaleo $how with its switcher open" 3000 200
-            $menu = [KaleoCi.Menus]::Open($b)
-            Invoke-WindowsAltTab
-            Write-Host "    run $n, ${how}: a menu open in ProbeB before Windows' own Alt+Tab: $menu; in front while held: $script:heldFront"
-            Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo $how" 6000 300
-        } catch {
-            # A miss after a kill: what there is to say of it, and the dock
-            # back for the runs after this one. The run stays failed.
-            if (-not $hangs -and $process.HasExited) {
-                Write-Host "    missed after a kill: $($_.Exception.Message)"
-                try { Write-Missed } catch { Write-Host "    not all of it could be read: $($_.Exception.Message)" }
-                try { Start-AfterKill } catch { Write-Host "    the dock is not back: $($_.Exception.Message)" }
+            if ($hangs) {
+                Invoke-WindowsAltTab
+                Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo hung" 6000 300
+            } elseif (-not (Get-WindowsAltTabThatWorks 'alt-tab-dead' $n $a)) {
+                Write-Missed
+                throw "neither the first nor the second of Windows' own Alt+Tabs goes to ProbeA with Kaleo killed"
             }
-            throw
         } finally {
             if ($hangs) {
                 [void][KaleoCi.Frozen]::NtResumeProcess($process.Handle)
@@ -1494,7 +1501,8 @@ $scenarios['alt-tab-dead'] = @{
 
 # The control for it, with Kaleo not installed at all: the keys as Windows had
 # them there (Kaleo had kept the first Tab), so an Alt pressed alone, then
-# Windows' own Alt+Tab. A miss here is Windows' own.
+# Windows' own Alt+Tab. A miss here is Windows' own, so it is said and
+# counted, and fails nothing.
 if ($Control -eq 'no-dock') {
     $scenarios['alt-tab-bare'] = @{
         Apps = @('ProbeA', 'ProbeB')
@@ -1509,11 +1517,7 @@ if ($Control -eq 'no-dock') {
             Key-Up 0x12
             Start-Sleep -Milliseconds 1500
             Wait-Stable { Test-InFront $b } 'ProbeB stays in front after an Alt pressed alone' 3000 200
-            $menu = [KaleoCi.Menus]::Open($b)
-            Invoke-WindowsAltTab
-            try { Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA, no Kaleo here (a menu open in ProbeB before: $menu)" 6000 300 }
-            catch { Write-Missed; throw }
-            Write-Host "    run $n`: a menu open in ProbeB before it: $menu; in front while held: $script:heldFront"
+            [void](Get-WindowsAltTabThatWorks 'alt-tab-bare' $n $a)
         }
     }
 }
@@ -2936,83 +2940,114 @@ $storeApp = if ($calculator) {
 }
 Write-Host "Store app: $($storeApp.Name)"
 $wanted = @($scenarios.Keys | Where-Object { $Only.Count -eq 0 -or $Only -contains $_ })
-if ($After) {
-    if ($wanted -notcontains $After) { throw "no scenario '$After'" }
-    $wanted = @($wanted | Select-Object -Skip ([array]::IndexOf($wanted, $After) + 1))
-}
+$unknown = @($Only | Where-Object { -not $scenarios.Contains($_) })
+if ($unknown.Count) { throw "no scenario is called $($unknown -join ', ')" }
 if ($wanted.Count -eq 0) { throw 'no scenario to run' }
 Write-Host "$($wanted.Count) scenarios: $($wanted -join ', ')"
 $results = [ordered]@{}
 $script:hungNote = @{ 'acted' = 0; 'windows-ignored' = 0 }
 $failed = 0
-try {
-    foreach ($id in $wanted) {
-        $scenario = $scenarios[$id]
-        Write-Host "== $id"
+
+function Test-DockRuns { $null -ne (Get-DockHwnd) -and -not $script:run.Process.HasExited }
+
+# One scenario, start to end. Whatever goes wrong in it is said, counted
+# against it alone, and never reaches the ones after it: they get a dock as
+# after a fresh install.
+function Invoke-Scenario([string]$Id) {
+    $scenario = $scenarios[$Id]
+    $faults = [System.Collections.Generic.List[string]]::new()
+    $say = { param($What, $Fault) Write-Host "  FAIL $What of $Id`: $($Fault.Exception.Message)"; $faults.Add($What) }
+    $passes = 0
+    $ready = $false
+    try {
+        if ($script:resetFirst) { Start-DockAgain -Fresh; $script:resetFirst = $false }
         Stop-Probes
-        if ($id -eq 'store-app') {
+        if ($Id -eq 'store-app') {
             Start-Process $storeApp.Open
             Wait-Until -TimeoutMs 15000 -What "$($storeApp.Name) window" -Condition { (Get-StoreAppWindow) -ne [IntPtr]::Zero } | Out-Null
             [void](Wait-Button "^$($storeApp.Name), ")
         }
         foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
-        if ($scenario.Setup -or $scenario.Edge) {
-            try {
-                if ($scenario.Edge) { Set-DockEdge $scenario.Edge }
-                if ($scenario.Setup) { & $scenario.Setup }
-            } catch {
-                Write-Host "  FAIL setup of $id`: $($_.Exception.Message)"
-                Reset-Pointer
-                if ($scenario.Cleanup) { try { & $scenario.Cleanup } catch { Write-Host "  cleanup of $id`: $($_.Exception.Message)" } }
-                if ($scenario.Edge) { Set-DockEdge 'bottom' }
-                $results[$id] = 'setup failed'
-                $failed++
-                continue
+        if ($scenario.Edge) { Set-DockEdge $scenario.Edge }
+        if ($scenario.Setup) { & $scenario.Setup }
+        $ready = $true
+    } catch { & $say 'setup' $_ }
+    $logFrom = Get-LogLength
+    for ($n = 1; $ready -and $n -le $Runs; $n++) {
+        $at = Get-LogLength
+        if ($script:watchKeys) { [void][KaleoCi.PassedKeys]::Take() }
+        try {
+            & $scenario.Run $n
+            $passes++
+        } catch {
+            Write-Host "  FAIL run $n of $Id`: $($_.Exception.Message)"
+            # Everything the dock logged in this run and the one before
+            # (which may have restarted it), so a stall names its step.
+            (Read-LogSince $logFrom) -split "`n" | Where-Object { $_.Trim() } |
+                Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+            if ($script:watchKeys -and $Id -like 'win-*') {
+                [KaleoCi.PassedKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    past the dock | $_" }
             }
-        }
-        $passes = 0
-        $logFrom = Get-LogLength
-        for ($n = 1; $n -le $Runs; $n++) {
-            $at = Get-LogLength
-            if ($script:watchKeys) { [void][KaleoCi.PassedKeys]::Take() }
+            if ($Id -like 'win-*') {
+                [KaleoCi.FrontKeys]::Stop()
+                [KaleoCi.FrontKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    before the dock | $_" }
+            }
             try {
-                & $scenario.Run $n
-                $passes++
-            } catch {
-                Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
-                # Everything the dock logged in this run and the one before
-                # (which may have restarted it), so a stall names its step.
-                (Read-LogSince $logFrom) -split "`n" | Where-Object { $_.Trim() } |
-                    Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
-                if ($script:watchKeys -and $id -like 'win-*') {
-                    [KaleoCi.PassedKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    past the dock | $_" }
-                }
-                if ($id -like 'win-*') {
-                    [KaleoCi.FrontKeys]::Stop()
-                    [KaleoCi.FrontKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    before the dock | $_" }
-                }
                 Reset-Pointer
                 Close-Start
                 Close-PreviewsAndMenus
+            } catch { & $say "tidying up after run $n" $_ }
+            # Without its dock no later run of it could pass.
+            if ($script:run -and -not (Test-DockRuns)) {
+                Write-Host "    the dock is gone after run $n of $Id; it is started again"
+                try {
+                    Start-DockAgain
+                    foreach ($name in $scenario.Apps) { [void](Wait-Button "^$name, ") }
+                } catch {
+                    & $say "starting the dock again after run $n, the other $($Runs - $n) left out" $_
+                    break
+                }
             }
-            $logFrom = $at
         }
+        $logFrom = $at
+    }
+    if ($script:run -and -not (Test-DockRuns) -and $ready -and $n -gt $Runs) {
+        Write-Host "  FAIL the dock is gone at the end of $Id"
+        $faults.Add('no dock at the end')
+    }
+    try {
+        if (-not $ready) { Reset-Pointer }
         if ($scenario.Cleanup) { & $scenario.Cleanup }
         if ($scenario.Edge) { Set-DockEdge 'bottom' }
-        if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
-        $results[$id] = "$passes/$Runs"
-        if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
-        Write-Host "  $id`: $passes/$Runs"
-        if ($passes -ne $Runs) { $failed++ }
-        if ($run) { Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running' }
+    } catch { & $say 'cleanup' $_ }
+    if ($Id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    if ($script:run -and $faults.Count) { $script:resetFirst = $true }
+    $results[$Id] = "$passes/$Runs$(if ($faults.Count) { " FAILED: $($faults -join ', ')" })"
+    if ($Id -eq 'hung-app') { $results[$Id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
+    if ($script:altTabs[$Id]) { $results[$Id] += " (right on Windows' first Alt+Tab $($script:altTabs[$Id][1]) times, only on the second $($script:altTabs[$Id][2]), on neither $($script:altTabs[$Id][0]))" }
+    Write-Host "  $Id`: $($results[$Id])"
+    if ($passes -ne $Runs -or $faults.Count) { $script:failed++ }
+}
+
+$script:resetFirst = $false
+try {
+    foreach ($id in $wanted) {
+        Write-Host "== $id"
+        try { Invoke-Scenario $id }
+        catch {
+            Write-Host "  FAIL $id`: $($_.Exception.Message)"
+            $results[$id] = 'FAILED outside its runs'
+            $failed++
+            if ($script:run) { $script:resetFirst = $true }
+        }
     }
-} catch {
-    Write-Host "  FAIL $($_.Exception.Message)"
-    $failed++
 } finally {
-    Stop-Probes
-    [void][KaleoCi.Native]::SetCursorPos(0, 0)
-    if ($run -and -not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    # None of these may take the summary along.
+    try {
+        Stop-Probes
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        if ($run -and -not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    } catch { Write-Host "  FAIL at the end: $($_.Exception.Message)"; $failed++ }
     if ($trayWnd -ne [IntPtr]::Zero) { [void][KaleoCi.Matrix]::ShowWindow($trayWnd, 5) } # SW_SHOW
     Start-Sleep -Seconds 2
     if (-not (Test-TaskbarVisible)) { Write-Host '  FAIL the taskbar is not back after quitting'; $failed++ }
@@ -3020,8 +3055,7 @@ try {
 
 Write-Host ''
 Write-Host 'Dock behaviour matrix'
-# One that ends the job early takes the ones after it along: by name.
-foreach ($id in $wanted) { if (-not $results.Contains($id)) { $results[$id] = 'NEVER ENDED OR NEVER RAN' } }
+foreach ($id in $wanted) { if (-not $results.Contains($id)) { $results[$id] = 'NEVER RAN'; $failed++ } }
 foreach ($id in $results.Keys) { Write-Host ("  {0,-34} {1}" -f $id, $results[$id]) }
 foreach ($label in $script:keyRates.Keys) {
     $rate = $script:keyRates[$label]
