@@ -2018,11 +2018,15 @@ pub struct MenuWidget {
 }
 
 /// The menu on screen. `seq` changes with every menu; the UI answers
-/// `menu_drawn(seq)` once it has painted it.
+/// `menu_drawn(seq)` once it has painted it in a window of this size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuView {
     pub seq: u32,
+    /// The window's size, in physical pixels. The page has the window of
+    /// the popup before until `WebView2` has heard of this one.
+    pub width: u32,
+    pub height: u32,
     pub sections: Vec<MenuSection>,
     /// The apps of "More apps", by row; empty in every other menu.
     pub apps: Vec<MenuApp>,

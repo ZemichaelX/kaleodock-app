@@ -20,7 +20,7 @@
 
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::autohide::{Coming, OnTheWay};
@@ -113,6 +113,8 @@ struct Open {
     keyboard: bool,
     chosen: Option<Chosen>,
     revealed: bool,
+    /// When it was asked for, an app's once its jump list was read.
+    opened: Instant,
 }
 
 struct Menus {
@@ -417,6 +419,13 @@ fn size_dip(owner: &Owner, sections: &[MenuSection], room: f64) -> (f64, f64) {
     (width, fitted_height_dip(&parts, room))
 }
 
+fn size_px(rect: Rect) -> (u32, u32) {
+    (
+        rect.width().max(0).unsigned_abs(),
+        rect.height().max(0).unsigned_abs(),
+    )
+}
+
 /// Where a menu's card goes, for the dock as it is now.
 fn card(
     dock: &crate::dock::Geometry,
@@ -632,6 +641,7 @@ impl Menus {
         keyboard: bool,
         chosen: Chosen,
     ) {
+        let opened = Instant::now();
         self.away.forget();
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.
@@ -663,8 +673,11 @@ impl Menus {
             .into_iter()
             .filter(|section| !section.items.is_empty())
             .collect();
+        let (width, height) = size_px(rect);
         let view = MenuView {
             seq: self.seq,
+            width,
+            height,
             sections,
             apps: shown.apps,
             widgets: shown.widgets,
@@ -684,6 +697,7 @@ impl Menus {
             keyboard,
             chosen: Some(chosen),
             revealed: false,
+            opened,
         });
         popup::veil(self.hwnd);
         if let Err(err) = popup::place(self.hwnd, rect) {
@@ -746,6 +760,7 @@ impl Menus {
             rows = sections.iter().map(|part| part.items.len()).sum::<usize>(),
             "menus: changed"
         );
+        (view.width, view.height) = size_px(open.rect);
         view.sections = sections;
         view.apps = shown.apps;
         view.widgets = shown.widgets;
@@ -770,7 +785,10 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        debug!(seq, "menus: revealed");
+        // From being asked for to being on screen: what is behind it was
+        // read, and its page has drawn it in its own window.
+        let ms = popups::ms(open.opened.elapsed());
+        debug!(seq, ms, "menus: revealed");
         let Some(app) = APP.get() else {
             return;
         };
