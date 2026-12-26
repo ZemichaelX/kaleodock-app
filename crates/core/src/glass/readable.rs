@@ -17,7 +17,7 @@
 //! blur, and a speck doesn't. A line that has that needs no guard.
 
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
@@ -441,19 +441,10 @@ fn over(top: [u8; 4], under: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|at| f64::from(top[at]) * alpha + under[at] * (1.0 - alpha))
 }
 
-/// What each of 8 bits is in linear light: a look asks for thousands.
-static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
-    let mut linear = [0.0; 256];
-    for (value, slot) in (0..=u8::MAX).zip(&mut linear) {
-        *slot = crate::tone::to_linear(value);
-    }
-    linear
-});
-
 fn luminance(colour: [f64; 3]) -> f64 {
     // Mixed from 8 bits, so within them.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let [red, green, blue] = colour.map(|c| LINEAR[usize::from(c.round() as u8)]);
+    let [red, green, blue] = colour.map(|c| crate::tone::to_linear(c.round() as u8));
     0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 

@@ -338,33 +338,40 @@ impl Switcher {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
+        let due_ms = ms(open.at.elapsed());
         let rect = centred(work_area(dock.monitor), size_dip, dock.scale);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "switcher: could not place the window");
             return;
         }
+        let placed_ms = ms(open.at.elapsed());
         popup::round(
             self.hwnd,
             rect.width(),
             rect.height(),
             to_px(RADIUS_DIP, dock.scale),
         );
-        self.shadow
-            .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
         let first = !open.revealed;
         if first {
-            // Said before the pictures, which take longer the more there are.
+            // The card is on screen: said before its shadow and the pictures,
+            // which take longer the bigger it is.
             open.revealed = true;
             kaleo_core::win::shortcut_keys::switcher_shown();
         }
         let shown_ms = ms(open.at.elapsed());
+        self.shadow
+            .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
+        let shadow_ms = ms(open.at.elapsed());
         let lost = open.draw_pictures(self.hwnd, &laid.boxes, dock.scale);
         if first {
             info!(
                 seq,
                 cards = laid.boxes.len(),
                 laid_out_ms = ms(open.laid_out.unwrap_or_default()),
+                due_ms,
+                placed_ms,
                 shown_ms,
+                shadow_ms,
                 pictures = open.pictures.len(),
                 pictures_ms = ms(open.at.elapsed()),
                 "shortcuts: Alt+Tab shown"
