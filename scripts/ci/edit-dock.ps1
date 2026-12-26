@@ -699,7 +699,7 @@ try {
         Assert $right "$When$(if (-not $right) { ": the dock has $((Get-Docked) -join ', '); taken out are $((Get-TakenOut) -join ', ')" })"
     }
     function Add-Keepers {
-        Open-Edit 'to add the four'
+        if (-not (Test-PanelOpen)) { Open-Edit 'to add the four' }
         Show-Shelf 'Widgets'
         foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'not in the dock'); Start-Sleep -Milliseconds 300 }
     }
@@ -741,6 +741,12 @@ try {
     Assert-Kept 'after Undo'
     Remove-Keepers
     Wait-Docked $false 'the four are out again'
+    Add-Keepers
+    Wait-Docked $true 'pressed again in the panel they are in the dock'
+    Assert ((Get-Ids) -eq $ids) 'and they are the same ones after that'
+    Assert-Kept 'pressed again'
+    Remove-Keepers
+    Wait-Docked $false 'the four are out once more'
     Click-Panel 'Done'
     Start-Sleep -Seconds 3
     Assert-Kept 'after Done'
@@ -755,10 +761,45 @@ try {
     Start-Sleep -Seconds 2
     Assert-Kept 'added again'
     Save-Picture 'kept-added-again'
+    # Out, and the dock is ended with the panel open.
+    Remove-Keepers
+    Wait-Docked $false 'out before the dock is ended'
+    Stop-Process -Id $run.Process.Id -Force
+    Start-Sleep -Seconds 3
+    Stop-LeftDocks
+    $run = Start-Dock $dock
+    Start-Sleep -Seconds 8
+    Assert-Kept 'after End task'
+    Add-Keepers
+    Wait-Docked $true 'added after End task they are in the dock'
+    Assert ((Get-Ids) -eq $ids) 'and they are the same ones after End task'
+    Start-Sleep -Seconds 2
+    Assert-Kept 'added after End task'
     Remove-Keepers
     Wait-Docked $false 'out for the pictures'
     Click-Panel 'Done'
     Start-Sleep -Seconds 1
+
+    # The other way out: the menu of a tile that is only in the dock.
+    $at = [array]::IndexOf(@(Get-Docked), 'uptime')
+    $slots = @(Get-Slots 'Widgets')
+    if ($at -lt 0 -or $at -ge $slots.Count) { Write-NotJudged 'Unpin from dock: Uptime has no tile to press' }
+    else {
+        $id = ((Read-Settings).widgets.items | Where-Object kind -eq 'uptime').id
+        [void](Open-ContextMenu $slots[$at].X $slots[$at].Y)
+        Invoke-MenuItem 'Unpin from dock'
+        Start-Sleep -Seconds 1
+        $noted = (Read-Settings).takenOut | Where-Object kind -eq 'uptime'
+        Assert ($noted.id -eq $id -and 'uptime' -notin @(Get-Docked)) "Unpin from dock notes Uptime by its number (was $id, noted $($noted.id))"
+        Open-Edit 'to add Uptime'
+        Show-Shelf 'Widgets'
+        Click-At (Get-Tile 'Uptime' 'not in the dock')
+        Start-Sleep -Seconds 1
+        $now = ((Read-Settings).widgets.items | Where-Object kind -eq 'uptime').id
+        Assert ($now -eq $id) "and added again it is the same one (was $id, now $now)"
+        Click-Panel 'Done'
+        Start-Sleep -Seconds 1
+    }
     Stop-Dock $dock $run.Process
 
     # The orchestrator's eight pictures, Dark and Light. The sixth is on the

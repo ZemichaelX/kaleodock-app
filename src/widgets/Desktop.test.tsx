@@ -446,6 +446,34 @@ describe("A widget that was only in the dock and is taken out of it (KD-417)", (
       again.show(base);
       expect(window.localStorage.getItem(key)).toBe(rings ? null : saved);
     });
+
+    it(`${kind}: after "Unpin from dock" and added again it has what it had`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      const { show, setRings } = await open({ ...base, dock: [7], away: [is] });
+      const told = setRings.mock.lastCall;
+      show({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(setRings).toHaveBeenLastCalledWith(7, []);
+      show({ ...base, dock: [7], away: [is] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(setRings.mock.lastCall).toEqual(told);
+    });
+
+    it(`${kind}: the app ended with Edit dock open, and added again it has what it had`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      const { show, unmount } = await open({ ...base, dock: [7], away: [is] });
+      show({ ...base, away: [is] });
+      // No Done: the page is never told that it is taken out.
+      unmount();
+      const again = await open({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      expect(again.setRings.mock.calls.filter(([, list]) => list.length > 0)).toEqual([]);
+      again.show({ ...base, dock: [7], away: [is] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(again.setRings.mock.lastCall).toEqual([7, expect.arrayContaining([expect.objectContaining({ alarm: kind === "alarm" })])]);
+    });
   }
 
   it("says how long a timer that is out again has left, or that it is over, and rings no late sound", async () => {

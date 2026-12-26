@@ -417,7 +417,18 @@ mod tests {
         note_taken_out(&mut undone.taken_out, &[], out(&undone.widgets));
         assert!(undone.taken_out.is_empty());
 
-        // The app starts again instead, and they are added again.
+        // Pressed again in the panel, or after "Unpin from dock".
+        let mut pressed = settings.clone();
+        for item in &change.taken {
+            let number = again(&pressed.taken_out, item.kind, &[]);
+            let id = pressed.widgets.add_docked(item.kind, number);
+            assert_eq!(id, Some(item.id));
+            note_taken_out(&mut pressed.taken_out, &[], out(&pressed.widgets));
+        }
+        assert!(pressed.taken_out.is_empty());
+
+        // The app starts again instead, after Done or ended as it was, and
+        // they are added again.
         let file = serde_json::to_string(&settings)?;
         let mut settings: Settings = serde_json::from_str(&file)?;
         for kind in kinds {
