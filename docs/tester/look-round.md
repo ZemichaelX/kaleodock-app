@@ -27,10 +27,21 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 | Build | Owner first | Tester first |
 |---|---|---|
-| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **1:** KD-446 (same rule in that build) |
+| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **2:** KD-446, KD-447 (both rules are the same in that build) |
 | the try build, 26 December | | |
 
 ## Rounds
+
+### 26 December, 16:45: 87e38786 + d6de5c73, the glass mend's first part. NOT PASSED, his build waits
+
+Drawn round, 100 pictures, seven sheets opened, before and after side by side.
+
+- **Clear is clear now.** On the desktop no dock, widget or closed Island is above 30 % (before: 178 of 192 docks), in all eight states, in Auto, Light and Dark. Names of desktop icons change nothing, three reveals are equal, over windows all is as before. In Auto every measured text has 7.7:1 or more.
+- **What stops it: a tone picked against the picture.** Light on Game, Stream, Night and Code, Dark on the Desktop, Focus, Chill and Create: the small texts have 1.6 to 3.9:1. The date in the dock, the song's artist, "Then free until 16:00" and "Saturday" nearly vanish. The brief's second part, the help at the text, has to come with it; lane 4 does it first now.
+- **KD-447, S3, new, lane 4, before launch:** the open Island on the desktop is nearly solid with a picked tone: 86 to 88 % in Light on dark pictures, 89 to 93 % in Dark on light ones. The brief lets it have more than 30, but the desktop must still be seen through it.
+- **Could make worse:** exactly the small texts above; and names of desktop icons now show through the dock's upper edge, close over the song's title.
+
+NOT SEEN: everything in the right column of the first table above.
 
 ### 26 December, 16:30: fe8b0497, tonight's branch before the mend. NOT PASSED
 
