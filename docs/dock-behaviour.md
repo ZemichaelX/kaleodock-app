@@ -65,6 +65,14 @@ desktop.
 - Every click is logged with what was in front, what the dock decided and
   what Windows did ("apps: click" in the log).
 
+The dock stays on top of ordinary windows, as the taskbar does. A
+maximised one fills the whole screen once the dock hides by itself, since
+the dock keeps no room then. Windows calls that busy, the word it also has
+for a game; the dock doesn't take it for one (KD-405). Another
+program can take the dock's place on top away, so the dock looks after each
+ask whether it has it, and asks again. The log says each time that it had to, with no window's name in
+it. `scripts/ci/on-top.ps1` takes the place away and looks who is there.
+
 ## Start button
 
 | Input | Start closed | Start open |

@@ -46,6 +46,7 @@ pub mod menu;
 pub mod moments;
 pub mod notes;
 pub mod notifications;
+pub mod on_top;
 pub mod one_read;
 pub mod online;
 pub mod outside;
