@@ -29,9 +29,10 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\memory.ps1 -Rest
 #
-# What it prints of Kaleo Dock is roles, counts and numbers: no window
-# title, app name or song. From the dock's log it takes only how many lines
-# each of its parts wrote, never what they say.
+# What it prints of Kaleo Dock is roles, counts, numbers and which kinds of
+# widget are out (cpu, weather): no window title, app name or song, and
+# nothing of what a widget shows. From the dock's log it takes only how
+# many lines each of its parts wrote, never what they say.
 #
 # "Memory" is Task Manager's Memory column (private working set), summed
 # over every Kaleo process: the dock, the watchdog and every WebView2
@@ -237,11 +238,26 @@ function Get-RestReading([int]$RootId) {
 
 function Get-Sum($Rows, [string]$Field) { return [math]::Round([double]($Rows | Measure-Object $Field -Sum).Sum, 1) }
 
-# How many widgets are out, as numbers: on the desktop and in the dock.
-function Get-WidgetCounts {
+# Which widgets are out, by Kaleo's own word for the kind and the size, on
+# the desktop and in the dock: "widgets 3 out: cpu L, cpu M, weather M; 1 in
+# the dock: cpu". Never what a widget shows or was given.
+function Get-WidgetsOut {
     try {
-        $kept = Get-Content (Join-Path $env:LOCALAPPDATA 'KaleoDock\settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        return "widgets $(@($kept.widgets.items | Where-Object { $_ }).Count) out, $(@($kept.widgets.dock | Where-Object { $_ }).Count) in the dock"
+        $kept = (Get-Content (Join-Path $env:LOCALAPPDATA 'KaleoDock\settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json).widgets
+        $kinds = @{}
+        $out = foreach ($item in @($kept.items | Where-Object { $_ })) {
+            $kind = if ("$($item.kind)" -cmatch '^[a-z][A-Za-z0-9]{1,30}$') { $item.kind } else { 'other' }
+            $kinds["$($item.id)"] = $kind
+            if ("$($item.size)" -cmatch '^(S|M|L)$') { "$kind $($item.size)" } else { $kind }
+        }
+        $dock = foreach ($id in @($kept.dock | Where-Object { $_ })) { if ($kinds["$id"]) { $kinds["$id"] } else { 'other' } }
+        $waiting = @($kept.waiting | Where-Object { $_ }).Count
+        $text = "widgets $(@($out).Count) out"
+        if ($out) { $text += ": $(@($out | Sort-Object) -join ', ')" }
+        $text += "; $(@($dock).Count) in the dock"
+        if ($dock) { $text += ": $(@($dock | Sort-Object) -join ', ')" }
+        if ($waiting) { $text += "; $waiting of them waiting for room, not drawn" }
+        return $text
     } catch { return 'widgets not known' }
 }
 
@@ -325,7 +341,7 @@ if ($Rest) {
     $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
     $windows = (Get-CimInstance Win32_OperatingSystem).Version
     $text = @(
-        "KALEO-MEMORY-REST v1 | build $version $built | $(Format-Rest $readings) | $(Get-WidgetCounts) | Windows $windows | $gpu | screens $(Get-Screens) | $ram GB RAM"
+        "KALEO-MEMORY-REST v1 | build $version $built | $(Format-Rest $readings) | $(Get-WidgetsOut) | Windows $windows | $gpu | screens $(Get-Screens) | $ram GB RAM"
         'Each process: memory/reserved in MB, then processor time and pages that came in during that minute.'
         $readings | ForEach-Object { $_.Line }
         'KALEO-MEMORY-REST end'
