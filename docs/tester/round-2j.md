@@ -1123,3 +1123,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - Green and read for reds only: popup corners, Windows taskbar tile (one case NOT JUDGED: Esc with a menu of the taskbar open), first start, Do Not Disturb.
 
 **26 December, 14:11: site, KD-423's mend 218f442d read, right.** Icons and single lines that the window's edge cuts to under half are left out of that frame and counted; one never judged is red. The bell with too light an ink on purpose is still caught. It was pushed before my word to wait had arrived; the Site Builder is asked to cancel that run until the Spotify run has its machines. Not passed until a whole run is green.
+
+**26 December, 14:14: KD-420 step 2, 2bef499b: read, right.** The player shown keeps its place while it changes songs, for at most 2 s, so a video beside it no longer takes it over. It goes to the evening branch once its code checks (160586029396) are green. The red check is 8ea77a95 (23 cases, 69 verdicts). Nothing of step 2 has run on Windows yet.
