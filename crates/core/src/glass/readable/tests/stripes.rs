@@ -135,7 +135,14 @@ fn surfaces(every: usize) -> Vec<Surface> {
 /// `surface` has, judged as the tester does: by how bright each pixel under it
 /// is on the screen, through the glass. The middle needs 4.5:1, the 5th and
 /// the 95th percentile 3:1; a mark in the accent 3:1 at all three.
+///
+/// On the desktop (KD-443) a mark asks for no glass, and a line whose surface
+/// has all it may have there is not judged.
 fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: TextLook) -> f64 {
+    assert!(look.guard.is_none_or(|guard| guard <= DESKTOP_MOST));
+    if look.guard == Some(DESKTOP_MOST) {
+        return f64::INFINITY;
+    }
     let fill = look.guard.map_or_else(
         || fill_of(glass.style.fills(), look.tone),
         |percent| guard_at(look.tone, percent),
@@ -151,7 +158,8 @@ fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: Te
         let (end, middle) = (pixels.len() / 20, pixels.len() / 2);
         let light = pixels.len() - 1 - end;
         for (nth, needs) in [(end, 3.0), (middle, 4.5), (light, 3.0)] {
-            for text in in_scene("desktop", &nths) {
+            let texts = in_scene("desktop", &nths);
+            for text in texts.into_iter().filter(|text| !text.mark) {
                 let pair = if look.tone.is_dark() {
                     text.dark
                 } else {

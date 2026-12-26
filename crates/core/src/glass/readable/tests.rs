@@ -1,3 +1,4 @@
+mod clear;
 mod popups;
 mod stripes;
 
@@ -126,6 +127,24 @@ fn places(size: WidgetSize) -> Vec<Rect> {
 /// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends; a mark
 /// in the accent 3:1 everywhere (KD-324).
 fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
+    faintest_with(desk, surface, look, true)
+}
+
+/// On the desktop a surface in Clear or Prism is clear before anything else
+/// (KD-443): its texts read, or it has all the glass it may have there. The
+/// marks in the accent ask for none.
+fn did_what_it_may(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
+    if !matches!(desk.glass.style, GlassStyle::Clear | GlassStyle::Prism) {
+        return faintest(desk, surface, look);
+    }
+    assert!(look.guard.is_none_or(|guard| guard <= DESKTOP_MOST));
+    if look.guard == Some(DESKTOP_MOST) {
+        return f64::INFINITY;
+    }
+    faintest_with(desk, surface, look, false)
+}
+
+fn faintest_with(desk: &Desk, surface: &Surface, look: TextLook, marks: bool) -> f64 {
     if desk.solid {
         // Nothing shows through: glass/solid is opaque.
         return f64::INFINITY;
@@ -170,7 +189,8 @@ fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
         let on = ground.behind_line(line, desk.glass.style == GlassStyle::Frost);
         for (cell, needs) in on.into_iter().zip([3.0, 4.5, 4.5, 3.0]) {
             let glass = mix(page, share, cell.map(f64::from));
-            for text in in_scene(desk.scene, &nths) {
+            let texts = in_scene(desk.scene, &nths);
+            for text in texts.into_iter().filter(|text| marks || !text.mark) {
                 let pair = if dark { text.dark } else { text.light };
                 let under = paint(pair.ground, glass);
                 let (one, two) = (light(paint(pair.ink, under)), light(under));
@@ -238,7 +258,7 @@ fn look_over(ground: &Ground, name: &str, scene: &'static str, surfaces: &[Surfa
             let desk = desk(ground, style, tone, scene);
             for surface in surfaces {
                 let look = desk.look(surface);
-                let ratio = faintest(&desk, surface, look);
+                let ratio = did_what_it_may(&desk, surface, look);
                 found.of += 1;
                 found.under += usize::from(ratio < 1.0);
                 if ratio < found.worst.0 {
@@ -905,7 +925,8 @@ fn a_dock_over_a_window_it_cannot_read_reads_over_anything() {
     assert_eq!(over.ground, None);
     for dock in docks() {
         let look = desk.dock_look(&Behind::Unread(WINDOW), &dock, false);
-        assert_eq!(look, over.look(&dock));
+        let tones = [over.dock_tone(DOCK)];
+        assert_eq!(look, over.look_on(On::Anything, &dock, &tones));
         assert!(look.guard.is_some(), "{dock:?}");
         for colour in [DARK_WINDOW, LIGHT_WINDOW, [128; 3]] {
             let there = desk.behind_dock(
@@ -1037,8 +1058,8 @@ fn a_new_wallpaper_while_the_dock_shows_is_not_read_as_the_old_one() {
             before.dock_look(&on_desktop, &dock, false).tone,
             Tone::Light
         );
-        // Without the mend: still the light desktop's ink, on the dark one.
-        assert_eq!(after.dock_look(&on_desktop, &dock, false).tone, Tone::Light);
+        // What was read of the bare desktop never picks the ink (KD-443).
+        assert_eq!(after.dock_look(&on_desktop, &dock, false).tone, Tone::Dark);
         let now = on_desktop.clone().after_wallpaper(DOCK);
         assert_eq!(now, Behind::Wallpaper);
         assert_eq!(after.dock_look(&now, &dock, false), after.look(&dock));
@@ -1127,11 +1148,12 @@ fn words_behind_the_dock_get_the_glass_it_has_over_what_it_cannot_read() {
     }
 }
 
-/// On the bare desktop the wallpaper's own detail is not something to
-/// hide: the dock over it looks as it does where windows keep clear of it.
-/// The names of the desktop's icons are (KD-411).
+/// On the bare desktop neither the wallpaper's own detail nor the names of
+/// the icons on it are something to hide: the dock over them looks as it does
+/// on the wallpaper alone. The names got the glass a window's words get
+/// (KD-411), and the owner's bar was a plate in every Scene (KD-443).
 #[test]
-fn the_wallpaper_itself_gets_no_glass_and_the_names_on_it_do() {
+fn neither_the_wallpaper_nor_the_names_on_it_get_glass() {
     // A wallpaper with fine detail all over, read finely, and the screen
     // showing just that.
     let busy = |x: u32, y: u32| {
@@ -1167,7 +1189,7 @@ fn the_wallpaper_itself_gets_no_glass_and_the_names_on_it_do() {
     for dock in docks() {
         assert_eq!(
             desk.dock_look(&bare, &dock, false),
-            desk.behind_dock(&bare, DOCK, false).look(&dock),
+            desk.look(&dock),
             "{dock:?}"
         );
     }
@@ -1178,9 +1200,7 @@ fn the_wallpaper_itself_gets_no_glass_and_the_names_on_it_do() {
     let names = Behind::Seen(words_on([70, 110, 150], [250; 3]), None);
     for dock in docks() {
         assert_eq!(desk.dock_look(&flat, &dock, false), desk.look(&dock));
-        let look = desk.dock_look(&names, &dock, false);
-        assert!(guard_of(look) >= 55, "{dock:?} {look:?}");
-        assert!(guard_of(look) > guard_of(desk.look(&dock)), "{dock:?}");
+        assert_eq!(desk.dock_look(&names, &dock, false), desk.look(&dock));
     }
 }
 

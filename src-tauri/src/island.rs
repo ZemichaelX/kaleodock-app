@@ -35,8 +35,8 @@ use kaleo_core::island::{
     spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
-use kaleo_core::win::behind::BehindWatch;
-use kaleo_core::win::{apps::shell, popup};
+use kaleo_core::win::behind::{self, BehindWatch};
+use kaleo_core::win::{apps::shell, popup, screen};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
@@ -53,6 +53,9 @@ pub const LABEL: &str = "island";
 /// surface at its top centre.
 const WIDTH: f64 = 480.0;
 const HEIGHT: f64 = 440.0;
+/// A closed surface is 44 high (src/island/shape.ts, `COMPACT`); one that
+/// is taller is open, or on its way.
+const CLOSED_DIP: f64 = 46.0;
 
 #[derive(Default)]
 struct State {
@@ -941,13 +944,45 @@ fn behind_rect(state: &State, shown: bool) -> Option<(Rect, f64)> {
     Some((rect, scale))
 }
 
+/// The wallpaper's own colours behind the closed Island in Clear or Prism
+/// where no window is under it: it stays clear there, and takes neither its
+/// tone nor its glass from the names of the desktop's icons (KD-443). Where
+/// the wallpaper isn't known, what the screen shows there. `None` anywhere
+/// else: open, over a window, in Frost or Solid.
+fn on_desktop(scale: f64) -> Option<Vec<kaleo_core::tone::Linear>> {
+    use kaleo_core::glass::GlassStyle;
+
+    if !matches!(
+        crate::glass::settings().style,
+        GlassStyle::Clear | GlassStyle::Prism
+    ) {
+        return None;
+    }
+    let (place, shown) = with(|state| Some((behind_rect(state, false)?.0, state.shown)))??;
+    if place.height() > px(CLOSED_DIP, scale) || behind::under(place).is_some() {
+        return None;
+    }
+    crate::glass::wallpaper_in(place).or_else(|| {
+        // Shown, the Island itself is there.
+        let seen = !shown;
+        Some(if seen {
+            screen::cells_in(place, crate::tone::cell(scale))
+        } else {
+            Vec::new()
+        })
+    })
+}
+
 /// Reads what is behind the Island and, if its look changed, tells the
 /// page. Returns whether it changed. `shown`: the window is on screen.
 fn look_again(shown: bool) -> bool {
     let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
         return false;
     };
-    let look = crate::tone::look_behind(rect, scale, "island");
+    let look = match on_desktop(scale) {
+        Some(cells) => crate::tone::look_on_desktop(cells, "island"),
+        None => crate::tone::look_behind(rect, scale, "island"),
+    };
     let Some(Some(app)) = with(|state| {
         if state.look.look() == Some(look) {
             return None;
