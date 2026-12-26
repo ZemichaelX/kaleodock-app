@@ -34,6 +34,16 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 17:56: lane 3's second round on Windows, 354 pictures (run 51963009529), with the machines-only app 9c595397
+
+That app has the clear glass, but not the help at the text, the new Island or the wallpaper mend. All dock and Island strips opened, and every scene's menu, previews and calendar in Auto; none of the reds below is new.
+- **Good: KD-404 in both directions.** Over a light and over a dark window, in all eight Scenes, Light and Dark, the dock has more glass, keeps its tone and reads; the window's words are faded behind it. Once the windows are gone it is as clear as before. Closed for the machines, the owner's PC still has to show it over a light window.
+- Good: three times away and back, and every wallpaper change that Kaleo heard of: the same look each time.
+- **KD-460 seen on Windows.** Another picture set by a program and a slideshow's next picture: not read again within 15 s, and the text stays dark on a dark picture, also after the dock was away and back. Explorer's "Set as desktop background" (605 ms) and the old way that is told to every window (219 ms) are heard. The mend covers all four.
+- **KD-462 seen on Windows, widgets on desktop icons.** The icons are as bad as their names: a date over the Chrome icon, "Memory" and "25% in use" over a yellow folder.
+- KD-448 again: in Game, Stream, Night and Code with Auto the menu is light on a dark desk; Stream's calendar too.
+- NOT SEEN: a graphics card's blur, real apps, anything that moves.
+
 ### 26 December, 17:40: the help right at the text, ce037875 on tonight's branch. NOT PASSED, one thing left
 
 116 pictures drawn, both tones and Auto, all eight states, icons with names on the desktop; all sheets of the Clear glass at the start opened, the ones after events not opened, since this head changes and gets its full round again.
