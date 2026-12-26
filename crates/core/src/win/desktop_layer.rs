@@ -7,8 +7,8 @@
 //! the dock's end) lifts the desktop over every window: the widgets go up
 //! with it, and down again when it does (KD-447, [`crate::on_desktop`]).
 //! Windows' own events say when, on this thread: another window in front,
-//! one no longer minimised, and the order of Explorer's windows. Nothing polls, and nothing goes into
-//! Explorer's windows.
+//! one no longer minimised, and the order of Explorer's windows. Nothing
+//! polls, and nothing goes into Explorer's windows.
 //!
 //! Also Windows' calendar settings that the Date widget follows: the first
 //! day of the week and how week 1 is counted (Settings > Time and language
