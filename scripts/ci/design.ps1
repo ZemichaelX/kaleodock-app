@@ -2149,6 +2149,14 @@ function Get-CardInk([int]$Left, [int]$Top) {
 # dock's glass at each look from the moment the dock is seen and for $Ms,
 # then, once the dock has picked its tone, the ink of the two widgets on
 # the desktop, and what the dock logged. The dock is closed again.
+# The dock is shown over Windows' taskbar, which goes only once the dock
+# has drawn. Until then the taskbar is seen through the clear glass, and a
+# look at the glass measures the taskbar: in this case's first run
+# (51903775679) the first looks of two starts read 170 where the dock's own
+# text was right from the first picture (KD-401). So a look counts only
+# once Windows says its taskbar is off the screen, before and after the
+# look, and not the first such look either: the screen may hold the
+# taskbar a frame longer. The looks before are printed and judge nothing.
 function Watch-StartLooks([string]$Bench, [string]$Shot, [int]$Ms = 5000) {
     # Only the last line's object leaves this function.
     Move-Pointer 0 0 | Out-Null
@@ -2160,15 +2168,24 @@ function Watch-StartLooks([string]$Bench, [string]$Shot, [int]$Ms = 5000) {
     $looks = [System.Collections.Generic.List[object]]::new()
     $cards = @()
     try {
-        $bright = Get-GlassBrightness 1.0
-        if ($null -ne $bright) { $looks.Add(@{ Ms = 0; Bright = $bright }) }
-        # Pictures of the two long starts only: the rest say it in a line.
-        if ($Ms -ge 5000) { Save-Dock "$Shot-a-first" | Out-Null }
-        while ($watch.ElapsedMilliseconds -lt $Ms) {
-            $at_ms = $watch.ElapsedMilliseconds
+        # When Windows' taskbar was first seen off the screen; -1 until then.
+        $gone = -1
+        $first = $true
+        while ($first -or $watch.ElapsedMilliseconds -lt $Ms) {
+            $at_ms = if ($first) { 0 } else { $watch.ElapsedMilliseconds }
+            $bar = Test-TaskbarVisible
             $bright = Get-GlassBrightness 1.0
-            if ($null -ne $bright) { $looks.Add(@{ Ms = $at_ms; Bright = $bright }) }
-            Start-Sleep -Milliseconds 100
+            $bar = (Test-TaskbarVisible) -or $bar
+            $settled = $gone -ge 0 -and -not $bar
+            if (-not $bar -and $gone -lt 0) { $gone = $at_ms }
+            if ($null -ne $bright) { $looks.Add(@{ Ms = $at_ms; Bright = $bright; Counts = $settled }) }
+            if ($first) {
+                # Every start's first picture: a start that fails has one.
+                Save-Dock "$Shot-a-first" | Out-Null
+                $first = $false
+            } else {
+                Start-Sleep -Milliseconds 100
+            }
         }
         Wait-Until -TimeoutMs 10000 -What 'the tone picked' -Condition { ([string](Read-LogSince $at)).Contains('tone: picked') } | Out-Null
         # This dock's own widgets window: the one before may still be going
@@ -2185,6 +2202,7 @@ function Watch-StartLooks([string]$Bench, [string]$Shot, [int]$Ms = 5000) {
         Start-Sleep -Milliseconds 400
         $area = Get-WindowRect $script:keptInkWidgets
         $cards = @((Get-CardInk ($area.Left + 24) ($area.Top + 24)), (Get-CardInk ($area.Left + 204) ($area.Top + 24)))
+        # These two of the long starts only: the rest say it in a line.
         if ($Ms -ge 5000) {
             Save-Region $area.Left $area.Top ($area.Left + 384) ($area.Top + 204) "$script:prefix-$Shot-b-widgets" | Out-Null
             Save-Dock "$Shot-c-at-the-end" | Out-Null
@@ -2197,17 +2215,20 @@ function Watch-StartLooks([string]$Bench, [string]$Shot, [int]$Ms = 5000) {
     $tones = [regex]::Matches($log, "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark)")
     $tone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
     # A change of ink moves the glass by 100 of 255 and more; nothing else
-    # in these seconds moves it by 30.
+    # in these seconds moves it by 30, once Windows' taskbar is gone.
+    $counted = @($looks | Where-Object { $_.Counts })
+    $before = @($looks | Where-Object { -not $_.Counts })
     $other = @()
-    if ($looks.Count) {
-        $last = $looks[$looks.Count - 1].Bright
-        $other = @($looks | Where-Object { [Math]::Abs($_.Bright - $last) -gt 30 })
+    if ($counted.Count) {
+        $last = $counted[$counted.Count - 1].Bright
+        $other = @($counted | Where-Object { [Math]::Abs($_.Bright - $last) -gt 30 })
     }
-    $seen = "$($looks.Count) looks, brightness $(if ($looks.Count) { "$([int]$looks[0].Bright) at first and $([int]$looks[$looks.Count - 1].Bright) at the end" } else { 'never read' })"
+    $seen = "$($counted.Count) looks with Windows' taskbar gone, brightness $(if ($counted.Count) { "$([int]$counted[0].Bright) at first ($($counted[0].Ms) ms) and $([int]$counted[$counted.Count - 1].Bright) at the end" } else { 'never read' })"
     if ($other.Count) { $seen += ", $($other.Count) in another ink until $($other[$other.Count - 1].Ms) ms" }
+    if ($before.Count) { $seen += "; $($before.Count) look(s) before that, taskbar still there or only just gone, not judged: $((($before | ForEach-Object { "$([int]$_.Bright) at $($_.Ms) ms" }) -join ', '))" }
     $seen += "; the widgets: $($cards -join ', ')"
     return [pscustomobject]@{
-        Looks = $looks.Count
+        Looks = $counted.Count
         Other = $other.Count
         Seen = $seen
         Tone = $tone
@@ -2291,11 +2312,14 @@ function Test-KeptInk {
         Assert (-not $second.Corrected) "$script:prefix the second start's first look confirms the kept ink"
         Assert ($second.Tone -eq 'Dark') "$script:prefix the second start ends Dark (logged: $($second.Tone))"
         if ($second.Looks -lt 10) {
-            Write-NotJudged "$script:prefix the second start's glass keeps one ink from its first picture: seen $($second.Looks) time(s) in 5 s"
+            Write-NotJudged "$script:prefix the second start's glass keeps one ink once Windows' taskbar is gone: seen $($second.Looks) time(s) in 5 s ($($second.Seen))"
         } else {
-            Assert ($second.Other -eq 0) "$script:prefix the second start's glass keeps one ink from its first picture ($($second.Seen))"
+            Assert ($second.Other -eq 0) "$script:prefix the second start's glass keeps one ink once Windows' taskbar is gone ($($second.Seen))"
         }
         Assert-CardsDark $second 'at the second start'
+        # Every start here is warm: the dock has started dozens of times on
+        # this machine, and a runner can't be restarted inside a job.
+        Write-NotJudged "$script:prefix KD-357, lane 4, real PC list: the kept ink on the first start after the machine came up. Every start here is warm; judged on a real PC by two restarts: the first start learns the ink, the second must be right at once"
         # The pictures prove the mend only where the first start showed the
         # change of ink it mends.
         if ($first.Other -eq 0) {
@@ -2304,7 +2328,12 @@ function Test-KeptInk {
         foreach ($n in 3..10) {
             $more = Watch-StartLooks $bench "start-$n" 1500 | Select-Object -Last 1
             Write-Host "  start $n`: $($more.Seen)"
-            Assert ($more.Started -ge 0 -and $more.Started -lt $more.Drawn -and -not $more.Corrected -and $more.Other -eq 0) "$script:prefix start $n takes the kept ink before the dock is drawn and keeps it"
+            Assert ($more.Started -ge 0 -and $more.Started -lt $more.Drawn -and -not $more.Corrected) "$script:prefix start $n takes the kept ink before the dock is drawn, and its first look confirms it"
+            if ($more.Looks -lt 3) {
+                Write-NotJudged "$script:prefix start $n`'s glass keeps one ink once Windows' taskbar is gone: seen $($more.Looks) time(s) ($($more.Seen))"
+            } else {
+                Assert ($more.Other -eq 0) "$script:prefix start $n`'s glass keeps one ink once Windows' taskbar is gone ($($more.Seen))"
+            }
             Assert-CardsDark $more "at start $n"
         }
 

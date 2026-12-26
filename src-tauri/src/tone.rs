@@ -262,7 +262,8 @@ impl KeptInk {
         if inks.desk != before || inks.dock != before {
             let handle = app.clone();
             let redraw = inks.dock != before;
-            let _ = app.run_on_main_thread(move || start_in(&handle, redraw));
+            let handed = Instant::now();
+            let _ = app.run_on_main_thread(move || start_in(&handle, redraw, handed));
         }
         true
     }
@@ -322,14 +323,23 @@ impl KeptInk {
 }
 
 /// The windows take the inks the run starts in. Main thread. The dock's
-/// look is settled by the first look, as always.
-fn start_in(app: &AppHandle, redraw: bool) {
-    for window in app.webview_windows().values() {
+/// look is settled by the first look, as always. `handed` is when the tone
+/// thread handed the inks out: the main thread is making windows then, and
+/// the log says how long this waited for it.
+fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
+    let windows = app.webview_windows();
+    for window in windows.values() {
         give(window, window_tone(window.label()));
     }
     if redraw {
         crate::dock::tone_changed();
     }
+    let ms = u64::try_from(handed.elapsed().as_millis()).unwrap_or(u64::MAX);
+    info!(
+        ms,
+        windows = windows.len(),
+        "tone: the windows took the kept ink"
+    );
 }
 
 /// The main thread applies a look (`apply`), and says the dock's own ink
