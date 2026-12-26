@@ -37,6 +37,8 @@ icu_normalizer = { version = "2.4", default-features = false, features = ["compi
 # `license::sign`, for tests and tools that need a token the way the site
 # signs one. The app never signs.
 signing = []
+# What `examples/song_player.rs` publishes songs with. The app only reads.
+player = ["windows/Media", "windows/Foundation"]
 
 [target.'cfg(windows)'.dependencies]
 # App icons go to the UI as PNG. Already in the tree (Tauri's build step).
@@ -134,3 +136,9 @@ required-features = ["signing"]
 [[example]]
 name = "services"
 test = true
+
+# A player that publishes songs to Windows as it is told, for the check of
+# what the Island shows (scripts/ci/songs.ps1).
+[[example]]
+name = "song_player"
+required-features = ["player"]

@@ -54,6 +54,8 @@ interface Options {
   icons: readonly MirroredIcon[] | null;
   /** Where icon `dragged` would land with the pointer at `x`, `y` (CSS px in this window), or nowhere. */
   slotAt: (x: number, y: number, dragged: number) => IconSlot | null;
+  /** Whether `x`, `y` is on what this window draws; the whole page by itself. */
+  inside?: (x: number, y: number) => boolean;
   /** A drag of one of this window's icons began. */
   onStart?: (id: number) => void;
 }
@@ -76,7 +78,9 @@ function iconAt(target: EventTarget | null): number | null {
   return id === undefined ? null : Number(id);
 }
 
-export function useIconDrag({ window: here, core, icons, slotAt, onStart }: Options): IconDrag {
+const inPage = (x: number, y: number) => x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
+
+export function useIconDrag({ window: here, core, icons, slotAt, inside = inPage, onStart }: Options): IconDrag {
   const [state, setState] = useState<State>(IDLE);
   // A landing holds until the core's next list (a new `icons`) or a second.
   const [landed, setLanded] = useState<{
@@ -87,9 +91,9 @@ export function useIconDrag({ window: here, core, icons, slotAt, onStart }: Opti
   const press = useRef<{ id: number; pointerId: number; x: number; y: number } | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; over: IconWindow | null; frame: number } | null>(null);
   const suppressClick = useRef(false);
-  const latest = useRef({ slotAt, onStart });
+  const latest = useRef({ slotAt, inside, onStart });
   useEffect(() => {
-    latest.current = { slotAt, onStart };
+    latest.current = { slotAt, inside, onStart };
   });
   const other: IconWindow = here === "dock" ? "hidden" : "dock";
 
@@ -139,8 +143,7 @@ export function useIconDrag({ window: here, core, icons, slotAt, onStart }: Opti
     const current = drag.current;
     if (!current) return;
     current.frame = 0;
-    const inside =
-      current.x >= 0 && current.y >= 0 && current.x < window.innerWidth && current.y < window.innerHeight;
+    const inside = latest.current.inside(current.x, current.y);
     const over = inside && current.over !== other;
     setState({
       dragged: current.id,
@@ -170,8 +173,7 @@ export function useIconDrag({ window: here, core, icons, slotAt, onStart }: Opti
     drag.current = null;
     cancelAnimationFrame(current.frame);
     suppressClick.current = true;
-    const inside =
-      current.x >= 0 && current.y >= 0 && current.x < window.innerWidth && current.y < window.innerHeight;
+    const inside = latest.current.inside(current.x, current.y);
     const own = !cancelled && inside && current.over !== other ? latest.current.slotAt(current.x, current.y, current.id) : null;
     const scale = window.devicePixelRatio || 1;
     const x = cancelled ? NOWHERE : Math.round(current.x * scale);

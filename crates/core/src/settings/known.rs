@@ -408,7 +408,7 @@ fn as_number(value: &Value) -> Option<u32> {
 
 /// Whether `path` is a list of widgets, or what holds one.
 fn holds_widgets(path: &[Step]) -> bool {
-    matches!(path.last(), Some(Step::Key(key)) if key == "widgets" || key == "items")
+    matches!(path.last(), Some(Step::Key(key)) if key == "widgets" || key == "items" || key == "takenOut")
 }
 
 fn quoted<'a>(message: &'a str, before: &str) -> Option<&'a str> {
