@@ -333,10 +333,22 @@ fn desktop(keeper: &Walls) {
         return;
     };
     let before = keeper.picked();
+    // Up now, where no Scene has the wallpaper: read while Windows puts it
+    // up (KD-422).
+    let now = run().as_ref().is_some_and(|run| run.on == Scene::Desktop);
+    let ahead = |file: &Path| {
+        if now {
+            crate::tone::read_ahead(file);
+        }
+    };
     let shown = if folder {
+        ahead(&file);
         keeper.pick(&file).map(|()| file)
     } else {
-        kept(&file).and_then(|file| keeper.pick(&file).map(|()| file))
+        kept(&file).and_then(|file| {
+            ahead(&file);
+            keeper.pick(&file).map(|()| file)
+        })
     };
     if let Err(err) = &shown {
         warn!(%err, "wallpapers: the desktop's is not up");
@@ -391,6 +403,8 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
         // The desktop's folder may have turned meanwhile.
         return turned(keeper);
     };
+    // Read while Windows puts it up, so the ink comes with it (KD-422).
+    crate::tone::read_ahead(&file);
     let shown = if may == InScenes::Ask && asked {
         keeper.scene_unanswered(&file)
     } else {

@@ -25,14 +25,15 @@
 //! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
 //! its root (`data-tone`, `data-guarded`), over the default above.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::tone::Fit;
 use kaleo_core::tone::{Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -122,6 +123,31 @@ pub fn settings_changed() {
 pub fn wallpaper_changed() {
     mark(Change::Kaleo);
     send(None);
+}
+
+/// Kaleo is about to give Windows the picture in `path`: it is read now,
+/// beside Windows putting it up, for the dock's monitor, so the ink is
+/// worked out the moment Windows names it (KD-422). Kaleo's own pictures
+/// fill the screen. Returns at once.
+pub fn read_ahead(path: &Path) {
+    let monitor = WORKER
+        .get()
+        .and_then(|worker| worker.lock().ok()?.last)
+        .map(|request| request.monitor)
+        .or_else(|| primary_monitor().map(|(screen, _)| screen));
+    let fine = monitor
+        .filter(|_| wants_fine())
+        .map(|monitor| wallpaper::FineFor::on(monitor, Fit::Fill));
+    wallpaper::read_ahead(path, fine);
+}
+
+/// The glass judges texts over the picture itself (Clear, Prism): the
+/// picture is read for that too, in the same read.
+fn wants_fine() -> bool {
+    matches!(
+        crate::glass::settings().style,
+        GlassStyle::Clear | GlassStyle::Prism
+    )
 }
 
 /// Who changed the wallpaper, for the log: a new picture's steps are said
@@ -397,6 +423,7 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut sampler = Sampler::default();
+    sampler.fine = wants_fine();
     let mut ink = KeptInk::read();
     // A run's first read of a picture's pixels is the slow one (KD-357).
     // Where no kept ink is likely to hold it is under way before the dock
@@ -424,6 +451,7 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         let changed = CHANGED.lock().ok().and_then(|mut changed| changed.take());
         let asked = Instant::now();
         let reads = sampler.reads();
+        sampler.fine = wants_fine();
         let behind = sampler.behind(request.monitor, request.area);
         let read = asked.elapsed();
         let apps_dark = theme::apps_use_dark();
@@ -431,6 +459,8 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
         let Request { monitor, area } = request;
         let again = crate::glass::looked(app, &sampler, monitor, area, tone, apps_dark);
+        // The fine copy is the glass's, while it makes the desk; never kept.
+        sampler.forget_fine();
         let toned = CURRENT.swap(code(tone), Ordering::SeqCst) != code(tone);
         // A new picture: each step's time, once (KD-422). `waited_ms` is
         // from the wake-up to this thread's turn.
