@@ -2093,27 +2093,35 @@ function Test-FirstTone {
             Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
             try {
                 $looks = [System.Collections.Generic.List[object]]::new()
-                # The Windows taskbar hides only once the dock is drawn, so for
-                # a moment it shows through the glass, light over any wallpaper.
-                # The dock's own tone is judged from when it has gone; the log's
-                # one tone below holds for the moment before too.
-                if (Test-TaskbarVisible) {
-                    Save-Dock 'a0-taskbar-still-there'
-                    while ((Test-TaskbarVisible) -and $watch.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 5 }
-                    Write-Host "  note: the Windows taskbar was still there when the dock was first seen, for $($watch.ElapsedMilliseconds) ms at most"
-                    Assert (-not (Test-TaskbarVisible)) "$script:prefix the Windows taskbar goes once the dock is drawn"
-                    Start-Sleep -Milliseconds 50 # the screen without it
-                }
-                $watch.Restart()
-                $first = Get-GlassBrightness $scale
-                if ($null -ne $first) { $looks.Add(@{ Ms = 0; Bright = $first }) }
-                Save-Dock 'a-first'
+                # The Windows taskbar hides only once the dock is drawn, and
+                # Windows shows it a few more times while it lays the screen
+                # out (the dock hides it each time, rehide.rs). It shows
+                # through the glass, light over any wallpaper, so a look
+                # counts only with it gone before and after, and for 50 ms.
+                # The log's one tone below holds for those moments too.
+                $up = -1000; $seenUp = $false; $cameBack = 0; $wasUp = $false; $pictured = $false
+                if (Test-TaskbarVisible) { $up = 0; $seenUp = $true; $wasUp = $true; Save-Dock 'a0-taskbar-still-there' }
                 while ($watch.ElapsedMilliseconds -lt 5000) {
                     $ms = $watch.ElapsedMilliseconds
+                    if (Test-TaskbarVisible) {
+                        if ($seenUp -and -not $wasUp) { $cameBack++ }
+                        $up = $ms; $seenUp = $true; $wasUp = $true
+                        Start-Sleep -Milliseconds 5
+                        continue
+                    }
+                    $wasUp = $false
+                    if ($ms - $up -lt 50) { Start-Sleep -Milliseconds 5; continue }
                     $bright = Get-GlassBrightness $scale
-                    if ($null -ne $bright) { $looks.Add(@{ Ms = $ms; Bright = $bright }) }
+                    if ($null -ne $bright -and -not (Test-TaskbarVisible)) {
+                        $looks.Add(@{ Ms = $ms; Bright = $bright })
+                        if (-not $pictured) { Save-Dock 'a-first'; $pictured = $true }
+                    }
                     Start-Sleep -Milliseconds 100
                 }
+                if ($seenUp) {
+                    Write-Host "  note: the Windows taskbar was last seen $up ms after the dock was, and came back $cameBack time(s) before that"
+                }
+                Assert ($up -lt 3000) "$script:prefix the Windows taskbar is gone within 3 s of the dock being drawn, and stays gone"
                 Save-Dock 'b-five-seconds-later'
                 $lines = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match "tone: picked tone|glass: the dock's look" })
                 $lines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
