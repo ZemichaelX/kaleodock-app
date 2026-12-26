@@ -166,11 +166,15 @@ thread_local!(static CHANGE: Cell<Option<Change>> = const { Cell::new(None) });
 /// is written down (KD-444). Again, without a line in the log, when the
 /// change failed after that.
 fn is_up() {
+    say_it_is_up(steps::taken());
+}
+
+fn say_it_is_up(steps: String) {
     crate::tone::wallpaper_changed(CHANGE.take().map(|change| Took {
         what: change.what,
         began: change.asked,
         windows_ms: ms(change.began.elapsed()),
-        steps: steps::taken(),
+        steps,
     }));
 }
 
@@ -190,6 +194,7 @@ fn serve(from: &Receiver<Ask>) {
                     SCENE_WAITS.store(false, Ordering::SeqCst);
                 }
                 let changes = !matches!(what, Do::Check | Do::Sized | Do::Back(_));
+                let sized = matches!(what, Do::Sized);
                 let kind = what.name();
                 let began = Instant::now();
                 let _ = steps::taken();
@@ -203,31 +208,47 @@ fn serve(from: &Receiver<Ask>) {
                     asked: clicked.unwrap_or(asked),
                     began,
                 }));
+                crate::tone::kaleo_changes_wallpaper(changes || sized);
                 let trouble = answer(what);
+                crate::tone::kaleo_changes_wallpaper(false);
                 if changes {
+                    let windows_ms = ms(began.elapsed());
+                    let steps = steps::taken();
                     // From the ask to Windows naming what is up (KD-422).
-                    info!(
-                        what = kind,
-                        ms = ms(began.elapsed()),
-                        "wallpapers: Windows was asked and has answered"
-                    );
-                    // Not told yet: the user's own is back, or nothing
-                    // changed.
-                    if let Some(change) = CHANGE.take() {
-                        CHANGE.set(Some(change));
-                        is_up();
+                    // Told already, unless nothing changed: the user's own is
+                    // back, or there was no other to show.
+                    let told = CHANGE.get().is_none();
+                    // Nothing to say where it was asked for nothing: a Scene
+                    // in a build with no wallpapers.
+                    if told || asked_windows(&steps) {
+                        info!(
+                            what = kind,
+                            ms = windows_ms,
+                            "wallpapers: Windows was asked and has answered"
+                        );
+                    }
+                    if !told {
+                        say_it_is_up(steps);
                     }
                 }
                 say(trouble);
             }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
+                crate::tone::kaleo_changes_wallpaper(true);
                 answer(Do::Screens);
+                crate::tone::kaleo_changes_wallpaper(false);
                 crate::tone::wallpaper_changed(None);
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Whether Windows was asked to show something among `steps`
+/// ([`steps::taken`]'s words): the wallpaper keeper's step for it is `set`.
+fn asked_windows(steps: &str) -> bool {
+    steps.split(' ').any(|step| step.starts_with("set="))
 }
 
 /// A screen came or went. One that is back gets its own picture, if a Scene
