@@ -363,6 +363,13 @@ impl Switcher {
             .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
         let shadow_ms = ms(open.at.elapsed());
         let lost = open.draw_pictures(self.hwnd, &laid.boxes, dock.scale);
+        // Where the pictures' boxes are on the screen, for the look at the
+        // glass beside them.
+        let pictures = || {
+            let boxes = laid.boxes.iter().map(|space| px(space, dock.scale));
+            boxes.map(|space| moved(space, rect)).collect()
+        };
+        crate::popup_blur::shows(self.hwnd, pictures, first);
         if first {
             info!(
                 seq,
@@ -479,6 +486,16 @@ fn px(space: &SwitcherBox, scale: f64) -> Rect {
         top,
         right: left + to_px(space.width, scale),
         bottom: top + to_px(space.height, scale),
+    }
+}
+
+/// `space`, in the pixels of the window at `window`, on the screen.
+fn moved(space: Rect, window: Rect) -> Rect {
+    Rect {
+        left: window.left + space.left,
+        top: window.top + space.top,
+        right: window.left + space.right,
+        bottom: window.top + space.bottom,
     }
 }
 
