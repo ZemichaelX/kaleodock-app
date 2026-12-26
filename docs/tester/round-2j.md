@@ -822,3 +822,8 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 - **KD-384: half.** The menu check is right now. **The red is #413's own new line**, "the Windows taskbar goes once the dock is drawn" at 100%, dark: it saw the taskbar gone after 39 ms and shown again in the next look. By the code that is Explorer showing it once more while it lays out the screen, which the app answers. Not seen by a buyer: no taskbar in the pictures, 42 looks over 5 s all the same. The check looks once and should want it gone for a while. With lane 5. #413 lands with that commit.
 - The other changed pictures differ by the order of the windows, the clock and what lies behind. The Island's Notepad has its icon in this run, without #417: timing, as KD-387 says.
 - Watch only: one start of the installed app in this job showed the dock after 1076 ms (322 ms inside WebView2), limit 1000. The Performance job's starts took 604 to 733 ms.
+- **#413 again, now 27feaa21: right by reading.** A look at the dock counts only with the Windows taskbar gone before and after it, a taskbar seen after 3 s is red, and the dock's own lines about it are printed. Not run on Windows.
+
+### The morning's batch, tried as one, 26 December, 04:25
+
+#413 27feaa21, #414 233866e7, #415 b370d976, #416 d5a3f670, #417 05c36b28 and #418 b4191e33 on 33dcbd6a: no conflict, compiles for Windows, 4073 page tests, 1366 core and guard tests, type check and workflow test pass. Only #414 has been judged on Windows. My advice: #413 to #417 in the morning, #418 after launch. The orchestrator decides.
