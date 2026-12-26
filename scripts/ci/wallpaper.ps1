@@ -339,15 +339,16 @@ Record 'Switching fast ends on the last Scene, and on the Desktop' {
 # and only once Windows had named it. Here a dark and a light picture of
 # that size, made at run time, by Settings, by Alt+number and set in
 # Windows itself. Judged by what the screen shows: the moment the picture
-# is up (a patch of it beside the widgets), and the dock's glass, whose
-# brightness moves by far more with a change of ink than with anything
-# else. The ink must be the new picture's within 0.3 s of the picture being
-# up, and never change before it.
+# is up (a patch of it), and the dock's text, darker or lighter than the
+# glass it is on. The ink must be the new picture's within 0.3 s of the
+# picture being up, and never change before it.
 $BigWide = 5120
 $BigHigh = 2880
-# The patch the screen is read at: picture pixels 400 to 1600 across and 800
-# to 1600 down, which a 16:9 screen shows around (300, 450) at any size.
-$PatchAt = @{ X = 300; Y = 450 }
+# The patch the screen is read at: picture pixels 0 to 900 across and 1500
+# to 1950 down, which a filled 4:3, 16:10, 16:9 or 21:9 screen shows at its
+# left edge, 60% down: clear of desktop icons, the Island, a centred
+# Settings window and the dock.
+$PatchAt = @{ X = 12; Y = [int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.6) }
 $BigPatch = @{ light = '#E4D9C6'; dark = '#1F2738' }
 function New-BigPicture([string]$Path, [string]$Tone) {
     $bitmap = [Drawing.Bitmap]::new($BigWide, $BigHigh)
@@ -363,15 +364,16 @@ function New-BigPicture([string]$Path, [string]$Tone) {
     $random = [Random]::new(11)
     $colours = if ($Tone -eq 'light') { '#F2B134', '#E5604B', '#5FA8D3', '#F7F5F0', '#8BC34A' } else { '#F2B134', '#7E57C2', '#5FA8D3', '#0B0D11', '#C9D6DF' }
     for ($i = 0; $i -lt 400; $i++) {
-        $x = $random.Next(1700, $BigWide)
-        $y = $random.Next(-200, [int]($BigHigh * 0.6))
+        $x = $random.Next(1000, $BigWide)
+        # Clear of the bottom quarter, where the dock is.
+        $y = $random.Next(-200, 1100)
         $size = $random.Next(40, 700)
         $fill = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(140, [Drawing.ColorTranslator]::FromHtml($colours[$i % $colours.Count])))
         $drawing.FillEllipse($fill, $x, $y, $size, [int]($size * (0.5 + $random.NextDouble())))
         $fill.Dispose()
     }
     $patch = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone]))
-    $drawing.FillRectangle($patch, 400, 800, 1200, 800)
+    $drawing.FillRectangle($patch, 0, 1500, 900, 450)
     $patch.Dispose()
     $drawing.Dispose()
     $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
@@ -383,72 +385,119 @@ $BigDark = Join-Path $Mine 'big-dark.jpg'
 New-BigPicture $BigLight 'light'
 New-BigPicture $BigDark 'dark'
 
-# The dock's glass along its bottom edge, clear of its rounded ends: the
-# mean brightness of every 12th pixel. $null while the dock isn't there.
-function Get-GlassBright {
+# The dock's ink, read off the screen: in the tray's end of the dock (its
+# glyphs and the clock are drawn in the ink), the 2nd, 50th and 98th
+# percentile of brightness. Text darker than the glass behind it is dark
+# ink; lighter, light. In C#, as PowerShell takes too long for a film.
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives -TypeDefinition @'
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+    public static class InkRead {
+        public static int[] Spread(Bitmap picture) {
+            var all = new Rectangle(0, 0, picture.Width, picture.Height);
+            BitmapData data = picture.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                var bytes = new byte[data.Stride * picture.Height];
+                Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                var count = new int[256];
+                int total = 0;
+                for (int y = 0; y < picture.Height; y++) for (int x = 0; x < picture.Width; x++) {
+                    int i = y * data.Stride + x * 4;
+                    count[(bytes[i] * 114 + bytes[i + 1] * 587 + bytes[i + 2] * 299) / 1000]++;
+                    total++;
+                }
+                return new[] { At(count, total, 0.02), At(count, total, 0.5), At(count, total, 0.98) };
+            } finally { picture.UnlockBits(data); }
+        }
+        static int At(int[] count, int total, double part) {
+            int want = (int)(total * part), sum = 0;
+            for (int i = 0; i < 256; i++) { sum += count[i]; if (sum > want) return i; }
+            return 255;
+        }
+    }
+}
+'@
+
+# 'dark' or 'light' ink, or $null where the screen doesn't say (no dock,
+# or no text that stands out by 40 levels).
+function Get-DockInk {
     $d = Get-DockWindowRect
     if ($null -eq $d) { return $null }
-    $left = $d.Left + 24; $width = $d.Right - 24 - $left
-    if ($width -lt 100) { return $null }
-    $strip = Get-ScreenBitmap $left ($d.Bottom - 12) $width 1
-    try {
-        $sum = 0.0; $count = 0
-        for ($x = 0; $x -lt $width; $x += 12) { $c = $strip.GetPixel($x, 0); $sum += ($c.R + $c.G + $c.B) / 3; $count++ }
-        return $sum / $count
-    } finally { $strip.Dispose() }
+    $width = $d.Right - $d.Left; $height = $d.Bottom - $d.Top
+    if ($width -lt 200 -or $height -lt 20) { return $null }
+    # The right quarter, inside the rounded end: the tray and the clock.
+    $left = $d.Right - 16 - [int]($width / 4)
+    $shot = Get-ScreenBitmap $left ($d.Top + 6) ([int]($width / 4)) ($height - 12)
+    try { $low, $mid, $high = [KaleoCi.InkRead]::Spread($shot) } finally { $shot.Dispose() }
+    $below = $mid - $low; $above = $high - $mid
+    if ([math]::Max($below, $above) -lt 40) { return $null }
+    if ($below -gt $above) { 'dark' } else { 'light' }
 }
-function Get-SettledBright {
-    $all = @(for ($i = 0; $i -lt 8; $i++) { Get-GlassBright; Start-Sleep -Milliseconds 40 }) | Where-Object { $null -ne $_ } | Sort-Object
-    if ($all.Count -eq 0) { throw 'the dock should be on the screen' }
-    return $all[[int]($all.Count / 2)]
+function Get-SettledInk {
+    $all = @(for ($i = 0; $i -lt 7; $i++) { Get-DockInk; Start-Sleep -Milliseconds 50 }) | Where-Object { $_ } | Group-Object | Sort-Object Count -Descending
+    if ($all.Count -eq 0) { return $null }
+    $all[0].Name
 }
 
-# Films the patch and the dock's glass from $Act on, for 6 s, and judges:
-# the picture's patch comes up; the glass keeps the old ink until it is up;
-# and it has the new one, to stay, within 0.3 s of that.
+# Films the picture's patch and the dock's ink from $Act on, for 6 s, and
+# judges: the picture comes up; the ink stays the old one until it is up;
+# and it is the new one, to stay, within 0.3 s of that.
 function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) {
     $wanted = [Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone])
-    $before = Get-SettledBright
+    $before = Get-SettledInk
     $at = Get-LogLength
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Act
     $film = [System.Collections.Generic.List[object]]::new()
     while ($clock.ElapsedMilliseconds -lt 6000) {
         $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
-        $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Bright = Get-GlassBright })
+        $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Ink = Get-DockInk })
     }
-    $after = Get-SettledBright
+    $after = Get-SettledInk
     @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
         ForEach-Object { Write-Host "  log | $($_.Trim())" }
     $up = $film | Where-Object { $_.Up } | Select-Object -First 1
     Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]))"
-    $moved = [math]::Abs($after - $before)
-    Write-Host "  $What`: picture up after $($up.Ms) ms; the glass $([int]$before) before, $([int]$after) after"
-    if ($moved -lt 40) {
-        Skip-Case "$What`: the glass moved by $([int]$moved) only, so a change of ink can't be told from the picture behind it"
+    $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })" }) -join ' '
+    Write-Host "  $What`: picture up after $($up.Ms) ms; ink $before before, $after after; film (ms:ink) $inks"
+    $should = if ($Tone -eq 'light') { 'dark' } else { 'light' }
+    Assert ($after -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is $after"
+    if ($null -eq $before -or $before -eq $after) {
+        Skip-Case "$What`: the ink was $before before, so a change of ink can't be seen"
         return
     }
-    $early = @($film | Where-Object { $_.Ms -lt $up.Ms - 40 -and $null -ne $_.Bright -and [math]::Abs($_.Bright - $before) -gt 30 })
-    Assert ($early.Count -eq 0) "$What`: the ink should not change before the picture is up ($($early.Count) looks, the first at $($early[0].Ms) ms with $([int]$early[0].Bright))"
-    $off = @($film | Where-Object { $_.Ms -ge $up.Ms -and ($null -eq $_.Bright -or [math]::Abs($_.Bright - $after) -gt 20) })
+    $early = @($film | Where-Object { $_.Ms -lt $up.Ms - 40 -and $_.Ink -eq $after })
+    Assert ($early.Count -eq 0) "$What`: the ink should not change before the picture is up (new ink at $($early[0].Ms) ms, picture at $($up.Ms) ms)"
+    $off = @($film | Where-Object { $_.Ms -ge $up.Ms -and $_.Ink -ne $after })
     $inked = if ($off.Count) { $off[$off.Count - 1].Ms } else { $up.Ms }
     $late = $inked - $up.Ms
     Write-Host "  $What`: the new ink to stay $late ms after the picture ($($film.Count) looks)"
     Assert ($late -le 300) "$What`: the dock's text should take the new picture's ink within 300 ms of it, took $late ms"
 }
 
-# The test library's Chill and Code, and the Desktop's two, as the big
-# pictures, with the list saying so: the dock checks each file it sets.
+# The test library's Chill (light) and Code (dark), and the Desktop's two,
+# as the big pictures in every shape, with the list saying so: the dock
+# checks each file it sets.
 function Use-BigInLibrary {
     $list = Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json -Depth 30
-    foreach ($one in @(@{ Id = 'chill/test-1'; From = $BigLight }, @{ Id = 'code/test-1'; From = $BigDark },
+    $hash = @{}
+    foreach ($from in $BigLight, $BigDark) {
+        $hash[$from] = @{ Bytes = (Get-Item $from).Length; Sha = (Get-FileHash $from -Algorithm SHA256).Hash.ToLowerInvariant() }
+    }
+    foreach ($one in @(@{ Id = 'chill/test-1'; From = $BigLight }, @{ Id = 'chill/test-2'; From = $BigLight },
+            @{ Id = 'code/test-1'; From = $BigDark }, @{ Id = 'code/test-2'; From = $BigDark },
             @{ Id = 'desktop/test-1'; From = $BigLight }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
         $entry = $list.wallpapers | Where-Object { $_.id -eq $one.Id }
-        $file = $entry.variants.'16:9'.jpg
-        $to = Join-Path $library $file.file
-        Copy-Item $one.From $to -Force
-        $file.bytes = (Get-Item $to).Length
-        $file.sha256 = (Get-FileHash $to -Algorithm SHA256).Hash.ToLowerInvariant()
+        Assert ($null -ne $entry) "the test library should have $($one.Id)"
+        foreach ($shape in $entry.variants.PSObject.Properties) {
+            $file = $shape.Value.jpg
+            if ($null -eq $file) { continue }
+            Copy-Item $one.From (Join-Path $library $file.file) -Force
+            $file.bytes = $hash[$one.From].Bytes
+            $file.sha256 = $hash[$one.From].Sha
+        }
     }
     Set-Content -Path (Join-Path $library 'library.json') -Value ($list | ConvertTo-Json -Depth 30) -Encoding utf8NoBOM
 }
@@ -482,7 +531,9 @@ Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with 
         Start-Sleep -Seconds 2
         Select-FromDockMenu 'Settings'
         Invoke-InSettings 'Wallpapers'
-        Start-Sleep -Seconds 1
+        # Dark first, unjudged, so each judged pick changes the ink.
+        Invoke-InSettings 'Desktop test 2'
+        Start-Sleep -Seconds 4
         Assert-InkWithPicture 'light' { Invoke-InSettings 'Desktop test 1' } 'Desktop test 1, light, by Settings'
         Assert-InkWithPicture 'dark' { Invoke-InSettings 'Desktop test 2' } 'Desktop test 2, dark, by Settings'
         Stop-Dock $script:Dock $run.Process
@@ -515,6 +566,9 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
     Start-Sleep -Seconds 2
+    # Dark first, unjudged, so each judged one changes the ink.
+    [KaleoCi.Walls]::Set($BigDark, $Fit)
+    Start-Sleep -Seconds 4
     Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fit) } 'light, set in Windows'
     Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Windows'
     [KaleoCi.Walls]::Set($Own, $Fit)
