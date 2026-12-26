@@ -195,6 +195,8 @@ const COMMANDS: &[&str] = &[
     "set_reference",
     "list_unread",
     "island_live",
+    "island_way",
+    "island_waits",
     "island_look_drawn",
     "toast_look_drawn",
     "island_hit",

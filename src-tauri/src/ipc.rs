@@ -344,6 +344,51 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+/// the pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandChoice {
+    Automatic,
+    Always,
+    Off,
+}
+
+impl From<kaleo_core::island::IslandMode> for IslandChoice {
+    fn from(mode: kaleo_core::island::IslandMode) -> Self {
+        use kaleo_core::island::IslandMode;
+        match mode {
+            IslandMode::Automatic => Self::Automatic,
+            IslandMode::Always => Self::Always,
+            IslandMode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<IslandChoice> for kaleo_core::island::IslandMode {
+    fn from(choice: IslandChoice) -> Self {
+        match choice {
+            IslandChoice::Automatic => Self::Automatic,
+            IslandChoice::Always => Self::Always,
+            IslandChoice::Off => Self::Off,
+        }
+    }
+}
+
+/// What the app knows of the Island's place (KD-419,
+/// docs/island-and-music.md), told to its page each time it changes: the
+/// choice in Settings; whether a window of another app is under the
+/// compact Island (`None` while nothing watches, which the page takes for
+/// one); and whether the user brings it by hand from outside the page (the
+/// pointer resting at the top edge, a dock on the top edge coming in, F6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandWay {
+    pub mode: IslandChoice,
+    pub covered: Option<bool>,
+    pub called: bool,
+}
+
 /// The Island's look changed: the tone of what is behind it on screen
 /// (other programs' windows, not the wallpaper the dock reads), and
 /// whether that patch is mixed enough to need the guard fill. The page
@@ -2406,6 +2451,35 @@ pub struct ToastLook(pub GlassLook);
 fn toast_look_drawn() {
     #[cfg(windows)]
     crate::notifications::look_drawn();
+}
+
+/// What the app knows of the Island's place now ([`IslandWay`]), for the
+/// page as it starts.
+#[tauri::command]
+#[specta::specta]
+fn island_way() -> IslandWay {
+    #[cfg(windows)]
+    {
+        crate::island_aside::way()
+    }
+    #[cfg(not(windows))]
+    IslandWay {
+        mode: IslandChoice::Always,
+        covered: None,
+        called: false,
+    }
+}
+
+/// The Island's page has something lasting that is live (a song, a timer,
+/// an event, Do Not Disturb), shown or not, or nothing any more. Only
+/// while it has is anyone watching for windows under the Island (KD-419).
+#[tauri::command]
+#[specta::specta]
+fn island_waits(waits: bool) {
+    #[cfg(windows)]
+    crate::island_aside::waits(waits);
+    #[cfg(not(windows))]
+    let _ = waits;
 }
 
 /// The Island's page has drawn with the look it was last told
@@ -8255,6 +8329,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         unsaved_widgets,
         widgets_drawn,
         island_live,
+        island_way,
+        island_waits,
         island_look_drawn,
         toast_look_drawn,
         island_hit,
@@ -8522,6 +8598,7 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
+        IslandWay,
         IslandLook,
         ToastLook,
         TimeSet,

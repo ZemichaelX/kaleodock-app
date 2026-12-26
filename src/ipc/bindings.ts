@@ -448,6 +448,17 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  What the app knows of the Island's place now ([`IslandWay`]), for the
+	 *  page as it starts.
+	 */
+	islandWay: (options?: InvokeOptions) => __TAURI_INVOKE<IslandWay_Serialize>("island_way", undefined, options),
+	/**
+	 *  The Island's page has something lasting that is live (a song, a timer,
+	 *  an event, Do Not Disturb), shown or not, or nothing any more. Only
+	 *  while it has is anyone watching for windows under the Island (KD-419).
+	 */
+	islandWaits: (waits: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_waits", { waits }, options),
+	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
 	 */
@@ -1171,6 +1182,7 @@ export const events = {
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
+	islandWay: makeEvent<IslandWay_Serialize, IslandWay_Deserialize>("island-way"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
@@ -3217,6 +3229,12 @@ export type IconWindow = "dock" | "hidden";
 export type IslandButton = "left" | "right" | "middle";
 
 /**
+ *  Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+ *  the pages.
+ */
+export type IslandChoice = "automatic" | "always" | "off";
+
+/**
  *  What the pointer did on the Island's surface. The Island's window
  *  never takes the pointer: a sensor shaped like the surface does, and
  *  the page is told what happened there and acts on it.
@@ -3331,6 +3349,44 @@ export type IslandStartTimer_Serialize = {
 	minutes: number,
 	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
 	focusWidget: number | null,
+};
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay = IslandWay_Serialize | IslandWay_Deserialize;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Deserialize = {
+	mode: IslandChoice,
+	covered?: boolean | null,
+	called: boolean,
+};
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Serialize = {
+	mode: IslandChoice,
+	covered: boolean | null,
+	called: boolean,
 };
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */

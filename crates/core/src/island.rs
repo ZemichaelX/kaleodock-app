@@ -342,6 +342,76 @@ impl Beside {
         let (from, to) = self.span();
         from + (to - from - width_px) / 2
     }
+
+    /// Where a window is under the Island (KD-419): the compact Island's
+    /// place and [`UNDER_DIP`] around it, in physical pixels. `across`: the
+    /// compact surface from side to side as it last rested on screen;
+    /// without one, [`COMPACT_WIDTH_DIP`] round the Island's middle.
+    #[must_use]
+    pub fn under(&self, across: Option<(i32, i32)>) -> Rect {
+        let (from, to) = self.span();
+        let middle = from + (to - from) / 2;
+        let half = px(COMPACT_WIDTH_DIP, self.scale) / 2;
+        let (left, right) = across.unwrap_or((middle - half, middle + half));
+        let around = px(UNDER_DIP, self.scale);
+        let top = self.pill_top();
+        Rect {
+            left: left - around,
+            top: top - around,
+            right: right + around,
+            bottom: top + px(COMPACT_HEIGHT_DIP, self.scale) + around,
+        }
+    }
+
+    /// The strip at the screen's top edge where a resting pointer brings an
+    /// Island that has stepped aside: [`EDGE_PX`] high, [`EDGE_WIDTH_DIP`]
+    /// wide, above the Island's middle. None with the dock on the top edge:
+    /// that edge is the dock's, and the Island comes with the dock.
+    #[must_use]
+    pub fn edge_strip(&self) -> Option<Rect> {
+        if self.edge == Edge::Top {
+            return None;
+        }
+        let (from, to) = self.span();
+        let middle = from + (to - from) / 2;
+        let half = px(EDGE_WIDTH_DIP, self.scale) / 2;
+        Some(Rect {
+            left: middle - half,
+            top: self.monitor.top,
+            right: middle + half,
+            bottom: self.monitor.top + EDGE_PX,
+        })
+    }
+}
+
+/// The compact Island: 44 high (src/island/shape.ts `COMPACT`), and about
+/// this wide where the page has not said how wide it is.
+pub const COMPACT_HEIGHT_DIP: f64 = 44.0;
+pub const COMPACT_WIDTH_DIP: f64 = 240.0;
+/// How far round the compact Island a window counts as under it.
+pub const UNDER_DIP: f64 = 8.0;
+/// The top edge's strip: its width in DIP and its height in pixels, as the
+/// dock's own strip (`autohide::STRIP_PX`).
+pub const EDGE_WIDTH_DIP: f64 = 200.0;
+pub const EDGE_PX: i32 = 2;
+/// How long the pointer rests on the strip before the Island comes.
+pub const EDGE_REST_MS: u64 = 250;
+
+/// The compact surface's span for [`Beside::under`], from where the
+/// surface last rested (`spans` from side to side, `rows` top and bottom,
+/// physical pixels): only a surface of the compact height counts, one pill
+/// or the two of a split. A taller one (the hover level, the panel) says
+/// nothing of how wide the Island is when it comes back.
+#[must_use]
+pub fn compact_span(spans: &[(i32, i32)], rows: (i32, i32), scale: f64) -> Option<(i32, i32)> {
+    let compact = px(COMPACT_HEIGHT_DIP, scale);
+    let height = rows.1 - rows.0;
+    if spans.is_empty() || height <= 0 || (height - compact).abs() > 2 {
+        return None;
+    }
+    let left = spans.iter().map(|span| span.0).min()?;
+    let right = spans.iter().map(|span| span.1).max()?;
+    Some((left, right))
 }
 
 /// The widest the Island's surface gets: the panel (Figma 729:74138).
@@ -580,6 +650,108 @@ mod tests {
             top(screen, at(20, 500, 120, 580), Edge::Left, screen, 1.0),
             16
         );
+    }
+
+    /// KD-419: a window is under the Island where it meets the compact
+    /// pill and 8 around it, on the Island's own screen.
+    #[test]
+    fn a_window_is_under_the_island_within_eight_of_the_compact_pill() {
+        let screen = at(0, 0, 1920, 1080);
+        let bottom = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
+        );
+        // No surface has rested yet: 240 wide round the middle, 16 down.
+        assert_eq!(bottom.under(None), at(840 - 8, 16 - 8, 1080 + 8, 60 + 8));
+        // As wide as the pill last was.
+        assert_eq!(bottom.under(Some((900, 1020))), at(892, 8, 1028, 68));
+        // At 150% everything is half as large again.
+        let scaled = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.5,
+        );
+        assert_eq!(
+            scaled.under(None),
+            at(780 - 12, 24 - 12, 1140 + 12, 90 + 12)
+        );
+        // With the dock on the left it is centred on what the dock leaves.
+        let left = beside(
+            at(84, 0, 1920, 1080),
+            at(8, 300, 76, 780),
+            Edge::Left,
+            screen,
+            1.0,
+        );
+        let under = left.under(None);
+        assert_eq!(
+            i32::midpoint(under.left, under.right),
+            i32::midpoint(76, 1920)
+        );
+    }
+
+    #[test]
+    fn only_a_compact_surface_says_how_wide_the_island_is() {
+        assert_eq!(
+            compact_span(&[(900, 1020)], (16, 60), 1.0),
+            Some((900, 1020))
+        );
+        // A split: both pills.
+        assert_eq!(
+            compact_span(&[(820, 940), (952, 1100)], (16, 60), 1.0),
+            Some((820, 1100))
+        );
+        // The hover level and the panel are taller.
+        assert_eq!(compact_span(&[(770, 1150)], (16, 124), 1.0), None);
+        assert_eq!(compact_span(&[], (0, 0), 1.0), None);
+        assert_eq!(
+            compact_span(&[(900, 1020)], (24, 90), 1.5),
+            Some((900, 1020))
+        );
+    }
+
+    #[test]
+    fn the_top_edge_s_strip_is_above_the_island_and_gone_with_a_dock_on_top() {
+        let screen = at(0, 0, 1920, 1080);
+        let bottom = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
+        );
+        assert_eq!(bottom.edge_strip(), Some(at(860, 0, 1060, 2)));
+        let scaled = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.25,
+        );
+        assert_eq!(scaled.edge_strip(), Some(at(835, 0, 1085, 2)));
+        let top = beside(
+            at(0, 70, 1920, 1080),
+            at(600, 8, 1320, 62),
+            Edge::Top,
+            screen,
+            1.0,
+        );
+        assert_eq!(top.edge_strip(), None);
+        // On a second screen it is at that screen's own top.
+        let second = at(1920, -200, 3840, 880);
+        let there = beside(
+            at(1920, -200, 3840, 810),
+            at(2520, 818, 3240, 872),
+            Edge::Bottom,
+            second,
+            1.0,
+        );
+        assert_eq!(there.edge_strip(), Some(at(2780, -200, 2980, -198)));
     }
 
     #[test]

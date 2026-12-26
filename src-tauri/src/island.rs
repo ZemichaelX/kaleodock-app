@@ -30,8 +30,8 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, due,
-    look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
+    Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer,
+    compact_span, due, look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -97,6 +97,9 @@ struct State {
     told: u32,
     /// Tells when the window under the Island changes, while it shows.
     behind: Option<BehindWatch>,
+    /// F6 asked for the Island while it was away for a window under it:
+    /// the keyboard goes in once it shows (KD-419).
+    asked: Asked,
 }
 
 /// The look the page was last told, and whether it has drawn it: the
@@ -150,6 +153,15 @@ enum Pace {
     Resting,
 }
 
+/// Whether the keyboard is owed to the Island once it shows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    #[default]
+    No,
+    /// F6 asked while it was away.
+    ByKeys,
+}
+
 /// Who has the keyboard while the panel is open.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum Keys {
@@ -190,8 +202,32 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
     STATE.with(|cell| cell.try_borrow_mut().ok().map(|mut state| work(&mut state)))
 }
 
+/// Where a window is under the Island (physical pixels): the compact
+/// Island's place and 8 around it, as wide as the compact surface last
+/// rested (`island_aside`). None before the dock is placed.
+pub fn under() -> Option<Rect> {
+    with(|state| {
+        let beside = state.area?;
+        let across = compact_span(&state.spans, state.rows, beside.scale);
+        Some(beside.under(across))
+    })
+    .flatten()
+}
+
+/// The strip at the top edge of the Island's screen, or none with the
+/// dock on that edge.
+pub fn edge_strip() -> Option<Rect> {
+    with(|state| state.area?.edge_strip()).flatten()
+}
+
+/// The Island's window, as a number; 0 before it is made.
+pub fn window() -> isize {
+    with(|state| state.hwnd.map_or(0, |hwnd| hwnd.0 as isize)).unwrap_or(0)
+}
+
 /// Keeps the app's handle; the window comes once the dock is placed.
 pub fn start(app: &AppHandle) {
+    crate::island_aside::start(app);
     with(|state| state.app = Some(app.clone()));
     relay(|relay| relay.app = Some(app.clone()));
     let file = taskbar_guard::paths::data_dir().join("island.json");
@@ -436,6 +472,8 @@ fn place(app: &AppHandle) {
     });
     // Moving the window does not change whether the surface rests.
     cover(with(|state| state.pace) == Some(Pace::Resting));
+    // Where a window is under it has moved with it.
+    crate::island_aside::placed();
     if resized == Some(true)
         && let Some(shown) = with(|state| state.shown)
         && let Err(err) = IslandShown(shown).emit_to(app, LABEL)
@@ -488,6 +526,8 @@ fn cover(resting: bool) {
     if moved == Some(true) {
         look_again(true);
         watch_behind();
+        // And the compact surface may be wider or narrower than it was.
+        crate::island_aside::placed();
     }
 }
 
@@ -716,14 +756,29 @@ fn take() -> bool {
     took
 }
 
-/// Whether the Island is on screen, for F6.
+/// Whether F6 can go to the Island: it is on screen, or away for a window
+/// under it with something live, where F6 brings it (KD-419).
 pub fn in_sight() -> bool {
-    with(|state| state.shown && state.hwnd.is_some()).unwrap_or(false)
+    let made = with(|state| state.hwnd.is_some()).unwrap_or(false);
+    let shown = with(|state| state.shown).unwrap_or(false);
+    made && (shown || crate::island_aside::can_be_brought())
 }
 
 /// F6 brought the keyboard here. It goes back as the panel's does: with
 /// Esc, or when the Island hides. Returns whether Windows agreed.
 pub fn take_keys(app: &AppHandle) -> bool {
+    // Away for a window under it: F6 brings it, and the keyboard goes in
+    // once it shows.
+    if with(|state| state.shown) != Some(true) {
+        let brought = crate::island_aside::keys(true);
+        with(|state| state.asked = if brought { Asked::ByKeys } else { Asked::No });
+        info!(brought, "island: F6 asks for it while it is away");
+        return brought;
+    }
+    give_keys(app)
+}
+
+fn give_keys(app: &AppHandle) -> bool {
     // The panel stays shut, and the log says so: CI tells an open one by
     // its line.
     let took = take();
@@ -747,6 +802,8 @@ pub fn take_keys(app: &AppHandle) -> bool {
 /// The Island's window stopped being the active one. With the panel open
 /// that is a click elsewhere: the page closes it.
 fn on_deactivate(_hwnd: HWND) {
+    // The keyboard has left an Island that F6 brought: it goes again.
+    crate::island_aside::keys(false);
     let Some(Some((app, closed))) = with(|state| {
         if std::mem::take(&mut state.keys) != Keys::Panel {
             return None;
@@ -994,6 +1051,10 @@ fn refresh() {
         info!("island: shown");
         watch_behind();
     } else {
+        // F6's ask is over with the Island it asked for.
+        if with(|state| std::mem::take(&mut state.asked)) == Some(Asked::ByKeys) {
+            crate::island_aside::keys(false);
+        }
         popup::hide(hwnd);
         info!("island: hidden");
         // Nothing is behind a window that is not there.
@@ -1017,5 +1078,9 @@ fn refresh() {
     });
     if let Err(err) = IslandShown(show).emit_to(&app, LABEL) {
         warn!(%err, "island: the page was not told it shows");
+    }
+    // F6 asked for it while it was away: now the keyboard can go in.
+    if show && with(|state| std::mem::take(&mut state.asked)) == Some(Asked::ByKeys) {
+        give_keys(&app);
     }
 }
