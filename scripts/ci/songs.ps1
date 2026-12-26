@@ -125,15 +125,23 @@ function Read-Players([long]$Since) {
     return @($lines | Sort-Object At)
 }
 
-# Presses Next in the desktop widget, through Kaleo.
-function Invoke-Next {
-    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $titles.widget)
+# Presses Next in Kaleo: in the desktop widget, or on the Island.
+function Invoke-Next([string]$On = 'widget') {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $titles[$On])
     $button = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, [Windows.Automation.AndCondition]::new(
             [Windows.Automation.PropertyCondition]::new($Uia::NameProperty, 'Next'),
             [Windows.Automation.PropertyCondition]::new($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
-    if (-not $button) { throw 'the widget has no Next button' }
+    if (-not $button) { throw "the $On has no Next button" }
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
+
+# The same on the Island, where the owner pressed: the pointer goes there,
+# its buttons come, Next is pressed, and the pointer leaves again.
+function Send-PointerToIsland {
+    $rect = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $titles.Island))
+    Send-PointerTo ([int](($rect.Left + $rect.Right) / 2)) ([int]($rect.Top + 20 * (Get-DisplayScale)))
+}
+function Send-PointerAway { Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)) }
 
 # One case. $Does: what is done, each at its time in ms from the start.
 # $Song: the song that has to be on at the end. $Counts: which of the
@@ -149,7 +157,10 @@ function Test-Case {
         $from = Get-Now
         $samples = @{}
         $colours = @{}
-        foreach ($surface in $surfaces) { $samples[$surface] = [Collections.Generic.List[object]]::new() }
+        foreach ($surface in $surfaces) {
+            $samples[$surface] = [Collections.Generic.List[object]]::new()
+            $colours[$surface] = [Collections.Generic.List[object]]::new()
+        }
         $todo = [Collections.Generic.Queue[object]]::new()
         $Does | Sort-Object { $_.At } | ForEach-Object { $todo.Enqueue($_) }
         $length = [int]($Does | Measure-Object -Property At -Maximum).Maximum
@@ -165,8 +176,9 @@ function Test-Case {
             }
             if ($Cover) {
                 foreach ($surface in $surfaces) {
-                    if ($colours[$surface]) { continue }
-                    if ((Measure-Colour $surface (Get-CoverColour $Song)) -ge 8) { $colours[$surface] = Get-Now }
+                    $began = Get-Now
+                    $points = Measure-Colour $surface (Get-CoverColour $Song)
+                    $colours[$surface].Add([pscustomobject]@{ From = $began; To = Get-Now; Has = $points -ge 8 })
                 }
             }
             if ($now -gt 60000) { break }
@@ -210,10 +222,8 @@ function Test-Case {
             $verdict = Test-Songs $events $samples[$surface].ToArray() $LimitMs
             if ($verdict.Verdict -eq 'PASS' -and $Cover) {
                 $came = @($lines | Where-Object { $_.Words -match '^cover' })
-                if (-not $came.Count) { $verdict = [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = 'the cover was never given' } }
-                elseif (-not $colours[$surface]) { $verdict = [pscustomobject]@{ Verdict = 'FAIL'; Why = "the song's cover never came" } }
-                elseif ($colours[$surface] - $came[-1].At -gt $LimitMs + 500) { $verdict = [pscustomobject]@{ Verdict = 'FAIL'; Why = "the song's cover came after $($colours[$surface] - $came[-1].At) ms" } }
-                else { $verdict.Why += ", its cover after $($colours[$surface] - $came[-1].At) ms" }
+                $verdict = if ($came.Count) { Test-Cover $came[-1].At $colours[$surface].ToArray() ($LimitMs + 500) $verdict.Why }
+                else { [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = 'the cover was never given' } }
             }
             if ($verdict.Verdict -eq 'PASS' -and $LogSays -and $log -notmatch $LogSays) {
                 $verdict = [pscustomobject]@{ Verdict = 'FAIL'; Why = "the dock's log has no line '$LogSays'" }
@@ -267,29 +277,35 @@ try {
         At 0 { Send-Player $first @(2..11 | ForEach-Object { "in $(($_ - 2) * 500) at 0 $long"; "in $(($_ - 2) * 500) song $_" }) })
     Test-Case 'the session replaced by a new one of the same app' -Song 12 -Does @(
         At 0 { Send-Player $first 'close', 'open', "at 0 $long", 'song 12' })
-    Test-Case 'Next pressed twice in Kaleo' -Song 14 -Does @(
+    Test-Case 'Next pressed on the Island' -Song 13 -Does @(
+        At 0 { Send-Player $first 'next 300'; Send-PointerToIsland }
+        At 1200 { Invoke-Next 'Island' }
+        At 2600 { Send-PointerAway })
+    Test-Case 'Next pressed twice in Kaleo' -Song 15 -Does @(
         At 0 { Send-Player $first 'next 300' }
         At 500 { Invoke-Next }
         At 1500 { Invoke-Next })
     # The player takes Next and nothing changes: what Kaleo holds may be
     # stale, so it asks Windows for its players anew, and must still hear
     # the song that comes after that.
-    Test-Case 'a song after a Next that changed nothing' -Song 15 -LogSays 'now playing: asked Windows for its players anew' -Does @(
+    Test-Case 'a song after a Next that changed nothing' -Song 16 -LogSays 'now playing: asked Windows for its players anew' -Does @(
         At 0 { Send-Player $first 'next never' }
         At 300 { Invoke-Next }
-        At 6500 { Send-Player $first "at 0 $long", 'song 15' })
+        At 6500 { Send-Player $first "at 0 $long", 'song 16' })
     $second = Start-Player 'second-player'
-    Test-Case 'a second player plays while the first is paused' -Song 16 -Does @(
+    Test-Case 'a second player plays while the first is paused' -Song 17 -Does @(
         At 0 { Send-Player $first 'pause' }
-        At 1500 { Send-Player $second 'open', "at 0 $long", 'song 16' })
-    Test-Case 'the first player plays again and the second is paused' -Song 17 -Does @(
+        At 1500 { Send-Player $second 'open', "at 0 $long", 'song 17' })
+    Test-Case 'the first player plays again and the second is paused' -Song 18 -Does @(
         At 0 { Send-Player $second 'pause' }
-        At 300 { Send-Player $first 'play', "at 0 $long", 'song 17' })
-    Test-Case 'the players closed and one opened again' -Song 18 -Does @(
+        At 300 { Send-Player $first 'play', "at 0 $long", 'song 18' })
+    Test-Case 'the players closed and one opened again' -Song 19 -Does @(
         At 0 { Send-Player $second 'quit'; Send-Player $first 'quit' }
-        At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open', "at 0 $long", 'song 18' })
+        At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open', "at 0 $long", 'song 19' })
     Send-Player $script:again 'quit'
     # Named so that Kaleo takes it for Spotify: its logo and its window.
+    # Song 20 is an even one after an odd one: its cover's colour must not
+    # stand there from the song before.
     $spotify = Start-Player 'spotify-stand-in'
     Test-Case "Spotify's logo first, the cover 1 s later" -Song 20 -Cover -Does @(
         At 0 { Send-Player $spotify 'open', "at 0 $long", 'title 20', 'logo 20', 'in 1000 cover' })
@@ -298,6 +314,12 @@ try {
         At 0 { Send-Player $spotify 'title 21' })
     Test-Case 'and Windows has it too, later' -Song 21 -LimitMs $late -Does @(
         At 0 { Send-Player $spotify "at 0 $long", 'song 21' })
+    # The other way round, and a title that isn't "Artist - Title", as
+    # while an advert plays: what Windows says is shown.
+    Test-Case "Windows is ahead of Spotify's window" -Song 22 -Does @(
+        At 0 { Send-Player $spotify "at 0 $long", 'song 22', 'in 1500 title 22' })
+    Test-Case "Spotify's window names no song" -Song 23 -Does @(
+        At 0 { Send-Player $spotify 'title -', "at 0 $long", 'song 23' })
     Stop-Players
     Stop-Dock $script:Dock $script:run.Process
 
@@ -340,4 +362,4 @@ foreach ($line in $unjudged) { Write-Host "  NOT JUDGED $line" }
 $summary = "Songs: $($passed.Count) passed, $($failures.Count) failed, $($unjudged.Count) NOT JUDGED"
 Write-Host $summary
 if ($failures.Count -or $unjudged.Count) { throw "$summary`: $((@($failures) + @($unjudged)) -join ' | ')" }
-if ($passed.Count -ne 57) { throw "$summary`: 57 were to be judged, so some never ran" }
+if ($passed.Count -ne 66) { throw "$summary`: 66 were to be judged, so some never ran" }
