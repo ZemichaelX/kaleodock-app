@@ -3,6 +3,7 @@ import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WaitingWidget, WidgetKind, WidgetView } from "../ipc/bindings";
 import { Widget } from "../widgets/Desktop";
+import { forgetSpots } from "../widgets/local/spots";
 import { noteOf, whereabouts } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
 import { WidgetLibrary } from "./WidgetLibrary";
@@ -182,6 +183,9 @@ async function open(view = libraryOf(), Face: LibraryCore["Face"] = Widget) {
       clips: undefined,
       alarm: undefined,
     },
+    searchCities: vi.fn<LibraryCore["searchCities"]>((name) =>
+      Promise.resolve([{ name, country: "Kenya", latitude: -1.2833, longitude: 36.8167 }]),
+    ),
     Face,
   } satisfies LibraryCore;
   const onRequest = vi.fn();
@@ -222,6 +226,30 @@ const press = async (name: string) => {
 
 afterEach(() => {
   window.localStorage.clear();
+});
+
+describe("The sun in a preview", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    forgetSpots();
+  });
+
+  // The preview names the PC's own town and shows its time. The sun was
+  // that of a city at 45 degrees north: "Nairobi 4:34 PM, Sunset 4:24 PM".
+  it.each(["Sunrise and sunset", "Clock"])("is the sun of the town it names: %s", async (name) => {
+    forgetSpots();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 26, 10, 0) });
+    const options = { ...new Intl.DateTimeFormat("en-GB").resolvedOptions(), timeZone: "Africa/Nairobi" };
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue(options);
+    const { core } = await open();
+    pick(name);
+    await settle();
+    expect(core.searchCities).toHaveBeenCalledWith("Nairobi");
+    const sunset = new Date(Date.UTC(2026, 11, 26, 15, 39));
+    const shown = `${String(sunset.getHours()).padStart(2, "0")}:${String(sunset.getMinutes()).padStart(2, "0")}`;
+    expect(document.querySelector(".kd-lib-preview")?.textContent).toContain(shown);
+  });
 });
 
 describe("Widget library", () => {
