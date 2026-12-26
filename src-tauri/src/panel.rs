@@ -47,7 +47,8 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::flyout::{
-    PanelFrame, across, around, early_click, early_click_stands, glide, place, room, start_aligned,
+    PanelFrame, Unseen, across, around, early_click, early_click_stands, glide, place, room,
+    start_aligned,
 };
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -171,7 +172,8 @@ struct Open {
     rect: Rect,
     size_dip: (f64, f64),
     scale: f64,
-    look: GlassLook,
+    /// Its look, and what it waits for before it shows.
+    unseen: Unseen<GlassLook>,
     edge: Edge,
     keyboard: bool,
     /// It takes the keyboard when revealed; not while an icon is dragged.
@@ -184,6 +186,9 @@ struct Open {
     across_dip: f64,
     /// When the press that opened it was taken up.
     opened: Instant,
+    /// When that press reached the app: earlier, where another panel had
+    /// to fade out first.
+    clicked: Instant,
 }
 
 /// A click that opens a panel, kept while the one on screen fades out.
@@ -193,6 +198,7 @@ struct Request {
     anchor: PxRect,
     keyboard: bool,
     focus: bool,
+    at: Instant,
 }
 
 /// The shadow's fade: from `from` to `to` alpha over `length`.
@@ -250,6 +256,9 @@ struct Panels {
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
     painted: bool,
+    /// The look the last panel had: the next one is drawn in it while the
+    /// screen behind it is read.
+    last_look: Option<GlassLook>,
     shadow: SurfaceShadow,
     fade: Option<Fade>,
     glide: Option<Glide>,
@@ -305,6 +314,7 @@ pub fn init(hwnd: HWND) {
                 ],
                 lost_keyboard: None,
                 painted: false,
+                last_look: None,
                 shadow: SurfaceShadow::default(),
                 fade: None,
                 glide: None,
@@ -325,9 +335,8 @@ fn ready() -> bool {
 pub fn retone(look: GlassLook) {
     with_panels(|panels| {
         if let Some(open) = panels.open.as_mut()
-            && open.look != look
+            && open.unseen.take(look)
         {
-            open.look = look;
             panels.publish();
         }
     });
@@ -360,6 +369,7 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
         anchor,
         keyboard,
         focus,
+        at: Instant::now(),
     };
     if !ready() {
         // The popups' window comes a moment after the dock. A click
@@ -516,14 +526,15 @@ fn take_keyboard(hwnd: HWND, seq: u32, kind: PanelKind) {
     });
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP. For a size that
-/// changed while it shows, the page draws the way there over `glide` ms
-/// once this call returns, on `kaleo_core::flyout::glide`'s curve; 0: it is
-/// drawn at that size at once.
-pub fn drawn(seq: u32, width: f64, height: f64, glide: u32) {
+/// The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+/// `look`. For a size that changed while it shows, the page draws the way
+/// there over `glide` ms once this call returns, on
+/// `kaleo_core::flyout::glide`'s curve; 0: it is drawn at that size at once.
+pub fn drawn(seq: u32, width: f64, height: f64, glide: u32, look: GlassLook) {
     let glide = Duration::from_millis(glide.into()).min(GLIDE_MAX);
     on_main(move |panels| {
         panels.painted = true;
+        panels.drawn_in(seq, look);
         panels.sized(seq, (width, height), glide);
     });
 }
@@ -650,6 +661,7 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
             .map(|open| open.seq)
         {
             warn!("panels: the UI did not draw the panel in time; shown as it is");
+            panels.give_up_reading();
             panels.reveal(seq);
         }
     });
@@ -706,6 +718,18 @@ unsafe extern "system" fn glide_step(hwnd: HWND, _msg: u32, id: usize, _time: u3
             panels.settle_blur();
         }
     });
+}
+
+/// Reads the screen at `rect`, behind panel `seq`, off this thread, while
+/// the page draws the panel: one after the other took a tenth of a second on
+/// a PC without a graphics card (KD-428). The panel's own window isn't in the
+/// way: it is hidden or clipped to one clear pixel until the panel is
+/// revealed, which waits for this.
+fn read_behind(seq: u32, rect: Rect, scale: f64) {
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let seen = crate::tone::read_behind(rect, scale, "panel");
+        on_main(move |panels| panels.toned(seq, rect, seen));
+    }));
 }
 
 /// The panel a tile opens: the clock its flyout, the chevron Hidden icons,
@@ -798,6 +822,7 @@ impl Panels {
             anchor,
             keyboard,
             focus,
+            at: clicked,
         } = request;
         let hid = self.hide().is_some();
         let Some(claimed) = popups::claim(Role::Panel) else {
@@ -844,7 +869,8 @@ impl Panels {
         if covered {
             popup::settle();
         }
-        let look = crate::tone::look_behind(rect, dock.scale, "panel");
+        let solid = crate::tone::solid_look();
+        let unseen = solid.map_or_else(|| Unseen::guessed(self.guess()), Unseen::known);
         self.seq = self.seq.wrapping_add(1);
         if kind == PanelKind::Control {
             crate::tray::watch_control(true);
@@ -858,7 +884,7 @@ impl Panels {
             rect,
             size_dip,
             scale: dock.scale,
-            look,
+            unseen,
             edge: dock.edge,
             keyboard,
             focus,
@@ -867,7 +893,11 @@ impl Panels {
             room_dip,
             across_dip,
             opened: Instant::now(),
+            clicked,
         });
+        if solid.is_none() {
+            read_behind(self.seq, rect, dock.scale);
+        }
         // The window is clipped to one clear pixel before the page is told
         // what to draw: whatever it drew before can't be seen.
         popup::veil(self.hwnd);
@@ -888,6 +918,70 @@ impl Panels {
             focus,
             "panels: opened"
         );
+    }
+
+    /// The look the page draws a panel in before the screen behind it has
+    /// been read: the last panel's, most often the same.
+    fn guess(&self) -> GlassLook {
+        self.last_look.unwrap_or_else(|| GlassLook {
+            dark: crate::tone::current().is_dark(),
+            guard: 0,
+        })
+    }
+
+    /// The screen behind panel `seq`, at `rect`, was read. In another look
+    /// than the guess the page draws it once more before any of it shows.
+    fn toned(&mut self, seq: u32, rect: Rect, seen: crate::tone::Seen) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|open| open.seq == seq && open.unseen.is_guess())
+        else {
+            return;
+        };
+        // Solid since: nothing behind it counts any more.
+        let look =
+            crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "panel", seen));
+        self.last_look = Some(look);
+        if open.unseen.was_read(open.opened.elapsed(), look) {
+            debug!(seq, ?look, "panels: another look than the last one");
+            self.publish();
+        }
+        self.reveal_drawn(seq);
+    }
+
+    /// The panel shows now, and what is behind it is still being read:
+    /// guard, in Windows' own tone, reads on anything.
+    fn give_up_reading(&mut self) {
+        let Some((seq, rect, scale)) = self
+            .open
+            .as_ref()
+            .filter(|open| open.unseen.is_guess())
+            .map(|open| (open.seq, open.rect, open.scale))
+        else {
+            return;
+        };
+        warn!(seq, "panels: the screen behind it was not read in time");
+        self.toned(seq, rect, crate::tone::unread(scale, "panel"));
+    }
+
+    /// The page drew panel `seq` in `look`.
+    fn drawn_in(&mut self, seq: u32, look: GlassLook) {
+        if let Some(open) = self.open.as_mut().filter(|open| open.seq == seq) {
+            open.unseen.was_drawn(open.opened.elapsed(), look);
+        }
+    }
+
+    /// Reveals panel `seq` once what is behind it has been read and the
+    /// page has drawn it in the look that takes.
+    fn reveal_drawn(&mut self, seq: u32) {
+        let ready = self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.unseen.may_show());
+        if ready {
+            self.reveal(seq);
+        }
     }
 
     /// Reveals the panel as it is if the page doesn't draw it in time.
@@ -923,7 +1017,7 @@ impl Panels {
                 | Opener::Language => None,
             },
             keyboard: open.keyboard,
-            look: open.look,
+            look: open.unseen.look(),
             edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
@@ -994,7 +1088,7 @@ impl Panels {
             debug!(seq, ?size_dip, glide = ms, "panels: resized");
             self.go(to, glide);
         }
-        self.reveal(seq);
+        self.reveal_drawn(seq);
     }
 
     /// The card on screen goes to `to`, over `glide` or at once.
@@ -1068,7 +1162,7 @@ impl Panels {
             open.rect,
             RADIUS_DIP,
             open.scale,
-            open.look.dark,
+            open.unseen.look().dark,
             alpha,
         );
     }
@@ -1104,8 +1198,18 @@ impl Panels {
             open.frame.inside(open.rect),
             to_px(RADIUS_DIP, open.scale),
         );
-        let (rect, scale, dark, focus) = (open.rect, open.scale, open.look.dark, open.focus);
-        let (kind, took) = (open.kind, open.opened.elapsed());
+        let (rect, scale, dark, focus) =
+            (open.rect, open.scale, open.unseen.look().dark, open.focus);
+        let kind = open.kind;
+        let (read, page, relooked) = open.unseen.parts();
+        let part = |part: Option<Duration>| part.map_or(-1, popups::whole_ms);
+        let times = (
+            popups::ms(open.clicked.elapsed()),
+            popups::ms(open.opened.saturating_duration_since(open.clicked)),
+            part(read),
+            part(page),
+            relooked,
+        );
         self.shadow
             .show_faded(self.hwnd, rect, RADIUS_DIP, scale, dark, 0);
         self.fade_shadow(FADE_IN, 255);
@@ -1113,12 +1217,22 @@ impl Panels {
         if focus {
             take_keyboard(self.hwnd, seq, kind);
         }
-        // From the press to the panel on screen: a press must never look
-        // dead, and nothing in a panel is waited for that takes long.
+        // From the click to the panel on screen, `ms`: a press must never
+        // look dead, and nothing in a panel is waited for that takes long.
+        // Its parts (KD-428): `queued` until the panel was opened (another
+        // one fading out counts), and from there, side by side, `read` until
+        // the screen behind it was read and `page` until the page had drawn
+        // it; -1 is never. `relooked`: in another look than the guess, so the
+        // page was asked once more.
+        let (ms, queued, read, page, relooked) = times;
         info!(
             seq,
             ?kind,
-            ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
+            ms,
+            queued,
+            read,
+            page,
+            relooked,
             "panels: shown"
         );
     }

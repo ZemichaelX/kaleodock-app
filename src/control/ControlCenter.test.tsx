@@ -478,8 +478,71 @@ describe("Panel", () => {
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     await mounted(core);
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
+  });
+
+  it("says once more that it is drawn when the core gives it another look before it shows (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: false, guard: 0 }]]);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      // Drawn in it by the time the core hears of it.
+      expect(screen.getByRole("dialog", { name: "Control Center" }).dataset.tone).toBe("dark");
+      expect(core.panelDrawn.mock.calls.slice(1)).toEqual([[7, 360, 412, 0, dark]]);
+      // The same look once more, as it shows, is nothing new.
+      act(() => {
+        send({ ...opening, look: { ...dark }, stage: "show" });
+      });
+      await frames(2);
+      expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("draws in the look it was given before it was measured, and says so once (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      await frames(3);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, dark]]);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("reports its laid-out size, not the smaller box it opens from", async () => {
@@ -506,7 +569,7 @@ describe("Panel", () => {
     try {
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     } finally {
       vi.unstubAllGlobals();
       style.mockRestore();
@@ -536,7 +599,7 @@ describe("Panel", () => {
       const core = fakeCore();
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
       let made: () => void = () => undefined;
       core.panelDrawn.mockImplementationOnce(() => new Promise<void>((done) => (made = done)));
       size.height = 700;
@@ -584,7 +647,7 @@ describe("Panel", () => {
       window.innerHeight = was + 100;
       fireEvent(window, new Event("resize"));
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     } finally {
       window.innerHeight = was;
       rect.mockRestore();
@@ -615,7 +678,7 @@ describe("Panel", () => {
     expect(dialog.dataset.stage).toBe("prepare");
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
   });
 

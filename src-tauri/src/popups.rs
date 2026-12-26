@@ -152,6 +152,11 @@ pub fn ms(time: Duration) -> u64 {
     u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The same for a log line in which -1 is "never".
+pub fn whole_ms(time: Duration) -> i64 {
+    i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+}
+
 /// The window lost the keyboard: an open menu or panel closes (only they
 /// take it).
 fn on_deactivate(hwnd: HWND) {
