@@ -32,6 +32,12 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 16:55: the Island's piece, d6de5c73 + 03bef857 (KD-441, KD-446, KD-457). RIGHT in the pictures
+
+Drawn round with the app's own rule for the open Island. It opens in the tone it had, in all eight states. Open on the desktop at most 60 % (before up to 93), closed 30. Over a window 88 and 93 %, and the page's words no longer run through the song's title. In Auto dock, widgets and Island have one tone on every desk.
+**Could make worse:** it is now thicker over windows than before; and it is dark over a light sky with dark hills below, where the pill alone would be light.
+NOT SEEN: the change while a wallpaper fades in (its own Windows check runs tonight), a real blur, movement.
+
 ### 26 December, 16:45: 87e38786 + d6de5c73, the glass mend's first part. NOT PASSED, his build waits
 
 Drawn round, 100 pictures, seven sheets opened, before and after side by side.

@@ -1337,3 +1337,5 @@ Also: the names turn the dock's tone in Auto (20 times in Clear, 38 in Prism). A
 
 KD-441 seen again: after four of seven Scene changes the Island had the old tone. KD-444 there: 0.75 to 1.1 s for the built-in pictures, 1.3 to 1.4 s for downloaded ones.
 **The try build no longer waits for the Windows round:** drawn round clean, both taskbar jobs green, then the run's number goes to the orchestrator, who installs it.
+
+**26 December, 17:00:** the Island's piece (03bef857, lane 4: KD-441, KD-446, KD-457) is read and right in the pictures; its own Windows check runs now, it goes into the try build with the text help, which lane 4 expects by 18:15. The machines-only build (run 51956526859) and the first look round on Windows (51956555218) are running. #452 has green checks.
