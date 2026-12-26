@@ -4288,16 +4288,22 @@ export type MenuSection_Serialize = {
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView = MenuView_Serialize | MenuView_Deserialize;
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Deserialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Deserialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Deserialize[],
@@ -4310,10 +4316,16 @@ export type MenuView_Deserialize = {
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Serialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Serialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Serialize[],

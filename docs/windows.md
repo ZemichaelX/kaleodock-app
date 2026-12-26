@@ -333,7 +333,9 @@ where it opened, as long as there is room above.
   it is off during a glide and on again at its end.
 - **A first size waits for the window.** The page has the last panel's
   window until WebView2 hears of the new one; it reports nothing before its
-  own height fits (150 ms at most).
+  own height fits (150 ms at most). A menu's page waits for its window the
+  same way (`Menu.tsx`): in the shorter window of the menu before, its rows
+  stood elsewhere (KD-438).
 - Scripts that ask where a panel is get its card, not its window
   (`Get-WindowRect` in `scripts/ci/Win32.ps1`).
 
