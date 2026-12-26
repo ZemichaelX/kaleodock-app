@@ -371,9 +371,19 @@ fn who_waits_for_the_picture_hears_of_it_once_it_is_up() {
     keeper.put_back().unwrap();
     keeper.pick(&bench.file("b")).unwrap();
     assert_eq!(TOLD.get(), 2);
-    bench.fake.left.set(0);
-    keeper.pick(&bench.file("a")).unwrap_err();
+}
+
+/// Windows takes the picture and shows another all the same: the look was
+/// told of one that isn't up, so it is told again.
+#[test]
+fn who_waits_for_the_picture_hears_of_a_change_that_failed() {
+    let bench = Bench::new();
+    bench.fake.deaf.set(true);
+    let keeper = bench.keeper().telling(|| TOLD.set(TOLD.get() + 1));
+    keeper.pick(&bench.file("mine")).unwrap_err();
     assert_eq!(TOLD.get(), 2);
+    keeper.scene(&bench.file("focus"), false).unwrap_err();
+    assert_eq!(TOLD.get(), 4);
 }
 
 #[test]

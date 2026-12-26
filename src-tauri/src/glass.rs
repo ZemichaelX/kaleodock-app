@@ -26,8 +26,8 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper, dock_tone,
-    dock_well, looked, read_ahead, scene, scene_on, settings, settle_dock, start, tray_begins,
+    FURTHER, ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper,
+    dock_tone, dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins,
     widget_looks,
 };
 
@@ -186,7 +186,7 @@ mod win {
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
-    use kaleo_core::win::wallpaper::{Picture, ReadAhead, Sampler, Shown};
+    use kaleo_core::win::wallpaper::{Further, Picture, ReadAhead, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
     use tauri::{AppHandle, WebviewWindow};
     use tauri_specta::Event;
@@ -573,7 +573,14 @@ mod win {
 
     /// What the texts over a picture are judged on, worked out while Windows
     /// puts it up: when it is there, the look is only to be picked (KD-444).
-    pub fn read_ahead(read: &ReadAhead<'_>) {
+    pub const FURTHER: Further = Further {
+        then: read_ahead,
+        over: || {
+            let _ = made_ahead(None);
+        },
+    };
+
+    fn read_ahead(read: &ReadAhead<'_>) {
         let Some((fine, made_for)) = read.fine else {
             return;
         };

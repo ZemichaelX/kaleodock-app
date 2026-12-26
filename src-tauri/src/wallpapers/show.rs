@@ -163,16 +163,15 @@ struct Change {
 thread_local!(static CHANGE: Cell<Option<Change>> = const { Cell::new(None) });
 
 /// Windows names the new picture: the look follows at once, before anything
-/// is written down (KD-444). Said once for each change.
+/// is written down (KD-444). Again, without a line in the log, when the
+/// change failed after that.
 fn is_up() {
-    if let Some(change) = CHANGE.take() {
-        crate::tone::wallpaper_changed(Some(Took {
-            what: change.what,
-            began: change.asked,
-            windows_ms: ms(change.began.elapsed()),
-            steps: steps::taken(),
-        }));
-    }
+    crate::tone::wallpaper_changed(CHANGE.take().map(|change| Took {
+        what: change.what,
+        began: change.asked,
+        windows_ms: ms(change.began.elapsed()),
+        steps: steps::taken(),
+    }));
 }
 
 /// Answers one after the other, and the last display change once it is over.
@@ -212,8 +211,12 @@ fn serve(from: &Receiver<Ask>) {
                         ms = ms(began.elapsed()),
                         "wallpapers: Windows was asked and has answered"
                     );
-                    // The user's own is back, or nothing changed.
-                    is_up();
+                    // Not told yet: the user's own is back, or nothing
+                    // changed.
+                    if let Some(change) = CHANGE.take() {
+                        CHANGE.set(Some(change));
+                        is_up();
+                    }
                 }
                 say(trouble);
             }

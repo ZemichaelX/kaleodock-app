@@ -789,7 +789,8 @@ pub enum Back {
 pub struct Keeper<W> {
     walls: W,
     dir: PathBuf,
-    /// Hears that a picture is up, before that is written down.
+    /// Hears that a picture is up, before that is written down, and that a
+    /// change failed: another may be up by then.
     up: fn(),
 }
 
@@ -816,7 +817,8 @@ impl<W: Walls> Keeper<W> {
     }
 
     /// The same, and `up` hears each time that Windows shows a new picture
-    /// on every screen, before that is written down.
+    /// on every screen, before that is written down. It hears once more when
+    /// the change fails after all: what is up is to be looked at again.
     #[must_use]
     pub fn telling(self, up: fn()) -> Self {
         Self { up, ..self }
@@ -1002,6 +1004,7 @@ impl<W: Walls> Keeper<W> {
             Err(err) => {
                 // Half a change is still Kaleo's.
                 let _ = self.put_back();
+                (self.up)();
                 return Err(err);
             }
         };
@@ -1110,7 +1113,7 @@ impl<W: Walls> Keeper<W> {
                 self.keep(&journal)?;
             }
             journal => {
-                let up = self.fill(file, &now)?;
+                let up = self.fill(file, &now).inspect_err(|_| (self.up)())?;
                 // For the desktop is for every screen: one that is away gets
                 // it when it is back, if a Scene's is on it.
                 let waiting = journal.and_then(|mut journal| {

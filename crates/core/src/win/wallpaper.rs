@@ -565,7 +565,7 @@ fn shrunk(width: u32, height: u32) -> (u32, u32) {
 struct Ahead {
     path: PathBuf,
     fine: Option<FineFor>,
-    then: fn(&ReadAhead<'_>),
+    further: Further,
     /// The read once it is done, with the file's date as it was read.
     read: Option<Result<Read, ()>>,
 }
@@ -578,6 +578,15 @@ pub struct ReadAhead<'a> {
     pub picture: &'a Picture,
     /// Its fine copy, and what that was made for.
     pub fine: Option<(&'a Fine, FineFor)>,
+}
+
+/// Who works more out of what was read ahead.
+#[derive(Clone, Copy, Debug)]
+pub struct Further {
+    /// On the thread that read it, before the ink has it.
+    pub then: fn(&ReadAhead<'_>),
+    /// The change is over: what is still kept of it was not used.
+    pub over: fn(),
 }
 
 struct Read {
@@ -607,13 +616,12 @@ fn ahead() -> std::sync::MutexGuard<'static, Option<Ahead>> {
 /// the ink is worked out from it the moment Windows names it, and the file
 /// is not read again then (KD-422). The ink still changes only once
 /// Windows names the picture. A later call takes its place; only the newest
-/// is read. `then` works on what was read, on the same thread, before the
-/// ink has it. Returns at once.
-pub fn read_ahead(path: &Path, fine: Option<FineFor>, then: fn(&ReadAhead<'_>)) {
+/// is read. Returns at once.
+pub fn read_ahead(path: &Path, fine: Option<FineFor>, further: Further) {
     *ahead() = Some(Ahead {
         path: path.to_owned(),
         fine,
-        then,
+        further,
         read: None,
     });
     let mut asked = AHEAD_ASKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -644,6 +652,7 @@ pub fn read_ahead(path: &Path, fine: Option<FineFor>, then: fn(&ReadAhead<'_>)) 
 /// Waits for asks: reads the newest, then keeps it at most `AHEAD_KEEP`.
 fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
     let mut keeping = false;
+    let mut over: Option<fn()> = None;
     loop {
         let asked = if keeping {
             asks.recv_timeout(AHEAD_KEEP)
@@ -654,7 +663,7 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
             Ok(()) => {
                 // Several asks at once: the slot has the newest.
                 while asks.try_recv().is_ok() {}
-                read_the_one_ahead();
+                over = read_the_one_ahead().or(over);
                 keeping = true;
             }
             Err(RecvTimeoutError::Timeout) => {
@@ -663,6 +672,12 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
                     debug!("wallpaper: a read ahead was not used, let go");
                     *slot = None;
                 }
+                drop(slot);
+                // What was worked out from it goes too, also when only the
+                // read was used (KD-444).
+                if let Some(over) = over.take() {
+                    over();
+                }
                 keeping = false;
             }
             Err(RecvTimeoutError::Disconnected) => return,
@@ -670,14 +685,12 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
     }
 }
 
-fn read_the_one_ahead() {
-    let Some((path, fine, then)) = ahead()
+/// Reads it, and says how to let go of what was worked out from it.
+fn read_the_one_ahead() -> Option<fn()> {
+    let (path, fine, further) = ahead()
         .as_ref()
         .filter(|ahead| ahead.read.is_none())
-        .map(|ahead| (ahead.path.clone(), ahead.fine, ahead.then))
-    else {
-        return;
-    };
+        .map(|ahead| (ahead.path.clone(), ahead.fine, ahead.further))?;
     let began = Instant::now();
     let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
     let read = read_once(&path, fine)
@@ -688,7 +701,7 @@ fn read_the_one_ahead() {
         })
         .map_err(|err| debug!(%err, "wallpaper: the picture could not be read ahead"));
     if let Ok(read) = &read {
-        then(&ReadAhead {
+        (further.then)(&ReadAhead {
             path: &path,
             modified,
             picture: &read.picture,
@@ -709,6 +722,7 @@ fn read_the_one_ahead() {
         now.read = Some(read);
         AHEAD_DONE.notify_all();
     }
+    Some(further.over)
 }
 
 /// The read ahead of the picture Windows shows, where it is the same file
