@@ -255,6 +255,9 @@ try {
     Test-Case 'the first song' -Song 1 -Does @(
         At 0 { Send-Player $first 'open' }
         At $launched { Send-Player $first "at 0 $long", 'song 1' })
+    # Nothing could be judged: the check itself doesn't work here, and the
+    # other 22 cases would only say so again.
+    if (-not ($verdicts['PASS'].Count + $verdicts['FAIL'].Count)) { throw "Songs: stopped after the first case, nothing was judged: $($verdicts['NOT JUDGED'] -join ' | ')" }
     Test-Case 'ten songs in 5 s' -Song 11 -Does @(
         At 0 { Send-Player $first @(2..11 | ForEach-Object { "in $(($_ - 2) * 500) at 0 $long"; "in $(($_ - 2) * 500) song $_" }) })
     Test-Case 'the session replaced by a new one of the same app' -Song 12 -Does @(
