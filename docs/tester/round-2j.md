@@ -1401,3 +1401,10 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - **KD-470, S2, lane 2, before launch:** a window that comes behind the dock while it shows leaves it in the desktop's tone with 72 % glass. Cause read in the code: `Behind::Unread` keeps the desktop's tone and only thickens the glass; a reveal reads the screen again. The mirror case is as wrong. Tonight only if its head is clean by 20:30, else first tomorrow. Line 104.
 - **KD-469, S3, lane 2, before launch:** with an overlay up, the dock can't be brought out over an ordinary window as big as the screen that isn't maximised. `ordinary_maximised` asks for maximised first. Line 105.
 - KD-444, the owner's real figures: a Scene change takes 0.79 to 1.45 s, 0.53 to 1.28 s of it Windows' own call; back to the desktop 1.8 s, 0.47 s of it reading the picture. Pictures of 5120 x 2880 on a screen of 1920 x 1200. KD-444 with KD-445 stays first tomorrow.
+
+**26 December, 18:55: the red Island check (run 51957914611) was the check itself, in all three places. Nothing of it counts as passed or failed now.** Lane 4's reading, checked by me in the script and the log.
+- A: the script kept its search word and its answer under one name (PowerShell doesn't tell `$SHOWN` from `$shown`), so after the first case it looked for the wrong line. Its greens from there on are worth nothing either: "43 ms", "stayed 4,179 ms", "no Island for a pause". The pictures do show Always and Off right.
+- B: the machine drew solid surfaces, as it has no graphics card and the script didn't ask for glass. So "ten openings over icons, never light, never a plate" says nothing of glass.
+- C: the point beside the pill lay on the opened card's "Turn off", and the check pressed it. Open: why the card took longer than 1.2 s to open the first time after a page reload.
+- **Taken back:** what I reported as working from this run, but for the ten Scene changes, which hold for the solid look only.
+- Mend 582e3327 read, right. It runs next, alone, on the try build's own installer. The overnight run waits for that.
