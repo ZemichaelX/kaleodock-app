@@ -280,6 +280,9 @@ function Stop-LookDock {
 # watchdog, so that one is asked to quit too.
 function Reset-Dock {
     if (-not $script:run) { return }
+    # Off the Island: one that comes to where the pointer already lies takes
+    # it for a resting hand, and a hover at that very point opens nothing.
+    Send-PointerTo ([KaleoCi.Native]::GetSystemMetrics(0) - 3) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
     try { if ((Read-Settings).scenes.on) { Switch-Scene 'desktop' } } catch { Write-Host "  still in its Scene: $_" }
     try { Stop-LookDock } catch {
         Write-Host "  the dock did not quit: $_"
@@ -611,7 +614,13 @@ function Test-OverIcons([string]$Scene, [string]$Tone) {
             Set-Icons
         }
         Step 'island-closed' { Hide-Dock; Start-Sleep -Seconds 1 }
-        Step 'island-hovered' { $at = Get-IslandPoint; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+        Step 'island-hovered' {
+            $since = Get-LogLength
+            $at = Get-IslandPoint
+            Send-PointerTo $at[0] $at[1]
+            Start-Sleep -Milliseconds 1500
+            if ((Read-LogSince $since) -notmatch 'island: surface on its way') { Write-NotSeen "$script:state, the Island under the pointer: it did not open" }
+        }
         Step 'island-open' { Open-Island }
         Send-Escape
     } catch {
@@ -780,8 +789,9 @@ try {
     Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
     Stop-Dock $script:Dock $first.Process
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
-    # 105 leave the right third to the widgets, 165 fill it.
-    New-DeskFiles $(if ($OverIcons) { 165 } else { 105 })
+    # 105 leave the right third to the widgets, 150 fill it. The desk holds
+    # 160 with the programs' own icons: what is over lies in a heap.
+    New-DeskFiles $(if ($OverIcons) { 150 } else { 105 })
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
