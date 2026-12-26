@@ -1578,3 +1578,10 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - **02:10, two more rules, lane 4's:** a window that fills a whole screen and draws its own transparency doesn't count, nor do other programs' tooltips and menus. Known price: such a full-size window that is solid is taken for the bare desktop, as today.
 - **02:15, KD-498:** lane 3 has the mend, draft [#491](https://github.com/ZemichaelX/kaleodock-app/pull/491) at 89b82792, tonight's build plus one line: the look at the blur is asked for again once the screen has been read. Read, right by the code, **not run on Windows, so not passed**. Tomorrow one build with Design shots and the glitch job; it passes when the blur is found black in Light and Dark and no flash comes back.
 - **The design check's old Island rule:** agreed with lane 3. Where the soft help is on, the letters are measured in the picture, 4.5 to 1; a look without a picture is NOT JUDGED, never passed quietly.
+
+**02:25: the dock when a window is in the way, the re-run (160846065429) on aae92bc8, GREEN, read, all pictures seen.** All ten cases 20 of 20. No crash, no UI stall. The glass that wasn't found in the first run was found in every case this time.
+- **KD-461 proven on this build:** after Win+D the dock is there, in the wallpaper's tone, with no thick glass, also with a window still open under the desktop and on the dark wallpaper.
+- **Still NOT JUDGED,** 15 lines, all known: the ink in the first frames of the slide (KD-404, 12) and texts on an icon's name (KD-443, 3).
+- **Known in the pictures:** the open name over a dark window (KD-488), words through the dock's texts (KD-479), a Light name over a Dark dock (KD-448).
+- **For KD-479, lane 2:** two icons under Start and search back every tile of the bar, also the clock, where nothing lies behind. That was the older wish. By the decision of 00:32 only a text that lies on a name gets it. On the owner's desk, with icons down to the lowest row, the tiles will show their backing in the morning's build; that is known.
+- Wallpaper runs since 02:12 as 160851755293, the last one before my word.
