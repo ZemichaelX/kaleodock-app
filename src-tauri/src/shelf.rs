@@ -13,19 +13,18 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::kept::{Found as FileFound, KeptFile, Saved};
-use kaleo_core::shelf::{Carry, Found, Glyph, Shelf, ShelfView, carry, view as shelf_view};
+use kaleo_core::shelf::{Carry, DragOut, Found, Glyph, Shelf, ShelfView, view as shelf_view};
 use kaleo_core::win::shelf::{Dragged, drag_out, picture};
 use tauri::AppHandle;
 use tracing::{info, warn};
 
 struct Run {
-    app: AppHandle,
     /// How the pages hear that the shelf changed.
-    tell: fn(&AppHandle),
+    tell: Arc<dyn Fn() + Send + Sync>,
     shelf: Shelf,
     /// The shelf's file and what a save may do to it
     /// (`kaleo_core::shelf::open`). `None` while the file could not be
@@ -85,9 +84,9 @@ pub fn start(app: &AppHandle, tell: fn(&AppHandle)) {
             "shelf: its file is not a shelf this build knows; kept aside as a copy when the shelf is next saved"
         );
     }
+    let app = app.clone();
     *run() = Some(Run {
-        app: app.clone(),
-        tell,
+        tell: Arc::new(move || tell(&app)),
         shelf,
         kept,
         unsaved: false,
@@ -113,7 +112,7 @@ pub fn start(app: &AppHandle, tell: fn(&AppHandle)) {
 fn try_again(file: PathBuf) {
     let read = kaleo_core::patient::read_at_start(&file);
     let (kept, saved) = kaleo_core::shelf::open(file, read);
-    let told = {
+    let tell = {
         let mut guard = run();
         let Some(run) = guard.as_mut() else {
             return;
@@ -142,9 +141,9 @@ fn try_again(file: PathBuf) {
         if parked {
             save(run);
         }
-        (run.app.clone(), run.tell)
+        Arc::clone(&run.tell)
     };
-    (told.1)(&told.0);
+    tell();
 }
 
 /// Writes the shelf beside its file, flushes it to the disk and swaps it
@@ -175,7 +174,7 @@ fn save(run: &mut Run) {
 /// Changes the shelf, saves it if `change` says it changed, and tells the
 /// pages.
 fn change(change: impl FnOnce(&mut Shelf) -> bool) {
-    let told = {
+    let tell = {
         let mut guard = run();
         let Some(run) = guard.as_mut() else {
             return;
@@ -184,9 +183,9 @@ fn change(change: impl FnOnce(&mut Shelf) -> bool) {
             return;
         }
         save(run);
-        (run.app.clone(), run.tell)
+        Arc::clone(&run.tell)
     };
-    (told.1)(&told.0);
+    tell();
 }
 
 /// What the disk holds at `path`: a file's size, a folder, or nothing.
@@ -315,76 +314,137 @@ pub fn pictures(view: &ShelfView) -> Vec<Option<String>> {
         .collect()
 }
 
-/// A drag out is under way. There is one mouse: one drag at a time.
-static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Says the drag is over when its thread ends, however it ends.
-struct DragOver;
-
-impl Drop for DragOver {
-    fn drop(&mut self) {
-        DRAGGING.store(false, std::sync::atomic::Ordering::SeqCst);
-    }
-}
+static DRAG_OUT: DragOut = DragOut::new();
 
 /// Carries a parked file out as a drag: a row was dragged. Only a file
-/// that is on the shelf and still there is carried (`drag_path`), offered
-/// as a copy or a link, never a move.
+/// that is on the shelf and still there is carried, offered as a copy or a
+/// link, never a move.
 ///
-/// It returns at once. The drag runs on a thread of its own, so the UI
-/// thread goes on answering for as long as the user holds the file, and
-/// that thread logs how the drag ended, never which file. A drag asked
-/// for while one is under way is dropped.
+/// It returns at once, before the disk is asked whether the file is there:
+/// that and the drag are done on a thread of their own (`DragOut`), so the
+/// UI thread goes on answering for as long as the user holds the file or a
+/// share is silent. That thread logs how the drag ended, never which file.
+/// A drag asked for while one is under way is dropped.
 pub fn drag(path: &str) {
-    use std::sync::atomic::Ordering;
-    let (decided, told) = {
-        let guard = run();
-        let Some(run) = guard.as_ref() else {
-            return;
-        };
-        (carry(&run.shelf, path, find), (run.app.clone(), run.tell))
-    };
-    let file = match decided {
-        Carry::Yes => PathBuf::from(path),
-        Carry::Gone => {
-            // The page showed it as it last read it. It reads again, and
-            // the row says "Moved or deleted".
-            info!("shelf: a drag was asked for a file that is gone; the pages read again");
-            (told.1)(&told.0);
-            return;
-        }
-        Carry::NotParked => {
-            warn!("shelf: a drag was asked for a file that is not parked");
-            return;
-        }
-    };
-    if DRAGGING.swap(true, Ordering::SeqCst) {
-        tracing::debug!("shelf: a drag is under way already; this one is dropped");
+    drag_by(path, find, |file| match drag_out(file) {
+        Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
+        Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
+        Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
+        Err(err) => warn!(code = ?err.code(), "shelf: a file could not be dragged out"),
+    });
+}
+
+/// [`drag`], with what asks the disk and what carries the file.
+fn drag_by(
+    path: &str,
+    find: impl Fn(&str) -> Option<Found> + Send + 'static,
+    carry_out: impl FnOnce(&Path) + Send + 'static,
+) {
+    let Some((shelf, tell)) = run()
+        .as_ref()
+        .map(|run| (run.shelf.clone(), Arc::clone(&run.tell)))
+    else {
         return;
-    }
-    let started = std::thread::Builder::new()
-        .name("shelf-drag".into())
-        .spawn(move || {
-            let _over = DragOver;
-            match drag_out(&file) {
-                Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
-                Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
-                Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
-                Err(err) => warn!(code = ?err.code(), "shelf: a file could not be dragged out"),
+    };
+    let begun = DRAG_OUT.start(shelf, path.to_owned(), find, move |decided, path| {
+        match decided {
+            Carry::Yes => carry_out(Path::new(path)),
+            Carry::Gone => {
+                // The page showed it as it last read it. It reads again, and
+                // the row says "Moved or deleted".
+                info!("shelf: a drag was asked for a file that is gone; the pages read again");
+                tell();
             }
-        });
-    if let Err(err) = started {
-        DRAGGING.store(false, Ordering::SeqCst);
-        warn!(%err, "shelf: no thread for the drag");
+            Carry::NotParked => warn!("shelf: a drag was asked for a file that is not parked"),
+            Carry::TooLate => {
+                info!("shelf: a drag out was not begun, the file's disk answered too late");
+            }
+        }
+    });
+    match begun {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::debug!("shelf: a drag is under way already; this one is dropped");
+        }
+        Err(err) => warn!(%err, "shelf: no thread for the drag"),
     }
 }
 
-/// The file to carry when a row is dragged out: `path` only if it is on
-/// the shelf and still there. A page can never make the dock hand out a
-/// file that was not parked.
-pub fn drag_path(path: &str) -> Option<PathBuf> {
-    let decided = run()
-        .as_ref()
-        .map_or(Carry::NotParked, |run| carry(&run.shelf, path, find));
-    (decided == Carry::Yes).then(|| PathBuf::from(path))
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+
+    use kaleo_core::shelf::{Found, Shelf};
+
+    use super::{Run, add, drag_by, remove, run};
+
+    const FILE: &str = r"\\away\share\Deck.pptx";
+    /// Longer than this and the dock is seen to stand still.
+    const AT_ONCE: Duration = Duration::from_millis(250);
+
+    /// KD-476: a parked file on a share that doesn't answer is dragged.
+    #[test]
+    fn a_silent_share_holds_up_neither_the_drag_s_thread_nor_the_shelf() {
+        let mut shelf = Shelf::default();
+        shelf.add([FILE], 1);
+        *run() = Some(Run {
+            tell: Arc::new(|| {}),
+            shelf,
+            kept: None,
+            unsaved: false,
+        });
+        let (answers, waits) = channel::<()>();
+        let (ended, over) = channel::<bool>();
+        let waits = std::sync::Mutex::new(waits);
+        let gone = ended.clone();
+
+        let asked = Instant::now();
+        drag_by(
+            FILE,
+            move |_| {
+                // Silent until the test ends it; 5 s at most, so that a
+                // drag that asks on the caller's thread fails, not hangs.
+                if let Ok(waits) = waits.lock() {
+                    let _ = waits.recv_timeout(Duration::from_secs(5));
+                }
+                None
+            },
+            move |_| {
+                let _ = gone.send(true);
+            },
+        );
+        assert!(asked.elapsed() < AT_ONCE, "the UI thread waited");
+
+        // Another call, from another thread, while the share is silent.
+        let asked = Instant::now();
+        let other = std::thread::spawn(|| {
+            add(&[r"C:\Other.txt".to_owned()]);
+            remove(r"C:\Other.txt");
+        });
+        assert!(other.join().is_ok());
+        assert!(asked.elapsed() < AT_ONCE, "the shelf waited");
+
+        // The share says that the file isn't there: nothing is carried.
+        assert!(answers.send(()).is_ok());
+        drop(ended);
+        assert!(over.recv_timeout(Duration::from_secs(5)).is_err());
+        // One more, on a disk that answers.
+        let (ended, over) = channel::<bool>();
+        let since = Instant::now();
+        let mut begun = false;
+        while !begun && since.elapsed() < Duration::from_secs(5) {
+            let ended = ended.clone();
+            drag_by(
+                FILE,
+                |_| Some(Found::File(1)),
+                move |_| {
+                    let _ = ended.send(true);
+                },
+            );
+            begun = over.recv_timeout(Duration::from_millis(100)).is_ok();
+        }
+        assert!(begun, "the next drag was not begun");
+    }
 }
