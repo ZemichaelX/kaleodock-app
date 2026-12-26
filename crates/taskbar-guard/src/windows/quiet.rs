@@ -133,6 +133,10 @@ impl QuietHours for ShellQuietHours {
             .ok()
             .map_err(|err| unavailable(&err))
     }
+
+    fn note(&self, line: &str) {
+        (self.log)(line);
+    }
 }
 
 /// What Windows' object says the profile is, as it gives it: UTF-16,

@@ -80,13 +80,21 @@
    lifted tile, 48 px of the shared glass with 14 px corners and the icon
    at 32 px, faded to 55% as one layer (fill, rim and icon together) while
    letting go here would cancel. "Let go to cancel" sits 10 px under it in
-   a label like the tooltip. Here the window is neither blurred nor
+   a label like the tooltip, but solid. Here the window is neither blurred nor
    clipped: Windows can't fade a blur, so nothing is drawn but the tile and
    the label, each in its rounded shape, and the label's drop shadow is
    drawn here, in the room the padding leaves for it (the core's
    GHOST_ROOM_DIP and ghost_at hold the tile under the pointer). */
 .flyout-ghost {
   padding: 0 32px 44px;
+}
+
+/* The label is solid in every glass style. Its tone is picked once, as the
+   icon leaves the dock, and it is then carried anywhere: clear glass picked
+   over something dark could not be read over a bright window (KD-377).
+   Nothing is blurred behind it, so solid costs it nothing. */
+.flyout-ghost[data-tone] > .tooltip.kd-glass {
+  --kd-glass-fill: var(--kd-page-raised);
 }
 
 .ghost-tile {

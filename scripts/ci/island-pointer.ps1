@@ -331,6 +331,52 @@ function Test-IslandShown {
     return $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
 }
 
+# The Island after a cue that has Kaleo switch Do Not Disturb on.
+#
+# The Island shows once Windows has made the switch. Windows' answer to a
+# switch has taken 121 s on a runner, each time and not only the first,
+# with the dock waiting for it all that time ("tray: Do Not Disturb
+# changed on=false ... pending=true"), and the Island came after it. At
+# 100 to 150% it still came inside the 30 s; at 175% it did not, and the
+# gap was never judged (KD-375, run 51821602055).
+#
+# So on a CI runner the wait for Windows' word may take up to 2 min 15 s
+# from the cue, the allowance the Do Not Disturb checks have (quiet.ps1,
+# owner, 2026-12-24). The Island itself gets nothing more: from the moment
+# the dock has Windows' word it has the 30 s it always had. A timeout says
+# which of the two it was, and is a failure either way.
+#
+# Windows' word is the line with on=true and pending=false. While a
+# switch waits, `on` is the state before it or what was asked for
+# (pending=true): a wish, not Windows' word, and taking it for the word
+# would blame the Island for Windows' time.
+$islandQuietWord = 'tray: Do Not Disturb changed on=true [^\r\n]*pending=false'
+$islandQuietMs = 30000
+$islandQuietRunnerMs = if ($env:GITHUB_ACTIONS -eq 'true') { 135000 } else { $islandQuietMs }
+function Wait-IslandQuiet([string]$Label, [long]$From) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $wordAt = -1
+    while (-not (Test-IslandShown)) {
+        $ms = [int]$clock.ElapsedMilliseconds
+        if ($wordAt -lt 0 -and (Read-LogSince $From) -match $islandQuietWord) { $wordAt = $ms }
+        $late = if ($wordAt -ge 0) { $ms -gt $wordAt + $islandQuietMs } else { $ms -gt $islandQuietRunnerMs }
+        if ($late) {
+            $last = @((Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'tray: Do Not Disturb changed' } | Select-Object -Last 1)
+            $said = if ($last) { ("$($last[0])" -replace '^\S+\s+', '').Trim() } else { 'no line "tray: Do Not Disturb changed" since the cue' }
+            $which = if ($wordAt -ge 0) { "the dock had Windows' word $wordAt ms after the cue, and the Island did not come within $islandQuietMs ms of it" }
+            else { "the dock was still waiting for Windows' word, $ms ms after the cue (at most $islandQuietRunnerMs ms)" }
+            throw "Timed out after $ms ms waiting for: the Island showing Do Not Disturb; $which. The dock's last word: $said"
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    $ms = [int]$clock.ElapsedMilliseconds
+    $word = if ($wordAt -ge 0) { "Windows' word after $wordAt ms" }
+    elseif ((Read-LogSince $From) -match $islandQuietWord) { "Windows' word in the dock's log by then" }
+    else { "no word of Windows in the dock's log by then" }
+    if ($ms -gt $islandQuietMs) { Note "$Label`: runner-only allowance used: the Island showed Do Not Disturb $ms ms after the cue ($word; limit $islandQuietMs ms, on a CI runner up to $islandQuietRunnerMs ms for Windows' word)" }
+    else { Write-Host "$Label`: the Island showed Do Not Disturb $ms ms after the cue ($word)" }
+}
+
 # The log since `$Offset` matching `$Pattern`, looked for every few ms.
 function Wait-Log([long]$Offset, [string]$Pattern, [int]$TimeoutMs) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -615,8 +661,9 @@ function Get-IslandLog([long]$Offset) {
 function Reset-Island($Compact) {
     Move-Pointer $Compact.AwayX $Compact.AwayY
     if (-not (Test-IslandShown)) {
+        $cueFrom = Get-LogLength
         Send-Bench 'KaleoBench.QuietAuto.On'
-        Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb again' -Condition { Test-IslandShown } | Out-Null
+        Wait-IslandQuiet 'Do Not Disturb again' $cueFrom
         Start-Sleep -Seconds 2
     }
     $compactAgain = {
@@ -1153,8 +1200,9 @@ function Test-Button($Compact) {
             if (-not $problems.Count) { break }
             Write-Host "  a click on the button, mid-way: try $try was $($problems -join '; ')"
             if ($off -and $try -lt 3) {
+                $cueFrom = Get-LogLength
                 Send-Bench 'KaleoBench.QuietAuto.On'
-                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb again' -Condition { Test-IslandShown } | Out-Null
+                Wait-IslandQuiet 'Do Not Disturb again' $cueFrom
                 Start-Sleep -Seconds 3
             }
         }
@@ -1485,8 +1533,9 @@ try {
             if ((Read-LogSince $logStart) -match 'quiet: ready[^\n]*? ms=(\d+)' -and [int]$Matches[1] -gt 5000) {
                 Note "$percent%: Windows took $($Matches[1]) ms to say how Do Not Disturb stands; the cue waited for it."
             }
+            $cueFrom = Get-LogLength
             Send-Bench 'KaleoBench.QuietAuto.On'
-            Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { Test-IslandShown } | Out-Null
+            Wait-IslandQuiet "$percent%" $cueFrom
             # The scale the Island really has, which Windows may have
             # refused to change.
             $dpi = [KaleoCi.Native]::GetDpiForWindow((Get-Island))

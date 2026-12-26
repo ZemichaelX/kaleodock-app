@@ -866,7 +866,94 @@ foreach ($case in @(
         Write-Host '##[endgroup]'
     }
 }
-# The one picture these cases take, into the log as the others are.
+
+# The same for a rest of the pointer: put on an app in the dock's first
+# second and left there, it used to open no previews, also once they could
+# open, until the pointer left and came back (KD-376). Whether the rest was
+# early is read from the log; a start in which it came too late judges
+# nothing and is made again, three starts at most.
+function Test-PreviewsShown {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews')
+    $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+}
+$notepad = Start-Process notepad -PassThru
+try { Wait-Until -TimeoutMs 10000 -What 'the Notepad window' -Condition { $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null } catch { Write-Host "  ($($_.Exception.Message))" }
+foreach ($case in @(
+        @{ Name = 'a rest on an app before the previews are ready opens them once they are'; Leave = $false }
+        @{ Name = 'a rest before the previews are ready opens nothing once the pointer has left the dock'; Leave = $true }
+    )) {
+    Write-Host "##[group]$($case.Name)"
+    $judged = $false
+    for ($try = 1; $try -le 3 -and -not $judged; $try++) {
+        $earlyRun = $null
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        $since = Get-LogLength
+        try {
+            $env:KALEO_LOG = 'debug'
+            $earlyRun = Start-Dock $dock
+            $null = $earlyRun.Process.Handle
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            Wait-Until -TimeoutMs 15000 -What 'Notepad in the dock' -Condition {
+                $buttons = $Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants,
+                    (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+                $script:notepadIcon = @($buttons | Where-Object { $_.Current.Name -match '^Notepad, 1 window' }) | Select-Object -First 1
+                $null -ne $script:notepadIcon
+            } | Out-Null
+            $c = Get-Centre $script:notepadIcon
+            Move-Pointer $c.X $c.Y
+            # Kept, or shown at once: the rest came to the dock either way.
+            Wait-Until -TimeoutMs 8000 -What 'the rest on Notepad' -Condition { (Read-LogSince $since) -match "previews: (not ready yet, the pointer's rest is kept|shown)" } | Out-Null
+            if ((Read-LogSince $since) -notmatch "previews: not ready yet, the pointer's rest is kept") {
+                Write-Host "  start ${try}: the previews were ready before the pointer had rested, so it judges nothing"
+                continue
+            }
+            $judged = $true
+            if ($case.Leave) {
+                $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+                $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+                Send-PointerTo $x $y
+                Move-Pointer $x $y
+                # Ready between the rest and the leaving: they opened for a
+                # pointer that was still there, which is right.
+                if ((Read-LogSince $since) -match 'window previews ready') {
+                    Write-Host "  start ${try}: the previews were ready before the pointer had left, so it judges nothing"
+                    $judged = $false
+                    continue
+                }
+                Wait-Until -TimeoutMs 15000 -What 'the previews ready' -Condition { (Read-LogSince $since) -match 'window previews ready' } | Out-Null
+                Start-Sleep -Seconds 3
+                Assert ((Read-LogSince $since) -notmatch 'previews: (shown|asked for before they were ready, they open now)') 'the pointer left the dock: no previews open behind its back'
+                Assert (-not (Test-PreviewsShown)) 'no previews on the screen'
+            } else {
+                # Not moved again: what opens now is the rest that was kept.
+                Wait-Until -TimeoutMs 15000 -What 'the previews, from the rest before they were ready' -Condition { Test-PreviewsShown } | Out-Null
+                Assert ((Read-LogSince $since) -match 'previews: asked for before they were ready, they open now') 'the kept rest opened the previews'
+                Start-Sleep -Milliseconds 1000
+                Assert (Test-PreviewsShown) 'they stay while the pointer rests on the app'
+                $shot = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews'))
+                Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-previews-by-a-rest'
+            }
+        } catch {
+            $judged = $true
+            Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"
+            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'previews|popups' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            $script:failures++
+        } finally {
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            [void][KaleoCi.Native]::SetCursorPos(0, 0)
+            if ($earlyRun) {
+                try { Stop-Dock $dock $earlyRun.Process } catch { Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"; $script:failures++ }
+                Start-Sleep -Seconds 2
+                Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+            }
+        }
+    }
+    if (-not $judged) { Skip-Check "$($case.Name): the previews were ready too soon in all three starts" }
+    Write-Host '##[endgroup]'
+}
+$notepad | Stop-Process -Force -ErrorAction SilentlyContinue
+
+# The pictures these cases take, into the log as the others are.
 Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
     $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
     $size = 12000

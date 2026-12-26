@@ -428,7 +428,7 @@ function uptime() {
 function link() {
   const now = Date.now();
   return {
-    wireless: true,
+    over: "wifi" as const,
     main: true,
     name: "Home Wi-Fi",
     secured: true,

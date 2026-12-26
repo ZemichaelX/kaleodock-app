@@ -34,6 +34,46 @@ const READ_SIDE: u32 = 256;
 /// A look at the wallpaper that takes longer is said in the log.
 const SLOW: Duration = Duration::from_secs(1);
 
+/// At most this many steps are kept between two looks.
+const STEPS_KEPT: usize = 32;
+
+thread_local! {
+    /// How long each step of the look under way took, in its order: read
+    /// out only when the look was slow ([`Sampler::behind`]). A step's
+    /// name says what was asked, never a file's name or path.
+    static STEPS: std::cell::RefCell<Vec<(&'static str, Duration)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Runs one step of a look and keeps how long it took.
+fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
+    let began = Instant::now();
+    let out = run();
+    let took = began.elapsed();
+    STEPS.with(|steps| {
+        let mut steps = steps.borrow_mut();
+        // A thread that opens pictures and never looks (the previews) must
+        // not keep them for ever.
+        if steps.len() < STEPS_KEPT {
+            steps.push((name, took));
+        }
+    });
+    out
+}
+
+/// The steps kept since the last call, as `name=ms` words, and none kept
+/// after it.
+fn steps_taken() -> String {
+    STEPS.with(|steps| {
+        steps
+            .borrow_mut()
+            .drain(..)
+            .map(|(name, took)| format!("{name}={}", took.as_millis()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
+}
+
 /// What Windows shows on one monitor.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
@@ -51,13 +91,16 @@ pub struct Shown {
 pub fn shown_on(monitor: Rect) -> windows::core::Result<Shown> {
     // SAFETY: creating the shell's documented wallpaper object; COM is
     // initialised on this thread by the caller.
-    let wallpaper: IDesktopWallpaper =
-        unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }?;
-    let id = monitor_id(&wallpaper, monitor);
-    let path = id.as_ref().and_then(|id| {
-        // SAFETY: `id` is a NUL-terminated device path that outlives the call.
-        let file = unsafe { wallpaper.GetWallpaper(&HSTRING::from(id.as_str())) }.ok()?;
-        take_string(file)
+    let wallpaper: IDesktopWallpaper = step("shell_object", || unsafe {
+        CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)
+    })?;
+    let id = step("screen_asked", || monitor_id(&wallpaper, monitor));
+    let path = step("picture_asked", || {
+        id.as_ref().and_then(|id| {
+            // SAFETY: `id` is a NUL-terminated device path that outlives the call.
+            let file = unsafe { wallpaper.GetWallpaper(&HSTRING::from(id.as_str())) }.ok()?;
+            take_string(file)
+        })
     });
     let path = path.filter(|p| !p.is_empty()).map(PathBuf::from);
     // SAFETY: a plain getter on a live object.
@@ -73,10 +116,11 @@ pub fn shown_on(monitor: Rect) -> windows::core::Result<Shown> {
         // Fill, and any fit a later Windows adds.
         _ => Fit::Fill,
     };
-    let modified = path
-        .as_deref()
-        .and_then(|p| std::fs::metadata(p).ok())
-        .and_then(|m| m.modified().ok());
+    let modified = step("file_dated", || {
+        path.as_deref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .and_then(|m| m.modified().ok())
+    });
     // COLORREF is 0x00BBGGRR.
     let [red, green, blue, _] = colour.to_le_bytes();
     Ok(Shown {
@@ -177,7 +221,7 @@ pub fn read(path: &Path) -> windows::core::Result<Picture> {
         right: i32::try_from(width).unwrap_or(1),
         bottom: i32::try_from(height).unwrap_or(1),
     };
-    let bgra = decoded.part((width, height), whole)?;
+    let bgra = step("pixels_read", || decoded.part((width, height), whole))?;
     Ok(Picture {
         bgra,
         width,
@@ -199,20 +243,21 @@ impl Decoded {
     /// Opens the picture in `path`. Nothing is decoded yet.
     pub fn open(path: &Path) -> windows::core::Result<Self> {
         // SAFETY: creating the documented WIC factory; COM is initialised.
-        let factory: IWICImagingFactory =
-            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
+        let factory: IWICImagingFactory = step("codecs_loaded", || unsafe {
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL)
+        })?;
         let name = HSTRING::from(path.as_os_str());
         // SAFETY: `name` is a NUL-terminated path that outlives the call.
-        let decoder = unsafe {
+        let decoder = step("file_opened", || unsafe {
             factory.CreateDecoderFromFilename(
                 PCWSTR(name.as_ptr()),
                 None,
                 GENERIC_READ,
                 WICDecodeMetadataCacheOnDemand,
             )
-        }?;
+        })?;
         // SAFETY: frame 0 exists in any picture WIC could open.
-        let frame = unsafe { decoder.GetFrame(0) }?;
+        let frame = step("frame_found", || unsafe { decoder.GetFrame(0) })?;
         let (mut width, mut height) = (0, 0);
         // SAFETY: both pointers are valid for writes of a u32.
         unsafe { frame.GetSize(&raw mut width, &raw mut height) }?;
@@ -299,15 +344,23 @@ impl Sampler {
     /// linear light. None when the wallpaper can't be read.
     pub fn behind(&mut self, monitor: Rect, area: Rect) -> Option<Linear> {
         let asked = Instant::now();
+        // Whatever an earlier read on this thread left (the finer read for
+        // the texts over the wallpaper opens the picture too).
+        let _ = steps_taken();
         let shown = shown_on(monitor);
         let told = asked.elapsed();
         let colour = self.colour(shown, monitor, area);
+        let steps = steps_taken();
         // Until this answers the dock keeps the ink it had. Once it took ten
-        // seconds, and nothing said whether Windows or the picture did.
+        // seconds, and nothing said whether Windows or the picture did
+        // (KD-357). Since then one slow look was all picture (windows_ms=11
+        // picture_ms=1090, run 51821602055); `steps` says which step of
+        // either half it was, in milliseconds.
         if asked.elapsed() > SLOW {
             info!(
                 windows_ms = told.as_millis(),
                 picture_ms = asked.elapsed().saturating_sub(told).as_millis(),
+                steps,
                 "tone: slow to read the wallpaper"
             );
         }

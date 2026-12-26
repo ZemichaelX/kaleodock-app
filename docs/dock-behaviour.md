@@ -88,8 +88,8 @@ The Hidden icons arrow, the tray's tiles and the clock always stay whole,
 on every edge. The labels go first, then pinned widgets from the end, behind
 the **+3** tile (below). What gives way after that, in this order:
 
-1. The app slots shrink to half their size, but never under 24 px (the
-   least a pointer target may be).
+1. The app slots shrink, but never below those of an S dock. An S dock's
+   own don't shrink.
 2. Other apps' tray icons over four go behind the **Hidden icons** arrow,
    last first.
 3. Apps go behind **More apps**, the last button of the list, last first,
@@ -519,11 +519,14 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   or `Advanced\TaskbarEndTask` where an early build kept it, each time
   the menu opens, never written). It ends at once, as Task Manager's End
   task does, each process that owns one of the app's windows (for a Store
-  app, the app inside the frame, not the frame's host). Never the dock or
-  a process it started, never File Explorer or another part of the shell.
+  app, the app inside the frame, not the frame's host). An app opened from
+  the dock is ended like any other. Never the dock or its own programs (its
+  web view, its watchdog), never File Explorer or another part of the shell.
   An administrator's app can't be ended by the dock (it has no
   administrator rights): nothing happens and the log says so. Logged as
-  `apps: end task` with the app and counts. Scenario `end-task`.
+  `apps: end task` with the app, the counts, why any process was kept
+  and its number (never its name). Scenarios `end-task` and
+  `end-task-opened-from-dock`.
 - Shift+right-click on a running app opens the **window menu** instead:
   one window gets Restore, Minimise, Maximise and Close (Alt+F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
@@ -602,6 +605,10 @@ Figma "Window previews" (464:27495).
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
+- They can open about two seconds after the dock starts. A rest of the
+  pointer on an app, or a click on one with several windows, from before then
+  is kept, and its previews open as soon as they can, unless the pointer has
+  left the app or the dock or 10 seconds have passed (KD-376).
 
 ## A file dragged over the dock
 
@@ -765,7 +772,10 @@ menus, tooltip, the dragged tile and its label) uses one style,
   much as the faintest text needs. The pixels are averaged and
   dropped at once; nothing is kept. Previews and the dragged tile keep the
   look read when they first show (read again while on screen, they would
-  read themselves).
+  read themselves). "Let go to cancel" travels with the pointer over
+  whatever is there, so its label is solid (page/raised in the tone that was
+  picked), whatever the glass style. Differs: Figma 682:56984 draws it in
+  Clear glass, which can't be read over a window of the other tone (KD-377).
 
 ## The matrix
 
@@ -789,6 +799,7 @@ longer.
 | `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |
 | `end-task` | With Windows' End task setting off the row is absent; on, End task ends the app within 3 s and its slot closes |
+| `end-task-opened-from-dock` | An app opened by a click on its pin (the dock is its parent) is ended by End task within 3 s; its pin stays, not running |
 | `jump-list-tasks` | An app's own task shows under "Tasks"; choosing it runs it |
 | `start-toggle` | Click opens Start, the next click closes it |
 | `search` | Search opens with the keyboard; "ProbeA" puts ProbeA first and Enter brings it forward with search gone; `12*(3+4)` shows a row named with 84; Esc closes search and gives the keyboard back |

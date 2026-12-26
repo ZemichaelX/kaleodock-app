@@ -970,9 +970,9 @@ describe("more apps than the dock has room for (KD-072)", () => {
     expect(shown.slice(0, 3)).toEqual(["start", "search", "app0"]);
     expect(shown.at(-1)).toBe("more");
     const apps = shown.length - 3;
-    // 24 px a slot at least, and nothing past the room there is.
+    // An S dock's slot at least (KD-336), and nothing past the room there is.
     const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
-    expect(scale * 44).toBeGreaterThanOrEqual(24);
+    expect(scale * 44).toBeGreaterThanOrEqual(34);
     expect(scale * 44 * shown.length).toBeLessThanOrEqual(400.001);
     const button = screen.getByRole("button", { name: `More apps, ${String(16 - apps)}` });
     fireEvent.click(button, { detail: 1 });

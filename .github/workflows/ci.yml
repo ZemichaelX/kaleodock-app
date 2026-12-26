@@ -167,8 +167,8 @@ jobs:
         # text that can't be read fails, a texts.rs that differs is noted.
         # The landing checks that it is current.
         run: node scripts/readable.mjs --contrast-only
-      - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/*.test.mjs
+      - name: The release scripts, with stand-ins for the tools, and ci.yml's own rules
+        run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
@@ -1041,24 +1041,12 @@ jobs:
 
   memory-soak:
     # The whole process tree over an hour, left alone and in use: does it
-    # level off, and does it stay under 150 MB. Then the long runs, as long
-    # as a hosted runner allows (a job may run 6 hours): 5.5 hours left
-    # alone and 5.5 hours in use, read every 15 minutes, their last third
-    # judged against 7 days (memory-soak.ps1 -LongRun). The UI Automation
-    # probes keep measuring what a screen reader's reads cost WebView2. The
-    # bench runs find what grows in use: each action alone, events and
-    # commands alone at 50 a second, each with the pages' JavaScript heap,
-    # elements and listeners read every 5 minutes. The recycle long runs
-    # (bench recycle-at-threshold) prove the page process recycle: the bench
-    # recycles whenever the page process has grown the given MB past where
-    # it settled, seen or not, and memory-soak.ps1 judges the sawtooth (at
-    # least one recycle, every reading under 150 MB, each recycle settling
-    # back within 3 MB of the first settled value, the last third bounded).
-    # 1 MB left alone and 5 MB in use, not the shipped 20 MB: in the
-    # 5.5-hour runs the page process grew 3.4 MB left alone and 24 MB in use
-    # (15 of it in the first hour), so 20 MB past its settled value would
-    # be met never left alone and once at most in use.
-    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
+    # level off, and does it stay under 150 MB. The UI Automation probes
+    # keep measuring what a screen reader's reads cost WebView2. The bench
+    # runs find what grows in use: each action alone, events and commands
+    # alone at 50 a second, each with the pages' JavaScript heap,
+    # elements and listeners read every 5 minutes.
+    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }})
     needs: windows
     # Only by hand: a landing's run on `next` doesn't wait for them.
     if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.design_only && (inputs.memory || inputs.long_memory) }}
@@ -1071,62 +1059,35 @@ jobs:
           - { mode: idle, minutes: 60, every: 2, bench: '', judge: 40 }
           # 108 rounds in the hour, as when it was read every 5 minutes.
           - { mode: active, minutes: 60, every: 2, bench: '', judge: 40, rounds: 1.8 }
-          - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: active, minutes: 330, every: 15, bench: 'recycle-at-threshold=5', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
+          # The storms, by the floors of their saw (memory-soak.ps1).
+          - { mode: idle, minutes: 90, every: 1, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', judge: 80, timeout: 120 }
+          - { mode: idle, minutes: 90, every: 1, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', judge: 80, timeout: 120 }
+          - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
+          - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
+          - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
+          - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
           - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
-    steps:
-      - name: Which runs this run has
-        id: scope
-        shell: pwsh
-        run: |
-          # The 60-minute soaks run every time: their growth over the last
-          # 40 minutes is the leak guard on every landing. The 40-minute probes hold a
-          # runner each: a PR stacked on another PR gets them once it targets
-          # main. The 5.5-hour runs only by hand with long_memory, or on a
-          # push to main: a landing on `next` would otherwise hold its run
-          # for six hours and keep the next landing waiting.
-          $event = '${{ github.event_name }}'
-          if ('${{ matrix.long }}' -eq 'true') {
-              $run = ($event -eq 'workflow_dispatch' -and '${{ inputs.long_memory }}' -eq 'true') -or ($event -eq 'push' -and '${{ github.ref }}' -eq 'refs/heads/main')
-              if (-not $run) { Write-Host 'A 5.5-hour run: only by hand with long_memory (docs/lanes.md).' }
-          } else {
-              $run = ('${{ matrix.deep }}' -ne 'true') -or ($event -ne 'pull_request') -or ('${{ github.base_ref }}' -eq 'main')
-              if (-not $run) { Write-Host 'A stacked PR: this probe waits until the PR targets main.' }
-          }
-          "run=$($run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+    steps: &memory_steps
       - uses: actions/checkout@v4
-        if: steps.scope.outputs.run == 'true'
       - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true'
         with:
           name: kaleo-dock-symbols
           path: symbols
       - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true'
         with:
           name: kaleo-dock-installer
           path: installer
       - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true' && matrix.bench != ''
+        if: matrix.bench != ''
         with:
           name: kaleo-dock-bench
           path: bench-build
       - name: Crash dumps for the dock and its watchdog (CI only)
-        if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Read the memory as it runs
-        if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -1136,24 +1097,57 @@ jobs:
           if ('${{ matrix.long }}' -eq 'true') { $long = @{ LongRun = $true } }
           ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -RoundsPerMinute ${{ matrix.rounds || 0 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
       - uses: actions/upload-artifact@v4
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always()
         with:
-          name: memory-soak-${{ strategy.job-index }}
+          name: memory-soak-${{ matrix.long && 'long-' || '' }}${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
       - name: Did the dock or its watchdog end with an exception
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always()
         shell: pwsh
         run: |
-          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)' } | ForEach-Object { $_.Line }
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)|tone: (slow to read the wallpaper|kept ink corrected)' } | ForEach-Object { $_.Line }
           Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
       - name: UI stalls (fails on any over 1 s)
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  memory-soak-long:
+    # The long runs, as long as a hosted runner allows (a job may run 6
+    # hours): 5.5 hours left alone and 5.5 hours in use, read every 15
+    # minutes, their last third judged against 7 days (memory-soak.ps1
+    # -LongRun). A job of their own, so a run without long_memory shows
+    # them as skipped: as rows of the job above they ended in seconds,
+    # green, with nothing measured (24 and 25 Dec 2026). The recycle runs
+    # (bench recycle-at-threshold, with the one page process the app ships
+    # with: renderer-limit) prove the page process recycle: the bench
+    # recycles whenever the page process has grown the given MB past where
+    # it settled, seen or not, and memory-soak.ps1 judges the sawtooth (at
+    # least one recycle, every reading under 150 MB, each recycle settling
+    # back within 3 MB of the first settled value, the last third bounded).
+    # 1 MB left alone and 5 MB in use, not the shipped 20 MB: in the
+    # 5.5-hour runs the page process grew 3.4 MB left alone and 24 MB in use
+    # (15 of it in the first hour), so 20 MB past its settled value would
+    # be met never left alone and once at most in use.
+    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}, long run)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && !inputs.design_only && inputs.long_memory }}
+    runs-on: windows-2025
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
+          - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
+          - { mode: idle, minutes: 330, every: 15, bench: 'renderer-limit,recycle-at-threshold=1', judge: 110, timeout: 355, long: true }
+          - { mode: active, minutes: 330, every: 15, bench: 'renderer-limit,recycle-at-threshold=5', judge: 110, timeout: 355, long: true }
+    # The same steps as memory-soak's.
+    steps: *memory_steps
 
   design:
     name: Design shots (100% and 125%, light and dark; text size 150% and 200%)
@@ -1788,9 +1782,11 @@ jobs:
           $landing = '${{ github.event_name }}' -ne 'workflow_dispatch'
           ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b -Landing:$landing
       - name: The hang detector catches a freeze (bench build)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/ci/hang-selftest.ps1 -BenchDir (Resolve-Path bench-build)
       - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -StartAfter 20 -EndAfter 60 2>&1 | Out-String
@@ -1818,6 +1814,7 @@ jobs:
             ${{ runner.temp }}/measurements.json
             ${{ runner.temp }}/hover.json
             ${{ runner.temp }}/memory.json
+            ${{ runner.temp }}/no-network-tile*.png
       - name: Logs
         if: always()
         shell: pwsh

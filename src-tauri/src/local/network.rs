@@ -15,20 +15,71 @@ const TOGETHER: i64 = 900;
 /// Longer apart than this says nothing about the speed now.
 const APART: i64 = 10_000;
 
+/// IANA's interface type for Ethernet.
+const ETHERNET: u32 = 6;
+
+/// What a connection goes over, told apart as for the Control Center's
+/// first tile (`kaleo_core::win::network::internet`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    Wifi,
+    /// What Windows counts as Ethernet.
+    Cable,
+    /// A phone network: a SIM card or a modem.
+    Cellular,
+    /// None of them; a VPN's own connection is one.
+    Other,
+}
+
+impl Over {
+    /// From what Windows says of a connection, `kind` its adapter's type.
+    const fn of(wifi: bool, phone: bool, kind: u32) -> Self {
+        if wifi {
+            Self::Wifi
+        } else if phone {
+            Self::Cellular
+        } else if kind == ETHERNET {
+            Self::Cable
+        } else {
+            Self::Other
+        }
+    }
+
+    /// Whether a router of the user's own is at the other end.
+    const fn has_router(self) -> bool {
+        matches!(self, Self::Wifi | Self::Cable)
+    }
+}
+
+/// Which of the connected `networks` to show when the internet goes over
+/// `main`: a VPN runs over one of them, and Windows and the Control Center
+/// go on naming that one. The same order as there
+/// (`kaleo_core::tray::network`): Wi-Fi, else a cable that reaches the
+/// internet, by its place in the list. None to show `main` itself.
+fn beneath(main: Over, networks: &[(Over, bool)]) -> Option<usize> {
+    if main != Over::Other {
+        return None;
+    }
+    let find = |wanted: fn(&(Over, bool)) -> bool| networks.iter().position(wanted);
+    find(|(over, _)| *over == Over::Wifi)
+        .or_else(|| find(|(over, internet)| *over == Over::Cable && *internet))
+}
+
 /// A connection in use.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
-    pub wireless: bool,
-    /// The internet goes over this one.
+    pub over: Over,
+    /// The internet goes over this one, a VPN's included.
     pub main: bool,
     /// The network's name, as Windows shows it.
     pub name: String,
     /// Wi-Fi with encryption; none when Windows doesn't say.
     pub secured: Option<bool>,
-    /// Wi-Fi's signal, 0 to 5.
+    /// Wi-Fi's or a phone network's signal, 0 to 5.
     pub bars: Option<u8>,
     pub internet: bool,
-    /// What the adapter agreed on, in bits a second.
+    /// What the adapter agreed on, in bits a second; 0 for one that is only
+    /// software, whose figure is made up.
     pub most: u64,
     /// The last minute, oldest first; the last one is now.
     pub trace: Vec<Speed>,
@@ -118,7 +169,7 @@ mod system {
     use windows::Win32::Foundation::HANDLE;
     use windows::core::{BOOL, GUID, Result};
 
-    use super::{Count, Link, Meter};
+    use super::{Count, Link, Meter, Over, beneath};
     use crate::local::ring::now;
 
     /// Between 1601, where Windows' dates start, and 1970, in milliseconds.
@@ -139,13 +190,25 @@ mod system {
     static ADAPTERS: Mutex<Option<HashMap<u128, Adapter>>> = Mutex::new(None);
 
     /// The connection the internet goes over and Wi-Fi's, which are often
-    /// the same. `since` asks for the bytes used since then too. Can take
-    /// half a second the first time: not for the main thread.
+    /// the same. With a VPN on, the network it runs over stands for it: all
+    /// its traffic passes there. `since` asks for the bytes used since then
+    /// too. Can take half a second the first time: not for the main thread.
     pub fn read(since: Option<i64>) -> Vec<Link> {
-        let main = NetworkInformation::GetInternetConnectionProfile().ok();
+        let networks = connected();
+        let mut main = NetworkInformation::GetInternetConnectionProfile().ok();
+        let reaches = main.as_ref().is_some_and(online);
+        if let Some(profile) = &main {
+            let known: Vec<_> = networks
+                .iter()
+                .map(|(over, profile)| (*over, online(profile)))
+                .collect();
+            if let Some(at) = beneath(over(profile), &known) {
+                main = networks.get(at).map(|(_, profile)| profile.clone());
+            }
+        }
         let main_adapter = main.as_ref().and_then(|profile| adapter(profile).ok());
         let mut profiles: Vec<ConnectionProfile> = main.into_iter().collect();
-        if let Some(wifi) = wifi_profile()
+        if let Some((_, wifi)) = networks.into_iter().find(|(over, _)| *over == Over::Wifi)
             && adapter(&wifi).ok() != main_adapter
         {
             profiles.push(wifi);
@@ -154,7 +217,13 @@ mod system {
             .iter()
             .filter_map(|profile| {
                 let id = adapter(profile).ok()?;
-                link(profile, id, Some(id) == main_adapter, since)
+                let main = Some(id) == main_adapter;
+                link(profile, id, main, since)
+                    .map(|link| Link {
+                        // A VPN may have the internet for itself.
+                        internet: link.internet || (main && reaches),
+                        ..link
+                    })
                     .inspect_err(|err| debug!(%err, "network: a connection went away"))
                     .ok()
             })
@@ -165,21 +234,39 @@ mod system {
         profile.NetworkAdapter()?.NetworkAdapterId()
     }
 
-    /// The Wi-Fi network that is connected.
-    fn wifi_profile() -> Option<ConnectionProfile> {
+    /// The networks that are connected.
+    fn connected() -> Vec<(Over, ConnectionProfile)> {
         NetworkInformation::GetConnectionProfiles()
-            .ok()?
             .into_iter()
-            .find(|profile| {
-                profile.IsWlanConnectionProfile() == Ok(true)
-                    && profile
-                        .GetNetworkConnectivityLevel()
-                        .is_ok_and(|level| level != NetworkConnectivityLevel::None)
+            .flatten()
+            .filter(|profile| {
+                profile
+                    .GetNetworkConnectivityLevel()
+                    .is_ok_and(|level| level != NetworkConnectivityLevel::None)
             })
+            .map(|profile| (over(&profile), profile))
+            .collect()
+    }
+
+    fn over(profile: &ConnectionProfile) -> Over {
+        Over::of(
+            profile.IsWlanConnectionProfile().unwrap_or(false),
+            profile.IsWwanConnectionProfile().unwrap_or(false),
+            profile
+                .NetworkAdapter()
+                .and_then(|adapter| adapter.IanaInterfaceType())
+                .unwrap_or(0),
+        )
+    }
+
+    fn online(profile: &ConnectionProfile) -> bool {
+        profile
+            .GetNetworkConnectivityLevel()
+            .is_ok_and(|level| level == NetworkConnectivityLevel::InternetAccess)
     }
 
     fn link(profile: &ConnectionProfile, id: GUID, main: bool, since: Option<i64>) -> Result<Link> {
-        let wireless = profile.IsWlanConnectionProfile()?;
+        let over = over(profile);
         let (first, most) = count(id)?;
         let mut trace = measured(id, first);
         if trace.is_empty() {
@@ -188,15 +275,18 @@ mod system {
             trace = measured(id, count(id)?.0);
         }
         Ok(Link {
-            wireless,
+            over,
             main,
             name: profile.ProfileName()?.to_string(),
-            secured: if wireless { secured(profile) } else { None },
-            bars: wireless
+            secured: if over == Over::Wifi {
+                secured(profile)
+            } else {
+                None
+            },
+            bars: matches!(over, Over::Wifi | Over::Cellular)
                 .then(|| profile.GetSignalBars().and_then(|bars| bars.Value()).ok())
                 .flatten(),
-            internet: profile.GetNetworkConnectivityLevel()?
-                == NetworkConnectivityLevel::InternetAccess,
+            internet: online(profile),
             most,
             trace,
             used: since.and_then(|since| used(profile, id, since)),
@@ -284,7 +374,7 @@ mod system {
         /// The names and addresses, which nothing here reads.
         names: [u16; 514],
         addresses: [u32; 17],
-        /// Mtu to `MediaConnectState`.
+        /// Mtu to `MediaConnectState`; the eighth holds the flags.
         kinds: [u32; 11],
         network: GUID,
         connection: u32,
@@ -301,12 +391,16 @@ mod system {
     // As iphlpapi.h has it: a wrong size would have Windows write past it.
     const _: () = assert!(
         size_of::<Row>() == 1352
+            && std::mem::offset_of!(Row, kinds) == 1124
             && std::mem::offset_of!(Row, received) == 1208
             && std::mem::offset_of!(Row, sent) == 1280
     );
 
     windows::core::link!("iphlpapi.dll" "system" fn ConvertInterfaceGuidToLuid(guid: *const GUID, luid: *mut u64) -> u32);
     windows::core::link!("iphlpapi.dll" "system" fn GetIfEntry2(row: *mut Row) -> u32);
+
+    /// `HardwareInterface`, the first of the flags: a real adapter.
+    const HARDWARE: u32 = 1;
 
     /// An adapter's counters now, and the speed it agreed on.
     fn count(id: GUID) -> Result<(Count, u64)> {
@@ -337,7 +431,8 @@ mod system {
             down: row.received,
             up: row.sent,
         };
-        Ok((count, row.receive_speed))
+        let real = row.kinds[7] & HARDWARE != 0;
+        Ok((count, if real { row.receive_speed } else { 0 }))
     }
 
     /// `MIB_IPFORWARDROW`, whose fourth number is the next hop.
@@ -352,8 +447,9 @@ mod system {
     static ROUTER: Mutex<Option<(i64, Option<u32>)>> = Mutex::new(None);
 
     /// How long the router takes to answer, in milliseconds. It is on this
-    /// network: nothing goes out to the internet. Waits for it: not for the
-    /// main thread.
+    /// network: nothing goes out to the internet. With a VPN on or over a
+    /// phone network the way out is someone else's machine, which is not
+    /// asked. Waits for it: not for the main thread.
     pub fn router() -> Option<u32> {
         // Held while it asks, so that two widgets ask once.
         let mut kept = ROUTER.lock().unwrap_or_else(PoisonError::into_inner);
@@ -362,7 +458,9 @@ mod system {
         {
             return answer;
         }
-        let answer = gateway().and_then(echo);
+        let own = NetworkInformation::GetInternetConnectionProfile()
+            .is_ok_and(|profile| over(&profile).has_router());
+        let answer = own.then(gateway).flatten().and_then(echo);
         *kept = Some((now(), answer));
         answer
     }
@@ -421,6 +519,41 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connection_goes_over_what_the_control_center_says() {
+        assert_eq!(Over::of(true, false, 71), Over::Wifi);
+        assert_eq!(Over::of(false, false, ETHERNET), Over::Cable);
+        // KD-352: a phone network, whatever type its modem gives itself.
+        for kind in [243, 244, ETHERNET, 0] {
+            assert_eq!(Over::of(false, true, kind), Over::Cellular, "{kind}");
+        }
+        // A VPN: Windows' own, WireGuard's, a tunnel.
+        for kind in [23, 53, 131, 0] {
+            assert_eq!(Over::of(false, false, kind), Over::Other, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_vpn_is_shown_as_the_network_it_runs_over() {
+        let wifi = (Over::Wifi, false);
+        let cable = (Over::Cable, true);
+        let vpn = (Over::Other, true);
+        assert_eq!(beneath(Over::Other, &[vpn, cable, wifi]), Some(2));
+        assert_eq!(beneath(Over::Other, &[vpn, cable]), Some(1));
+        // A cable to a local network isn't what carries it.
+        assert_eq!(beneath(Over::Other, &[vpn, (Over::Cable, false)]), None);
+        assert_eq!(beneath(Over::Other, &[vpn, (Over::Cellular, true)]), None);
+        for main in [Over::Wifi, Over::Cable, Over::Cellular] {
+            assert_eq!(beneath(main, &[wifi, cable]), None, "{main:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_network_of_ones_own_has_a_router_to_ask() {
+        assert!(Over::Wifi.has_router() && Over::Cable.has_router());
+        assert!(!Over::Cellular.has_router() && !Over::Other.has_router());
+    }
 
     fn count(at: i64, down: u64, up: u64) -> Count {
         Count { at, down, up }

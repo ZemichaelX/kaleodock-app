@@ -91,6 +91,14 @@ function Write-NotJudged([string]$What) {
     Write-Host "  NOT JUDGED: $What"
     $script:notJudged.Add($What)
 }
+# Surfaces whose glass could not be judged, for one reason each: there are
+# many of a kind, so the last line counts each group and names the reason
+# and the place where a real PC judges it (KD-378).
+$script:glassNotJudged = [ordered]@{}
+function Write-GlassNotJudged([string]$What, [string]$Why, [string]$Detail) {
+    Write-Host "  NOT JUDGED: $script:prefix $What drawn: $Why ($Detail)"
+    $script:glassNotJudged[$Why] = 1 + [int]$script:glassNotJudged[$Why]
+}
 
 # Keep awake's power request, as Windows lists it.
 function Test-AwakeRequest { ((powercfg /requests) -join "`n") -match 'Keep awake is on' }
@@ -599,9 +607,9 @@ function Assert-CardDrawn($Rect, [string]$Name) {
     $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
     $detail = "card $cardMid, around it $aroundMid"
     if ($script:blurCheck -notlike 'blur*') {
-        Write-Host "  $script:prefix $Name drawn: not judged, this machine draws the blur black ($detail)"
+        Write-GlassNotJudged $Name 'this machine draws the blur black' $detail
     } elseif ($aroundMid -lt 48) {
-        Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
+        Write-GlassNotJudged $Name 'over a dark backdrop black glass looks the same' $detail
     } else {
         Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
     }
@@ -948,41 +956,73 @@ function Test-PopupTone {
                 $backdrop = $null
             }
         }
-        # Over the black window still up: Mail dragged off the dock.
-        Move-Pointer $c.X $c.Y
-        Send-PointerTo $c.X $c.Y
-        Start-Sleep -Milliseconds 100
-        $since = Get-LogLength
-        [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-        try {
-            for ($i = 1; $i -le 10; $i++) {
-                Send-PointerTo $c.X ($c.Y - 20 * $i)
-                Start-Sleep -Milliseconds 16
-            }
-            Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
-            Start-Sleep -Milliseconds 400
-            $look = Get-PopupLook $since 'dragged icon'
-            Assert ($null -ne $look -and $look.Tone -eq 'Dark' -and $look.Worst -ge 4.5) "$script:prefix the dragged icon's label is Dark over black, its ink at $($look.Worst):1"
-            $label = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
-                [Windows.Automation.TreeScope]::Descendants,
-                (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
-            if ($label -and $look) {
-                $box = $label.Current.BoundingRectangle
-                $y = [int]($box.Top + $box.Height / 2)
-                Assert-InkContrast $look.Tone @(@{ X = [int]$box.Left + 5; Y = $y }, @{ X = [int]$box.Right - 6; Y = $y }) 'dragged icon label'
-            } else {
-                Assert $false "$script:prefix the dragged icon's label found"
-            }
-            $g = Get-WindowRect (Get-FlyoutHwnd)
-            Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) ($g.Bottom + 24) "$script:prefix-d-dragged-off-over-black"
-            Send-PointerTo 0 0
-            Start-Sleep -Milliseconds 50
-        } finally {
-            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-        }
-        Start-Sleep -Milliseconds 400
         Stop-Backdrop $backdrop
         $backdrop = $null
+
+        # Mail dragged off the dock, then carried on over a window of the
+        # other tone. The label's tone is picked once, as the icon leaves the
+        # dock, so what counts is its ink as drawn wherever it is taken, not
+        # which tone it got (KD-377). Off the dock both ways: slowly, where
+        # part of the dock is still in the patch the tone is read from, and
+        # straight up, clear of it. The first step stays on the dock, where
+        # the drag begins and takes the pointer.
+        $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+        $split = [int](($c.X + $wide) / 2)
+        $across = [int](($split + $wide) / 2)
+        foreach ($over in @(
+                @{ Shot = 'd-dragged-off-over-black'; Near = '#000000'; Far = '#FFFFFF'; From = 'black'; To = 'white' }
+                @{ Shot = 'e-dragged-off-over-white'; Near = '#FFFFFF'; Far = '#000000'; From = 'white'; To = 'black' }
+            )) {
+            $backdrop = Start-Backdrop $over.Near $split $over.Far
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            foreach ($pull in @(
+                    @{ Shot = 'slowly'; Steps = @(1..15 | ForEach-Object { 20 * $_ }); Rest = 16 }
+                    @{ Shot = 'straight-up'; Steps = @(10, 300); Rest = 100 }
+                )) {
+                Move-Pointer $c.X $c.Y
+                Send-PointerTo $c.X $c.Y
+                Start-Sleep -Milliseconds 100
+                $since = Get-LogLength
+                [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                try {
+                    foreach ($up in $pull.Steps) {
+                        Send-PointerTo $c.X ($c.Y - $up)
+                        Start-Sleep -Milliseconds $pull.Rest
+                    }
+                    Wait-Until -TimeoutMs 2000 -What "the dragged icon by the pointer, over $($over.From), $($pull.Shot)" -Condition { Test-FlyoutShown } | Out-Null
+                    foreach ($place in @(
+                            @{ X = $c.X; Name = "over $($over.From)"; Shot = '1' }
+                            @{ X = $across; Name = "picked over $($over.From), carried over $($over.To)"; Shot = "2-carried-over-$($over.To)" }
+                        )) {
+                        Send-PointerTo $place.X ($c.Y - 300)
+                        Start-Sleep -Milliseconds 400
+                        $look = Get-PopupLook $since 'dragged icon'
+                        $label = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
+                            [Windows.Automation.TreeScope]::Descendants,
+                            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
+                        if ($label -and $look) {
+                            $box = $label.Current.BoundingRectangle
+                            $y = [int]($box.Top + $box.Height / 2)
+                            Assert ([math]::Abs($box.Left + $box.Width / 2 - $place.X) -lt 60) "$script:prefix the dragged icon's label is by the pointer, $($place.Name)"
+                            Assert-InkContrast $look.Tone @(@{ X = [int]$box.Left + 5; Y = $y }, @{ X = [int]$box.Right - 6; Y = $y }) "dragged icon's label, $($place.Name), $($pull.Shot)"
+                        } else {
+                            Assert $false "$script:prefix the dragged icon's label found, $($place.Name), $($pull.Shot)"
+                        }
+                        $g = Get-WindowRect (Get-FlyoutHwnd)
+                        Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) ($g.Bottom + 24) "$script:prefix-$($over.Shot)-$($pull.Shot)-$($place.Shot)"
+                    }
+                    Send-PointerTo 0 0
+                    Start-Sleep -Milliseconds 50
+                } finally {
+                    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                }
+                # Let go off the dock: the icon springs back to its place.
+                Wait-Until -TimeoutMs 2000 -What 'the dragged icon gone' -Condition { -not (Test-FlyoutShown) } | Out-Null
+                Start-Sleep -Milliseconds 400
+            }
+            Stop-Backdrop $backdrop
+            $backdrop = $null
+        }
 
         # Windows' blur on again: the tooltip waits for its layout in a
         # window whose blur covers its whole rectangle, so it must read what
@@ -1224,6 +1264,9 @@ function Test-BlackBlur {
         Assert ((Read-LogSince $at) -match 'popups: blur stayed black at an earlier start so popups are solid') "$script:prefix the next start knows it"
         $c = Get-Centre (Wait-Button '^Mail, 1 window')
         Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        # This case is about the glass of the first popup, not about how soon
+        # one can open, so it lets the popups' window come first (KD-376).
+        Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
         Move-Pointer $c.X $c.Y
         Wait-Until -TimeoutMs 6000 -What 'the previews, first popup of this start' -Condition { $p = Get-PreviewHwnd; $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p) } | Out-Null
         Start-Sleep -Milliseconds 500
@@ -1245,6 +1288,7 @@ function Test-BlackBlur {
         Assert (-not (Test-Path $found)) "$script:prefix and its file is gone"
         $empty = Get-DockEmptyPoint
         Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
         Move-Pointer 0 0
         Start-Sleep -Milliseconds 300
         [void](Open-ContextMenu $empty.X $empty.Y)
@@ -1311,7 +1355,7 @@ function Test-BlackBlurWindows {
         [void](Open-ContextMenu $empty.X $empty.Y)
         Start-Sleep -Milliseconds 300
         Assert-CardReads (Get-WindowRect (Get-MenuWindow)) 'light' 'the first menu after it'
-        Assert-WindowSolid (Get-WindowRect (Get-MenuWindow)) 'Light' 'the first menu after it'
+        Assert-WindowSolid (Get-WindowRect (Get-MenuWindow)) 'Light' 'the first menu after it' -Popup
         Save-Popup (Get-MenuWindow) 'b-menu'
         Send-Keys ([byte[]](0x1B))
         Stop-Dock $exe $process
@@ -1626,6 +1670,10 @@ function Set-Transparency([bool]$On) {
 # the surface's tone, so the Light and Dark page/raised.
 $covers = [regex]::Matches($tokens, '--kd-page-raised:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
 $script:cover = @{ Light = $covers[0]; Dark = $covers[1] }
+# A popup whose blur stays black is drawn in glass/guard's colour, all of it
+# (popup_blur::look), not in surface/cover.
+$guards = [regex]::Matches($tokens, '--kd-glass-guard:\s*(#[0-9A-Fa-f]{6})[0-9A-Fa-f]{2}') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+$script:fullGuard = @{ Light = $guards[0]; Dark = $guards[1] }
 
 # A 3 x 3 average of the screen at (x, y).
 function Get-ScreenColour([int]$X, [int]$Y) {
@@ -1663,10 +1711,12 @@ function Assert-Solid([string]$Surface, [string]$Tone, [string]$What) {
 
 # The same for a window with a blur of its own: at its left edge, half way
 # down, where neither Settings nor the license window has anything drawn.
-function Assert-WindowSolid($Rect, [string]$Tone, [string]$Name) {
+function Assert-WindowSolid($Rect, [string]$Tone, [string]$Name, [switch]$Popup) {
     $seen = Get-ScreenColour ($Rect.Left + 8) ([int](($Rect.Top + $Rect.Bottom) / 2))
-    $diff = Get-ColourDistance $seen $script:cover[$Tone]
-    Assert ($diff -le 4) "$script:prefix $Name is solid $Tone surface/cover $(Format-Colour $script:cover[$Tone]) (drawn $(Format-Colour $seen), off by $diff)"
+    $wanted = if ($Popup) { $script:fullGuard[$Tone] } else { $script:cover[$Tone] }
+    $called = if ($Popup) { 'glass/guard' } else { 'surface/cover' }
+    $diff = Get-ColourDistance $seen $wanted
+    Assert ($diff -le 4) "$script:prefix $Name is solid $Tone $called $(Format-Colour $wanted) (drawn $(Format-Colour $seen), off by $diff)"
 }
 
 # The dock's tone, as the core last logged it.
@@ -2043,15 +2093,39 @@ function Test-FirstTone {
             Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
             try {
                 $looks = [System.Collections.Generic.List[object]]::new()
-                $first = Get-GlassBrightness $scale
-                if ($null -ne $first) { $looks.Add(@{ Ms = 0; Bright = $first }) }
-                Save-Dock 'a-first'
+                # The Windows taskbar hides only once the dock is drawn, and
+                # Windows shows it a few more times while it lays the screen
+                # out (the dock hides it each time, rehide.rs). It shows
+                # through the glass, light over any wallpaper, so a look
+                # counts only with it gone before and after, and for 50 ms.
+                # The log's one tone below holds for those moments too.
+                $up = -1000; $seenUp = $false; $cameBack = 0; $wasUp = $false; $pictured = $false
+                if (Test-TaskbarVisible) { $up = 0; $seenUp = $true; $wasUp = $true; Save-Dock 'a0-taskbar-still-there' }
                 while ($watch.ElapsedMilliseconds -lt 5000) {
                     $ms = $watch.ElapsedMilliseconds
+                    if (Test-TaskbarVisible) {
+                        if ($seenUp -and -not $wasUp) { $cameBack++ }
+                        $up = $ms; $seenUp = $true; $wasUp = $true
+                        Start-Sleep -Milliseconds 5
+                        continue
+                    }
+                    $wasUp = $false
+                    if ($ms - $up -lt 50) { Start-Sleep -Milliseconds 5; continue }
                     $bright = Get-GlassBrightness $scale
-                    if ($null -ne $bright) { $looks.Add(@{ Ms = $ms; Bright = $bright }) }
+                    if ($null -ne $bright -and -not (Test-TaskbarVisible)) {
+                        $looks.Add(@{ Ms = $ms; Bright = $bright })
+                        if (-not $pictured) { Save-Dock 'a-first'; $pictured = $true }
+                    }
                     Start-Sleep -Milliseconds 100
                 }
+                if ($seenUp) {
+                    Write-Host "  note: the Windows taskbar was last seen $up ms after the dock was, and came back $cameBack time(s) before that"
+                    # What the dock itself says: each time Windows showed it
+                    # again and the dock hid it, with the moment.
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'what="hide the taskbar"|Windows showed it again' } |
+                        ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                }
+                Assert ($up -lt 3000) "$script:prefix the Windows taskbar is gone within 3 s of the dock being drawn, and stays gone"
                 Save-Dock 'b-five-seconds-later'
                 $lines = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match "tone: picked tone|glass: the dock's look" })
                 $lines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
@@ -2066,8 +2140,13 @@ function Test-FirstTone {
                 $logged = @($lines | ForEach-Object { if ($_ -match 'tone: (Light|Dark), guard') { $Matches[1] } } | Select-Object -Unique)
                 Assert ($logged.Count -eq 1 -and $logged[0] -eq $tone) "$script:prefix the dock logs that one tone ($($logged -join ', '))"
                 # Its glass is thicker only where the tray is over the band.
-                if ($picture -eq 'band' -and -not @($lines -match 'guard: Some\(\d+\) \}\) tray=Some').Count) {
-                    Write-NotJudged "$script:prefix a tray that grows after the start: the log never says it reached the band"
+                if ($picture -eq 'band') {
+                    $reached = @($lines -match 'guard: Some\(\d+\) \}\) tray=\d+')
+                    if ($reached.Count) {
+                        Assert $true "$script:prefix the log says the tray reached the band"
+                    } else {
+                        Write-NotJudged "$script:prefix a tray that grows after the start: the log never says it reached the band"
+                    }
                 }
             } catch {
                 Assert $false "$script:prefix`: $($_.Exception.Message)"
@@ -4232,7 +4311,7 @@ function Test-MoreApps {
                 Assert ($lastApp -le $tray + 1) "$script:prefix the apps end before the tray ($lastApp; tray from $tray)"
                 $slots = @($shown | ForEach-Object { $r = $_.Current.BoundingRectangle; if ($side) { $r.Height } else { $r.Width } })
                 $least = ($slots | Measure-Object -Minimum).Minimum
-                Assert ($least -ge 24 * 1.5 - 1) "$script:prefix every app is at least 24 px to click ($least physical px)"
+                Assert ($least -ge 34 * 1.5 - 1) "$script:prefix every app is as large as on an S dock or larger, 34 px (KD-336) ($least physical px)"
                 Assert ($null -ne $more) "$script:prefix a More apps button ($($shown.Count) of $count apps in the dock)"
                 if ($more) {
                     $said = $more.Current.Name
@@ -5003,6 +5082,9 @@ try {
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
-if ($script:notJudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) NOT JUDGED" }
-Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) judged nothing$(if ($script:notJudged.Count) { ": $($script:notJudged -join '; ')" })"
+$groups = @($script:glassNotJudged.Keys | ForEach-Object { "the glass of $($script:glassNotJudged[$_]) surfaces ($_)" })
+if ($groups.Count) { $groups[-1] += '; still to be judged on a real PC: real PC list, lines 15, 28 and 77' }
+$unjudged = @($script:notJudged) + $groups
+if ($unjudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) and $($groups.Count) group(s) of glass NOT JUDGED" }
+Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) case(s) and $($groups.Count) group(s) of glass judged nothing$(if ($unjudged.Count) { ": $($unjudged -join '; ')" })"
 if ($script:failures -gt 0) { throw "$script:failures check(s) failed" }

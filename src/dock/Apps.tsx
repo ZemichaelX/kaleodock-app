@@ -6,7 +6,7 @@ import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
 import { onSide } from "./glassLayout";
-import { fitApps } from "./fit";
+import { fitApps, SMALL_DOCK } from "./fit";
 import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
@@ -411,7 +411,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
   // go to icon only (Figma 392:21287, "they open up to the full tiles
   // whenever there is room"; on a side edge they always are), then pinned
   // widgets go behind the "+3" tile from the end, then the slots shrink to fit what is left,
-  // and at their smallest what still has no room goes behind "More apps" and
+  // and where they would be smaller than an S dock's what has no room goes behind "More apps" and
   // the Hidden icons arrow (fit.ts): the arrow, the tray and the clock always
   // stay, with the dots of a sensor in use, the input language and the bell,
   // smaller if they must be.
@@ -479,6 +479,8 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         free,
         slot,
         gap,
+        // Empty only where no style sheet is: the M dock's.
+        least: SMALL_DOCK / (parseFloat(getComputedStyle(element).getPropertyValue("--app-k")) || 1),
         apps: apps.length,
         icons: icons.length,
         icon: iconPitch(icons, vertical),

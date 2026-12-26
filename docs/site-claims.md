@@ -7,10 +7,10 @@ branches of group 4.
 
 | Answer | Sentences |
 | --- | --- |
-| **not true** | 65, of which 6 are put right in the app by `lane-5/site-claims-fixes` |
+| **not true** | 66, of which 6 are put right in the app by `lane-5/site-claims-fixes` |
 | only on a real PC | 13 |
 | true once group 4 is in | 10 |
-| true on next | 110 |
+| true on next | 109 |
 
 How to read it:
 
@@ -148,7 +148,7 @@ How to read it:
 | 114 | The dock runs on your main screen in v1. | FAQ | true on next | `src-tauri/src/dock.rs:969` | Other screens keep their Windows taskbars. |
 | 115 | Every widget in S, M or L, in the dock or on the desktop | home, widgets, changelog | true on next | `src/library/WidgetLibrary.tsx`, `crates/core/src/widgets.rs` |  |
 | 116 | 7-day trial, every feature, no card, no key. It starts the first time it opens: 7 full days (7 times 24 hours). | home, FAQ, download, docs, terms, refund | true on next | `crates/core/src/license.rs`, `src-tauri/src/license.rs` |  |
-| 117 | Day 5: a quiet reminder in the dock shows the days left, with Enter license key. | download, docs: Enter your license key | true on next | `crates/core/src/license.rs:478`, `src-tauri/src/license.rs:1087` | And once more on day 7. |
+| 117 | Day 5: a quiet reminder in the dock shows the days left, with Enter license key. | download, docs: Enter your license key | **not true** | `crates/core/src/license.rs` (`REMIND_ON`), `src-tauri/src/license.rs` | True when this was checked, changed since (KD-288, #333, on `next` 25 December): it comes with 48 hours left and once more with 24, names the hour the trial ends, and has Buy a license beside Enter license key. |
 | 118 | After 7 days the dock stops and your Windows taskbar comes straight back. Enter a key and the dock returns just as you left it. | download, docs: Enter your license key, terms | true on next | `src-tauri/src/license.rs`, `src/license/LicenseWindow.tsx:561` |  |
 | 119 | Settings, then License, then Enter license key. Paste the key and press Activate. Press Start Kaleo Dock. | docs, download, email | true on next | `src/settings/pages.tsx`, `src/license/LicenseWindow.tsx` |  |
 | 120 | "That key didn't work. Check it against your email and try again." / "Can't reach the license server. Check your connection and try again. Your key stays here." | docs: Enter your license key | true on next | `src/license/LicenseWindow.tsx` | Word for word. |

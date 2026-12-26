@@ -1469,6 +1469,12 @@ export const tauriIslandCore: IslandCore = {
         listener(event.payload);
       }),
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
+    // The app list comes before an app's icon is made: the launch
+    // message takes the icon from here when its first ask found none.
+    onIcons: (listener) =>
+      events.appIconsAdded.listen((event) => {
+        listener(event.payload);
+      }),
   },
   minutesToFull: () => commands.readMinutesToFull(),
   // When Do Not Disturb ends by itself, for the Island's "Until 21:49".

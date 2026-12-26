@@ -4622,20 +4622,33 @@ async fn read_uptime(history: bool) -> Option<UptimeView> {
     })
 }
 
+/// What a connection goes over, as the Control Center's first tile has it.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkOver {
+    Wifi,
+    /// What Windows counts as Ethernet.
+    Cable,
+    /// A phone network.
+    Cellular,
+    /// None of them.
+    Other,
+}
+
 /// A connection in use (Network speed, Wi-Fi).
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkView {
-    pub wireless: bool,
+    pub over: LinkOver,
     /// The internet goes over this one.
     pub main: bool,
     pub name: String,
     /// None when Windows doesn't say.
     pub secured: Option<bool>,
-    /// Wi-Fi's signal, 0 to 5.
+    /// Wi-Fi's or a phone network's signal, 0 to 5.
     pub bars: Option<u8>,
     pub internet: bool,
-    /// Bits a second the adapter agreed on.
+    /// Bits a second the adapter agreed on; 0 for one that is only software.
     pub most: f64,
     /// The last minute, oldest first.
     pub trace: Vec<SpeedView>,
@@ -4656,6 +4669,7 @@ pub struct SpeedView {
 async fn read_network(since: Option<f64>) -> Vec<LinkView> {
     #[cfg(windows)]
     {
+        use crate::local::network::Over;
         #[allow(clippy::cast_precision_loss, reason = "far below 2^53")]
         let number = |value: u64| value as f64;
         let since = since.map(date);
@@ -4664,7 +4678,12 @@ async fn read_network(since: Option<f64>) -> Vec<LinkView> {
             .unwrap_or_default()
             .into_iter()
             .map(|one| LinkView {
-                wireless: one.wireless,
+                over: match one.over {
+                    Over::Wifi => LinkOver::Wifi,
+                    Over::Cable => LinkOver::Cable,
+                    Over::Cellular => LinkOver::Cellular,
+                    Over::Other => LinkOver::Other,
+                },
                 main: one.main,
                 name: one.name,
                 secured: one.secured,
@@ -7789,14 +7808,25 @@ fn scroll_preview(first: u32) {
     let _ = first;
 }
 
-/// The previews on screen now, for a previews UI that (re)loads.
+/// The previews on screen now, for a previews UI that (re)loads. When it is
+/// the popups' page that asks, it can draw them from now on: a rest or a
+/// click on an app from before then opens them (`preview::page_loaded`).
 #[tauri::command]
 #[specta::specta]
-fn get_preview() -> Option<WindowPreview> {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn get_preview(window: tauri::WebviewWindow) -> Option<WindowPreview> {
     #[cfg(windows)]
-    return crate::preview::current();
+    {
+        if window.label() == crate::popups::LABEL {
+            crate::preview::page_loaded();
+        }
+        crate::preview::current()
+    }
     #[cfg(not(windows))]
-    None
+    {
+        let _ = window;
+        None
+    }
 }
 
 /// Brings one window forward (a click on its preview).

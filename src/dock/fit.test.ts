@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fitApps, KEPT_APPS, KEPT_ICONS, LEAST_SLOT_PX } from "./fit";
+import { fitApps, KEPT_APPS, KEPT_ICONS, LEAST_TILE_PX, SMALL_DOCK } from "./fit";
 import type { Room } from "./fit";
 
 /** What the apps take along the dock once fitted, "More apps" included. */
@@ -9,7 +10,7 @@ function taken(room: Room) {
   return scale * (slots * room.slot + (slots - 1) * room.gap);
 }
 
-const medium = { slot: 44, gap: 6, icons: 0, icon: 48, tray: 0, tile: 40 };
+const medium = { slot: 44, gap: 6, least: SMALL_DOCK, icons: 0, icon: 48, tray: 0, tile: 40 };
 
 describe("fitting the apps", () => {
   it("keeps full size while there is room", () => {
@@ -17,18 +18,18 @@ describe("fitting the apps", () => {
   });
 
   it("shrinks the slots before it hides any app", () => {
-    const { scale, shown } = fitApps({ ...medium, free: 600, apps: 16 });
+    const { scale, shown } = fitApps({ ...medium, free: 750, apps: 16 });
     expect(shown).toBe(16);
-    expect(scale).toBeCloseTo(600 / (18 * 44 + 17 * 6));
+    expect(scale).toBeCloseTo(750 / (18 * 44 + 17 * 6));
   });
 
   it("never takes more room than there is, at any size, scale and number of apps", () => {
     for (const slot of [34, 44, 54]) {
-      for (let free = 110; free <= 2000; free += 7) {
+      for (let free = 34 * 3 + 5 * 2; free <= 2000; free += 7) {
         for (let apps = 0; apps <= 60; apps += 3) {
-          const room = { slot, gap: slot / 11, icons: 0, icon: 48, tray: 0, tile: 40, free, apps };
+          const room = { slot, gap: slot / 11, least: Math.min(1, 34 / slot), icons: 0, icon: 48, tray: 0, tile: 40, free, apps };
           expect(taken(room), JSON.stringify(room)).toBeLessThanOrEqual(free + 0.001);
-          expect(fitApps(room).scale * slot).toBeGreaterThanOrEqual(Math.min(LEAST_SLOT_PX, slot) - 0.001);
+          expect(fitApps(room).scale * slot).toBeGreaterThanOrEqual(34 - 0.001);
         }
       }
     }
@@ -39,10 +40,26 @@ describe("fitting the apps", () => {
     const room = { ...medium, free: 720 - 32 - 20 - 236, apps: 16 };
     const { shown } = fitApps(room);
     expect(shown).toBeLessThan(16);
-    expect(shown).toBeGreaterThan(8);
+    expect(shown).toBeGreaterThan(6);
     expect(taken(room)).toBeLessThanOrEqual(room.free + 0.001);
     // Half size, the rule before, ran past it.
     expect(0.5 * (18 * 44 + 17 * 6)).toBeGreaterThan(room.free);
+  });
+
+  // KD-336: with 17 pins on a side of a 150% screen the icons were 16 px.
+  it("never shows a slot smaller than on an S dock, and an S dock shrinks none", () => {
+    // The size stands in Apps.css as well; the two have to say the same.
+    const appsCss = readFileSync("src/dock/Apps.css", "utf8");
+    expect(/data-size="s"\] \{\s*--app-k: ([\d.]+)/.exec(appsCss)?.[1]).toBe(SMALL_DOCK.toFixed(4));
+    for (const k of [SMALL_DOCK, 1, 76 / 62]) {
+      const least = SMALL_DOCK / k;
+      for (let free = 120; free <= 1900; free += 10) {
+        const fit = fitApps({ ...medium, slot: 44 * k, gap: 6 * k, least, free, apps: 17 });
+        expect(fit.scale * k, JSON.stringify({ k, free, ...fit })).toBeGreaterThanOrEqual(SMALL_DOCK - 1e-9);
+      }
+    }
+    // Room for 11 of an S dock's slots: Start, Search, eight pins and the button.
+    expect(fitApps({ ...medium, free: 432, apps: 17 }).shown).toBe(8);
   });
 
   it("hides more than one app or none: the button takes one's place", () => {
@@ -53,7 +70,7 @@ describe("fitting the apps", () => {
   });
 
   it("shows every app and icon where nothing has a size", () => {
-    expect(fitApps({ slot: 0, gap: 0, free: 0, apps: 5, icons: 3, icon: 0, tray: 0, tile: 0 })).toEqual({
+    expect(fitApps({ slot: 0, gap: 0, least: 1, free: 0, apps: 5, icons: 3, icon: 0, tray: 0, tile: 0 })).toEqual({
       scale: 1,
       shown: 5,
       icons: 3,
@@ -99,7 +116,7 @@ describe("other programs' tray icons", () => {
     expect(icons.icons).toBeLessThan(12);
     expect(icons.icons).toBeGreaterThanOrEqual(KEPT_ICONS);
     // Then apps, with four icons left.
-    const apps = fitApps(dock(720, 16, 8));
+    const apps = fitApps(dock(800, 16, 8));
     expect(apps.icons).toBe(KEPT_ICONS);
     expect(apps.shown).toBeLessThan(16);
     expect(apps.shown).toBeGreaterThan(KEPT_APPS);
@@ -130,9 +147,9 @@ describe("other programs' tray icons", () => {
   it("hides no more than it takes", () => {
     const room = dock(1216, 16, 12);
     const { icons } = fitApps(room);
-    const least = Math.max(0.5, LEAST_SLOT_PX / room.slot);
+    const least = SMALL_DOCK;
     const one = 18 * room.slot + 17 * room.gap;
-    // With one more icon the slots would be too small to click.
+    // With one more icon the slots would be smaller than on an S dock.
     expect(room.free + (12 - icons - 1) * room.icon).toBeLessThan(least * one);
   });
 
@@ -151,7 +168,7 @@ describe("other programs' tray icons", () => {
           const all = fit.scale * (slots * 44 + (slots - 1) * 6) + fit.tray * long(fit.icons) + 20;
           const at = JSON.stringify({ glass, apps, with: icons, ...fit });
           expect(all, at).toBeLessThanOrEqual(glass + 0.001);
-          expect(fit.tray * 40, at).toBeGreaterThanOrEqual(LEAST_SLOT_PX);
+          expect(fit.tray * 40, at).toBeGreaterThanOrEqual(LEAST_TILE_PX);
           // Every app and icon goes behind its button first.
           if (fit.tray < 1) expect([fit.shown, fit.icons], at).toEqual([0, 0]);
         }
