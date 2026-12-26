@@ -1503,3 +1503,7 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - **KD-473 caught (S2, lane 2):** code-light-02, the dock stayed away for 10 s, pointer still at the edge. Lane 3 counted over all rounds: 3 of 128 first hides after a start, 0 of about 1,490 later. Tomorrow 80 starts, red on aae92bc8 first, then with #478. Line 110.
 - Still there, known: KD-479 (window lines through the dock's texts), KD-484 (widgets' small texts, the dock's bare signs), KD-485 now seen in Stream, Code and Night, Light and Dark.
 - KD-448 as before (lane 4, [#471](https://github.com/ZemichaelX/kaleodock-app/pull/471)): in Auto the app menu is light over the dark dock in Game, Stream, Code and Night, the calendar in Stream. The four glasses each look like themselves at the start and after coming back.
+
+**26 December, 23:45: Edit dock opens each time.** Run [52004909528](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52004909528) on installer 17933620061, four fresh starts, three openings each: 12 of 12 presses brought the panel, and each time the page had "Edit dock" under the pointer. The three misses in the filmed job were the check's (**KD-486** stays with lane 2, the cases behind it are still NOT JUDGED).
+- **KD-487:** 11 openings took 123 to 193 ms; one took 414 ms, a first one after a start. So first openings: 1 of 4 slow here, 5 of 5 in the filmed job. Limit 200.
+- NOT SEEN: how the panel reads over a page full of words. The pictures are taken while it fades in and the machine has no blur.
