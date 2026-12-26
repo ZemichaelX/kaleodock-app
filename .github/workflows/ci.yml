@@ -75,6 +75,10 @@ on:
         description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
         type: boolean
         default: false
+      look_round:
+        description: "Only this: the look round, pictures of every Scene in Light and Dark after each event, with a finished run's installer. That run's id"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -83,7 +87,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.look_round && format('-look-round-{0}', inputs.look_round) || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -113,7 +117,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -175,7 +179,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -287,7 +291,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -1620,7 +1624,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -2038,6 +2042,65 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  # Start the workflow by hand with look_round = the id of a finished run:
+  # that very installer on a desk like a real one, a picture of the whole
+  # screen after each event in every Scene, in Light and Dark, and once
+  # beside Windows' own (scripts/ci/look-round.ps1). It judges nothing: KD
+  # Tester looks at the pictures. Red: a picture could not be taken.
+  look-round:
+    name: Look round (${{ matrix.name }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the player, from the run named in look_round.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "light 1", tone: light, scenes: "desktop,focus,game,stream" }
+          - { name: "light 2", tone: light, scenes: "chill,night,code,create" }
+          - { name: "dark 1", tone: dark, scenes: "desktop,focus,game,stream" }
+          - { name: "dark 2", tone: dark, scenes: "chill,night,code,create" }
+          - { name: "beside Windows", tone: light, scenes: beside }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: Take the pictures
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+          TONE: ${{ matrix.tone }}
+          SCENES: ${{ matrix.scenes }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          $round = @{ Installer = $installer; BenchDir = (Resolve-Path bench-build).Path; OutDir = "$env:RUNNER_TEMP/look-round" }
+          if ($env:SCENES -eq 'beside') { $round.Beside = $true } else { $round.Tone = $env:TONE; $round.Scenes = $env:SCENES }
+          ./scripts/ci/look-round.ps1 @round
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-round-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/look-round/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
 
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs

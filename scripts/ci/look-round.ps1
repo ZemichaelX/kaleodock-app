@@ -1,0 +1,606 @@
+# The look round on Windows: pictures of the whole screen, one after each
+# thing that happens, on a desk like a real one, for every build before it
+# is offered to the owner. Nothing here says whether a picture is right: KD
+# Tester looks at each one and judges it (docs/tester/look-round.md). This
+# script only fails where a picture could not be taken.
+#
+# The desk: 1920 x 1200 at 125 %, or the nearest this machine has (it says
+# which); icons with names down to the lowest row, so that names lie behind
+# the dock; twelve windows of several apps, nine of them minimised; music
+# playing; the installer's own wallpapers. "Hide the dock" stands on Always,
+# since only then the dock keeps no room and names can lie behind it, so the
+# pointer rests at the screen's edge in every picture that shows the dock.
+#
+# A state is a Scene, or the Desktop with none on, in Kaleo's Light or Dark
+# (Windows' own mode set to the same). In each: the start; the dock away and
+# back three times; a light window full of words opened, then a dark one;
+# both closed; every window minimised; the wallpaper changed; the dock away
+# and back; the next Scene and back; the Island hovered, opened, closed.
+#
+# With -Beside, instead: the same desk and the same Alt+Tab, once as Windows
+# has them and once as Kaleo does.
+#
+# Beside each picture's name stands the look the dock, the Island and the
+# widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
+# and in the log as JPEG (KALEO_SHOT, base64 that begins with /9j/).
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [Parameter(Mandatory)] [string]$OutDir,
+    # Which states: the Scenes by name and "desktop", with commas between.
+    [string]$Scenes = 'desktop,focus,game,stream,chill,night,code,create',
+    [ValidateSet('light', 'dark')] [string]$Tone = 'light',
+    [switch]$Beside
+)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+public static class LookDesk {
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint which);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr SendNumbers(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr first, IntPtr second);
+
+    // The windows Alt+Tab would list, Kaleo's own and the shell's left out:
+    // the handle, the process and the title's length, never the title.
+    public static List<KeyValuePair<IntPtr, uint>> Apps() {
+        var found = new List<KeyValuePair<IntPtr, uint>>();
+        EnumWindows((hwnd, data) => {
+            int cloaked;
+            if (!IsWindowVisible(hwnd) || GetWindow(hwnd, 4) != IntPtr.Zero) return true;
+            if ((GetWindowLongW(hwnd, -20) & 0x80) != 0) return true; // WS_EX_TOOLWINDOW
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+            var title = new StringBuilder(256);
+            GetWindowTextW(hwnd, title, 256);
+            var name = new StringBuilder(128);
+            GetClassNameW(hwnd, name, 128);
+            string of = name.ToString(), says = title.ToString();
+            if (says.Length == 0 || says.StartsWith("Kaleo Dock") || of == "Progman" || of == "WorkerW" || of == "Shell_TrayWnd") return true;
+            uint id;
+            GetWindowThreadProcessId(hwnd, out id);
+            found.Add(new KeyValuePair<IntPtr, uint>(hwnd, id));
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    // The strip a hidden dock keeps is 2 px (autohide.rs, STRIP_PX): its
+    // window is clipped to it. 0 where the window has no clip.
+    public static int ClipDepth(IntPtr hwnd) {
+        RECT box;
+        return GetWindowRgnBox(hwnd, out box) < 2 ? 0 : Math.Min(box.Bottom - box.Top, box.Right - box.Left);
+    }
+    // Windows' own mode changed, told to every window as Settings does.
+    public static void TellMode() {
+        UIntPtr result;
+        SendMessageTimeoutW((IntPtr)0xFFFF, 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 2, 5000, out result);
+    }
+    // The desktop's icons set out anew in the room there is (LVM_ARRANGE).
+    public static void Arrange(IntPtr icons) {
+        UIntPtr result;
+        SendNumbers(icons, 0x1016, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
+    }
+    public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
+    public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
+}
+}
+'@
+
+$Numbers = [ordered]@{ desktop = 0; focus = 1; game = 2; stream = 3; chill = 4; night = 5; code = 6; create = 7 }
+$Other = @{ light = 'dark'; dark = 'light' }
+$SettingsFile = Join-Path $script:DataDir 'settings.json'
+$desk = Join-Path $env:RUNNER_TEMP 'look-round-desk'
+New-Item -ItemType Directory -Force -Path $OutDir, $desk | Out-Null
+$sheet = Join-Path $OutDir 'looks.txt'
+
+$script:taken = 0
+$missing = [Collections.Generic.List[string]]::new()
+$unseen = [Collections.Generic.List[string]]::new()
+function Write-NotTaken([string]$Name, [string]$Why) {
+    Write-Host "::error::NOT TAKEN $Name : $Why"
+    $missing.Add($Name)
+}
+function Write-NotSeen([string]$What) {
+    if ($unseen.Contains($What)) { return }
+    Write-Host "  NOT SEEN: $What"
+    $unseen.Add($What)
+}
+
+# --- the looks, from the dock's log
+
+# The last word on each part since the dock started, as the log had it.
+function Reset-Looks { $script:looksAt = Get-LogLength; $script:dockSays = '-'; $script:islandSays = '-'; $script:widgetsSay = [ordered]@{} }
+function Update-Looks {
+    $now = Get-LogLength
+    foreach ($line in ((Read-LogSince $script:looksAt) -split "`r?`n")) {
+        if ($line -match "glass: the dock's look (.+)$") { $script:dockSays = $Matches[1] }
+        elseif ($line -match 'island: look (.+)$') { $script:islandSays = $Matches[1] }
+        elseif ($line -match "glass: a widget's look in each tone .*?Widget\((\w+), (\w+)\).*?looks=(.+)$") { $script:widgetsSay["$($Matches[1]) $($Matches[2])"] = "$($Matches[3]) (at $script:step)" }
+    }
+    $script:looksAt = $now
+}
+function Write-Looks([string]$Name) {
+    Update-Looks
+    $lines = @("$Name", "  dock    $script:dockSays", "  Island  $script:islandSays")
+    # The core logs what each widget would take in Light and in Dark, when
+    # it works it out anew: the step's number says when. A Scene left keeps
+    # its widgets in this list. The one tone they all get together isn't in
+    # the log.
+    $lines += if ($script:widgetsSay.Count) { $script:widgetsSay.GetEnumerator() | ForEach-Object { "  widget  $($_.Key), in each tone: $($_.Value)" } } else { '  widget  -' }
+    $lines | ForEach-Object { Write-Host "  $_" }
+    Add-Content -Path $sheet -Value $lines -Encoding utf8NoBOM
+}
+
+# --- pictures
+
+$jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+$quality = New-Object Drawing.Imaging.EncoderParameters 1
+$quality.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]80)
+# Nothing on it at all: every place looked at has one colour.
+function Test-Blank($Bitmap) {
+    $first = $Bitmap.GetPixel(0, 0).ToArgb()
+    for ($y = 0; $y -lt $Bitmap.Height; $y += 40) {
+        for ($x = 0; $x -lt $Bitmap.Width; $x += 40) { if ($Bitmap.GetPixel($x, $y).ToArgb() -ne $first) { return $false } }
+    }
+    return $true
+}
+function Save-Picture([string]$Name) {
+    $bitmap = Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1))
+    try {
+        if (Test-Blank $bitmap) { throw 'the picture is one colour all over' }
+        $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $memory = New-Object IO.MemoryStream
+        $bitmap.Save($memory, $jpeg, $quality)
+        $data = [Convert]::ToBase64String($memory.ToArray())
+    } finally { $bitmap.Dispose() }
+    $script:taken++
+    $size = 12000
+    $count = [Math]::Ceiling($data.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+    }
+}
+# One step: what is done, then its picture and the looks. A step that fails
+# costs its own picture and no other.
+function Step([string]$Name, [scriptblock]$Do) {
+    $full = '{0}-{1:d2}-{2}' -f $script:state, (++$script:step), $Name
+    Write-Host "== $full"
+    try {
+        & $Do
+        Save-Picture $full
+        Write-Looks $full
+    } catch { Write-NotTaken $full "$_" }
+}
+
+# --- the dock
+
+function Get-Dock { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
+function Get-Island { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island') }
+function Test-DockAway { [KaleoCi.LookDesk]::ClipDepth((Get-Dock)) -in 1, 2 }
+function Test-DockAtRest {
+    $shadow = Get-ShadowWindow
+    -not (Test-DockAway) -and $shadow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($shadow)
+}
+function Hide-Dock {
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
+    Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
+    Start-Sleep -Milliseconds 500
+}
+# The pointer rests at the edge below the clock, the end of the dock where
+# no icon grows under it.
+function Show-Dock {
+    $screen = [KaleoCi.Native]::GetSystemMetrics(1)
+    $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+    Send-PointerTo $x ($screen - 1)
+    Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+    $glass = Get-DockGlassRect
+    if ($glass) { Send-PointerTo ($glass.Right - [int](40 * (Get-DisplayScale))) ($screen - 1) }
+    Start-Sleep -Milliseconds 1500
+    if (-not (Test-DockAtRest)) { throw 'the dock did not stay while the pointer was at the edge' }
+}
+function Read-Settings { try { Get-Content $SettingsFile -Raw | ConvertFrom-Json } catch { $null } }
+function Edit-Settings([scriptblock]$Change) {
+    $settings = Get-Content $SettingsFile -Raw | ConvertFrom-Json
+    & $Change $settings
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+function Start-LookDock {
+    Reset-Looks
+    $at = Get-LogLength
+    $script:run = Start-Dock $script:Dock
+    Wait-Until -TimeoutMs 20000 -What 'the keys' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1' } | Out-Null
+    Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+    $said = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency effects.*surfaces (solid|glass)' }) | Select-Object -Last 1
+    if ($said -notmatch 'surfaces glass\b') { throw "the dock has to start as glass here, and says: '$("$said".Trim())'" }
+}
+function Stop-LookDock {
+    if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $script:Dock $script:run.Process }
+    $script:run = $null
+}
+function Switch-Scene([string]$Scene) {
+    $key = [byte](0x30 + $Numbers[$Scene])
+    [KaleoCi.LookDesk]::Key(0x12, $false)
+    [KaleoCi.LookDesk]::Key($key, $false)
+    Start-Sleep -Milliseconds 30
+    [KaleoCi.LookDesk]::Key($key, $true)
+    [KaleoCi.LookDesk]::Key(0x12, $true)
+    $wanted = if ($Scene -eq 'desktop') { $null } else { $Scene }
+    Wait-Until -TimeoutMs 10000 -What "the Scene $Scene saved" -Condition {
+        $now = Read-Settings
+        $null -ne $now -and $now.scenes.on -eq $wanted
+    } | Out-Null
+    # Its wallpaper fades in, and the look follows it.
+    Start-Sleep -Seconds 4
+}
+
+# --- the desk
+
+function Set-Desk {
+    foreach ($size in @(1920, 1200), @(1920, 1080), @(1680, 1050)) {
+        $answer = Set-DisplayResolution $size[0] $size[1]
+        $now = Get-DisplayResolution
+        if ($now.Width -eq $size[0] -and $now.Height -eq $size[1]) { break }
+        Write-Host "  $($size -join ' x '): Windows says $answer, the screen has $($now.Width) x $($now.Height)"
+    }
+    Set-DisplayScale 125
+    Start-Sleep -Seconds 3
+    $dpi = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value))
+    Write-Host "The screen: $($now.Width) x $($now.Height) at $([int]($dpi / 0.96)) %"
+    if ($now.Width -ne 1920 -or $now.Height -ne 1200 -or $dpi -ne 120) { Write-NotSeen "1920 x 1200 at 125 %: this machine gave $($now.Width) x $($now.Height) at $([int]($dpi / 0.96)) %" }
+}
+function Get-Icons {
+    foreach ($class in 'Progman', 'WorkerW') {
+        $top = [IntPtr]::Zero
+        while (($top = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $top, $class, [NullString]::Value)) -ne [IntPtr]::Zero) {
+            $view = [KaleoCi.Native]::FindWindowExW($top, [IntPtr]::Zero, 'SHELLDLL_DefView', [NullString]::Value)
+            if ($view -ne [IntPtr]::Zero) { return [KaleoCi.Native]::FindWindowExW($view, [IntPtr]::Zero, 'SysListView32', [NullString]::Value) }
+        }
+    }
+    return [IntPtr]::Zero
+}
+# How many of the desktop's icons, name and all, lie under the dock's glass.
+function Measure-NamesUnderDock {
+    $glass = Get-DockGlassRect
+    $icons = Get-Icons
+    if (-not $glass -or $icons -eq [IntPtr]::Zero) { return 0 }
+    $item = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $all = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Children, $item)
+    return @($all | Where-Object {
+            $r = $_.Current.BoundingRectangle
+            $r.Width -gt 0 -and $r.Left -lt $glass.Right -and $r.Right -gt $glass.Left -and $r.Top -lt $glass.Bottom -and $r.Bottom -gt $glass.Top
+        }).Count
+}
+# With the dock shown. Windows' taskbar, back while no dock runs, takes the
+# lowest row's room: the icons are set out anew where none is left there.
+function Confirm-Names {
+    $under = Measure-NamesUnderDock
+    if (-not $under) {
+        [KaleoCi.LookDesk]::Arrange((Get-Icons))
+        Start-Sleep -Seconds 2
+        $under = Measure-NamesUnderDock
+    }
+    Write-Host "  desktop icons under the dock: $under"
+    if (-not $under) { Write-NotSeen "$script:state, names of desktop icons behind the dock: none lies there" }
+}
+function New-DeskFiles {
+    $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
+    foreach ($n in 1..150) {
+        $path = Join-Path ([Environment]::GetFolderPath('Desktop')) "$($names[$n % $names.Count]) $n"
+        if ($n % 5) { Set-Content -Path "$path.txt" -Value 'A file for the look round.' } else { New-Item -ItemType Directory -Force -Path $path | Out-Null }
+    }
+    [KaleoCi.LookDesk]::DesktopChanged()
+    Start-Sleep -Seconds 3
+}
+# Pictures of the user's own, copied out of Kaleo's library: Kaleo takes one
+# in there for its own. Never into $OutDir.
+function Copy-Wallpaper([string]$From, [string]$Name) {
+    $file = Get-ChildItem (Join-Path (Split-Path $script:Dock) 'wallpapers') -Filter "$From-01-*.jpg" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $file) {
+        Write-NotSeen "the real wallpapers: this installer has none for $From"
+        $file = Get-Item (Join-Path $PSScriptRoot "..\..\crates\core\src\wallpapers\test\$From-01-test-1-1920x1080.jpg")
+    }
+    $to = Join-Path $desk "$Name.jpg"
+    Copy-Item $file.FullName $to -Force
+    return $to
+}
+function Set-Mode([string]$Tone) {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $light = [int]($Tone -eq 'light')
+    Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value $light -Type DWord
+    Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value $light -Type DWord
+    Set-ItemProperty -Path $key -Name EnableTransparency -Value 1 -Type DWord
+    [KaleoCi.LookDesk]::TellMode()
+}
+# Opens an app and returns its new window, or nothing if none came.
+function Open-App([string]$File, [string[]]$Arguments = @()) {
+    $before = @([KaleoCi.LookDesk]::Apps() | ForEach-Object Key)
+    try { if ($Arguments.Count) { Start-Process $File -ArgumentList $Arguments } else { Start-Process $File } }
+    catch { Write-Host "  $File isn't here"; return }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 12000) {
+        $new = @([KaleoCi.LookDesk]::Apps() | Where-Object { $_.Key -notin $before })
+        if ($new.Count) {
+            Write-Host "  $File, $($clock.ElapsedMilliseconds) ms"
+            $script:windows.Add($new[0].Key)
+            return
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    Write-Host "  $File opened no window"
+}
+function Open-Windows {
+    Write-Host '== twelve windows'
+    $script:windows = [Collections.Generic.List[IntPtr]]::new()
+    # The machine's own consoles, out of the pictures.
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Seconds 1
+    $folders = 'Fieldnote', 'Pictures', 'Invoices' | ForEach-Object { New-Item -ItemType Directory -Force -Path (Join-Path $desk $_) }
+    $note = Join-Path $desk 'Notes.txt'
+    Set-Content -Path $note -Value (@('Fieldnote, notes for the week', '') + (1..40 | ForEach-Object { "$_. The quick brown fox jumps over the lazy dog, then reads the release notes twice." }))
+    Open-App 'charmap'
+    Open-App 'explorer' "`"$($folders[0])`""
+    Open-App 'mspaint'
+    Open-App 'cmd' '/k', 'title Build'
+    Open-App 'taskmgr'
+    Open-App 'explorer' "`"$($folders[1])`""
+    Open-App 'control'
+    Open-App 'regedit'
+    Open-App 'notepad'
+    Open-App 'msedge' '--no-first-run', '--new-window', 'about:blank'
+    Open-App 'explorer' "`"$($folders[2])`""
+    Open-App 'notepad' "`"$note`""
+    # What this machine doesn't have is made up for by plain windows.
+    foreach ($n in 1..12) {
+        if ($script:windows.Count -ge 12) { break }
+        Open-App (Get-Process -Id $PID).Path '-NoProfile', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', '#EDE6DA', '-Ink', '#1C1C20', '-Title', "`"Plan $n`"", '-Box', '500,200,700,460'
+    }
+    $apps = [KaleoCi.LookDesk]::Apps()
+    $processes = @($apps | Where-Object { $_.Key -in $script:windows } | ForEach-Object { (Get-Process -Id $_.Value -ErrorAction SilentlyContinue).Name } | Select-Object -Unique)
+    Write-Host "  $($script:windows.Count) windows of $($processes.Count) apps: $($processes -join ', ')"
+    if ($script:windows.Count -lt 12) { Write-NotSeen "twelve windows: only $($script:windows.Count) opened" }
+}
+# Nine minimised, the last three open and clear of the dock's place.
+function Set-Windows {
+    $scale = Get-DisplayScale
+    $open = [Math]::Max(0, $script:windows.Count - 3)
+    foreach ($i in 0..($script:windows.Count - 1)) {
+        $hwnd = $script:windows[$i]
+        if ($i -lt $open) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6); continue }
+        [void][KaleoCi.Native]::ShowWindow($hwnd, 9)
+        $n = $i - $open
+        [void][KaleoCi.LookDesk]::MoveWindow($hwnd, [int]((470 + 230 * $n) * $scale), [int]((110 + 120 * $n) * $scale), [int](560 * $scale), [int](380 * $scale), $true)
+        [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
+        Start-Sleep -Milliseconds 200
+    }
+    Start-Sleep -Milliseconds 800
+}
+function Open-Words([string]$Colour, [string]$Ink, [string]$Title) {
+    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Ink', $Ink, '-Title', "`"$Title`""
+    $script:words += $window
+    Wait-Until -TimeoutMs 20000 -What "the window $Title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero } | Out-Null
+    Start-Sleep -Seconds 1
+}
+function Close-Words {
+    foreach ($window in $script:words) { if (-not $window.HasExited) { $window | Stop-Process -Force } }
+    $script:words = @()
+}
+# songs.ps1's player: a song in Windows' media session, no sound.
+function Start-Music {
+    $log = Join-Path $desk 'player.txt'
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $BenchDir 'song-player.exe'))
+    $start.ArgumentList.Add($log)
+    $start.RedirectStandardInput = $true
+    $start.UseShellExecute = $false
+    $script:player = [Diagnostics.Process]::Start($start)
+    Wait-Until -TimeoutMs 10000 -What 'the player' -Condition { (Test-Path $log) -and (Read-FileFrom $log 0) -match '(?m) ready\s*$' } | Out-Null
+    foreach ($line in 'open', 'at 60000 3600000', 'song 7', 'play') { $script:player.StandardInput.WriteLine($line) }
+    $script:player.StandardInput.Flush()
+}
+
+# --- the round
+
+# A Scene is come to by its key, as a user does, which gives it its widgets
+# and apps, and then the dock starts in it.
+function Start-State([string]$Scene) {
+    [KaleoCi.Walls]::Set($script:own[$Tone], 4)
+    Set-Windows
+    if ($Scene -ne 'desktop') {
+        Start-LookDock
+        Switch-Scene $Scene
+        Stop-LookDock
+    }
+    Start-LookDock
+}
+function Get-IslandPoint {
+    $island = Get-Island
+    if ($island -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($island)) { throw 'the Island is not on screen' }
+    $rect = Get-WindowRect $island
+    return @([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 20 * (Get-DisplayScale)))
+}
+function Test-State([string]$Scene) {
+    $script:state = "$Scene-$Tone"
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    try {
+        Start-State $Scene
+        Step 'start' { Show-Dock; Confirm-Names }
+        foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
+        Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
+        Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
+        Step 'both-closed' { Hide-Dock; Close-Words; Start-Sleep -Seconds 1; Show-Dock }
+        Step 'all-minimised' {
+            Hide-Dock
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-Sleep -Seconds 1
+            Show-Dock
+        }
+        # The dock stays on screen while its wallpaper changes under it.
+        Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$Tone]], 4); Start-Sleep -Seconds 4 }
+        Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
+        $names = @($Numbers.Keys)
+        $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
+        Step "to-$next" { Switch-Scene $next; Show-Dock }
+        Step "back-to-$Scene" { Switch-Scene $Scene; Show-Dock }
+        Step 'island-hovered' { Hide-Dock; $at = Get-IslandPoint; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+        Step 'island-open' {
+            $since = Get-LogLength
+            $at = Get-IslandPoint
+            Send-Click $at[0] $at[1]
+            Wait-Until -TimeoutMs 5000 -What "the Island's panel" -Condition { (Read-LogSince $since) -match 'island: panel opened' } | Out-Null
+            Start-Sleep -Milliseconds 1200
+        }
+        Step 'island-closed' {
+            [KaleoCi.LookDesk]::Key(0x1B, $false)
+            [KaleoCi.LookDesk]::Key(0x1B, $true)
+            Hide-Dock
+            Start-Sleep -Seconds 1
+            Show-Dock
+        }
+        if ($Scene -ne 'desktop') { Switch-Scene 'desktop' }
+        Stop-LookDock
+    } catch {
+        Write-NotTaken "$script:state after $script:taken pictures in all" "$_"
+        Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $_" }
+    } finally {
+        Close-Words
+        # Whatever broke off, the next state starts from the Desktop.
+        if ($script:run) { try { Stop-LookDock } catch { Write-Host "  the dock did not quit: $_"; $script:run.Process | Stop-Process -Force -ErrorAction SilentlyContinue; $script:run = $null } }
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+        Write-Host '::endgroup::'
+    }
+}
+
+# Alt+Tab held, one step on, and let go again without switching.
+function Step-AltTab([string]$Name) {
+    Step $Name {
+        [KaleoCi.LookDesk]::Key(0x12, $false)
+        [KaleoCi.LookDesk]::Key(0x09, $false)
+        [KaleoCi.LookDesk]::Key(0x09, $true)
+        Start-Sleep -Milliseconds 2000
+    }
+    foreach ($key in 0x1B, 0x12) { [KaleoCi.LookDesk]::Key($key, $false); [KaleoCi.LookDesk]::Key($key, $true) }
+    Start-Sleep -Seconds 1
+}
+function Test-Beside([string]$Tone) {
+    $script:state = "beside-$Tone"
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    try {
+        [KaleoCi.Walls]::Set($script:own[$Tone], 4)
+        Set-Windows
+        Reset-Looks
+        Step 'desk-windows' { Start-Sleep -Seconds 2 }
+        Step-AltTab 'alt-tab-windows'
+        Set-Windows
+        Edit-Settings { param($s) $s | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force }
+        Start-LookDock
+        Step 'desk-kaleo' { Show-Dock; Confirm-Names }
+        Step 'desk-kaleo-dock-away' { Hide-Dock }
+        $since = Get-LogLength
+        Step-AltTab 'alt-tab-kaleo'
+        if (-not ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown')) { Write-NotTaken "$script:state alt-tab-kaleo" "the picture has Windows' own Alt+Tab: the dock logged none of its own" }
+        Stop-LookDock
+    } catch { Write-NotTaken "$script:state" "$_" } finally {
+        if ($script:run) { $script:run.Process | Stop-Process -Force -ErrorAction SilentlyContinue; $script:run = $null }
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+        Write-Host '::endgroup::'
+    }
+}
+# Kaleo's settings for one tone: the Clear glass, always hiding, and music
+# and the Focus timer in the dock, as on the owner's PC.
+function Set-StartSettings([string]$Tone) {
+    Edit-Settings {
+        param($settings)
+        $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
+        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = $Tone }) -Force
+        $widgets = [pscustomobject]@{
+            items = @(
+                [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'focus'; size = 'S'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'clock'; size = 'S'; x = 24; y = 204 }
+                [pscustomobject]@{ id = 4; kind = 'memory'; size = 'S'; x = 204; y = 204 }
+            )
+            dock = @(1, 2)
+        }
+        $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $widgets -Force
+        # The toast that comes once per PC with the first Scene by its key.
+        $settings.scenes | Add-Member -NotePropertyName keyHint -NotePropertyValue $true -Force
+    }
+    $script:start = Get-Content $SettingsFile -Raw
+    $settings = Read-Settings
+    Write-Host "Kaleo's settings: glass $($settings.glass | ConvertTo-Json -Compress), hide $($settings.dock.hide), dock size $($settings.dock.size), edge $($settings.dock.edge)"
+    Set-Mode $Tone
+}
+
+$script:run = $null
+$script:player = $null
+$script:words = @()
+$clock = [Diagnostics.Stopwatch]::StartNew()
+try {
+    Set-Desk
+    $null = Install-Dock $Installer
+    $script:Dock = Find-InstalledDock
+    Invoke-WarmUpIfSkipped $script:Dock | Out-Null
+    $env:KALEO_LOG = 'debug'
+    # No graphics card here, so a dock left to itself is solid (KD-071).
+    # This is its glass without Windows' blur.
+    $env:KALEO_BLUR = 'off'
+    Set-AnimationEffects $true
+    $first = Start-Dock $script:Dock
+    Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
+    Stop-Dock $script:Dock $first.Process
+    $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
+    New-DeskFiles
+    Open-Windows
+    Start-Music
+    Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
+    if ($Beside) {
+        foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }
+    } else {
+        Set-StartSettings $Tone
+        foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) {
+            if (-not $Numbers.Contains($scene)) { Write-NotTaken $scene 'no such Scene'; continue }
+            Test-State $scene
+            Write-Host "  $scene done after $([int]$clock.Elapsed.TotalSeconds) s in all"
+        }
+    }
+} catch {
+    Write-NotTaken 'the round itself' "$_"
+} finally {
+    Remove-Item Env:\KALEO_LOG, Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    if ($script:player -and -not $script:player.HasExited) { $script:player.Kill() }
+}
+
+# What no picture from here shows, whatever it looks like.
+Write-NotSeen "the dock's glass on a graphics card, with Windows' blur behind panels and menus: this machine has no card, and the blur is off on purpose"
+Write-NotSeen "a real screen's colours, HDR, a second screen, and anything that moves: these are still pictures"
+Write-NotSeen "the user's own apps (Spotify, Discord, Chrome with pages) and their icons in the tray"
+Write-NotSeen "the pointer: Windows leaves it out of a picture of the screen"
+Write-Host ''
+Write-Host "NOT SEEN here, $($unseen.Count):"
+$unseen | ForEach-Object { Write-Host "  $_" }
+Add-Content -Path $sheet -Value (@('', 'NOT SEEN here:') + @($unseen | ForEach-Object { "  $_" })) -Encoding utf8NoBOM
+Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" })"
+if ($missing.Count) { exit 1 }
