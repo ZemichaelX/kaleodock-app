@@ -1020,3 +1020,10 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 12:50: two new pieces before launch, in the build after this one.** KD-417 Edit dock (lane 2) and KD-418 Alt+Tab, wider and with the mouse (lane 3). Brief: docs/edit-dock-and-alt-tab.md on branch orchestrator/edit-dock-and-alt-tab (17efc1c8). Passed on to the Lead and both lanes. Pictures first, then the orchestrator's word, then the wiring. Goal: read and green on Windows by 28 December, 18:00; so finished heads by the evening of the 27th. For the owner's PC: lines 90 and 91. Next free number: KD-419.
 
 **26 December, 12:55: KD-416, c7f0a61d taken back.** Its own Checks job (160552090203) is red for a real fault: the grey waiting rows can come out in the accent blue, depending on the order the stylesheets load. My film loaded only some of them and didn't show it; I named the head before that job was through. From now on no head is named before its Checks job is. Lane 3 mends it with the glide as it is. The one-step version (bc6bc35a) stays ready, not used.
+
+**26 December, 13:00: site pull request 53 is live and looked at.** Four of its pictures compared with main, the same files; the start page opened at eight sizes, Light and Dark, and five more looks at Scenes (Chill, Stream, Code). Nothing cut at the side, no failed request. At 1024x768 the key hint lies over the lower half of the petals (tablets, after launch).
+
+**#418's Design run 51917987095 (91bfc617) is green and read.** 0 failed.
+- **KD-401 PASSED:** every start's first picture is there, looks count only once Windows' taskbar is gone. Starts 2 to 10 took the kept ink before the dock was drawn and kept it (34 at first, 34 at the end).
+- **Still NOT JUDGED:** the first start after the PC came up (KD-357, line 73, lane 4: two restarts), and the glass of 179 surfaces, as in the runs before (lines 15, 28, 77).
+- **Pictures:** 496. Compared with next's run by program: 322 the same, 24 new, 150 differ. The new ones and the largest differences opened: other wallpaper blots, clocks and windows behind; nothing new broken.
