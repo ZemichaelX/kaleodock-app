@@ -936,3 +936,11 @@ Each finding held against the code of a6c0bf9f:
 | KD-408 | S3 | File Explorer's "New window" and middle click open nothing new with a Home window open | Likely: the launch is always shell:AppsFolder and the app's id, and the wish for another window never reaches it. That Windows then shows the open Home window is what the PC did | Lane 3 |
 | KD-409, 410, 412 | S4 | The last of 21 icons over the arrow; running apps between Create's pins; letters for a second | See the after-launch list | After launch |
 | KD-411 | S4 | Names of desktop icons show through the dock with Hide on Always | Part of KD-404's mend | Lane 4 |
+
+**The owner's own look, 26 December, 10:42 to 10:53, with a video:**
+
+- **KD-405, S2, is real, and its cause is found (orchestrator, from the log; held against the code).** With Hide on Always the dock keeps no room, so an ordinary maximised window fills the screen and Windows says "busy (full screen)". shell_says_fullscreen (crates/core/src/cover.rs) takes that word when no overlay runs, and the test on line 706 asked for it. For two minutes the dock came in under the window. The Windows check has this very window (full-screen.ps1, Test-Frame) and was green because the test machine's Windows doesn't say busy there: a hole in our check. To be looked at with the mend: a Store app in full screen, which may look like an ordinary maximised window; not proven.
+- **KD-404, S2, is confirmed:** clock, tray, Island chip and timer dark on dark over a dark window, and the window's words sharp through the dock.
+- **KD-414, S3, before launch, new:** the dock leaves 0.8 s after the pointer, measured twice in the video; decided: 0.3 s. The slide of 0.2 s and the return after a window has gone stay.
+- **KD-403** stays NOT JUDGED until the next look at the owner's PC.
+- **Go-aheads:** the rehearsal once more (lane 5), #418's Design run once more on 91bfc617 (the Lead). The next landing: KD-404, 405, 414, #418, #421, then a build for the owner's PC.
