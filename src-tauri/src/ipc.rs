@@ -1747,7 +1747,8 @@ pub struct SwitcherItem {
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
     /// Windows draws the window's live picture in the box left for it.
-    /// Otherwise (it is minimised) the box holds the icon, large.
+    /// Otherwise (it is minimised, and Windows has none) the box holds the
+    /// icon, large.
     pub picture: bool,
     /// That box, in DIP, in the window's own shape.
     pub width: u32,
@@ -1806,14 +1807,14 @@ pub struct SwitcherView {
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
 /// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-/// boxes for the windows' pictures.
+/// boxes for the windows' pictures, `page_ms` after it heard of it.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height, boxes);
+    crate::switcher::drawn(seq, width, height, boxes, page_ms);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, boxes);
+    let _ = (seq, width, height, boxes, page_ms);
 }
 
 /// The pointer moved on the switcher's card of window `id`, or pressed it
@@ -7919,13 +7920,14 @@ pub struct PxRect {
 }
 
 /// One window in the previews: its tile, and where DWM draws its live
-/// thumbnail (the UI leaves that part clear; for a minimised window it
-/// shows the app's icon there instead).
+/// thumbnail (the UI leaves that part clear).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewTile {
     pub id: String,
     pub title: String,
+    /// It is minimised and Windows has no picture of it: the app's icon is
+    /// in the thumbnail's place.
     pub minimized: bool,
     pub frame: PxRect,
     pub thumb: PxRect,
