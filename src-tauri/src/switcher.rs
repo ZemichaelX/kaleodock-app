@@ -23,8 +23,10 @@
 //! pointer is on, and a card that comes to lie under a resting one is not
 //! chosen, by where Windows says the pointer is ([`SLOP`]).
 //!
-//! What is behind the card is read before it shows, as for every popup
-//! (`tone::look_behind`), and the look is kept while it is open.
+//! What is behind the card is read before it shows, as for every popup, and
+//! the look is kept while it is open. The reading goes on beside the page's
+//! work, which starts in the look of the last time (KD-439): one after the
+//! other they take longer than the 250 ms there are on a slow day.
 //!
 //! Everything here runs on the main thread, where the window lives. Window
 //! titles are shown, never logged.
@@ -101,6 +103,31 @@ struct Now {
     pictures: HashMap<String, Picture>,
 }
 
+/// When each step on the way to the screen was done, in ms after the Tab.
+#[derive(Default)]
+struct Took {
+    /// The key was with the UI thread.
+    queued: u64,
+    /// The windows were listed.
+    listed: u64,
+    /// The popups' window was taken from what had it.
+    claimed: u64,
+    /// The page was told.
+    told: u64,
+    /// The window was on the screen, clipped, at its largest.
+    window: u64,
+    /// What is behind it was read: until then its look is a guess.
+    toned: Option<u64>,
+    /// The page had the first cards laid out.
+    laid_out: Option<u64>,
+    /// How much of that the page counted itself, from hearing of it.
+    page: u32,
+    /// It could have shown: laid out in the look that was read.
+    ready: Option<u64>,
+    /// Not in the look it guessed: the page drew it twice.
+    relooked: bool,
+}
+
 struct Open {
     list: SwitchList,
     kept: HashMap<String, Kept>,
@@ -121,17 +148,20 @@ struct Open {
     /// made the choice. A key takes the choice back.
     rested: (i32, i32),
     pointed: bool,
+    /// When Tab went down, by the hook: what is slow counts from there, as
+    /// the hook's own 250 ms do.
     at: Instant,
     /// Which Alt+Tab it is, as the hook counts them.
     opening: u32,
-    /// How long the UI took to lay the first cards out.
-    laid_out: Option<Duration>,
+    /// How long each step took, for the log.
+    took: Took,
     /// On screen at its laid-out size.
     revealed: bool,
     /// Alt was up at the last look ([`LOOK_AT_ALT`]). Up twice, the release
     /// isn't on its way any more.
     alt_up: bool,
-    /// Laid out before [`QUICK_SWITCH`] had passed: shown when it has.
+    /// Laid out before [`QUICK_SWITCH`] had passed or what is behind it was
+    /// read: shown when both are so.
     pending: Option<Laid>,
     moved: u32,
 }
@@ -141,6 +171,8 @@ struct Switcher {
     seq: u32,
     open: Option<Open>,
     shadow: SurfaceShadow,
+    /// What it looked like the last time: the guess for the next one.
+    last_look: Option<GlassLook>,
 }
 
 thread_local! {
@@ -171,6 +203,7 @@ pub fn init(hwnd: HWND) {
                 seq: 0,
                 open: None,
                 shadow: SurfaceShadow::default(),
+                last_look: None,
             });
         }
     });
@@ -181,10 +214,10 @@ pub fn current() -> Option<SwitcherView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
 }
 
-/// A key the hook took for the switcher of `opening`. Main thread.
-pub fn key(key: SwitchKey, opening: u32) {
+/// A key the hook took `at` for the switcher of `opening`. Main thread.
+pub fn key(key: SwitchKey, opening: u32, at: Instant) {
     with_switcher(|switcher| match key {
-        SwitchKey::Open { back } => switcher.open(back, opening),
+        SwitchKey::Open { back } => switcher.open(back, opening, at),
         SwitchKey::Cancel => {
             if switcher.open.is_some() {
                 info!("shortcuts: Alt+Tab cancelled");
@@ -206,11 +239,17 @@ pub fn key(key: SwitchKey, opening: u32) {
 }
 
 /// The UI laid `seq` out at `width` x `height` (DIP): sized, placed and
-/// revealed, centred on the dock's screen.
-pub fn drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+/// revealed, centred on the dock's screen. `page_ms`: since it heard of it.
+pub fn drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(feature = "bench")]
     crate::bench::alt_tab_late();
     with_switcher(|switcher| {
+        if let Some(open) = switcher.open.as_mut()
+            && open.took.laid_out.is_none()
+        {
+            open.took.laid_out = Some(ms(open.at.elapsed()));
+            open.took.page = page_ms;
+        }
         switcher.reveal(Laid {
             seq,
             size: (width, height),
@@ -345,9 +384,27 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
     }
 }
 
+/// Reads the screen at `rect`, behind the switcher of `opening`, off this
+/// thread, while the page lays the cards out. The switcher's own window
+/// isn't in the way: it is clipped to one clear pixel until it is revealed,
+/// which waits for this.
+fn read_behind(opening: u32, rect: Rect, scale: f64) {
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let seen = crate::tone::read_behind(rect, scale, "switcher");
+        if let Some(app) = APP.get() {
+            let _ = app.run_on_main_thread(move || {
+                with_switcher(|switcher| switcher.toned(opening, rect, seen));
+            });
+        }
+    }));
+}
+
 impl Switcher {
-    fn open(&mut self, back: bool, opening: u32) {
-        let at = Instant::now();
+    fn open(&mut self, back: bool, opening: u32, at: Instant) {
+        let mut took = Took {
+            queued: ms(at.elapsed()),
+            ..Took::default()
+        };
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
@@ -360,12 +417,14 @@ impl Switcher {
         let total = windows.len();
         let sizes: Vec<Size> = windows.iter().map(|window| kept[&window.id].size).collect();
         let list = SwitchList::new(windows, None, back);
+        took.listed = ms(at.elapsed());
         let Some(covered) = popups::claim(Role::Switcher) else {
             return;
         };
         if covered {
             popup::settle();
         }
+        took.claimed = ms(at.elapsed());
         info!(
             windows = total,
             minimised_pictures = away,
@@ -379,7 +438,16 @@ impl Switcher {
             height: f64::from(area.height()) / dock.scale,
         };
         let most = centred(area, room.most(&sizes), dock.scale);
-        let look = crate::tone::look_behind(most, dock.scale, "switcher");
+        let solid = crate::tone::solid_look();
+        if solid.is_none() {
+            read_behind(opening, most, dock.scale);
+        }
+        // Solid, it looks the same whatever is behind it.
+        took.toned = solid.map(|_| 0);
+        let look = solid.or(self.last_look).unwrap_or_else(|| GlassLook {
+            dark: crate::tone::current().is_dark(),
+            guard: 0,
+        });
         self.open = Some(Open {
             list,
             kept,
@@ -394,20 +462,51 @@ impl Switcher {
             pointed: false,
             at,
             opening,
-            laid_out: None,
+            took,
             revealed: false,
             alt_up: false,
             pending: None,
             moved: 0,
         });
+        // Told first: the page lays the cards out while the window gets ready,
+        // and how large that is changes nothing for them.
+        self.publish();
+        let told = ms(at.elapsed());
         popup::veil(self.hwnd);
         if let Err(err) = popup::place(self.hwnd, most) {
             warn!(%err, "switcher: could not place the window");
         }
         popup::show(self.hwnd);
         popups::blur(true);
-        self.publish();
-        debug!(told_ms = ms(at.elapsed()), "switcher: the UI was told");
+        if let Some(open) = self.open.as_mut() {
+            open.took.told = told;
+            open.took.window = ms(at.elapsed());
+        }
+    }
+
+    /// The screen behind the switcher of `opening`, at `rect`, was read. In
+    /// another look than the guess the page draws it once more before any of
+    /// it shows.
+    fn toned(&mut self, opening: u32, rect: Rect, seen: crate::tone::Seen) {
+        let open = self.open.as_mut();
+        let Some(open) = open.filter(|open| open.opening == opening && open.took.toned.is_none())
+        else {
+            return;
+        };
+        // Solid since: nothing behind it counts any more.
+        let look =
+            crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "switcher", seen));
+        open.took.toned = Some(ms(open.at.elapsed()));
+        self.last_look = Some(look);
+        if open.look != look {
+            open.look = look;
+            open.took.relooked = true;
+            // What is laid out by now is in the look of before.
+            open.pending = None;
+            self.publish();
+        } else if let Some(laid) = open.pending.take() {
+            self.reveal(laid);
+        }
     }
 
     /// Tells the UI what to show now.
@@ -428,9 +527,11 @@ impl Switcher {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        if open.laid_out.is_none() {
-            open.laid_out = Some(open.at.elapsed());
+        if open.took.toned.is_none() {
+            open.pending = Some(laid);
+            return;
         }
+        open.took.ready.get_or_insert(ms(open.at.elapsed()));
         let early = QUICK_SWITCH.saturating_sub(open.at.elapsed());
         if !open.revealed && !early.is_zero() {
             // A quick Alt+Tab shows nothing: wait until it can't be one.
@@ -444,7 +545,19 @@ impl Switcher {
         if !open.revealed && !kaleo_core::win::shortcut_keys::switcher_shown(open.opening) {
             // Windows has the keys, or Alt is up: what closes this one is on
             // its way here, and nothing of it shows until then.
-            info!("shortcuts: Alt+Tab was laid out too late to show");
+            info!(
+                queued_ms = open.took.queued,
+                listed_ms = open.took.listed,
+                claimed_ms = open.took.claimed,
+                told_ms = open.took.told,
+                window_ms = open.took.window,
+                toned_ms = open.took.toned.unwrap_or_default(),
+                laid_out_ms = open.took.laid_out.unwrap_or_default(),
+                page_ms = open.took.page,
+                relooked = open.took.relooked,
+                now_ms = ms(open.at.elapsed()),
+                "shortcuts: Alt+Tab was laid out too late to show"
+            );
             return;
         }
         let due_ms = ms(open.at.elapsed());
@@ -480,10 +593,20 @@ impl Switcher {
         };
         crate::popup_blur::shows(self.hwnd, pictures, first);
         if first {
+            // All in ms after the Tab, but for the page's own.
             info!(
                 seq,
                 cards = laid.boxes.len(),
-                laid_out_ms = ms(open.laid_out.unwrap_or_default()),
+                queued_ms = open.took.queued,
+                listed_ms = open.took.listed,
+                claimed_ms = open.took.claimed,
+                told_ms = open.took.told,
+                window_ms = open.took.window,
+                toned_ms = open.took.toned.unwrap_or_default(),
+                laid_out_ms = open.took.laid_out.unwrap_or_default(),
+                page_ms = open.took.page,
+                relooked = open.took.relooked,
+                ready_ms = open.took.ready.unwrap_or_default(),
                 due_ms,
                 placed_ms,
                 shown_ms,
