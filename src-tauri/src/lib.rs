@@ -26,6 +26,8 @@ mod bench;
 #[cfg(windows)]
 mod calendar;
 #[cfg(windows)]
+mod desktop_names;
+#[cfg(windows)]
 mod dock;
 #[cfg(windows)]
 mod dock_behind;

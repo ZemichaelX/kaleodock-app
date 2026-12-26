@@ -3,10 +3,12 @@
 // the pages over the wallpaper (the dock; the widgets; the Island and the
 // toast) Frost's blurred wallpaper as custom properties. The dock also gets
 // how much guard it needs (`data-guarded`, `--kd-guard`) and how much help
-// its texts do (`data-help`, `--kd-help`, styles/legible.css). The rules that use
+// its texts do (`data-help`, `--kd-help`, styles/legible.css), and whether
+// they lie on the name of a desktop icon (`data-backed`). The rules that use
 // them are in styles/glass.css. Each widget and popup, the Island and the
 // toast are told their own guard, and Windows blurs behind a popup, so it
 // needs no picture.
+import { addCovers } from "./cover";
 import type { FrostView, GlassView } from "../ipc/bindings";
 
 /** Where the glass comes from: the core, or a fake in tests. */
@@ -76,11 +78,15 @@ export async function followGlass(
       };
       percent("data-guarded", "--kd-guard", glass.guardDock);
       percent("data-help", "--kd-help", glass.helpDock ?? 0);
+      // Over an icon's name its texts are in full ink too.
+      if (glass.dockBacked) set(root, "data-help", true);
+      set(root, "data-backed", glass.dockBacked ?? false);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;
     void readFrost();
   };
+  if (over === "widgets") addCovers(root.ownerDocument);
   await source.onGlass((glass) => {
     seen.event = true;
     apply(glass);

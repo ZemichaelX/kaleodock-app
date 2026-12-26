@@ -226,7 +226,8 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-size={item.size}
             data-tone={item.look ? (item.look.dark ? "dark" : "light") : undefined}
             data-guarded={item.look?.guard ? "" : undefined}
-            data-help={item.look?.help ? "" : undefined}
+            data-help={item.look?.help || item.look?.backed ? "" : undefined}
+            data-backed={item.look?.backed ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
             data-arriving={turn >= 0 ? "" : undefined}
             data-widget={item.id}

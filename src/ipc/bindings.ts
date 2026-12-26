@@ -3199,6 +3199,8 @@ export type GlassView = {
 	guardDock: number,
 	/**  The help the dock's texts need (`WidgetLook::help`). */
 	helpDock?: number,
+	/**  A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`). */
+	dockBacked?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -7060,6 +7062,11 @@ export type WidgetLook = {
 	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
 	 */
 	help?: number,
+	/**
+	 *  A desktop icon's name lies behind a text of it, and is covered there
+	 *  (`kaleo_core::glass::names`).
+	 */
+	backed?: boolean,
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

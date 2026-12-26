@@ -1,4 +1,5 @@
 mod clear;
+mod names;
 mod popups;
 mod stripes;
 

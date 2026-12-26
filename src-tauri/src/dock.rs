@@ -1730,6 +1730,7 @@ impl DockController {
         self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
+        crate::desktop_names::dock_over(&self.app, self.settings.hide != DockHide::Never);
         let beside = area_beside(placed.monitor, self.edge, placed.layout.reserved());
         // Before the taskbar is hidden Windows still counts its room, not
         // the dock's: the widgets go where they will be, as the dock does.

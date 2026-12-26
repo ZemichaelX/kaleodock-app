@@ -1019,6 +1019,30 @@ the core works out, with full ink in place of faint ink and the wells in the
 glass's own colour. Where the texts read as they are, as in Auto over a plain
 picture, there is none of it.
 
+**A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
+Windows draws the names sharp, and on many PCs nothing blurs them behind
+clear glass. Where one lies behind a text, what is right behind the text
+covers it (`dockBacked`, `WidgetLook::backed`, `data-backed`): 95% of the
+glass's own colour, so the name stands out by 1.3:1 at most and full ink
+reads. In the dock any icon behind its glass covers under every tile, each in
+its own shape, the clock's too, so none stands out; on a widget an icon behind
+one of its lines gives one calm shape behind each block of text
+(`src/glass/cover.ts`). The glass between stays clear. Only for Clear and
+Prism on the bare desktop: over a window the rule above holds.
+
+Where the icons are is asked of the shell (`win::desktop_icons`,
+`IFolderView`): places only, never a name, on a thread of its own with 2 s at
+most, so neither the main thread nor a reveal waits. No answer means an icon
+may be anywhere. It is asked when the dock is placed (start, screen, scale,
+edge, Explorer's restart), at each reveal, when the glass changes, and a
+quarter of a second after the desktop's own window says an icon came, went,
+moved or was hidden (an event hook on that one thread). "Show desktop icons"
+off means no icons; with Hide on Never Windows keeps them clear of the dock.
+Nothing polls; without an answer it asks again five times, 3 s apart, and
+then waits for the next of these. Windows has no event for a new icon spacing
+alone; the next reveal hears of it. The log says how many icons, how long it
+took and how much is covered, never a name.
+
 Not covered: a window that changes what it draws without moving (a page
 scrolled from dark to light under a dock that shows); a dock that has not
 been away yet (with "When a window is in the way" it starts over the desktop

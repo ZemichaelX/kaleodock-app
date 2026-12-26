@@ -2330,6 +2330,10 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::TextLook::help`); 0 is none.
     #[specta(optional)]
     pub help: u8,
+    /// A desktop icon's name lies behind a text of it, and is covered there
+    /// (`kaleo_core::glass::names`).
+    #[specta(optional)]
+    pub backed: bool,
 }
 
 /// How the user's regional format counts the calendar.

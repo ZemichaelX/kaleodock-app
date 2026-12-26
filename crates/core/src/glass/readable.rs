@@ -224,6 +224,21 @@ impl Surface {
         boxed
     }
 
+    /// Where its texts are on the screen: each line of a widget, and the
+    /// whole glass of the dock.
+    fn text_boxes(&self) -> Vec<Rect> {
+        match &self.shows {
+            Shows::Dock(..) => vec![self.area],
+            Shows::Widget(_, size) => {
+                let scale = f64::from(self.area.width()) / f64::from(size.dip().0);
+                self.lines(scale)
+                    .into_iter()
+                    .map(|(_, line)| line)
+                    .collect()
+            }
+        }
+    }
+
     /// Any of its texts, anywhere in `area`.
     fn anywhere(&self, area: Rect, scale: f64) -> Vec<(Vec<usize>, Rect)> {
         let nths = self.shows.nths();
@@ -1032,6 +1047,24 @@ impl Desk {
             Shows::Widget(..) => tones(self.glass, self.tone),
         };
         self.look_on(On::of(self.glass, true), surface, &tones)
+    }
+
+    /// Whether the name of one of the desktop's `icons` lies behind a text of
+    /// `surface` and shows through its glass (KD-462): then what is right
+    /// behind the texts covers it. In the dock any icon behind its glass
+    /// counts, as all its tiles look alike. Not over a window, which covers
+    /// the desktop itself. `icons` in physical pixels; `None` where Windows
+    /// didn't say.
+    #[must_use]
+    pub fn over_names(
+        &self,
+        behind: &Behind,
+        surface: &Surface,
+        pictured: bool,
+        icons: Option<&[Rect]>,
+    ) -> bool {
+        let bare = matches!(behind, Behind::Wallpaper | Behind::Seen(_, None));
+        bare && self.shows_through(pictured) && super::names::behind(icons, &surface.text_boxes())
     }
 
     fn look_on(&self, on: On, surface: &Surface, tones: &[Tone]) -> TextLook {
