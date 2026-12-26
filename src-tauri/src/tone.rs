@@ -500,7 +500,7 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         let look = desk_look(crate::glass::settings(), behind, apps_dark);
         let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
         let Request { monitor, area } = request;
-        let again = crate::glass::looked(app, &sampler, monitor, area, tone, apps_dark);
+        let again = crate::glass::looked(app, &sampler, monitor, area, tone);
         // The fine copy is the glass's, while it makes the desk; never kept.
         sampler.forget_fine();
         let toned = CURRENT.swap(code(tone), Ordering::SeqCst) != code(tone);
@@ -578,6 +578,10 @@ fn apply(app: &AppHandle, tone: Option<Tone>) {
     }
     settle_dock(app, None);
     crate::widgets::desk_changed();
+    // They lie over whatever is there, and read the screen for it: over the
+    // bare desktop that is a new picture now (KD-441).
+    crate::island::desk_changed();
+    crate::notifications::desk_changed();
 }
 
 fn give(window: &WebviewWindow, tone: Tone) {
@@ -694,6 +698,7 @@ pub fn solid_look() -> Option<GlassLook> {
     crate::solid::wanted().then(|| GlassLook {
         dark: current().is_dark(),
         guard: 0,
+        help: 0,
     })
 }
 
@@ -739,6 +744,7 @@ fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> 
     let look = GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
+        help: look.help,
     };
     Seen { cell, cells, look }
 }

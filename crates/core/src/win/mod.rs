@@ -14,6 +14,7 @@ pub mod clipboard;
 pub mod clock;
 pub mod cover;
 pub mod cpu;
+pub mod desktop_icons;
 pub mod desktop_layer;
 pub mod dpapi;
 pub mod drop_target;
