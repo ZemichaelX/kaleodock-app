@@ -232,6 +232,15 @@ pub fn fit((width, height): (i32, i32), space: Rect) -> Rect {
     }
 }
 
+/// Whether what Windows has of a minimised window, `source` pixels large, is
+/// the window's picture: at least half of its restored size, `own`, each
+/// way. Less is what stands for it, as wide and high as a title bar.
+#[must_use]
+pub fn is_whole(source: (i32, i32), own: (i32, i32)) -> bool {
+    let most = |source: i32, own: i32| own > 0 && i64::from(source) * 2 >= i64::from(own);
+    most(source.0, own.0) && most(source.1, own.1)
+}
+
 /// One notch of a mouse wheel, in Windows' units (`WHEEL_DELTA`).
 pub const NOTCH: i32 = 120;
 
@@ -284,6 +293,20 @@ mod tests {
             right: left + 44,
             bottom: 1054,
         }
+    }
+
+    /// KD-440: a minimised window shows its picture, if Windows has one.
+    #[test]
+    fn a_title_bar_is_no_picture_of_a_window() {
+        let own = (1200, 800);
+        assert!(is_whole((1200, 800), own));
+        // Without the invisible borders, or maximised before.
+        assert!(is_whole((1186, 793), own));
+        assert!(is_whole((1920, 1040), own));
+        assert!(!is_whole((160, 28), own));
+        assert!(!is_whole((1200, 31), own));
+        assert!(!is_whole((0, 0), own));
+        assert!(!is_whole((160, 28), (0, 0)));
     }
 
     #[test]

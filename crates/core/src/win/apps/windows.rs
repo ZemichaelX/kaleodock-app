@@ -266,7 +266,9 @@ fn is_top_level(hwnd: HWND) -> bool {
     root == hwnd
 }
 
-fn is_minimized(hwnd: HWND) -> bool {
+/// Whether the window is minimised now.
+#[must_use]
+pub fn is_minimized(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle.
     unsafe { IsIconic(hwnd) }.as_bool()
 }
