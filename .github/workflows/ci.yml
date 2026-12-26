@@ -1096,6 +1096,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
