@@ -953,3 +953,12 @@ Each finding held against the code of a6c0bf9f:
 - **The script for the owner's PC** (memory.ps1 -Steps, about 5 minutes) reads figures only and sends nothing. At 53271bf7 it also reads after the pointer has been over the dock once: what falls there is the hole, what stays is held by a process. About 6 minutes, with the owner now, in lane 5's chat.
 
 **KD-407's mend, [#429](https://github.com/ZemichaelX/kaleodock-app/pull/429) at c9e1e8ea, on top of #424:** read, right. The order goes by when each window was last in front, then windows not used since the start, minimised ones last. kaleo-core's 1,246 tests pass here. Not run on Windows; its new scenario alt-tab-always-on-top lets Windows' own Alt+Tab take the same steps first. Open: the PC test saw the always-on-top window chosen, which the old code does only with two of them.
+
+**The orchestrator, 26 December, 11:09, and the mend for KD-405 so far:**
+
+- **The next landing:** KD-404, 405, 414, #418, #421, with #424 (the Lead reads it first), #425, #426 and #429; KD-406 and KD-408 only if I have read them by 14:00. KD-404, 405 and 414 wait for nothing.
+- **KD-404 is the dock only:** clock, tray, the Now playing and Focus tiles, over Claude in full size, tone on Auto. The Island reads well there and stays as it is. Its log shows it gone from 10:42:21.8 to 10:44:20.2 and from 10:47:34.5 to 10:47:41.9, both through KD-405.
+- **KD-415, S4, after launch, new:** the Island stayed a light card for 2.4 s over a dark window that had just come up.
+- **KD-407:** two always-on-top windows were open in the PC test, so the cause we read fits; no second one.
+- **KD-406:** lane 5 mends it now; the check on the owner's PC waits for the next build.
+- **[#430](https://github.com/ZemichaelX/kaleodock-app/pull/430) at 4b1748d6 (KD-405), not run on Windows:** the read-back is right (asks again on a reveal, on placing and when a window comes to the front; at most ten times in five seconds; no polling). **It doesn't mend the owner's fault yet:** the rule for "busy" is unchanged, and while the dock counts as stepped back every new look ends at once. That, its check with the busy word given, and KD-414 are still to come.
