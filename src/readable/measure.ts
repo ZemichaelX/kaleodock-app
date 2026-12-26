@@ -22,6 +22,8 @@ export interface Text {
   ground: Rgba;
   /** Where it is, and where longer words would reach to, from the surface's corner. */
   at: readonly Box[];
+  /** From where to where across the words show: a longer text is cut (`.kd-cut`, a widget's padding). */
+  shown: readonly [left: number, right: number];
   /** A picture or a gradient lies under it: its colours are not in `ground`. */
   pictured: boolean;
 }
@@ -169,6 +171,12 @@ export function texts(surface: Element, within = surface): Text[] {
   const found: Text[] = [];
   const add = (holder: Element, words: string, rects: Iterable<DOMRect>, colour: string) => {
     if (!visible(holder, surface)) return;
+    let [first, last] = [-Infinity, Infinity];
+    for (let at: Element | null = holder; at && at !== surface; at = at.parentElement) {
+      if (at instanceof SVGElement || getComputedStyle(at).overflowX === "visible") continue;
+      const cut = at.getBoundingClientRect();
+      [first, last] = [Math.max(first, cut.left), Math.min(last, cut.right)];
+    }
     // Longer words would reach as far as their box does.
     const own = holder instanceof SVGElement || getComputedStyle(holder).display === "inline" ? null : holder.getBoundingClientRect();
     for (const rect of rects) {
@@ -179,7 +187,7 @@ export function texts(surface: Element, within = surface): Text[] {
         const seen = look(surface, holder, parse(colour), rect.left + rect.width * share, y);
         if (seen) {
           const from = (x: number, width: number) => ({ x: x - corner.left, y: rect.top - corner.top, width, height: rect.height });
-          found.push({ words, ...seen, at: [from(rect.left, rect.width), from(left, right - left)] });
+          found.push({ words, ...seen, at: [from(rect.left, rect.width), from(left, right - left)], shown: [Math.max(rect.left, first) - corner.left, Math.min(rect.right, last) - corner.left] });
         }
       }
     }
@@ -256,7 +264,7 @@ export function marks(surface: Element): Text[] {
       const at = { x: x - corner.left, y: y - corner.top, width: w, height: h };
       // Its name stands for its words, to say which.
       const name = (element.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).map((one) => `.${one}`).join("") || element.tagName.toLowerCase();
-      found.push({ words: name, mark: true, ...seen, at: [at, at] });
+      found.push({ words: name, mark: true, ...seen, at: [at, at], shown: [at.x, at.x + w] });
       break;
     }
   }

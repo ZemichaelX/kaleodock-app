@@ -6,6 +6,7 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
+import { drawCovers, LAYER } from "../glass/cover";
 import { heldStates, hold } from "./held";
 import { laid, signOf, titled, worded } from "./layout";
 import type { Fault } from "./layout";
@@ -39,7 +40,7 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][] };
   }
 }
 
@@ -176,4 +177,34 @@ const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("siz
 /** The sign beside each widget's title. */
 const signs = () => drawn.map((face) => ("size" in face.dataset ? signOf(face) : null));
 
-window.readable = { draw, read, stand, lay, signs };
+/** The words of each widget that lie on none of its covers (KD-462). */
+function bare(): string[][] {
+  return drawn.map((face) => {
+    if (!("size" in face.dataset)) return [];
+    const layer = document.createElement("span");
+    layer.className = LAYER;
+    face.dataset.backed = "";
+    face.append(layer);
+    drawCovers(face, layer);
+    const boxes = [...layer.children].map((box) => box.getBoundingClientRect());
+    const own = face.getBoundingClientRect();
+    const missed = texts(face)
+      .filter(({ pictured, at, shown }) =>
+        !pictured &&
+        // What it is drawn on, without the room a longer one has.
+        at.slice(0, 1).some((line) => {
+          // A line at the widget's very edge has its cover to 6 px of it.
+          const [left, top] = [Math.max(shown[0], 6), Math.max(line.y, 6)];
+          const [right, bottom] = [Math.min(shown[1], own.width - 6), Math.min(line.y + line.height, own.height - 6)];
+          if (right <= left || bottom <= top) return false;
+          return !boxes.some((box) => box.left - own.left <= left + 1 && box.top - own.top <= top + 1 && box.right - own.left >= right - 1 && box.bottom - own.top >= bottom - 1);
+        }),
+      )
+      .map(({ words }) => words);
+    layer.remove();
+    delete face.dataset.backed;
+    return missed;
+  });
+}
+
+window.readable = { draw, read, stand, lay, signs, bare };

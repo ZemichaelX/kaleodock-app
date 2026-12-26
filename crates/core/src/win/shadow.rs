@@ -67,6 +67,11 @@ impl ShadowWindow {
         Self::create_as(w!("KaleoGlassShadow"), w!("Kaleo Dock popup shadow"))
     }
 
+    #[must_use]
+    pub const fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+
     fn create_as(class_name: PCWSTR, title: PCWSTR) -> windows::core::Result<Self> {
         // SAFETY: no arguments; the module handle of our own exe.
         let instance = unsafe { GetModuleHandleW(None) }?;
