@@ -34,6 +34,16 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 18:36: lane 4's head fcb4f603 on tonight's branch, for the try build. PASSED
+
+172 drawn pictures. The rule gave the same look as at 18:12 in every case, so the sheets of the events count from there; all eight Scenes in Light and Dark, and the same on a desktop full of icons, opened again. Every other picture compared with the one from 18:12: only clock hands, music bars, the volume's track and the active app's tile differ.
+- **Widgets on icons (KD-462): good now.** Plain rounded boxes behind each block of text, clear glass between them. "December, week 52" has its box. The empty part of a track shows again, in the dock's volume too. If Explorer gives no answer, the last known places stand.
+- The glass on the desktop never goes over 30 % (six tests, some 40,000 cases), and every text without icons behind it stays at 4.5 or more.
+- What it could make worse: large widgets with charts get so many boxes over icons that little clear glass is left there; a control that fades in gets its box only once it stands.
+- **Left for tonight's branch:** the closed Island over an icon still has the icon in its song's name, worst in Light in Game, Night and Code.
+- S4, later: a box is a little wider on its right than on its left ("Set city").
+- NOT SEEN: whether real Windows says where its icons are and how fast, a graphics card, anything that moves. Lane 3's round on the real build shows the first.
+
 ### 26 December, 18:35: the try build's Windows round tried out on the machines-only app (run 51966337735, 7 parts, all green)
 
 - The new part, all of Kaleo on a desktop full of icons (40 pictures, all looked at), works and shows the "before": names and icons through every text of the dock, the widgets and the closed Island.
