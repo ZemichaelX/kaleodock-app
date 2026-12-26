@@ -71,7 +71,7 @@ export function WaveWidget({ size, core, playing: fixed, levels, parts: fixedPar
         <img className="kl-cover" src={view.art} alt="" width={px} height={px} />
       ) : (
         <span className="kl-cover" style={{ width: px, height: px }}>
-          <Glyph name="music" />
+          {view?.appIcon ? <img src={view.appIcon} alt="" width={px / 2} height={px / 2} /> : <Glyph name="music" />}
         </span>
       )}
       <span className={size === "M" ? "kl-stack kl-gap-0" : "kl-stack kl-gap-4"}>

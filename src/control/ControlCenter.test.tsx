@@ -366,7 +366,10 @@ describe("Panel", () => {
       await new Promise((done) => setTimeout(done, 20));
     });
     const dialog = screen.getByRole("dialog", { name: "Notifications" });
-    expect(dialog.contains(document.activeElement)).toBe(false);
+    // The switch is there from the first frame and takes it (KD-416).
+    const first = document.activeElement;
+    expect(dialog.contains(first)).toBe(true);
+    expect(first?.getAttribute("role")).toBe("switch");
     await act(async () => {
       windowsAnswers?.({
         made: 1,
@@ -475,8 +478,71 @@ describe("Panel", () => {
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     await mounted(core);
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
+  });
+
+  it("says once more that it is drawn when the core gives it another look before it shows (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: false, guard: 0 }]]);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      // Drawn in it by the time the core hears of it.
+      expect(screen.getByRole("dialog", { name: "Control Center" }).dataset.tone).toBe("dark");
+      expect(core.panelDrawn.mock.calls.slice(1)).toEqual([[7, 360, 412, 0, dark]]);
+      // The same look once more, as it shows, is nothing new.
+      act(() => {
+        send({ ...opening, look: { ...dark }, stage: "show" });
+      });
+      await frames(2);
+      expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("draws in the look it was given before it was measured, and says so once (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      await frames(3);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, dark]]);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("reports its laid-out size, not the smaller box it opens from", async () => {
@@ -503,10 +569,87 @@ describe("Panel", () => {
     try {
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     } finally {
       vi.unstubAllGlobals();
       style.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("a panel that changes size while it shows is held at the old one until the core has made room, then glides (KD-416)", async () => {
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    let resized: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(heard: () => void) {
+          resized = heard;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const moving = { onfinish: null as (() => void) | null, pause: vi.fn(), play: vi.fn(), cancel: vi.fn() };
+    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => moving as unknown as Animation);
+    try {
+      const core = fakeCore();
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
+      let made: () => void = () => undefined;
+      core.panelDrawn.mockImplementationOnce(() => new Promise<void>((done) => (made = done)));
+      size.height = 700;
+      resized();
+      const dialog = screen.getByRole("dialog", { name: "Control Center" });
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ height: "412px" }, { height: "700px" }]);
+      expect(moving.pause).toHaveBeenCalledTimes(1);
+      expect(dialog.hasAttribute("data-gliding")).toBe(true);
+      expect(core.panelDrawn.mock.calls[1]?.slice(0, 3)).toEqual([7, 360, 700]);
+      expect(core.panelDrawn.mock.calls[1]?.[3]).toBeGreaterThan(0);
+      expect(moving.play).not.toHaveBeenCalled();
+      made();
+      await frames(1);
+      expect(moving.play).toHaveBeenCalledTimes(1);
+      // Its own steps are no new sizes; what came meanwhile is told at the end.
+      size.height = 500;
+      resized();
+      expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+      moving.onfinish?.();
+      expect(core.panelDrawn.mock.calls[2]?.slice(0, 3)).toEqual([7, 360, 500]);
+      moving.onfinish?.();
+      expect(dialog.hasAttribute("data-gliding")).toBe(false);
+      expect(core.panelDrawn).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+      animate.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("says nothing of its size until the page has the window it is drawn in, and stands at its foot (KD-416)", async () => {
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    const was = window.innerHeight;
+    try {
+      const core = fakeCore({ panel: { ...panel, stage: "prepare", frame: { height: was + 100, foot: 24 } } });
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn).not.toHaveBeenCalled();
+      const frame = screen.getByRole("dialog", { name: "Control Center" }).parentElement;
+      expect(frame?.style.height).toBe(`${String(was + 100)}px`);
+      expect(frame?.style.getPropertyValue("--panel-foot")).toBe("24px");
+      window.innerHeight = was + 100;
+      fireEvent(window, new Event("resize"));
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
+    } finally {
+      window.innerHeight = was;
       rect.mockRestore();
     }
   });
@@ -535,7 +678,7 @@ describe("Panel", () => {
     expect(dialog.dataset.stage).toBe("prepare");
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
   });
 
