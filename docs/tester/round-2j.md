@@ -1269,3 +1269,11 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **Passed on the owner's PC:** KD-404 over dark windows; KD-416, the notification panel: one size, grey rows, then the list. The owner says the songs are instant now; KD-420 stays open, as its cause isn't known.
 
 **Seen in the code (438733a4):** while the Island shows, it reads a strip just under itself, not what is behind it. Open, that strip lies across the names of the desktop's icons. Its watch hears windows only, no new wallpaper; the notes that pop up use the same watch.
+
+**26 December, 16:05: the full run 51932711557 (45e270eb) has ended, every job read.** Performance (160579125194) is green: idle CPU 0.12 % (limit 1 %), memory 19 MB idle after the start and at most 110 MB in use (limit 150 MB, no graphics card there), the first frame after 15 seconds of rest 11 ms. The two stalls in its log, 350 and 800 ms, are the check's own test freezes.
+
+**KD-406 on the test machine:** after four Scene changes by the keys alone Kaleo gave the memory back by itself after 7.4 s. On the owner's PC the 6 minutes are still to be done.
+
+**The run is red in four jobs, each with its lane:** full screen (KD-425, mended tonight), the dock over a dark window (KD-426, the check, mended tonight), the glitch watcher (KD-428, KD-429, mended tonight) and the behaviour matrix (KD-436, KD-437, checks mended tonight; KD-440 behind the first).
+
+**Started or free to start now:** KD-422 red first (the Lead), KD-420 red first (lane 5), KD-438 red first (lane 3), KD-419's and KD-426's checks on the old app (lane 4, only if it costs nothing today). KD-436 and KD-437 (6957731e) are named for tonight, code checks green.
