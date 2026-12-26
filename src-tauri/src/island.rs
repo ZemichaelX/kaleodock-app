@@ -269,7 +269,7 @@ pub fn calendar_needed() {
     if let Some(on) = on {
         crate::calendar::needed(
             crate::calendar::For::Island,
-            on && !crate::island_aside::is_off(),
+            crate::island_aside::mode().needs_calendar(on),
         );
     }
 }

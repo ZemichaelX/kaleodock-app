@@ -42,6 +42,14 @@ pub enum IslandMode {
 impl IslandMode {
     /// Every choice, in the order Settings lists them.
     pub const ALL: [Self; 3] = [Self::Automatic, Self::Always, Self::Off];
+
+    /// Whether the Island needs the user's calendar read, with "Next event
+    /// on the Island" on or off. On Automatic also while it is away: the
+    /// event may bring it. Never on Off: nothing would show it.
+    #[must_use]
+    pub const fn needs_calendar(self, next_event: bool) -> bool {
+        next_event && !matches!(self, Self::Off)
+    }
 }
 
 /// A mouse button.
@@ -1336,6 +1344,16 @@ mod tests {
     }
 
     const HOUR: u32 = 3_600_000;
+
+    #[test]
+    fn an_island_that_is_off_or_shows_no_event_reads_no_calendar() {
+        assert!(IslandMode::Automatic.needs_calendar(true));
+        assert!(IslandMode::Always.needs_calendar(true));
+        assert!(!IslandMode::Off.needs_calendar(true));
+        for mode in IslandMode::ALL {
+            assert!(!mode.needs_calendar(false), "{mode:?}");
+        }
+    }
 
     #[test]
     fn a_moment_that_has_come_is_told_once() {

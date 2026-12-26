@@ -96,8 +96,8 @@ static EDGE: Mutex<Edge> = Mutex::new(Edge {
 });
 /// The pointer is on the strip, or was when it was last looked for.
 static ON_EDGE: AtomicBool = AtomicBool::new(false);
-/// The choice is Off, for those not on the main thread.
-static OFF: AtomicBool = AtomicBool::new(false);
+/// The choice, for those not on the main thread.
+static MODE: Mutex<IslandMode> = Mutex::new(IslandMode::Automatic);
 
 struct Edge {
     sensor: Option<PointerSensor>,
@@ -145,15 +145,15 @@ pub fn set_mode(mode: IslandMode) {
     let changed = with(|state| std::mem::replace(&mut state.mode, mode) != mode);
     if changed == Some(true) {
         info!(?mode, "island: the choice for windows under it");
-        OFF.store(mode == IslandMode::Off, Ordering::SeqCst);
+        *MODE.lock().unwrap_or_else(PoisonError::into_inner) = mode;
         crate::island::calendar_needed();
     }
     settle();
 }
 
-/// Whether the Island never shows, by the user's choice.
-pub fn is_off() -> bool {
-    OFF.load(Ordering::SeqCst)
+/// The choice as it is now. From any thread.
+pub fn mode() -> IslandMode {
+    *MODE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The page has something lasting that is live (`true`), or nothing any
