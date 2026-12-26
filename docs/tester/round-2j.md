@@ -1475,3 +1475,11 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - Smoke's four Settings reds are the check's own: it waits for an old sentence of the General page. Three cases not judged because of it.
 - **Look round, two of seven sets seen:** no patches over bare desktop, the Island reads over icons, all four ways of changing the wallpaper are followed. **KD-479** (S3, before launch, lane 2): over a window full of words its lines run through the dock's texts. KD-472 and KD-478 as known. Light picked by hand on a dark wallpaper: small texts look below 4.5 to 1, lane 3 measures.
 - One restart tonight on the mended head; the PC round is tomorrow morning.
+
+**26 December, 22:45: the look round of 1af4a437 on Windows is through** (run 51994165869, seven sets, 394 pictures, none missing, all seen by me on sheets).
+- RIGHT: Clear is clear on the bare desktop in every Scene, after every event; no patch where nothing lies behind; the dock follows a window behind it and comes back; the four glasses look like their names; the Island and the widgets read over icons; the wallpaper is followed in all four ways.
+- **KD-484 (S3, before launch by the reading rule, lane 4 mends, lane 3 measures first):** a tone picked by hand against the wallpaper. Small texts on the widgets are at about 2.4 to 4.0 to 1 (asked 4.5): Light in Night and Code, Dark in Chill, Create, Focus. In Light on a dark wallpaper the dock's search, arrow and language marks are nearly gone too. Rough numbers of mine from the pictures.
+- Known and still there: KD-472, KD-478, KD-479, and KD-448 (the app menu is light over a dark dock in Auto in Game, Stream, Code and Night; in Stream the calendar too).
+- To measure: the Island's "Do not disturb, Waiting for Windows" while it waits, both lines faint.
+- NOT SEEN: blur of menus, panels, previews and Settings (no graphics card on the test machines), two screens, 125 % on 1920 x 1200 (the pictures are 1920 x 1080 at 100 %).
+- **KD-480's mend f7161b1c read, right**; the evening branch gets it with the corrected sentence for the Settings check, 73ada6c0. Not yet run on Windows.
