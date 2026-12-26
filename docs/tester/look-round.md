@@ -31,7 +31,7 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 |---|---|---|---|
 | 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **11:** the orchestrator on the owner's PC, KD-447 to KD-456 and KD-462 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
 | 9c595397, the machines-only build, 26 December | | **2:** the orchestrator on the owner's PC, KD-469 and KD-470 | **1:** KD-468, lane 3's Windows round |
-| the first try build, 51969551483, 26 December | | | **2:** KD-471 and KD-472, lane 3's Windows round; stopped before anyone installed it |
+| the first try build, 51969551483, 26 December | | | **3:** KD-471, KD-472 and KD-473, lane 3's Windows round; stopped before anyone installed it |
 | the second try build, 26 December | | | |
 
 ## Rounds
@@ -40,7 +40,11 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 **KD-471, S2, found first by lane 3's Windows round (51976130912):** Kaleo never learns where the desktop's icons are, so every text in every widget has a nearly solid patch, on an empty part of the desktop too. Clear doesn't look clear. Seen in the pictures and in the log of two machines, at every try; read in the code: the question can't work from the thread it is asked on, on any PC. Lane 4 mends it, a second try build follows.
 - **Why the drawn round didn't see it:** it gives the app the icons' places itself. Whether Windows tells them can only be seen on Windows. From now on an unanswered question is red in the Windows round.
 - **KD-472, open:** in 3 of 10 states the dock has no patches over icons though its log says so. Lane 3 looks for the reason.
-- The Island over icons: known, its mend came after this build.
+- The Island over icons: known, its mend came after this build. Closed and Dark it can hardly be read there.
+- **KD-473, S2 until it is understood, lane 2:** once (chill-light-02) the dock did not come for 10 s with the pointer lying still on the bottom edge. Second sighting.
+- **Light app menus and a light calendar on dark desks** (Code, Game, Night, Stream on Auto): KD-448, mended tomorrow.
+- **NOT JUDGED, needs a real blur:** the calendar over a widget (create-auto-05) and an app menu over icon names (code-auto-03): what lies behind runs through the words here.
+- **In order in 393 pictures:** start, away and back, over a light and a dark window, windows closed and minimised, wallpaper and Scene changed, the hovered Island each time, the four glasses.
 
 ### 26 December, 19:32: KD-470's mend, [#472](https://github.com/ZemichaelX/kaleodock-app/pull/472) at 089d466e. PASSED here, NOT JUDGED on Windows
 A window that opens behind the dock while it shows now gives it the look of a reveal: Dark over a dark window, Light over a light one. The milky bar is gone.
