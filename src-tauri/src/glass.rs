@@ -26,9 +26,9 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper, dock_tone,
-    dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins, wallpaper_in,
-    widget_looks,
+    ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper,
+    dock_tone, dock_well, icons_are, looked, scene, scene_on, settings, settle_dock, shows_names,
+    start, tray_begins, wallpaper_in, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -106,6 +106,12 @@ pub struct GlassView {
     /// style's own fill. Each widget (`WidgetLook`) and popup, the Island
     /// and the toast (`GlassLook`) say for themselves.
     pub guard_dock: u8,
+    /// The help the dock's texts need (`WidgetLook::help`).
+    #[specta(optional)]
+    pub help_dock: u8,
+    /// A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`).
+    #[specta(optional)]
+    pub dock_backed: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -146,6 +152,8 @@ pub fn read_glass() -> GlassView {
             style: GlassName::Clear,
             asked: false,
             guard_dock: 0,
+            help_dock: 0,
+            dock_backed: false,
             frost: 0,
         }
     }
@@ -230,6 +238,13 @@ mod win {
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
         widgets: Looks<Vec<InTone>>,
+        /// Where the desktop's icons are; `None` until Windows has said, and
+        /// where it doesn't (KD-462).
+        icons: Option<Vec<Rect>>,
+        /// One of their names lies behind the dock's texts, and behind those
+        /// of so many widgets.
+        dock_backed: bool,
+        widgets_backed: usize,
         /// The widgets with more glass than the style's own, as last logged.
         thicker: Vec<(Surface, TextLook)>,
     }
@@ -256,6 +271,9 @@ mod win {
         dock_plain: None,
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
+        icons: None,
+        dock_backed: false,
+        widgets_backed: 0,
         thicker: Vec::new(),
     });
 
@@ -319,6 +337,8 @@ mod win {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
+                help_dock: self.dock_look.map_or(0, |look| look.help),
+                dock_backed: self.dock_backed && self.dock_look.is_some(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -348,6 +368,7 @@ mod win {
         tell(app, after);
         // Solid from now on, or no longer.
         crate::solid::settings_changed(app);
+        crate::desktop_names::ask(app);
         // The tone, the looks and Frost's picture follow in a moment.
         crate::tone::settings_changed();
     }
@@ -429,7 +450,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned, tray) = with(|state| {
+        let (before, after, look, toned, tray, backed) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -455,13 +476,22 @@ mod win {
                     // and the glass that keeps its words from reading.
                     behind => Some(desk.dock_look(behind, &dock, pictured)),
                 };
+                state.dock_backed = crate::desktop_names::may_be_behind_dock()
+                    && desk.over_names(&state.behind, &dock, pictured, state.icons.as_deref());
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned, state.tray)
+            (
+                before,
+                state.view(),
+                look,
+                toned,
+                state.tray,
+                state.dock_backed,
+            )
         });
         if toned || before != after {
-            info!(?look, tray, "glass: the dock's look");
+            info!(?look, tray, backed, "glass: the dock's look");
         }
         if before != after {
             tell(app, after);
@@ -530,8 +560,9 @@ mod win {
 
     /// The look of each widget on the desktop, given what it is and where
     /// (physical pixels): one tone for all of them ([`together`]). `None` is
-    /// as the desk is, on the style's own glass.
-    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<TextLook>> {
+    /// as the desk is, on the style's own glass. With each, whether a
+    /// desktop icon's name lies behind a text of it.
+    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<(TextLook, bool)>> {
         with(|state| {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
@@ -543,6 +574,13 @@ mod win {
                 looks
             });
             let looks = together(&each);
+            let pictured = state.picture.is_some();
+            let icons = state.icons.as_deref();
+            let backed: Vec<bool> = placed
+                .iter()
+                .map(|widget| desk.over_names(&Behind::Wallpaper, widget, pictured, icons))
+                .collect();
+            state.widgets_backed = backed.iter().filter(|backed| **backed).count();
             let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
                 .filter(|(_, look)| look.guard.is_some())
                 .collect();
@@ -554,13 +592,37 @@ mod win {
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,
+                help: 0,
             };
             state.thicker = thicker;
             looks
                 .into_iter()
-                .map(|look| (look != plain).then_some(look))
+                .zip(backed)
+                .map(|(look, backed)| (look != plain || backed).then_some((look, backed)))
                 .collect()
         })
+    }
+
+    /// Whether a name of one of the desktop's icons can show through the
+    /// glass the user picked: only then it is asked where they are.
+    pub fn shows_names() -> bool {
+        let clear = !matches!(settings().style, GlassStyle::Solid | GlassStyle::Frost);
+        clear && !crate::solid::wanted()
+    }
+
+    /// Windows said where the desktop's icons are, or didn't (`None`).
+    /// `true` if that is news.
+    pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
+        with(|state| {
+            let news = state.icons != icons;
+            state.icons = icons;
+            news
+        })
+    }
+
+    /// Whether the dock covers a name, and how many widgets do.
+    pub fn backed() -> (bool, usize) {
+        with(|state| (state.dock_backed, state.widgets_backed))
     }
 
     /// The wallpaper's colours in `area` (physical pixels), without the

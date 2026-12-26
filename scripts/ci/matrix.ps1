@@ -1468,6 +1468,16 @@ $scenarios['alt-tab-minimised'] = @{
                 Set-Front $b
                 [void][KaleoCi.Matrix]::ShowWindow($a, 7) # SW_SHOWMINNOACTIVE
             }
+            # Each put away by its user in turn, until none is left in front.
+            'every window minimised' = {
+                Set-Front $top
+                Set-Front $b
+                Set-Front $a
+                foreach ($h in $a, $b, $top) {
+                    [void][KaleoCi.Matrix]::PostMessageW($h, 0x0112, [IntPtr]::new(0xF020), [IntPtr]::Zero)
+                    Wait-Stable { Test-Iconic $h } "set up: $($names[$h]) minimised" 3000 300
+                }
+            }
         }
         $seen = @{}
         $red = @()
@@ -1477,8 +1487,14 @@ $scenarios['alt-tab-minimised'] = @{
                     if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
                     & $ways[$way]
                     Wait-Until -TimeoutMs 3000 -What 'ProbeA minimised' -Condition { Test-Iconic $a } | Out-Null
-                    Wait-Stable { (Test-InFront $b) -or (Test-InFront $top) } "set up: another test window in front, $way" 3000 200
-                    $from = $names[(Get-Front)]
+                    if ($way -eq 'every window minimised') {
+                        Wait-Stable { -not $names.ContainsKey((Get-Front)) } "set up: no test window in front, $way" 3000 200
+                        $from = 'the desktop'
+                        Write-Host "    run $n, ${way}: in front $(Describe (Get-Front))"
+                    } else {
+                        Wait-Stable { (Test-InFront $b) -or (Test-InFront $top) } "set up: another test window in front, $way" 3000 200
+                        $from = $names[(Get-Front)]
+                    }
                     $came = Invoke-AltTab $ours $names
                     $brought = if ($came -eq [IntPtr]::Zero) { 'none of the test windows' } else { $names[$came] }
                     if (-not $ours) {
@@ -1494,7 +1510,9 @@ $scenarios['alt-tab-minimised'] = @{
                 } catch { $red += $_.Exception.Message }
             }
         }
-        if (Test-Iconic $a) { [void][KaleoCi.Matrix]::ShowWindow($a, 4) } # SW_SHOWNOACTIVATE
+        foreach ($h in $a, $b, $top) {
+            if (Test-Iconic $h) { [void][KaleoCi.Matrix]::ShowWindow($h, 4) } # SW_SHOWNOACTIVATE
+        }
         if ($red) { throw ($red -join ' | ') }
     }
     Cleanup = { Undo-AltTab }

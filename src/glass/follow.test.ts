@@ -43,13 +43,33 @@ describe("the glass on a page's root", () => {
   });
 
   it("says the style, that the tone was asked for and the guard, and takes them back", async () => {
-    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 66, frost: 0 });
+    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 30, helpDock: 41, frost: 0 });
     await followGlass(source, { over: "dock" }, root);
-    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "" });
-    expect(root.style.getPropertyValue("--kd-guard")).toBe("66%");
+    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "", help: "" });
+    expect(root.style.getPropertyValue("--kd-guard")).toBe("30%");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("41%");
     heard.tell(clear);
     expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
     expect(root.style.getPropertyValue("--kd-guard")).toBe("");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("");
+  });
+
+  it("says that a desktop icon's name lies behind the dock's texts, and takes it back", async () => {
+    const { source, heard } = fake({ ...clear, helpDock: 0, dockBacked: true });
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.dataset).toMatchObject({ backed: "", help: "" });
+    heard.tell({ ...clear, helpDock: 12 });
+    expect(root.dataset).not.toHaveProperty("backed");
+    expect(root.dataset).toHaveProperty("help");
+    heard.tell(clear);
+    expect(root.dataset).not.toHaveProperty("help");
+  });
+
+  it("puts what covers a name into the widgets' page once, one for each tone", async () => {
+    const { source } = fake();
+    await followGlass(source, { over: "widgets" }, root);
+    await followGlass(source, { over: "widgets" }, root);
+    expect([...document.querySelectorAll("filter")].map((one) => one.id)).toEqual(["kd-cover-light", "kd-cover-dark"]);
   });
 
   it("guards the dock, and leaves the widgets and what moves over the desk to theirs", async () => {

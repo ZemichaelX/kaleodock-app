@@ -638,6 +638,7 @@ pub fn solid_look() -> Option<GlassLook> {
     crate::solid::wanted().then(|| GlassLook {
         dark: current().is_dark(),
         guard: 0,
+        help: 0,
     })
 }
 
@@ -683,6 +684,7 @@ fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> 
     let look = GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
+        help: look.help,
     };
     Seen { cell, cells, look }
 }

@@ -47,6 +47,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
 import "./styles/wells.css";
+import "./styles/legible.css";
 import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so

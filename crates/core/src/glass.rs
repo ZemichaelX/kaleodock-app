@@ -12,6 +12,7 @@
 
 pub mod black;
 pub mod blur;
+pub mod names;
 mod readable;
 #[rustfmt::skip] // As scripts/readable.mjs writes it.
 mod texts;

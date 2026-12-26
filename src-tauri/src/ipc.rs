@@ -1719,6 +1719,10 @@ pub struct GlassLook {
     pub dark: bool,
     /// As [`WidgetLook`] has it.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    #[specta(optional)]
+    pub help: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -1806,14 +1810,14 @@ pub struct SwitcherView {
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
 /// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-/// boxes for the windows' pictures.
+/// boxes for the windows' pictures, `page_ms` after it heard of it.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height, boxes);
+    crate::switcher::drawn(seq, width, height, boxes, page_ms);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, boxes);
+    let _ = (seq, width, height, boxes, page_ms);
 }
 
 /// The pointer moved on the switcher's card of window `id`, or pressed it
@@ -2322,6 +2326,14 @@ pub struct WidgetLook {
     /// How much of glass/guard's colour lies over the wallpaper, in percent;
     /// 0 is the style's own fill.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    #[specta(optional)]
+    pub help: u8,
+    /// A desktop icon's name lies behind a text of it, and is covered there
+    /// (`kaleo_core::glass::names`).
+    #[specta(optional)]
+    pub backed: bool,
 }
 
 /// How the user's regional format counts the calendar.

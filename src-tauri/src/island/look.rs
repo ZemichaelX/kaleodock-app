@@ -281,6 +281,7 @@ fn picked(kept: &Kept) {
         guard = look.guard > 0,
         worst = kept.worst(),
         percent = look.guard,
+        help = look.help,
         "popup tone: picked"
     );
 }
@@ -289,6 +290,7 @@ fn glass_look(look: Look) -> GlassLook {
     GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard,
+        help: look.help,
     }
 }
 
@@ -307,6 +309,7 @@ fn tell(look: GlassLook, shown: bool) -> bool {
     info!(
         dark = look.dark,
         guard = look.guard,
+        help = look.help,
         shown,
         open,
         "island: look"

@@ -227,7 +227,7 @@ describe("SwitcherPopup", () => {
     await vi.waitFor(() => {
       expect(drawn).toHaveBeenCalledWith(7, expect.any(Number), expect.any(Number), [
         { id: "1", x: 0, y: 0, width: 0, height: 0 },
-      ]);
+      ], expect.any(Number));
     });
     fireEvent.pointerDown(chosen, { button: 0 });
     fireEvent.click(chosen);

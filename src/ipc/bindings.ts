@@ -187,9 +187,9 @@ export const commands = {
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
 	/**
 	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-	 *  boxes for the windows' pictures.
+	 *  boxes for the windows' pictures, `page_ms` after it heard of it.
 	 */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], pageMs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes, pageMs }, options),
 	/**
 	 *  The pointer moved on the switcher's card of window `id`, or pressed it
 	 *  (`down`). The core chooses it once the pointer has really moved.
@@ -3176,6 +3176,11 @@ export type GlassLook = {
 	dark: boolean,
 	/**  As [`WidgetLook`] has it. */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
 };
 
 /**  A glass style, as the pages name it. */
@@ -3192,6 +3197,10 @@ export type GlassView = {
 	 *  and the toast (`GlassLook`) say for themselves.
 	 */
 	guardDock: number,
+	/**  The help the dock's texts need (`WidgetLook::help`). */
+	helpDock?: number,
+	/**  A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`). */
+	dockBacked?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -7048,6 +7057,16 @@ export type WidgetLook = {
 	 *  0 is the style's own fill.
 	 */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
+	/**
+	 *  A desktop icon's name lies behind a text of it, and is covered there
+	 *  (`kaleo_core::glass::names`).
+	 */
+	backed?: boolean,
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

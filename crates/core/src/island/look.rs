@@ -12,7 +12,7 @@
 //!   the names of the icons on it.
 //! - Over the bare desktop the glass is read on the wallpaper alone too:
 //!   Clear stays clear there, closed with 30% of glass/guard at most, open
-//!   with 60 (KD-443).
+//!   with 60, and what a text still needs is right behind it (KD-443).
 //! - Open over a window it has the glass that reads over anything: the
 //!   window's words ran right through the song's title (KD-446).
 //! - While it is open the tone stays.
@@ -207,12 +207,12 @@ impl By {
     /// what reads over anything.
     #[must_use]
     pub fn guard(&self, tone: Tone, cells: &[Linear]) -> u8 {
-        self.glass(tone, cells).0
+        self.glass(tone, cells).guard
     }
 
     /// [`By::guard`], and the least contrast its texts have there with it.
-    fn glass(&self, tone: Tone, cells: &[Linear]) -> (u8, f64) {
-        Self::of(&popup_look(
+    fn glass(&self, tone: Tone, cells: &[Linear]) -> Glass {
+        Glass::of(&popup_look(
             self.asking(tone),
             cells,
             self.apps_dark,
@@ -222,9 +222,9 @@ impl By {
     }
 
     /// The same over the bare desktop's own `cells`, closed or `open`.
-    fn on_desktop(&self, tone: Tone, cells: &[Linear], open: bool) -> (u8, f64) {
+    fn on_desktop(&self, tone: Tone, cells: &[Linear], open: bool) -> Glass {
         let glass = self.asking(tone);
-        Self::of(&desktop_look(
+        Glass::of(&desktop_look(
             glass,
             cells,
             self.apps_dark,
@@ -244,10 +244,6 @@ impl By {
         }
     }
 
-    fn of(on: &PopupLook) -> (u8, f64) {
-        (on.look.guard.unwrap_or(0), on.worst)
-    }
-
     /// Whether the wallpaper's colours are all this look needs, so that the
     /// screen needn't be read.
     #[must_use]
@@ -262,11 +258,38 @@ impl By {
     }
 }
 
-/// What the Island is in: a tone, and how much of glass/guard (percent).
+/// What the Island is in: a tone, how much of glass/guard (percent), and
+/// how strong the help right behind its texts is (`TextLook::help`), where
+/// that is all the glass it may have over the desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
     pub tone: Tone,
     pub guard: u8,
+    pub help: u8,
+}
+
+/// The glass and the help a look has, and the least contrast its texts have
+/// on that glass alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Glass {
+    guard: u8,
+    help: u8,
+    worst: f64,
+}
+
+impl Glass {
+    fn of(on: &PopupLook) -> Self {
+        Self {
+            guard: on.look.guard.unwrap_or(0),
+            help: on.look.help,
+            worst: on.worst,
+        }
+    }
+
+    /// More glass first; then more help.
+    fn strength(self) -> (u8, u8) {
+        (self.guard, self.help)
+    }
 }
 
 /// The wallpaper's own colours behind the pill and behind the place it
@@ -303,7 +326,7 @@ impl Kept {
     pub fn read(by: &By, closed: Rect, sight: Sight, under: Option<Under>, bare: Bare) -> Self {
         let mut behind = sight.behind(closed);
         let opened = known(bare.opened.as_ref()).map_or_else(|| sight.all(), <[_]>::to_vec);
-        let (tone, (guard, worst)) = match (&bare.closed, by.is_clear()) {
+        let (tone, glass) = match (&bare.closed, by.is_clear()) {
             (Some(paper), true) => {
                 let paper = known(Some(paper)).unwrap_or(&behind);
                 let tone = by.tone(paper, &opened, true);
@@ -324,8 +347,12 @@ impl Kept {
             }
         };
         Self {
-            look: Look { tone, guard },
-            worst,
+            look: Look {
+                tone,
+                guard: glass.guard,
+                help: glass.help,
+            },
+            worst: glass.worst,
             sight,
             under,
             bare,
@@ -361,13 +388,13 @@ impl Kept {
         if !self.open {
             return None;
         }
-        let (guard, worst) = self.needs(by, surface)?;
-        (guard > self.look.guard).then(|| self.takes(guard, worst))
+        let needs = self.needs(by, surface)?;
+        (needs.strength() > (self.look.guard, self.look.help)).then(|| self.takes(needs))
     }
 
     /// The glass it needs open at `surface`; `None` where that is what was
     /// last worked out.
-    fn needs(&mut self, by: &By, surface: Rect) -> Option<(u8, f64)> {
+    fn needs(&mut self, by: &By, surface: Rect) -> Option<Glass> {
         let tone = self.look.tone;
         let frosted = self.under.is_none() && !by.is_clear();
         // Only Frost depends on how much of the place it covers.
@@ -417,18 +444,19 @@ impl Kept {
         self.bare = bare;
         self.covered = usize::MAX;
         let tone = self.look.tone;
-        let (guard, worst) = if self.under.is_none() && by.is_clear() {
+        let needs = if self.under.is_none() && by.is_clear() {
             let paper = known(self.bare.opened.as_ref()).unwrap_or(&[]);
             by.on_desktop(tone, paper, true)
         } else {
             by.glass(tone, &[])
         };
-        (guard != self.look.guard).then(|| self.takes(guard, worst))
+        (needs.strength() != (self.look.guard, self.look.help)).then(|| self.takes(needs))
     }
 
-    fn takes(&mut self, guard: u8, worst: f64) -> Look {
-        self.look.guard = guard;
-        self.worst = worst;
+    fn takes(&mut self, glass: Glass) -> Look {
+        self.look.guard = glass.guard;
+        self.look.help = glass.help;
+        self.worst = glass.worst;
         self.look
     }
 }
@@ -518,6 +546,7 @@ mod tests {
         let plain = Look {
             tone: Tone::Dark,
             guard: 0,
+            help: 0,
         };
         assert_eq!(kept.look(), plain);
         kept.opens();
@@ -853,6 +882,31 @@ mod tests {
         bare.opens();
         bare.covers(&AUTO, surface(410));
         assert_eq!(bare.look().guard, DESKTOP_OPEN_MOST);
+    }
+
+    #[test]
+    fn what_the_glass_may_not_give_a_text_gets_right_behind_it() {
+        let light = By {
+            glass: GlassSettings {
+                tone: ToneChoice::Light,
+                ..AUTO.glass
+            },
+            ..AUTO
+        };
+        let mut kept = Kept::read(&light, PILL, empty(), None, bare([16, 20, 24]));
+        let closed = kept.look();
+        assert_eq!((closed.tone, closed.guard), (Tone::Light, DESKTOP_MOST));
+        assert!(closed.help > 0, "{closed:?}");
+        // Open there may be more glass, so less help does.
+        kept.opens();
+        kept.covers(&light, surface(410));
+        let open = kept.look();
+        assert_eq!(open.guard, DESKTOP_OPEN_MOST);
+        assert!(open.help < closed.help, "{closed:?} {open:?}");
+        println!("light on black: {closed:?} {open:?}");
+        // A window comes under it: glass that reads over anything, no help.
+        let gone = kept.changed(&light, Some(WINDOW), Bare::default());
+        assert!(gone.is_some_and(|look| look.help == 0 && look.guard > DESKTOP_OPEN_MOST));
     }
 
     /// Frost is as it was: read on all that lies there, more of it the
