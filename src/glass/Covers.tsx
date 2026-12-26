@@ -26,7 +26,11 @@ export function Covers() {
     // What moved or faded in is measured again where it stays.
     widget.addEventListener("transitionend", draw);
     widget.addEventListener("animationend", draw);
+    // A text drawn before Kaleo's own font was there is narrower with it.
+    const { fonts } = document as { fonts?: FontFaceSet };
+    fonts?.addEventListener("loadingdone", draw);
     return () => {
+      fonts?.removeEventListener("loadingdone", draw);
       changes.disconnect();
       sizes.disconnect();
       widget.removeEventListener("transitionend", draw);

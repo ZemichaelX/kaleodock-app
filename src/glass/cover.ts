@@ -167,12 +167,14 @@ export function drawCovers(widget: HTMLElement, layer: HTMLElement): void {
   const say = drawn.map(({ left, top, right, bottom, radius }) => [left, top, right, bottom, radius].join(" ")).join(", ");
   if (layer.dataset.drawn === say) return;
   layer.dataset.drawn = say;
+  // Measured from the widget's outer edge, laid from inside its edge line.
+  const { clientLeft, clientTop } = widget;
   layer.replaceChildren(
     ...drawn.map(({ left, top, right, bottom, radius }) => {
       const box = widget.ownerDocument.createElement("i");
       Object.assign(box.style, {
-        left: `${String(left)}px`,
-        top: `${String(top)}px`,
+        left: `${String(left - clientLeft)}px`,
+        top: `${String(top - clientTop)}px`,
         width: `${String(right - left)}px`,
         height: `${String(bottom - top)}px`,
         borderRadius: `${String(radius)}px`,
