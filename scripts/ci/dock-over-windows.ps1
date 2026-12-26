@@ -351,13 +351,14 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         $log = [string](Read-LogSince $script:lookAt)
         @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
-        Assert $read.Success "$Case`: the dock read what is behind it before it was shown"
-        if ($read.Success) { Assert ([double]$read.Groups[1].Value -lt 20) "$Case`: the start waited $($read.Groups[1].Value) ms for it (under 20)" }
+        Assert $read.Success "$Case`: what is behind the dock was read as it started"
+        # On a thread of its own, so the start doesn't wait for it.
+        if ($read.Success) { Assert ($read.Index -lt $log.IndexOf('step="drawn_on_screen"')) "$Case`: before its first frame, in $($read.Groups[1].Value) ms beside the start" }
         # How far from the dock's place it was read: past the taskbar, and
         # past the card of a slow start as well.
         $moved = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bmoved=(-?\d+)')
         if ($moved.Success) { $script:movedPast[$Case] = [Math]::Abs([int]$moved.Groups[1].Value) }
-        Assert ($script:movedPast[$Case] -gt 0) "$Case`: read $($script:movedPast[$Case]) px from its place, clear of the taskbar"
+        Assert ($script:movedPast[$Case] -gt 0) "$Case`: read $($script:movedPast[$Case]) px from its place, clear of the taskbar and the dock"
         if ($Bench) {
             if ($log -notmatch 'starting: slow, so a card says so') { Write-NotJudged "$Case`: KD-478, lane 2, the next run of this job: the start showed no card" }
             else { Assert ($script:movedPast[$Case] -ge $script:movedPast['starts-over-dark-words'] + 30) "$Case`: and clear of the card, $($script:movedPast[$Case]) px against $($script:movedPast['starts-over-dark-words']) without one" }
