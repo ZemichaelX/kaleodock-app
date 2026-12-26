@@ -47,6 +47,7 @@ use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::GlassLook;
+use crate::wallpapers::Took;
 
 /// The cells a popup's backdrop is averaged over, in DIP: about the reach
 /// of Windows' blur behind it, so a cell is what the glass mixes into one.
@@ -119,9 +120,9 @@ pub fn settings_changed() {
 }
 
 /// Kaleo has changed the wallpaper: a Scene's is up, or the user's own is
-/// back.
-pub fn wallpaper_changed() {
-    mark(Change::Kaleo);
+/// back. `took`: how long that took, for its line in the log.
+pub fn wallpaper_changed(took: Option<Took>) {
+    mark(Change::Kaleo(took));
     send(None);
 }
 
@@ -152,12 +153,47 @@ fn wants_fine() -> bool {
 
 /// Who changed the wallpaper, for the log: a new picture's steps are said
 /// once, with how long each took (KD-422).
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum Change {
     /// Windows said so: one the user picked in Windows, or a slideshow's.
     Windows,
     /// Kaleo set it and Windows named it: a Scene's, or the desktop's.
-    Kaleo,
+    Kaleo(Option<Took>),
+}
+
+impl Change {
+    fn by(&self) -> &'static str {
+        match self {
+            Self::Windows => "Windows",
+            Self::Kaleo(_) => "Kaleo",
+        }
+    }
+}
+
+/// A look that is timed, until its windows are told.
+struct Timed {
+    /// When the look was asked for.
+    at: Instant,
+    /// A new picture was read.
+    read: bool,
+    took: Option<Took>,
+    /// The ink's steps so far, and when the last one ended.
+    ink: String,
+    worked: Instant,
+}
+
+impl Timed {
+    fn told(&self) {
+        if self.read {
+            info!(
+                since_ms = ms(self.at.elapsed()),
+                "tone: the windows were told of the new wallpaper"
+            );
+        }
+        if let Some(took) = &self.took {
+            took.say(&format!("{} told={}", self.ink, ms(self.worked.elapsed())));
+        }
+    }
 }
 
 /// The last change asked for, and when, until the tone thread takes it.
@@ -165,7 +201,16 @@ static CHANGED: Mutex<Option<(Change, Instant)>> = Mutex::new(None);
 
 fn mark(change: Change) {
     if let Ok(mut changed) = CHANGED.lock() {
-        *changed = Some((change, Instant::now()));
+        // Windows' own word on a change of Kaleo's leaves its times.
+        if matches!(
+            (&change, changed.as_ref()),
+            (Change::Windows, Some((Change::Kaleo(Some(_)), _)))
+        ) {
+            return;
+        }
+        if let Some((Change::Kaleo(Some(took)), _)) = changed.replace((change, Instant::now())) {
+            took.say("passed over");
+        }
     }
 }
 
@@ -397,16 +442,13 @@ fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
 /// once it is settled.
 /// `timed`: a new wallpaper's wake-up, and the log says when its windows
 /// were told.
-fn settle(app: &AppHandle, tone: Option<Tone>, timed: Option<Instant>) -> Option<Receiver<Tone>> {
+fn settle(app: &AppHandle, tone: Option<Tone>, timed: Option<Timed>) -> Option<Receiver<Tone>> {
     let (told, settled) = channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
         apply(&handle, tone);
-        if let Some(at) = timed {
-            info!(
-                since_ms = ms(at.elapsed()),
-                "tone: the windows were told of the new wallpaper"
-            );
+        if let Some(timed) = timed {
+            timed.told();
         }
         // From here on the dock has a look of its own.
         DOCK_STARTS.store(0, Ordering::SeqCst);
@@ -464,19 +506,31 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         let toned = CURRENT.swap(code(tone), Ordering::SeqCst) != code(tone);
         // A new picture: each step's time, once (KD-422). `waited_ms` is
         // from the wake-up to this thread's turn.
-        let timed = changed
-            .filter(|_| sampler.reads() != reads)
-            .map(|(by, at)| {
+        let timed = changed.map(|(by, at)| {
+            let waited_ms = ms(asked.saturating_duration_since(at));
+            let (read_ms, worked_ms) = (ms(read), ms(asked.elapsed().saturating_sub(read)));
+            let new = sampler.reads() != reads;
+            if new {
                 info!(
-                    by = ?by,
-                    waited_ms = ms(asked.saturating_duration_since(at)),
-                    read_ms = ms(read),
-                    worked_ms = ms(asked.elapsed().saturating_sub(read)),
+                    by = by.by(),
+                    waited_ms,
+                    read_ms,
+                    worked_ms,
                     ?tone,
                     "tone: a new wallpaper, step by step"
                 );
-                at
-            });
+            }
+            Timed {
+                at,
+                read: new,
+                took: match by {
+                    Change::Kaleo(took) => took,
+                    Change::Windows => None,
+                },
+                ink: format!("waited={waited_ms} read={read_ms} worked={worked_ms}"),
+                worked: Instant::now(),
+            }
+        });
         // A run's first pick is always said, also where the dock started
         // in that very ink.
         if toned || first {
@@ -494,9 +548,15 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         // A run's first look gives every window its tone, changed or not:
         // one that was being made while the kept ink was handed out was
         // not among the app's windows yet.
-        let settled = (toned || again || first)
-            .then(|| settle(app, (toned || first).then_some(tone), timed))
-            .flatten();
+        let settled = if toned || again || first {
+            settle(app, (toned || first).then_some(tone), timed)
+        } else {
+            // Nothing to tell: the look is the one there is.
+            if let Some(timed) = timed {
+                timed.told();
+            }
+            None
+        };
         let pick = Pick {
             tone,
             reason,
