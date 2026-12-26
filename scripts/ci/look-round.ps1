@@ -935,7 +935,7 @@ function Test-Start($Plan) {
             Wait-Until -TimeoutMs 20000 -What 'the line "panels ready"' -Condition { Assert-Alive; (Read-LogSince $at) -match 'panels ready' } | Out-Null
         } { param($why) Write-Wrong "$script:state, no panels: $why" }
         $script:before = $null
-        Invoke-Act { Show-Dock; Set-Icons; $script:before = Get-Sight; Save-Picture "$script:state-dock" } { param($why) Write-Wrong "$script:state, the dock at the edge: $why" }
+        Invoke-Act { Show-Dock; Set-Icons; $script:before = Get-Sight; Save-Picture "$script:state-dock"; Write-Looks "$script:state-dock" } { param($why) Write-Wrong "$script:state, the dock at the edge: $why" }
         Invoke-Act {
             $switch = Get-LogLength
             Switch-Scene $Plan.To
@@ -946,6 +946,7 @@ function Test-Start($Plan) {
             Show-Dock
             $changed = Get-Changed $script:before (Get-Sight)
             Save-Picture "$script:state-to-$($Plan.To)"
+            Write-Looks "$script:state-to-$($Plan.To)"
             if ($changed -lt 2) { throw "the dock looks as before ($changed % of it changed)" }
             Write-Host "  to $($Plan.To): $changed % of the dock's place changed, $([int]$script:since.Elapsed.TotalSeconds) s after the start"
         } { param($why) Write-NotJudged "$script:state, the Scene change to $($Plan.To): $why" }
