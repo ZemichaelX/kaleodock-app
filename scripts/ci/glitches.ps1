@@ -496,6 +496,7 @@ function Watch-MenuAfterMenu([int]$N) {
     # Away from the icon: resting on it, its caption would be on the film.
     Move-Pointer 5 5
     Start-Sleep -Milliseconds 700
+    $at = Get-LogLength
     $rec = New-Recorder 0 0 $screenW $screenH 200
     try {
         $rec.Start()
@@ -535,6 +536,7 @@ function Watch-MenuAfterMenu([int]$N) {
             if ($off -gt 24) { $wrong++ }
             if ($off -gt $worst) { $worst = $off; $worstAt = $i }
         }
+        if ((Read-LogSince $at) -match 'menus: revealed before the UI answered') { Found 'menu late' $scenario 'its page did not say it was drawn in time' $rec $shots $first $crop }
         if ($wrong) { Found 'menu jump' $scenario "its rows stand elsewhere in $wrong frames, worst $(($shots[$worstAt].At - $shots[$first].At).ToString('0')) ms after its first (off by $($worst.ToString('0')) of 255)" $rec $shots $worstAt $crop }
         Note "- $scenario`: $($end[3] - $end[1]) px after $($short.Bottom - $short.Top), $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, drawn off by at most $($worst.ToString('0'))"
         if ($N -eq 1) { Write-Crop $rec $shots[$last] $crop[0] $crop[1] $crop[2] $crop[3] 'menu-after-menu' }
