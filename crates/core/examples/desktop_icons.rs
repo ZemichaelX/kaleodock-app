@@ -31,10 +31,11 @@ mod look {
 
     use kaleo_core::win::desktop_icons::{Icons, Said};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Controls::LVM_GETITEMCOUNT;
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, SendMessageW};
     use windows::core::{PCWSTR, w};
 
+    /// How many items a list view holds (`LVM_GETITEMCOUNT`).
+    const LIST_COUNT: u32 = 0x1004;
     const WAIT: Duration = Duration::from_secs(20);
 
     fn child(parent: Option<HWND>, after: Option<HWND>, class: PCWSTR) -> Option<HWND> {
@@ -52,7 +53,7 @@ mod look {
                     .and_then(|view| child(Some(view), None, w!("SysListView32")));
                 if let Some(list) = list {
                     // SAFETY: a message without pointers.
-                    let count = unsafe { SendMessageW(list, LVM_GETITEMCOUNT, None, None) };
+                    let count = unsafe { SendMessageW(list, LIST_COUNT, None, None) };
                     return usize::try_from(count.0).ok();
                 }
             }
