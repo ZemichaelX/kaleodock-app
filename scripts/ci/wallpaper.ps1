@@ -426,6 +426,20 @@ function Get-SettledInk {
     $all[0].Name
 }
 
+# The runner keeps a terminal of its own open, over the patch and behind the
+# dock: every window is put away before the dock starts. A picture that isn't
+# seen all the same names what is over the patch.
+function Hide-Windows {
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Milliseconds 1500
+}
+# Whose window a click on the patch would reach, for the message.
+function Get-OverPatch {
+    $class = [Text.StringBuilder]::new(128)
+    [void][KaleoCi.Layers]::GetClassNameW((Get-WindowAtPoint $PatchAt.X $PatchAt.Y), $class, 128)
+    return "$class"
+}
+
 # Films the picture's patch and the dock's ink from $Act on, for 6 s, and
 # judges: the picture comes up; the ink stays the old one until it is up;
 # and it is the new one, to stay, within 0.3 s of that.
@@ -444,7 +458,7 @@ function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) 
     @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|wallpapers: a change, step by step|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
         ForEach-Object { Write-Host "  log | $($_.Trim())" }
     $up = $film | Where-Object { $_.Up } | Select-Object -First 1
-    Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]))"
+    Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')"
     $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })" }) -join ' '
     Write-Host "  $What`: picture up after $($up.Ms) ms; ink $before before, $after after; film (ms:ink) $inks"
     $should = if ($Tone -eq 'light') { 'dark' } else { 'light' }
@@ -503,11 +517,16 @@ function Invoke-InSettings([string]$Name) {
         $script:found = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $wanted)
         $null -ne $script:found
     } | Out-Null
-    $script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # A wallpaper's button is one that is on or off (aria-pressed): UI
+    # Automation has that as Toggle, and then no Invoke.
+    $press = $null
+    if ($script:found.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$press)) { $press.Toggle() }
+    else { $script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 }
 
 Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with it within 0.3 s' {
     try {
+        Hide-Windows
         Use-BigInLibrary
         Set-SceneOn $null
         [KaleoCi.Walls]::Set($Own, $Fit)
@@ -534,6 +553,7 @@ Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with 
 
 Record 'KD-422 by Alt+number: a Scene''s 5120 x 2880 picture, the ink with it within 0.3 s' {
     try {
+        Hide-Windows
         Use-BigInLibrary
         $run = Start-InScene 'chill'
         Start-Sleep -Seconds 2
@@ -546,6 +566,7 @@ Record 'KD-422 by Alt+number: a Scene''s 5120 x 2880 picture, the ink with it wi
 }
 
 Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3 s' {
+    Hide-Windows
     Set-SceneOn $null
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
@@ -568,6 +589,7 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
 # Code dark, the user's own dark green.
 Record 'Switching fast ends on the last Scene, and on the Desktop' {
     try {
+        Hide-Windows
         Use-BigInLibrary
         $run = Start-InScene 'chill'
         foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
