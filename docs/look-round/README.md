@@ -22,6 +22,8 @@ Prototype for the launch rule "text must be readable on every background". The r
 - A text that UI Automation doesn't find is listed by name as NOT MEASURED and counts as a gap.
 - Step 1 (the measure as a script on the seven parts) starts after the round on the second try build.
 - Later it runs on every build before a try build.
+- KD-479, decided by the orchestrator: over a window all of the dock's texts have the soft backing together, also those with nothing behind them; that is no red patch. It has to be gone once the window is. Over the bare desktop only a text that lies on an icon's name may have it; anywhere else it is red.
+- So each picture is judged by its own line `BEHIND THE DOCK` in the log (`desktop`, or `window` with how much of the dock it fills), which look-round.ps1 reads from Windows. `not known` is NOT JUDGED.
 
 ## The full table, estimated
 
