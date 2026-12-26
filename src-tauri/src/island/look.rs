@@ -354,7 +354,7 @@ mod tests {
 
     use super::*;
 
-    /// A build hung a second after every start (KD-462): what the look asks
+    /// A build hung a second after every start (KD-475): what the look asks
     /// of glass.rs waited for a lock that the look held itself. On a thread
     /// of its own, so that a hang is a failed test and not a stuck one.
     #[test]

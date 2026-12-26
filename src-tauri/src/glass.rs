@@ -278,7 +278,11 @@ mod win {
         thicker: Vec::new(),
     });
 
+    /// Never asked again from inside `use_it`: the thread would wait for
+    /// itself for ever, and Kaleo hang (KD-475). A test says so at once.
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
+        #[cfg(test)]
+        let _once = super::once::Held::here();
         // A panic while it was held leaves plain values, still usable.
         let mut state = STATE
             .lock()
@@ -845,5 +849,30 @@ mod tests {
             assert_eq!(serde_json::to_string(&name)?, serde_json::to_string(&tone)?);
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod once {
+    use std::cell::Cell;
+
+    thread_local! {
+        static HELD: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// This thread is inside `with`, until it is dropped.
+    pub struct Held;
+
+    impl Held {
+        pub fn here() -> Self {
+            assert!(!HELD.replace(true), "glass: asked again from inside `with`");
+            Self
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD.set(false);
+        }
     }
 }
