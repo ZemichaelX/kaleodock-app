@@ -375,6 +375,36 @@ impl Arranger {
         Some((from, to))
     }
 
+    /// Every app in the dock by key, in its order.
+    #[must_use]
+    pub fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    /// Takes the dock back to an order it had (Undo in Edit dock). Apps
+    /// that came since go to the end, as a new one does.
+    pub fn restore(&mut self, order: Vec<String>) {
+        self.order = order;
+    }
+
+    /// `key` goes to place `to`, whether the dock holds it yet or not; with
+    /// none said, behind the last of `pins`.
+    pub fn put(&mut self, key: &str, to: Option<usize>, pins: &[PinnedApp]) {
+        self.order.retain(|known| known != key);
+        let behind = || {
+            let last = pins
+                .iter()
+                .filter_map(|pin| {
+                    let pin = pin.identity.key();
+                    self.order.iter().position(|known| *known == pin)
+                })
+                .max();
+            last.map_or(0, |last| last + 1)
+        };
+        let to = to.unwrap_or_else(behind).min(self.order.len());
+        self.order.insert(to, key.to_owned());
+    }
+
     /// Puts `pins` in dock order, so a pin dragged or newly pinned is saved
     /// where it shows. Pins the dock doesn't hold yet keep their order, at
     /// the end. Returns whether anything moved.
@@ -549,6 +579,38 @@ mod tests {
     }
 
     /// KD-171: minimised, such a window couldn't be reached.
+    #[test]
+    fn an_app_put_in_goes_behind_the_last_pinned_one_or_where_it_was_let_go() {
+        let exe_pin = |name: &str| pin(name, exe(&format!(r"C:\{name}.exe")));
+        let x = window(1, exe(r"C:\x.exe"));
+        let mut pins = vec![exe_pin("a"), exe_pin("b")];
+        let mut arranger = Arranger::default();
+        // x runs and isn't pinned; the user has it first.
+        arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        arranger.move_to(r"path:c:\x.exe", 0);
+        let before = arranger.order().to_vec();
+
+        // Out of the panel: behind b, though it runs in front of a.
+        arranger.put(r"path:c:\x.exe", None, &pins);
+        pins.push(exe_pin("x"));
+        arranger.order_pins(&mut pins);
+        let shown = arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        assert_eq!(short(&shown), ["a", "b", "x"]);
+
+        // Let go between a and b.
+        arranger.put(r"path:c:\n.exe", Some(1), &pins);
+        pins.push(exe_pin("n"));
+        assert!(arranger.order_pins(&mut pins));
+        let shown = arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        assert_eq!(short(&shown), ["a", "n", "b", "x"]);
+
+        // Undo, twice at once: as it was at the start.
+        pins.retain(|pin| pin.name == "a" || pin.name == "b");
+        arranger.restore(before);
+        let shown = arranger.arrange(&pins, &[x], None);
+        assert_eq!(short(&shown), ["x", "a", "b"]);
+    }
+
     #[test]
     fn a_window_without_a_title_is_shown_unless_windows_own() {
         let shows = |class: &str, exe: &str| shows_untitled(class, Some(Path::new(exe)), true);

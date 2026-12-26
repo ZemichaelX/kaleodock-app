@@ -75,3 +75,44 @@
   inset: 0;
   border-radius: inherit;
 }
+
+/* A widget is dragged as an app is: it rides over the others, and they
+   move apart in the apps' own time. */
+.dock-widgets[data-moving] > .dock-w {
+  transition: transform 180ms var(--kd-ease-standard);
+}
+
+.dock-widgets[data-moving] > .dock-w[data-dragging] {
+  z-index: 3;
+  background: color-mix(in srgb, var(--kd-fill-well) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--kd-rim-edge);
+  transition: none;
+}
+
+.dock-w[data-dragging] > .dock-minus {
+  visibility: hidden;
+}
+
+/* What is dragged in from the panel, where it would land: the ring its tile
+   in the panel has once it is in the dock. Without room it goes behind the
+   "+3" tile, which has the ring then. */
+.dock-in,
+.dock-widgets:has(> .dock-in[data-dropped]) > .dock-more,
+.apps > li[data-slot="incoming"] .app-art {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
+}
+
+.apps > li[data-slot="incoming"] .app-art {
+  border-radius: var(--kd-radius-inner);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-in > .dock-w-label {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-widgets[data-moving] > .dock-w {
+    transition: none;
+  }
+}

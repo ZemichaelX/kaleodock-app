@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup",
-  "description": "The popups' shared window (menus, the Control Center, Hidden icons, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, the Control Center's switches and sliders, Start search's queries, icons, choices and Kaleo's own commands (the Commands widget's), the Alt+Tab switcher's size, and clicking, dragging and placing other apps' icons. Nothing else.",
+  "description": "The popups' shared window (menus, the Control Center, Hidden icons, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, the Control Center's switches and sliders, Edit dock's list, changes and Undo, Start search's queries, icons, choices and Kaleo's own commands (the Commands widget's), the Alt+Tab switcher's size, and clicking, dragging and placing other apps' icons. Nothing else.",
   "windows": [
     "popup"
   ],
@@ -14,6 +14,11 @@
     "allow-close-window",
     "allow-drag-tray-icon",
     "allow-empty-recycle-bin",
+    "allow-edit-view",
+    "allow-edit-put",
+    "allow-edit-undo",
+    "allow-edit-drag",
+    "allow-edit-keys",
     "allow-end-tray-icon-drag",
     "allow-flyout-drawn",
     "allow-focus-window",

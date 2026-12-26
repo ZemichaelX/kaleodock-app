@@ -363,6 +363,11 @@ pub fn keys_on(app: &AppHandle, from: Place, page: bool) {
     }
 }
 
+/// Edit dock hands the keyboard on to the dock. Main thread.
+pub fn keys_to_first_app(app: &AppHandle) {
+    keys_to_dock(app, KeysTo::FirstApp);
+}
+
 /// The dock takes the keyboard and its page puts focus on `to`.
 fn keys_to_dock(app: &AppHandle, to: KeysTo) {
     let Some(window) = app.get_webview_window(dock::LABEL) else {

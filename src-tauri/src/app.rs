@@ -854,6 +854,7 @@ fn build_and_run(
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
             crate::search::attach(app.handle());
+            crate::edit::attach(app.handle());
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());

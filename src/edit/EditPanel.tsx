@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, Ref } from "react";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
@@ -88,6 +88,8 @@ export interface EditPanelProps {
   place: string;
   /** In the order they stand in for as long as the panel is open. */
   apps: readonly EditTile[];
+  /** The Start menu's list is still being read, so there may be more. */
+  reading?: boolean;
   widgets: readonly EditTile[];
   /** The widgets that were in the dock when it opened: they stand first. */
   first: readonly string[];
@@ -96,6 +98,8 @@ export interface EditPanelProps {
   canUndo: boolean;
   /** What the last change did, for a screen reader. */
   said?: string;
+  /** Apps came near what is seen: their icons are wanted. */
+  onSeen?: (ids: readonly string[]) => void;
   onPress: (picked: Picked) => void;
   onUndo: () => void;
   onDone: () => void;
@@ -122,11 +126,13 @@ export function EditPanel({
   height,
   place,
   apps,
+  reading = false,
   widgets,
   first,
   icons,
   canUndo,
   said = "",
+  onSeen,
   onPress,
   onUndo,
   onDone,
@@ -179,6 +185,27 @@ export function EditPanel({
     setMore((typed || shelf === "widgets") && box !== null && box.scrollTop + box.clientHeight < box.scrollHeight - 1);
   };
   useLayoutEffect(lookBelow, [typed, query, shelf, height]);
+
+  const seen = keys.join("\n");
+  useEffect(() => {
+    if (!onSeen || !list.current) return undefined;
+    const tiles = [...list.current.querySelectorAll<HTMLElement>("[data-app]")];
+    const idOf = (tile: Element) => (tile instanceof HTMLElement ? (tile.dataset.app ?? "") : "");
+    if (typeof IntersectionObserver !== "function") {
+      onSeen(tiles.map(idOf));
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        onSeen(entries.filter(({ isIntersecting }) => isIntersecting).map(({ target }) => idOf(target)));
+      },
+      { root: list.current, rootMargin: "200px 0px" },
+    );
+    for (const tile of tiles) observer.observe(tile);
+    return () => {
+      observer.disconnect();
+    };
+  }, [onSeen, seen]);
 
   const onArrows = (event: KeyboardEvent) => {
     if (!ARROWS.has(event.key) || event.altKey || event.ctrlKey || event.shiftKey) return;
@@ -301,6 +328,7 @@ export function EditPanel({
                     key={id}
                     type="button"
                     className="edit-tile"
+                    data-app={group.shelf === "apps" ? tile.id : undefined}
                     tabIndex={id === stop ? 0 : -1}
                     aria-label={tileLabel(tile)}
                     data-in={tile.inDock ? "" : undefined}
@@ -330,7 +358,7 @@ export function EditPanel({
           </div>
         ))}
         {shown.length === 0 && (
-          <p className="edit-none">{typed ? `Nothing called “${query.trim()}”.` : "No apps found yet."}</p>
+          <p className="edit-none">{typed ? `Nothing called “${query.trim()}”.` : reading ? "Looking for your apps." : "No apps found."}</p>
         )}
       </div>
       {ghost && (

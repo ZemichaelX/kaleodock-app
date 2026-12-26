@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
+use kaleo_core::edit::WidgetsChange;
 use kaleo_core::glass::{Shows, Surface, TextLook};
 use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
@@ -292,6 +293,22 @@ fn docked() -> Vec<WidgetKind> {
         let shown = state.layout.shown();
         let docked = shown.items.iter().filter(|item| shown.docked(item.id));
         docked.map(|item| item.kind).collect()
+    })
+    .unwrap_or_default()
+}
+
+/// The same in the order of their tiles, those that wait for room on the
+/// desktop too: what Edit dock calls in the dock.
+pub fn docked_kinds() -> Vec<WidgetKind> {
+    with(|state| {
+        let layout = &state.layout;
+        let docked = layout.shown().dock;
+        let kind = |id: &u32| layout.items.iter().find(|item| item.id == *id);
+        docked
+            .iter()
+            .filter_map(kind)
+            .map(|item| item.kind)
+            .collect()
     })
     .unwrap_or_default()
 }
@@ -614,6 +631,96 @@ pub fn open_dock_menu(id: u32, anchor: crate::ipc::PxRect, keyboard: bool) {
         return;
     }
     crate::menu::open_dock_widget_menu(id, anchor, keyboard, move || set_docked(id, false));
+}
+
+/// Changes which widgets are in the dock and in what order, and tells Edit
+/// dock how it was.
+fn change_dock(made: Option<u32>, before: Vec<u32>, change: impl FnOnce(&mut WidgetLayout)) {
+    let done = with(|state| {
+        change(&mut state.layout);
+        let after = state.layout.dock.clone();
+        if after == before && made.is_none() {
+            return None;
+        }
+        save(state);
+        let change = WidgetsChange {
+            before,
+            after,
+            made,
+        };
+        Some((state.scene, change))
+    })
+    .flatten();
+    if let Some((scene, change)) = done {
+        crate::edit::widgets_changed(scene, change);
+        publish();
+    }
+}
+
+fn dock_now() -> Vec<u32> {
+    with(|state| state.layout.dock.clone()).unwrap_or_default()
+}
+
+/// Edit dock: a widget of `kind` goes in the dock, at place `to` among the
+/// tiles that show or behind the last. One that is out already is the one,
+/// else a new one.
+pub fn put_in_dock(kind: WidgetKind, to: Option<usize>) {
+    if !kind.docks() {
+        return;
+    }
+    let before = dock_now();
+    let of_kind = |docked: bool| {
+        with(|state| {
+            let layout = &state.layout;
+            let mut of_kind = layout.items.iter().filter(|item| item.kind == kind);
+            let found = of_kind.rfind(|item| !docked || layout.docked(item.id));
+            found.map(|item| item.id)
+        })
+        .flatten()
+    };
+    let mut made = None;
+    let found = of_kind(true).or_else(|| of_kind(false)).or_else(|| {
+        made = add(kind).map(Added::id);
+        made
+    });
+    let Some(id) = found else {
+        return;
+    };
+    change_dock(made, before, |layout| {
+        layout.pin(id);
+        if let Some(to) = to {
+            layout.move_docked(id, to);
+        }
+    });
+}
+
+/// Edit dock: those of the dock's widgets that are `out` leave it.
+pub fn take_out_of_dock(out: impl Fn(&PlacedWidget) -> bool) {
+    change_dock(None, dock_now(), |layout| {
+        let items = layout.items.clone();
+        for item in items.iter().filter(|item| out(item)) {
+            layout.unpin(item.id);
+        }
+    });
+}
+
+/// Edit dock: widget `id` goes to place `to` among the tiles that show.
+pub fn move_in_dock(id: u32, to: usize) {
+    change_dock(None, dock_now(), |layout| {
+        layout.move_docked(id, to);
+    });
+}
+
+/// Edit dock's Undo: the dock's widgets as they were before `change`.
+pub fn take_back(change: &WidgetsChange) {
+    if let Some(id) = change.made {
+        remove(id);
+    }
+    with(|state| {
+        change.undo(&mut state.layout);
+        save(state);
+    });
+    publish();
 }
 
 /// Pins widget `id` to the dock or takes it out; the desktop widget stays.
@@ -982,6 +1089,7 @@ fn publish() {
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");
     }
+    crate::edit::changed();
     if app.get_webview_window(LABEL).is_none() {
         return;
     }

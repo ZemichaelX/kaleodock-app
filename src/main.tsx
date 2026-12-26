@@ -36,6 +36,8 @@ import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
+import { Edit } from "./edit/Edit";
+import { tauriDockEditCore, tauriEditPanelCore } from "./edit/core";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
@@ -133,13 +135,16 @@ function surface() {
         <PageGuard what="search">
           <Search core={tauriSearchCore} />
         </PageGuard>
+        <PageGuard what="edit dock">
+          <Edit core={tauriEditPanelCore} />
+        </PageGuard>
         <PageGuard what="switcher">
           <SwitcherPopup core={tauriSwitcherCore} />
         </PageGuard>
       </>
     );
   }
-  return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
+  return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} edit={tauriDockEditCore} />;
 }
 
 sendFaults(tauriFault);

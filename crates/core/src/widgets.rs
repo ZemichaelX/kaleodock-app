@@ -906,6 +906,26 @@ impl WidgetLayout {
         true
     }
 
+    /// Puts docked widget `id` at place `to` among the tiles the dock shows
+    /// (0 is the first). One this build holds back keeps its place between
+    /// its neighbours. Returns whether anything moved.
+    pub fn move_docked(&mut self, id: u32, to: usize) -> bool {
+        let shown = self.shown().dock;
+        let Some(from) = shown.iter().position(|docked| *docked == id) else {
+            return false;
+        };
+        let to = to.min(shown.len() - 1);
+        // The one whose place it takes; behind it when it comes from in front.
+        let Some(next) = shown.get(to).filter(|_| to != from) else {
+            return false;
+        };
+        self.dock.retain(|docked| *docked != id);
+        let at = self.dock.iter().position(|docked| docked == next);
+        let at = at.map_or(self.dock.len(), |at| at + usize::from(to > from));
+        self.dock.insert(at, id);
+        true
+    }
+
     /// Takes widget `id` out of the dock; it stays on the desktop.
     /// Returns whether it was there.
     pub fn unpin(&mut self, id: u32) -> bool {
@@ -1238,6 +1258,33 @@ mod tests {
     };
 
     const AREA: (i32, i32) = (1920, 1032);
+
+    #[test]
+    fn a_docked_widget_moves_among_the_tiles_that_show() {
+        let mut layout = WidgetLayout::default();
+        let mut out = |kind| {
+            let id = layout.add(kind, WidgetSize::S, (1536, 800)).id();
+            layout.dock.push(id);
+            id
+        };
+        let [a, held, b, c] = [
+            WidgetKind::Clock,
+            WidgetKind::VercelDeploys,
+            WidgetKind::Cpu,
+            WidgetKind::Weather,
+        ]
+        .map(&mut out);
+        assert_eq!(layout.shown().dock, [a, b, c]);
+        assert!(layout.move_docked(a, 1));
+        assert_eq!(layout.shown().dock, [b, a, c]);
+        assert!(layout.move_docked(c, 0));
+        assert_eq!(layout.shown().dock, [c, b, a]);
+        assert!(layout.move_docked(c, 9), "past the end is the end");
+        assert_eq!(layout.shown().dock, [b, a, c]);
+        assert!(!layout.move_docked(c, 2), "it is there");
+        assert!(!layout.move_docked(held, 0), "nobody sees that one");
+        assert!(layout.dock.contains(&held), "and it isn't lost");
+    }
 
     #[test]
     fn the_first_widget_goes_top_right() {

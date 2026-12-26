@@ -70,6 +70,7 @@ const LIBRARY: u32 = 16;
 const UPDATE: u32 = 17;
 const SHOW_DESKTOP: u32 = 18;
 const SCENES: u32 = 19;
+const EDIT: u32 = 20;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -843,7 +844,7 @@ impl Menus {
 /// second the app that had the keyboard ended up over the Settings window
 /// just asked for. Whoever can't make the window gives it back.
 fn opens_a_window(owner: &Owner, choice: Option<u32>) -> bool {
-    *owner == Owner::Dock && matches!(choice, Some(LICENSE | LIBRARY | SCENES | SETTINGS))
+    *owner == Owner::Dock && matches!(choice, Some(EDIT | LICENSE | LIBRARY | SCENES | SETTINGS))
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
@@ -873,6 +874,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         Anchor::Pointer,
         keyboard,
         Box::new(move |chosen| match chosen {
+            Some(EDIT) => crate::panel::open_edit(keyboard),
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
             Some(SHOW_DESKTOP) => crate::apps::show_desktop(),
             Some(LICENSE) => crate::license::open(&handle),
@@ -901,6 +903,7 @@ fn dock_rows(update: Option<String>, hides: bool, alt_tab: bool, license: &str) 
     };
     let restart = update.map(|version| plain(UPDATE, &format!("Restart to update to {version}")));
     let rows = [
+        plain(EDIT, "Edit dock"),
         row(SHOW_DESKTOP, "Show desktop", MenuIcon::None, Some("Win+D")),
         checked(HIDE_DOCK, "Hide the dock automatically", hides),
         checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
@@ -1104,6 +1107,7 @@ mod tests {
             rows.into_iter().map(|row| row.label).collect::<Vec<_>>()
         };
         let rows = [
+            "Edit dock",
             "Show desktop",
             "Hide the dock automatically",
             "Use Kaleo Dock's Alt+Tab",

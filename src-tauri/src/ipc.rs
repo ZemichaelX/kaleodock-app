@@ -1145,6 +1145,8 @@ pub enum PanelKind {
     /// The keyboard layouts (Figma "Language flyout" 462:27482), from the
     /// tray's language tile.
     Language,
+    /// Edit dock (KD-417), from the dock's own menu.
+    Edit,
 }
 
 /// A tray panel on screen (`panel`).
@@ -8460,6 +8462,14 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
+        crate::edit::edit_view,
+        crate::edit::edit_put,
+        crate::edit::edit_take_out,
+        crate::edit::edit_move_widget::<tauri::Wry>,
+        crate::edit::edit_undo,
+        crate::edit::edit_drag,
+        crate::edit::edit_keys,
+        crate::edit::edit_close,
         settings_window::read_settings,
         settings_window::change_setting,
         settings_window::settings_drawn,
@@ -8520,6 +8530,8 @@ fn events() -> tauri_specta::Events {
         DragEscape,
         FlyoutChanged,
         IconDragged,
+        crate::edit::EditChanged,
+        crate::edit::EditDragged,
         FocusApps,
         IslandShown,
         IslandLook,
