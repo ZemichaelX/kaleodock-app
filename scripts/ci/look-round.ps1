@@ -237,8 +237,11 @@ function Test-DockAtRest {
 }
 # At the screen's right edge, past the desktop's files: resting on one
 # brings up its tip.
-function Hide-Dock {
+function Send-PointerAside {
     Send-PointerTo ([KaleoCi.Native]::GetSystemMetrics(0) - 3) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
+}
+function Hide-Dock {
+    Send-PointerAside
     Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
     Start-Sleep -Milliseconds 500
 }
@@ -261,6 +264,9 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 }
 function Start-LookDock {
+    # Off the Island: one that comes to where the pointer already lies takes
+    # it for a resting hand until it has moved (KD-419).
+    Send-PointerAside
     Reset-Looks
     $at = Get-LogLength
     $script:startedAt = $at
@@ -280,9 +286,6 @@ function Stop-LookDock {
 # watchdog, so that one is asked to quit too.
 function Reset-Dock {
     if (-not $script:run) { return }
-    # Off the Island: one that comes to where the pointer already lies takes
-    # it for a resting hand, and a hover at that very point opens nothing.
-    Send-PointerTo ([KaleoCi.Native]::GetSystemMetrics(0) - 3) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
     try { if ((Read-Settings).scenes.on) { Switch-Scene 'desktop' } } catch { Write-Host "  still in its Scene: $_" }
     try { Stop-LookDock } catch {
         Write-Host "  the dock did not quit: $_"
@@ -501,6 +504,22 @@ function Get-IslandPoint([switch]$Second) {
     $aside = if ($Second) { 50 } else { -50 }
     return @([int](($rect.Left + $rect.Right) / 2 + $aside * $script:scale), [int]($rect.Top + 20 * $script:scale))
 }
+# Onto the Island as a hand comes, over a point beside it, and until its
+# larger card rests: compact it is 44 high. One that stays closed is no
+# picture of a hovered Island, so the step is NOT TAKEN.
+function Open-IslandHover([switch]$Second) {
+    $since = Get-LogLength
+    $at = Get-IslandPoint -Second:$Second
+    $beside = if ($Second) { 20 } else { -20 }
+    Send-PointerTo ($at[0] + $beside) $at[1]
+    Start-Sleep -Milliseconds 60
+    Send-PointerTo $at[0] $at[1]
+    Wait-Until -TimeoutMs 5000 -What 'the hovered Island to open' -Condition {
+        @([regex]::Matches((Read-LogSince $since), 'island: surface spans=.* top=(-?\d+) bottom=(-?\d+)') |
+            Where-Object { [int]$_.Groups[2].Value - [int]$_.Groups[1].Value -gt 60 * $script:scale }).Count -gt 0
+    } | Out-Null
+    Start-Sleep -Milliseconds 1000
+}
 function Open-Island([switch]$Second) {
     $since = Get-LogLength
     $at = Get-IslandPoint -Second:$Second
@@ -574,13 +593,13 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
         Step "to-$next" { Switch-Scene $next; Show-Dock }
         Step "back-to-$Scene" { Switch-Scene $Scene; Show-Dock }
-        Step 'island-hovered' { Hide-Dock; $at = Get-IslandPoint; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+        Step 'island-hovered' { Hide-Dock; Open-IslandHover }
         Step 'island-open' { Open-Island }
         if ($Scene -in 'desktop', 'focus', 'code', 'create') {
             Send-Escape
             Hide-Dock
             Start-Sleep -Milliseconds 1500
-            Step 'island-second-hovered' { $at = Get-IslandPoint -Second; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+            Step 'island-second-hovered' { Open-IslandHover -Second }
             Step 'island-second-open' { Open-Island -Second }
         }
         Step 'island-closed' {
@@ -614,13 +633,7 @@ function Test-OverIcons([string]$Scene, [string]$Tone) {
             Set-Icons
         }
         Step 'island-closed' { Hide-Dock; Start-Sleep -Seconds 1 }
-        Step 'island-hovered' {
-            $since = Get-LogLength
-            $at = Get-IslandPoint
-            Send-PointerTo $at[0] $at[1]
-            Start-Sleep -Milliseconds 1500
-            if ((Read-LogSince $since) -notmatch 'island: surface on its way') { Write-NotSeen "$script:state, the Island under the pointer: it did not open" }
-        }
+        Step 'island-hovered' { Open-IslandHover }
         Step 'island-open' { Open-Island }
         Send-Escape
     } catch {
