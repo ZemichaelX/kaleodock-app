@@ -71,11 +71,14 @@ export function Round({
 /** A text control: "+1 min", "Turn off", or the accent "Join". */
 export function Pill({
   label,
+  name,
   strong = false,
   shown,
   onPress,
 }: {
   label: string;
+  /** What a screen reader says, where the word alone is too short. */
+  name?: string;
   strong?: boolean;
   shown: boolean;
   onPress: (() => void) | undefined;
@@ -85,6 +88,7 @@ export function Pill({
       type="button"
       className="island-pill-button"
       data-strong={strong}
+      aria-label={name}
       disabled={!onPress}
       tabIndex={shown ? 0 : -1}
       onClick={onPress}
@@ -308,7 +312,7 @@ export function TimerHover({
         <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
       ) : null}
       {actions.endTimer ? (
-        <Round icon="close" label="End timer" shown={shown} onPress={actions.endTimer} />
+        <Pill label="End" name="End timer" shown={shown} onPress={actions.endTimer} />
       ) : null}
       {actions.toggleTimer ? (
         <Round

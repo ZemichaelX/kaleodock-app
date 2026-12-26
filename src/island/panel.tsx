@@ -215,7 +215,7 @@ export function PanelContent({
           </Badge>
           <Text title={minutesSeconds(timer.left)} caption={timer.caption} figure grow />
           <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
-          <Round icon="close" label="End timer" shown={shown} onPress={actions.endTimer} />
+          <Pill label="End" name="End timer" shown={shown} onPress={actions.endTimer} />
           <Round
             icon={timer.running ? "pause" : "play"}
             label={timer.running ? "Pause timer" : "Resume timer"}
