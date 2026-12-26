@@ -25,13 +25,19 @@
 #    goes or comes once each time, and nothing flickers after.
 #    b. A window dragged under it by its title bar and held there: the
 #    Island stays until the window is let go.
+#    c. The window goes away again while the Island is on its way out: it
+#    comes back whole, not cut off by the screen's edge.
 # 9. On Always it stays over the window; on Off it never shows; a restart
 #    keeps the choice.
+#    b. It comes under a pointer that already rests there: it goes after
+#    4 s all the same, and does not open.
 # 10. Songs, from the test player (song-player.exe, KD-420), with a window
 #    in full size in front: a song starts, and the Island is there within
 #    200 ms and away after 4 s; its cover comes 1.5 s later and starts no
 #    new 4 s; paused and played again, it comes; ten songs in 5 s, filmed:
 #    it is there in every frame until 4 s after the last.
+#    b. A song and a timer, so two capsules side by side, and a window under
+#    the outer end of that only: one change at most, no coming and going.
 #
 # On a build without the change (a6c0bf9f) 1 and 2 fail: the Island stays
 # over the window while the timer runs and takes the double-click.
@@ -442,6 +448,45 @@ try {
         Assert ($flickers -eq 0) "filmed: in each of the 20 moves its window went or came once, and nothing changed after ($flickers did otherwise)"
     }
 
+    Write-Host '== 8c. Called back while it is on its way out'
+    $mid = 0; $cut = 0; $faint = 0
+    foreach ($wait in 40, 70, 100, 130, 100) {
+        $from = Get-LogLength
+        $film = New-Film $pillTop 600
+        Start-Sleep -Milliseconds 150
+        [void][KaleoCi.Aside]::MoveWindow($hwnd, $middle - 260, 0, 520, 320, $true)
+        $word = Wait-Line $from 'island: a window under it covered=true' 3000
+        if ($null -eq $word) { $film.Dispose(); Write-Host "  after ${wait} ms: no word of the window in 3 s"; continue }
+        $left = $wait - [int]([DateTimeOffset]::UtcNow - $word.At).TotalMilliseconds
+        if ($left -gt 0) { Start-Sleep -Milliseconds $left }
+        [void][KaleoCi.Aside]::MoveWindow($hwnd, 20, 360, 520, 320, $true)
+        Start-Sleep -Milliseconds 1800
+        $frames = $film.Finish()
+        # On its way all the time: its window was never hidden.
+        $gone = (Get-Lines $from $HIDDEN).Count -gt 0
+        $most = 0.0
+        foreach ($shot in $frames) { $most = [math]::Max($most, (Get-Apart $film $shot $frames[0])) }
+        $end = Get-Apart $film $frames[$frames.Count - 1] $frames[0]
+        Write-Host "  after ${wait} ms: $(if ($gone) { 'it was away already' } else { 'it was on its way' }); it differs by $([math]::Round($end, 1)) at the end, by $([math]::Round($most, 1)) at most"
+        if (-not $gone) {
+            if ($most -lt 15) { $faint++ }
+            else {
+                $mid++
+                if ($end -gt 0.35 * $most) { $cut++; Save-Frame $film $frames[$frames.Count - 1] "8c-cut-off-$wait"; Save-Top "8c-cut-off-$wait-top" }
+            }
+        }
+        $film.Dispose()
+    }
+    Save-Top '8c-called-back'
+    if ($mid -eq 0) {
+        Write-NotJudged "KD-419, lane 4, the next run of this job: called back while on its way out: in none of 5 tries was it caught there and seen ($faint too faint to tell)"
+    } else {
+        Assert ($cut -eq 0) "called back while on its way out, it stands whole again at rest ($mid tries caught it there, $cut left it otherwise)"
+        $rows = Get-Lines 0 'island: surface spans='
+        $top = if ($rows[-1].Line -match 'top=(\d+)') { [int]$Matches[1] } else { -1 }
+        Assert ($top -eq $pillTop) "and takes the pointer where it did ($top px from the top, $pillTop before)"
+    }
+
     Write-Host '== 8b. A window dragged under it and held there'
     $at8 = Get-LogLength
     # By its title bar, with the mouse, as a user does.
@@ -500,6 +545,32 @@ try {
         Assert ($kept -eq 'off') "the choice is still Off in the settings after start $start (it says '$kept')"
     }
     Save-Top '9-b-off'
+
+    Write-Host '== 9b. It comes under a pointer that rests there'
+    Set-Island 'automatic'
+    $run = Start-Dock $bench 'renderer-limit,island-timer-cue'
+    Start-Sleep -Seconds 3
+    Send-PointerTo $middle ($pillTop + 22)
+    Start-Sleep -Milliseconds 1500
+    $at9b = Get-LogLength
+    Send-Cue 'KaleoBench.IslandTimer'
+    $shown = Wait-Line $at9b $SHOWN 5000
+    if ($null -eq $shown) {
+        Assert $false 'the Island comes for a timer with the pointer where it comes'
+    } else {
+        Start-Sleep -Milliseconds 2500
+        Save-Top '9b-under-the-pointer'
+        $hidden = Wait-Line $at9b $HIDDEN 9000
+        $stayed = if ($null -ne $hidden) { Get-Ms $shown $hidden } else { -1 }
+        Assert ($stayed -ge 3800 -and $stayed -le 4700) "a pointer that rests where it comes does not hold it: there for $stayed ms (-1: it never went)"
+        $low = @(Get-Lines $at9b 'island: surface spans=' | ForEach-Object { if ($_.Line -match 'bottom=(\d+)') { [int]$Matches[1] } })
+        $most = ($low | Measure-Object -Maximum).Maximum
+        $scale = Get-DisplayScale
+        Assert ($low.Count -gt 0 -and $most -le $pillTop + 46 * $scale) "nor does it open (its lower edge at $most, 44 high from $pillTop)"
+    }
+    Send-PointerTo 100 300
+    Stop-Dock $bench $run.Process
+    $run = $null
     Close-Window $window
     $window = $null
 
@@ -508,7 +579,7 @@ try {
         Write-NotJudged 'KD-419, lane 4, the first run on a branch that also has KD-420: a song that starts, a late cover, a pause, and ten songs in 5 s: this build has no song-player.exe. The rule and the page are tested (aside.test.ts, asideIsland.test.tsx)'
     } else {
         Set-Island 'automatic'
-        $run = Start-Dock $bench 'renderer-limit'
+        $run = Start-Dock $bench 'renderer-limit,island-timer-cue'
         Start-Sleep -Seconds 4
         $window = Open-Window '' '#7A8896' ''
         Start-Sleep -Milliseconds 1500
@@ -599,6 +670,33 @@ try {
         $film.Dispose()
         Close-Window $window
         $window = $null
+
+        Write-Host '== 10b. A window under the outer end of two capsules only'
+        function Get-Right([long]$Offset) {
+            $rows = Get-Lines $Offset 'island: surface spans='
+            if (-not $rows.Count -or $rows[-1].Line -notmatch 'spans=\[(.*?)\] top=') { return $null }
+            return ([regex]::Matches($Matches[1], '\d+') | ForEach-Object { [int]$_.Value } | Measure-Object -Maximum).Maximum
+        }
+        Start-Sleep -Seconds 2
+        $alone = Get-Right 0
+        $at10d = Get-LogLength
+        Send-Cue 'KaleoBench.IslandTimer'
+        Start-Sleep -Seconds 6
+        $both = Get-Right $at10d
+        if ($null -eq $alone -or $null -eq $both -or $both - $alone -lt 16) {
+            Write-NotJudged "KD-419, lane 4, the next run of this job: a window under the outer end of two capsules: they reach to '$both', the one to '$alone'"
+        } else {
+            $edge = [int](($alone + $both) / 2)
+            $window = Open-Window "$edge,0,$($width - $edge),360" '#7A8896' ''
+            Start-Sleep -Milliseconds 200
+            $at10e = Get-LogLength
+            Start-Sleep -Seconds 5
+            $turns = (Get-Lines $at10e "$SHOWN|$HIDDEN").Count
+            Save-Top '10b-under-the-outer-end'
+            Assert ($turns -le 1) "a window from $edge on, under the two capsules (to $both) and not under one (to $alone): it came or went $turns time(s) in 5 s (once at most)"
+            Close-Window $window
+            $window = $null
+        }
         Stop-Dock $bench $run.Process
         $run = $null
     }

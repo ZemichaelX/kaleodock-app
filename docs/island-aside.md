@@ -29,7 +29,8 @@ Settings, Dock, "Island":
 Stepping aside it goes up by its own height and fades in 200 ms, and comes
 back down the same way. Under reduced motion it only fades. While it is
 away its window is hidden and nothing of Kaleo's takes the pointer where it
-was, except the strip below.
+was, except the strip below. Called back while it is still on its way out,
+it turns round and stands whole.
 
 ## How
 
@@ -74,7 +75,10 @@ was, except the strip below.
   (`NowPlayingView.song`, KD-420), never for other words or a later cover of
   the same one. Until that count is there it goes by title and artist.
 - What the page finds as it begins is no call: its process is recycled now
-  and then, and a song that already plays has not started.
+  and then, and a song that already plays has not started. Until the app has
+  said whether a window is under it, nothing that lasts is shown.
+- A pointer that rests where the Island comes does not hold it or open it
+  until it has moved 4 px.
 
 ## For tests
 
@@ -82,7 +86,10 @@ was, except the strip below.
 for the choice in Settings, in any build, as `KALEO_LOG` does for the log.
 Every CI check runs with `always` (`scripts/ci/Kaleo.ps1`): they judge the
 Island's pointer, look and place where it stays. `scripts/ci/island-aside.ps1`
-takes it away and judges the rest. Nothing is saved by it.
+takes it away and judges the rest, and so do the scripts that measure idle
+CPU and memory (`measure.ps1`, `memory-*.ps1`, `suspend-compare.ps1`,
+`waiting-memory.ps1`, `in-the-way.ps1`): that is what everybody has. Nothing
+is saved by it.
 
 The test build's `island-timer-cue` has a second cue,
 `KaleoBench.IslandShortTimer`: a timer of one minute, so that its end comes

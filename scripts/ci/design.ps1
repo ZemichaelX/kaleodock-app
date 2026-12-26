@@ -4998,6 +4998,30 @@ function Open-FromDock([string]$Entry, [string]$Title) {
     Start-Sleep -Milliseconds 800
 }
 
+# Settings is open: its page Dock with the row Island (KD-419) in sight.
+function Save-SettingsIsland {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
+    $named = { param([string]$Name) New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name) }
+    $page = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants, (& $named 'Dock')) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1
+    if ($null -eq $page) { Assert $false "$script:prefix settings-dock: the page Dock is in the list"; return }
+    $page.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $script:choice = $null
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'the row Island' -Condition {
+            $script:choice = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, (& $named 'Automatic'))
+            $null -ne $script:choice
+        } | Out-Null
+    } catch { Assert $false "$script:prefix settings-dock: the row Island is on the page Dock"; return }
+    $scroll = $null
+    if ($script:choice.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) { $scroll.ScrollIntoView() }
+    Start-Sleep -Milliseconds 600
+    $r = Get-WindowRect $hwnd
+    $at = $script:choice.Current.BoundingRectangle
+    Assert (-not $at.IsEmpty -and $at.Top -ge $r.Top -and $at.Bottom -le $r.Bottom) "$script:prefix settings-dock: the row Island is in sight ($([int]$at.Top)-$([int]$at.Bottom) in $($r.Top)-$($r.Bottom))"
+    Save-Region ($r.Left - 8) ($r.Top - 8) ($r.Right + 8) ($r.Bottom + 8) "$script:prefix-settings-dock"
+}
+
 # KD-144: the dock, its menus and the desktop keep the monitor's scale
 # whatever Windows' text size, as the taskbar does; the license window,
 # Settings and Kaleo's questions grow with it, are never larger than the
@@ -5031,6 +5055,7 @@ function Test-TextSize {
             Send-Keys @(0x1B)
             Open-FromDock 'Settings' 'Kaleo Dock settings'
             Assert-Reads 'Kaleo Dock settings' ($percent / 100) 960 @('Close', 'Minimise', 'General') 'settings'
+            if ($percent -eq 100) { Save-SettingsIsland }
         } catch {
             Assert $false "$script:prefix`: $($_.Exception.Message)"
         } finally { Stop-Dock $dock $run.Process }
@@ -5055,6 +5080,7 @@ function Test-TextSize {
                 if ($window.Name -eq 'settings') { Assert-SettingsTone $at 'Dark' }
                 Assert-Reads $window.Title ($percent / 100) $window.Width $window.InView $window.Name
                 Assert-CardReads (Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $window.Title))) 'dark' $window.Name
+                if ($window.Name -eq 'settings' -and $percent -eq 100) { Save-SettingsIsland }
                 Send-Keys @(0x1B)
             }
         } catch {
