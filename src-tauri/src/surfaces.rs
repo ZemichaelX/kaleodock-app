@@ -39,6 +39,9 @@ static BUILDING: AtomicUsize = AtomicUsize::new(0);
 thread_local! {
     /// The label [`builder`] was last given, for [`build`] to name.
     static NEXT_LABEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// The theme [`builder`] last gave a window, for [`build`] to see
+    /// whether the tone changed while the window was made.
+    static NEXT_THEME: std::cell::Cell<Option<tauri::Theme>> = const { std::cell::Cell::new(None) };
 }
 
 /// The web views being made now, and since when: what a quit that doesn't
@@ -113,6 +116,7 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
     );
     NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
     let theme = crate::tone::window_theme(&label);
+    NEXT_THEME.set(Some(theme));
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)
         .decorations(false)
@@ -145,6 +149,7 @@ pub fn build<R: Runtime, M: Manager<R>>(
     BUILDING.fetch_add(1, Ordering::SeqCst);
     let started = std::time::Instant::now();
     let label = NEXT_LABEL.with(|next| std::mem::take(&mut *next.borrow_mut()));
+    let theme = NEXT_THEME.take();
     let mut now = BUILDING_NOW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -180,6 +185,9 @@ pub fn build<R: Runtime, M: Manager<R>>(
     // On the UI thread, so a slow one is a stall: logged to tell a slow
     // web view start (runner CPU, other web views starting) from a nested one.
     info!(label = window.label(), ms, "surfaces: web view built");
+    // The making ran other tasks: a tone handed out meanwhile passed this
+    // window by (KD-357).
+    crate::tone::built(&window, theme);
     crate::page_crash::watch(&window);
     crate::page_scale::follow(&window);
     let hwnd = window.hwnd()?;

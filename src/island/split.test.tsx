@@ -18,6 +18,8 @@ const TRACK: NowPlayingView = {
   positionMs: 72_000,
   durationMs: 240_000,
   sampledMs: NOW,
+  song: 1,
+  changing: false,
 };
 
 function tray(quiet: boolean): TrayView {

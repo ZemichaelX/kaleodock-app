@@ -152,6 +152,11 @@ pub fn ms(time: Duration) -> u64 {
     u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The same for a log line in which -1 is "never".
+pub fn whole_ms(time: Duration) -> i64 {
+    i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+}
+
 /// The window lost the keyboard: an open menu or panel closes (only they
 /// take it).
 fn on_deactivate(hwnd: HWND) {
@@ -220,6 +225,12 @@ pub fn release(role: Role) {
         HOST.set(Some(host));
         crate::popup_blur::forget(host.hwnd);
     }
+}
+
+/// A menu, a panel, search, previews, a tooltip or the switcher is on
+/// screen. Main thread.
+pub fn open() -> bool {
+    HOST.get().is_some_and(|host| popup::is_shown(host.hwnd))
 }
 
 /// Windows' blur behind the window on or off for the popup about to

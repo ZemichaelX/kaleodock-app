@@ -13,7 +13,7 @@ use specta::Type;
 use tauri_specta::Event;
 
 use crate::glass::{GlassName, ToneName};
-use crate::ipc::{DockEdge, DockSizeName};
+use crate::ipc::{DockEdge, DockSizeName, IslandChoice};
 
 #[cfg(windows)]
 mod win;
@@ -68,6 +68,8 @@ pub struct SettingsView {
     /// the window as it opened.
     pub dark: bool,
     pub hide: HideChoice,
+    /// "Island": whether it lies over windows (KD-419).
+    pub island: IslandChoice,
     /// "Position": the screen edge the dock is on.
     pub edge: DockEdge,
     pub size: DockSizeName,
@@ -114,6 +116,7 @@ pub struct SettingsChanged(pub SettingsView);
 #[serde(rename_all = "camelCase")]
 pub enum SettingChange {
     Hide(HideChoice),
+    Island(IslandChoice),
     Edge(DockEdge),
     Size(DockSizeName),
     Reserve(bool),
@@ -303,6 +306,10 @@ mod tests {
                 r#"{"hide":"always"}"#,
                 SettingChange::Hide(HideChoice::Always),
             ),
+            (
+                r#"{"island":"off"}"#,
+                SettingChange::Island(IslandChoice::Off),
+            ),
             (r#"{"size":"l"}"#, SettingChange::Size(DockSizeName::L)),
             (r#"{"altTab":true}"#, SettingChange::AltTab(true)),
             (
@@ -327,6 +334,10 @@ mod tests {
     fn choices_go_both_ways() {
         for hide in [DockHide::Never, DockHide::Always, DockHide::InTheWay] {
             assert_eq!(DockHide::from(HideChoice::from(hide)), hide);
+        }
+        for island in kaleo_core::island::IslandMode::ALL {
+            let shown = IslandChoice::from(island);
+            assert_eq!(kaleo_core::island::IslandMode::from(shown), island);
         }
         for size in [DockSize::S, DockSize::M, DockSize::L] {
             assert_eq!(dock_size(DockSizeName::from(size)), size);
