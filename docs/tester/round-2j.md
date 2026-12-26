@@ -1181,3 +1181,4 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - What the test machine can't judge is in line 93: a real player, two screens, a dock at the top, 125%, no animations, both looks, F6, sleep.
 
 **26 December, 15:30: KD-422, new head 1edd880a (pull request 442), read, right.** Only the check changed: after ten quick Scenes the dock's text must fit the picture that stays, with the big pictures. Named once its code checks (160598822668) are green. The branch for the red run holds 45e270eb's app unchanged and the new check only; the Lead starts it after the full run and the Spotify run.
+- **The full run, Scenes (job 160579124615): green, log read,** nothing NOT JUDGED, no stall. My own run of KD-419 (36d426d4): 99 core tests and 192 page tests pass, the Windows code check is clean.
