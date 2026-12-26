@@ -34,6 +34,7 @@ import {
 import { matchSaved, sendSaved } from "./widgets/local/saved";
 import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
+import { onePressOneMenu } from "./menuKey";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
 import { Edit } from "./edit/Edit";
@@ -67,6 +68,8 @@ const ToastWindow = lazy(async () => ({
 document.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
+// The menu key comes as a press and then as a right-click too.
+onePressOneMenu(window);
 
 const query = new URLSearchParams(window.location.search);
 // The measurement build loads index.html?probe to time hover (see Dock).

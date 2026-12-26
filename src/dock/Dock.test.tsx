@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
 import { sampleDock } from "../library/sample";
+import { onePressOneMenu } from "../menuKey";
 import { Dock } from "./Dock";
 
 const placed: DockPlacement = {
@@ -209,6 +210,20 @@ describe("Dock", () => {
     fireEvent.keyDown(dock, { key: "F10", shiftKey: true });
     fireEvent.keyDown(dock, { key: "F10" });
     expect(core.openMenu.mock.calls).toEqual([[false], [true], [true]]);
+  });
+
+  // KD-489: Windows' web view makes a right-click of the menu key as it comes
+  // up, and the core takes a second one for "close it again".
+  it("opens its menu once for one press of the menu key", () => {
+    const stop = onePressOneMenu(window);
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const dock = screen.getByRole("navigation");
+    fireEvent.keyDown(dock, { key: "ContextMenu" });
+    fireEvent.keyUp(dock, { key: "ContextMenu" });
+    fireEvent.contextMenu(dock, { button: -1 });
+    stop();
+    expect(core.openMenu.mock.calls).toEqual([[true]]);
   });
 
   it("closes an open menu on a left or middle press, not on the right-click that opens one", () => {
