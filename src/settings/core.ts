@@ -1,12 +1,16 @@
 // What the Settings window needs from the core. The window's own types
 // live here so its pages and tests don't depend on how the core is reached
 // (src/ipc/core.ts fills this in).
+import type { NextEventRowCore } from "../island/NextEventRow";
 import type { LibraryCore } from "../library/core";
 import type { ScenesCore } from "../scenes/core";
 import type { WallpapersCore } from "../wallpapers/core";
+import type { CalendarRowCore } from "../widgets/online/CalendarRow";
 import type { FreeOutcome, LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always" | "inTheWay";
+/** Whether the Island lies over windows: it steps aside, stays, or never shows. */
+export type IslandChoice = "automatic" | "always" | "off";
 /** The screen edge the dock is on. */
 export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
@@ -19,6 +23,8 @@ export interface SettingsView {
   /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
   dark: boolean;
   hide: HideChoice;
+  /** "Island". */
+  island: IslandChoice;
   /** "Position". */
   edge: EdgeChoice;
   size: SizeChoice;
@@ -45,6 +51,7 @@ export interface SettingsView {
 /** One setting and its new value. */
 export type SettingChange =
   | { hide: HideChoice }
+  | { island: IslandChoice }
   | { edge: EdgeChoice }
   | { size: SizeChoice }
   | { reserve: boolean }
@@ -93,6 +100,10 @@ export interface SettingsCore {
   writeFeedback: () => Promise<boolean>;
   /** Puts support's address on the clipboard. */
   copyAddress: () => void;
+  /** The calendar link, which every part that shows events reads. */
+  calendar: CalendarRowCore;
+  /** "Next event on the Island". */
+  nextEvent: NextEventRowCore;
   library: LibraryCore;
   scenes: ScenesCore;
   wallpapers: WallpapersCore;

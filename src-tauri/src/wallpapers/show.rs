@@ -36,6 +36,20 @@ pub(super) enum Do {
     Back(SyncSender<()>),
 }
 
+impl Do {
+    /// What was asked, in a word, for the log.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop",
+            Self::Scene => "scene",
+            Self::Turned => "turned",
+            Self::Check => "check",
+            Self::Screens => "screens",
+            Self::Back(_) => "back",
+        }
+    }
+}
+
 /// How long after the last display change Windows has given a screen its
 /// picture. It says that a screen came before it draws the desktop there,
 /// and says it several times.
@@ -104,8 +118,16 @@ fn serve(from: &Receiver<Do>) {
                     SCENE_WAITS.store(false, Ordering::SeqCst);
                 }
                 let changes = !matches!(what, Do::Check | Do::Back(_));
+                let kind = what.name();
+                let began = Instant::now();
                 let trouble = answer(what);
                 if changes {
+                    // From the ask to Windows naming what is up (KD-422).
+                    info!(
+                        what = kind,
+                        ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        "wallpapers: Windows was asked and has answered"
+                    );
                     crate::tone::wallpaper_changed();
                 }
                 say(trouble);
@@ -311,10 +333,22 @@ fn desktop(keeper: &Walls) {
         return;
     };
     let before = keeper.picked();
+    // Up now, where no Scene has the wallpaper: read while Windows puts it
+    // up (KD-422).
+    let now = run().as_ref().is_some_and(|run| run.on == Scene::Desktop);
+    let ahead = |file: &Path| {
+        if now {
+            crate::tone::read_ahead(file);
+        }
+    };
     let shown = if folder {
+        ahead(&file);
         keeper.pick(&file).map(|()| file)
     } else {
-        kept(&file).and_then(|file| keeper.pick(&file).map(|()| file))
+        kept(&file).and_then(|file| {
+            ahead(&file);
+            keeper.pick(&file).map(|()| file)
+        })
     };
     if let Err(err) = &shown {
         warn!(%err, "wallpapers: the desktop's is not up");
@@ -369,6 +403,8 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
         // The desktop's folder may have turned meanwhile.
         return turned(keeper);
     };
+    // Read while Windows puts it up, so the ink comes with it (KD-422).
+    crate::tone::read_ahead(&file);
     let shown = if may == InScenes::Ask && asked {
         keeper.scene_unanswered(&file)
     } else {

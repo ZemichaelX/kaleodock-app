@@ -25,6 +25,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use kaleo_core::alt_tab::{CHOOSE_WITHIN, SwitchKey};
 use kaleo_core::keys_route::{self, Out, Place, Presses};
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
 use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
@@ -174,9 +175,16 @@ pub fn take_keys(app: &AppHandle) {
     let handle = app.clone();
     *keys = KeyHook::install(move |press| {
         let app = handle.clone();
+        let at = Instant::now();
         let _ = handle.run_on_main_thread(move || match press {
             Pressed::Shortcut(shortcut) => pressed(&app, shortcut),
-            Pressed::Switch(key) => crate::switcher::key(key),
+            Pressed::Switch {
+                key: SwitchKey::Choose,
+                opening,
+            } if at.elapsed() >= CHOOSE_WITHIN => {
+                crate::switcher::key(SwitchKey::Cancel, opening, at);
+            }
+            Pressed::Switch { key, opening } => crate::switcher::key(key, opening, at),
             // Start opens: a hidden dock comes in, as the taskbar does
             // (Figma, "Auto-hide - motion and rules": Reveal).
             Pressed::WindowsKey => dock::shortcut(),
@@ -361,6 +369,11 @@ pub fn keys_on(app: &AppHandle, from: Place, page: bool) {
             _ => out.widgets.clear(),
         }
     }
+}
+
+/// Edit dock hands the keyboard on to the dock. Main thread.
+pub fn keys_to_first_app(app: &AppHandle) {
+    keys_to_dock(app, KeysTo::FirstApp);
 }
 
 /// The dock takes the keyboard and its page puts focus on `to`.

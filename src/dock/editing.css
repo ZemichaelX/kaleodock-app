@@ -1,0 +1,122 @@
+/* The dock while it is edited (KD-417): a minus on each pinned app and each
+   widget. It is 18 px at every dock size, 16 on the S dock, and always
+   inside the dock's window; the 24 px to hit reach inward from it. */
+.dock-band {
+  --minus: 18px;
+}
+
+.dock-band[data-size="s"] {
+  --minus: 16px;
+}
+
+:is(.apps, .dock-widgets) .dock-minus {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: var(--minus);
+  height: var(--minus);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--kd-ink-primary);
+  color: var(--kd-page-raised);
+  cursor: default;
+}
+
+/* On a side edge a tile's glyph stands at its top: the minus clears it. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w > .dock-minus {
+  top: -9px;
+  right: -7px;
+}
+
+/* An app's has its centre on the icon's own corner: the slot is 44 around
+   an icon of 28, and of 26 on a side edge. */
+.apps > li > .dock-minus {
+  --corner: calc((var(--kd-dock-slot-size) - var(--minus-icon, 28px)) / 2 * var(--app-unit));
+  top: calc(var(--corner) - var(--minus) / 2);
+  right: calc(var(--corner) - var(--minus) / 2);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) {
+  --minus-icon: 26px;
+}
+
+.dock-minus::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 calc(var(--minus) - 24px) calc(var(--minus) - 24px);
+}
+
+.dock-minus:hover {
+  background: color-mix(in srgb, var(--kd-ink-primary) 80%, var(--kd-page-raised));
+}
+
+.dock-minus:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.dock-band[data-editing] .apps > li {
+  position: relative;
+}
+
+/* A tile's own contents are cut by the parts that hold them; the minus sits
+   on its rim. The tiles are zoomed with the dock, the minus isn't. */
+.dock-band[data-editing] .dock-w {
+  overflow: visible;
+}
+
+.dock-w > .dock-minus {
+  zoom: calc(1 / var(--app-k, 1));
+}
+
+.dock-cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+/* A widget is dragged as an app is: it rides over the others, and they
+   move apart in the apps' own time. */
+.dock-widgets[data-moving] > .dock-w {
+  transition: transform 180ms var(--kd-ease-standard);
+}
+
+.dock-widgets[data-moving] > .dock-w[data-dragging] {
+  z-index: 3;
+  background: color-mix(in srgb, var(--kd-fill-well) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--kd-rim-edge);
+  transition: none;
+}
+
+.dock-w[data-dragging] > .dock-minus {
+  visibility: hidden;
+}
+
+/* What is dragged in from the panel, where it would land: the ring its tile
+   in the panel has once it is in the dock. Without room it goes behind the
+   "+3" tile, which has the ring then. */
+.dock-in,
+.dock-widgets:has(> .dock-in[data-dropped]) > .dock-more,
+.apps > li[data-slot="incoming"] .app-art {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
+}
+
+.apps > li[data-slot="incoming"] .app-art {
+  border-radius: var(--kd-radius-inner);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-in > .dock-w-label {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-widgets[data-moving] > .dock-w {
+    transition: none;
+  }
+}

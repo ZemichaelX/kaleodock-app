@@ -344,6 +344,51 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+/// the pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandChoice {
+    Automatic,
+    Always,
+    Off,
+}
+
+impl From<kaleo_core::island::IslandMode> for IslandChoice {
+    fn from(mode: kaleo_core::island::IslandMode) -> Self {
+        use kaleo_core::island::IslandMode;
+        match mode {
+            IslandMode::Automatic => Self::Automatic,
+            IslandMode::Always => Self::Always,
+            IslandMode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<IslandChoice> for kaleo_core::island::IslandMode {
+    fn from(choice: IslandChoice) -> Self {
+        match choice {
+            IslandChoice::Automatic => Self::Automatic,
+            IslandChoice::Always => Self::Always,
+            IslandChoice::Off => Self::Off,
+        }
+    }
+}
+
+/// What the app knows of the Island's place (KD-419,
+/// docs/island-and-music.md), told to its page each time it changes: the
+/// choice in Settings; whether a window of another app is under the
+/// compact Island (`None` while nothing watches, which the page takes for
+/// one); and whether the user brings it by hand from outside the page (the
+/// pointer resting at the top edge, a dock on the top edge coming in, F6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandWay {
+    pub mode: IslandChoice,
+    pub covered: Option<bool>,
+    pub called: bool,
+}
+
 /// The Island's look changed: the tone of what is behind it on screen
 /// (other programs' windows, not the wallpaper the dock reads), and
 /// whether that patch is mixed enough to need the guard fill. The page
@@ -1145,6 +1190,8 @@ pub enum PanelKind {
     /// The keyboard layouts (Figma "Language flyout" 462:27482), from the
     /// tray's language tile.
     Language,
+    /// Edit dock (KD-417), from the dock's own menu.
+    Edit,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1170,6 +1217,21 @@ pub struct PanelView {
     pub room: Option<u32>,
     /// The most width it may take, in DIP, as `room` is for its height.
     pub across: Option<u32>,
+    /// The window it is drawn in. `None` is for a page drawn without one.
+    pub frame: Option<PanelFrame>,
+}
+
+/// The window an open panel is drawn in, in physical pixels. It takes the
+/// room beside the dock and stays still while the panel is open: only the
+/// card in it changes size, from its edge at the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelFrame {
+    /// The window's height.
+    pub height: u32,
+    /// How far the card's bottom edge stays above the window's, less where
+    /// the card needs that room itself.
+    pub foot: u32,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it
@@ -1325,15 +1387,17 @@ fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     }
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-/// placed and shown.
+/// The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+/// `look`: its card is placed, and shown once that is the look it has. One that changed while it shows glides there over
+/// `glide` ms (0: at once), and the page starts to draw the glide when this
+/// has returned: the window has room for it by then.
 #[tauri::command]
 #[specta::specta]
-fn panel_drawn(seq: u32, width: f64, height: f64) {
+fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32, look: GlassLook) {
     #[cfg(windows)]
-    crate::panel::drawn(seq, width, height);
+    crate::panel::drawn(seq, width, height, glide, look);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, glide, look);
 }
 
 /// Panel `seq` faded out (`leave`): its window goes.
@@ -1685,6 +1749,18 @@ pub struct SwitcherItem {
     /// Windows draws the window's live picture in the box left for it.
     /// Otherwise (it is minimised) the box holds the icon, large.
     pub picture: bool,
+    /// That box, in DIP, in the window's own shape.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A row of the switcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherRow {
+    /// Where its first window is among those the filter lets through.
+    pub from: u32,
+    pub windows: Vec<SwitcherItem>,
 }
 
 /// The box the switcher's UI left for the picture of window `id`, in DIP
@@ -1704,17 +1780,24 @@ pub struct SwitcherBox {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
-    /// How many rows of windows the screen has room for.
-    pub rows: u32,
     pub seq: u32,
-    /// The windows the filter lets through, most recent first.
-    pub windows: Vec<SwitcherItem>,
-    /// Where the selection is in `windows`.
+    /// The rows in view, of the windows the filter lets through, most recent
+    /// first (`kaleo_core::switcher_rows`).
+    pub rows: Vec<SwitcherRow>,
+    /// How many windows the filter lets through.
+    pub count: u32,
+    /// Where the selection is among them.
     pub selected: u32,
+    /// The pointer chose it: it moved, and no key has since.
+    pub pointed: bool,
     /// What was typed while Alt is held.
     pub filter: String,
     /// How many windows are open, filtered or not.
     pub total: u32,
+    /// The card's width, in DIP.
+    pub width: u32,
+    /// The pictures' height: one that is lower stands in the middle of it.
+    pub picture: u32,
     pub look: GlassLook,
 }
 
@@ -1723,14 +1806,49 @@ pub struct SwitcherView {
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
 /// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-/// boxes for the windows' pictures.
+/// boxes for the windows' pictures, `page_ms` after it heard of it.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height, boxes);
+    crate::switcher::drawn(seq, width, height, boxes, page_ms);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, boxes);
+    let _ = (seq, width, height, boxes, page_ms);
+}
+
+/// The pointer moved on the switcher's card of window `id`, or pressed it
+/// (`down`). The core chooses it once the pointer has really moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn point_switcher(id: String, down: bool) {
+    #[cfg(windows)]
+    crate::switcher::point(&id, down);
+    #[cfg(not(windows))]
+    let _ = (id, down);
+}
+
+/// The switcher's card of window `id` was clicked: it comes forward.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn choose_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::press(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The close button on the switcher's card of window `id`. The switcher
+/// stays open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -2001,11 +2119,15 @@ pub struct MenuWidget {
 }
 
 /// The menu on screen. `seq` changes with every menu; the UI answers
-/// `menu_drawn(seq)` once it has painted it.
+/// `menu_drawn(seq)` once it has painted it in a window of this size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuView {
     pub seq: u32,
+    /// The window's size, in physical pixels. The page has the window of
+    /// the popup before until `WebView2` has heard of this one.
+    pub width: u32,
+    pub height: u32,
     pub sections: Vec<MenuSection>,
     /// The apps of "More apps", by row; empty in every other menu.
     pub apps: Vec<MenuApp>,
@@ -2231,9 +2353,14 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
-    /// Widgets put away with the Desktop or another Scene: what they keep
-    /// stays, and those that ring or remind still do.
+    /// Widgets put away with the Desktop or another Scene, and those that
+    /// are only in the dock: what they keep stays, and those that ring or
+    /// remind still do.
     pub away: Vec<WaitingWidget>,
+    /// Widgets that were only in the dock and were taken out of it. They do
+    /// nothing, but what they keep stays: the next one of their kind has
+    /// their number again.
+    pub taken_out: Vec<TakenOutWidget>,
     /// What a widget that isn't here kept can go. `false` when the user may
     /// have widgets this run doesn't know of: their settings couldn't be read.
     pub forget: bool,
@@ -2241,12 +2368,13 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
-    /// Desktop or another Scene, each widget as the desk is. `all_known` is whether it is all the
+    /// Desktop or another Scene or just taken out of the dock, each widget as the desk is. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
         away: &[kaleo_core::widgets::PlacedWidget],
+        taken_out: &[kaleo_core::widgets::TakenOut],
         calendar: CalendarView,
         all_known: bool,
     ) -> Self {
@@ -2275,12 +2403,22 @@ impl WidgetsView {
                         .map(|item| item.id),
                 )
                 .collect(),
-            away: away
+            away: layout
+                .only_docked()
                 .iter()
-                .filter(|item| item.kind.offered())
+                .chain(away.iter().filter(|item| item.kind.offered()))
                 .map(unplaced)
                 .collect(),
             waiting: layout.waiting_items().iter().map(unplaced).collect(),
+            // Edit dock's Undo may have it back: until then it goes on.
+            taken_out: taken_out
+                .iter()
+                .filter(|one| !away.iter().any(|item| item.id == one.id))
+                .map(|one| TakenOutWidget {
+                    id: one.id,
+                    kind: one.kind.into(),
+                })
+                .collect(),
             forget: all_known,
         }
     }
@@ -2302,6 +2440,14 @@ pub struct WaitingWidget {
     pub id: u32,
     pub kind: WidgetKind,
     pub size: WidgetSize,
+}
+
+/// A widget that was only in the dock and was taken out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenOutWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
 }
 
 /// What became of a waiting widget the user asked to place.
@@ -2389,6 +2535,54 @@ pub struct ToastLook(pub GlassLook);
 fn toast_look_drawn() {
     #[cfg(windows)]
     crate::notifications::look_drawn();
+}
+
+/// What the app knows of the Island's place now ([`IslandWay`]), for the
+/// page as it starts.
+#[tauri::command]
+#[specta::specta]
+fn island_way() -> IslandWay {
+    #[cfg(windows)]
+    {
+        crate::island_aside::way()
+    }
+    #[cfg(not(windows))]
+    IslandWay {
+        mode: IslandChoice::Always,
+        covered: None,
+        called: false,
+    }
+}
+
+/// The Island's page has something lasting that is live (a song, a timer,
+/// an event, Do Not Disturb), shown or not, or nothing any more. Only
+/// while it has is anyone watching for windows under the Island (KD-419).
+#[tauri::command]
+#[specta::specta]
+fn island_waits(waits: bool) {
+    #[cfg(windows)]
+    crate::island_aside::waits(waits);
+    #[cfg(not(windows))]
+    let _ = waits;
+}
+
+/// The moment the Island's page asked to be told of has come
+/// (`island_wake_at`): it looks again which of its states show.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandTurn;
+
+/// The Island's page asks to be told when `at_ms` (ms since 1970) has
+/// come, in place of any moment asked for before; `None`: no moment any
+/// more. The app keeps the time, not the page: a hidden page's own timers
+/// are woken as rarely as once a minute, and a timer's last 10 s would
+/// come late or not at all (KD-419).
+#[tauri::command]
+#[specta::specta]
+fn island_wake_at(at_ms: Option<f64>) {
+    #[cfg(windows)]
+    crate::island_aside::wake_at(at_ms);
+    #[cfg(not(windows))]
+    let _ = at_ms;
 }
 
 /// The Island's page has drawn with the look it was last told
@@ -4045,6 +4239,12 @@ pub struct NowPlayingView {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sampled_ms: f64,
+    /// Goes up with each other song: a new cover or other words for the
+    /// same song don't change it.
+    pub song: u32,
+    /// Next or Previous was pressed in Kaleo and the song hasn't changed
+    /// yet.
+    pub changing: bool,
 }
 
 /// Something changed in what is playing: `None` is nothing.
@@ -7893,6 +8093,15 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::dock::pointer(&app, active);
 }
 
+/// The user is using this page (`src/used.ts`): a key, a press, the wheel or
+/// the pointer moving over it. Memory goes back 10 s after the last use.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_used<R: Runtime>(app: AppHandle<R>) {
+    crate::memory::used(&app);
+}
+
 /// What the dock draws beyond its glass, into the room for magnified
 /// icons: the window shows and takes the pointer only there and on the
 /// glass, so a click in the clear room above the icons reaches the window
@@ -8170,6 +8379,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_icons,
         search_choose,
         switcher_drawn,
+        point_switcher,
+        choose_in_switcher,
+        close_in_switcher,
         open_tray_tile,
         open_bell,
         open_shelf,
@@ -8223,11 +8435,15 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_clear,
         shelf_drag,
         page_fault,
+        page_used::<tauri::Wry>,
         save_widget,
         saved_widgets,
         unsaved_widgets,
         widgets_drawn,
         island_live,
+        island_way,
+        island_waits,
+        island_wake_at,
         island_look_drawn,
         toast_look_drawn,
         island_hit,
@@ -8433,6 +8649,14 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
+        crate::edit::edit_view,
+        crate::edit::edit_put,
+        crate::edit::edit_take_out,
+        crate::edit::edit_move_widget::<tauri::Wry>,
+        crate::edit::edit_undo,
+        crate::edit::edit_drag,
+        crate::edit::edit_keys,
+        crate::edit::edit_close,
         settings_window::read_settings,
         settings_window::change_setting,
         settings_window::settings_drawn,
@@ -8493,8 +8717,12 @@ fn events() -> tauri_specta::Events {
         DragEscape,
         FlyoutChanged,
         IconDragged,
+        crate::edit::EditChanged,
+        crate::edit::EditDragged,
         FocusApps,
         IslandShown,
+        IslandWay,
+        IslandTurn,
         IslandLook,
         ToastLook,
         TimeSet,
@@ -8567,6 +8795,7 @@ mod tests {
             WidgetsView::new(
                 &settings.widgets,
                 &settings.scenes.elsewhere(),
+                &settings.taken_out,
                 calendar.clone(),
                 outcome.unseen(settings) == 0,
             )
@@ -8607,7 +8836,9 @@ mod tests {
                 let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
                 assert_eq!(damaged, start == 0);
                 let known = outcome.unseen(&settings) == 0;
-                assert!(!WidgetsView::new(&settings.widgets, &[], calendar.clone(), known).forget);
+                assert!(
+                    !WidgetsView::new(&settings.widgets, &[], &[], calendar.clone(), known).forget
+                );
             }
         }
         Ok(())

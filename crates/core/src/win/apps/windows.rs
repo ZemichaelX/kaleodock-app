@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -16,9 +16,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
@@ -125,7 +126,7 @@ fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
     ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
 }
 
-fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
         return false;
@@ -152,6 +153,32 @@ pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
             && !is_shell_pane(&class_name(*hwnd))
     });
     windows
+}
+
+/// Whether `hwnd` is a layered window blended at nothing: all of it is
+/// clear, and there is nothing of it to be under (KD-419, the Island's
+/// rule only). One that draws its own alpha per pixel can't be asked, and
+/// counts as something to see.
+pub fn wholly_clear(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    let mut key = COLORREF::default();
+    let mut alpha = u8::MAX;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    // SAFETY: valid out-pointers for the call, which fails for a window
+    // with an alpha of its own per pixel.
+    let read = unsafe {
+        GetLayeredWindowAttributes(
+            hwnd,
+            Some(&raw mut key),
+            Some(&raw mut alpha),
+            Some(&raw mut flags),
+        )
+    };
+    read.is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
 }
 
 /// Whether a top-level window of this class is a pane Windows opens over the
