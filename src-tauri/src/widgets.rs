@@ -22,13 +22,15 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
+use kaleo_core::edit::WidgetsChange;
 use kaleo_core::glass::{Shows, Surface, TextLook};
 use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
 use kaleo_core::settings::Settings;
 use kaleo_core::widgets::{
-    Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
+    Added, PlacedWidget, Placing, TakenOut, WidgetKind, WidgetLayout, WidgetSize, again,
+    note_taken_out, wanted,
 };
 use kaleo_core::win::cover::{CoverWatch, solid_frames};
 use kaleo_core::win::{clock, desktop_layer, popup};
@@ -59,6 +61,9 @@ struct State {
     /// (`crate::scenes`): not removed, so what they keep stays and those
     /// that ring or remind still do.
     away: Vec<PlacedWidget>,
+    /// Those that were only in the dock and were taken out of it: what they
+    /// keep stays, and does nothing.
+    taken_out: Vec<TakenOut>,
     /// What was changed here and isn't in the file yet.
     changes: Changes<WidgetLayout>,
     /// The work area in physical pixels, and its scale.
@@ -105,7 +110,7 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 }
 
 /// Takes the saved widgets. The window comes once the dock is placed.
-pub fn start(app: &AppHandle, layout: WidgetLayout) {
+pub fn start(app: &AppHandle, layout: WidgetLayout, taken_out: Vec<TakenOut>) {
     let held = layout.held().len();
     info!(widgets = layout.items.len() - held, held, "widgets: loaded");
     let away = crate::scenes::away();
@@ -120,6 +125,7 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     let known = !crate::settings_write::not_all_known();
     crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
     let out = layout.items.iter().chain(&away).map(|item| item.id);
+    let out = out.chain(taken_out.iter().map(|one| one.id));
     take_numbers(out.max().unwrap_or_default().max(layout.above), 0);
     take_numbers(crate::settings_write::unseen(), 0);
     with(|state| {
@@ -127,6 +133,7 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         state.layout = layout;
         state.scene = crate::scenes::on();
         state.away = away;
+        state.taken_out = taken_out;
         if state.layout.tidy() {
             save(state);
         }
@@ -242,10 +249,16 @@ fn read_calendar() -> CalendarView {
 
 /// What the page draws.
 pub fn view() -> Option<WidgetsView> {
+    let taken = crate::edit::taken();
     with(|state| {
+        let mut away = state.away.clone();
+        let here = |id| is_out(state, id);
+        let taken: Vec<_> = taken.into_iter().filter(|item| !here(item.id)).collect();
+        away.extend(taken);
         let mut view = WidgetsView::new(
             &state.layout,
-            &state.away,
+            &away,
+            &state.taken_out,
             state.calendar.clone().unwrap_or_else(read_calendar),
             !crate::settings_write::not_all_known(),
         );
@@ -282,16 +295,23 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
     let drawn = |look: TextLook| WidgetLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
+        help: look.help,
     };
     looks.into_iter().map(|look| look.map(drawn)).collect()
 }
 
-/// The widgets whose tiles the dock shows.
-fn docked() -> Vec<WidgetKind> {
+/// The widgets whose tiles the dock shows, in their order: those that wait
+/// for room on the desktop, or aren't on it, too.
+pub fn docked_kinds() -> Vec<WidgetKind> {
     with(|state| {
-        let shown = state.layout.shown();
-        let docked = shown.items.iter().filter(|item| shown.docked(item.id));
-        docked.map(|item| item.kind).collect()
+        let layout = &state.layout;
+        let docked = layout.shown().dock;
+        let kind = |id: &u32| layout.items.iter().find(|item| item.id == *id);
+        docked
+            .iter()
+            .filter_map(kind)
+            .map(|item| item.kind)
+            .collect()
     })
     .unwrap_or_default()
 }
@@ -314,10 +334,11 @@ pub fn waits(kind: WidgetKind) -> bool {
 
 /// Whether a widget of `kind` was added and not removed since. One that waits
 /// for room or is put away with another Scene counts too: what it does goes
-/// on, and what it kept stays.
+/// on, and what it kept stays. So does one Edit dock's Undo may have back.
 fn out(kind: WidgetKind) -> bool {
+    let taken = crate::edit::taken();
     with(|state| {
-        let mut added = state.layout.items.iter().chain(&state.away);
+        let mut added = state.layout.items.iter().chain(&state.away).chain(&taken);
         added.any(|item| item.kind == kind)
     })
     .unwrap_or(false)
@@ -360,12 +381,15 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 /// Puts a new widget of `kind` on the desktop at `size`, or has it wait
 /// for room. `None` when it wasn't added.
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
+    let not = crate::edit::taken_elsewhere();
     let added = with(|state| {
         let (area, scale) = state.area?;
         let known = state.layout.items.iter().map(|item| item.id).max();
         let known = known.unwrap_or_default().max(state.layout.above);
         state.layout.above = take_numbers(known, 1);
-        let added = state.layout.add(kind, size, dip_size(area, scale));
+        let number = again(&state.taken_out, kind, &not);
+        let area = dip_size(area, scale);
+        let added = state.layout.add_as(number, kind, size, area);
         save(state);
         Some(added)
     })
@@ -481,16 +505,68 @@ pub fn remove(id: u32) {
         info!(id, "widgets: removed");
         crate::local::forget(id);
         crate::settings_write::never_again(id);
-        // Only removing the last one stops it: one that waits for room or
-        // is put away goes on.
-        let works = with(|state| {
-            let away = |item: &PlacedWidget| item.kind == WidgetKind::KeepAwake;
-            state.layout.works(WidgetKind::KeepAwake) || state.away.iter().any(away)
-        });
-        if !works.unwrap_or(false) {
-            crate::keep_awake::stop("its widget was removed");
-        }
+        stop_without_widget();
         refresh();
+    }
+}
+
+/// Keep awake ends with its last widget: one that waits for room or is put
+/// away goes on.
+fn stop_without_widget() {
+    let works = with(|state| {
+        let away = |item: &PlacedWidget| item.kind == WidgetKind::KeepAwake;
+        state.layout.works(WidgetKind::KeepAwake) || state.away.iter().any(away)
+    });
+    if !works.unwrap_or(false) {
+        crate::keep_awake::stop("its widget was removed");
+    }
+}
+
+/// Widget `id` is out, waits for room, is in the dock, or is put away with
+/// another Scene.
+fn is_out(state: &State, id: u32) -> bool {
+    let mut all = state.layout.items.iter().chain(&state.away);
+    all.any(|item| item.id == id)
+}
+
+/// Edit dock closed: the widgets that were only in the dock and are still
+/// out of it do nothing any more. What the user wrote or set in them stays
+/// for the next one of their kind ([`again`]).
+pub fn gone_from_dock(taken: &[PlacedWidget]) {
+    let gone: Vec<u32> = with(|state| {
+        let gone = taken.iter().filter(|item| !is_out(state, item.id));
+        let gone: Vec<_> = gone.copied().collect();
+        state.removed.extend(gone.iter().map(|item| item.kind));
+        gone.iter().map(|item| item.id).collect()
+    })
+    .unwrap_or_default();
+    if gone.is_empty() {
+        return;
+    }
+    info!(widgets = gone.len(), "widgets: gone with their tiles");
+    for id in gone {
+        crate::local::forget(id);
+    }
+    refresh();
+}
+
+/// Takes widget `id` out of the dock, where alone it was, outside Edit dock
+/// or by its Undo: as [`gone_from_dock`], at once.
+fn take_tile_away(id: u32) {
+    let taken = with(|state| {
+        let item = *state.layout.items.iter().find(|item| item.id == id)?;
+        state.layout.remove(id);
+        save_gone(state, &[item]);
+        Some(item)
+    })
+    .flatten();
+    let Some(item) = taken else {
+        return;
+    };
+    // What Edit dock's Undo may still have back goes on until that closes.
+    if !crate::edit::taken().iter().any(|item| item.id == id) {
+        gone_from_dock(&[item]);
+        stop_without_widget();
     }
 }
 
@@ -607,17 +683,148 @@ pub fn open_menu(id: u32, keyboard: bool) {
     });
 }
 
-/// A widget's tile in the dock: its menu beside the tile, "Unpin from
-/// dock".
+/// A widget's tile in the dock: its menu beside the tile.
 pub fn open_dock_menu(id: u32, anchor: crate::ipc::PxRect, keyboard: bool) {
-    if !with(|state| state.layout.docked(id)).unwrap_or(false) {
+    let found = with(|state| {
+        let layout = &state.layout;
+        let item = layout.items.iter().find(|item| item.id == id)?;
+        let docked = layout.docked(id);
+        docked.then(|| (item.kind, layout.is_only_docked(id)))
+    });
+    let Some((kind, only)) = found.flatten() else {
+        return;
+    };
+    crate::menu::open_dock_widget_menu(id, anchor, keyboard, only, move |choice| match choice {
+        // The one that was only in the dock is the one that comes out.
+        crate::menu::DockWidgetChoice::Desktop => {
+            add(kind);
+        }
+        crate::menu::DockWidgetChoice::Unpin => set_docked(id, false),
+    });
+}
+
+/// Changes which widgets are in the dock and in what order, and tells Edit
+/// dock how it was.
+fn change_dock(made: Option<u32>, before: Vec<u32>, change: impl FnOnce(&mut WidgetLayout)) {
+    let done = with(|state| {
+        let mut taken = state.layout.only_docked();
+        change(&mut state.layout);
+        let after = state.layout.dock.clone();
+        if after == before && made.is_none() {
+            return None;
+        }
+        taken.retain(|item| !is_out(state, item.id));
+        save_gone(state, &taken);
+        let change = WidgetsChange {
+            before,
+            after,
+            made,
+            taken,
+        };
+        Some((state.scene, change))
+    })
+    .flatten();
+    if let Some((scene, change)) = done {
+        crate::edit::widgets_changed(scene, change);
+        stop_without_widget();
+        refresh();
+    }
+}
+
+fn dock_now() -> Vec<u32> {
+    with(|state| state.layout.dock.clone()).unwrap_or_default()
+}
+
+/// A new widget of `kind` in the dock, and only there.
+fn add_docked(kind: WidgetKind) -> Option<u32> {
+    let not = crate::edit::taken_elsewhere();
+    let id = with(|state| {
+        let known = state.layout.items.iter().map(|item| item.id).max();
+        let known = known.unwrap_or_default().max(state.layout.above);
+        state.layout.above = take_numbers(known, 1);
+        let number = again(&state.taken_out, kind, &not);
+        state.layout.add_docked(kind, number)
+    })
+    .flatten();
+    if let Some(id) = id {
+        info!(id, kind = kind.name(), "widgets: added to the dock");
+    }
+    id
+}
+
+/// Edit dock: a widget of `kind` goes in the dock, at place `to` among the
+/// tiles that show or behind the last. One that is out already is the one,
+/// else a new one, that is only there.
+pub fn put_in_dock(kind: WidgetKind, to: Option<usize>) {
+    if !kind.docks() {
         return;
     }
-    crate::menu::open_dock_widget_menu(id, anchor, keyboard, move || set_docked(id, false));
+    let before = dock_now();
+    let of_kind = |docked: bool| {
+        with(|state| {
+            let layout = &state.layout;
+            let mut of_kind = layout.items.iter().filter(|item| item.kind == kind);
+            let found = of_kind.rfind(|item| !docked || layout.docked(item.id));
+            found.map(|item| item.id)
+        })
+        .flatten()
+    };
+    let mut made = None;
+    let found = of_kind(true).or_else(|| of_kind(false)).or_else(|| {
+        made = add_docked(kind);
+        made
+    });
+    let Some(id) = found else {
+        return;
+    };
+    change_dock(made, before, |layout| {
+        layout.pin(id);
+        if let Some(to) = to {
+            layout.move_docked(id, to);
+        }
+    });
+}
+
+/// Edit dock: those of the dock's widgets that are `out` leave it. One that
+/// is on the desktop stays there; one that isn't is gone.
+pub fn take_out_of_dock(out: impl Fn(&PlacedWidget) -> bool) {
+    change_dock(None, dock_now(), |layout| {
+        let items = layout.items.clone();
+        for item in items.iter().filter(|item| out(item)) {
+            layout.unpin(item.id);
+        }
+    });
+}
+
+/// Edit dock: widget `id` goes to place `to` among the tiles that show.
+pub fn move_in_dock(id: u32, to: usize) {
+    change_dock(None, dock_now(), |layout| {
+        layout.move_docked(id, to);
+    });
+}
+
+/// Edit dock's Undo: the dock's widgets as they were before `change`.
+pub fn take_back(change: &WidgetsChange) {
+    // One put on the desktop since is the user's there.
+    if let Some(id) = change.made
+        && with(|state| state.layout.is_only_docked(id)).unwrap_or(false)
+    {
+        take_tile_away(id);
+    }
+    with(|state| {
+        change.undo(&mut state.layout);
+        save(state);
+    });
+    refresh();
 }
 
 /// Pins widget `id` to the dock or takes it out; the desktop widget stays.
+/// One that was only in the dock goes with its tile.
 fn set_docked(id: u32, docked: bool) {
+    if !docked && with(|state| state.layout.is_only_docked(id)).unwrap_or(false) {
+        take_tile_away(id);
+        return;
+    }
     let changed = with(|state| {
         let changed = if docked {
             state.layout.pin(id)
@@ -637,11 +844,23 @@ fn set_docked(id: u32, docked: bool) {
 }
 
 fn save(state: &mut State) {
+    save_gone(state, &[]);
+}
+
+/// Saves what is out, and with it that those in `gone` were taken out of the
+/// dock: a crash or End task loses nothing they keep.
+fn save_gone(state: &mut State, gone: &[PlacedWidget]) {
+    let mut taken_out = std::mem::take(&mut state.taken_out);
+    note_taken_out(&mut taken_out, gone, |id| is_out(state, id));
+    state.taken_out.clone_from(&taken_out);
     let (scene, layout) = (state.scene, state.layout.clone());
     let number = state.changes.made(scene, &layout);
     crate::settings_write::change_then(
         "widgets",
-        move |settings| settings.save_widgets(scene, layout),
+        move |settings| {
+            settings.taken_out = taken_out;
+            settings.save_widgets(scene, layout);
+        },
         move |saved| {
             if saved.is_ok() {
                 SAVED.store(number, Ordering::SeqCst);
@@ -674,7 +893,9 @@ fn refresh() {
             // The page of one that waits still does its work (Desktop.tsx).
             state.layout.shown().items.is_empty()
                 && state.layout.waiting_items().is_empty()
-                && !state.away.iter().any(|item| item.kind.works_unseen()),
+                && !(state.layout.only_docked().iter())
+                    .chain(&state.away)
+                    .any(|item| item.kind.works_unseen()),
             state.hwnd,
             state.area,
         )
@@ -942,8 +1163,16 @@ fn tell_wanted(app: &AppHandle) {
     let exporting = [WidgetKind::ExportProgress];
     tell(&exporting, &|yes| exports::wanted(app, yes));
     tell(&[WidgetKind::Ruler], &ruler::wanted);
+    // The user's own picture stays for the next widget, as a note's text.
     let picture = [WidgetKind::ReferenceImage];
-    tell(&picture, &|yes| reference::wanted(app, yes));
+    let kept = with(|state| again(&state.taken_out, WidgetKind::ReferenceImage, &[]).is_some());
+    tell(&picture, &|yes| {
+        if yes || !kept.unwrap_or(false) {
+            reference::wanted(app, yes);
+        } else {
+            reference::rest(app);
+        }
+    });
     // The bell's list copies what Windows held for the widget only while
     // one is out; with the last one gone, what was held is dropped.
     tell(
@@ -978,10 +1207,11 @@ fn publish() {
     );
     tell_wanted(&app);
     // The dock draws the pinned widgets' tiles, and has to be read with them.
-    crate::tone::settle_dock(&app, Some(docked()));
+    crate::tone::settle_dock(&app, Some(docked_kinds()));
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");
     }
+    crate::edit::changed();
     if app.get_webview_window(LABEL).is_none() {
         return;
     }

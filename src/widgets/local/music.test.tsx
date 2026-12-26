@@ -26,6 +26,8 @@ const track = (more: Partial<NowPlayingView> = {}): NowPlayingView => ({
   positionMs: 71_000,
   durationMs: 214_000,
   sampledMs: NOW,
+  song: 1,
+  changing: false,
   ...more,
 });
 

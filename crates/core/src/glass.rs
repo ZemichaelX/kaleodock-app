@@ -24,13 +24,10 @@ use crate::tokens::{
     GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, GLASS_FROST_DARK, GLASS_FROST_LIGHT, GLASS_GUARD_DARK,
     GLASS_GUARD_LIGHT, GLASS_PRISM_DARK, GLASS_PRISM_LIGHT,
 };
-use crate::tone::{
-    Linear, Placement, Reason, TEXT_CONTRAST, Tone, average, coverage, pick_on, with_background,
-    worst,
-};
+use crate::tone::{Linear, Placement, Reason, Tone, average, coverage, pick_on, with_background};
 pub use readable::{
-    Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone, Looks, PopupLook, Shows, Surface, TextLook,
-    Well, fine_size, popup_look, text_look, together,
+    Asker, Behind, Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone, Looks, PopupLook, Shows, Surface,
+    TextLook, Under, Well, desktop_look, fine_size, popup_look, text_look, together,
 };
 
 /// What the glass is made of.
@@ -114,25 +111,6 @@ impl Fills {
         light: GLASS_GUARD_LIGHT,
         dark: GLASS_GUARD_DARK,
     };
-
-    /// glass/guard drawn over these fills, as glass.css does in a tone the
-    /// user asked for: on its own, Dark guard leaves its ink at 3.8:1 over a
-    /// bright wallpaper, which the wallpaper's own tone never meets.
-    #[must_use]
-    pub fn guarded(self) -> Self {
-        Self {
-            light: over(Self::GUARD.light, self.light),
-            dark: over(Self::GUARD.dark, self.dark),
-        }
-    }
-}
-
-/// `top` over `under`, both the same colour (a tone's fills all are).
-fn over(top: [u8; 4], under: [u8; 4]) -> [u8; 4] {
-    let clear = |fill: [u8; 4]| 255 - u16::from(fill[3]);
-    let through = clear(top) * clear(under) / 255;
-    let alpha = u8::try_from(255 - through).unwrap_or(u8::MAX);
-    [top[0], top[1], top[2], alpha]
 }
 
 impl GlassStyle {
@@ -190,20 +168,6 @@ pub fn desk_look(glass: GlassSettings, behind: Option<Linear>, apps_dark: bool) 
     }
 }
 
-/// Whether the surfaces that move about the screen (the Island, the toast)
-/// need glass/guard: only in a tone the user asked for, where its ink can't be
-/// read over one of `cells` ([`screen_cells`]). On Auto the Island sees for
-/// itself what is behind it.
-#[must_use]
-pub fn desk_guard(glass: GlassSettings, cells: &[Linear], apps_dark: bool) -> bool {
-    if glass.style == GlassStyle::Solid {
-        return false;
-    }
-    glass.tone.asked(apps_dark).is_some_and(|tone| {
-        cells.is_empty() || worst(glass.style.fills(), cells, tone) < TEXT_CONTRAST
-    })
-}
-
 /// One cell of Frost's picture, in DIP: the page stretches it back over the
 /// screen, which smooths it further.
 const CELL_DIP: f64 = 12.0;
@@ -254,17 +218,6 @@ pub fn frost(
         width,
         height,
     })
-}
-
-/// The wallpaper on `placement.monitor` in 8 by 5 average colours, each
-/// about the size of a widget on a common screen.
-#[must_use]
-pub fn screen_cells(
-    picture: Option<Small<'_>>,
-    placement: &Placement,
-    background: [u8; 3],
-) -> Vec<Linear> {
-    draw(picture, placement, background, 8, 5)
 }
 
 /// What `placement.monitor` shows, averaged over `width` by `height` cells,
@@ -533,35 +486,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_island_in_an_asked_tone_takes_guard_if_any_part_of_the_screen_needs_it() {
-        let light = [grey(230), grey(210)];
-        let mixed = [grey(230), grey(20)];
-        for (tone, cells, guard) in [
-            (ToneChoice::Light, &light, false),
-            (ToneChoice::Light, &mixed, true),
-            (ToneChoice::Dark, &light, true),
-            (ToneChoice::Auto, &light, false),
-            (ToneChoice::Auto, &mixed, false),
-        ] {
-            assert_eq!(
-                desk_guard(glass(GlassStyle::Clear, tone), cells, false),
-                guard,
-                "{tone:?}"
-            );
-        }
-        assert!(desk_guard(
-            glass(GlassStyle::Clear, ToneChoice::Dark),
-            &[],
-            false
-        ));
-        assert!(!desk_guard(
-            glass(GlassStyle::Solid, ToneChoice::Dark),
-            &light,
-            false
-        ));
     }
 
     /// Left half black, right half light, 64 by 36.

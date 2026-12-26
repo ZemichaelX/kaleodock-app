@@ -1,0 +1,92 @@
+/* Help at the text (KD-443). On the desktop Clear glass stays clear, at most
+   30% of glass/guard's colour, and over some pictures a text can't be read on
+   that. Then its surface has `data-help` and says how strong a soft patch of
+   the glass's own colour its texts need right behind them (`--kd-help`,
+   kaleo_core::glass, TextLook::help). The patch follows the letters and is
+   never a box, and faint ink becomes full ink. A surface whose texts read as
+   they are has none of this. */
+:root[data-help],
+[data-help][data-help] {
+  /* A blurred letter is fainter than it is: half as much again. */
+  --kd-soft: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) * 1.5));
+  --kd-halo:
+    0 0 1px var(--kd-soft), 0 0 2px var(--kd-soft), 0 0 4px var(--kd-soft), 0 0 8px var(--kd-soft);
+  --kd-halo-art: drop-shadow(0 0 1px var(--kd-soft)) drop-shadow(0 0 3px var(--kd-soft));
+
+  --kd-ink-secondary: var(--kd-ink-primary);
+  --kd-ink-tertiary: var(--kd-ink-primary);
+  --kd-accent-text: var(--kd-ink-primary);
+  /* What a bar or a ring in the accent stands on. */
+  --kd-fill-track: rgb(from var(--kd-glass-guard) r g b / 50%);
+
+  text-shadow: var(--kd-halo);
+}
+
+/* The accent a step nearer to the ink. A well is the glass's own colour: a
+   tint of the ink under letters in that ink takes from what they need. It is
+   never less than can be seen as a well. */
+:root[data-help][data-tone="light"],
+[data-help][data-tone="light"] {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 70%, var(--kd-ink-primary));
+  --kd-fill-well-strong: rgb(from var(--kd-glass-guard) r g b / max(50%, calc(var(--kd-help) * 1.5)));
+}
+
+:root[data-help][data-tone="dark"],
+[data-help][data-tone="dark"] {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-hi) 70%, var(--kd-ink-primary));
+  --kd-fill-well: rgb(from var(--kd-glass-guard) r g b / max(30%, calc(var(--kd-help) * 1.5)));
+  --kd-fill-well-strong: var(--kd-fill-well);
+}
+
+/* A browser takes the shadow off these. */
+[data-help] :is(button, input, textarea, select) {
+  text-shadow: var(--kd-halo);
+}
+
+[data-help] svg:not(svg svg) {
+  filter: var(--kd-halo-art);
+}
+
+/* The dot under an open app. */
+[data-help] .app-dot {
+  box-shadow: 0 0 2px 1px var(--kd-soft);
+}
+
+/* What has a colour of its own under its text needs none: every rule that
+   sets one of the tokens for it (legible.test.ts). */
+[data-help]
+  :is(
+    .dock-minus,
+    .bell-badge,
+    .island-round[data-strong="true"],
+    .island-pill-button[data-strong="true"],
+    .island-badge-done,
+    .island-tile[data-on="true"],
+    .island-choice[data-hover],
+    .kl-tab[aria-pressed="true"],
+    .kl-key[data-equals],
+    .kl-weekday[aria-pressed="true"],
+    .kl-round[aria-checked="true"],
+    .kl-month-day[aria-current] > span,
+    .kl-shot-done,
+    .kl-launch[aria-pressed="true"] .kl-launch-tile,
+    .kl-launch[data-asks] .kl-launch-tile,
+    .kd-on-tab[aria-checked="true"],
+    .kd-on-add:not(:disabled),
+    .kd-on-block[data-state="on"],
+    .kd-on-minute > span,
+    .kd-on-cell[data-today],
+    .kd-date-day[data-today],
+    .kd-date-cell[data-today] > span,
+    .kd-week-cell[data-state="now"],
+    .kd-awake-tab[aria-checked="true"],
+    .kd-ibtn[data-accent],
+    .kd-chip[data-accent],
+    .kd-wbtn[data-primary],
+    .kd-focus-tab[aria-selected="true"]
+  ) {
+  --kd-halo: none;
+  --kd-halo-art: none;
+
+  text-shadow: none;
+}

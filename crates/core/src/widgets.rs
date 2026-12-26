@@ -527,6 +527,19 @@ pub struct PlacedWidget {
     pub y: i32,
 }
 
+impl PlacedWidget {
+    /// Whether it stands [`NOWHERE`].
+    const fn nowhere(&self) -> bool {
+        self.x == NOWHERE.0 && self.y == NOWHERE.1
+    }
+}
+
+/// Where a widget stands that was put in the dock with Edit dock and isn't
+/// on the desktop. No place on the desktop is below 0. Such a widget is
+/// saved as one that waits for room, so a build that knows nothing of this
+/// keeps it, and gives it a place on the desktop.
+const NOWHERE: (i32, i32) = (-1, -1);
+
 /// The place the user gave a widget, or its first one, while Kaleo has it
 /// somewhere else because the screen is too small for it there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -585,6 +598,41 @@ pub struct WidgetLayout {
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it so")]
 const fn is_zero(number: &u32) -> bool {
     *number == 0
+}
+
+/// A widget that was only in the dock and was taken out of it. It is nowhere
+/// now, but what the user wrote or set in it stays on the PC under its
+/// number, and the next one of its kind has that number again, and so all of
+/// it (KD-417).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TakenOut {
+    pub id: u32,
+    pub kind: WidgetKind,
+}
+
+/// `gone` left the dock, where alone they were, and are in `taken_out` now;
+/// what is out again isn't. For every change that is saved.
+pub fn note_taken_out(
+    taken_out: &mut Vec<TakenOut>,
+    gone: &[PlacedWidget],
+    out: impl Fn(u32) -> bool,
+) {
+    for PlacedWidget { id, kind, .. } in gone.iter().copied() {
+        taken_out.retain(|one| one.id != id);
+        taken_out.push(TakenOut { id, kind });
+    }
+    taken_out.retain(|one| !out(one.id));
+}
+
+/// The number the next widget of `kind` has again: the last one's that was
+/// taken out of the dock, but for those in `not`: Edit dock's Undo may have
+/// them back in another Scene.
+#[must_use]
+pub fn again(taken_out: &[TakenOut], kind: WidgetKind, not: &[u32]) -> Option<u32> {
+    let mut of_kind = taken_out.iter().filter(|one| one.kind == kind);
+    let last = of_kind.rfind(|one| !not.contains(&one.id));
+    last.map(|one| one.id)
 }
 
 /// Above any number the user's own widgets have: where new ones begin in a
@@ -691,15 +739,35 @@ impl WidgetLayout {
     }
 
     /// The widgets waiting for room, the longest waiting first. One held
-    /// back isn't among them.
+    /// back isn't among them, nor one that is only in the dock.
     #[must_use]
     pub fn waiting_items(&self) -> Vec<PlacedWidget> {
+        self.unplaced().filter(|item| !item.nowhere()).collect()
+    }
+
+    /// The widgets that are only in the dock: not on the desktop, and not
+    /// waiting for a place there.
+    #[must_use]
+    pub fn only_docked(&self) -> Vec<PlacedWidget> {
+        self.unplaced().filter(PlacedWidget::nowhere).collect()
+    }
+
+    /// Whether widget `id` is one of those, held back or not.
+    #[must_use]
+    pub fn is_only_docked(&self, id: u32) -> bool {
+        self.waiting.contains(&id)
+            && self
+                .items
+                .iter()
+                .any(|item| item.id == id && item.nowhere())
+    }
+
+    fn unplaced(&self) -> impl Iterator<Item = PlacedWidget> {
         self.waiting
             .iter()
             .filter_map(|id| self.items.iter().find(|item| item.id == *id))
             .filter(|item| item.kind.offered())
             .copied()
-            .collect()
     }
 
     /// Whether a widget of `kind` waits for room.
@@ -758,7 +826,9 @@ impl WidgetLayout {
     fn settle_with(&mut self, sign_ins: SignIns, area: (i32, i32)) -> bool {
         let before = self.waiting.len();
         for id in self.waiting.clone() {
-            self.place(id, None, sign_ins, area);
+            if !self.is_only_docked(id) {
+                self.place(id, None, sign_ins, area);
+            }
         }
         self.waiting.len() != before
     }
@@ -824,24 +894,69 @@ impl WidgetLayout {
     #[must_use]
     pub fn has(&self, kind: WidgetKind) -> bool {
         self.shown().items.iter().any(|item| item.kind == kind)
+            || self.only_docked().iter().any(|item| item.kind == kind)
             || self
                 .waiting_items()
                 .iter()
                 .any(|item| item.kind == kind && self.docked(item.id))
     }
 
-    /// Puts a new widget out at `size`, at the free place nearest to the
+    fn next_id(&self) -> u32 {
+        let known = self.items.iter().map(|item| item.id).max();
+        known.unwrap_or_default().max(self.above) + 1
+    }
+
+    /// Puts a new widget in the dock and nowhere else, at its right end.
+    /// `None` for a kind without a dock tile. `number` as in [`Self::add_as`].
+    pub fn add_docked(&mut self, kind: WidgetKind, number: Option<u32>) -> Option<u32> {
+        if !kind.docks() {
+            return None;
+        }
+        let id = number.unwrap_or_else(|| self.next_id());
+        self.bring(PlacedWidget {
+            id,
+            kind,
+            size: WidgetSize::M,
+            x: NOWHERE.0,
+            y: NOWHERE.1,
+        });
+        self.dock.push(id);
+        Some(id)
+    }
+
+    /// Has `item`, one that was only in the dock, again, unless it is here.
+    pub(crate) fn bring(&mut self, item: PlacedWidget) {
+        if !self.items.iter().any(|other| other.id == item.id) {
+            self.items.push(item);
+            self.waiting.push(item.id);
+        }
+    }
+
+    /// Puts a widget out at `size`, at the free place nearest to the
     /// top-right corner of an `area` (width, height in DIP). With none free
-    /// it waits for room.
+    /// it waits for room. One of its kind that was only in the dock is the
+    /// one, and stays there too; else it is a new one.
     pub fn add(&mut self, kind: WidgetKind, size: WidgetSize, area: (i32, i32)) -> Added {
-        let id = self
-            .items
-            .iter()
-            .map(|item| item.id)
-            .max()
-            .unwrap_or_default()
-            .max(self.above)
-            + 1;
+        self.add_as(None, kind, size, area)
+    }
+
+    /// As [`Self::add`]. A new one has `number`, one's that was taken out of
+    /// the dock ([`again`]), and with it what that one kept.
+    pub fn add_as(
+        &mut self,
+        number: Option<u32>,
+        kind: WidgetKind,
+        size: WidgetSize,
+        area: (i32, i32),
+    ) -> Added {
+        let docked = self
+            .only_docked()
+            .into_iter()
+            .find(|item| item.kind == kind);
+        let id = docked.map(|item| item.id).or(number);
+        let id = id.unwrap_or_else(|| self.next_id());
+        self.items.retain(|item| item.id != id);
+        self.waiting.retain(|waiting| *waiting != id);
         let (width, height) = size.dip();
         let mut item = PlacedWidget {
             id,
@@ -906,9 +1021,32 @@ impl WidgetLayout {
         true
     }
 
-    /// Takes widget `id` out of the dock; it stays on the desktop.
-    /// Returns whether it was there.
+    /// Puts docked widget `id` at place `to` among the tiles the dock shows
+    /// (0 is the first). One this build holds back keeps its place between
+    /// its neighbours. Returns whether anything moved.
+    pub fn move_docked(&mut self, id: u32, to: usize) -> bool {
+        let shown = self.shown().dock;
+        let Some(from) = shown.iter().position(|docked| *docked == id) else {
+            return false;
+        };
+        let to = to.min(shown.len() - 1);
+        // The one whose place it takes; behind it when it comes from in front.
+        let Some(next) = shown.get(to).filter(|_| to != from) else {
+            return false;
+        };
+        self.dock.retain(|docked| *docked != id);
+        let at = self.dock.iter().position(|docked| docked == next);
+        let at = at.map_or(self.dock.len(), |at| at + usize::from(to > from));
+        self.dock.insert(at, id);
+        true
+    }
+
+    /// Takes widget `id` out of the dock; it stays on the desktop, and one
+    /// that was only in the dock is gone. Returns whether it was there.
     pub fn unpin(&mut self, id: u32) -> bool {
+        if self.is_only_docked(id) {
+            return self.remove(id);
+        }
         let before = self.dock.len();
         self.dock.retain(|docked| *docked != id);
         self.dock.len() != before
@@ -916,7 +1054,8 @@ impl WidgetLayout {
 
     /// Drops dock entries that name no widget with a dock tile, and waiting
     /// ones that name no widget (a file edited by hand, or written by a
-    /// later version). Returns whether anything went.
+    /// later version). One that was only there waits for room on the
+    /// desktop then. Returns whether anything went.
     pub fn tidy(&mut self) -> bool {
         let before = self.dock.len() + self.waiting.len();
         let mut seen = Vec::with_capacity(before);
@@ -940,6 +1079,11 @@ impl WidgetLayout {
             seen.push(home.id);
             fine
         });
+        for item in &mut self.items {
+            if item.nowhere() && !self.dock.contains(&item.id) {
+                (item.x, item.y) = (0, 0);
+            }
+        }
         self.dock.len() + self.waiting.len() != before || self.homes.len() != homes
     }
 
@@ -1238,6 +1382,33 @@ mod tests {
     };
 
     const AREA: (i32, i32) = (1920, 1032);
+
+    #[test]
+    fn a_docked_widget_moves_among_the_tiles_that_show() {
+        let mut layout = WidgetLayout::default();
+        let mut out = |kind| {
+            let id = layout.add(kind, WidgetSize::S, (1536, 800)).id();
+            layout.dock.push(id);
+            id
+        };
+        let [a, held, b, c] = [
+            WidgetKind::Clock,
+            WidgetKind::VercelDeploys,
+            WidgetKind::Cpu,
+            WidgetKind::Weather,
+        ]
+        .map(&mut out);
+        assert_eq!(layout.shown().dock, [a, b, c]);
+        assert!(layout.move_docked(a, 1));
+        assert_eq!(layout.shown().dock, [b, a, c]);
+        assert!(layout.move_docked(c, 0));
+        assert_eq!(layout.shown().dock, [c, b, a]);
+        assert!(layout.move_docked(c, 9), "past the end is the end");
+        assert_eq!(layout.shown().dock, [b, a, c]);
+        assert!(!layout.move_docked(c, 2), "it is there");
+        assert!(!layout.move_docked(held, 0), "nobody sees that one");
+        assert!(layout.dock.contains(&held), "and it isn't lost");
+    }
 
     #[test]
     fn the_first_widget_goes_top_right() {
@@ -1772,6 +1943,133 @@ mod tests {
             layout.place_waiting(date, WidgetSize::S, area),
             Placing::Refused
         );
+    }
+
+    #[test]
+    fn one_put_in_the_dock_alone_is_nowhere_on_the_desktop() {
+        let mut layout = WidgetLayout::default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
+        assert!(layout.is_only_docked(id));
+        assert_eq!(layout.shown().items, []);
+        assert_eq!(layout.shown().dock, [id]);
+        assert_eq!(layout.waiting_items(), [], "it asks for no room");
+        assert!(!layout.waits(WidgetKind::Weather));
+        assert!(layout.has(WidgetKind::Weather) && layout.works(WidgetKind::Weather));
+        // There is all the room in the world, on any screen.
+        assert!(!layout.arrange(AREA));
+        assert!(!layout.arrange((3840, 2092)));
+        assert!(!layout.settle(AREA));
+        assert_eq!(
+            layout.place_waiting(id, WidgetSize::M, AREA),
+            Placing::Refused
+        );
+        assert!(!layout.tidy());
+        assert!(layout.is_only_docked(id));
+        assert_eq!(
+            layout.add_docked(WidgetKind::Timer, None),
+            layout.dock.get(1).copied()
+        );
+        // Out of the dock it is nowhere, so it is gone.
+        assert!(layout.unpin(id));
+        assert!(!layout.items.iter().any(|item| item.id == id));
+        assert!(!layout.waiting.contains(&id));
+    }
+
+    #[test]
+    fn put_on_the_desktop_too_it_is_the_same_one() {
+        let mut layout = WidgetLayout::default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
+        let other = layout.add(WidgetKind::Clock, WidgetSize::M, AREA).id();
+        assert_ne!(other, id);
+        let added = layout.add(WidgetKind::Weather, WidgetSize::L, AREA);
+        assert_eq!(added, Added::Placed(id));
+        assert!(!layout.is_only_docked(id) && layout.docked(id));
+        assert_eq!(layout.items.len(), 2);
+        // From now on it stays there when it leaves the dock, and the next
+        // one is a new one.
+        assert!(layout.unpin(id));
+        assert!(layout.has(WidgetKind::Weather));
+        let second = layout.add(WidgetKind::Weather, WidgetSize::S, AREA).id();
+        assert_ne!(second, id);
+    }
+
+    /// 1.0's file, word for word: a build from before Edit dock reads it
+    /// (it refuses a word it doesn't know, and would start without any
+    /// widget), and has the widget as one that waits for room.
+    #[test]
+    fn a_build_that_knows_nothing_of_it_keeps_the_widget() -> serde_json::Result<()> {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Clock, WidgetSize::S, AREA);
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
+        let file = serde_json::json!({
+            "items": [
+                { "id": 1, "kind": "clock", "size": "S", "x": 1732, "y": 24 },
+                { "id": 2, "kind": "weather", "size": "M", "x": -1, "y": -1 },
+            ],
+            "dock": [2],
+            "waiting": [2],
+        });
+        assert_eq!(serde_json::to_value(&layout)?, file);
+        assert_eq!(serde_json::from_value::<WidgetLayout>(file)?, layout);
+        // What that build does with one that waits, as it starts.
+        assert!(layout.place(id, None, SIGN_INS, AREA));
+        assert_eq!(layout.shown().items.len(), 2);
+        assert!(layout.docked(id));
+        // And back in this one, it is a widget like any other.
+        assert!(!layout.arrange(AREA) && !layout.is_only_docked(id));
+        Ok(())
+    }
+
+    /// KD-417: what the user wrote in it is kept under its number.
+    #[test]
+    fn the_next_of_its_kind_is_the_one_that_was_taken_out() {
+        let kept = |id, kind| TakenOut { id, kind };
+        let taken_out = [
+            kept(4, WidgetKind::QuickNote),
+            kept(7, WidgetKind::QuickNote),
+            kept(9, WidgetKind::Todos),
+        ];
+        let note = again(&taken_out, WidgetKind::QuickNote, &[]);
+        assert_eq!(note, Some(7), "the last one first");
+        assert_eq!(again(&taken_out, WidgetKind::QuickNote, &[7]), Some(4));
+        assert_eq!(again(&taken_out, WidgetKind::QuickNote, &[4, 7]), None);
+        assert_eq!(again(&taken_out, WidgetKind::Timer, &[]), None);
+
+        // In the dock, and from Settings, Widgets on the desktop.
+        let mut layout = WidgetLayout::default();
+        assert_eq!(layout.add_docked(WidgetKind::QuickNote, note), Some(7));
+        let todos = again(&taken_out, WidgetKind::Todos, &[]);
+        let added = layout.add_as(todos, WidgetKind::Todos, WidgetSize::S, AREA);
+        assert_eq!(added, Added::Placed(9));
+        // One in the dock still is the one that goes on the desktop too.
+        let added = layout.add_as(Some(4), WidgetKind::QuickNote, WidgetSize::S, AREA);
+        assert_eq!(added, Added::Placed(7));
+        // Without one it is as ever.
+        let timer = again(&taken_out, WidgetKind::Timer, &[]);
+        let mut as_ever = layout.clone();
+        assert_eq!(
+            layout.add_as(timer, WidgetKind::Timer, WidgetSize::S, AREA),
+            as_ever.add(WidgetKind::Timer, WidgetSize::S, AREA)
+        );
+        assert_eq!(layout, as_ever);
+    }
+
+    #[test]
+    fn one_whose_tile_is_gone_waits_for_room_instead() {
+        let mut layout = WidgetLayout::default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
+        layout.dock.clear();
+        layout.tidy();
+        assert!(layout.arrange(AREA));
+        assert!(layout.shown().items.iter().any(|item| item.id == id));
     }
 
     #[test]

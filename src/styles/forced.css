@@ -37,6 +37,7 @@
     --kd-accent-hi: var(--hc-pick) !important;
     --kd-accent-chip: var(--hc-pick) !important;
     --kd-accent-mark: var(--hc-pick) !important;
+    --kd-accent-mark-on-light: var(--hc-pick) !important;
     --kd-accent-tile: var(--hc-pick) !important;
     --kd-accent-on: var(--hc-on-pick) !important;
     --kd-accent-on-chip: var(--hc-on-pick) !important;
@@ -195,7 +196,8 @@
     outline-offset: 1px;
   }
 
-  .preview-close {
+  .preview-close,
+  .switcher-close {
     background: var(--hc-ground) !important;
     box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
   }

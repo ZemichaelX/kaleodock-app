@@ -458,6 +458,9 @@ fn change(
                     if made {
                         with(|now| now.hint = now.first(who, &settings.scenes).or(now.hint));
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
+                        // By its key no window of ours was touched, yet every
+                        // page draws anew (KD-406).
+                        crate::memory::used(app);
                         show(settings);
                         start_timer(settings);
                     } else {
@@ -613,6 +616,7 @@ fn show(settings: &Settings) {
     crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
     let widgets = crate::widgets::FromFile::new(settings);
     let scene = settings.scenes.on;
+    let pins = settings.apps.pinned.clone();
     // Takes a moment, on a thread of its own: it starts with the switch.
     crate::wallpapers::scene(scene.into());
     if let Some(app) = APP.get() {
@@ -621,6 +625,7 @@ fn show(settings: &Settings) {
             // First: the dock and the widgets look at it as they come.
             crate::glass::scene_on(scene);
             crate::widgets::show_scene(widgets);
+            crate::edit::scene_on(scene, &pins);
         });
         if let Err(err) = shown {
             warn!(%err, "scenes: the widgets stay as they were");

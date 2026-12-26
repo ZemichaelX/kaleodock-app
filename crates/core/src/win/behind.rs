@@ -208,16 +208,25 @@ fn stirred(state: &mut State) {
     }
 }
 
+/// The topmost app window that shares any of the screen with `place`, and
+/// its frame: what a watch on `place` follows. For whoever must know
+/// whether it is still the same one (`glass::Behind`).
+#[must_use]
+pub fn under(place: Rect) -> Option<(isize, Rect)> {
+    apps::top_level_windows().into_iter().find_map(|handle| {
+        let hwnd = HWND(handle as *mut core::ffi::c_void);
+        if !apps::is_open_app_window(hwnd) {
+            return None;
+        }
+        let frame = frame_bounds(hwnd).filter(|frame| meets(*frame, place))?;
+        Some((handle, frame))
+    })
+}
+
 /// Follows the window that is under the place now.
 fn look(state: &mut State) {
     let place = *state.place.lock().unwrap_or_else(PoisonError::into_inner);
-    let under = apps::top_level_windows()
-        .into_iter()
-        .map(|handle| HWND(handle as *mut core::ffi::c_void))
-        .find(|hwnd| {
-            apps::is_open_app_window(*hwnd)
-                && frame_bounds(*hwnd).is_some_and(|frame| meets(frame, place))
-        });
+    let under = under(place).map(|(handle, _)| HWND(handle as *mut core::ffi::c_void));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
     follow(state, under.or((!front.is_invalid()).then_some(front)));
