@@ -123,6 +123,31 @@ public static class LookDesk {
         }, IntPtr.Zero);
         return found;
     }
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int GetFrame(IntPtr hwnd, int attribute, out RECT value, int size);
+    // Which of those windows lie in a rectangle of the screen (the dock's
+    // glass), and how much of it they fill together, in percent. Minimised
+    // ones don't. Each as "process id: what it fills of the rectangle".
+    public static int Behind(int left, int top, int right, int bottom, List<string> which) {
+        const int across = 100, down = 5;
+        var filled = new bool[across * down];
+        foreach (var app in Apps()) {
+            RECT at;
+            if (IsIconic(app.Key) || GetFrame(app.Key, 9, out at, 16) != 0) continue; // DWMWA_EXTENDED_FRAME_BOUNDS
+            int count = 0;
+            for (int i = 0; i < filled.Length; i++) {
+                double x = left + (right - left) * (i % across + 0.5) / across, y = top + (bottom - top) * (i / across + 0.5) / down;
+                if (x < at.Left || x >= at.Right || y < at.Top || y >= at.Bottom) continue;
+                filled[i] = true;
+                count++;
+            }
+            if (count > 0) which.Add(app.Value + ":" + 100 * count / filled.Length);
+        }
+        int all = 0;
+        foreach (bool one in filled) if (one) all++;
+        // Any at all is at least 1, so that 0 means none.
+        return all == 0 ? 0 : Math.Max(1, 100 * all / filled.Length);
+    }
     // The strip a hidden dock keeps is 2 px (autohide.rs, STRIP_PX): its
     // window is clipped to it. 0 where the window has no clip.
     public static int ClipDepth(IntPtr hwnd) {
@@ -251,9 +276,26 @@ function Update-Looks {
     }
     $script:looksAt = $now
 }
+# What Windows itself has behind the dock, not what the app thinks: over a
+# window all of the dock's texts may have the soft backing, over the bare
+# desktop only one that lies on an icon's name (KD-479, decided 26 December).
+function Get-BehindDock {
+    # The place of the glass comes from the page, and there the dock may hang.
+    if ($Starts) { return 'not asked in the start check' }
+    try {
+        if (Test-DockAway) { return 'the dock is away' }
+        $glass = Get-DockGlassRect
+        if ($null -eq $glass) { return 'not known: no dock was found' }
+        $which = [Collections.Generic.List[string]]::new()
+        $percent = [KaleoCi.LookDesk]::Behind($glass.Left, $glass.Top, $glass.Right, $glass.Bottom, $which)
+        if ($percent -eq 0) { return 'desktop' }
+        $named = $which | ForEach-Object { $id, $part = $_ -split ':'; "$((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) $part %" }
+        return "window, $percent % of the dock ($($named -join ', '))"
+    } catch { return "not known: $_" }
+}
 function Write-Looks([string]$Name) {
     Update-Looks
-    $lines = @("$Name", "  dock    $script:dockSays", "  Island  $script:islandSays")
+    $lines = @("$Name", "  behind  $script:behind", "  dock    $script:dockSays", "  Island  $script:islandSays")
     # The core logs what each widget would take in Light and in Dark, when
     # it works it out anew: the step's number says when. A Scene left keeps
     # its widgets in this list. The one tone they all get together isn't in
@@ -279,6 +321,8 @@ function Test-Blank($Bitmap) {
 function Save-Picture([string]$Name) {
     $bitmap = Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1))
     try {
+        $script:behind = Get-BehindDock
+        Write-Host "  BEHIND THE DOCK ${Name}: $script:behind"
         if (Test-Blank $bitmap) { throw 'the picture is one colour all over' }
         $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
         $memory = New-Object IO.MemoryStream
