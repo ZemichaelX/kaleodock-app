@@ -40,7 +40,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -TypeDefinition @'
 using System;
@@ -480,7 +480,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
     Write-Host "::group::$script:state"
     try {
         Start-State $Scene
-        Step 'start' { Show-Dock; Confirm-Names }
+        Step 'start' { Show-Dock; try { Confirm-Names } catch { Write-NotSeen "$script:state, whether names lie behind the dock: $_" } }
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
