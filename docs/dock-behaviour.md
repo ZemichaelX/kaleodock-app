@@ -655,7 +655,7 @@ forward yet; they come after launch (KD-290).
 - A dock that hides comes out for a file as it does for the pointer:
   the file rests at the dock's edge for the same short moment (120 ms)
   and the dock slides in, on every edge; it stays while the file is over
-  it and hides again 800 ms after the file has left, unless previews the
+  it and hides again 300 ms after the file has left, unless previews the
   drag opened hold it (`drag_hold.rs` tells the dock's hide rule of a
   drag as the page tells it of the pointer, KD-285). Seen on Windows on
   all four edges: out after 119 to 152 ms, where the plain pointer takes

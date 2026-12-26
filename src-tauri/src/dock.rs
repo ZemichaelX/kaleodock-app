@@ -2153,7 +2153,7 @@ impl DockController {
     /// What keeps the dock on screen now, if anything: something opened
     /// from it, a drag, a gap move, or the keyboard in it.
     fn hold(&self) -> Option<&'static str> {
-        if crate::menu::showing() {
+        if crate::menu::showing() || crate::menu::coming() {
             Some("menu")
         } else if crate::preview::showing() {
             Some("previews")
