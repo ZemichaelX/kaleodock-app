@@ -34,6 +34,13 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 18:35: the try build's Windows round tried out on the machines-only app (run 51966337735, 7 parts, all green)
+
+- The new part, all of Kaleo on a desktop full of icons (40 pictures, all looked at), works and shows the "before": names and icons through every text of the dock, the widgets and the closed Island.
+- The desk step works: on 2 of 7 machines Windows had left "System Properties" and "Performance Options" on the desk; both were closed.
+- **Nine of its ten pictures named "Island hovered" show the closed Island.** The check's doing: Kaleo started while the pointer lay where the Island comes up, and the next pointer went to exactly that pixel again. Lane 3 mends it before the try build. By the code there is a very small fault of the app in it as well, KD-468.
+- NOT SEEN: as in the rounds before.
+
 ### 26 December, 18:12: lane 4's combined head 78bb5f83 on tonight's branch, about 180 drawn pictures. NOT PASSED, widgets on icons only
 
 - **Good:** Light on dark pictures reads now (worst tenth 4.2 and up, before 3.0). On the desktop the glass never goes over 30 % (my six tests, some 40,000 cases). Every tone as asked, the Island opens in the tone it had. The dock over icons: even pills behind song, network, sound and clock, no name runs through; between them the glass stays clear.

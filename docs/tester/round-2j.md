@@ -1374,3 +1374,10 @@ KD-441 seen again: after four of seven Scene changes the Island had the old tone
 KD-422 in the same run: the text changes in the same moment as the picture, 0 ms, by Settings and by Alt+number, 2 of 2 each (the owner's PC still has to show it).
 
 **26 December: KD-467, four fixes for the home page** (site repo, docs/four-fixes.md at 4b8495f5) passed on to the Site Builder. My part when the PR is up: before and after pictures of every changed section at 1440 and 390; the hero's clock at 00:05, 07:30, 13:00 and 23:50 in Tokyo, New York and Addis Ababa, every Scene, also AM and PM; the two cards to the pixel at 1920, 1440, 1366, 1280 and 1024. Long checks only once the try build's runs are through.
+
+**26 December, 18:35: Win+D with the mend on Windows (KD-447, KD-461; run 51960852804).** Pictures opened.
+- PASSED on the test machine, red without the mend: all five widgets stay with Win+D (2 of 2) and the strip at the dock's end (2 of 2), and take a click and a typed word; a new window opens over them; a Scene and back; the app's button in the dock (2 of 2). The desktop's own icons can be clicked beside them.
+- Not proven yet: Win+M, Explorer starting again (Windows' own message lay over two widgets) and going back by the dock's menu (the check took the menu for a window). Lane 2 mended the check, ea345366, read, right, and it builds; the desk step closes the message. Both run overnight.
+- NOT JUDGED: Win+comma; Windows shows no desktop for it there.
+
+**KD-460's check on the app without the mend (run 51960301995):** the same black bar, so four of its five reds prove nothing. One does: with a Scene on, a dark picture set by a program, the text stays dark.
