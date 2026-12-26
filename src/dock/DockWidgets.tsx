@@ -39,6 +39,7 @@ import { NO_PLACE, usePlace } from "../widgets/online/usePlace";
 import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
 import { anchorOf } from "./anchor";
+import { Minus, TileName, useEditing } from "./editing";
 import { Side, spills, useFigure } from "./side";
 import "./DockWidgets.css";
 
@@ -161,6 +162,8 @@ interface TileProps {
 function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
+  const editing = useEditing();
+  const name = use(TileName);
   const openMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
     keyboard: boolean,
@@ -189,6 +192,21 @@ function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps)
         openMenu(event, true);
     },
   };
+  if (editing) {
+    // Nothing on it opens or plays; the cover takes the pointer.
+    return (
+      <div role="group" ref={ref} tabIndex={0} {...common} aria-label={name}>
+        {children}
+        <span className="dock-cover" aria-hidden="true" />
+        <Minus
+          name={name}
+          onPress={() => {
+            editing.takeOutWidget(id);
+          }}
+        />
+      </div>
+    );
+  }
   return onPress ? (
     <button type="button" ref={ref} {...common} onClick={onPress}>
       {children}
@@ -556,7 +574,9 @@ export function DockWidgets({
               </Tile>
             )}
           >
-            <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+            <TileName value={nameOf(widget.kind)}>
+              <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+            </TileName>
           </Guard>
         ))}
         <MoreWidgets widgets={hidden} core={core} />

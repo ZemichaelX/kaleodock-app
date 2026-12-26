@@ -6,6 +6,8 @@ import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
 import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
+import { EditingDock } from "./editing";
+import type { Editing } from "./editing";
 import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
 import { atScreenEdge, glassStyle, hiddenStyle, onSide } from "./glassLayout";
@@ -30,10 +32,12 @@ interface DockProps {
   widgets?: DockWidgetsCore;
   /** Measurement build only: a slot that magnifies on hover, to time it. */
   probe?: boolean;
+  /** The dock is being edited (KD-417): the minuses, and nothing opens. */
+  editing?: Editing | null;
 }
 
 /** The dock bar: the glass, the apps on it, pinned widgets and the tray tiles at its end. */
-export function Dock({ core, tray, widgets, probe = false }: DockProps) {
+export function Dock({ core, tray, widgets, probe = false, editing = null }: DockProps) {
   const placement = usePlacement(core);
   useDrawnOnScreen(core.ready);
   const glass = useRef<HTMLElement>(null);
@@ -84,11 +88,13 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   useKeysOnNothing(onKeyDown);
 
   return (
+    <EditingDock value={editing}>
     <div
       ref={band}
       className="dock-band"
       data-edge={placement.edge}
       data-size={placement.size}
+      data-editing={editing ? "" : undefined}
       onPointerEnter={onPointerEnter}
       onPointerLeave={() => {
         setHovering(false);
@@ -127,5 +133,6 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         <ShowDesktop core={core} />
       </nav>
     </div>
+    </EditingDock>
   );
 }

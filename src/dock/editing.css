@@ -1,0 +1,52 @@
+/* The dock while it is edited (KD-417): a minus on each pinned app and each
+   widget, in its upper right corner. It stays 18 px at every dock size, on
+   the glass and inside the dock's window: 6 px past the slot, where the S
+   dock's glass has 7. The 24 px to hit reach inward from there. */
+:is(.apps, .dock-widgets) .dock-minus {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--kd-ink-primary);
+  color: var(--kd-page-raised);
+  cursor: default;
+}
+
+.dock-minus::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -6px -6px;
+}
+
+.dock-minus:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.dock-band[data-editing] .apps > li {
+  position: relative;
+}
+
+/* A tile's own contents are cut by the parts that hold them; the minus sits
+   on its rim. The tiles are zoomed with the dock, the minus isn't. */
+.dock-band[data-editing] .dock-w {
+  overflow: visible;
+}
+
+.dock-w > .dock-minus {
+  zoom: calc(1 / var(--app-k, 1));
+}
+
+.dock-cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}

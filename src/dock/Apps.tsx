@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import { Minus, useEditing } from "./editing";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
 import { onSide } from "./glassLayout";
@@ -45,6 +46,7 @@ interface SlotProps {
 }
 
 function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
+  const editing = useEditing();
   const openMenu = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>, keyboard: boolean) => {
     event.preventDefault();
     preview.dismiss();
@@ -108,6 +110,14 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
         </span>
         <span className="app-dot" />
       </button>
+      {editing && app.pinned && (
+        <Minus
+          name={app.name}
+          onPress={() => {
+            editing.takeOutApp(app.key);
+          }}
+        />
+      )}
     </li>
   );
 }
