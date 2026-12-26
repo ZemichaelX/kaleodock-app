@@ -71,6 +71,10 @@ on:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
         default: false
+      wallpaper_run:
+        description: "With build_only, and only this: the wallpaper check with a finished run's installer. That run's id"
+        type: string
+        default: ""
       songs:
         description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
         type: boolean
@@ -83,7 +87,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.wallpaper_run && format('-wallpaper-{0}', inputs.wallpaper_run) || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -113,7 +117,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.wallpaper_run }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -175,7 +179,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.wallpaper_run }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -551,6 +555,52 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Switch Scenes, then end the dock every way
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/wallpaper.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/wallpaper"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wallpaper
+          path: ${{ runner.temp }}/wallpaper/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  wallpaper-again:
+    # The job above with a finished run's installer, so nothing is built
+    # again when only the check changed.
+    name: The wallpaper check again (run ${{ inputs.wallpaper_run }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.wallpaper_run != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The installer, from the run named in wallpaper_run.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+          run-id: ${{ inputs.wallpaper_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.wallpaper_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.wallpaper_run }}
+          github-token: ${{ github.token }}
       - name: Switch Scenes, then end the dock every way
         shell: pwsh
         run: |
@@ -1620,7 +1670,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.wallpaper_run }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
