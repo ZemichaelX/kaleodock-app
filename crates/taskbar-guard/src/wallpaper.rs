@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::atomic;
 use crate::journal::{READ_WITHIN, patiently};
+use crate::steps::step;
 
 #[cfg(windows)]
 pub mod windows;
@@ -864,8 +865,10 @@ impl<W: Walls> Keeper<W> {
     /// Writes what was there, the copy first: at every moment one of the two
     /// is whole.
     fn keep(&self, journal: &Journal) -> io::Result<()> {
-        self.save(COPY, journal)?;
-        self.save(JOURNAL, journal)
+        step("journal", || {
+            self.save(COPY, journal)?;
+            self.save(JOURNAL, journal)
+        })
     }
 
     /// Keeps a file that can't be read beside the others, for a look at it.
@@ -905,9 +908,14 @@ impl<W: Walls> Keeper<W> {
     }
 
     fn scene_if(&self, file: &Path, may: May) -> io::Result<Shown> {
-        match self.kept() {
-            Kept::Nothing => self.change(file, may, &self.walls.read()?, None),
-            Kept::Known(journal) => self.change(file, may, &self.walls.read()?, Some(journal)),
+        match step("journal_read", || self.kept()) {
+            Kept::Nothing => self.change(file, may, &step("looked", || self.walls.read())?, None),
+            Kept::Known(journal) => self.change(
+                file,
+                may,
+                &step("looked", || self.walls.read())?,
+                Some(journal),
+            ),
             // The next change has a journal to go by again.
             Kept::Copy(journal) => {
                 self.set_aside(JOURNAL);
@@ -1002,8 +1010,8 @@ impl<W: Walls> Keeper<W> {
     /// Fills every screen with `file`, and looks that Windows did.
     fn fill(&self, file: &str) -> io::Result<Background> {
         self.walls.show(None, file)?;
-        self.walls.set_position(FILL)?;
-        let up = self.walls.read()?;
+        step("fill", || self.walls.set_position(FILL))?;
+        let up = step("looked_again", || self.walls.read())?;
         if up.all_show(file) {
             Ok(up)
         } else {
@@ -1055,8 +1063,8 @@ impl<W: Walls> Keeper<W> {
     /// nothing is changed.
     pub fn pick(&self, file: &Path) -> io::Result<()> {
         let file = text(file)?;
-        let now = self.walls.read()?;
-        let mut journal = match self.kept() {
+        let now = step("looked", || self.walls.read())?;
+        let mut journal = match step("journal_read", || self.kept()) {
             Kept::Nothing => None,
             Kept::Known(journal) => Some(journal),
             Kept::Copy(journal) => {
@@ -1089,7 +1097,7 @@ impl<W: Walls> Keeper<W> {
                 self.wait_or_forget(waiting.as_ref());
             }
         }
-        self.save(PICKED, &file)
+        step("noted", || self.save(PICKED, &file))
     }
 
     /// The file the user last picked in Kaleo.
@@ -1126,7 +1134,7 @@ impl<W: Walls> Keeper<W> {
     /// Windows refused or doesn't show it, or neither file can be read just
     /// now. Both stay, for the next try.
     pub fn put_back(&self) -> io::Result<Back> {
-        let mut journal = match self.kept() {
+        let mut journal = match step("journal_read", || self.kept()) {
             Kept::Nothing => return Ok(Back::Nothing),
             Kept::Known(journal) | Kept::Held(Some(journal)) => journal,
             Kept::Copy(journal) => {
@@ -1140,7 +1148,7 @@ impl<W: Walls> Keeper<W> {
                 return Ok(Back::Lost);
             }
         };
-        let now = self.walls.read()?;
+        let now = step("looked", || self.walls.read())?;
         journal.look(&now, Since::Unknown);
         self.give_back(&journal, &now)
     }
@@ -1175,7 +1183,10 @@ impl<W: Walls> Keeper<W> {
             self.restore(owed, now)?;
         }
         let up = || self.walls.read().ok().filter(|now| owed.is_up(now));
-        let Some(up) = patiently(up, Option::is_none, SEEN_WITHIN) else {
+        let seen = step("looked_again", || {
+            patiently(up, Option::is_none, SEEN_WITHIN)
+        });
+        let Some(up) = seen else {
             return Err(io::Error::other("Windows doesn't show the user's own"));
         };
         self.wait_or_forget(begun.waiting(&up).as_ref());
@@ -1194,7 +1205,7 @@ impl<W: Walls> Keeper<W> {
     }
 
     fn restore(&self, owed: &Background, now: &Background) -> io::Result<()> {
-        self.walls.set_position(owed.position)?;
+        step("fill", || self.walls.set_position(owed.position))?;
         if let Some(slides) = owed.slides_there() {
             return self.walls.start_slides(slides);
         }

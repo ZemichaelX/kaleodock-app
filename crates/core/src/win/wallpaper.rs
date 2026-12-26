@@ -2,7 +2,10 @@
 //! average, or in part at the size it is drawn (Peek paints it when DWM
 //! won't draw the desktop). The caller's thread must have COM initialised.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::{GENERIC_READ, RECT};
@@ -11,7 +14,9 @@ use windows::Win32::Graphics::Imaging::{
     IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
     WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand, WICRect,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+};
 use windows::Win32::UI::Shell::{
     DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper,
     IDesktopWallpaper,
@@ -21,10 +26,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
-use super::monitor::from_win;
+use super::monitor::{self, from_win};
 use crate::appbar::Rect;
+use crate::glass::fine_size;
 use crate::tone::{Fit, Linear, Placement, average, coverage, with_background};
 
 /// The longer side of the picture as read. The dock's strip is a few
@@ -208,27 +214,142 @@ pub struct Picture {
     pub full_height: u32,
 }
 
+/// The picture as the texts over it are judged (`crate::glass::fine_size`):
+/// top-down BGRA, held only until the desk is made from it.
+#[derive(Clone, Debug)]
+pub struct Fine {
+    pub bgra: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Where a picture will be drawn, for its [`Fine`] copy: the monitor, the
+/// fit and the monitor's scale, as the glass judges the texts over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FineFor {
+    pub monitor: Rect,
+    pub fit: Fit,
+    pub scale: f64,
+}
+
+impl FineFor {
+    /// On `monitor`, at its scale where it is the main one and 1 elsewhere,
+    /// as the glass has it.
+    #[must_use]
+    pub fn on(monitor: Rect, fit: Fit) -> Self {
+        let scale = monitor::primary_monitor()
+            .filter(|(primary, _)| *primary == monitor)
+            .map_or(1.0, |(_, scale)| scale);
+        Self {
+            monitor,
+            fit,
+            scale,
+        }
+    }
+
+    /// The fine copy's size for a picture of `width` by `height`.
+    #[must_use]
+    pub fn size(&self, width: u32, height: u32) -> (u32, u32) {
+        fine_size(
+            &Placement {
+                width,
+                height,
+                fit: self.fit,
+                monitor: self.monitor,
+                desktop: desktop(),
+            },
+            self.scale,
+        )
+    }
+}
+
 /// Reads the picture in `path`, shrunk so its longer side is at most
 /// `READ_SIDE`. WIC decodes it through the scaler, so the full-size picture
 /// is never held as a whole.
 pub fn read(path: &Path) -> windows::core::Result<Picture> {
+    read_once(path, None).map(|(picture, _)| picture)
+}
+
+/// Reads the picture in `path` once: small, and with `fine` its fine copy
+/// too, the small one made from it. The file is opened and decoded once
+/// (KD-422: twice took a 5120 by 2880 picture's ink a second longer).
+pub fn read_once(
+    path: &Path,
+    fine: Option<FineFor>,
+) -> windows::core::Result<(Picture, Option<Fine>)> {
     let decoded = Decoded::open(path)?;
     let (full_width, full_height) = (decoded.width, decoded.height);
     let (width, height) = shrunk(full_width, full_height);
-    let whole = Rect {
-        left: 0,
-        top: 0,
-        right: i32::try_from(width).unwrap_or(1),
-        bottom: i32::try_from(height).unwrap_or(1),
-    };
-    let bgra = step("pixels_read", || decoded.part((width, height), whole))?;
-    Ok(Picture {
+    let picture = |bgra| Picture {
         bgra,
         width,
         height,
         full_width,
         full_height,
-    })
+    };
+    // A fine copy smaller than the small one (a tiny picture) is no source
+    // for it.
+    let fine_size = fine
+        .map(|fine| fine.size(full_width, full_height))
+        .filter(|size| size.0 >= width && size.1 >= height);
+    if let Some(size) = fine_size {
+        let bgra = step("pixels_read", || decoded.part(size, whole(size)))?;
+        let small = box_shrink(&bgra, size, (width, height));
+        let fine = Fine {
+            bgra,
+            width: size.0,
+            height: size.1,
+        };
+        return Ok((picture(small), Some(fine)));
+    }
+    let bgra = step("pixels_read", || {
+        decoded.part((width, height), whole((width, height)))
+    })?;
+    Ok((picture(bgra), None))
+}
+
+fn whole(size: (u32, u32)) -> Rect {
+    Rect {
+        left: 0,
+        top: 0,
+        right: i32::try_from(size.0).unwrap_or(1),
+        bottom: i32::try_from(size.1).unwrap_or(1),
+    }
+}
+
+/// Top-down BGRA pixels of `from` made `to`, each one the average of the
+/// ones it covers. `to` is no larger than `from` on either side.
+fn box_shrink(bgra: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    let at = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+    let (from_w, from_h) = (u64::from(from.0.max(1)), u64::from(from.1.max(1)));
+    let (to_w, to_h) = (u64::from(to.0.max(1)), u64::from(to.1.max(1)));
+    // The first source column or row of each target one, and one past
+    // the last.
+    let span = |i: u64, from: u64, to: u64| {
+        let first = i * from / to;
+        let end = ((i + 1) * from / to).max(first + 1).min(from);
+        (first, end)
+    };
+    let mut out = Vec::with_capacity(at(to.0) * at(to.1) * 4);
+    for y in 0..to_h {
+        let (top, bottom) = span(y, from_h, to_h);
+        for x in 0..to_w {
+            let (left, right) = span(x, from_w, to_w);
+            let mut sum = [0u64; 4];
+            for row in top..bottom {
+                let start = usize::try_from((row * from_w + left) * 4).unwrap_or(usize::MAX);
+                let end = usize::try_from((row * from_w + right) * 4).unwrap_or(usize::MAX);
+                for pixel in bgra.get(start..end).unwrap_or_default().chunks_exact(4) {
+                    for (total, byte) in sum.iter_mut().zip(pixel) {
+                        *total += u64::from(*byte);
+                    }
+                }
+            }
+            let count = ((bottom - top) * (right - left)).max(1);
+            out.extend(sum.map(|total| u8::try_from(total / count).unwrap_or(u8::MAX)));
+        }
+    }
+    out
 }
 
 /// A picture file opened for decoding: its first frame and its size.
@@ -324,11 +445,172 @@ fn shrunk(width: u32, height: u32) -> (u32, u32) {
     (side(width), side(height))
 }
 
+/// A picture Kaleo is giving Windows, read while Windows puts it up.
+struct Ahead {
+    path: PathBuf,
+    fine: Option<FineFor>,
+    /// The read once it is done, with the file's date as it was read.
+    read: Option<Result<Read, ()>>,
+}
+
+struct Read {
+    picture: Picture,
+    fine: Option<Fine>,
+    modified: Option<SystemTime>,
+}
+
+static AHEAD: Mutex<Option<Ahead>> = Mutex::new(None);
+static AHEAD_DONE: Condvar = Condvar::new();
+static AHEAD_ASKED: Mutex<Option<Sender<()>>> = Mutex::new(None);
+
+/// How long the tone thread waits for a read ahead that is under way: it is
+/// mostly done by the time Windows names the picture.
+const AHEAD_WAIT: Duration = Duration::from_secs(3);
+/// How long a read ahead is kept for Windows to name its picture. Past it,
+/// Windows refused it or put up another: it is let go, so the picture is
+/// not held in memory.
+const AHEAD_KEEP: Duration = Duration::from_secs(10);
+
+fn ahead() -> std::sync::MutexGuard<'static, Option<Ahead>> {
+    AHEAD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Kaleo is about to give Windows the picture in `path` (a Scene's, the
+/// one picked for the desktop): it is read now, on a thread of its own, so
+/// the ink is worked out from it the moment Windows names it, and the file
+/// is not read again then (KD-422). The ink still changes only once
+/// Windows names the picture. A later call takes its place; only the newest
+/// is read. Returns at once.
+pub fn read_ahead(path: &Path, fine: Option<FineFor>) {
+    *ahead() = Some(Ahead {
+        path: path.to_owned(),
+        fine,
+        read: None,
+    });
+    let mut asked = AHEAD_ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if asked.is_none() {
+        let (to, from) = mpsc::channel::<()>();
+        let started = std::thread::Builder::new()
+            .name("wallpaper-ahead".into())
+            .spawn(move || {
+                // SAFETY: this thread's first COM call; it stays
+                // initialised for the thread's life.
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                read_ahead_thread(&from);
+            });
+        match started {
+            Ok(_) => *asked = Some(to),
+            Err(err) => {
+                warn!(%err, "wallpaper: no thread to read ahead; read when it is up");
+                *ahead() = None;
+                return;
+            }
+        }
+    }
+    if let Some(to) = asked.as_ref() {
+        let _ = to.send(());
+    }
+}
+
+/// Waits for asks: reads the newest, then keeps it at most `AHEAD_KEEP`.
+fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
+    let mut keeping = false;
+    loop {
+        let asked = if keeping {
+            asks.recv_timeout(AHEAD_KEEP)
+        } else {
+            asks.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match asked {
+            Ok(()) => {
+                // Several asks at once: the slot has the newest.
+                while asks.try_recv().is_ok() {}
+                read_the_one_ahead();
+                keeping = true;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let mut slot = ahead();
+                if slot.as_ref().is_some_and(|ahead| ahead.read.is_some()) {
+                    debug!("wallpaper: a read ahead was not used, let go");
+                    *slot = None;
+                }
+                keeping = false;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+fn read_the_one_ahead() {
+    let Some((path, fine)) = ahead()
+        .as_ref()
+        .filter(|ahead| ahead.read.is_none())
+        .map(|ahead| (ahead.path.clone(), ahead.fine))
+    else {
+        return;
+    };
+    let began = Instant::now();
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let read = read_once(&path, fine)
+        .map(|(picture, fine)| Read {
+            picture,
+            fine,
+            modified,
+        })
+        .map_err(|err| debug!(%err, "wallpaper: the picture could not be read ahead"));
+    debug!(
+        ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+        fine = read.as_ref().is_ok_and(|read| read.fine.is_some()),
+        "wallpaper: read ahead"
+    );
+    let mut slot = ahead();
+    // Another pick came meanwhile: this one is not kept.
+    if let Some(now) = slot.as_mut()
+        && now.path == path
+        && now.read.is_none()
+    {
+        now.read = Some(read);
+        AHEAD_DONE.notify_all();
+    }
+}
+
+/// The read ahead of the picture Windows shows, where it is the same file
+/// as it was read: waited for while it is under way. Taken, so it is held
+/// once. A fine copy made for another fit or screen is left out.
+fn take_ahead(shown: &Shown, fine: Option<FineFor>) -> Option<(Picture, Option<Fine>)> {
+    let path = shown.path.as_deref()?;
+    let slot = ahead();
+    let (mut slot, _) = AHEAD_DONE
+        .wait_timeout_while(slot, AHEAD_WAIT, |slot| {
+            slot.as_ref()
+                .is_some_and(|ahead| ahead.path == path && ahead.read.is_none())
+        })
+        .unwrap_or_else(PoisonError::into_inner);
+    if slot.as_ref().is_none_or(|ahead| ahead.path != path) {
+        return None;
+    }
+    let ahead = slot.take()?;
+    // Under way still (past the wait) or failed: read here as always.
+    let read = ahead.read?.ok()?;
+    if read.modified != shown.modified {
+        return None;
+    }
+    let made = read.fine.filter(|_| ahead.fine == fine);
+    Some((read.picture, made))
+}
+
 /// Keeps the last picture read, so a new dock area or a settings broadcast
 /// that changed nothing costs no decode.
 #[derive(Default)]
 pub struct Sampler {
     last: Option<(Shown, Option<Picture>)>,
+    /// How many pictures were read: a new one counts.
+    reads: u32,
+    /// Read the fine copy with the small one, in the same read: the glass
+    /// judges texts over the picture (Clear, Prism).
+    pub fine: bool,
+    /// The fine copy of the last read, until the glass takes it.
+    fine_copy: RefCell<Option<Fine>>,
 }
 
 impl Sampler {
@@ -338,6 +620,40 @@ impl Sampler {
     pub fn last(&self) -> Option<(&Shown, Option<&Picture>)> {
         let (shown, picture) = self.last.as_ref()?;
         Some((shown, picture.as_ref()))
+    }
+
+    /// The fine copy read with the last picture, once: the caller holds it
+    /// only while it makes the desk from it.
+    pub fn take_fine(&self) -> Option<Fine> {
+        self.fine_copy.borrow_mut().take()
+    }
+
+    /// Lets go of a fine copy nobody took.
+    pub fn forget_fine(&self) {
+        self.fine_copy.borrow_mut().take();
+    }
+
+    /// How many pictures it has read: the caller sees whether a look read
+    /// a new one.
+    #[must_use]
+    pub fn reads(&self) -> u32 {
+        self.reads
+    }
+
+    /// Whether Windows shows something else on `monitor` than what was last
+    /// read. Reads no picture. `false` where Windows doesn't say.
+    ///
+    /// A picture whose file is gone stays on the screen, but Windows names
+    /// it no longer, as if there were a colour alone: that is no other one.
+    #[must_use]
+    pub fn is_other(&self, monitor: Rect) -> bool {
+        let shown = shown_on(monitor);
+        let _ = steps_taken();
+        let (Ok(shown), Some((last, _))) = (shown, self.last.as_ref()) else {
+            return self.last.is_none();
+        };
+        let gone = |path: &Option<PathBuf>| path.as_deref().is_some_and(|path| !path.exists());
+        *last != shown && !gone(&shown.path) && !(shown.path.is_none() && gone(&last.path))
     }
 
     /// The colour behind `area` on `monitor` (both physical pixels), in
@@ -378,17 +694,44 @@ impl Sampler {
             .inspect_err(|err| debug!(%err, "tone: the wallpaper setting could not be read"))
             .ok()?;
         if self.last.as_ref().is_none_or(|(last, _)| *last != shown) {
+            let began = Instant::now();
+            let fine = self.fine.then(|| FineFor::on(monitor, shown.fit));
+            self.forget_fine();
+            // Kaleo's own picture was read while Windows put it up.
+            let ahead = take_ahead(&shown, fine);
+            let ahead_used = ahead.is_some();
+            let read = |path: &Path| match ahead {
+                Some(read) => Ok(read),
+                None => read_once(path, fine),
+            };
             let picture = match &shown.path {
                 None => None,
                 Some(path) => match read(path) {
-                    Ok(picture) => Some(picture),
+                    Ok((picture, fine)) => {
+                        *self.fine_copy.borrow_mut() = fine;
+                        Some(picture)
+                    }
                     Err(err) => {
-                        debug!(%err, path = %path.display(), "tone: the wallpaper picture could not be read");
+                        // Never the path: a file's name says what the user has.
+                        debug!(%err, "tone: the wallpaper picture could not be read");
                         self.last = None;
                         return None;
                     }
                 },
             };
+            if let Some(picture) = &picture {
+                info!(
+                    reader = if ahead_used { "ahead" } else { "once" },
+                    fine = self.fine_copy.borrow().is_some(),
+                    ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    width = picture.full_width,
+                    height = picture.full_height,
+                    read_width = picture.width,
+                    read_height = picture.height,
+                    "tone: the wallpaper picture was read"
+                );
+            }
+            self.reads = self.reads.wrapping_add(1);
             debug!(fit = ?shown.fit, picture = shown.path.is_some(), "tone: wallpaper read");
             self.last = Some((shown, picture));
         }
@@ -412,5 +755,47 @@ impl Sampler {
             shown.background,
             covered.background,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::box_shrink;
+
+    fn flat(width: u32, height: u32, pixel: [u8; 4]) -> Vec<u8> {
+        (0..width * height).flat_map(|_| pixel).collect()
+    }
+
+    #[test]
+    fn a_flat_picture_shrinks_to_the_same_colour() {
+        let from = flat(40, 30, [10, 120, 230, 255]);
+        let small = box_shrink(&from, (40, 30), (7, 5));
+        assert_eq!(small.len(), 7 * 5 * 4);
+        assert!(small.chunks_exact(4).all(|p| p == [10, 120, 230, 255]));
+    }
+
+    #[test]
+    fn each_small_pixel_is_the_average_of_the_ones_it_covers() {
+        // Left half dark, right half light: two pixels, one of each.
+        let mut from = Vec::new();
+        for _ in 0..4 {
+            from.extend(flat(4, 1, [0, 0, 0, 255]));
+            from.extend(flat(4, 1, [200, 100, 50, 255]));
+        }
+        let small = box_shrink(&from, (8, 4), (2, 1));
+        assert_eq!(small, vec![0, 0, 0, 255, 200, 100, 50, 255]);
+        // An odd split: every source pixel counts once.
+        let small = box_shrink(&from, (8, 4), (3, 1));
+        assert_eq!(small.len(), 12);
+        assert_eq!(&small[..4], &[0, 0, 0, 255]);
+        assert_eq!(&small[8..], &[200, 100, 50, 255]);
+    }
+
+    #[test]
+    fn the_same_size_is_the_same_picture() {
+        let from: Vec<u8> = (0..6 * 4 * 4)
+            .map(|n| u8::try_from(n % 251).unwrap_or(0))
+            .collect();
+        assert_eq!(box_shrink(&from, (6, 4), (6, 4)), from);
     }
 }

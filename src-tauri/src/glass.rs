@@ -26,8 +26,9 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_tone, dock_well, looked, scene, scene_on, settings,
-    settle_dock, start, tray_begins, widget_looks,
+    ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_made,
+    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons_are, looked, scene, scene_on,
+    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks, with_icons,
 };
 
 /// A glass style, as the pages name it.
@@ -99,16 +100,18 @@ impl From<ToneName> for ToneChoice {
 #[serde(rename_all = "camelCase")]
 pub struct GlassView {
     pub style: GlassName,
-    /// The user picked the tone: where a popup, the Island or the toast needs
-    /// glass/guard, the guard lies over the style's own fill
-    /// (`Fills::guarded`).
+    /// The user picked the tone.
     pub asked: bool,
     /// How much of glass/guard's colour the dock needs, in percent; 0 is the
-    /// style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
-    /// says for itself.
+    /// style's own fill. Each widget (`WidgetLook`) and popup, the Island
+    /// and the toast (`GlassLook`) say for themselves.
     pub guard_dock: u8,
-    /// The Island and the toast need glass/guard.
-    pub guard_desk: bool,
+    /// The help the dock's texts need (`WidgetLook::help`).
+    #[specta(optional)]
+    pub help_dock: u8,
+    /// A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`).
+    #[specta(optional)]
+    pub dock_backed: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -149,7 +152,8 @@ pub fn read_glass() -> GlassView {
             style: GlassName::Clear,
             asked: false,
             guard_dock: 0,
-            guard_desk: false,
+            help_dock: 0,
+            dock_backed: false,
             frost: 0,
         }
     }
@@ -178,12 +182,14 @@ mod win {
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
+    use kaleo_core::glass::made::Made;
+    use kaleo_core::glass::names::Known;
     use kaleo_core::glass::{
-        Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small, Surface,
-        TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
+        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
+        Surface, TextLook, ToneChoice, Under, Well, fine_size, frost, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
-    use kaleo_core::tone::{Placement, Tone};
+    use kaleo_core::tone::{Linear, Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
     use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
@@ -215,7 +221,6 @@ mod win {
         settings: GlassSettings,
         /// The Scene that is on, whose accent the pages draw (`data-scene`).
         scene: &'static str,
-        guard_desk: bool,
         picture: Option<Blurred>,
         /// How many pictures there have been; never 0 while there is one.
         pictures: u32,
@@ -229,7 +234,20 @@ mod win {
         tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
+        /// The dock's look on the wallpaper alone: what it is while windows
+        /// keep clear of it, and what is kept from one start to the next.
+        dock_plain: Option<TextLook>,
+        /// What a dock that can lie over windows is read on (KD-404).
+        behind: Behind,
         widgets: Looks<Vec<InTone>>,
+        /// Where the desktop's icons are, as far as Windows has said (KD-462).
+        icons: Known,
+        /// One of their names lies behind the dock's texts, and behind those
+        /// of so many widgets.
+        dock_backed: bool,
+        widgets_backed: usize,
+        /// The widgets with more glass than the style's own, as last logged.
+        thicker: Vec<(Surface, TextLook)>,
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
@@ -238,7 +256,6 @@ mod win {
             tone: ToneChoice::Auto,
         },
         scene: DESKTOP_MODE,
-        guard_desk: false,
         picture: None,
         pictures: 0,
         desk: None,
@@ -252,7 +269,13 @@ mod win {
         tray: None,
         dock: Looks::new(),
         dock_look: None,
+        dock_plain: None,
+        behind: Behind::Wallpaper,
         widgets: Looks::new(),
+        icons: Known::Asked,
+        dock_backed: false,
+        widgets_backed: 0,
+        thicker: Vec::new(),
     });
 
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
@@ -315,7 +338,8 @@ mod win {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
-                guard_desk: self.guard_desk,
+                help_dock: self.dock_look.map_or(0, |look| look.help),
+                dock_backed: self.dock_backed && self.dock_look.is_some(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -345,6 +369,7 @@ mod win {
         tell(app, after);
         // Solid from now on, or no longer.
         crate::solid::settings_changed(app);
+        crate::desktop_names::ask(app);
         // The tone, the looks and Frost's picture follow in a moment.
         crate::tone::settings_changed();
     }
@@ -356,8 +381,7 @@ mod win {
     }
 
     /// The tone thread looked at the wallpaper `sampler` holds: the desk is
-    /// in `tone`, with the dock's glass at `dock` on `monitor`. The pages hear
-    /// what that changed for the surfaces that move. `true` where the dock and
+    /// in `tone`, with the dock's glass at `dock` on `monitor`. `true` where the dock and
     /// the widgets are to look again ([`settle_dock`], [`widget_looks`]).
     pub fn looked(
         app: &AppHandle,
@@ -365,17 +389,8 @@ mod win {
         monitor: Rect,
         dock: Rect,
         tone: Tone,
-        apps_dark: bool,
     ) -> bool {
         let glass = settings();
-        // Auto never guards them, so it needn't look.
-        let guard_desk = glass.tone != ToneChoice::Auto && {
-            let cells = sampler.last().map(|(shown, picture)| {
-                let placement = placement(shown, picture, monitor, wallpaper::desktop());
-                screen_cells(picture.map(small), &placement, shown.background)
-            });
-            desk_guard(glass, &cells.unwrap_or_default(), apps_dark)
-        };
         let source = source(sampler, monitor, glass.style);
         let known = with(|state| {
             let (desk, made_from) = state.desk.as_ref()?;
@@ -402,12 +417,21 @@ mod win {
             let before = state.view();
             // One may have come on since.
             desk.scene = state.scene;
-            state.guard_desk = guard_desk;
             if !same {
                 state.pictures += u32::from(drawn.is_some());
                 state.picture = drawn;
             }
             let changed = state.desk.as_ref().is_none_or(|(known, _)| *known != desk);
+            // A new wallpaper while the dock shows over the desktop: what
+            // was read off the screen there was the old one (KD-404).
+            let repainted = state
+                .desk
+                .as_ref()
+                .is_some_and(|(known, _)| known.ground != desk.ground);
+            if repainted {
+                let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+                state.behind = was.after_wallpaper(state.dock_area);
+            }
             if changed {
                 state.dock.forget();
                 state.widgets.forget();
@@ -418,7 +442,7 @@ mod win {
             (before, state.view(), changed || moved)
         });
         if before != after {
-            debug!(guard_desk, frost = after.frost, "glass: the pages follow");
+            debug!(frost = after.frost, "glass: the pages follow");
             tell(app, after);
         }
         again
@@ -427,7 +451,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned, tray) = with(|state| {
+        let (before, after, look, toned, tray, backed) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -438,15 +462,37 @@ mod win {
                     shows: Shows::Dock(state.docked.clone(), state.tray),
                     area: state.dock_area,
                 };
-                let looks = state.dock.of(vec![dock], |dock| desk.look(dock));
-                state.dock_look = looks.first().copied();
+                let looks = state.dock.of(vec![dock.clone()], |dock| {
+                    let look = desk.look(dock);
+                    say_thicker(desk, dock, look);
+                    look
+                });
+                state.dock_plain = looks.first().copied();
+                // Frost with its picture draws the wallpaper, whatever
+                // lies behind the dock.
+                let pictured = state.picture.is_some();
+                state.dock_look = match &state.behind {
+                    Behind::Wallpaper => state.dock_plain,
+                    // Over windows: the same rule, on what is behind it,
+                    // and the glass that keeps its words from reading.
+                    behind => Some(desk.dock_look(behind, &dock, pictured)),
+                };
+                state.dock_backed = crate::desktop_names::may_be_behind_dock()
+                    && desk.over_names(&state.behind, &dock, pictured, state.icons.places());
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned, state.tray)
+            (
+                before,
+                state.view(),
+                look,
+                toned,
+                state.tray,
+                state.dock_backed,
+            )
         });
         if toned || before != after {
-            info!(?look, tray, "glass: the dock's look");
+            info!(?look, tray, backed, "glass: the dock's look");
         }
         if before != after {
             tell(app, after);
@@ -462,6 +508,45 @@ mod win {
     /// The tone the dock has for itself, once it was looked at.
     pub fn dock_tone() -> Option<Tone> {
         with(|state| state.dock_look.map(|look| look.tone))
+    }
+
+    /// The tone the dock has on the wallpaper alone, whatever lies behind
+    /// it now: a window's tone is not the wallpaper's, and is not kept for
+    /// the next start (`tone_kept`).
+    pub fn dock_on_wallpaper() -> Option<Tone> {
+        with(|state| state.dock_plain.map(|look| look.tone))
+    }
+
+    /// The dock's glass, in physical pixels, as the tone thread was last
+    /// told it; empty before that.
+    pub fn dock_area() -> Rect {
+        with(|state| state.dock_area)
+    }
+
+    /// The window the dock's look is for, if one is behind it.
+    pub fn dock_under() -> Option<Under> {
+        with(|state| state.behind.under())
+    }
+
+    /// What the dock's glass is made of now, where what is behind it shows
+    /// through; `None` too before it was looked at.
+    pub fn dock_made() -> Option<Made> {
+        with(|state| {
+            let (desk, _) = state.desk.as_ref()?;
+            desk.dock_made(state.dock_look?, state.picture.is_some())
+        })
+    }
+
+    /// What the dock is read on from here on (`crate::dock_behind`). `true`
+    /// if that is news: the dock is to be settled again.
+    pub fn dock_behind(change: impl FnOnce(Behind) -> Behind) -> bool {
+        with(|state| {
+            let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+            let now = change(was.clone());
+            let news = now != was;
+            state.behind = now;
+            news
+        })
     }
 
     /// The well another app's tray icon needs on the dock as it looks now,
@@ -481,33 +566,97 @@ mod win {
                 shows: Shows::Dock(Vec::new(), state.tray),
                 area: state.dock_area,
             };
-            desk.well_for(&dock, look, ink)
+            // On the glass as the dock has it: over a window, that window.
+            let pictured = state.picture.is_some();
+            desk.behind_dock(&state.behind, state.dock_area, pictured)
+                .well_for(&dock, look, ink)
         })
     }
 
     /// The look of each widget on the desktop, given what it is and where
     /// (physical pixels): one tone for all of them ([`together`]). `None` is
-    /// as the desk is, on the style's own glass.
-    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<TextLook>> {
+    /// as the desk is, on the style's own glass. With each, whether a
+    /// desktop icon's name lies behind a text of it.
+    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<(TextLook, bool)>> {
         with(|state| {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
             };
+            let placed = widgets.clone();
             let each = state.widgets.of(widgets, |widget| {
                 let looks = desk.look_in_each(widget);
                 debug!(?widget, ?looks, "glass: a widget's look in each tone");
                 looks
             });
             let looks = together(&each);
+            let pictured = state.picture.is_some();
+            let icons = state.icons.places();
+            let backed: Vec<bool> = placed
+                .iter()
+                .map(|widget| desk.over_names(&Behind::Wallpaper, widget, pictured, icons))
+                .collect();
+            state.widgets_backed = backed.iter().filter(|backed| **backed).count();
+            let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
+                .filter(|(_, look)| look.guard.is_some())
+                .collect();
+            for (widget, look) in &thicker {
+                if !state.thicker.contains(&(widget.clone(), *look)) {
+                    say_thicker(desk, widget, *look);
+                }
+            }
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,
+                help: 0,
             };
+            state.thicker = thicker;
             looks
                 .into_iter()
-                .map(|look| (look != plain).then_some(look))
+                .zip(backed)
+                .map(|(look, backed)| (look != plain || backed).then_some((look, backed)))
                 .collect()
         })
+    }
+
+    /// Whether a name of one of the desktop's icons can show through the
+    /// glass the user picked: only then it is asked where they are.
+    pub fn shows_names() -> bool {
+        let clear = !matches!(settings().style, GlassStyle::Solid | GlassStyle::Frost);
+        clear && !crate::solid::wanted()
+    }
+
+    /// Windows said where the desktop's icons are, or didn't (`None`).
+    /// `true` if that is news.
+    pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
+        with(|state| state.icons.hear(icons))
+    }
+
+    /// Hands `work` the places of the desktop's icons (`names::behind`).
+    pub fn with_icons<T>(work: impl FnOnce(Option<&[Rect]>) -> T) -> T {
+        with(|state| work(state.icons.places()))
+    }
+
+    /// Whether the dock covers a name, and how many widgets do.
+    pub fn backed() -> (bool, usize) {
+        with(|state| (state.dock_backed, state.widgets_backed))
+    }
+
+    /// The wallpaper's colours in `area` (physical pixels), without the
+    /// icons on it: what the Island is read on on the bare desktop (KD-441,
+    /// KD-443). `None` where it could not be read, or is not looked at.
+    pub fn wallpaper_in(area: Rect) -> Option<Vec<Linear>> {
+        with(|state| state.desk.as_ref()?.0.ground.as_ref()?.colours_in(area))
+    }
+
+    /// Says which surface on the desktop has more glass than its style's
+    /// own, how much, and which of its texts asked for it (KD-443).
+    fn say_thicker(desk: &Desk, surface: &Surface, look: TextLook) {
+        let Some(percent) = look.guard else {
+            return;
+        };
+        let asked = desk.asked_by(surface, look);
+        let read = desk.ground.is_some();
+        info!(shows = ?surface.shows, percent, tone = ?look.tone, ?asked, read, "glass: more than the style's own on the desktop");
     }
 
     fn cells(sampler: &Sampler, source: &Source) -> Ground {
@@ -516,7 +665,16 @@ mod win {
         let placement = placement(&source.shown, picture, source.monitor, source.desktop);
         let size = fine_size(&placement, source.scale);
         let path = source.shown.path.as_deref();
+        // The fine copy came with the small one, in one read of the file
+        // (KD-422); read here only where it didn't (another size, or the
+        // style asked for it since).
+        let kept = sampler
+            .take_fine()
+            .filter(|fine| source.fine && (fine.width, fine.height) == size)
+            .map(|fine| fine.bgra);
+        let read_now = kept.is_none();
         let fine = match (path, picture) {
+            _ if kept.is_some() => kept,
             (Some(path), Some(_)) if source.fine => read_at(path, size),
             // Nothing but the desktop's colour, the same everywhere.
             _ => None,
@@ -532,12 +690,25 @@ mod win {
             source.shown.background,
             source.scale,
         );
-        debug!(
-            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            fine = fine.is_some(),
-            ?size,
-            "glass: the wallpaper was read for the texts over it"
-        );
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if fine.is_some() && read_now {
+            // A second read of the file: said each time, with how long it
+            // took (KD-422).
+            info!(
+                reader = "fine",
+                ms,
+                read_width = size.0,
+                read_height = size.1,
+                "glass: the wallpaper picture was read for the texts over it"
+            );
+        } else {
+            debug!(
+                ms,
+                ?size,
+                fine = fine.is_some(),
+                "glass: the texts over the wallpaper are judged from the one read"
+            );
+        }
         ground
     }
 
