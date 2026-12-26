@@ -1216,3 +1216,7 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:20: the evening branch stands at 1bcf5979, compared, right.** Three merges on 3c2c9fde: KD-417 (e5f548b2), KD-434 (6eb33027) and KD-426's check (a8a80a87). The one conflict, the popup window's permissions, has everything of both sides and nothing more.
 
 **26 December, 15:25:** KD-428/429 (ab257029) named for tonight, code checks green. KD-419: lane 4 pushed once more (128260b8: with the Island on Off the calendar isn't read at the start either), which cancelled the checks of b3dc34af. Code read, right; one sentence in Settings goes out again, as it isn't true with the Island on Always. A new head follows.
+
+**26 December, 15:30: KD-437 is the check's fault, KD-438 is new.** Lane 3 drew the menu again: in the window of the shorter menu opened just before, "New window" stands where the finished menu has the second pinned folder, and that is where the check clicked, both times, 60 to 76 ms after the menu showed. A hand isn't that quick.
+
+**KD-438 (S3 until filmed, NOT JUDGED, before launch, lane 3): a taller menu after a shorter one may show for a moment laid out for the shorter one, then jump.** The page says it is drawn without checking that it has its new window; panels have waited for that since KD-416. Whether it is ever on the screen, no log says. Asked for: a film check, red first on 45e270eb's app, and a small mend. The mend goes on tonight's branch if I have read it by 16:00 UTC.
