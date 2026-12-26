@@ -4428,14 +4428,15 @@ function Test-SwitcherOver([string]$Kind, [string]$Colour) {
 # The switcher's box of the window named `$Name`, on the screen: under its
 # icon and title, as kaleo_core::switcher_rows has it. The card says how high
 # the pictures are, the window which shape its own has. A minimised window's
-# box is 16:10. None while the filter leaves it out.
-function Get-SwitcherBox([string]$Name, [double]$Scale) {
+# has the shape of the window `$Like`, or is 16:10 without a picture. None
+# while the filter leaves it out.
+function Get-SwitcherBox([string]$Name, [double]$Scale, [string]$Like = $Name) {
     $kind = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
     $card = $Uia::FromHandle((Get-SwitcherHwnd)).FindAll($Tree::Descendants, $kind) | Where-Object { $_.Current.Name -match "^$Name\b" } | Select-Object -First 1
     if (-not $card) { return $null }
     $r = $card.Current.BoundingRectangle
     $high = $r.Height / $Scale - 44
-    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Name)
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Like)
     $f = Get-FrameBounds $hwnd
     $own = @((($f.Right - $f.Left) / $Scale), (($f.Bottom - $f.Top) / $Scale))
     if ([KaleoCi.Native]::IsIconic($hwnd)) { $own = @((1.6 * $high), $high) }
@@ -4453,8 +4454,43 @@ function Test-Near([Drawing.Color]$Seen, [string]$Wanted) {
     return [math]::Max([math]::Abs($Seen.R - $w.R), [math]::Max([math]::Abs($Seen.G - $w.G), [math]::Abs($Seen.B - $w.B))) -le 12
 }
 
-# KD-345: each box shows its window, live, and a minimised window's holds
-# its icon, large: two windows in a colour of their own and a minimised one.
+# What Windows has of the minimised window `$Name`, by the log: its picture,
+# or nothing larger than a title bar. $null: the app never asked.
+function Test-WholePicture([long]$Since, [string]$Name) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Name)
+    $line = (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match "what Windows has of a minimised window.*window=$hwnd\b" } | Select-Object -Last 1
+    if (-not $line) { return $null }
+    Write-Host "  log | $Name`: $($line.Trim())"
+    return $line -match 'whole=true'
+}
+
+# KD-440: the dock's previews show the minimised window's picture, too.
+function Test-MinimisedPreview {
+    $c = Get-Centre (Wait-Button '^Swatch, ')
+    Move-Pointer $c.X $c.Y
+    try {
+        Wait-Until -TimeoutMs 4000 -What "Swatch's previews" -Condition { $p = Get-PreviewHwnd; $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p) } | Out-Null
+        Start-Sleep -Milliseconds 400
+        $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $tile = $Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -eq 'Show Put' } | Select-Object -First 1
+        Assert ($null -ne $tile) "$script:prefix pictures: a preview of the window that was used and minimised"
+        if ($tile) {
+            $r = $tile.Current.BoundingRectangle
+            $at = @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height * 0.65))
+            $seen = Get-ScreenColour $at[0] $at[1]
+            Assert (Test-Near $seen '#8C46B4') "$script:prefix pictures: and it shows the window ($(Format-Colour $seen) at $($at -join ','))"
+        }
+        Save-Popup (Get-PreviewHwnd) 'h-previews-minimised'
+    } finally {
+        Move-Pointer 0 0
+        Wait-Until -TimeoutMs 4000 -What 'the previews closed' -Condition { -not [KaleoCi.Native]::IsWindowVisible((Get-PreviewHwnd)) } | Out-Null
+    }
+}
+
+# KD-345: each box shows its window, live: four windows in a colour of their
+# own. Also one that was used and then minimised (KD-440: Windows' own Alt+Tab
+# shows it). One that started minimised has never been drawn: its picture if
+# Windows has one, else its icon, large, and never an empty box.
 function Test-SwitcherPictures([double]$Scale) {
     $exe = Join-Path $work 'Swatch.exe'
     $windows = @()
@@ -4462,11 +4498,19 @@ function Test-SwitcherPictures([double]$Scale) {
         $windows += Start-Process $exe -ArgumentList 'Red', '#C83232' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Blue', '#2850C8' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Away', '#2E9E5B', 'min' -PassThru
+        $windows += Start-Process $exe -ArgumentList 'Put', '#8C46B4' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Tall', '#C8A032', '300x620' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Wide', '#32A0A0', '780x260' -PassThru
-        [void](Wait-Button '^Swatch, 5 windows')
+        [void](Wait-Button '^Swatch, 6 windows')
+        $put = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Put')
+        Set-Front $put
+        Start-Sleep -Milliseconds 500 # drawn
+        [void][KaleoCi.Native]::ShowWindow($put, 6) # SW_MINIMIZE
+        Wait-Until -TimeoutMs 3000 -What 'set up: Put minimised' -Condition { [KaleoCi.Native]::IsIconic($put) } | Out-Null
         Start-Sleep -Milliseconds 1500 # its icon
+        Test-MinimisedPreview
         try {
+            $since = Get-LogLength
             Open-Switcher 'the pictures'
             Start-Sleep -Milliseconds 600
             foreach ($w in @{ Name = 'Red'; Colour = '#C83232' }, @{ Name = 'Blue'; Colour = '#2850C8' }, @{ Name = 'Tall'; Colour = '#C8A032' }, @{ Name = 'Wide'; Colour = '#32A0A0' }) {
@@ -4486,9 +4530,25 @@ function Test-SwitcherPictures([double]$Scale) {
                     Assert (-not (Test-Near $seen $w.Colour)) "$script:prefix pictures: and nothing of $($w.Name) beside it ($(Format-Colour $seen) at $([int]$x),$($box.Y))"
                 }
             }
-            $box = Get-SwitcherBox 'Away' $Scale
-            Assert ($null -ne $box) "$script:prefix pictures: a card for the minimised window"
+            [void](Test-WholePicture $since 'Put')
+            $box = Get-SwitcherBox 'Put' $Scale 'Red'
+            Assert ($null -ne $box) "$script:prefix pictures: a card for the window that was used and minimised"
             if ($box) {
+                Assert ([math]::Abs($box.Card.Width - $box.Expected) -le 3) "$script:prefix pictures: it has its window's shape ($([int]$box.Card.Width) wide, $([int]$box.Expected) expected)"
+                $half = [int]($box.Width / 2)
+                foreach ($x in ($box.X - $half + 6), $box.X, ($box.X + $half - 6)) {
+                    $seen = Get-ScreenColour ([int]$x) $box.Y
+                    Assert (Test-Near $seen '#8C46B4') "$script:prefix pictures: and shows its window, #8C46B4 ($(Format-Colour $seen) at $([int]$x),$($box.Y))"
+                }
+            }
+            $whole = Test-WholePicture $since 'Away'
+            Assert ($null -ne $whole) "$script:prefix pictures: Windows was asked for the picture of the one that started minimised"
+            $box = if ($whole) { Get-SwitcherBox 'Away' $Scale 'Red' } else { Get-SwitcherBox 'Away' $Scale }
+            Assert ($null -ne $box) "$script:prefix pictures: a card for the one that started minimised"
+            if ($box -and $whole) {
+                $seen = Get-ScreenColour $box.X $box.Y
+                Assert (Test-Near $seen '#2E9E5B') "$script:prefix pictures: and its box shows it ($(Format-Colour $seen) at $($box.X),$($box.Y))"
+            } elseif ($box) {
                 $near = [int](14 * $Scale)
                 foreach ($at in @(($box.X - $near), $box.Y), @($box.X, ($box.Y - $near)), @(($box.X + $near), $box.Y)) {
                     $seen = Get-ScreenColour $at[0] $at[1]

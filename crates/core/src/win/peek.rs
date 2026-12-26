@@ -356,7 +356,7 @@ fn is_topmost(hwnd: HWND) -> bool {
 }
 
 /// Where a minimised window restores to, in screen pixels.
-fn restored_rect(hwnd: HWND) -> Option<Rect> {
+pub(super) fn restored_rect(hwnd: HWND) -> Option<Rect> {
     let mut placement = WINDOWPLACEMENT {
         length: u32::try_from(size_of::<WINDOWPLACEMENT>()).ok()?,
         ..Default::default()
