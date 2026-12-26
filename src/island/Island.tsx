@@ -11,7 +11,8 @@ import {
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
-import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
+import { Covers } from "../glass/Covers";
+import type { IslandGlass, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -221,7 +222,7 @@ export interface IslandCore extends IslandSourcesCore, AsideCore {
    * programs' windows, so the dock's tone (from the wallpaper) is not its
    * own. Without it the page keeps the tone the window was given.
    */
-  onLook?: (listener: (look: GlassLook) => void) => Promise<() => void>;
+  onLook?: (listener: (look: IslandGlass) => void) => Promise<() => void>;
   /** The page has drawn with the look it was last told: the window may show. */
   lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
@@ -526,8 +527,8 @@ const FRAME_WAIT_MS = 60;
  * the look, and the show then waits for that draw too (KD-335: a timer
  * came back reading 19:03 where 16:30 was left, then jumped).
  */
-function useLook(core: IslandCore, fresh: RefObject<() => void>): GlassLook | null {
-  const [look, setLook] = useState<GlassLook | null>(null);
+function useLook(core: IslandCore, fresh: RefObject<() => void>): IslandGlass | null {
+  const [look, setLook] = useState<IslandGlass | null>(null);
   const { onLook, lookDrawn } = core;
   useEffect(() => {
     if (!onLook) return;
@@ -2117,6 +2118,10 @@ export function Island({
   const shownKind = level === "split" && older ? older : kind;
   const quietView = sources.tray?.quiet ?? null;
 
+  // Where a desktop icon lies behind it, its texts cover the icon's name
+  // (KD-462): closed as it lies behind the pill, open as behind the rest.
+  const behind = (at: Level) => (at === "compact" || at === "split" ? look?.backed : look?.backedOpen) === true;
+  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : {});
   return (
     <div
       className="island"
@@ -2152,12 +2157,14 @@ export function Island({
               data-level="split"
               data-kind={kindOf}
               data-live={level === "split" && newer === kindOf}
+              {...backing("split")}
               data-playing={kindOf === "music" ? view?.playing : undefined}
               ref={(element) => {
                 secondLayers.current[kindOf] = element;
               }}
             >
               <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
+              {behind("split") ? <Covers /> : null}
             </div>
           ),
         )}
@@ -2225,6 +2232,7 @@ export function Island({
                         data-level={each}
                         data-kind={kindOf}
                         data-live={level === each && shownKind === kindOf}
+                        {...backing(each)}
                         data-playing={kindOf === "music" ? view?.playing : undefined}
                         aria-hidden={!(level === each && shownKind === kindOf)}
                         ref={(element) => {
@@ -2235,6 +2243,7 @@ export function Island({
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
+                        {behind(each) ? <Covers /> : null}
                       </div>
                     ),
                   ),
@@ -2243,6 +2252,7 @@ export function Island({
                   className="island-content island-panel"
                   data-level="panel"
                   data-live={level === "panel"}
+                  {...backing("panel")}
                   role="group"
                   aria-label="Live now and quick controls"
                   aria-hidden={level !== "panel"}
@@ -2263,6 +2273,7 @@ export function Island({
                       actions={actions}
                     />
                   </Guarded>
+                  {behind("panel") ? <Covers /> : null}
                 </div>
               </div>
             </div>

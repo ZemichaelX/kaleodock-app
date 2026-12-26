@@ -3206,6 +3206,11 @@ export type GlassLook = {
 	dark: boolean,
 	/**  As [`WidgetLook`] has it. */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
 };
 
 /**  A glass style, as the pages name it. */
@@ -3214,20 +3219,18 @@ export type GlassName = "clear" | "prism" | "frost" | "solid";
 /**  The glass of every surface on a page. */
 export type GlassView = {
 	style: GlassName,
-	/**
-	 *  The user picked the tone: where a popup, the Island or the toast needs
-	 *  glass/guard, the guard lies over the style's own fill
-	 *  (`Fills::guarded`).
-	 */
+	/**  The user picked the tone. */
 	asked: boolean,
 	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
-	 *  style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
-	 *  says for itself.
+	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
+	 *  and the toast (`GlassLook`) say for themselves.
 	 */
 	guardDock: number,
-	/**  The Island and the toast need glass/guard. */
-	guardDesk: boolean,
+	/**  The help the dock's texts need (`WidgetLook::help`). */
+	helpDock?: number,
+	/**  A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`). */
+	dockBacked?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -3447,6 +3450,20 @@ export type IslandButton = "left" | "right" | "middle";
 export type IslandChoice = "automatic" | "always" | "off";
 
 /**
+ *  As [`GlassLook`], and where the Island's texts cover the name of a
+ *  desktop icon behind them (`kaleo_core::island::look::Names`).
+ */
+export type IslandGlass = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**  Behind the closed pill. */
+	backed?: boolean,
+	/**  Behind the place it opens to. */
+	backedOpen?: boolean,
+};
+
+/**
  *  What the pointer did on the Island's surface. The Island's window
  *  never takes the pointer: a sensor shaped like the surface does, and
  *  the page is told what happened there and acts on it.
@@ -3480,7 +3497,7 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
-export type IslandLook = GlassLook;
+export type IslandLook = IslandGlass;
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;
@@ -7099,6 +7116,16 @@ export type WidgetLook = {
 	 *  0 is the style's own fill.
 	 */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
+	/**
+	 *  A desktop icon's name lies behind a text of it, and is covered there
+	 *  (`kaleo_core::glass::names`).
+	 */
+	backed?: boolean,
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

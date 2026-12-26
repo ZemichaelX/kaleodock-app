@@ -193,6 +193,10 @@ pub struct Scenario {
     /// is dropped, as if it never came, so CI can check that what plays is
     /// shown all the same (scripts/ci/songs.ps1, KD-420).
     pub song_word_missing: bool,
+    /// `wallpaper-unseen`: Windows' notice that another wallpaper was
+    /// written down is dropped, so CI can check that the dock sees it all
+    /// the same as it comes in (scripts/ci/wallpaper.ps1, KD-460).
+    pub wallpaper_unseen: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -307,6 +311,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "song-word-missing" => scenario.song_word_missing = true,
+            None if part == "wallpaper-unseen" => scenario.wallpaper_unseen = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -381,6 +386,11 @@ pub fn windows_tray() -> bool {
 /// With `no-tray-found`: the mirror gives up finding a tray at once.
 pub fn no_tray_found() -> bool {
     scenario().no_tray_found
+}
+
+/// With `wallpaper-unseen`: Windows' notice of another wallpaper never comes.
+pub fn wallpaper_unseen() -> bool {
+    scenario().wallpaper_unseen
 }
 
 /// With `song-word-missing`: Windows' word about the song never comes.
@@ -1392,7 +1402,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1436,6 +1446,7 @@ mod tests {
                 windows_tray: true,
                 no_tray_found: true,
                 song_word_missing: true,
+                wallpaper_unseen: true,
             }
         );
         assert_eq!(

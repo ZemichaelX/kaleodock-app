@@ -31,6 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::apps;
+use super::desktop_layer;
 use super::monitor;
 use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
@@ -231,9 +232,10 @@ fn settle(state: &mut State) {
 
 fn look(state: &mut State, settled: bool) {
     let area = *state.area.lock().unwrap_or_else(PoisonError::into_inner);
-    let over = apps::top_level_windows()
+    // With the desktop lifted over the windows (Win+D) the widgets are on it,
+    // and what is under it hides none of them (KD-447).
+    let over = desktop_layer::windows_over_desktop()
         .into_iter()
-        .map(|handle| HWND(handle as *mut core::ffi::c_void))
         .find(|hwnd| covers(*hwnd, area));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
@@ -301,9 +303,8 @@ fn is_solid(hwnd: HWND) -> bool {
 /// physical pixels: which widgets F6 passes over.
 #[must_use]
 pub fn solid_frames() -> Vec<Rect> {
-    apps::top_level_windows()
+    desktop_layer::windows_over_desktop()
         .into_iter()
-        .map(|handle| HWND(handle as *mut core::ffi::c_void))
         .filter(|hwnd| is_solid(*hwnd))
         .filter_map(frame_bounds)
         .collect()

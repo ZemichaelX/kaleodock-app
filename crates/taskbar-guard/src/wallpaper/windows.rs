@@ -180,14 +180,14 @@ impl Walls for WindowsWalls {
         // The object has no call for it. This one is documented: an empty
         // name removes the wallpaper.
         // SAFETY: a static, NUL-terminated string that Windows only reads.
-        unsafe {
+        step("set", || unsafe {
             SystemParametersInfoW(
                 SPI_SETDESKWALLPAPER,
                 0,
                 Some(w!("").as_ptr().cast_mut().cast()),
                 SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
             )
-        }?;
+        })?;
         Ok(())
     }
 
@@ -200,7 +200,7 @@ impl Walls for WindowsWalls {
     fn start_slides(&self, slides: &Slides) -> io::Result<()> {
         let list = listed(&slides.items)?;
         // SAFETY: a live list, which the object keeps for itself.
-        unsafe { self.0.SetSlideshow(&list) }?;
+        step("set", || unsafe { self.0.SetSlideshow(&list) })?;
         let options = DESKTOP_SLIDESHOW_OPTIONS(if slides.shuffle {
             DSO_SHUFFLEIMAGES.0
         } else {
