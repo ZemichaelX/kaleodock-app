@@ -1437,3 +1437,9 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - **KD-454:** [#473](https://github.com/ZemichaelX/kaleodock-app/pull/473), read tomorrow. **KD-448:** [#471](https://github.com/ZemichaelX/kaleodock-app/pull/471), read and drawn tomorrow; Settings goes by the wallpaper's tone (KD-449).
 - **KD-468:** a mend is up too, tomorrow.
 - **The two Island runs of the afternoon (51960916912, 51960852804):** they show the same faults of the check as 51957914611, and a crash of the check itself. None of it counts for or against the app; all four are mended, and the run on the try build judges anew.
+
+**26 December, 19:50: the first try build's two taskbar jobs (51969551483).**
+- The plain one: all green.
+- Beside TranslucentTB: 38 of 39. The red case is "Explorer frozen for 10 s when the dock ends", because the machine kept the taskbar on screen while Explorer was frozen, twice, so the case could not be made. **Not judged there, not a lost taskbar;** the same case passed in the plain job on the same installer. Third time in this job (rounds 2c and 2d).
+- KD-470 is on the evening branch (089d466e). The second try build stands on it plus the mend for KD-471.
+- **KD-467:** my five points are mended on 9a2abae; the second look comes on the head that has the orchestrator's four as well.
