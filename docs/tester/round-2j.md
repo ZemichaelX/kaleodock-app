@@ -1414,7 +1414,13 @@ The try build has this code. The overnight run waits for lane 4's answer.
 **26 December, 18:57: the last merge for tonight, 1c95c067, compared:** my tested tree with the desk step and six renamed search words, nothing else. I had missed that the two scripts together no longer parse; the Lead's check caught it. The Island check runs on the try build first; its Win+D case must be red there, as the try build lacks KD-461's mend.
 
 **26 December, 19:00: KD-406, lane 5's answer, from finished runs (51932711557, 51843048295).** Like for like the owner's PC takes about twice the test machine's memory, not four to five times.
-- The 19 MB is 45 s after the start, no widgets, just after the browser engine was told to let go. With 21 widgets the same machine says 53 MB, and 70 to 72 MB at two minutes. The page process alone, reserved: 40 MB there, 76.8 MB on the owner's PC.
+- The 19 MB is 45 s after the start, no widgets, just after the browser engine was told to let go. With 7 widgets the same machine says 53 MB, and 70 to 72 MB at two minutes (corrected by lane 5 at 19:06, it first said 21; with 21 nobody has read it after two minutes). The page process alone, reserved: 40 MB there, 76.8 MB on the owner's PC.
 - **At rest it does rise there too, with widgets out:** 53 to 71 MB between 45 s and two minutes, nobody touching anything. Where it stops hasn't been seen. Without widgets it stays at 29 to 33 MB for an hour, and 30 to 32 MB over 5.5 hours but for one reading of 38.
 - Read in the code: Kaleo gives memory back once, 10 s after the last use. What a widget's own redraw, the weather or a song brings back stays until the next use.
 - Next, S3, not for tonight: a script that watches 30 quiet minutes per process, one job on the test machine tomorrow, a log line without a timer, and the Performance table says what its 19 MB is.
+
+**26 December, 19:10: KD-467, the four fixes for the home page, [ZemichaelX/kaleodock-site#56](https://github.com/ZemichaelX/kaleodock-site/pull/56) at 03f8b231. Not passed yet, three things to mend.** Built before and after here, looked at in Chromium.
+- **Right:** the clock in 24 of 24 cases (00:05, 07:30, 13:00, 23:50, three time zones, 12 and 24 hours, on 31 March 2027); no time in the first paint, no jump, nothing in the console; the two cards 0.00 px apart at five widths (before: 8 px, 32 at 1024); titles and layouts as in the brief at eight widths.
+- **To mend:** (1) the privacy page still says that the clocks show New York on a Saturday evening; (2) the hero's toast says "started at 21:23" beside the real time; (3) in "Try the dock here" the dock shows the real day and the Today card above it 5 December.
+- S4: "Alarm 07:00 tomorrow" on phones is wrong after midnight; the four promises don't start on one line.
+- NOT SEEN: Safari and Firefox, a real phone, a language other than English.
