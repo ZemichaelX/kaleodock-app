@@ -1001,3 +1001,5 @@ Each finding held against the code of a6c0bf9f:
 **26 December, 11:59:** the landing branch at 7b572040 is read: all eleven mends in their last versions, three merge conflicts resolved right, KD-404's check first in its job. 1,697 Rust tests and 4,077 page tests green at the Lead's, nothing on Windows. It waits for KD-405's rest and KD-416.
 
 **26 December, 12:12: KD-405, lane 2's second mend, [#430](https://github.com/ZemichaelX/kaleodock-app/pull/430) at 6deb55e6.** Read. Windows' "busy" now counts only for a solid window that fills the screen and isn't an ordinary maximised one, never with the desktop in front, and not while the person works in another program's window there. A game under a recorder's window is still guarded. 97 tests pass here, not run on Windows. One gap sent back: a full-screen tool window that isn't clear by its style would still count, and Snipping Tool's may be one; nobody has read its styles yet.
+
+**26 December, 12:15:** the gap is closed, #430 at 691b98ea: a tool window never counts, however it is drawn. Read, right; 98 tests pass here, a fifth case for it in the Windows check. Named for the landing. Only KD-416 is missing.
