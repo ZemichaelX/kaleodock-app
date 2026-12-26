@@ -14,7 +14,10 @@
 # and a double-click takes it back to Rounded.
 #
 # Then the choice after a restart, and a settings file from before there was
-# one, which gets Rounded. Not here: a drag while music plays.
+# one, which gets Rounded.
+#
+# While the slider is dragged a player of our own (song_player.rs, no sound)
+# has a song on and changes it, so the dock's Music tile draws as well.
 #
 # A sheet for each glass and edge has the bar's two ends in all nine looks,
 # for the eye: they go to $OutDir and into the log as KALEO_SHOT lines.
@@ -244,6 +247,19 @@ function Assert-Follows($Slider, [string]$What) {
     Assert ($wrong.Count -eq 0) "${What}: the bar doesn't follow the slider at ${share}: $($wrong -join ', ')"
     return $share
 }
+function Start-Music {
+    $script:musicLog = Join-Path $OutDir 'song-player.txt'
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path (Resolve-Path $BenchDir) 'song-player.exe'))
+    $start.ArgumentList.Add($script:musicLog)
+    $start.RedirectStandardInput = $true
+    $start.UseShellExecute = $false
+    $script:music = [Diagnostics.Process]::Start($start)
+    Wait-Until -TimeoutMs 10000 -What 'the player' -Condition { (Test-Path $script:musicLog) -and (Read-FileFrom $script:musicLog 0) -match '(?m) ready\s*$' } | Out-Null
+    foreach ($line in 'open', 'at 0 200000', 'song 1') { $script:music.StandardInput.WriteLine($line) }
+    $script:music.StandardInput.Flush()
+    Start-Sleep -Milliseconds 800
+    return $script:music
+}
 function Get-SavedCorners { (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.corners }
 
 function Test-Custom {
@@ -265,6 +281,11 @@ function Test-Custom {
     $css = $r.Height / 24
     $y = [int]($r.Y + $r.Height / 2)
     $placeOf = { param([int]$Of) [int]($r.X + 9 * $css + ($r.Width - 18 * $css) * ($Of - 64) / 436) }
+    # A song every 600 ms, from before the drag to after it.
+    $music = Start-Music
+    foreach ($song in 1..12) { $music.StandardInput.WriteLine("in $(($song - 1) * 600) song $song") }
+    $music.StandardInput.Flush()
+    $playing = [Diagnostics.Stopwatch]::StartNew()
     $from = Get-LogLength
     $written = (Get-Item $settingsFile).LastWriteTimeUtc
     Move-Pointer (& $placeOf 387) $y
@@ -277,6 +298,9 @@ function Test-Custom {
             Start-Sleep -Milliseconds 8
         }
     }
+    $done = @((Read-FileFrom $script:musicLog 0) -split "`n" | Where-Object { $_ -match ' song \d+' }).Count
+    Write-Host "  dragged there and back for $($playing.ElapsedMilliseconds) ms, $done song(s) in that time"
+    if ($done -lt 2) { Write-NotJudged 'the drag while music plays: the player changed no song' }
     $seen = @()
     foreach ($stop in 64, 130, 290, 500) {
         Send-PointerTo (& $placeOf $stop) $y
@@ -344,8 +368,20 @@ $original = Get-DisplayResolution
 $script:font = New-Object Drawing.Font 'Segoe UI', 9
 $bench = Join-Path (Resolve-Path $BenchDir) 'kaleo-dock-bench.exe'
 $words = 'renderer-limit,glass-anyway'
+$script:music = $null
 try {
-    [void](Install-Dock $Installer)
+    # The installed dock starts once, so the settings file is there; then the
+    # bench build runs on it with Music in the dock, for the tiles' corners.
+    $installed = Install-Dock $Installer
+    $run = Start-Dock $installed
+    Stop-Dock $installed $run.Process
+    Set-Settings {
+        param($s)
+        $s | Add-Member -Force -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{
+                items = @([pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 24; y = 24 })
+                dock = @(1)
+            })
+    }
     [void](Set-DisplayResolution 1920 1200)
     Set-DisplayScale 125
     Set-Wallpaper
@@ -408,6 +444,7 @@ try {
     (Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'dock|shadow' } | Select-Object -Last 30 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 } finally {
     [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # never left held
+    if ($script:music -and -not $script:music.HasExited) { $script:music.Kill() }
     Stop-LeftDocks
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
