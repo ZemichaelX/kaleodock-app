@@ -170,6 +170,18 @@ the clock, on every edge. Its button reaches to the glass's edge.
 
 - Windows does it (the shell's own toggle), so the strip and Win+D stay in
   step. Scenario `show-desktop`.
+- The desktop widgets stay, as they are part of the desktop. Windows lifts
+  the desktop over every window, and a window at the bottom is under it, so
+  the widgets' window goes up with the desktop and down again with it. It
+  only moves its own place in the order of windows, when Windows says that
+  the order changed or that another window came to the front
+  (`win/desktop_layer.rs`). It never takes the keyboard, and a window that
+  opens while the desktop is shown is over the widgets. The same for Win+D
+  and Win+M, and for a look at the desktop with Win+comma
+  (`scripts/ci/widgets-on-desktop.ps1`).
+- A window under the shown desktop is in nobody's way: a dock or an Island
+  that had stepped aside for it is back, in the tone the wallpaper asks for,
+  and steps aside again when the window is back.
 - Its name shows after the pointer rests on it.
 - Not built: Figma's peek (windows fade to outlines after 500 ms on the
   strip).

@@ -1003,6 +1003,13 @@ windows is read on what the screen shows at its place
   which with Always can be a while. No window any more: the wallpaper.
   A new wallpaper while it shows: what was read of the bare desktop is
   dropped.
+- **Under the desktop** a window is behind nothing. Win+D and the like lift
+  the desktop over the windows and leave them where they are, so whoever asks
+  what is behind the dock, in its way or under the Island goes through the
+  windows from the top down to the desktop, and no further
+  (`desktop_layer::windows_over_desktop`, KD-461). The watches hear it from
+  Windows: another window in front, or another order of Explorer's windows
+  (`win/shell_order.rs`).
 - **Frost** with its picture, and Solid, show nothing through: they stay
   read on the wallpaper they draw.
 - **Never**: nothing is read and nothing watched. Nor while the dock is

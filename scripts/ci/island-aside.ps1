@@ -27,6 +27,9 @@
 #    Island stays until the window is let go.
 #    c. The window goes away again while the Island is on its way out: it
 #    comes back whole, not cut off by the screen's edge.
+#    d. Win+D lifts the desktop over the window (KD-461): nothing is under
+#    the Island then, so it is back and stays; with the second Win+D the
+#    window is back and it steps aside.
 # 9. On Always it stays over the window; on Off it never shows; a restart
 #    keeps the choice.
 #    b. It comes under a pointer that already rests there: it goes after
@@ -58,6 +61,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
 Add-Type -Namespace KaleoCi -Name Aside -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool paint);
 '@
 
@@ -511,6 +515,35 @@ try {
     } else {
         Assert ($early.Count -eq 0) 'while the window is held under it the Island stays'
         Assert ($null -ne (Wait-Line $at8 $HIDDEN 2500)) 'let go, the Island steps aside'
+    }
+    Close-Window $window
+    $window = $null
+
+    Write-Host '== 8d. Win+D: the desktop comes over the window, and goes again'
+    function Send-WinD {
+        foreach ($key in @(0x5B, 1), @(0x44, 0)) { [KaleoCi.Aside]::keybd_event($key[0], 0, $key[1], [UIntPtr]::Zero) }
+        Start-Sleep -Milliseconds 30
+        foreach ($key in @(0x44, 2), @(0x5B, 3)) { [KaleoCi.Aside]::keybd_event($key[0], 0, $key[1], [UIntPtr]::Zero) }
+    }
+    Send-PointerTo 100 300
+    Start-Sleep -Seconds 2
+    $at8d = Get-LogLength
+    $window = Open-Window
+    if ($null -eq (Wait-Line $at8d $HIDDEN 6000)) {
+        Assert $false 'Win+D: the Island steps aside for the window first'
+    } else {
+        Start-Sleep -Seconds 1
+        $at8d = Get-LogLength
+        Send-WinD
+        $back = Wait-Line $at8d $SHOWN 3000
+        Start-Sleep -Seconds 6
+        Save-Top '8d-a-the-desktop-shown'
+        Write-Host "  the window under the shown desktop: minimised $([KaleoCi.Native]::IsIconic((Get-Window)))"
+        Assert ($null -ne $back -and (Get-Lines $at8d $HIDDEN).Count -eq 0) 'Win+D: with the desktop over the window the Island is back, and stays'
+        $at8d = Get-LogLength
+        Send-WinD
+        Assert ($null -ne (Wait-Line $at8d $HIDDEN 4000)) 'Win+D again: with the window back the Island steps aside'
+        Save-Top '8d-b-the-window-back'
     }
     Close-Window $window
     $window = $null

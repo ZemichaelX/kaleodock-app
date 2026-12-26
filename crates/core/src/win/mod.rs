@@ -49,6 +49,7 @@ pub mod service;
 pub mod shadow;
 pub mod shelf;
 pub mod shell_calls;
+mod shell_order;
 pub mod shell_window;
 pub mod shortcut_keys;
 pub mod start;
