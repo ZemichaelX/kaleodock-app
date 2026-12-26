@@ -1242,3 +1242,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **To expect tonight:** alt-tab-minimised is red if Windows goes by last use also for minimised windows. Then Kaleo's rule is what is wrong, not the check, and the line in its log decides the mend.
 
 **26 December, 15:45: the evening branch didn't build for Windows at 6d60ff75 and 3ae71a58, mended in d4713421, read, right.** KD-417 and KD-428 each fit alone; together a panel's request lacked the time of its click. The Lead found it. I had called both heads right after comparing their contents, without building them for Windows; from now on I build each head for Windows first. Nobody got a build of them.
+
+**26 December, 15:50: KD-419 (77b9b009) named for tonight, its code checks are green.** My trial of d4713421 with KD-419 and lane 3's two pieces: no conflict, all 4,185 page tests pass, the strict code check for Windows is clean. The Rust tests are the Lead's, after each merge. Not run on Windows yet.
