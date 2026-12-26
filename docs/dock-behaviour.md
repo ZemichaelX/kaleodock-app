@@ -182,6 +182,10 @@ the clock, on every edge. Its button reaches to the glass's edge.
 - A window under the shown desktop is in nobody's way: a dock or an Island
   that had stepped aside for it is back, in the tone the wallpaper asks for,
   and steps aside again when the window is back.
+- The same with a full-screen app: on the desktop the dock is there, and it
+  is under the app again when the app is back. Where Windows leaves a
+  window over the desktop, a topmost one for example, the dock stays under
+  it.
 - Its name shows after the pointer rests on it.
 - Not built: Figma's peek (windows fade to outlines after 500 ms on the
   strip).

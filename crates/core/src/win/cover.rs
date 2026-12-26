@@ -36,8 +36,8 @@ use super::monitor;
 use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
 use crate::cover::{
-    Cover, Filler, Front, Looks, Seen, ShellState, app_has_screen, clear_window,
-    guards_under_overlay, hides, ordinary_filler, ordinary_maximised, seen_through,
+    Cover, Filler, Front, Guard, Looks, Seen, ShellState, app_has_screen, app_is_under_the_desktop,
+    clear_window, guards_under_overlay, hides, ordinary_filler, ordinary_maximised, seen_through,
     shell_says_fullscreen, shell_word_counts,
 };
 
@@ -390,21 +390,32 @@ struct ShellWord {
     /// Windows counts a full-screen app (or a game, or a presentation) in
     /// front now, and its word counts ([`shell_says_fullscreen`]).
     fullscreen: bool,
-    /// A clear overlay fills a screen and no app has it by that word: the
-    /// dock guards ([`guards_under_overlay`], KD-346).
-    overlay: bool,
+    /// No app has the screen by that word, and one may take it with no
+    /// notice: the dock guards.
+    guard: Guard,
 }
 
-/// Windows' word and whether the dock guards under an overlay: one look
-/// at the windows that fill a screen for both.
+/// Windows' word and whether the dock guards: one look at the windows
+/// that fill a screen for both.
+///
+/// Whatever Windows says, no app has the screen while the one that had it
+/// is under the shown desktop (KD-463).
 fn shell_word() -> ShellWord {
     let state = shell_answer();
+    if fullscreen_app_is_under_the_desktop() {
+        return ShellWord {
+            fullscreen: false,
+            guard: Guard::UnderDesktop,
+        };
+    }
     let fillers = fillers();
     let fullscreen = says_fullscreen(state, &fillers);
-    ShellWord {
-        fullscreen,
-        overlay: guards_under_overlay(fullscreen, &fillers),
-    }
+    let guard = if guards_under_overlay(fullscreen, &fillers) {
+        Guard::Overlay
+    } else {
+        Guard::No
+    };
+    ShellWord { fullscreen, guard }
 }
 
 /// Whether Windows itself counts a full-screen app (or a game, or a
@@ -417,7 +428,9 @@ fn shell_word() -> ShellWord {
 #[must_use]
 pub fn shell_sees_fullscreen() -> bool {
     let state = shell_answer();
-    if state == ShellState::Busy {
+    if state.fullscreen() && fullscreen_app_is_under_the_desktop() {
+        false
+    } else if state == ShellState::Busy {
         says_fullscreen(state, &fillers())
     } else {
         state.fullscreen()
@@ -598,10 +611,10 @@ pub struct Fullscreen {
     /// The dock's own look: an app's window, the top one there, fills the
     /// whole monitor ([`app_fills`]).
     pub window: bool,
-    /// A clear overlay fills a screen and no app has it by Windows' word
-    /// ([`guards_under_overlay`]): the dock guards for one that starts
-    /// under it (KD-346).
-    pub overlay: bool,
+    /// Whether, and why, the dock guards for an app that takes the screen
+    /// with no notice from Windows: one that starts under a clear overlay
+    /// (KD-346), or comes back from under the desktop (KD-463).
+    pub guard: Guard,
 }
 
 impl Fullscreen {
@@ -621,7 +634,7 @@ pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
     Fullscreen {
         shell: word_counts(word.fullscreen, Some(monitor)),
         window: app_fills(monitor),
-        overlay: word.overlay,
+        guard: word.guard,
     }
 }
 
@@ -633,7 +646,7 @@ pub fn fullscreen_anywhere() -> Fullscreen {
     Fullscreen {
         shell: word.fullscreen,
         window: false,
-        overlay: word.overlay,
+        guard: word.guard,
     }
 }
 
@@ -697,22 +710,44 @@ pub fn fullscreen_in_front() -> bool {
 
 /// Whether an app's window, the top one there, fills all of `monitor`
 /// (see [`app_has_screen`]). Windows' own panes and the dock's windows
-/// never count.
-fn app_fills(monitor: Rect) -> bool {
+/// never count, nor one under the shown desktop: nobody sees it (KD-463).
+/// Asks Explorer nothing.
+#[must_use]
+pub fn app_fills(monitor: Rect) -> bool {
+    app_has_screen(seen_apps().0, monitor)
+}
+
+/// Whether the app that had a screen is under the shown desktop
+/// ([`app_is_under_the_desktop`]).
+fn fullscreen_app_is_under_the_desktop() -> bool {
+    let (over, under) = seen_apps();
+    // No screens to ask for but with "Show desktop".
+    !under.is_empty() && app_is_under_the_desktop(&over, &under, &monitor::all())
+}
+
+/// The windows the full-screen look goes by, over the desktop and under
+/// it, each the top one first.
+fn seen_apps() -> (Vec<Seen>, Vec<Seen>) {
     // SAFETY: takes no arguments.
     let own = unsafe { GetCurrentProcessId() };
-    let windows = apps::seen_windows(own)
+    let over_desktop = desktop_layer::windows_over_desktop();
+    let (over, under): (Vec<HWND>, Vec<HWND>) = apps::seen_windows(own)
         .into_iter()
         .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
-        .filter_map(|hwnd| {
-            Some(Seen {
-                frame: frame_bounds(hwnd)?,
-                topmost: is_topmost(hwnd),
-                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
-                clear: is_clear(hwnd),
-            })
-        });
-    app_has_screen(windows, monitor)
+        .partition(|hwnd| over_desktop.contains(hwnd));
+    (
+        over.into_iter().filter_map(seen_app).collect(),
+        under.into_iter().filter_map(seen_app).collect(),
+    )
+}
+
+fn seen_app(hwnd: HWND) -> Option<Seen> {
+    Some(Seen {
+        frame: frame_bounds(hwnd)?,
+        topmost: is_topmost(hwnd),
+        ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+        clear: is_clear(hwnd),
+    })
 }
 
 fn is_maximised(hwnd: HWND) -> bool {
