@@ -1156,4 +1156,4 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **KD-416, the owner's fault is gone here:** 14 of 15 openings have one size from the first frame, and head, foot and shadow are never drawn off. The first opening of the notifications grows from 480 to 642 px, as built. Whether that glide drops frames is **NOT JUDGED** (KD-429).
 - **KD-428, S3, new, before launch, lane 3: panels come late.** 5 of 15 openings came 176 to 193 ms after the press on film (allowed: 100 and one frame of 50), none under 112. The app's own log, click to shown, six openings: 88 to 112 ms. 38 to 56 ms of it is the read of the screen for the panel's colours, the rest the page, one after the other. The test machine has no graphics card; a real PC is not measured yet.
 - **KD-429, S4, new, the check's fault, lane 3:** the glide can't be told from the light ground behind it, and the picture of the waiting rows is taken a second in, when the list is already there.
-- Pictures: 20 opened. The waiting rows are in none of them.
+- Pictures: 15 opened. The waiting rows are in none of them.
