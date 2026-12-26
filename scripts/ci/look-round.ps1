@@ -267,6 +267,7 @@ function Edit-Settings([scriptblock]$Change) {
 function Start-LookDock {
     Reset-Looks
     $at = Get-LogLength
+    $script:startedAt = $at
     $script:run = Start-Dock $script:Dock
     Wait-Until -TimeoutMs 20000 -What 'the keys' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1' } | Out-Null
     Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
@@ -339,11 +340,22 @@ function Get-Icons {
 # With the dock shown. Windows' taskbar, back while no dock runs, takes the
 # lowest row's room: the icons are set out anew. Windows names none of them
 # to other programs, so whether names lie under the dock is in the picture.
+# A build that helps its texts over names (KD-462) asks Explorer where the
+# icons are: the picture waits for its answer, and the line says what it was.
 function Set-Icons {
     $icons = Get-Icons
     if ($icons -eq [IntPtr]::Zero) { Write-NotSeen "$script:state, names behind the dock: the desktop has no icons"; return }
+    $since = Get-LogLength
     [KaleoCi.LookDesk]::Arrange($icons)
     Start-Sleep -Seconds 2
+    if ((Read-LogSince $script:startedAt) -notmatch 'desktop icons: ') { Write-Host '  this build does not ask where the icons are'; return }
+    $asked = 'desktop icons: (asked where they are|where they were).*'
+    for ($i = 0; $i -lt 24 -and (Read-LogSince $since) -notmatch $asked; $i++) { Start-Sleep -Milliseconds 250 }
+    Start-Sleep -Seconds 1
+    # Not asked again where no icon moved: then its last answer holds.
+    $said = [regex]::Matches((Read-LogSince $script:startedAt), $asked) | Select-Object -Last 1
+    Write-Host "  $(if ($said) { $said.Value.Trim() } else { 'desktop icons: no answer in the log' })"
+    if (-not $said -or $said.Value -match 'count=None') { Write-NotSeen "$script:state, the help for texts over icons: Explorer did not say where the icons are, so all of it is covered" }
 }
 function New-DeskFiles([int]$Count) {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
