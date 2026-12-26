@@ -26,9 +26,9 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper,
-    dock_tone, dock_well, icons_are, looked, scene, scene_on, settings, settle_dock, shows_names,
-    start, tray_begins, wallpaper_in, widget_looks,
+    ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_made,
+    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons_are, looked, scene, scene_on,
+    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -182,10 +182,11 @@ mod win {
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
+    use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::Known;
     use kaleo_core::glass::{
         Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
-        Surface, TextLook, ToneChoice, Well, fine_size, frost, together,
+        Surface, TextLook, ToneChoice, Under, Well, fine_size, frost, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Linear, Placement, Tone};
@@ -520,6 +521,20 @@ mod win {
     /// told it; empty before that.
     pub fn dock_area() -> Rect {
         with(|state| state.dock_area)
+    }
+
+    /// The window the dock's look is for, if one is behind it.
+    pub fn dock_under() -> Option<Under> {
+        with(|state| state.behind.under())
+    }
+
+    /// What the dock's glass is made of now, where what is behind it shows
+    /// through; `None` too before it was looked at.
+    pub fn dock_made() -> Option<Made> {
+        with(|state| {
+            let (desk, _) = state.desk.as_ref()?;
+            desk.dock_made(state.dock_look?, state.picture.is_some())
+        })
     }
 
     /// What the dock is read on from here on (`crate::dock_behind`). `true`

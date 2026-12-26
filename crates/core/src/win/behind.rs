@@ -22,10 +22,10 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW,
-    GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
-    WM_TIMER,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GUI_INMOVESIZE, GUITHREADINFO,
+    GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, KillTimer, MSG,
+    OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
@@ -221,6 +221,17 @@ pub fn under(place: Rect) -> Option<(isize, Rect)> {
         let frame = frame_bounds(hwnd).filter(|frame| meets(*frame, place))?;
         Some((handle, frame))
     })
+}
+
+/// Whether the user has a window in hand now, to move or size it.
+#[must_use]
+pub fn window_in_hand() -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: thread 0 is the one in front; `info` has its size set.
+    unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
 }
 
 /// Follows the window that is under the place now.

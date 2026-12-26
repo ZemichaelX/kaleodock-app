@@ -999,10 +999,20 @@ windows is read on what the screen shows at its place
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of
-  them) says the window behind may have changed. Nothing can be read through
-  the dock then. The same window in the same place: nothing. Another window:
-  the glass that reads over anything, until the next reveal reads again,
-  which with Always can be a while. No window any more: the wallpaper.
+  them) says the window behind may have changed. The same window in the same
+  place changes nothing, and no window any more is the wallpaper again, at
+  once. Another window is read once it has stood still for 0.3 s and nobody
+  holds it (`glass::comes`), and once more 1.2 s later for an app that draws
+  late; then nothing runs. The dock is in the picture then, so it is read
+  where the dock draws nothing of its own (`glass::beside`, KD-470): the
+  colours through its glass, in the free margin between its rim and its
+  icons, with what the glass itself adds there taken out again
+  (`glass::made`, the pages' own fill, shade and glow); words around it too.
+  From both the place behind the glass is put together and the dock's rule
+  reads that, so the dock looks as it would after a reveal. It doesn't blink,
+  move or leave a screen recording for it. Where nothing can be read it takes
+  the glass that reads over anything. Not found: words that lie only behind
+  the middle of the glass, with none around it, until the next reveal.
   A new wallpaper while it shows: what was read of the bare desktop is
   dropped.
 - **Frost** with its picture, and Solid, show nothing through: they stay
