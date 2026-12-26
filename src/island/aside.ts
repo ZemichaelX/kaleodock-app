@@ -27,6 +27,11 @@ export const EVENT_AHEAD_FOR_MS = 4000;
 export const EVENT_START_MS = 10_000;
 /** Do Not Disturb coming on. */
 export const QUIET_MS = 4000;
+/**
+ * The longest that a message ("Charging", "opened just now", "Timer done")
+ * passes by: a call that comes during one starts when it is over.
+ */
+export const MESSAGE_MS = 10_000;
 /** Brought by hand, it goes this long after the pointer has left it. */
 export const LEAVE_MS = 300;
 
@@ -43,7 +48,7 @@ export interface Heard {
   quiet: boolean;
 }
 
-/** When each was last called (ms), or null. */
+/** When each was last called (ms), or null: with a message in its place, when that is over. */
 export interface Calls {
   song: number | null;
   timer: number | null;
@@ -87,13 +92,25 @@ export function songOf(view: Playing | null): string | null {
  * that was not playing a moment ago (a start, another song, on after a
  * pause), a timer that was not ticking, Do Not Disturb that was off. What
  * stopped keeps its last call: it has nothing to show anyway.
+ *
+ * `freeAt`: when the message that shows now is over, or null while none
+ * does. A call that comes under it has its whole time after it.
  */
-export function heard(calls: Calls, was: Heard, now: Heard, at: number): Calls {
-  const song = now.song !== null && now.song !== was.song ? at : calls.song;
-  const timer = now.timer !== null && now.timer !== was.timer ? at : calls.timer;
-  const quiet = now.quiet && !was.quiet ? at : calls.quiet;
+export function heard(calls: Calls, was: Heard, now: Heard, at: number, freeAt: number | null = null): Calls {
+  const from = Math.max(at, Math.min(freeAt ?? at, at + MESSAGE_MS));
+  const song = now.song !== null && now.song !== was.song ? from : calls.song;
+  const timer = now.timer !== null && now.timer !== was.timer ? from : calls.timer;
+  const quiet = now.quiet && !was.quiet ? from : calls.quiet;
   if (song === calls.song && timer === calls.timer && quiet === calls.quiet) return calls;
   return { song, timer, quiet };
+}
+
+/** No message shows at `at` (one was dismissed early): what waited for its end starts now. */
+export function freed(calls: Calls, at: number): Calls {
+  const by = (from: number | null) => (from === null ? null : Math.min(from, at));
+  const next = { song: by(calls.song), timer: by(calls.timer), quiet: by(calls.quiet) };
+  const same = next.song === calls.song && next.timer === calls.timer && next.quiet === calls.quiet;
+  return same ? calls : next;
 }
 
 /** What a call is measured against that is not a call itself. */
@@ -118,16 +135,20 @@ export const NONE: Shows = { music: false, timer: false, event: false, quiet: fa
 const within = (from: number | null, length: number, now: number) =>
   from !== null && now >= from && now < from + length;
 
+/** A call holds until its time is over, also while the message before it still shows. */
+const calledSince = (from: number | null, length: number, now: number) =>
+  from !== null && now >= from - MESSAGE_MS && now < from + length;
+
 /** Which lasting states are called at `now`, with a window under the Island. */
 export function called(calls: Calls, times: Times, now: number): Shows {
   const { timerEndsAt: ends, eventStartsAt: starts } = times;
   return {
-    music: within(calls.song, SONG_MS, now),
-    timer: within(calls.timer, TIMER_START_MS, now) || (ends !== null && now >= ends - TIMER_END_MS),
+    music: calledSince(calls.song, SONG_MS, now),
+    timer: calledSince(calls.timer, TIMER_START_MS, now) || (ends !== null && now >= ends - TIMER_END_MS),
     event:
       starts !== null &&
       (within(starts - EVENT_AHEAD_MS, EVENT_AHEAD_FOR_MS, now) || within(starts, EVENT_START_MS, now)),
-    quiet: within(calls.quiet, QUIET_MS, now),
+    quiet: calledSince(calls.quiet, QUIET_MS, now),
   };
 }
 

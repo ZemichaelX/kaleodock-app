@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  freed,
   heard,
   LEAVE_MS,
   nextTurn,
@@ -108,6 +109,7 @@ function useLinger(on: boolean, ms: number, still: boolean): boolean {
  * keyboard is on the Island, or its hover level or panel is open.
  * `onWake`: a moment that was waited for has come, by the app's clock;
  * the timers are read again then, so one that has ended is said at once.
+ * `freeAt`: when the message that shows now is over, or null (aside.ts `heard`).
  * `fixedNow` (tests): the time, standing still, with nothing lingering.
  */
 export function useAside(
@@ -115,6 +117,7 @@ export function useAside(
   now: Heard & Times,
   hand: boolean,
   onWake: () => void,
+  freeAt: number | null,
   fixedNow?: number,
   fixedWay?: Way,
 ): { shows: Shows; mode: IslandMode; way: Way } {
@@ -141,16 +144,19 @@ export function useAside(
       const settling = fixedNow === undefined && at - born < SETTLING_MS;
       setKept((was) => {
         const same = was.heard.song === song && was.heard.timer === timer && was.heard.quiet === quiet;
-        if (same) return was;
+        if (same) {
+          const calls = freeAt === null ? freed(was.calls, at) : was.calls;
+          return calls === was.calls ? was : { ...was, calls };
+        }
         const next = { song, timer, quiet };
-        return { heard: next, calls: settling ? was.calls : heard(was.calls, was.heard, next, at) };
+        return { heard: next, calls: settling ? was.calls : heard(was.calls, was.heard, next, at, freeAt) };
       });
       setClock((was) => (was.at === at ? was : { ...was, at }));
     });
     return () => {
       live = false;
     };
-  }, [song, timer, quiet, fixedNow, born]);
+  }, [song, timer, quiet, freeAt, fixedNow, born]);
 
   // One look at each moment the answer may change, and none between.
   const { calls } = kept;

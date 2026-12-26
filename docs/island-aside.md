@@ -17,6 +17,10 @@ Settings, Dock, "Island":
   - for 4 s five minutes before an event, and for 10 s when it starts
   - for charging and a launched app: their few seconds, as before
   - for 4 s when Do Not Disturb comes on
+
+  Charging, "opened just now" and "Timer done" stand in front of these. A
+  song, a timer or Do Not Disturb that starts under one has its own 4 s once
+  it is over.
   - when the pointer rests 250 ms at the top edge of the screen above it; it
     stays while the pointer is on the edge or on the Island and goes 300 ms
     after

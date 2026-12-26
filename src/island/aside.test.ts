@@ -4,6 +4,7 @@ import {
   ALL,
   called,
   EVENT_AHEAD_MS,
+  freed,
   heard,
   nextTurn,
   NO_CALLS,
@@ -51,6 +52,21 @@ describe("a song under a window (KD-419)", () => {
       expect(called(steps(T, 500, soFar), NO_TIMES, now).music, String(now - T)).toBe(true);
     }
     expect(called(steps(T, 500, names), NO_TIMES, last + 4000).music).toBe(false);
+  });
+
+  it("has its whole 4 s after a message it starts under, and is called all along", () => {
+    const free = T + 2000;
+    const calls = heard(NO_CALLS, NOTHING_HEARD, song("One\nA"), T, free);
+    for (const now of [T, T + 1999, free, free + 3999]) {
+      expect(called(calls, NO_TIMES, now).music, String(now - T)).toBe(true);
+    }
+    expect(called(calls, NO_TIMES, free + 4000).music).toBe(false);
+    expect(nextTurn(calls, NO_TIMES, T)).toBe(free + 4000);
+    // The message is dismissed early: the 4 s start then.
+    expect(freed(calls, T + 500).song).toBe(T + 500);
+    // One that was over already moves nothing.
+    expect(heard(NO_CALLS, NOTHING_HEARD, song("One\nA"), T, T - 1).song).toBe(T);
+    expect(freed(calls, free + 10)).toBe(calls);
   });
 
   it("is not called again by its cover coming later or by being read again", () => {

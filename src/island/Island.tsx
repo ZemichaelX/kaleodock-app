@@ -58,6 +58,8 @@ import {
   ChargingContent,
   eventCaption,
   EventContent,
+  CHARGING_MS,
+  LAUNCHED_MS,
   LaunchedContent,
   QuietContent,
   quietCaption,
@@ -927,6 +929,16 @@ export function Island({
   // level or its panel open.
   const [keysIn, setKeysIn] = useState(false);
   const ticking = timer.running?.running ? timer.running : null;
+  // A message that passes by stands in their place: called under it, they
+  // have their time once it is over.
+  const { now: charging } = sources.charge;
+  const { now: launched } = sources.launch;
+  const messageEnds = Math.max(
+    charging ? charging.at + CHARGING_MS : 0,
+    launched ? launched.at + LAUNCHED_MS : 0,
+    timer.done === null ? 0 : (doneUntil(timer.now) ?? 0),
+  );
+  const freeAt = messageEnds > 0 ? messageEnds : null;
   const aside = useAside(
     core,
     {
@@ -938,6 +950,7 @@ export function Island({
     },
     intent !== "idle" || panel || keysIn,
     readAgain,
+    freeAt,
     fixedNow,
     fixedWay,
   );

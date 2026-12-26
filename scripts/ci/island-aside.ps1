@@ -659,9 +659,31 @@ try {
         $window = Open-Window '' '#7A8896' ''
         Start-Sleep -Milliseconds $LAUNCH_MS
         $player = Start-Player
-        # The player is there, with nothing to show yet, and its own "opened
-        # just now" is over: a song that comes into it is no new "shown".
+        # A song that starts under the player's own "opened just now" waits
+        # for its 2.5 s, and then stands its own 4 s (KD Tester's ruling).
+        $at10a = Get-LogLength
         Send-Player $player @('open', 'at 0 200000')
+        $said = Wait-Line $at10a $CAME_LINE 5000
+        if ($null -eq $said) {
+            Write-NotJudged 'KD-419, lane 4, the next run of this job: a song that starts under "opened just now": the player opened and the Island said nothing of it'
+            Save-Top '10-0-a-song-under-a-message'
+        } else {
+            Start-Sleep -Milliseconds 1000
+            Send-Player $player @('song 12')
+            Start-Sleep -Milliseconds 2600
+            Save-Top '10-0-a-song-under-a-message'
+            $song = Get-Played $player 'song 12'
+            $hidden = Wait-Line $at10a $WENT_LINE 9000
+            $early = if ($null -ne $song) { Get-Ms $said $song } else { -1 }
+            if ($early -lt 0 -or $early -gt 2200) {
+                Write-NotJudged "KD-419, lane 4, the next run of this job: a song that starts under ""opened just now"": it came $early ms after it, not under it"
+            } else {
+                $stood = if ($null -ne $hidden) { (Get-Ms $said $hidden) - 2500 } else { -1 }
+                Assert ($stood -ge 3700 -and $stood -le 4700) "a song that starts $early ms into ""opened just now"" stands $stood ms after its 2.5 s (4 s; -1: it never went)"
+            }
+        }
+        # The player's message is over: a song that comes into it is no new
+        # "shown".
         Start-Sleep -Milliseconds $LAUNCH_MS
         # A song with the player's logo for a cover, its own 1.5 s later.
         $at10 = Get-LogLength

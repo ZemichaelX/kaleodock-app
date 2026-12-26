@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Island, type IslandCore } from "./Island";
 import type { Way } from "./aside";
+import type { DockAppInfo } from "../ipc/bindings";
 import { startQuick } from "./timer";
 import { SETTLING_MS } from "./useAside";
 
@@ -103,6 +104,34 @@ describe("the Island with a window under it (KD-419)", () => {
     await pass(3900);
     expect(kind()).toBe("music");
     await pass(200);
+    expect(kind()).toBe("none");
+  });
+
+  it("gives a song that starts under a launch message its own 4 s after it", async () => {
+    const { island } = core();
+    let tell: ((apps: DockAppInfo[]) => void) | null = null;
+    island.apps.listen = vi.fn((listener: (apps: DockAppInfo[]) => void) => {
+      tell = listener;
+      return Promise.resolve(() => undefined);
+    });
+    const view = render(<Island core={island} fixedMusic={null} fixedWay={UNDER} />);
+    await settle();
+    await pass(SETTLING_MS + 1000);
+    const player = { key: "player", name: "Player", windows: [{}] } as unknown as DockAppInfo;
+    act(() => {
+      tell?.([player]);
+    });
+    await settle();
+    expect(kind()).toBe("launched");
+    await pass(1500);
+    view.rerender(<Island core={island} fixedMusic={TRACK} fixedWay={UNDER} />);
+    await settle();
+    expect(kind()).toBe("launched");
+    await pass(1100);
+    expect(kind()).toBe("music");
+    await pass(3700);
+    expect(kind()).toBe("music");
+    await pass(300);
     expect(kind()).toBe("none");
   });
 
