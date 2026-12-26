@@ -601,13 +601,17 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
 # A point on the dock's glass with nothing under it, where a right-click
-# opens the dock's own menu: halfway between the last app and the tray tiles
-# (the System group).
+# opens the dock's own menu: halfway between the last app and what comes
+# after it, the pinned widgets (the Widgets group, when there are any) or the
+# tray tiles (the System group). A widget's tile has a menu of its own.
 function Get-DockEmptyPoint {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
+    $pinned = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Widgets')),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Group)))
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     # Right after a start the window shows before its page has drawn the
     # buttons and the tray tiles, so wait for both. The tiles are looked up
@@ -615,21 +619,31 @@ function Get-DockEmptyPoint {
     # point past the "last app" (the clock) would be off the glass.
     $script:dockApps = @()
     $script:dockTray = $null
+    $script:dockEnd = 0 # where what comes after the apps begins
     try {
         Wait-Until -TimeoutMs 10000 -What 'app buttons and the tray tiles in the dock' -Condition {
             $script:dockTray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
             if ($null -eq $script:dockTray) { return $false }
-            $trayLeft = $script:dockTray.Current.BoundingRectangle.Left
+            $script:dockEnd = $script:dockTray.Current.BoundingRectangle.Left
+            $widgets = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $pinned)
+            if ($null -ne $widgets) {
+                # Its first tile, not the group: the glass before the tile is the group's own.
+                foreach ($tile in $widgets.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+                    $box = $tile.Current.BoundingRectangle
+                    if (-not $box.IsEmpty -and $box.Width -gt 0) { $script:dockEnd = [math]::Min($script:dockEnd, $box.Left) }
+                }
+            }
             $script:dockApps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
                     ForEach-Object { $_.Current.BoundingRectangle } |
-                    Where-Object { $_.Right -le $trayLeft })
+                    Where-Object { $_.Right -le $script:dockEnd })
             $script:dockApps.Count -gt 0
         } | Out-Null
     } catch { }
     $apps = $script:dockApps
     if ($null -eq $script:dockTray -or $apps.Count -eq 0) { throw "no app buttons and tray tiles in the dock to find its empty glass by ($($apps.Count) apps, tray $($null -ne $script:dockTray))" }
     $last = ($apps | Sort-Object -Property Right -Descending)[0]
-    $x = ($last.Right + $script:dockTray.Current.BoundingRectangle.Left) / 2
+    if ($script:dockEnd - $last.Right -lt 2) { throw "no empty glass in the dock to right-click: the last app ends at $($last.Right), what comes after it begins at $($script:dockEnd)" }
+    $x = ($last.Right + $script:dockEnd) / 2
     return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
 }
 
