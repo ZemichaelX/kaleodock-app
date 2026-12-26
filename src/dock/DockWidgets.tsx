@@ -2,7 +2,7 @@ import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, 
 import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
 import { Guard } from "../fault/Guard";
-import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { lengthText } from "../island/length";
 import { useListened } from "../widgets/nowPlaying";
@@ -33,13 +33,18 @@ import { useReading } from "../widgets/useReading";
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
+import { noteTakenOut } from "../widgets/local/saved";
 import { nameOf } from "../widgets/names";
 import { isOnline } from "../widgets/online/kinds";
 import { NO_PLACE, usePlace } from "../widgets/online/usePlace";
 import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
 import { anchorOf } from "./anchor";
+import { Minus, TileName, useEditing } from "./editing";
 import { Side, spills, useFigure } from "./side";
+import { useIncoming } from "./useIncoming";
+import { useReducedMotion } from "./useReducedMotion";
+import { useWidgetDrag, widgetSlots } from "./useWidgetDrag";
 import "./DockWidgets.css";
 
 /** Loaded once an online widget is in the dock, so a dock without one doesn't carry them. */
@@ -47,6 +52,9 @@ const OnlineTile = lazy(async () => ({ default: (await import("../widgets/online
 
 /** The tiles of the first desktop widgets, which came to the dock later: loaded with the first of them. */
 const EarlyTile = lazy(async () => ({ default: (await import("../widgets/EarlyTiles")).EarlyTile }));
+
+/** What a widget dragged in from Edit dock's panel is drawn with. */
+const WidgetGlyph = lazy(async () => ({ default: (await import("../edit/WidgetGlyph")).WidgetGlyph }));
 
 /** Next event's, which stands with the other calendar widgets' tiles. */
 const NextEventTile = lazy(async () => ({ default: (await import("../widgets/online/agendaTiles")).NextEventTile }));
@@ -139,6 +147,15 @@ function useTight(side: boolean): (element: HTMLElement | null) => void {
   }, []);
 }
 
+/** What a tile draws takes no key and no press while the dock is edited; its minus does. */
+function still(tile: HTMLElement): () => void {
+  const parts = [...tile.children].filter((part) => !part.matches(".dock-minus, .dock-cover"));
+  for (const part of parts) part.toggleAttribute("inert", true);
+  return () => {
+    for (const part of parts) part.removeAttribute("inert");
+  };
+}
+
 interface TileProps {
   id: number;
   core: DockWidgetsCore;
@@ -161,12 +178,15 @@ interface TileProps {
 function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
+  const editing = useEditing();
+  const name = use(TileName);
   const openMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
     keyboard: boolean,
   ) => {
     event.preventDefault();
     event.stopPropagation();
+    if (editing) return;
     void core.openMenu(id, anchorOf(event.currentTarget), keyboard);
   };
   const common = {
@@ -174,12 +194,12 @@ function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps)
     "data-widget-id": id,
     "data-opener": opener,
     "aria-label": label,
-    title: side ? label : undefined,
+    title: side && !editing ? label : undefined,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);
     },
     onWheel: ({ deltaY }: WheelEvent<HTMLElement>) => {
-      if (deltaY !== 0) onTurn?.(deltaY < 0);
+      if (deltaY !== 0 && !editing) onTurn?.(deltaY < 0);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (
@@ -189,6 +209,31 @@ function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps)
         openMenu(event, true);
     },
   };
+  if (editing) {
+    // Nothing on it opens or plays; the cover takes the pointer.
+    return (
+      <div
+        role="group"
+        ref={(element) => {
+          ref(element);
+          return element ? still(element) : undefined;
+        }}
+        tabIndex={0}
+        {...common}
+        aria-label={name}
+      >
+        {children}
+        <span className="dock-cover" aria-hidden="true" />
+        <Minus
+          name={name}
+          onPress={() => {
+            editing.takeOut({ type: "widget", id });
+            editing.say(`${name}, taken out of the dock`);
+          }}
+        />
+      </div>
+    );
+  }
   return onPress ? (
     <button type="button" ref={ref} {...common} onClick={onPress}>
       {children}
@@ -489,8 +534,9 @@ type PinnedWidget = Pick<WidgetView, "id" | "kind">;
 /** The pinned widgets, in pin order; the dock's layout puts the last ones behind the "+3" tile when tight. */
 export function pinned(view: WidgetsView | null): PinnedWidget[] {
   if (!view) return [];
-  // One waiting for room on the desktop keeps its tile: the dock has its own room.
-  const all: PinnedWidget[] = [...view.items, ...view.waiting];
+  // One waiting for room on the desktop keeps its tile: the dock has its own
+  // room. One that is only in the dock is among those that aren't out there.
+  const all: PinnedWidget[] = [...view.items, ...view.waiting, ...view.away];
   return view.dock.flatMap((id) => all.filter((item) => item.id === id));
 }
 
@@ -504,6 +550,25 @@ export function pinned(view: WidgetsView | null): PinnedWidget[] {
  * go behind the "+3" tile when the dock is tight.
  */
 const NONE: readonly number[] = [];
+
+/** `dock` with widget `id` at place `to`. */
+function movedTo(dock: readonly number[], id: number, to: number): number[] {
+  const rest = dock.filter((one) => one !== id);
+  rest.splice(to, 0, id);
+  return rest;
+}
+
+/** A widget dragged in from Edit dock's panel, where it would land. */
+function IncomingTile({ kind }: { kind: WidgetKind }) {
+  return (
+    <div className="tile dock-w dock-in" aria-hidden="true">
+      <Suspense fallback={null}>
+        <WidgetGlyph kind={kind} />
+      </Suspense>
+      <span className="dock-w-label">{nameOf(kind)}</span>
+    </div>
+  );
+}
 
 export function DockWidgets({
   core,
@@ -538,29 +603,55 @@ export function DockWidgets({
       stop?.();
     };
   }, [core]);
+  useEffect(() => {
+    if (view) noteTakenOut(view.takenOut.map(({ id }) => id));
+  }, [view]);
   const tiles = useMemo(() => pinned(view), [view]);
   const hidden = useMemo(() => tiles.filter(({ id }) => behind.includes(id)), [tiles, behind]);
-  if (!view || tiles.length === 0) return null;
+  const editing = useEditing();
+  const group = useRef<HTMLDivElement>(null);
+  const named = useMemo(() => tiles.map(({ id, kind }) => ({ id, name: nameOf(kind) })), [tiles]);
+  const move = useCallback((id: number, to: number) => {
+    setView((now) => now && { ...now, dock: movedTo(now.dock, id, to) });
+  }, []);
+  const reduced = useReducedMotion();
+  const drag = useWidgetDrag({ editing, list: group, vertical: side, reduced, widgets: named, move });
+  const slots = useCallback(() => widgetSlots(group.current, side), [side]);
+  const incoming = useIncoming({ editing, type: "widget", slots, vertical: side, list: view, onPlace: drag.carry });
+  if (!view || (tiles.length === 0 && !incoming)) return null;
+  const coming = incoming?.tile.type === "widget" ? incoming.tile.kind : null;
+  // One of its kind in the dock already goes to the new place instead.
+  const own = tiles.findLast(({ kind }) => kind === coming)?.id;
+  const others = coming === null ? tiles : tiles.filter(({ id }) => id !== own);
+  const place = incoming?.to ?? others.length;
+  const tileOf = (widget: PinnedWidget) => (
+    <Guard
+      key={widget.id}
+      what={`${widget.kind} tile`}
+      again={view}
+      instead={(retry) => (
+        <Tile id={widget.id} core={core} label={`${nameOf(widget.kind)} couldn’t be shown. Try again`} onPress={retry}>
+          <Icon name="alert-triangle" />
+          <span className="dock-w-label">Try again</span>
+        </Tile>
+      )}
+    >
+      <TileName value={nameOf(widget.kind)}>
+        <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+      </TileName>
+    </Guard>
+  );
   return (
     <Side value={side}>
-      <div className="dock-widgets" role="group" aria-label="Widgets">
-        {tiles.map((widget) => (
-          <Guard
-            key={widget.id}
-            what={`${widget.kind} tile`}
-            again={view}
-            instead={(retry) => (
-              <Tile id={widget.id} core={core} label={`${nameOf(widget.kind)} couldn’t be shown. Try again`} onPress={retry}>
-                <Icon name="alert-triangle" />
-                <span className="dock-w-label">Try again</span>
-              </Tile>
-            )}
-          >
-            <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
-          </Guard>
-        ))}
+      <div ref={group} className="dock-widgets" role="group" aria-label="Widgets" {...drag.handlers}>
+        {others.slice(0, place).map(tileOf)}
+        {coming !== null && <IncomingTile kind={coming} />}
+        {others.slice(place).map(tileOf)}
         <MoreWidgets widgets={hidden} core={core} />
       </div>
+      <span className="apps-status" role="status" aria-live="polite">
+        {drag.announcement}
+      </span>
     </Side>
   );
 }

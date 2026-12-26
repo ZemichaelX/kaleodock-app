@@ -10,12 +10,14 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::apps::{Identity, PinnedApp};
+use kaleo_core::edit::AppsBefore;
 use kaleo_core::jumplist::ItemKind;
 use kaleo_core::menu::RowIds;
 use kaleo_core::scenes::{Pins, SavePins, SceneId, ShowPins};
 use kaleo_core::settings::Settings;
 use kaleo_core::win::apps::{
-    AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, WindowAction,
+    AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, PutIn,
+    WindowAction,
 };
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -96,6 +98,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::menu::refresh_more_apps(more_rows);
                 crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
+                crate::edit::changed();
                 crate::preview::apps_changed();
                 crate::switcher::apps_changed();
             }
@@ -117,6 +120,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
             }
         }),
         pins: Box::new(save_pins),
+        changing: Box::new(crate::edit::apps_changing),
         clicked: Box::new(|key, previews| {
             let anchor = CLICKED.lock().ok().and_then(|clicked| {
                 clicked
@@ -194,6 +198,22 @@ pub fn pin_shown(key: String, on: bool) {
 /// the dock doesn't show.
 pub fn pin_listed(app: PinnedApp) {
     send(Command::PinListed(app));
+}
+
+/// Edit dock: an app goes in at place `to` of the dock's apps, or behind
+/// the last pinned one.
+pub fn put_in(app: PutIn, to: Option<usize>) {
+    send(Command::PutIn(app, to));
+}
+
+/// Edit dock's minus: its pin in `place` goes, as from its menu.
+pub fn unpin(place: Option<SceneId>, key: String) {
+    send(Command::Unpin(place, key));
+}
+
+/// Edit dock's Undo: the pins of `place` and the dock's order as before.
+pub fn take_back(place: Option<SceneId>, before: AppsBefore) {
+    send(Command::TakeBack(place, before));
 }
 
 /// Esc in the dock: the keyboard goes back to the window that had it.

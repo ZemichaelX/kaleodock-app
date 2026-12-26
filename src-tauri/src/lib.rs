@@ -31,6 +31,7 @@ mod dock;
 mod dock_behind;
 #[cfg(windows)]
 mod drag_hold;
+mod edit;
 #[cfg(windows)]
 mod flyout;
 #[cfg(windows)]

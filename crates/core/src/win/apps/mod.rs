@@ -55,6 +55,7 @@ use self::windows::ProcessCache;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::edit::AppsBefore;
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
@@ -151,6 +152,9 @@ pub struct Listener {
     pub icons: IconSink,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(SavePins) + Send>,
+    /// The user is about to change the pinned apps of a Scene (`None`: the
+    /// Desktop), or the order of the dock's: as they were, for Undo.
+    pub changing: Box<dyn Fn(Option<SceneId>, AppsBefore) + Send>,
     /// A click on an app was decided: `true` when it shows or hides the
     /// app's window previews (an app with several windows), `false` when
     /// it did something else, which closes any previews, as on the taskbar.
@@ -183,6 +187,14 @@ pub enum DragEnd {
     /// The drag ended some other way (Windows took the pointer): nothing
     /// moves.
     Lost,
+}
+
+/// An app to put in the dock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PutIn {
+    /// One the dock shows: it runs, or is pinned already.
+    Shown(String),
+    Listed(PinnedApp),
 }
 
 /// Something the dock asks for.
@@ -218,6 +230,12 @@ pub enum Command {
     /// Start search's "Pin to dock" (`true`) or "Unpin from dock" for an
     /// app the dock shows, by its key, in the Scene that is on.
     PinShown(String, bool),
+    /// Edit dock: pinned in the Scene that is on, at this place among the
+    /// dock's apps, or behind the last pinned one.
+    PutIn(PutIn, Option<usize>),
+    /// Edit dock's Undo: the pinned apps and the order they had in that
+    /// Scene.
+    TakeBack(Option<SceneId>, AppsBefore),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
     /// Open an item of an app's jump list, or run one of its tasks.
@@ -1260,6 +1278,8 @@ fn handle(state: &mut State, command: Command) {
                 info!("apps: nothing to pin for that app");
             }
         }
+        Command::PutIn(app, to) => put_in(state, app, to),
+        Command::TakeBack(place, before) => take_back(state, place, before),
         Command::OpenJump(item) => {
             std::thread::spawn(move || {
                 com_thread(|| {
@@ -1318,8 +1338,69 @@ fn give_keyboard_back(state: &mut State) {
     }
 }
 
+/// The dock's apps as they are, for a change to be undone.
+fn as_it_is(state: &State) -> AppsBefore {
+    AppsBefore {
+        pins: state.pins.list.clone(),
+        order: state.arranger.order().to_vec(),
+    }
+}
+
+/// Edit dock put an app in, at place `to` or behind the last pinned one.
+fn put_in(state: &mut State, app: PutIn, to: Option<usize>) {
+    let before = as_it_is(state);
+    let (key, app) = match app {
+        PutIn::Shown(key) => {
+            let app = to_pin(state, &key);
+            (key, app)
+        }
+        PutIn::Listed(app) => (app.identity.key(), Some(app)),
+    };
+    let pinned = |pins: &[PinnedApp]| pins.iter().any(|pin| pin.identity.key() == key);
+    let was_pinned = pinned(&before.pins);
+    if !was_pinned {
+        let Some(app) = app else {
+            info!("apps: nothing to pin for that app");
+            return;
+        };
+        state.pins.list.push(app);
+    } else if to.is_none() {
+        return;
+    }
+    state.arranger.put(&key, to, &before.pins);
+    state.arranger.order_pins(&mut state.pins.list);
+    if was_pinned && before.order == state.arranger.order() {
+        return;
+    }
+    info!(at = ?to, was_pinned, "apps: put in the dock");
+    (state.listener.changing)(state.pins.place(), before);
+    let save = state.pins.changed();
+    (state.listener.pins)(save);
+    publish(state);
+}
+
+/// Undo: `place` has the pinned apps, and the dock the order, it had.
+fn take_back(state: &mut State, place: Option<SceneId>, before: AppsBefore) {
+    let AppsBefore { pins, order } = before;
+    if place == state.pins.place() {
+        state.arranger.restore(order);
+    }
+    let save = state.pins.change_in(place, |list| {
+        let other = *list != pins;
+        *list = pins;
+        other
+    });
+    info!(?place, saved = save.is_some(), "apps: a change taken back");
+    if let Some(save) = save {
+        (state.listener.pins)(save);
+    }
+    publish(state);
+}
+
 /// Takes the pin of the app with this key off in `place`.
 fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
+    let before = as_it_is(state);
+    let shown = place == state.pins.place();
     let save = state.pins.change_in(place, |pins| {
         let before = pins.len();
         pins.retain(|pin| pin.identity.key() != key);
@@ -1327,6 +1408,9 @@ fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
     });
     if let Some(save) = save {
         info!(?place, "apps: unpinned an app");
+        if shown {
+            (state.listener.changing)(place, before);
+        }
         (state.listener.pins)(save);
         publish(state);
     }
@@ -1385,6 +1469,7 @@ fn drag(state: &mut State, key: &str, end: DragEnd) {
             return;
         }
     };
+    let before = as_it_is(state);
     let Some((from, to)) = state.arranger.move_to(key, to) else {
         info!(
             app = key,
@@ -1395,6 +1480,9 @@ fn drag(state: &mut State, key: &str, end: DragEnd) {
         return;
     };
     let saved = state.arranger.order_pins(&mut state.pins.list);
+    if from != to {
+        (state.listener.changing)(state.pins.place(), before);
+    }
     if saved {
         (state.listener.pins)(state.pins.changed());
     }
