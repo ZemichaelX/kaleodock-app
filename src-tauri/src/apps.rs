@@ -592,7 +592,14 @@ fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
     } else {
         menu.name.clone()
     };
-    let mut middle = vec![item(LAUNCH, start, MenuIcon::Desktop, None)];
+    // Chrome and Edge bring a task of their own with this very name, which
+    // does the same: the menu says it once (KD-453).
+    let own = |task: &JumpItem| task.name.trim().eq_ignore_ascii_case(&start);
+    let twice = menu.windows > 0 && jump.tasks.iter().any(own);
+    let mut middle = Vec::new();
+    if !twice {
+        middle.push(item(LAUNCH, start, MenuIcon::Desktop, None));
+    }
     if menu.pinned {
         middle.push(item(UNPIN, "Unpin from dock", MenuIcon::PinOff, None));
     } else if menu.to_pin.is_some() {
@@ -686,7 +693,7 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{JUMP, app_sections, base64, jump_items};
+    use super::{JUMP, LAUNCH, app_sections, base64, jump_items};
     use kaleo_core::jumplist::ItemKind;
     use kaleo_core::win::apps::{AppMenu, JumpGroup, JumpItem, JumpList, JumpOpen};
 
@@ -702,17 +709,51 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_jump_row_chooses_its_own_item() {
-        let menu = AppMenu {
+    fn menu(windows: usize, jump: JumpList) -> AppMenu {
+        AppMenu {
             key: "app".into(),
             name: "App".into(),
             pinned: true,
             place: None,
             to_pin: None,
-            windows: 1,
+            windows,
             app_id: None,
-            jump: JumpList {
+            jump,
+            end_task: true,
+        }
+    }
+
+    /// The rows named "New window" or the app's own name, by their numbers.
+    fn starts(windows: usize, tasks: &[&str]) -> Vec<u32> {
+        let tasks = tasks.iter().map(|name| jump(name)).collect();
+        let jump = JumpList {
+            tasks,
+            ..JumpList::default()
+        };
+        app_sections(&menu(windows, jump))
+            .into_iter()
+            .flat_map(|section| section.items)
+            .filter(|row| row.label.eq_ignore_ascii_case("new window") || row.label == "App")
+            .map(|row| row.id)
+            .collect()
+    }
+
+    /// KD-453: Chrome's menu had "New window" twice, its own task and ours.
+    #[test]
+    fn new_window_stands_in_a_menu_once() {
+        assert_eq!(starts(2, &["New window", "New Incognito window"]), [JUMP]);
+        assert_eq!(starts(1, &["New Window"]), [JUMP]);
+        assert_eq!(starts(1, &["New private window"]), [LAUNCH]);
+        assert_eq!(starts(1, &[]), [LAUNCH]);
+        // Not running, ours has the app's name and stays.
+        assert_eq!(starts(0, &["New window"]), [JUMP, LAUNCH]);
+    }
+
+    #[test]
+    fn each_jump_row_chooses_its_own_item() {
+        let menu = menu(
+            1,
+            JumpList {
                 pinned: vec![jump("a"), jump("b")],
                 groups: vec![
                     JumpGroup {
@@ -726,8 +767,7 @@ mod tests {
                 ],
                 tasks: vec![jump("d")],
             },
-            end_task: true,
-        };
+        );
         let rows: Vec<(u32, String)> = app_sections(&menu)
             .into_iter()
             .flat_map(|section| section.items)

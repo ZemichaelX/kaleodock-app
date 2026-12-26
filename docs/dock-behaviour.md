@@ -528,7 +528,8 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
     Incognito window"), up to 16, separators left out. A task that opens a
     private window gets the eye-off icon, any other the monitor.
   - A divider, **New window** (or the app's name when it is not running:
-    starts it), **Pin to dock** or **Unpin from dock**.
+    starts it), **Pin to dock** or **Unpin from dock**. Where the app's own
+    tasks have a New window (Chrome's), ours is left out: one is enough.
   - A divider, **End task** (see below) above **Close window** (one window,
     with the Alt+F4 hint) or **Close all N windows**.
   - A part with nothing in it is left out with its divider.
