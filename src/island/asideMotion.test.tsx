@@ -22,6 +22,9 @@ const TRACK = {
   positionMs: 0,
   durationMs: 0,
   sampledMs: 0,
+  // The core's own (KD-420): which song it is, and whether it is changing.
+  song: 0,
+  changing: false,
 };
 
 function core(more: Partial<IslandCore> = {}): { island: IslandCore; live: ReturnType<typeof vi.fn> } {

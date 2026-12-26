@@ -1,6 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NowPlayingView } from "../ipc/bindings";
 import { Island, type IslandCore } from "./Island";
 import type { Way } from "./aside";
 import { startQuick } from "./timer";
@@ -12,7 +11,7 @@ import { SETTLING_MS } from "./useAside";
 
 const NOW = Date.parse("2026-12-26T13:00:00Z");
 
-const TRACK: NowPlayingView = {
+const TRACK = {
   title: "Low Tide Study",
   artist: "Mara Ilse",
   app: "Spotify",
@@ -23,6 +22,9 @@ const TRACK: NowPlayingView = {
   positionMs: 0,
   durationMs: 0,
   sampledMs: 0,
+  // The core's own (KD-420): which song it is, and whether it is changing.
+  song: 0,
+  changing: false,
 };
 
 const UNDER: Way = { mode: "automatic", covered: true, called: false };
@@ -111,7 +113,7 @@ describe("the Island with a window under it (KD-419)", () => {
     await pass(SETTLING_MS + 1000);
     const closed: boolean[] = [];
     for (let skip = 0; skip < 10; skip += 1) {
-      const song = { ...TRACK, title: `Song ${String(skip)}` };
+      const song = { ...TRACK, title: `Song ${String(skip)}`, song: skip + 1 };
       view.rerender(<Island core={island} fixedMusic={song} fixedWay={UNDER} />);
       await settle();
       for (let step = 0; step < 5; step += 1) {
