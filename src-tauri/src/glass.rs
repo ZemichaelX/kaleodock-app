@@ -106,6 +106,9 @@ pub struct GlassView {
     /// style's own fill. Each widget (`WidgetLook`) and popup, the Island
     /// and the toast (`GlassLook`) say for themselves.
     pub guard_dock: u8,
+    /// The help the dock's texts need (`WidgetLook::help`).
+    #[specta(optional)]
+    pub help_dock: u8,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -146,6 +149,7 @@ pub fn read_glass() -> GlassView {
             style: GlassName::Clear,
             asked: false,
             guard_dock: 0,
+            help_dock: 0,
             frost: 0,
         }
     }
@@ -319,6 +323,7 @@ mod win {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
+                help_dock: self.dock_look.map_or(0, |look| look.help),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -554,6 +559,7 @@ mod win {
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,
+                help: 0,
             };
             state.thicker = thicker;
             looks

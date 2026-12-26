@@ -33,6 +33,25 @@ pub struct Pair {
     pub ground: [u8; 4],
 }
 
+impl Pair {
+    /// With the tone's full ink, on wells in the glass's own colour
+    /// (src/styles/legible.css). A text on a colour of its own (a chip in
+    /// the accent) keeps both.
+    fn in_full_ink(self, tone: Tone) -> Self {
+        if self.ground[3] >= 128 {
+            return self;
+        }
+        let ink = match tone {
+            Tone::Light => INK_LIGHT,
+            Tone::Dark => INK_DARK,
+        };
+        Self {
+            ink,
+            ground: [0; 4],
+        }
+    }
+}
+
 /// A text as it is in each tone, or a mark in the accent (a ring, a bar).
 #[derive(Clone, Copy, Debug)]
 pub struct Text {
@@ -45,6 +64,11 @@ pub struct Text {
 }
 
 impl Text {
+    /// In the full ink, with nothing between it and the glass.
+    fn is_plain(&self) -> bool {
+        self.light.ink == INK_LIGHT && self.light.ground[3] == 0 && !self.mark
+    }
+
     /// The contrast it needs where a text needs `text`: a mark needs
     /// [`GLYPH_CONTRAST`] everywhere, also where a text may have less.
     fn needs(&self, text: f64) -> f64 {
@@ -77,6 +101,11 @@ impl From<WidgetSize> for Place {
 pub struct TextLook {
     pub tone: Tone,
     pub guard: Option<u8>,
+    /// The help its texts need right behind them where the glass may not
+    /// have as much as they take (KD-443), in percent of glass/guard's
+    /// colour over what the glass already has; 0 is none, and then its faint
+    /// ink stays faint too (src/styles/legible.css).
+    pub help: u8,
 }
 
 /// One surface to look at: what stands on it and where it is on the screen.
@@ -166,16 +195,33 @@ impl Surface {
             return self.anywhere(inset(area, scale), scale);
         };
         let at = |from: i32, grains: u8| from + whole(f64::from(grains) * GRAIN * scale);
-        let boxed = known.iter().map(|(nth, [left, top, right, bottom])| {
-            let line = Rect {
-                left: at(area.left, *left),
-                top: at(area.top, *top),
-                right: at(area.left, *right).min(area.right),
-                bottom: at(area.top, *bottom).min(area.bottom),
-            };
-            (vec![usize::from(*nth)], line)
-        });
-        boxed.collect()
+        let mut boxed: Vec<_> = known
+            .iter()
+            .map(|(nth, [left, top, right, bottom])| {
+                let line = Rect {
+                    left: at(area.left, *left),
+                    top: at(area.top, *top),
+                    right: at(area.left, *right).min(area.right),
+                    bottom: at(area.top, *bottom).min(area.bottom),
+                };
+                (vec![usize::from(*nth)], line)
+            })
+            .collect();
+        // A face that is all drawing (a clock's hands): that is in the full
+        // ink, and has to be made out as a text has.
+        if boxed
+            .iter()
+            .all(|(nths, _)| nths.iter().all(|nth| TEXTS[0][*nth].mark))
+        {
+            let ink = TEXTS[0].iter().position(Text::is_plain);
+            let drawn: Vec<_> = boxed.iter().map(|(_, line)| *line).collect();
+            boxed.extend(
+                drawn
+                    .into_iter()
+                    .filter_map(|line| Some((vec![ink?], line))),
+            );
+        }
+        boxed
     }
 
     /// Any of its texts, anywhere in `area`.
@@ -254,13 +300,24 @@ impl On {
         }
     }
 
-    /// `look` with no more glass than there may be here.
-    fn within(self, look: TextLook) -> TextLook {
-        let guard = match self {
-            Self::Desktop => look.guard.map(|guard| guard.min(DESKTOP_MOST)),
-            Self::Anything => look.guard,
-        };
-        TextLook { guard, ..look }
+    /// `look` with no more glass than there may be here, and the rest of
+    /// what its texts take right behind them. They have the full ink there,
+    /// so that is less than the glass alone would have to be.
+    fn within(self, look: TextLook, reads: impl Fn([u8; 4], Tone, What) -> bool) -> TextLook {
+        let capped = look.guard.is_some_and(|guard| guard > DESKTOP_MOST);
+        if self == Self::Anything || !capped {
+            return look;
+        }
+        let needs = (DESKTOP_MOST..100)
+            .find(|percent| reads(guard_at(look.tone, *percent), look.tone, What::InFullInk))
+            .unwrap_or(100);
+        let left = u16::from(100 - DESKTOP_MOST);
+        let help = (u16::from(needs - DESKTOP_MOST) * 100).div_ceil(left);
+        TextLook {
+            guard: Some(DESKTOP_MOST),
+            help: u8::try_from(help).unwrap_or(100).max(1),
+            ..look
+        }
     }
 
     /// What asks for more glass than the style's own.
@@ -385,6 +442,8 @@ fn tones(glass: GlassSettings, desk: Tone) -> Vec<Tone> {
 enum What {
     /// The texts alone: they pick the tone.
     Texts,
+    /// The texts alone, all of them in the tone's full ink.
+    InFullInk,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
     All,
@@ -403,12 +462,13 @@ fn look_that_reads(
     let by_texts = first_that_reads(on, glass, tones, |fill, tone| {
         reads(fill, tone, What::Texts)
     });
-    on.within(match on.asks() {
-        What::Texts => by_texts,
+    let look = match on.asks() {
         What::All => first_that_reads(on, glass, &[by_texts.tone], |fill, tone| {
             reads(fill, tone, What::All)
         }),
-    })
+        _ => by_texts,
+    };
+    on.within(look, reads)
 }
 
 /// The first look `reads` says yes to: the style's own fill in the first of
@@ -420,7 +480,11 @@ fn first_that_reads(
     tones: &[Tone],
     reads: impl Fn([u8; 4], Tone) -> bool,
 ) -> TextLook {
-    let bare = |tone| TextLook { tone, guard: None };
+    let bare = |tone| TextLook {
+        tone,
+        guard: None,
+        help: 0,
+    };
     if glass.style == GlassStyle::Solid {
         return bare(tones[0]);
     }
@@ -450,6 +514,7 @@ fn first_that_reads(
     TextLook {
         tone,
         guard: Some(percent),
+        help: 0,
     }
 }
 
@@ -499,14 +564,14 @@ fn reads_at(
     what: What,
     text: f64,
 ) -> bool {
-    contrasts(fill, tone, cell, texts)
-        .all(|(one, contrast)| contrast >= one.needs(text) || (one.mark && what == What::Texts))
+    contrasts(fill, tone, cell, texts, what)
+        .all(|(one, contrast)| contrast >= one.needs(text) || (one.mark && what != What::All))
 }
 
 /// The least contrast over `cell`, on a text's scale: a mark that has the
 /// [`GLYPH_CONTRAST`] it needs counts as a text with [`TEXT_CONTRAST`].
 fn least_contrast(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text]) -> f64 {
-    contrasts(fill, tone, cell, texts)
+    contrasts(fill, tone, cell, texts, What::All)
         .map(|(one, contrast)| contrast * TEXT_CONTRAST / one.needs(TEXT_CONTRAST))
         .fold(f64::INFINITY, f64::min)
 }
@@ -516,12 +581,17 @@ fn contrasts(
     tone: Tone,
     cell: [u8; 3],
     texts: &[Text],
+    what: What,
 ) -> impl Iterator<Item = (&Text, f64)> {
     let glass = over(fill, cell.map(f64::from));
     texts.iter().map(move |text| {
         let pair = match tone {
             Tone::Light => text.light,
             Tone::Dark => text.dark,
+        };
+        let pair = match what {
+            What::InFullInk => pair.in_full_ink(tone),
+            _ => pair,
         };
         (text, contrast(pair, glass))
     })
@@ -1044,6 +1114,7 @@ impl Desk {
         }
         let hides = over.over_anything(surface, look.tone);
         TextLook {
+            help: 0,
             tone: look.tone,
             guard: Some(look.guard.map_or(hides, |guard| guard.max(hides))),
         }
@@ -1101,7 +1172,7 @@ impl Desk {
                     };
                     InTone {
                         texts: look(What::Texts).guard,
-                        look: on.within(look(on.asks())),
+                        look: on.within(look(on.asks()), reads),
                     }
                 })
                 .collect()

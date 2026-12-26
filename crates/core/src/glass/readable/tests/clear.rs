@@ -124,9 +124,78 @@ fn looks_of(desk: &Desk, widgets: &[Surface]) -> Vec<(String, TextLook)> {
     looks
 }
 
+/// Clear, and with the help right behind them the texts read.
 fn assert_clear(desk: &Desk, widgets: &[Surface], on: &str) {
     for (name, look) in looks_of(desk, widgets) {
         assert!(most(look), "{name} {look:?} on {on}, {:?}", desk.glass);
+        let full = look.guard == Some(DESKTOP_MOST);
+        assert!(full || look.help == 0, "{name} {look:?} on {on}");
+    }
+    let docks = some_docks();
+    for surface in widgets.iter().chain(&docks) {
+        for one in desk.look_in_each(surface) {
+            let look = one.look;
+            // All of glass/guard's colour behind a text is the page's own.
+            let what = if look.help > 0 {
+                What::InFullInk
+            } else {
+                What::Texts
+            };
+            let glass = f64::from(look.guard.unwrap_or(0));
+            let behind = glass + (100.0 - glass) * f64::from(look.help) / 100.0;
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let fill = match look.guard {
+                None => fill_of(desk.glass.style.fills(), look.tone),
+                Some(_) => guard_at(look.tone, behind.ceil() as u8),
+            };
+            let reads = desk.with_reads(surface, |reads| reads(fill, look.tone, what));
+            assert!(
+                reads || look.help == 100,
+                "{:?} {look:?} on {on}, {:?}",
+                surface.shows,
+                desk.glass
+            );
+        }
+    }
+}
+
+/// Where its texts read as they are a surface has no help: Auto over a
+/// plain picture, dark or light.
+#[test]
+fn a_text_that_reads_gets_no_help() {
+    let widgets = each_widget();
+    for colour in [[16, 20, 24], [240, 236, 228]] {
+        let ground = wallpaper(|_, _| colour);
+        let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+        for (name, look) in looks_of(&desk, &widgets) {
+            assert_eq!(look.help, 0, "{name} {look:?} on {colour:?}");
+        }
+    }
+}
+
+/// Light over a dark picture, Dark over a light one: a little glass, and
+/// the rest right behind the letters.
+#[test]
+fn a_tone_against_the_picture_gets_help_at_its_texts() {
+    let widgets = each_widget();
+    for (tone, colour) in [
+        (ToneChoice::Light, [16, 20, 24]),
+        (ToneChoice::Dark, [240, 236, 228]),
+    ] {
+        let ground = wallpaper(|_, _| colour);
+        let desk = desk(&ground, GlassStyle::Clear, tone, "desktop");
+        for (name, look) in looks_of(&desk, &widgets) {
+            // A sticky note's texts are on its own paper.
+            if name.contains("StickyNote") {
+                continue;
+            }
+            assert_eq!(look.guard, Some(DESKTOP_MOST), "{name} on {colour:?}");
+            // A calculator's texts are all on keys of their own.
+            assert!(
+                (1..=60).contains(&look.help),
+                "{name} {look:?} on {colour:?}"
+            );
+        }
     }
 }
 

@@ -1719,6 +1719,10 @@ pub struct GlassLook {
     pub dark: bool,
     /// As [`WidgetLook`] has it.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    #[specta(optional)]
+    pub help: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -2322,6 +2326,10 @@ pub struct WidgetLook {
     /// How much of glass/guard's colour lies over the wallpaper, in percent;
     /// 0 is the style's own fill.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    #[specta(optional)]
+    pub help: u8,
 }
 
 /// How the user's regional format counts the calendar.

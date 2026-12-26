@@ -147,6 +147,7 @@ pub fn init(hwnd: HWND) {
                 look: GlassLook {
                     dark: crate::tone::current().is_dark(),
                     guard: 0,
+                    help: 0,
                 },
                 shadow: SurfaceShadow::default(),
             });

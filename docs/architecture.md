@@ -1012,6 +1012,13 @@ windows is read on what the screen shows at its place
 - Other apps' tray icons are judged on the same ground. `tone.json` keeps
   the dock's ink on the wallpaper, never the one it has over a window.
 
+Where a text needs more than those 30% it gets the rest right behind its
+letters and nowhere else (`TextLook::help`, `data-help`,
+src/styles/legible.css): a soft halo in the glass's own colour, as strong as
+the core works out, with full ink in place of faint ink and the wells in the
+glass's own colour. Where the texts read as they are, as in Auto over a plain
+picture, there is none of it.
+
 Not covered: a window that changes what it draws without moving (a page
 scrolled from dark to light under a dock that shows); a dock that has not
 been away yet (with "When a window is in the way" it starts over the desktop

@@ -43,13 +43,15 @@ describe("the glass on a page's root", () => {
   });
 
   it("says the style, that the tone was asked for and the guard, and takes them back", async () => {
-    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 66, frost: 0 });
+    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 30, helpDock: 41, frost: 0 });
     await followGlass(source, { over: "dock" }, root);
-    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "" });
-    expect(root.style.getPropertyValue("--kd-guard")).toBe("66%");
+    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "", help: "" });
+    expect(root.style.getPropertyValue("--kd-guard")).toBe("30%");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("41%");
     heard.tell(clear);
     expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
     expect(root.style.getPropertyValue("--kd-guard")).toBe("");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("");
   });
 
   it("guards the dock, and leaves the widgets and what moves over the desk to theirs", async () => {

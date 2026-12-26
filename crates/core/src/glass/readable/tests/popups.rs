@@ -93,7 +93,15 @@ fn a_popup_keeps_its_bare_glass_where_all_of_it_reads() {
             let glass = GlassSettings::default();
             let look = popup_look(glass, &cells, false, popup, "desktop").look;
             let tone = Tone::from_dark(value < 128);
-            assert_eq!(look, TextLook { tone, guard: None }, "{popup} on {value}");
+            assert_eq!(
+                look,
+                TextLook {
+                    tone,
+                    guard: None,
+                    help: 0
+                },
+                "{popup} on {value}"
+            );
         }
     }
 }

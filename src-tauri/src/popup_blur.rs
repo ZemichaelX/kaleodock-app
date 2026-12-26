@@ -287,6 +287,7 @@ pub fn behind_license(area: Rect, scale: f64) {
     let look = GlassLook {
         dark: theme::apps_use_dark(),
         guard: 0,
+        help: 0,
     };
     behind(LICENSE, area, cell, screen::cells_in(area, cell), look);
 }
@@ -562,6 +563,7 @@ mod tests {
         let look = GlassLook {
             dark: false,
             guard: 0,
+            help: 0,
         };
         behind(what, area, 16, vec![Linear([1.0; 3]); 4], look);
     }

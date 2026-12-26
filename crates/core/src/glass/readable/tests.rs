@@ -328,7 +328,15 @@ fn a_widget_that_reads_keeps_the_desks_tone_and_the_plain_glass() {
             let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
             for surface in apart(widgets().into_iter().chain(docks()).collect()) {
                 let look = desk.look(&surface);
-                assert_eq!(look, TextLook { tone, guard: None }, "{surface:?}");
+                assert_eq!(
+                    look,
+                    TextLook {
+                        tone,
+                        guard: None,
+                        help: 0
+                    },
+                    "{surface:?}"
+                );
                 assert_eq!(together(&[desk.look_in_each(&surface)]), [look]);
             }
         }
@@ -352,7 +360,11 @@ fn a_surface_over_the_other_half_takes_the_other_tone_before_any_guard() {
     };
     // The dock is over the dark ground, so the desk is dark.
     assert_eq!(desk.tone, Tone::Dark);
-    let plain = |tone| TextLook { tone, guard: None };
+    let plain = |tone| TextLook {
+        tone,
+        guard: None,
+        help: 0,
+    };
     assert_eq!(look(800), plain(Tone::Dark));
     assert_eq!(look(100), plain(Tone::Light));
     // Over both, neither tone reads alone.
@@ -383,7 +395,11 @@ fn on_the_desktop(tone: ToneChoice, tops: &[i32]) -> (Desk, Vec<TextLook>) {
 fn needs(desk: Tone, [first, other]: [(Option<u8>, Option<u8>); 2]) -> Vec<InTone> {
     let one = |tone, (texts, guard)| InTone {
         texts,
-        look: TextLook { tone, guard },
+        look: TextLook {
+            tone,
+            guard,
+            help: 0,
+        },
     };
     vec![
         one(desk, first),
@@ -400,6 +416,7 @@ fn a_faint_ring_never_turns_the_widgets() {
     let look = |guard| TextLook {
         tone: Tone::Light,
         guard,
+        help: 0,
     };
     assert_eq!(together(std::slice::from_ref(&ring)), [look(Some(70))]);
     assert_eq!(together(&[plain, ring]), [look(None), look(Some(70))]);
@@ -408,7 +425,11 @@ fn a_faint_ring_never_turns_the_widgets() {
 /// The owner's PC, 25 December: a Light widget among Dark ones.
 #[test]
 fn the_widgets_on_the_desktop_share_one_tone() {
-    let plain = |tone| TextLook { tone, guard: None };
+    let plain = |tone| TextLook {
+        tone,
+        guard: None,
+        help: 0,
+    };
     let (desk, looks) = on_the_desktop(ToneChoice::Auto, &[800, 820]);
     assert_eq!(desk.tone, Tone::Dark);
     assert_eq!(looks, [plain(Tone::Dark); 2]);
@@ -646,7 +667,7 @@ fn solid_and_windows_without_transparency_need_nothing() {
             ..desk(&ground, style, ToneChoice::Auto, "desktop")
         };
         for surface in widgets() {
-            let TextLook { tone, guard } = desk.look(&surface);
+            let TextLook { tone, guard, .. } = desk.look(&surface);
             assert_eq!((tone, guard), (desk.tone, None));
         }
     }
@@ -683,6 +704,7 @@ fn a_look_is_kept_until_its_widget_or_the_desk_changes() {
         TextLook {
             tone: Tone::Light,
             guard: None,
+            help: 0,
         }
     };
     let mut looks = Looks::new();

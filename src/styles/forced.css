@@ -37,6 +37,7 @@
     --kd-accent-hi: var(--hc-pick) !important;
     --kd-accent-chip: var(--hc-pick) !important;
     --kd-accent-mark: var(--hc-pick) !important;
+    --kd-accent-mark-on-light: var(--hc-pick) !important;
     --kd-accent-tile: var(--hc-pick) !important;
     --kd-accent-on: var(--hc-on-pick) !important;
     --kd-accent-on-chip: var(--hc-on-pick) !important;

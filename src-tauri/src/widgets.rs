@@ -295,6 +295,7 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
     let drawn = |look: TextLook| WidgetLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
+        help: look.help,
     };
     looks.into_iter().map(|look| look.map(drawn)).collect()
 }

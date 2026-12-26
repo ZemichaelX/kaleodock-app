@@ -27,7 +27,10 @@ export function dockFrostAt(placement: DockPlacement, ratio: number, atEdge: boo
   return across ? frostAt(0, px / ratio) : frostAt(px / ratio, 0);
 }
 
-/** How much guard a widget's glass has, for `data-guarded` (styles/glass.css). */
-export function guardOf(look: WidgetLook | null | undefined): CSSProperties {
-  return look?.guard ? ({ "--kd-guard": `${String(look.guard)}%` } as CSSProperties) : {};
+/** How much guard a surface's glass has, for `data-guarded` (styles/glass.css), and how strong the help behind its texts is, for `data-help` (styles/legible.css). */
+export function guardOf(look: Pick<WidgetLook, "guard" | "help"> | null | undefined): CSSProperties {
+  return {
+    ...(look?.guard && { "--kd-guard": `${String(look.guard)}%` }),
+    ...(look?.help && { "--kd-help": `${String(look.help)}%` }),
+  } as CSSProperties;
 }

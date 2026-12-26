@@ -177,6 +177,7 @@ fn bare(desk: &Desk) -> TextLook {
     TextLook {
         tone: desk.tone,
         guard: None,
+        help: 0,
     }
 }
 
