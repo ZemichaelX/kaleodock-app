@@ -1497,3 +1497,8 @@ The try build has this code. The overnight run waits for lane 4's answer.
 **Red once, each re-run once on the same installer when the rest is through:** Design shots 160784364012 (stopped at the tooltip with windows, most pictures missing), Dock over windows 160784364030 (the glass not found, 2 cases, both right after a start), Wallpaper 160784363683 (a Scene's key sent before the app was ready). Both runs count.
 
 KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487) dc1d81eb), KD-483 [#486](https://github.com/ZemichaelX/kaleodock-app/pull/486); one build with both and [#481](https://github.com/ZemichaelX/kaleodock-app/pull/481) tomorrow. KD-484: the dock's signs lane 2 with KD-479, the widgets' texts lane 4.
+
+**26 December, 23:45: both taskbar jobs green on aae92bc8** (160784363721: 38 cases, 160784363698 beside TranslucentTB: 40 cases, no UI stall). Look round 52002108797, six of eight jobs in, all 356 pictures of them seen: dark 136, light 135 of 136, over icons 40, beside Windows 18, start check 27.
+- Right: Clear is clear, no patch over bare wallpaper, one tone on one desk, three reveals give the same dock, wallpaper heard four ways, panels at their size.
+- **KD-473 caught (S2, lane 2):** code-light-02, the dock stayed away for 10 s, pointer still at the edge. Lane 3 counted over all rounds: 3 of 128 first hides after a start, 0 of about 1,490 later. Tomorrow 80 starts, red on aae92bc8 first, then with #478. Line 110.
+- Still there, known: KD-479 (window lines through the dock's texts), KD-484 (widgets' small texts, the dock's bare signs), KD-485 now seen in Stream, Code and Night, Light and Dark.
