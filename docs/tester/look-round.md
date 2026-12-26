@@ -32,9 +32,14 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 | 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **11:** the orchestrator on the owner's PC, KD-447 to KD-456 and KD-462 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
 | 9c595397, the machines-only build, 26 December | | **2:** the orchestrator on the owner's PC, KD-469 and KD-470 | **1:** KD-468, lane 3's Windows round |
 | the first try build, 51969551483, 26 December | | | **3:** KD-471, KD-472 and KD-473, lane 3's Windows round; stopped before anyone installed it |
-| the second try build, 26 December | | | |
+| the second try build, 51978301638, 26 December | | | **1:** KD-475, lane 3's Windows round; stopped before anyone installed it |
 
 ## Rounds
+
+### 26 December, 20:55: the second try build, 51978301638. STOPPED
+**KD-475, S1, found first by lane 3's Windows round (51985324134):** Kaleo hangs about a second after every start, on every machine whose part has ended, and stays hung. In the log that was read the watchdog put the taskbar back each time. Cause, read in the code by lane 3 and by me: `island/look.rs:299` from d3416193 asks for the glass's lock while it already holds it, at the Island's first look. Every PC would hang.
+- **Why nobody saw it before:** the mend was passed on its code and its drawings, and had never started on Windows. I passed it too. **New rule: no app code goes into a build for the owner before it has started once on real Windows, with the dock and the Island on screen.**
+- Everything else in this round is NOT JUDGED: the widgets' patches, the Island over icons, the dock's patches, the text under the lowest icon name. Seen in the log: Kaleo now learns the icons' places (111 of them, after 0.1 s).
 
 ### 26 December, 19:43: the first try build, 51969551483. STOPPED
 **KD-471, S2, found first by lane 3's Windows round (51976130912):** Kaleo never learns where the desktop's icons are, so every text in every widget has a nearly solid patch, on an empty part of the desktop too. Clear doesn't look clear. Seen in the pictures and in the log of two machines, at every try; read in the code: the question can't work from the thread it is asked on, on any PC. Lane 4 mends it, a second try build follows.
