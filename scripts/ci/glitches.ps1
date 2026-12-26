@@ -702,6 +702,26 @@ function Watch-Panel([string]$Scenario, $From, $To, [scriptblock]$Act, [int]$Ms 
     } finally { $rec.Dispose() }
 }
 
+# A backdrop in another colour over the one that is there, which stays. They
+# go by the same name, so its colour on the screen says that it has come.
+function Add-Backdrop([string]$Colour) {
+    $over = Start-Backdrop $Colour
+    $want = [Drawing.ColorTranslator]::FromHtml($Colour)
+    $rec = New-Recorder 8 200 8 8 1
+    try {
+        Wait-Until -TimeoutMs 15000 -What "the $Colour backdrop on the screen" -Condition {
+            $p = $rec.Take().Pixels
+            [Math]::Abs($p[0] - $want.B) + [Math]::Abs($p[1] - $want.G) + [Math]::Abs($p[2] - $want.R) -lt 12
+        } | Out-Null
+    } catch {
+        $over | Stop-Process -Force -ErrorAction SilentlyContinue
+        throw
+    } finally { $rec.Dispose() }
+    Move-Pointer 5 5
+    Start-Sleep -Milliseconds 500
+    return $over
+}
+
 # What is wrong with a panel's place over the frames of one opening.
 # $Boxes: the card's box per frame (left, top, right, bottom), or $null while
 # it isn't revealed. $MayChange: it may go to another size once, from its
@@ -851,6 +871,29 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
         $frameMs = 1000 / [Math]::Max(1, $rec.Rate())
         $shownIn = $shots[$first].At - $pressed
         if ($shownIn -gt 100 + $frameMs) { Found 'panel late' $scenario "its card is on the screen $($shownIn.ToString('0')) ms after the press (at most 100)" $rec $shots $first $crop }
+        # The film is a frame of 50 ms coarse; the app's own times, from the
+        # click to the panel shown, and what of it went where (KD-428).
+        $times = [regex]::Match($log, "(?m)panels: shown.*kind=$Kind ms=(\d+) queued=(\d+) read=(-?\d+) page=(-?\d+) relooked=(\w+)")
+        if (-not $times.Success) { throw "NOT JUDGED: $scenario`: the app's log doesn't say how long the panel took" }
+        $took = [int]$times.Groups[1].Value
+        $parts = "$took ms by the app's log (queued $($times.Groups[2].Value), the screen read by $($times.Groups[3].Value), the page drawn by $($times.Groups[4].Value)$(if ($times.Groups[5].Value -eq 'true') { ', then in another look' }))"
+        if ($took -gt 100) { Found 'panel late' $scenario "it showed $parts after the click (at most 100)" $rec $shots $first $crop }
+        # In its own tone from its first frame (KD-428): as it fades in, the
+        # card's bare left padding is between what was there before and what
+        # it ends as. In another tone first it would leave that range. Past
+        # its bright rim, which stands up to 5 px further in as it opens.
+        $edge = { param($shot) , [KaleoCi.Watch]::Blocks($shot.Pixels, $rec.Width, $end[0] + [int](8 * $script:scale) - $rec.X, $end[3] - 64 - $rec.Y, 4, 24, 2) }
+        $ground = & $edge $shots[$grabbed - 1]
+        $settled = & $edge $shots[$last]
+        $strange = 0.0; $strangeAt = $first
+        for ($i = $first; $i -le $last -and $shots[$i].At - $shots[$first].At -lt 420; $i++) {
+            $now = & $edge $shots[$i]
+            for ($k = 0; $k -lt $now.Length; $k++) {
+                $past = [Math]::Max([Math]::Min($ground[$k], $settled[$k]) - $now[$k], $now[$k] - [Math]::Max($ground[$k], $settled[$k]))
+                if ($past -gt $strange) { $strange = $past; $strangeAt = $i }
+            }
+        }
+        if ($strange -gt 24) { Found 'panel tone' $scenario "its card shows in another tone before its own (off by $($strange.ToString('0')) of 255)" $rec $shots $strangeAt $crop }
         foreach ($jump in @(Get-PanelJumps $boxes[$first..$last] $mayChange)) {
             Found 'panel jump' $scenario $jump.What $rec $shots ($first + $jump.Frame) $crop
         }
@@ -885,14 +928,18 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
             }
         }
         $tall = @($boxes[$first..$last] | Where-Object { $_ } | ForEach-Object { $_[3] - $_[1] } | Select-Object -Unique)
-        Note "- $scenario`: on the screen $($shownIn.ToString('0')) ms after the press$answered; $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, card $($tall -join ' then ') px tall, drawn off by at most $($worst.ToString('0'))"
+        Note "- $scenario`: on the screen $($shownIn.ToString('0')) ms after the press, $parts$answered; $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, card $($tall -join ' then ') px tall, drawn off by at most $($worst.ToString('0'))"
         if ($late -and $N -eq 1) {
             # Numbers to judge by hand: a slow runner alone isn't red.
             $glide = Read-Glide $rec $shots $boxes $first
             if ($glide.Judged) { Note "- $scenario, how it grew: $($glide.Line)" }
             else { Found 'panel glide' $scenario "NOT JUDGED: $($glide.Line)" $rec $shots $last $crop }
         }
-        if ($late -and $N -le 2) { Write-Crop $rec $shots[[Math]::Min($last, $first + 20)] $crop[0] $crop[1] $crop[2] $crop[3] "late-list-$N-waiting" }
+        # Its waiting rows: 300 ms after its first frame, half way to Windows'
+        # answer. Any frame rate, so by the clock.
+        $rows = $first
+        while ($rows -lt $last -and $shots[$rows + 1].At - $shots[$first].At -le 300) { $rows++ }
+        if ($late -and $N -le 2) { Write-Crop $rec $shots[$rows] $crop[0] $crop[1] $crop[2] $crop[3] "late-list-$N-waiting" }
         if ($N -eq 1) { Write-Crop $rec $shots[$last] $crop[0] $crop[1] $crop[2] $crop[3] "opening-$Kind" }
     } finally { $rec.Dispose() }
     Send-Click $Tile.X $Tile.Y
@@ -1528,7 +1575,24 @@ try {
                     @{ Kind = 'Hidden'; Tile = '^Show hidden icons$'; Times = 3 })) {
                 try {
                     $tile = Get-SteadyButton $panel.Tile
-                    for ($n = 1; $n -le $panel.Times; $n++) { Watch-Opening $panel.Kind $n $tile }
+                    for ($n = 1; $n -le $panel.Times; $n++) {
+                        # The list grows in its first opening. On the light
+                        # backdrop its Clear card is all but that colour, and
+                        # on a dark one it turns Dark: its edge can't be read
+                        # (KD-429). A strong blue takes thick glass, and is
+                        # another look than the light one before and after.
+                        $over = $null
+                        try {
+                            if ($panel.Kind -eq 'Notifications' -and $n -eq 1) { $over = Add-Backdrop '#2060C0' }
+                            Watch-Opening $panel.Kind $n $tile
+                        } finally {
+                            if ($over) {
+                                $over | Stop-Process -Force -ErrorAction SilentlyContinue
+                                [void]$over.WaitForExit(5000)
+                                Start-Sleep -Milliseconds 500
+                            }
+                        }
+                    }
                 } catch { Stopped "$($panel.Kind) panel opening" $_ }
             }
         } catch { Stopped 'panels opening' $_ }
