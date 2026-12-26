@@ -149,7 +149,7 @@ function Send-PointerAway { Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMet
 function Test-Case {
     param(
         [string]$Name, [object[]]$Does, [int]$Song, [int]$LimitMs = $soon, [string]$Counts = '^(song|logo|quit)( |$)',
-        [switch]$WordDropped, [string]$LogSays = '', [switch]$Cover, [switch]$WindowOnly
+        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly
     )
     Write-Host "::group::$Name"
     try {
@@ -215,6 +215,8 @@ function Test-Case {
         if ($lines | Where-Object { $_.Words -match '^(failed|unknown)' }) { $why = 'the player could not do what it was told' }
         elseif (-not $events.Count -or $events[-1].Song -ne $Song) { $why = "the player never came to song $Song" }
         elseif (-not $WindowOnly -and -not ($says -match "\[Kaleo song $Song\] of \S+ plays")) { $why = "Windows itself did not have song $Song playing" }
+        elseif ($Beside -and -not ($says -match [regex]::Escape($Beside))) { $why = "Windows itself did not have $Beside" }
+        elseif ($Beside -and -not ($says -match "\[Kaleo song $Song\] of \S+ plays, current")) { $why = "song $Song is not of the player Windows calls current" }
         elseif ($WordDropped -and $log -notmatch "bench: Windows' word about the song is dropped") { $why = 'no word of Windows was dropped, so none was missing' }
         foreach ($surface in $surfaces) {
             $what = "$Name, $surface"
@@ -299,6 +301,18 @@ try {
     Test-Case 'the first player plays again and the second is paused' -Song 18 -Does @(
         At 0 { Send-Player $second 'pause' }
         At 300 { Send-Player $first 'play', "at 0 $long", 'song 18' })
+    # Both play, the first one is Windows' current one, and it says that it
+    # changes for 300 ms at each skip, as a real player does. The other's
+    # song must not take its place meanwhile.
+    Send-Player $second 'play'
+    Start-Sleep -Milliseconds 1500
+    Send-Player $first 'pause'
+    Start-Sleep -Milliseconds 1500
+    Send-Player $first 'play'
+    Start-Sleep -Milliseconds 2500
+    Test-Case 'skips while another player plays beside it' -Song 53 -Beside '[Kaleo song 17] of second-player.exe plays' -Counts '^(song|changing|quit)( |$)' -Does @(
+        At 0 { Send-Player $first "at 0 $long", 'song 50' }
+        At 2500 { Send-Player $first @(51..53 | ForEach-Object { $on = ($_ - 51) * 1500; "in $on changing $($_ - 1)"; "in $($on + 300) at 0 $long"; "in $($on + 300) song $_"; "in $($on + 300) play" }) })
     Test-Case 'the players closed and one opened again' -Song 19 -Does @(
         At 0 { Send-Player $second 'quit'; Send-Player $first 'quit' }
         At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open', "at 0 $long", 'song 19' })
@@ -362,4 +376,4 @@ foreach ($line in $unjudged) { Write-Host "  NOT JUDGED $line" }
 $summary = "Songs: $($passed.Count) passed, $($failures.Count) failed, $($unjudged.Count) NOT JUDGED"
 Write-Host $summary
 if ($failures.Count -or $unjudged.Count) { throw "$summary`: $((@($failures) + @($unjudged)) -join ' | ')" }
-if ($passed.Count -ne 66) { throw "$summary`: 66 were to be judged, so some never ran" }
+if ($passed.Count -ne 69) { throw "$summary`: 69 were to be judged, so some never ran" }
