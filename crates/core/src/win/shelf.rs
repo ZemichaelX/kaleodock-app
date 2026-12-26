@@ -112,7 +112,7 @@ pub fn drag_button_held() -> bool {
 /// It starts OLE on the calling thread and ends it again, and shares
 /// nothing with the UI thread.
 ///
-/// Only give it a path the shelf itself gave (`shelf::drag_path`): this
+/// Only give it a path the shelf itself gave (`shelf::drag`): this
 /// function hands out whatever file it is given.
 ///
 /// Two things guard against a drop nobody meant:
