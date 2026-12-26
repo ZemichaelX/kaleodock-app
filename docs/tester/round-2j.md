@@ -1194,3 +1194,11 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **KD-432 (S3, before launch, lane 5's own find): two rows are missing in Settings, General.** "Next event on the Island", decided on 23 December, can't be switched off anywhere, and "Remove calendar" is only there inside a widget: the commit that puts both in place was never landed. The mend is a5786905 (pull request 444), read, right: the two rows and the two permissions they need, no conflict with tonight's pieces. Named once its code checks (160602420161) are green.
 
 **KD-433 (S3, before launch, lane 4, by reading): with Island on Off the calendar is still read for it.** `island.rs` (259 and 386) asks for the calendar by the Next event switch alone. Settings says "It's read only while something shows your events", so Kaleo would go online for nothing. Asked for with KD-431, by 16:00 UTC.
+
+**26 December, 15:06: the full run, Design shots (job 160579124891): green, log read, pictures opened.** 498 pictures. Beside the last run I read (57ad3d1f): 294 the same, 131 changed, 58 a pixel larger or smaller, 15 new. Opened: every new one, every one that changed clearly, and the tray, switcher, widgets, panels, black blur and dock edges in Light and Dark at 100% and 125%. No fault from the new work. 186 lines are NOT JUDGED: 184 are Windows' own blur, which this machine draws black (KD-378, the owner's PC), two are the kept text colour at a cold start (KD-357, the owner's PC).
+
+**Named for tonight's branch:** KD-425 47d02110, KD-417 e5f548b2, KD-426's check a8a80a87, KD-422 1edd880a (goes in last). Code checks of all four green. Open: KD-428/429, KD-432, KD-419 with KD-431 and KD-433.
+
+**KD-434 (S4, the test's fault, lane 2): a page test of Edit dock fell once in 15 runs here** (a whole run on a busy machine; `Edit.test.tsx`, "says whose dock it is, and has the keyboard in the search field"). It asks for the focus as soon as the panel is in the page, and the focus comes a moment later. The app is right.
+
+**Suggestion, KD-435: the weather of a city far away shows this PC's hours and doesn't say so.** Seen in the pictures and in the code (`WeatherWidget.tsx`, the hours have no time zone of their own): for Nairobi it says 72° at 7 AM while it is 3 PM there. Right for travel plans, odd for a glance. After launch, unless the orchestrator wants it earlier.
