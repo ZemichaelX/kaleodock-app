@@ -1,0 +1,19 @@
+# Scratch branch only, never merged.
+name: New window probe
+on:
+  push:
+    branches: [lane-3/new-window-probe]
+concurrency:
+  group: new-window-probe
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: What opens a second window (KD-408)
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: scripts/ci/new-window-probe.ps1
