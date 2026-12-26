@@ -1,0 +1,31 @@
+# Text on every background
+
+A launch rule since 26 December, 19:50, the owner's wish: **text must be readable on every background, in every case, for good.** No launch while a cell here is red or known from a drawing only.
+
+Nothing is filled in yet. The first version comes on 27 December with the overnight pictures, gaps shown openly.
+
+## What a cell says
+
+| Word | It means |
+|---|---|
+| **real PC** | Seen right on a real PC |
+| **test Windows** | Right on the test machines only |
+| **drawing** | Right in a drawing only. Blocks the launch |
+| **red** | Wrong somewhere. Blocks the launch |
+| **gap** | Nobody has looked yet. Blocks the launch as well |
+
+A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Clear, Prism, Frost and Solid. **It shows the worst of them,** and names it.
+
+## What is measured
+
+- **Contrast, from the real screenshot,** not by eye and not from the app's own values: 4.5 to 1 for text, 3 to 1 for icons and large text. The worst spot along a text counts, not its average.
+- **Too much glass is red as well,** so that no mend for readable text brings the solid bar back: more than 30 % over the bare desktop, a plate, or a patch where nothing lies behind.
+- Lane 3's round on Windows measures. What the test machines can't show, blur above all, goes to the orchestrator as a list, for the owner's PC.
+
+## The table
+
+**Rows, every surface with text:** the dock, its tiles, the Island closed, hovered and open, every widget, menus, tooltips, toasts, Control Center, clock and calendar, hidden icons, search, Alt+Tab, the Edit panel, Settings, the license window, setup.
+
+**Columns, what lies behind:** a light, a dark, a busy and a half light half dark wallpaper; icon names; a light, a dark and a mixed window.
+
+**A second table, after each event:** Scene change, wallpaper change from inside and from outside, a window comes or goes behind it, hide and reveal, Win+D, restart.
