@@ -1308,3 +1308,7 @@ Also: the names turn the dock's tone in Auto (20 times in Clear, 38 in Prism). A
 **26 December, 16:12, KD-444's log line, lane 2, ecbab008, read, right, built for Windows.** One line per wallpaper change with the time of each step, from the click to the look. Not run on Windows yet. For the try build tonight if its code checks are green in time, so the owner's PC gives the real times. The mend itself comes tomorrow.
 
 **KD-445, S3, lane 2, new, found by lane 2 in the code, not seen on a screen yet.** A wallpaper picked for the desktop while the one before is still coming up is lost: Settings shows the second, the screen keeps the first. Goes into KD-444's mend, test red first.
+
+**26 December, 16:25: the evening branch stands at fe8b0497, compared and built for Windows, right.** On it now KD-440's order and KD-439's flash (#448). **[#449](https://github.com/ZemichaelX/kaleodock-app/pull/449), lane 3, 87a121ff, KD-439's speed, read, right, built for Windows:** the page is told first and the screen is read beside its work; the log has every step from the key. For the try build if its code checks are green in time, so the owner's PC gives the real numbers. A red of the 120 ms on the test machine is that machine's number, it has no graphics card.
+
+**The six pictures for KD-443:** drawn here with our own dock and widgets on real Scene wallpapers, looks from the rule in the code. They give the owner's own numbers (55, 62, 67, 70, 72). Held at 30 %, Light on a dark picture loses song, clock and date in the dock; that's what the second part has to help.
