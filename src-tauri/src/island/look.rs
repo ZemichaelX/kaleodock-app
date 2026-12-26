@@ -347,3 +347,35 @@ fn tell(look: IslandGlass, shown: bool) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// A build hung a second after every start (KD-462): what the look asks
+    /// of glass.rs waited for a lock that the look held itself. On a thread
+    /// of its own, so that a hang is a failed test and not a stuck one.
+    #[test]
+    fn a_look_over_the_desktops_icons_comes_back() {
+        let (say, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            let closed = Rect {
+                left: 900,
+                top: 16,
+                right: 1020,
+                bottom: 60,
+            };
+            crate::glass::icons_are(Some(vec![closed]));
+            let bare = Bare {
+                closed: Some(Vec::new()),
+                opened: Some(Vec::new()),
+            };
+            let sight = unseen(opens_to(closed, 1.0), 1.0);
+            let kept = Kept::read(&by(), closed, sight, None, bare);
+            let _ = say.send(glass_look(&kept));
+        });
+        assert!(heard.recv_timeout(Duration::from_secs(20)).is_ok());
+    }
+}
