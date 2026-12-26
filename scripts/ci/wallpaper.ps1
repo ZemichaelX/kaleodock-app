@@ -1167,6 +1167,7 @@ Record 'A Scene that comes under a full-screen app does not use the question up'
     # Kaleo has its keys back only once it knows that the app is gone. One
     # pressed before that isn't Kaleo's (red once in two, run 51997978748).
     Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys held again' -Condition { (Read-LogSince $closes) -match 'scenes: Alt\+1 .*hold=true' } | Out-Null
+    [regex]::Matches([string](Read-LogSince $at), '(?m)^.*(?:a full-screen app opened or closed|scenes: Alt\+1 ).*$') | ForEach-Object { Write-Host "  $($_.Value.Trim())" }
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
     # That was its second time: it only waits in Settings now.
