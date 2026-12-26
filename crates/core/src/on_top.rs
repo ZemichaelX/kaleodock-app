@@ -73,6 +73,16 @@ impl Standing {
     }
 }
 
+/// Where the dock is as it looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dock {
+    Shown,
+    /// Away, or on its way out: only its strip at the edge is left.
+    Hidden,
+    /// It comes in now, as the user asked.
+    Called,
+}
+
 /// What the dock does about how it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mend {
@@ -108,15 +118,20 @@ impl OnTop {
     /// most.
     pub const STRIP: Duration = Duration::from_secs(1);
 
-    /// `hidden`: the dock is away, or on its way out, and only its strip at
-    /// the edge is left.
-    pub fn look(&mut self, standing: Standing, hidden: bool, now: Instant) -> Mend {
+    pub fn look(&mut self, standing: Standing, dock: Dock, now: Instant) -> Mend {
         if standing.holds() {
             return Mend::Nothing;
         }
         if let Some(until) = self.resting_until.filter(|until| now < *until) {
+            if dock == Dock::Called {
+                return Mend::TakeBack;
+            }
             let strip = self.last.map_or(now, |last| last + Self::STRIP);
-            let due = if hidden { strip.min(until) } else { until };
+            let due = if dock == Dock::Hidden {
+                strip.min(until)
+            } else {
+                until
+            };
             if now < due {
                 return Mend::LookIn(due - now);
             }
@@ -139,7 +154,11 @@ impl OnTop {
                 last: Some(now),
                 ..Self::default()
             };
-            return Mend::Rest(if hidden { Self::STRIP } else { Self::REST });
+            return Mend::Rest(if dock == Dock::Hidden {
+                Self::STRIP
+            } else {
+                Self::REST
+            });
         }
         Mend::TakeBack
     }
@@ -162,18 +181,20 @@ mod tests {
         topmost: true,
         under: 0,
     };
-    const SHOWN: bool = false;
-    const HIDDEN: bool = true;
 
     /// A dock whose place was taken until it rests, and when that was.
-    fn resting(hidden: bool) -> (OnTop, Instant) {
+    fn resting(at: Dock) -> (OnTop, Instant) {
         let mut dock = OnTop::default();
         let now = Instant::now();
         for _ in 0..OnTop::MAX {
-            assert_eq!(dock.look(LOST, hidden, now), Mend::TakeBack);
+            assert_eq!(dock.look(LOST, at, now), Mend::TakeBack);
         }
-        let again = if hidden { OnTop::STRIP } else { OnTop::REST };
-        assert_eq!(dock.look(LOST, hidden, now), Mend::Rest(again));
+        let again = if at == Dock::Hidden {
+            OnTop::STRIP
+        } else {
+            OnTop::REST
+        };
+        assert_eq!(dock.look(LOST, at, now), Mend::Rest(again));
         (dock, now)
     }
 
@@ -181,17 +202,32 @@ mod tests {
     /// dock's own look brings its strip back.
     #[test]
     fn the_strip_of_a_hidden_dock_that_rests_is_back_within_a_second() {
-        let (mut dock, start) = resting(HIDDEN);
+        let (mut dock, start) = resting(Dock::Hidden);
         let taken = start + Duration::from_millis(400);
         let wait = Duration::from_millis(600);
-        assert_eq!(dock.look(LOST, HIDDEN, taken), Mend::LookIn(wait));
-        assert_eq!(dock.look(LOST, HIDDEN, taken + wait), Mend::Strip);
-        assert_eq!(dock.look(HELD, HIDDEN, taken + wait), Mend::Nothing);
+        assert_eq!(dock.look(LOST, Dock::Hidden, taken), Mend::LookIn(wait));
+        assert_eq!(dock.look(LOST, Dock::Hidden, taken + wait), Mend::Strip);
+        assert_eq!(dock.look(HELD, Dock::Hidden, taken + wait), Mend::Nothing);
+    }
+
+    /// Asking again for a place that Windows thinks the dock has doesn't
+    /// move it: a reveal takes it anew, whatever the rest says.
+    #[test]
+    fn a_reveal_takes_the_place_while_it_rests() {
+        for at in [Dock::Hidden, Dock::Shown] {
+            let (mut dock, start) = resting(at);
+            let soon = start + Duration::from_millis(100);
+            assert_eq!(dock.look(LOST, Dock::Called, soon), Mend::TakeBack);
+            assert_eq!(dock.look(HELD, Dock::Called, soon), Mend::Nothing);
+            // The rest from the fight goes on.
+            let left = Duration::from_millis(29_900);
+            assert_eq!(dock.look(LOST, Dock::Shown, soon), Mend::LookIn(left));
+        }
     }
 
     #[test]
     fn it_goes_back_once_a_second_at_most() {
-        let (mut dock, start) = resting(HIDDEN);
+        let (mut dock, start) = resting(Dock::Hidden);
         let mut back = 0;
         let mut now = start;
         // Taken every 60 ms for as long as it rests.
@@ -200,7 +236,7 @@ mod tests {
             if now >= start + OnTop::REST {
                 break;
             }
-            let mend = dock.look(LOST, HIDDEN, now);
+            let mend = dock.look(LOST, Dock::Hidden, now);
             if mend == Mend::Strip {
                 back += 1;
             } else {
@@ -213,13 +249,13 @@ mod tests {
 
     #[test]
     fn one_on_screen_rests_and_looks_once_when_that_is_over() {
-        let (mut dock, start) = resting(SHOWN);
+        let (mut dock, start) = resting(Dock::Shown);
         let later = start + Duration::from_secs(12);
         let left = Duration::from_secs(18);
-        assert_eq!(dock.look(LOST, SHOWN, later), Mend::LookIn(left));
+        assert_eq!(dock.look(LOST, Dock::Shown, later), Mend::LookIn(left));
         // It hides meanwhile: its strip isn't left under a window.
-        assert_eq!(dock.clone().look(LOST, HIDDEN, later), Mend::Strip);
-        assert_eq!(dock.look(LOST, SHOWN, later + left), Mend::TakeBack);
+        assert_eq!(dock.clone().look(LOST, Dock::Hidden, later), Mend::Strip);
+        assert_eq!(dock.look(LOST, Dock::Shown, later + left), Mend::TakeBack);
     }
 
     #[test]
@@ -267,10 +303,13 @@ mod tests {
     fn a_lost_place_is_taken_back_and_a_held_one_left_alone() {
         let mut dock = OnTop::default();
         let now = Instant::now();
-        assert_eq!(dock.look(Standing::of(true, []), SHOWN, now), Mend::Nothing);
-        assert_eq!(dock.look(LOST, SHOWN, now), Mend::TakeBack);
         assert_eq!(
-            dock.look(Standing::of(true, [PLAIN]), SHOWN, now),
+            dock.look(Standing::of(true, []), Dock::Shown, now),
+            Mend::Nothing
+        );
+        assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack);
+        assert_eq!(
+            dock.look(Standing::of(true, [PLAIN]), Dock::Shown, now),
             Mend::TakeBack
         );
     }
@@ -281,16 +320,22 @@ mod tests {
         let start = Instant::now();
         for turn in 0..OnTop::MAX {
             let now = start + Duration::from_millis(100 * u64::from(turn));
-            assert_eq!(dock.look(LOST, SHOWN, now), Mend::TakeBack, "{turn}");
+            assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack, "{turn}");
         }
         let full = start + Duration::from_secs(1);
-        assert_eq!(dock.look(LOST, SHOWN, full), Mend::Rest(OnTop::REST));
+        assert_eq!(dock.look(LOST, Dock::Shown, full), Mend::Rest(OnTop::REST));
         // Said once; then quiet until the rest is over.
-        assert_eq!(dock.look(LOST, SHOWN, full), Mend::LookIn(OnTop::REST));
+        assert_eq!(
+            dock.look(LOST, Dock::Shown, full),
+            Mend::LookIn(OnTop::REST)
+        );
         let almost = full + Duration::from_millis(29_999);
         let moment = Duration::from_millis(1);
-        assert_eq!(dock.look(LOST, SHOWN, almost), Mend::LookIn(moment));
-        assert_eq!(dock.look(LOST, SHOWN, full + OnTop::REST), Mend::TakeBack);
+        assert_eq!(dock.look(LOST, Dock::Shown, almost), Mend::LookIn(moment));
+        assert_eq!(
+            dock.look(LOST, Dock::Shown, full + OnTop::REST),
+            Mend::TakeBack
+        );
     }
 
     #[test]
@@ -298,7 +343,7 @@ mod tests {
         let mut dock = OnTop::default();
         let mut now = Instant::now();
         for _ in 0..OnTop::MAX * 3 {
-            assert_eq!(dock.look(LOST, SHOWN, now), Mend::TakeBack);
+            assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack);
             now += Duration::from_secs(1);
         }
     }

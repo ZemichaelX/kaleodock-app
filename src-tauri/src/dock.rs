@@ -33,7 +33,7 @@ use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
 use kaleo_core::keep_awake::screen_on_is_a_wake;
-use kaleo_core::on_top::{Mend, OnTop};
+use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
@@ -78,6 +78,10 @@ const AREA_SETTLE: Duration = Duration::from_millis(500);
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
 const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Why the dock takes its place as it slides in: the user asked for it, so
+/// it does even while it rests ([`OnTop`]).
+const COMES_IN: &str = "the dock comes in";
 
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
@@ -1611,14 +1615,20 @@ impl DockController {
             return;
         };
         let was = appbar.standing();
-        let hidden = self.autohide.hidden();
-        match self.on_top.look(was, hidden, Instant::now()) {
+        let at = if why == COMES_IN {
+            Dock::Called
+        } else if self.autohide.hidden() {
+            Dock::Hidden
+        } else {
+            Dock::Shown
+        };
+        match self.on_top.look(was, at, Instant::now()) {
             Mend::Nothing => {}
             Mend::LookIn(wait) => self.look_on_top_in(wait),
             Mend::Rest(wait) => {
                 warn!(
                     why,
-                    hidden,
+                    ?at,
                     rest_s = OnTop::REST.as_secs(),
                     "dock: something keeps taking the dock's place on top; leaving it for a while"
                 );
@@ -2248,7 +2258,7 @@ impl DockController {
         if !hidden && !on_top_once() {
             // Its place may have gone while it was away: it must not come
             // in under a window (KD-405).
-            self.keep_on_top("the dock comes in");
+            self.keep_on_top(COMES_IN);
         }
         self.apply_reach();
         self.show_shadow();
