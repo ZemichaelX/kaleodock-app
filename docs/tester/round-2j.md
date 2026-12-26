@@ -1395,3 +1395,9 @@ NOT JUDGED: KD-461 for the dock. It needs a window that stays open under the sho
 The try build has this code. The overnight run waits for lane 4's answer.
 
 **The try build is run 51969551483**, commit c2327eff: the tree of the 18:36 round plus the workflow file only. Named for tonight's branch: #462 (838f0536), #460 (f72520d3), lane 4's d3416193.
+
+**26 December, 18:49: the orchestrator's look at 9c595397 on the owner's PC, a real graphics card.**
+- Right: Clear in Auto is clear in all seven Scenes and on the desktop; a picked Dark on the light wallpaper and a picked Light in Game stay glass and read (KD-443, line 98). A quick Alt+Tab takes 27 ms. Memory 89 MB for all six processes, CPU 0 %.
+- **KD-470, S2, lane 2, before launch:** a window that comes behind the dock while it shows leaves it in the desktop's tone with 72 % glass. Cause read in the code: `Behind::Unread` keeps the desktop's tone and only thickens the glass; a reveal reads the screen again. The mirror case is as wrong. Tonight only if its head is clean by 20:30, else first tomorrow. Line 104.
+- **KD-469, S3, lane 2, before launch:** with an overlay up, the dock can't be brought out over an ordinary window as big as the screen that isn't maximised. `ordinary_maximised` asks for maximised first. Line 105.
+- KD-444, the owner's real figures: a Scene change takes 0.79 to 1.45 s, 0.53 to 1.28 s of it Windows' own call; back to the desktop 1.8 s, 0.47 s of it reading the picture. Pictures of 5120 x 2880 on a screen of 1920 x 1200. KD-444 with KD-445 stays first tomorrow.

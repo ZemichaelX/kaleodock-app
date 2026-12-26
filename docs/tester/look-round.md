@@ -30,9 +30,15 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 | Build | Owner first | Orchestrator first | Tester first |
 |---|---|---|---|
 | 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **11:** the orchestrator on the owner's PC, KD-447 to KD-456 and KD-462 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
+| 9c595397, the machines-only build, 26 December | | **2:** the orchestrator on the owner's PC, KD-469 and KD-470 | **1:** KD-468, lane 3's Windows round |
 | the try build, 26 December | | | |
 
 ## Rounds
+
+### 26 December, 18:49: a window opens behind the dock while it shows (KD-470). A hole in this round, closed
+
+The orchestrator saw it on the owner's PC: a milky white bar over a black window. The round should have shown it first and didn't: it opened only a light window while the dock was out, and the black bar that leaves on dark desktops was drawn and passed as it read. Both are now events of their own (6a, 6b), and a dock whose tone is the opposite of the window behind it is a fault, however well it reads.
+Today's code in Auto: Desktop, Focus, Chill and Create stay Light at 70 to 72 % over a dark window; Game, Stream, Night and Code stay Dark at 67 % over a light one. Eight of eight wrong one way. After a reveal all are right.
 
 ### 26 December, 18:46: the Island over desktop icons, lane 4's d3416193, for tonight's branch. PASSED
 
