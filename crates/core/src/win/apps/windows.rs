@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -16,9 +16,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
@@ -139,19 +140,42 @@ pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
         )
 }
 
-/// Of [`seen_windows`], those that can be in the dock's way: not the ones
-/// the pointer goes through. NVIDIA's overlay, Discord's and recorders keep
-/// such a window over the whole screen, clear, for as long as they run.
-/// Nor Windows' own panes ([`is_shell_pane`]).
+/// Of [`seen_windows`], those that can be in the dock's way, or the
+/// Island's: not the ones the pointer goes through. NVIDIA's overlay,
+/// Discord's and recorders keep such a window over the whole screen, clear,
+/// for as long as they run. Nor one that is wholly clear, of which nothing
+/// can be seen (KD-419). Nor Windows' own panes ([`is_shell_pane`]).
 pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     let mut windows = seen_windows(own_pid);
     windows.retain(|hwnd| {
         // SAFETY: plain query on a window handle; a stale handle reads 0.
         let ex = unsafe { GetWindowLongPtrW(*hwnd, GWL_EXSTYLE) };
-        u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_TRANSPARENT.0 == 0
+        let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+        ex & WS_EX_TRANSPARENT.0 == 0
+            && !(ex & WS_EX_LAYERED.0 != 0 && wholly_clear(*hwnd))
             && !is_shell_pane(&class_name(*hwnd))
     });
     windows
+}
+
+/// Whether the layered window `hwnd` is blended at nothing: all of it is
+/// clear. One that draws its own alpha per pixel can't be asked, and
+/// counts as something to see.
+fn wholly_clear(hwnd: HWND) -> bool {
+    let mut key = COLORREF::default();
+    let mut alpha = u8::MAX;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    // SAFETY: valid out-pointers for the call, which fails for a window
+    // with an alpha of its own per pixel.
+    let read = unsafe {
+        GetLayeredWindowAttributes(
+            hwnd,
+            Some(&raw mut key),
+            Some(&raw mut alpha),
+            Some(&raw mut flags),
+        )
+    };
+    read.is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
 }
 
 /// Whether a top-level window of this class is a pane Windows opens over the
