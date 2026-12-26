@@ -1240,3 +1240,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 | KD-438, red first, never to land | 10380195 | The film of a tall menu after a short one, on the app without the mend |
 
 **To expect tonight:** alt-tab-minimised is red if Windows goes by last use also for minimised windows. Then Kaleo's rule is what is wrong, not the check, and the line in its log decides the mend.
+
+**26 December, 15:45: the evening branch didn't build for Windows at 6d60ff75 and 3ae71a58, mended in d4713421, read, right.** KD-417 and KD-428 each fit alone; together a panel's request lacked the time of its click. The Lead found it. I had called both heads right after comparing their contents, without building them for Windows; from now on I build each head for Windows first. Nobody got a build of them.
