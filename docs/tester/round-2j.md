@@ -1174,3 +1174,8 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **26 December, 15:15: the full run, Island pointer (job 160579125300): green, log read.** Clicks, double-clicks, drags, finger and pen beside the Island reach the window behind at 100, 125, 150 and 175%, no row short. One stall of 504 ms, none over a second.
 - **KD-430, NOT JUDGED, lane 4:** the same over a window that runs as administrator. On the test machine nothing separates the two, so only a real PC can show it. It stood in the log of every run and on no list; now it is in line 33.
+
+**26 December, 15:25: KD-419, 36d426d4, read. My four faults are mended (seen in my own page tests), one small new one sent back.** Nothing of it has run on Windows; its check, 14 cases, has never run.
+- **KD-431, S4, new, lane 4, by reading:** the clock the app keeps for the hidden Island starts a sleeping thread for every moment asked for and never ends the old one, up to 6 hours. With an event later in the day every song leaves one behind. One waiting thread is enough. With it: the wait isn't asked for again after 6 hours, and whether it counts the time the PC sleeps is open.
+- It is named for tonight once that is in, with the new head of KD-426's check, and its code checks are green. The red run on a6c0bf9f waits for the machines.
+- What the test machine can't judge is in line 93: a real player, two screens, a dock at the top, 125%, no animations, both looks, F6, sleep.
