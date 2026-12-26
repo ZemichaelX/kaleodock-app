@@ -1257,3 +1257,15 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 - **KD-404** (the dock over a dark window) isn't in this log; the owner's own look decides it.
 
 **26 December, 15:55: the evening branch stands at 438733a4, compared and built for Windows, right.** d4713421 plus KD-419 (77b9b009) and the settings check, nothing else. Lane 3's two pieces and the wallpaper text (KD-422) are still to come.
+
+**26 December, 16:00: the owner's video and words on the Spotify build (36bda0cb), checked by the orchestrator against log and code.**
+
+| Number | S | Lane | What |
+|---|---|---|---|
+| KD-440 | S2, before launch | 3 | Kaleo's Alt+Tab puts every minimised window last. Windows, filmed seconds apart with the same 13 windows, goes by last use, minimised or not. The browser used a moment ago and minimised stood at the very end. Windows also shows pictures of minimised windows, Kaleo a white box with an icon, 10 of 13. Answers KD-436 |
+| KD-441 | S2, before launch | 4 | The Island's look. On the bare desktop in a dark Scene it opens dark and then turns into a nearly solid white card (5 of 13 openings). After a Scene change it keeps the look of the Scene before, 26 seconds in the log |
+| KD-442 | S3, if little | 4 | Over a window with words, the words show too sharply between the dock's tiles (guard 67 to 72, wanted 80 or more) |
+
+**Passed on the owner's PC:** KD-404 over dark windows; KD-416, the notification panel: one size, grey rows, then the list. The owner says the songs are instant now; KD-420 stays open, as its cause isn't known.
+
+**Seen in the code (438733a4):** while the Island shows, it reads a strip just under itself, not what is behind it. Open, that strip lies across the names of the desktop's icons. Its watch hears windows only, no new wallpaper; the notes that pop up use the same watch.
