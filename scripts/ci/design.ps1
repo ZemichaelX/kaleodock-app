@@ -2625,6 +2625,7 @@ function Test-Widgets {
                     $run = Start-Dock $exe $bench
                     Remove-Item Env:\KALEO_BATTERY_SAMPLE -ErrorAction SilentlyContinue
                     $notepad = $null
+                    $script:cantJudge = $null
                     try {
                         $scale = $percent / 100
                         # This dock's own: the one before has given its exit
@@ -2935,24 +2936,31 @@ function Test-Widgets {
                             $shown = { @(& $texts | Where-Object { $_ -eq 'Design review' }).Count -ge 3 }
                             # The calendar is on GitHub's file server, which now
                             # and then answers 503. The widget says to try again
-                            # then, and so does this, three times.
-                            $connected = {
-                                param([string]$What)
+                            # then, and so does this, three times. A server busy
+                            # four times judges nothing here (KD-395). Any other
+                            # trouble, a 4xx, no answer or other words, is red.
+                            $refused = {
+                                $line = [regex]::Match((Read-LogSince $from), 'calendar: not read.*status=(Some\((\d+)\)|None)')
+                                if ($line.Groups[2].Success) { [int]$line.Groups[2].Value } elseif ($line.Success) { 0 } else { $null }
+                            }
+                            $answered = {
+                                param([string]$What, [string]$Button, [scriptblock]$Done)
                                 foreach ($try in 1..4) {
-                                    $script:busy = $false
-                                    Wait-Until -TimeoutMs 30000 -What $What -Condition {
-                                        $script:busy = @(& $texts | Where-Object { $_ -like '*Try again in a few minutes.' }).Count -gt 0
-                                        $script:busy -or (& $shown)
+                                    $from = Get-LogLength
+                                    & $press $(if ($try -eq 1) { $Button } else { 'Try again' })
+                                    Wait-Until -TimeoutMs 30000 -What "$What (try $try)" -Condition { $null -ne (& $refused) -or (& $Done) } | Out-Null
+                                    Start-Sleep -Milliseconds 300 # the log's line, if the words came first
+                                    $status = & $refused
+                                    if ($null -eq $status) { return }
+                                    if ($status -lt 500) { throw "${What}: $(if ($status) { "the server answered $status" } else { 'the server did not answer' }) (try $try)" }
+                                    Wait-Until -TimeoutMs 5000 -What "the widget saying its server is busy, after a $status (try $try)" -Condition {
+                                        @(& $texts | Where-Object { $_ -like '*Try again in a few minutes.' }).Count -gt 0
                                     } | Out-Null
-                                    if (-not $script:busy) { return }
-                                    Write-Host "    note: $script:prefix the calendar's server is busy (try $try)"
-                                    if ($try -lt 4) {
-                                        Start-Sleep -Seconds 10
-                                        & $press 'Try again'
-                                        Start-Sleep -Milliseconds 500
-                                    }
+                                    Write-Host "    note: $script:prefix the calendar's server answered $status (try $try)"
+                                    if ($try -lt 4) { Start-Sleep -Seconds 10 }
                                 }
-                                throw "${What}: its server was busy four times"
+                                $script:cantJudge = "${What}: its server was busy, $status after $try tries"
+                                throw $script:cantJudge
                             }
                             $first = $percent -eq 100 -and $tone -eq 'light'
                             if ($first) {
@@ -2963,18 +2971,22 @@ function Test-Widgets {
                                 $raw = "https://raw.githubusercontent.com/$($env:GITHUB_REPOSITORY)/$ref"
                                 # A page that isn't a calendar: refused, nothing kept.
                                 Set-Clipboard -Value "$raw/CLAUDE.md"
-                                & $press 'Paste link'
-                                Wait-Until -TimeoutMs 30000 -What 'a page that is not a calendar refused' -Condition {
+                                & $answered 'a page that is not a calendar refused' 'Paste link' {
                                     @(& $texts | Where-Object { $_ -like 'That link did not load*' }).Count -eq 1 -and (& $named 'Try again').Count -eq 1
-                                } | Out-Null
+                                }
                                 Assert (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) "$script:prefix a refused link is not kept"
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-refused"
                                 & $press 'Back'
                                 Set-Clipboard -Value "$raw/scripts/ci/half-hourly.ics"
-                                & $press 'Paste link'
-                                & $connected 'the calendar read'
+                                & $answered 'the calendar read' 'Paste link' $shown
                                 Assert (Test-Path (Join-Path $script:DataDir 'calendar.json')) "$script:prefix the link is kept on the PC"
                             } else {
+                                # The first run keeps the link for these; without
+                                # it there is nothing to wait for.
+                                if (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) {
+                                    $script:cantJudge = 'no calendar: the look at 100%, light kept none'
+                                    throw $script:cantJudge
+                                }
                                 Wait-Until -TimeoutMs 30000 -What 'the calendar read at start' -Condition $shown | Out-Null
                             }
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
@@ -3001,8 +3013,7 @@ function Test-Widgets {
                                 Assert (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) "$script:prefix Remove deletes the link"
                                 Wait-Until -TimeoutMs 6000 -What 'the Island closing' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
                                 # Pasted again, for the other runs.
-                                & $press 'Paste link'
-                                & $connected 'the calendar read again'
+                                & $answered 'the calendar read again' 'Paste link' $shown
                             }
                         } elseif ($set.Shot -eq 'n-mic-level') {
                             $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
@@ -3305,19 +3316,23 @@ $Do
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-b-under-a-window"
                         }
                     } catch {
-                        Assert $false "$script:prefix $($set.Shot): $($_.Exception.Message)"
-                        # What Narrator saw in the widgets window and what the
-                        # dock logged about widgets, so the job's own output
-                        # says whether the widget or the check is wrong.
-                        try {
-                            if ($script:widgetsHwnd -and $script:widgetsHwnd -ne [IntPtr]::Zero) {
-                                $seen = @($Uia::FromHandle($script:widgetsHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                    ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-                                Write-Host "  Narrator saw ($($seen.Count)): $(($seen | Select-Object -First 80) -join ' | ')"
-                            }
-                        } catch { Write-Host "  Narrator saw: could not read the widgets window ($($_.Exception.Message))" }
-                        (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles|notifications' } |
-                            Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                        if ($script:cantJudge) {
+                            Write-NotJudged "$script:prefix $($set.Shot): $script:cantJudge"
+                        } else {
+                            Assert $false "$script:prefix $($set.Shot): $($_.Exception.Message)"
+                            # What Narrator saw in the widgets window and what the
+                            # dock logged about widgets, so the job's own output
+                            # says whether the widget or the check is wrong.
+                            try {
+                                if ($script:widgetsHwnd -and $script:widgetsHwnd -ne [IntPtr]::Zero) {
+                                    $seen = @($Uia::FromHandle($script:widgetsHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                                        ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                                    Write-Host "  Narrator saw ($($seen.Count)): $(($seen | Select-Object -First 80) -join ' | ')"
+                                }
+                            } catch { Write-Host "  Narrator saw: could not read the widgets window ($($_.Exception.Message))" }
+                            (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles|notifications' } |
+                                Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                        }
                     } finally {
                         # Whatever the rest of the clean-up runs into, the
                         # dock is quit, so nothing after this set is lost.
