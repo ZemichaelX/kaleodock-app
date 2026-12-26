@@ -34,6 +34,13 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 18:12: lane 4's combined head 78bb5f83 on tonight's branch, about 180 drawn pictures. NOT PASSED, widgets on icons only
+
+- **Good:** Light on dark pictures reads now (worst tenth 4.2 and up, before 3.0). On the desktop the glass never goes over 30 % (my six tests, some 40,000 cases). Every tone as asked, the Island opens in the tone it had. The dock over icons: even pills behind song, network, sound and clock, no name runs through; between them the glass stays clear.
+- **Not good, KD-462:** the cover behind a widget's text follows each line and looks like a torn cloud. "December, week 52" in the small Date widget has none. The empty part of a track is gone where a cover lies behind it. The closed Island's song still has icons running through it. I tried plain rounded boxes on the same page: calm. Asked of lane 4.
+- What the mend could make worse: a widget on a crowded desktop shows solid boxes behind its texts; if Windows doesn't say where the icons are, every tile is covered.
+- NOT SEEN: whether real Windows answers where its icons are, a graphics card, the hover card over icons, anything that moves.
+
 ### 26 December, 17:56: lane 3's second round on Windows, 354 pictures (run 51963009529), with the machines-only app 9c595397
 
 That app has the clear glass, but not the help at the text, the new Island or the wallpaper mend. All dock and Island strips opened, and every scene's menu, previews and calendar in Auto; none of the reds below is new.
