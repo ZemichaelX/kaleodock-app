@@ -844,3 +844,4 @@ Three of four have ended, green, each about 5 h 30 min long by its own times. Th
 
 - [#419](https://github.com/ZemichaelX/kaleodock-app/pull/419) (58420eb5) prints the count in every job and judges nothing. Read, right.
 - My advice on #418 changes with it: not in the morning's five, but one Design run of its own (57ad3d1f, it brings ten starts) and then the orchestrator's decision, not simply after launch.
+- #419 is at 516ff5c5 now: it also counts the starts whose ink came after the dock was drawn, with each gap. Read, right, merges clean. Test scripts only, so it can go with the morning's five.
