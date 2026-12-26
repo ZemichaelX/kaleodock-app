@@ -406,6 +406,9 @@ Notes, row by row:
   running app comes to the front and the keyboard goes with it). Shift+Enter
   starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
   gives the keyboard back to the window that was in front.
+- One press of the Menu key opens one menu, on anything. The web view tells
+  the page of that key again as it comes up, as a right-click, and that one
+  counts only where nothing took the press (`src/menuKey.ts`).
 - Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
   focused app one place, as a drag would, and keep the focus on it.
   Narrator says its new place ("Notepad, moved to position 3 of 7").
