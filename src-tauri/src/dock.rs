@@ -1750,6 +1750,9 @@ impl DockController {
         let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
+        if crate::dock_behind::mode(&self.app, settings.hide != DockHide::Never) {
+            self.redraw_shadow();
+        }
         self.watch_in_the_way();
         if edge_changed {
             self.change_edge(settings.edge);
@@ -2184,6 +2187,10 @@ impl DockController {
     /// in. Out, the window keeps its clip until the glass is gone; in, it
     /// gets it back first, so the glass is seen as it comes.
     fn slide(&mut self, hidden: bool) {
+        // Before anything of the dock is back on the screen: a dock that
+        // lies over windows reads what is behind it there (KD-404).
+        let over = self.settings.hide != DockHide::Never;
+        let toned = crate::dock_behind::slides(&self.app, hidden, over);
         self.slide_count += 1;
         let token = self.slide_count;
         self.slide = if hidden {
@@ -2199,6 +2206,11 @@ impl DockController {
         }
         self.apply_reach();
         self.show_shadow();
+        if toned {
+            // In its new tone for when it is back; it stays away while the
+            // glass slides.
+            self.redraw_shadow();
+        }
         if self.moving.is_none()
             && let Some(placed) = self.placed
         {
@@ -2240,6 +2252,9 @@ impl DockController {
                 return;
             }
             self.apply_reach();
+            // Its glass is past the edge: the screen there is what is
+            // behind it.
+            crate::dock_behind::away();
             info!("dock: hidden");
         } else {
             if self.edge_change == Some(EdgeChange::Arriving) {

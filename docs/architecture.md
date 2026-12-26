@@ -971,6 +971,51 @@ their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 
+### The dock over windows (KD-404, KD-411)
+
+With "Hide the dock" on Always or on "When a window is in the way" the dock
+keeps no room: it comes in over whatever is there. Picked from the wallpaper,
+its ink stood dark on a dark window over a light wallpaper, and the app's
+words stood sharp through the Clear glass. So a dock that can lie over
+windows is read on what the screen shows at its place
+(`src-tauri/src/dock_behind.rs`, `kaleo_core::glass::Behind`):
+
+- **Before each reveal**, while the glass is away past the screen's edge, the
+  screen is copied at the glass's place: one small copy, on the main thread,
+  before the slide begins, timed in a debug line. The dock's own rule then
+  reads on it in the wallpaper's place, and the tone it starts from is picked
+  for what is there. A reveal that begins while the glass is still on its way
+  out reads nothing and keeps its look, so the dock is never in its own
+  picture. What was read is never logged, kept or written.
+- **Words behind it.** Where what was read has something to read in it (a
+  window's words, the names of the desktop's icons: six or more looks that
+  stand out 2:1 from the 16 DIP around them), the dock takes at least the
+  glass it has over what it can't read at all, about three quarters of
+  glass/guard, as the Island has over windows. Its text reads and the words
+  behind it are left at about 2:1. A flat place gets none for that, and on
+  the bare desktop the wallpaper's own detail is taken off first.
+- **While it shows**, a watch on its place (`win::behind`: the window in
+  front, minimise and restore, cloak, and the move, hide or end of the window
+  under it; it tells at once and once more half a second after the last of
+  them) says the window behind may have changed. Nothing can be read through
+  the dock then. The same window in the same place: nothing. Another window:
+  the glass that reads over anything, until the next reveal reads again,
+  which with Always can be a while. No window any more: the wallpaper.
+  A new wallpaper while it shows: what was read of the bare desktop is
+  dropped.
+- **Frost** with its picture, and Solid, show nothing through: they stay
+  read on the wallpaper they draw.
+- **Never**: nothing is read and nothing watched. Nor while the dock is
+  hidden. Nothing polls.
+- Other apps' tray icons are judged on the same ground. `tone.json` keeps
+  the dock's ink on the wallpaper, never the one it has over a window.
+
+Not covered: a window that changes what it draws without moving (a page
+scrolled from dark to light under a dock that shows); a dock that has not
+been away yet (with "When a window is in the way" it starts over the desktop
+and is read on the wallpaper until its first hide); and nothing waits for the
+dock's page to have drawn a new ink before the slide begins.
+
 ## Glass styles, and light or dark
 
 Settings, Glass (`src/glass/GlassPage.tsx`) has two choices, both saved in

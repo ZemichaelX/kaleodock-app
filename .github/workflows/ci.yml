@@ -886,6 +886,11 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: The dock over a dark and a light window (Hide on Always and When a window is in the way)
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
