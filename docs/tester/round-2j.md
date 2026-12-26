@@ -1339,3 +1339,5 @@ KD-441 seen again: after four of seven Scene changes the Island had the old tone
 **The try build no longer waits for the Windows round:** drawn round clean, both taskbar jobs green, then the run's number goes to the orchestrator, who installs it.
 
 **26 December, 17:00:** the Island's piece (03bef857, lane 4: KD-441, KD-446, KD-457) is read and right in the pictures; its own Windows check runs now, it goes into the try build with the text help, which lane 4 expects by 18:15. The machines-only build (run 51956526859) and the first look round on Windows (51956555218) are running. #452 has green checks.
+
+**26 December, 16:58:** the song check (lane 5, 821e6982 and the same check on the old code, d3a94013) is read and right; its red run gets the next free machine. **KD-449, decided:** on Auto, Settings takes the desk's tone from the wallpaper, as its own line says ("Light on a bright wallpaper, dark on a dark one."), and follows it while it is open. Not the dock's own tone, which goes by the window behind the dock. Tomorrow, with measured texts and before and after pictures.
