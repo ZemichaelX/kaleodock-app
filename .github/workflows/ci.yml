@@ -1600,6 +1600,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100 -AskedStalls "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
+      - name: The Island steps aside for a window and comes when called (KD-419)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-aside.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/aside"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

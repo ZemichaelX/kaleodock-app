@@ -2,6 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $script:DataDir = Join-Path $env:LOCALAPPDATA 'KaleoDock'
 $script:LogFile = Join-Path $script:DataDir 'logs\kaleo.log'
+# The Island stays over windows in every check but its own (KD-419): they
+# judge its pointer, its look and its place where it stays, as it did when
+# they were written. island-aside.ps1 takes this away and judges the rest.
+$env:KALEO_ISLAND = 'always'
 
 function Wait-Until([scriptblock]$Condition, [int]$TimeoutMs = 15000, [string]$What = 'condition') {
     $sw = [Diagnostics.Stopwatch]::StartNew()

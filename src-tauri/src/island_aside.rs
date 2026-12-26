@@ -29,7 +29,7 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor};
@@ -87,9 +87,34 @@ pub fn start(app: &AppHandle) {
     *APP.lock().unwrap_or_else(PoisonError::into_inner) = Some(app.clone());
 }
 
+/// `KALEO_ISLAND` in the environment (`automatic`, `always` or `off`)
+/// stands in for the choice in Settings, in any build, as `KALEO_LOG`
+/// does for the log: the CI checks that judge the Island's pointer, its
+/// look and its place over a window were written for an Island that stays
+/// there, and run with `always` (scripts/ci/Kaleo.ps1). Nothing is saved
+/// by it.
+fn forced() -> Option<IslandMode> {
+    static FORCED: OnceLock<Option<IslandMode>> = OnceLock::new();
+    *FORCED.get_or_init(|| {
+        let asked = std::env::var("KALEO_ISLAND").ok()?;
+        let mode = match asked.to_ascii_lowercase().as_str() {
+            "automatic" => IslandMode::Automatic,
+            "always" => IslandMode::Always,
+            "off" => IslandMode::Off,
+            _ => return None,
+        };
+        info!(
+            ?mode,
+            "island: KALEO_ISLAND stands in for the choice in Settings"
+        );
+        Some(mode)
+    })
+}
+
 /// The choice in Settings, at start-up and whenever it changes. Main
 /// thread.
 pub fn set_mode(mode: IslandMode) {
+    let mode = forced().unwrap_or(mode);
     let changed = with(|state| std::mem::replace(&mut state.mode, mode) != mode);
     if changed == Some(true) {
         info!(?mode, "island: the choice for windows under it");
