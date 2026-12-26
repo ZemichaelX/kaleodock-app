@@ -582,6 +582,164 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     Stop-Dock $script:Dock $run.Process
 }
 
+# KD-460: a wallpaper that isn't Kaleo's doing. Windows broadcasts nothing
+# for one set through its IDesktopWallpaper, so nothing in Kaleo looked
+# again: pale text on a pale picture, also after the dock was away and back.
+# Each way a wallpaper comes by itself here, judged by the dock's text on
+# the screen. "wallpaper-unseen" drops Windows' notice, which leaves what
+# Windows broadcasts and the look the dock takes as it comes in.
+function Get-WantedInk([string]$Tone) { if ($Tone -eq 'light') { 'dark' } else { 'light' } }
+function Assert-InkSoon([string]$Tone, [string]$What, [int]$WithinMs = 3000) {
+    $should = Get-WantedInk $Tone
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do { $ink = Get-SettledInk } while ($ink -ne $should -and $clock.ElapsedMilliseconds -lt $WithinMs)
+    Write-Host "  $What`: ink $ink after $($clock.ElapsedMilliseconds) ms, should be $should"
+    Assert ($ink -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is still $(if ($ink) { $ink } else { 'not to be read' }) after $WithinMs ms"
+}
+function Write-ToneLog([long]$Since) {
+    @((Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'tone: |wallpaper: |dock: revealed|dock: hidden' }) |
+        ForEach-Object { Write-Host "  log | $($_.Trim())" }
+}
+function Set-DockHide([string]$Hide) {
+    $now = Read-Settings
+    $now.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Hide -Force
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+
+Record 'KD-460 with a Scene on: a wallpaper another program sets, the ink with it within 0.3 s' {
+    Hide-Windows
+    $run = Start-InScene 'chill'
+    Start-Sleep -Seconds 2
+    [KaleoCi.Walls]::Set($BigLight, $Fit)
+    Start-Sleep -Seconds 4
+    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Chill'
+    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fit) } 'light, set in Chill'
+    # Theirs to keep: Alt+0 doesn't take it away, as in "One the user picks".
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    Stop-Dock $script:Dock $run.Process
+}
+
+$InkSlides = Join-Path $Mine 'ink-slides'
+New-Item -ItemType Directory -Force -Path $InkSlides | Out-Null
+Copy-Item $BigLight (Join-Path $InkSlides 'one-light.jpg') -Force
+Copy-Item $BigDark (Join-Path $InkSlides 'two-dark.jpg') -Force
+Record 'KD-460 a slideshow: the ink follows each picture' {
+    Hide-Windows
+    Set-SceneOn $null
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    try {
+        Start-Sleep -Seconds 2
+        $at = Get-LogLength
+        [KaleoCi.Walls]::SetSlides($InkSlides)
+        $last = ''
+        $turns = 0
+        foreach ($turn in 0..3) {
+            if ($turn) {
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                while ($true) {
+                    try { [KaleoCi.Walls]::NextSlide(); break }
+                    catch { if ($clock.ElapsedMilliseconds -ge 5000) { throw }; Start-Sleep -Milliseconds 50 }
+                }
+            }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $file = [KaleoCi.Walls]::File()
+                Start-Sleep -Milliseconds 20
+            } while (($file -eq $last -or -not $file -or (Split-Path $file) -ne $InkSlides) -and $clock.ElapsedMilliseconds -lt 10000)
+            if (-not $file -or (Split-Path $file) -ne $InkSlides) { Skip-Case "the slideshow shows none of its pictures ($file)"; return }
+            if ($file -eq $last) { Write-Host '  the slideshow did not turn this time'; continue }
+            $last = $file
+            $turns++
+            $tone = if ($file -match 'light') { 'light' } else { 'dark' }
+            Assert-InkSoon $tone "slide $turns, $(Split-Path $file -Leaf)"
+        }
+        # The first picture may be a dark one, as the user's own was.
+        if ($turns -lt 2) { Skip-Case 'the slideshow never turned, so no change of ink could be seen' }
+    } finally { Write-ToneLog $at }
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    Stop-Dock $script:Dock $run.Process
+}
+
+# Explorer's own "Set as desktop background" on a file.
+function Set-ByExplorer([string]$Path) {
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $Path))
+    $folder.ParseName((Split-Path $Path -Leaf)).InvokeVerb('setdesktopwallpaper')
+}
+Record 'KD-460 by Explorer''s "Set as desktop background": the ink follows' {
+    foreach ($bench in 'wallpaper-unseen', '') {
+        Hide-Windows
+        Set-SceneOn $null
+        [KaleoCi.Walls]::Set($BigDark, $Fit)
+        Wait-Up $BigDark | Out-Null
+        $run = Start-SceneDock $bench
+        Start-Sleep -Seconds 2
+        $at = Get-LogLength
+        $asked = [Diagnostics.Stopwatch]::StartNew()
+        Set-ByExplorer $BigLight
+        try { Wait-Until -TimeoutMs 10000 -What 'another wallpaper' -Condition { (Get-Up) -ne $BigDark } | Out-Null }
+        catch { Skip-Case "Explorer did not take the picture: $(Get-Up)"; Stop-Dock $script:Dock $run.Process; return }
+        Write-Host "  Windows names it after $($asked.ElapsedMilliseconds) ms"
+        if ($bench) {
+            # Only written down: whether Windows broadcasts this one.
+            Start-Sleep -Seconds 4
+            Write-Host "  INFO: without Windows' notice the ink is $(Get-SettledInk) over the light picture; 'dark' means that Windows broadcast this one"
+        } else { Assert-InkSoon 'light' 'by Explorer' }
+        Write-ToneLog $at
+        Stop-Dock $script:Dock $run.Process
+    }
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+}
+
+# The second net: Windows' notice dropped, and the dock away while the
+# wallpaper changes. It comes in at once, reads the new picture meanwhile
+# and has its ink right after. And with the notice alone, the dock has the
+# ink before it comes in.
+Record 'KD-460 the dock comes in over another wallpaper: its ink is right, also without Windows'' notice' {
+    $hideWas = (Read-Settings).dock.hide
+    $middle = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+    $bottom = [KaleoCi.Native]::GetSystemMetrics(1) - 1
+    try {
+        Set-DockHide 'always'
+        foreach ($bench in 'wallpaper-unseen', '') {
+            $how = if ($bench) { 'by the look as it comes in' } else { "by Windows' notice" }
+            Hide-Windows
+            Set-SceneOn $null
+            [KaleoCi.Walls]::Set($BigDark, $Fit)
+            Wait-Up $BigDark | Out-Null
+            Move-Pointer 300 300
+            $at = Get-LogLength
+            $run = Start-SceneDock $bench
+            Wait-Until -TimeoutMs 15000 -What 'the dock away' -Condition { (Read-LogSince $at) -match 'dock: hidden' } | Out-Null
+            foreach ($tone in 'light', 'dark') {
+                $picture = if ($tone -eq 'light') { $BigLight } else { $BigDark }
+                [KaleoCi.Walls]::Set($picture, $Fit)
+                Wait-Up $picture | Out-Null
+                Start-Sleep -Seconds 3
+                $since = Get-LogLength
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                Move-Pointer $middle $bottom
+                Wait-Until -TimeoutMs 5000 -What 'the dock coming in' -Condition { (Read-LogSince $since) -match 'dock: revealed' } | Out-Null
+                Write-Host "  $tone, $how`: comes in after $($clock.ElapsedMilliseconds) ms at the edge"
+                try { Assert-InkSoon $tone "$tone, $how" 2500 } finally { Write-ToneLog $since }
+                $since = Get-LogLength
+                Move-Pointer 300 300
+                Wait-Until -TimeoutMs 10000 -What 'the dock away again' -Condition { (Read-LogSince $since) -match 'dock: hidden' } | Out-Null
+            }
+            Stop-Dock $script:Dock $run.Process
+        }
+    } finally {
+        Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
+        Set-DockHide $(if ($hideWas) { $hideWas } else { 'never' })
+    }
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+}
+
 # Quick keys end on the last Scene's picture, and on the user's own, and
 # the dock's text on the picture that stays (KD-422: the picture is read on
 # a thread of its own, and a read of one passed over must not win). With
