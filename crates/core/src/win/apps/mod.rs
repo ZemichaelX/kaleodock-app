@@ -754,6 +754,11 @@ pub(crate) fn is_on_screen(hwnd: HWND) -> bool {
     windows::is_on_screen(hwnd, 0)
 }
 
+/// Whether `hwnd` is Windows' own desktop.
+pub(crate) fn is_desktop(hwnd: HWND) -> bool {
+    matches!(windows::class_name(hwnd).as_str(), "Progman" | "WorkerW")
+}
+
 /// Whether `hwnd` is the frame Windows puts round a Store app.
 pub(crate) fn is_store_frame(hwnd: HWND) -> bool {
     windows::class_name(hwnd) == "ApplicationFrameWindow"
