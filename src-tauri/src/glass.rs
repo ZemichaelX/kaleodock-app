@@ -28,7 +28,7 @@ use tauri_specta::Event;
 pub use win::{
     ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_made,
     dock_on_wallpaper, dock_tone, dock_under, dock_well, icons_are, looked, scene, scene_on,
-    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
+    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks, with_icons,
 };
 
 /// A glass style, as the pages name it.
@@ -629,6 +629,11 @@ mod win {
     /// `true` if that is news.
     pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
         with(|state| state.icons.hear(icons))
+    }
+
+    /// Hands `work` the places of the desktop's icons (`names::behind`).
+    pub fn with_icons<T>(work: impl FnOnce(Option<&[Rect]>) -> T) -> T {
+        with(|state| work(state.icons.places()))
     }
 
     /// Whether the dock covers a name, and how many widgets do.
