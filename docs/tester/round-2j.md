@@ -1003,3 +1003,10 @@ Each finding held against the code of a6c0bf9f:
 **26 December, 12:12: KD-405, lane 2's second mend, [#430](https://github.com/ZemichaelX/kaleodock-app/pull/430) at 6deb55e6.** Read. Windows' "busy" now counts only for a solid window that fills the screen and isn't an ordinary maximised one, never with the desktop in front, and not while the person works in another program's window there. A game under a recorder's window is still guarded. 97 tests pass here, not run on Windows. One gap sent back: a full-screen tool window that isn't clear by its style would still count, and Snipping Tool's may be one; nobody has read its styles yet.
 
 **26 December, 12:15:** the gap is closed, #430 at 691b98ea: a tool window never counts, however it is drawn. Read, right; 98 tests pass here, a fifth case for it in the Windows check. Named for the landing. Only KD-416 is missing.
+
+**26 December, 12:55:** KD-416 (the notification panel) read at c7f0a61d, #435, right in the code; not run on Windows. The panel's window now takes the whole room beside the dock and stands still; only the card in it changes size, and glides. Notifications opens at once at its last size with heading, switch and quiet rows; Windows' list fades in when it comes.
+- Checked here: it builds for Windows with its tests, the page tests for every panel pass, and no conflict with the landing branch.
+- Filmed here in Chromium with the answer 600 ms late, nine cases (first opening, long, short, growing, no access, dock at the top and at the side, Dark, animations off): the edge at the dock moved in no frame, the old size was held until the app had made room.
+- Not shown yet: Windows' own first frame, glass and shadow in step with the card. The new check films 15 openings on Windows; what it can't tell is red.
+- If Windows never answers, Kaleo's own notes show after 5 s (lane 3's addition).
+- Named as the last one before the full run.
