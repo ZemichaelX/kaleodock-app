@@ -1133,3 +1133,8 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **KD-426, S3, before launch, lane 4.** 59 checks passed, 22 failed, 23 judged nothing. The test machine draws no blur, so the dock was solid from the start, as it should be there, and the check expected glass. Its measurement of the words behind also lay exactly in the gap between two lines of text. All 61 pictures are extracted, eight cases opened: a solid light dock with dark text, readable over dark and light windows. Asked for: glass without the blur, a stop at once if the dock isn't glass, a better place to measure, and one short solid case.
 - **Seen right:** the solid dock in every case, and with Hide on Never nothing is read. The read before the dock comes in took 8 to 33 ms, about 18 in the middle.
 - **A window in the way (same job): right.** Ten cases, 20 of 20 each, no crash, no stall over 250 ms.
+
+**26 December, 14:30: KD-417, new head 10f0d710 ([#439](https://github.com/ZemichaelX/kaleodock-app/pull/439)): the kept contents read, right. Not named yet.**
+- A widget taken out of the dock is noted by its number in the same save. The next of its kind has that number again, and with it the note, the to-dos, the timer, the alarm or the picture, from Edit dock and from Settings, Widgets. After Done it is silent. A new Windows case takes four of them out and has them back, by Undo and after a restart.
+- **Decided:** the Island (KD-419) keeps settings version 18, Edit dock takes 19. Both had 18 with different fields.
+- Still to come: a test each for "Unpin from dock" and for End task with the panel open, and the pictures and film from Windows.
