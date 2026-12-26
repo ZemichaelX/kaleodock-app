@@ -1440,6 +1440,6 @@ The try build has this code. The overnight run waits for lane 4's answer.
 
 **26 December, 19:50: the first try build's two taskbar jobs (51969551483).**
 - The plain one: all green.
-- Beside TranslucentTB: 38 of 39. The red case is "Explorer frozen for 10 s when the dock ends", because the machine kept the taskbar on screen while Explorer was frozen, twice, so the case could not be made. **Not judged there, not a lost taskbar;** the same case passed in the plain job on the same installer. Third time in this job (rounds 2c and 2d).
+- Beside TranslucentTB: 38 of 39. The red case is "Explorer frozen for 10 s when the dock ends", because the machine kept the taskbar on screen while Explorer was frozen, twice, so the case could not be made. **Not judged there, not a lost taskbar;** the same case passed in the plain job on the same installer. Seen before in rounds 2c and 2d, but the last four builds could make the case, so it is **open under KD-389 with the App Builder:** does the taskbar come up again between the hiding and the freeze? Red again on the second build makes it a finding against the app. It is on the safe side either way: the taskbar was there.
 - KD-470 is on the evening branch (089d466e). The second try build stands on it plus the mend for KD-471.
 - **KD-467:** my five points are mended on 9a2abae; the second look comes on the head that has the orchestrator's four as well.
