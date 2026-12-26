@@ -344,21 +344,21 @@ impl Beside {
     }
 
     /// Where a window is under the Island (KD-419): the compact Island's
-    /// place and [`UNDER_DIP`] around it, in physical pixels. `across`: the
-    /// compact surface from side to side as it last rested on screen;
-    /// without one, [`COMPACT_WIDTH_DIP`] round the Island's middle.
+    /// place and [`UNDER_DIP`] around it, in physical pixels. `width`: how
+    /// wide the compact Island is, in DIP ([`kept_width`]); without one,
+    /// [`COMPACT_WIDTH_DIP`]. It stands round the Island's middle, a split's
+    /// two pills together as well.
     #[must_use]
-    pub fn under(&self, across: Option<(i32, i32)>) -> Rect {
+    pub fn under(&self, width: Option<f64>) -> Rect {
         let (from, to) = self.span();
         let middle = from + (to - from) / 2;
-        let half = px(COMPACT_WIDTH_DIP, self.scale) / 2;
-        let (left, right) = across.unwrap_or((middle - half, middle + half));
+        let half = px(width.unwrap_or(COMPACT_WIDTH_DIP) / 2.0, self.scale);
         let around = px(UNDER_DIP, self.scale);
         let top = self.pill_top();
         Rect {
-            left: left - around,
+            left: middle - half - around,
             top: top - around,
-            right: right + around,
+            right: middle + half + around,
             bottom: top + px(COMPACT_HEIGHT_DIP, self.scale) + around,
         }
     }
@@ -397,21 +397,52 @@ pub const EDGE_PX: i32 = 2;
 /// How long the pointer rests on the strip before the Island comes.
 pub const EDGE_REST_MS: u64 = 250;
 
-/// The compact surface's span for [`Beside::under`], from where the
-/// surface last rested (`spans` from side to side, `rows` top and bottom,
-/// physical pixels): only a surface of the compact height counts, one pill
-/// or the two of a split. A taller one (the hover level, the panel) says
-/// nothing of how wide the Island is when it comes back.
+/// How wide the compact Island is, in DIP, from where its surface last
+/// rested (`spans` from side to side, `rows` top and bottom, physical
+/// pixels): only a surface of the compact height counts, one pill or the
+/// two of a split. A taller one (the hover level, the panel) says nothing
+/// of how wide the Island is when it comes back, and neither does none.
 #[must_use]
-pub fn compact_span(spans: &[(i32, i32)], rows: (i32, i32), scale: f64) -> Option<(i32, i32)> {
+pub fn compact_width(spans: &[(i32, i32)], rows: (i32, i32), scale: f64) -> Option<f64> {
     let compact = px(COMPACT_HEIGHT_DIP, scale);
     let height = rows.1 - rows.0;
-    if spans.is_empty() || height <= 0 || (height - compact).abs() > 2 {
+    if spans.is_empty() || height <= 0 || (height - compact).abs() > 2 || scale <= 0.0 {
         return None;
     }
     let left = spans.iter().map(|span| span.0).min()?;
     let right = spans.iter().map(|span| span.1).max()?;
-    Some((left, right))
+    Some(f64::from(right - left) / scale)
+}
+
+/// The width a window is looked for under ([`Beside::under`]), from the one
+/// `kept` so far and the one the Island rests in `now`.
+///
+/// It never gets narrower while a window is under it. The Island that has
+/// stepped aside has no width at all, and the one called for a few seconds
+/// shows less than it would uncovered. Were its place to shrink with it, a
+/// window that reaches only the wider one would be no longer under it, it
+/// would come back at its full width, be covered, go, and so on without
+/// end (KD Tester, 26 December).
+#[must_use]
+pub fn kept_width(kept: Option<f64>, now: Option<f64>, covered: bool) -> Option<f64> {
+    match (kept, now) {
+        (Some(kept), Some(now)) if covered => Some(kept.max(now)),
+        (kept, now) => now.or(kept),
+    }
+}
+
+/// How far the pointer has to move, in DIP, before it is on an Island that
+/// came to where it already was.
+pub const CAME_UNDER_DIP: f64 = 4.0;
+
+/// Whether the pointer, which was at `from` when the Island came, has moved
+/// since, now that it is `at` (physical pixels). A hand that rests on a
+/// browser's tab must neither hold an Island that comes there for a few
+/// seconds nor open it.
+#[must_use]
+pub fn has_moved(from: (i32, i32), at: (i32, i32), scale: f64) -> bool {
+    let across = f64::from(at.0 - from.0).hypot(f64::from(at.1 - from.1));
+    across >= CAME_UNDER_DIP * scale
 }
 
 /// The widest the Island's surface gets: the panel (Figma 729:74138).
@@ -667,7 +698,7 @@ mod tests {
         // No surface has rested yet: 240 wide round the middle, 16 down.
         assert_eq!(bottom.under(None), at(840 - 8, 16 - 8, 1080 + 8, 60 + 8));
         // As wide as the pill last was.
-        assert_eq!(bottom.under(Some((900, 1020))), at(892, 8, 1028, 68));
+        assert_eq!(bottom.under(Some(120.0)), at(892, 8, 1028, 68));
         // At 150% everything is half as large again.
         let scaled = beside(
             at(0, 0, 1920, 1010),
@@ -697,22 +728,58 @@ mod tests {
 
     #[test]
     fn only_a_compact_surface_says_how_wide_the_island_is() {
+        assert_eq!(compact_width(&[(900, 1020)], (16, 60), 1.0), Some(120.0));
+        // A split: both pills and the gap.
         assert_eq!(
-            compact_span(&[(900, 1020)], (16, 60), 1.0),
-            Some((900, 1020))
+            compact_width(&[(820, 940), (952, 1100)], (16, 60), 1.0),
+            Some(280.0)
         );
-        // A split: both pills.
-        assert_eq!(
-            compact_span(&[(820, 940), (952, 1100)], (16, 60), 1.0),
-            Some((820, 1100))
+        assert_eq!(compact_width(&[(900, 1080)], (24, 90), 1.5), Some(120.0));
+        // The hover level and the panel are taller; gone, it has none.
+        assert_eq!(compact_width(&[(770, 1150)], (16, 124), 1.0), None);
+        assert_eq!(compact_width(&[], (0, 0), 1.0), None);
+    }
+
+    /// KD Tester's second fault: a split 400 wide, a window that reaches
+    /// 20 px into it. Going away must not make the window count for nothing.
+    #[test]
+    fn a_window_at_the_edge_of_a_wide_island_makes_it_step_aside_once() {
+        let screen = at(0, 0, 1920, 1080);
+        let beside = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
         );
-        // The hover level and the panel are taller.
-        assert_eq!(compact_span(&[(770, 1150)], (16, 124), 1.0), None);
-        assert_eq!(compact_span(&[], (0, 0), 1.0), None);
-        assert_eq!(
-            compact_span(&[(900, 1020)], (24, 90), 1.5),
-            Some((900, 1020))
-        );
+        let window = at(0, 0, 780, 600);
+        let covers = |width| beside.under(width).intersection(&window).is_some();
+
+        let wide = kept_width(None, Some(400.0), false);
+        assert!(covers(wide), "it reaches the split");
+        assert!(!covers(None), "and not an Island of the usual width");
+        // It has gone: no width. Then it is called, as one pill of 150.
+        let mut kept = wide;
+        for now in [None, Some(150.0), None, Some(150.0), None] {
+            kept = kept_width(kept, now, covers(kept));
+            assert!(covers(kept), "{now:?}: still under it");
+        }
+        // The window has gone: then it is as wide as it is.
+        assert_eq!(kept_width(kept, Some(150.0), false), Some(150.0));
+        assert_eq!(kept_width(kept, None, false), Some(400.0));
+        // A wider one counts at once, covered or not.
+        assert_eq!(kept_width(Some(150.0), Some(300.0), true), Some(300.0));
+    }
+
+    #[test]
+    fn a_pointer_the_island_came_to_is_on_it_only_once_it_has_moved() {
+        assert!(!has_moved((960, 20), (960, 20), 1.0));
+        assert!(!has_moved((960, 20), (962, 22), 1.0));
+        assert!(has_moved((960, 20), (964, 20), 1.0));
+        assert!(has_moved((960, 20), (957, 17), 1.0));
+        // 4 DIP at 150% is 6 px.
+        assert!(!has_moved((960, 20), (965, 20), 1.5));
+        assert!(has_moved((960, 20), (966, 20), 1.5));
     }
 
     #[test]

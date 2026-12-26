@@ -102,26 +102,32 @@ impl InTheWay {
     /// # Errors
     /// No thread, or Windows refused one of the events. Then nothing runs.
     pub fn start(glass: Rect, notify: impl Fn(bool) + Send + 'static) -> Result<Self> {
-        Self::begin(glass, Box::new(notify), false)
+        Self::begin(glass, Box::new(notify), false, false)
     }
 
     /// As [`Self::start`], for a place that decides only once a window has
     /// come to rest: while the user drags or sizes one, nothing is looked
-    /// at, and there is one look when it is let go.
+    /// at, and there is one look when it is let go. `over` is what the one
+    /// who starts it holds for true ([`over_now`]): `notify` hears of every
+    /// change from there, also of one before the watch's own first look.
     ///
     /// # Errors
     /// As [`Self::start`].
-    pub fn start_at_rest(glass: Rect, notify: impl Fn(bool) + Send + 'static) -> Result<Self> {
-        Self::begin(glass, Box::new(notify), true)
+    pub fn start_at_rest(
+        glass: Rect,
+        over: bool,
+        notify: impl Fn(bool) + Send + 'static,
+    ) -> Result<Self> {
+        Self::begin(glass, Box::new(notify), true, over)
     }
 
-    fn begin(glass: Rect, notify: Notify, at_rest: bool) -> Result<Self> {
+    fn begin(glass: Rect, notify: Notify, at_rest: bool, over: bool) -> Result<Self> {
         let glass = Arc::new(Mutex::new(glass));
         let shared = Arc::clone(&glass);
         let (ready, started) = mpsc::channel();
         std::thread::Builder::new()
             .name("in-the-way".into())
-            .spawn(move || run(shared, notify, at_rest, &ready))
+            .spawn(move || run(shared, notify, at_rest, over, &ready))
             .map_err(|err| Error::new(E_FAIL, err.to_string()))?;
         let thread = started
             .recv()
@@ -150,7 +156,13 @@ impl Drop for InTheWay {
     }
 }
 
-fn run(glass: Arc<Mutex<Rect>>, notify: Notify, at_rest: bool, ready: &mpsc::Sender<Result<u32>>) {
+fn run(
+    glass: Arc<Mutex<Rect>>,
+    notify: Notify,
+    at_rest: bool,
+    over: bool,
+    ready: &mpsc::Sender<Result<u32>>,
+) {
     let mut msg = MSG::default();
     // SAFETY: gives this thread its message queue, so nothing posted from
     // here on is lost; `msg` is a valid out-pointer.
@@ -158,7 +170,7 @@ fn run(glass: Arc<Mutex<Rect>>, notify: Notify, at_rest: bool, ready: &mpsc::Sen
     STATE.set(Some(State {
         glass,
         notify,
-        over: false,
+        over,
         pace: Pace::default(),
         timer: 0,
         at_rest,

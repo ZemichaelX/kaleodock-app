@@ -31,7 +31,8 @@ use std::sync::{Mutex, PoisonError};
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
     Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer,
-    compact_span, due, look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
+    compact_width, due, has_moved, look_again_after_ms, meeting_link, on_screen, screen_taken,
+    spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -179,6 +180,9 @@ struct Relay {
     app: Option<AppHandle>,
     /// The window's top left on screen, in physical pixels.
     origin: (i32, i32),
+    /// Where the pointer was when the Island came, and the scale, until it
+    /// has moved from there ([`came_to_it`]).
+    came_to: Option<((i32, i32), f64)>,
     /// Tells the page what the pointer did, in physical pixels from the
     /// window's top left.
     tell: Option<fn(&AppHandle, Input)>,
@@ -187,6 +191,7 @@ struct Relay {
 static RELAY: Mutex<Relay> = Mutex::new(Relay {
     app: None,
     origin: (0, 0),
+    came_to: None,
     tell: None,
 });
 
@@ -202,16 +207,15 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
     STATE.with(|cell| cell.try_borrow_mut().ok().map(|mut state| work(&mut state)))
 }
 
-/// Where a window is under the Island (physical pixels): the compact
-/// Island's place and 8 around it, as wide as the compact surface last
-/// rested (`island_aside`). None before the dock is placed.
-pub fn under() -> Option<Rect> {
-    with(|state| {
-        let beside = state.area?;
-        let across = compact_span(&state.spans, state.rows, beside.scale);
-        Some(beside.under(across))
-    })
-    .flatten()
+/// Where the Island is beside the dock; none before the dock is placed.
+pub fn beside() -> Option<Beside> {
+    with(|state| state.area).flatten()
+}
+
+/// How wide the compact Island rests now, in DIP; none while it does not
+/// (`island_aside` keeps the last).
+pub fn width() -> Option<f64> {
+    with(|state| compact_width(&state.spans, state.rows, state.area?.scale)).flatten()
 }
 
 /// The strip at the top edge of the Island's screen, or none with the
@@ -559,6 +563,15 @@ pub fn pointer_input(input: Input) {
         return;
     };
     let within = |at: (i32, i32)| (at.0 - left, at.1 - top);
+    let came = came_to_it(input);
+    if came == Came::Still {
+        return;
+    }
+    if let (Came::Pressed, Input::Press { at, touch, .. }) = (came, input) {
+        // The page has heard of no pointer yet: first where it is.
+        let at = within(at);
+        tell(&app, Input::Move { at, touch });
+    }
     let input = match input {
         Input::Move { at, touch } => Input::Move {
             at: within(at),
@@ -588,6 +601,45 @@ pub fn pointer_input(input: Input) {
     tell(&app, input);
 }
 
+/// What the pointer is to an Island that came to where it already was.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Came {
+    /// It has not moved since: it is not on the Island.
+    Still,
+    /// Its first word is a press, which is meant for what is seen there.
+    Pressed,
+    /// It moved, or was not there: as ever.
+    Moved,
+}
+
+/// A pointer that only lies where the Island came is not on it until it has
+/// moved by `CAME_UNDER_DIP`: it neither holds the Island nor opens it, and
+/// its wheel does not turn the volume. Else a hand resting on a browser's
+/// tab would keep the Island there for good.
+fn came_to_it(input: Input) -> Came {
+    relay(|relay| {
+        let Some((from, scale)) = relay.came_to else {
+            return Came::Moved;
+        };
+        let came = match input {
+            Input::Move { at, touch: false } if !has_moved(from, at, scale) => Came::Still,
+            Input::Leave | Input::Wheel { .. } => Came::Still,
+            Input::Press { .. } => Came::Pressed,
+            Input::Move { .. } | Input::Release { .. } => Came::Moved,
+        };
+        if came != Came::Still {
+            relay.came_to = None;
+        }
+        came
+    })
+}
+
+/// The Island comes now: where the pointer is as it does.
+fn comes() {
+    let scale = with(|state| state.area.map(|area| area.scale)).flatten();
+    relay(|relay| relay.came_to = Some((popup::pointer(), scale.unwrap_or(1.0))));
+}
+
 /// The page's word: the pointer may be taken on `parts` (physical pixels
 /// from the window's top left; none while nothing shows). The page gives
 /// only what it draws now and will still draw once it has settled;
@@ -597,7 +649,15 @@ pub fn pointer_input(input: Input) {
     reason = "called by the island_hit command, which the lead adds (docs/island-hover.md)"
 )]
 pub fn hit(parts: Vec<Part>, resting: bool) {
-    with(|state| state.parts = parts);
+    // Also one that comes back before its window was hidden.
+    let first = with(|state| {
+        let first = state.parts.is_empty() && !parts.is_empty();
+        state.parts = parts;
+        first
+    });
+    if first == Some(true) {
+        comes();
+    }
     cover(resting);
 }
 
@@ -1047,9 +1107,12 @@ fn refresh() {
     }
     with(|state| state.shown = show);
     if show {
+        comes();
         popup::show(hwnd);
         info!("island: shown");
         watch_behind();
+        // Its surface may have come to rest before its window showed.
+        crate::island_aside::placed();
     } else {
         // F6's ask is over with the Island it asked for.
         if with(|state| std::mem::take(&mut state.asked)) == Some(Asked::ByKeys) {

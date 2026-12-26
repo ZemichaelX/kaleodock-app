@@ -38,7 +38,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor};
+use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor, kept_width};
 use kaleo_core::win::in_the_way::{self, InTheWay};
 use kaleo_core::win::sensor::PointerSensor;
 use tauri::AppHandle;
@@ -59,6 +59,9 @@ struct State {
     /// A window is under the compact Island; `None` while nothing watches.
     covered: Option<bool>,
     watch: Option<InTheWay>,
+    /// How wide the compact Island is taken to be, in DIP
+    /// (`kaleo_core::island::kept_width`).
+    width: Option<f64>,
     by: ByHand,
     told: Option<IslandWay>,
 }
@@ -162,12 +165,22 @@ pub fn way() -> IslandWay {
 /// The Island's place changed: the dock moved, another scale, or the
 /// compact surface rests somewhere else. Main thread.
 pub fn placed() {
+    let now = crate::island::width();
+    with(|state| state.width = kept_width(state.width, now, state.covered == Some(true)));
+    let under = under();
     with(|state| {
-        if let (Some(watch), Some(under)) = (&state.watch, crate::island::under()) {
+        if let (Some(watch), Some(under)) = (&state.watch, under) {
             watch.set_glass(under);
         }
     });
     settle();
+}
+
+/// Where a window is under the Island, in physical pixels; none before the
+/// dock is placed.
+fn under() -> Option<Rect> {
+    let width = with(|state| state.width).flatten();
+    crate::island::beside().map(|beside| beside.under(width))
 }
 
 /// A dock on the top edge came in after it had been away (`true`), or
@@ -210,7 +223,7 @@ fn settle() {
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;
     };
-    let under = crate::island::under();
+    let under = under();
     let wanted = with(|state| state.mode == IslandMode::Automatic && state.waits) == Some(true);
     let watching = with(|state| state.watch.is_some()) == Some(true);
     match (wanted, watching, under) {
@@ -219,7 +232,7 @@ fn settle() {
             // window and then take it away.
             let covered = in_the_way::over_now(under);
             let handle = app.clone();
-            let watch = InTheWay::start_at_rest(under, move |over| {
+            let watch = InTheWay::start_at_rest(under, covered, move |over| {
                 let _ = handle.run_on_main_thread(move || covered_changed(over));
             });
             match watch {
