@@ -66,9 +66,16 @@ fn registry() -> Vec<LibraryWidget> {
         .collect()
 }
 
+/// Every kind on offer that has a dock tile, for Edit dock.
+#[cfg(windows)]
+pub fn docking() -> Vec<WidgetKind> {
+    let docks = registry().into_iter().filter(|widget| widget.docks);
+    docks.map(|widget| widget.kind).collect()
+}
+
 /// The registry's own kind for the one the page names, if it is on offer.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn kind_of(kind: WidgetKind) -> Option<Kind> {
+pub fn kind_of(kind: WidgetKind) -> Option<Kind> {
     Kind::ALL
         .into_iter()
         .find(|known| known.offered() && WidgetKind::from(*known) == kind)

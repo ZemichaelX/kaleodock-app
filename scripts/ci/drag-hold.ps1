@@ -593,7 +593,7 @@ function Test-HiddenDock([string]$Edge) {
         # Whether the hidden dock's strip is under that point at all.
         Note "the hidden dock: $([KaleoCi.DropProbe]::Place((Get-DockHwnd)))"
     }
-    # Longer than the dock waits before it hides again (800 ms), three
+    # Longer than the dock waits before it hides again (300 ms), eight
     # times over.
     $left = 0
     $clock.Restart()

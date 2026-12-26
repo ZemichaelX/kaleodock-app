@@ -1,10 +1,11 @@
 //! Windows' media session (`Windows.Media.Control`): what is playing in
-//! the app Windows calls current, its cover, and play, pause and skip. The
+//! the app Windows calls current, or in the one that plays where that one is
+//! paused, its cover, and play, pause and skip. The
 //! same source as the media card in Windows' own quick settings; no admin
 //! rights and nothing online.
 //!
 //! Windows calls back on its own threads; the callbacks only call their
-//! [`Wake`], and the owner reads again on its thread. Dropped: no more
+//! [`Tell`], and the owner reads again on its thread. Dropped: no more
 //! callbacks.
 //!
 //! Every question waits [`ANSWER_WITHIN`] at most ([`within`], KD-217). A
@@ -27,17 +28,29 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Foundation::ERROR_TIMEOUT;
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat24bppBGR, IWICImagingFactory,
+    WICBitmapInterpolationModeFant, WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{Error, Result, RuntimeType};
 use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
-use crate::media::{ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Track, answered_within, span_ms};
+use crate::media::cover::LOOK;
+use crate::media::{
+    ANSWER_WITHIN, BETWEEN, Controls, Player, Playing, SILENT_FOR, Tell, Track, Word,
+    answered_within, shown, span_ms,
+};
 use crate::moments::{Press, Pressed, Stands, sends};
 use crate::outside;
 use crate::recycle_bin::unix_ms;
-use crate::tray::Wake;
 
 /// The largest cover read, in bytes; a bigger one is left out.
 const MOST_ART: u64 = 4 * 1024 * 1024;
+
+/// A cover: its bytes and their type.
+pub type Picture = (Vec<u8>, String);
 
 /// What a question to Windows came to.
 enum Answer<T> {
@@ -85,33 +98,50 @@ fn within<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Answer
 /// The media sessions, watched.
 pub struct Media {
     manager: Manager,
-    wake: Wake,
+    tell: Tell,
     tokens: (i64, i64),
-    /// The current session and its three watches.
-    current: Mutex<Option<Watched>>,
+    /// The players watched, and which of them is shown.
+    players: Mutex<Players>,
     /// The player that gave no answer, and when: not asked again until
     /// [`SILENT_FOR`] has gone by.
     silent: Mutex<Option<(String, Instant)>>,
 }
 
+#[derive(Default)]
+struct Players {
+    watched: Vec<Watched>,
+    shown: Option<Session>,
+    /// Since when the one shown says it opens or changes.
+    between: Option<Instant>,
+}
+
+/// A player and its watches: of the one that is shown the song, play and
+/// pause, and the position; of the others only play and pause, to hear
+/// which one plays.
 struct Watched {
     session: Session,
-    tokens: [i64; 3],
+    shown: bool,
+    playback: i64,
+    song: Option<i64>,
+    position: Option<i64>,
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        let [media, playback, timeline] = self.tokens;
-        let _ = self.session.RemoveMediaPropertiesChanged(media);
-        let _ = self.session.RemovePlaybackInfoChanged(playback);
-        let _ = self.session.RemoveTimelinePropertiesChanged(timeline);
+        let _ = self.session.RemovePlaybackInfoChanged(self.playback);
+        if let Some(song) = self.song {
+            let _ = self.session.RemoveMediaPropertiesChanged(song);
+        }
+        if let Some(position) = self.position {
+            let _ = self.session.RemoveTimelinePropertiesChanged(position);
+        }
     }
 }
 
 impl Drop for Media {
     fn drop(&mut self) {
-        if let Ok(mut current) = self.current.lock() {
-            current.take();
+        if let Ok(mut players) = self.players.lock() {
+            players.watched.clear();
         }
         let _ = self.manager.RemoveCurrentSessionChanged(self.tokens.0);
         let _ = self.manager.RemoveSessionsChanged(self.tokens.1);
@@ -122,107 +152,167 @@ impl Media {
     /// Starts watching. Blocks while Windows answers (a few milliseconds,
     /// [`ANSWER_WITHIN`] at most): call it on the owner's thread, which
     /// needs COM.
-    pub fn new(wake: &Wake) -> Result<Self> {
+    pub fn new(tell: &Tell) -> Result<Self> {
         let manager = match within(Manager::RequestAsync()) {
             Answer::Got(manager) => manager,
             Answer::Failed(err) => return Err(err),
             Answer::None => return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult())),
         };
-        let changed = Wake::clone(wake);
+        let changed = Tell::clone(tell);
         let current = manager.CurrentSessionChanged(&TypedEventHandler::<
             Manager,
             CurrentSessionChangedEventArgs,
         >::new(move |_, _| {
-            changed();
+            changed(Word::Current);
             Ok(())
         }))?;
-        let changed = Wake::clone(wake);
+        let changed = Tell::clone(tell);
         let sessions = manager.SessionsChanged(&TypedEventHandler::<
             Manager,
             SessionsChangedEventArgs,
         >::new(move |_, _| {
-            changed();
+            changed(Word::Players);
             Ok(())
         }))?;
         let media = Self {
             manager,
-            wake: Wake::clone(wake),
+            tell: Tell::clone(tell),
             tokens: (current, sessions),
-            current: Mutex::new(None),
+            players: Mutex::default(),
             silent: Mutex::new(None),
         };
         media.follow();
         Ok(media)
     }
 
-    /// Watches the session Windows calls current now, if it changed.
-    pub fn follow(&self) {
-        let now = self.manager.GetCurrentSession().ok();
-        let Ok(mut current) = self.current.lock() else {
-            return;
-        };
-        let same = match (&now, current.as_ref()) {
-            (Some(now), Some(watched)) => *now == watched.session,
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            return;
+    /// Watches the players Windows has now, and picks the one to show
+    /// ([`shown`]). Says whether that is another one than before.
+    pub fn follow(&self) -> bool {
+        let current = self.manager.GetCurrentSession().ok();
+        let mut sessions: Vec<Session> = self
+            .manager
+            .GetSessions()
+            .map(|sessions| sessions.into_iter().collect())
+            .unwrap_or_default();
+        if let Some(current) = &current
+            && !sessions.contains(current)
+        {
+            sessions.push(current.clone());
         }
-        *current = now.and_then(|session| self.watch(session));
+        let Ok(mut players) = self.players.lock() else {
+            return false;
+        };
+        let stands: Vec<Player> = sessions
+            .iter()
+            .map(|session| {
+                let status = status_of(session);
+                Player {
+                    playing: status == Some(Status::Playing),
+                    between: matches!(status, Some(Status::Changing | Status::Opened)),
+                    current: current.as_ref() == Some(session),
+                }
+            })
+            .collect();
+        let last = players.shown.as_ref().and_then(|shown| {
+            // A new session of the same app takes the old one's place.
+            sessions
+                .iter()
+                .position(|session| session == shown)
+                .or_else(|| {
+                    let source = source_of(shown);
+                    sessions
+                        .iter()
+                        .position(|session| source_of(session) == source)
+                })
+        });
+        let now = Instant::now();
+        players.between = last
+            .filter(|at| stands[*at].between)
+            .map(|_| players.between.unwrap_or(now));
+        let patient = players.between.is_some_and(|since| now < since + BETWEEN);
+        let at = shown(&stands, last, patient);
+        if at != last {
+            players.between = None;
+        }
+        let mut before = std::mem::take(&mut players.watched);
+        for (index, session) in sessions.iter().enumerate() {
+            let shown = Some(index) == at;
+            let watched = before
+                .iter()
+                .position(|old| old.session == *session && old.shown == shown)
+                .map(|old| before.swap_remove(old))
+                .or_else(|| self.watch(session.clone(), shown));
+            players.watched.extend(watched);
+        }
+        let now = at.map(|at| sessions.swap_remove(at));
+        let another = now != players.shown;
+        players.shown = now;
+        another
     }
 
-    fn watch(&self, session: Session) -> Option<Watched> {
-        let changed = Wake::clone(&self.wake);
-        let media = session
-            .MediaPropertiesChanged(
-                &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
-                    changed();
-                    Ok(())
-                }),
-            )
-            .ok()?;
-        let changed = Wake::clone(&self.wake);
+    /// When the players have to be looked at again without a word from
+    /// Windows: the one shown says for too long that it opens or changes.
+    /// `None` for no need, and once that was done.
+    #[must_use]
+    pub fn again(&self, now: Instant) -> Option<Instant> {
+        let since = self.players.lock().ok()?.between?;
+        Some(since + BETWEEN).filter(|at| *at > now)
+    }
+
+    fn watch(&self, session: Session, shown: bool) -> Option<Watched> {
+        let changed = Tell::clone(&self.tell);
         let playback = session
             .PlaybackInfoChanged(
                 &TypedEventHandler::<Session, PlaybackInfoChangedEventArgs>::new(move |_, _| {
-                    changed();
+                    changed(Word::Playback);
                     Ok(())
                 }),
             )
             .ok()?;
-        let changed = Wake::clone(&self.wake);
-        let timeline = session
+        let mut watched = Watched {
+            session,
+            shown,
+            playback,
+            song: None,
+            position: None,
+        };
+        if !shown {
+            return Some(watched);
+        }
+        let changed = Tell::clone(&self.tell);
+        watched.song = watched
+            .session
+            .MediaPropertiesChanged(
+                &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
+                    changed(Word::Song);
+                    Ok(())
+                }),
+            )
+            .ok();
+        let changed = Tell::clone(&self.tell);
+        watched.position = watched
+            .session
             .TimelinePropertiesChanged(&TypedEventHandler::<
                 Session,
                 TimelinePropertiesChangedEventArgs,
             >::new(move |_, _| {
-                changed();
+                changed(Word::Position);
                 Ok(())
             }))
-            .ok()?;
-        Some(Watched {
-            session,
-            tokens: [media, playback, timeline],
-        })
+            .ok();
+        Some(watched)
     }
 
+    /// The player that is shown.
     fn session(&self) -> Option<Session> {
-        self.current
-            .lock()
-            .ok()?
-            .as_ref()
-            .map(|watched| watched.session.clone())
+        self.players.lock().ok()?.shown.clone()
     }
 
     /// What the player says about its song. A player that gives no answer
     /// is left alone for [`SILENT_FOR`], so that each of its reports
     /// doesn't cost another wait: its song is missing meanwhile.
     fn properties(&self, session: &Session) -> Option<Properties> {
-        let source = session
-            .SourceAppUserModelId()
-            .map(|text| text.to_string())
-            .unwrap_or_default();
+        let source = source_of(session);
         let mut silent = self.silent.lock().ok()?;
         if let Some((player, since)) = silent.as_ref()
             && *player == source
@@ -238,7 +328,6 @@ impl Media {
             Answer::Failed(_) => None,
             Answer::None => {
                 tracing::warn!(
-                    player = %source,
                     "now playing: this player gave no answer about its song; left alone for a while"
                 );
                 *silent = Some((source, Instant::now()));
@@ -247,97 +336,53 @@ impl Media {
         }
     }
 
-    /// What is playing now; `None` when no app reports anything.
+    /// What is playing now, and with `cover` the song's cover as well: its
+    /// bytes and their type ("image/png"). Both from one answer, so a cover
+    /// is never another song's. `None` when no app reports anything.
     #[must_use]
-    pub fn now(&self) -> Option<Playing> {
+    pub fn read(&self, cover: bool) -> Option<(Playing, Option<Picture>)> {
         let session = self.session()?;
         let properties = self.properties(&session)?;
-        let title = properties
-            .Title()
-            .map(|text| outside::words(text.to_string()))
-            .unwrap_or_default();
-        if title.is_empty() {
-            return None;
-        }
-        let artist = properties
-            .Artist()
-            .map(|text| outside::words(text.to_string()))
-            .unwrap_or_default();
-        let source = session
-            .SourceAppUserModelId()
-            .map(|text| text.to_string())
-            .unwrap_or_default();
-        let info = session.GetPlaybackInfo().ok();
-        let controls = info.as_ref().and_then(|info| info.Controls().ok());
-        let enabled = |read: fn(&Buttons) -> Result<bool>| {
-            controls
-                .as_ref()
-                .is_some_and(|controls| read(controls).unwrap_or(false))
-        };
-        let timeline = session.GetTimelineProperties().ok();
-        let span = |read: fn(&Timeline) -> Result<TimeSpan>| {
-            timeline
-                .as_ref()
-                .and_then(|timeline| read(timeline).ok())
-                .map_or(0, |span| span_ms(span.Duration))
-        };
-        let start = span(Timeline::StartTime);
-        let end = span(Timeline::EndTime);
-        let position = span(Timeline::Position);
-        let sampled = timeline
-            .as_ref()
-            .and_then(|timeline| timeline.LastUpdatedTime().ok())
-            .map_or(0, |time| {
-                unix_ms(u64::try_from(time.UniversalTime).unwrap_or(0))
-            });
-        Some(Playing {
-            track: Track {
-                title,
-                artist,
-                source,
-            },
-            playing: info
-                .as_ref()
-                .and_then(|info| info.PlaybackStatus().ok())
-                .is_some_and(|status| status == Status::Playing),
-            controls: Controls {
-                previous: enabled(Buttons::IsPreviousEnabled),
-                next: enabled(Buttons::IsNextEnabled),
-                toggle: enabled(Buttons::IsPlayPauseToggleEnabled)
-                    || enabled(Buttons::IsPlayEnabled)
-                    || enabled(Buttons::IsPauseEnabled),
-            },
-            position_ms: position.saturating_sub(start),
-            duration_ms: end.saturating_sub(start),
-            sampled_ms: sampled,
+        let playing = playing(&session, &properties)?;
+        let picture = if cover { picture(&properties) } else { None };
+        Some((playing, picture))
+    }
+
+    /// How many players Windows has, for the log.
+    #[must_use]
+    pub fn players(&self) -> u32 {
+        self.manager
+            .GetSessions()
+            .and_then(|players| players.Size())
+            .unwrap_or(0)
+    }
+
+    /// Moves the song that is shown to `ms`. False where the player doesn't
+    /// take it.
+    pub fn seek(&self, ms: u64) -> bool {
+        let ticks = i64::try_from(ms.saturating_mul(10_000)).unwrap_or(i64::MAX);
+        self.session().is_some_and(|session| {
+            within(session.TryChangePlaybackPositionAsync(ticks))
+                .got()
+                .unwrap_or(false)
         })
     }
 
-    /// The current track's cover: its bytes and their type ("image/png").
-    #[must_use]
-    pub fn art(&self) -> Option<(Vec<u8>, String)> {
-        let session = self.session()?;
-        let properties = self.properties(&session)?;
-        let stream = within(properties.Thumbnail().ok()?.OpenReadAsync()).got()?;
-        let size = stream
-            .Size()
-            .ok()
-            .filter(|size| (1..=MOST_ART).contains(size))?;
-        let kind = stream
-            .ContentType()
-            .map(|text| text.to_string())
-            .unwrap_or_default();
-        let reader = DataReader::CreateDataReader(&stream).ok()?;
-        let count = u32::try_from(size).ok()?;
-        let loaded = within(reader.LoadAsync(count)).got()?;
-        let mut bytes = vec![0; usize::try_from(loaded).ok()?];
-        reader.ReadBytes(&mut bytes).ok()?;
-        let kind = if kind.starts_with("image/") {
-            kind
-        } else {
-            sniff(&bytes).to_owned()
-        };
-        Some((bytes, kind))
+    /// The same watches on a manager Windows gives anew, for when what this
+    /// one says looks stale (KD-420). A player that gave no answer stays
+    /// left alone.
+    pub fn anew(&self) -> Result<Self> {
+        let media = Self::new(&self.tell)?;
+        // The one shown stays the one shown, where nothing plays now.
+        let last = self.session();
+        if let Ok(mut players) = media.players.lock() {
+            players.shown = last;
+        }
+        media.follow();
+        if let (Ok(mut to), Ok(from)) = (media.silent.lock(), self.silent.lock()) {
+            to.clone_from(&from);
+        }
+        Ok(media)
     }
 
     /// The session of the app `source` (Windows' id for it), wherever it
@@ -389,17 +434,152 @@ impl Media {
         }
     }
 
-    pub fn next(&self) {
-        if let Some(session) = self.session() {
-            let _ = within(session.TrySkipNextAsync());
-        }
+    /// The next song, or the one before (`back`). False only where the
+    /// player says it didn't take it: without an answer in time it may
+    /// still do it.
+    pub fn skip(&self, back: bool) -> bool {
+        let Some(session) = self.session() else {
+            return false;
+        };
+        let sent = if back {
+            session.TrySkipPreviousAsync()
+        } else {
+            session.TrySkipNextAsync()
+        };
+        !matches!(within(sent), Answer::Got(false) | Answer::Failed(_))
     }
+}
 
-    pub fn previous(&self) {
-        if let Some(session) = self.session() {
-            let _ = within(session.TrySkipPreviousAsync());
-        }
+/// The player's id with Windows.
+fn source_of(session: &Session) -> String {
+    session
+        .SourceAppUserModelId()
+        .map(|text| text.to_string())
+        .unwrap_or_default()
+}
+
+fn status_of(session: &Session) -> Option<Status> {
+    session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .ok()
+}
+
+/// What a player says of its song.
+fn playing(session: &Session, properties: &Properties) -> Option<Playing> {
+    let title = properties
+        .Title()
+        .map(|text| outside::words(text.to_string()))
+        .unwrap_or_default();
+    if title.is_empty() {
+        return None;
     }
+    let artist = properties
+        .Artist()
+        .map(|text| outside::words(text.to_string()))
+        .unwrap_or_default();
+    let source = session
+        .SourceAppUserModelId()
+        .map(|text| text.to_string())
+        .unwrap_or_default();
+    let info = session.GetPlaybackInfo().ok();
+    let controls = info.as_ref().and_then(|info| info.Controls().ok());
+    let enabled = |read: fn(&Buttons) -> Result<bool>| {
+        controls
+            .as_ref()
+            .is_some_and(|controls| read(controls).unwrap_or(false))
+    };
+    let timeline = session.GetTimelineProperties().ok();
+    let span = |read: fn(&Timeline) -> Result<TimeSpan>| {
+        timeline
+            .as_ref()
+            .and_then(|timeline| read(timeline).ok())
+            .map_or(0, |span| span_ms(span.Duration))
+    };
+    let start = span(Timeline::StartTime);
+    let end = span(Timeline::EndTime);
+    let position = span(Timeline::Position);
+    let sampled = timeline
+        .as_ref()
+        .and_then(|timeline| timeline.LastUpdatedTime().ok())
+        .map_or(0, |time| {
+            unix_ms(u64::try_from(time.UniversalTime).unwrap_or(0))
+        });
+    Some(Playing {
+        track: Track {
+            title,
+            artist,
+            source,
+        },
+        playing: info
+            .as_ref()
+            .and_then(|info| info.PlaybackStatus().ok())
+            .is_some_and(|status| status == Status::Playing),
+        controls: Controls {
+            previous: enabled(Buttons::IsPreviousEnabled),
+            next: enabled(Buttons::IsNextEnabled),
+            toggle: enabled(Buttons::IsPlayPauseToggleEnabled)
+                || enabled(Buttons::IsPlayEnabled)
+                || enabled(Buttons::IsPauseEnabled),
+        },
+        position_ms: position.saturating_sub(start),
+        duration_ms: end.saturating_sub(start),
+        sampled_ms: sampled,
+    })
+}
+
+/// The song's cover as the player gives it now.
+fn picture(properties: &Properties) -> Option<Picture> {
+    let stream = within(properties.Thumbnail().ok()?.OpenReadAsync()).got()?;
+    let size = stream
+        .Size()
+        .ok()
+        .filter(|size| (1..=MOST_ART).contains(size))?;
+    let kind = stream
+        .ContentType()
+        .map(|text| text.to_string())
+        .unwrap_or_default();
+    let reader = DataReader::CreateDataReader(&stream).ok()?;
+    let count = u32::try_from(size).ok()?;
+    let loaded = within(reader.LoadAsync(count)).got()?;
+    let mut bytes = vec![0; usize::try_from(loaded).ok()?];
+    reader.ReadBytes(&mut bytes).ok()?;
+    let kind = if kind.starts_with("image/") {
+        kind
+    } else {
+        sniff(&bytes).to_owned()
+    };
+    Some((bytes, kind))
+}
+
+/// A picture made as small as [`grey_logo`](crate::media::cover::grey_logo)
+/// takes it; `None` for one Windows can't read. For a thread with COM.
+#[must_use]
+pub fn small(bytes: &[u8]) -> Option<Vec<u8>> {
+    let side = u32::try_from(LOOK).ok()?;
+    // SAFETY: plain creation on a thread with COM.
+    let factory: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    // SAFETY: the stream copies the slice.
+    let stream = unsafe { SHCreateMemStream(Some(bytes)) }?;
+    // SAFETY: a live stream, which the decoder holds.
+    let decoder = unsafe {
+        factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+    }
+    .ok()?;
+    // SAFETY: the first frame of a live decoder.
+    let frame = unsafe { decoder.GetFrame(0) }.ok()?;
+    // SAFETY: a plain call on a live factory.
+    let scaler = unsafe { factory.CreateBitmapScaler() }.ok()?;
+    // SAFETY: a live source, which the scaler holds.
+    unsafe { scaler.Initialize(&frame, side, side, WICBitmapInterpolationModeFant) }.ok()?;
+    // SAFETY: a static format and a live source.
+    let plain = unsafe { WICConvertBitmapSource(&GUID_WICPixelFormat24bppBGR, &scaler) }.ok()?;
+    let mut pixels = vec![0; LOOK * LOOK * 3];
+    // SAFETY: all of it, into a buffer of `side` rows of `side * 3` bytes
+    // that outlives the call.
+    unsafe { plain.CopyPixels(std::ptr::null(), side * 3, &mut pixels) }.ok()?;
+    Some(pixels)
 }
 
 /// An image's type from its first bytes, for apps that don't say.
@@ -412,5 +592,45 @@ fn sniff(bytes: &[u8]) -> &'static str {
         "image/webp"
     } else {
         "image/jpeg"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::cover::grey_logo;
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+    /// A picture file of 300 by 300.
+    fn file(pixel: impl Fn(i64, i64) -> [u8; 3]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 300, 300);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let pixels: Vec<u8> = (0..300)
+            .flat_map(|y| (0..300).map(move |x| (x, y)))
+            .flat_map(|(x, y)| pixel(x, y))
+            .collect();
+        if let Ok(mut writer) = encoder.write_header() {
+            let _ = writer.write_image_data(&pixels);
+        }
+        out
+    }
+
+    #[test]
+    fn windows_makes_a_cover_small_enough_to_look_at() {
+        // SAFETY: plain call on the test's own thread.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let logo = file(|x, y| {
+            if (x - 150).pow(2) + (y - 150).pow(2) < 90 * 90 {
+                [255; 3]
+            } else {
+                [83; 3]
+            }
+        });
+        assert!(small(&logo).is_some_and(|pixels| grey_logo(&pixels)));
+        let cover = file(|x, _| if x < 150 { [200, 30, 40] } else { [83; 3] });
+        assert!(small(&cover).is_some_and(|pixels| !grey_logo(&pixels)));
+        assert_eq!(small(b"no picture"), None);
     }
 }

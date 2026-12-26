@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-wake-at"
+description = "Enables the island_wake_at command without any pre-configured scope."
+commands.allow = ["island_wake_at"]
+
+[[permission]]
+identifier = "deny-island-wake-at"
+description = "Denies the island_wake_at command without any pre-configured scope."
+commands.deny = ["island_wake_at"]
