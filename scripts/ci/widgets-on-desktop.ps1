@@ -105,6 +105,7 @@ function Record([string]$Name, [scriptblock]$Body) {
     $script:unjudged = $null
     try {
         & $Body
+        if ($Covered.Count -and -not $script:unjudged) { Skip-Case "a window of Windows' own lies over $(($Covered | ForEach-Object { $Names[$_.kind] }) -join ', ')" }
         $result = if ($script:unjudged) { 'NOT JUDGED' } else { 'pass' }
         $results.Add([pscustomobject]@{ Case = $Name; Result = $result; Detail = "$script:unjudged" })
         Write-Host "$($result.ToUpperInvariant()) $Name"
@@ -155,9 +156,17 @@ $Placed = @(
     [pscustomobject]@{ id = 4; kind = 'date'; size = 'S'; x = 384; y = 384 }
     [pscustomobject]@{ id = 5; kind = 'quickNote'; size = 'S'; x = 564; y = 384 }
 )
-$Seen = 'WWWWW'; $Under = 'aaaaa'
-$Named = 'the clock, Memory, CPU, Date and Quick note'
-$Spots = [int[]]@($Placed | ForEach-Object { $_.x + $Sizes[$_.size][0] / 2; $_.y + $Sizes[$_.size][1] / 2 })
+# A window of Windows' own that clear-desk.ps1 couldn't close, each place as
+# "left,top,right,bottom": the widgets under it are left out, the others are
+# judged as ever, and no case counts as passed.
+$Names = @{ analogClock = 'the clock'; memory = 'Memory'; cpu = 'CPU'; date = 'Date'; quickNote = 'Quick note' }
+$Over = @("$env:KALEO_DESK_COVERED" -split ';' | Where-Object { $_ } | ForEach-Object { $l, $t, $r, $b = [int[]]($_ -split ','); [Drawing.Rectangle]::FromLTRB($l, $t, $r, $b) })
+$Covered = @($Placed | Where-Object { $one = [Drawing.Rectangle]::new($_.x, $_.y, $Sizes[$_.size][0], $Sizes[$_.size][1]); @($Over | Where-Object { $_.IntersectsWith($one) }).Count })
+$Judged = @($Placed | Where-Object { $_ -notin $Covered })
+if ($Covered.Count) { Write-Host "::warning::a window of Windows' own lies over $(($Covered | ForEach-Object { $Names[$_.kind] }) -join ', '): no case here can pass" }
+$Seen = 'W' * $Judged.Count; $Under = 'a' * $Judged.Count
+$Named = ($Judged | ForEach-Object { $Names[$_.kind] }) -join ', '
+$Spots = [int[]]@($Judged | ForEach-Object { $_.x + $Sizes[$_.size][0] / 2; $_.y + $Sizes[$_.size][1] / 2 })
 function Get-Look { [KaleoCi.OnDesktop]::Look($Spots, (Get-Widgets)) }
 
 # Windows lifts the desktop to right under the windows that are always on
@@ -185,7 +194,7 @@ function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000, [switch]$Typing
     if ($script:bare) {
         $now = Get-Picture
         try {
-            foreach ($one in $Placed) {
+            foreach ($one in $Judged) {
                 $part = [Drawing.Rectangle]::new($one.x + 12, $one.y + 12, $Sizes[$one.size][0] - 24, $Sizes[$one.size][1] - 24)
                 $off = [KaleoCi.OnDesktop]::Differs($script:bare, $now, $part)
                 if ($off -gt 0.3) {
@@ -217,17 +226,17 @@ function Invoke-Filmed([string]$What, [scriptblock]$Act) {
     & $Act
     Start-Sleep -Milliseconds 2500
     $film = [KaleoCi.OnDesktop]::Stop()
-    Write-Host "  $What (ms:clock Memory CPU Date note, $([KaleoCi.OnDesktop]::Looks) looks): $($film -join ' ')"
+    Write-Host "  $What (ms:$Named, $([KaleoCi.OnDesktop]::Looks) looks): $($film -join ' ')"
     return $film
 }
 function Assert-NoFlash([string]$What, [string[]]$Film) {
-    for ($spot = 0; $spot -lt $Placed.Count; $spot++) {
+    for ($spot = 0; $spot -lt $Judged.Count; $spot++) {
         $back = $false
         foreach ($one in $Film) {
             $ms, $kinds = $one -split ':'
             if ($kinds -eq 'end') { break }
             if ($kinds[$spot] -eq 'a') { $back = $true }
-            elseif ($back) { throw "$What`: widget $($spot + 1) flashed over a window $ms ms after the key" }
+            elseif ($back) { throw "$What`: $($Names[$Judged[$spot].kind]) flashed over a window $ms ms after the key" }
         }
     }
 }
@@ -430,7 +439,7 @@ try {
             $beside = [Drawing.Rectangle]::new(740, 470, 60, 60)
             if ([KaleoCi.OnDesktop]::Differs($before, $now, $beside) -lt 0.5) { Skip-Case 'Windows shows no desktop for Win+comma here' }
             else {
-                foreach ($one in $Placed) {
+                foreach ($one in $Judged) {
                     $part = [Drawing.Rectangle]::new($one.x + 12, $one.y + 12, $Sizes[$one.size][0] - 24, $Sizes[$one.size][1] - 24)
                     $off = [KaleoCi.OnDesktop]::Differs($script:bare, $now, $part)
                     Assert ($off -le 0.3) "$($one.kind) should be seen, $([int]($off * 100)) % of it is another colour"
