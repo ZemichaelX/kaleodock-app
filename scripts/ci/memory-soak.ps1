@@ -180,6 +180,44 @@ function Click-Control([string]$Pattern, [switch]$Right) {
 # measure that on its own.
 $script:done = 0
 $script:missed = [ordered]@{ 'Control Center' = 0; previews = 0; menu = 0 }
+# Each miss: what, when, what it waited for, and (for the first few) what
+# the dock's log says about that round.
+$script:misses = [System.Collections.Generic.List[object]]::new()
+$MissesWithLog = 5
+function Add-Miss([string]$What, $Failure) {
+    $script:missed[$What]++
+    $script:misses.Add([pscustomobject]@{ What = $What; AtUtc = [DateTime]::UtcNow; Why = $Failure.Exception.Message; Log = @() })
+}
+# A log line's own time, UTC. $null: it has none.
+function Get-LogTime([string]$Line) {
+    $stamp = ($Line.Trim() -split '\s+', 2)[0]
+    $at = [DateTimeOffset]::MinValue
+    if (-not [DateTimeOffset]::TryParse($stamp, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at)) { return $null }
+    return $at.UtcDateTime
+}
+# When each recycle in the log began: its line comes 3 s (recycle.rs,
+# AFTER_WAIT) after the $ms it took.
+function Get-RecycleStarts([string[]]$Lines) {
+    foreach ($line in $Lines) {
+        if ($line -notmatch 'memory: recycled page process before=.* ms=(\d+)') { continue }
+        $took = [int]$Matches[1]
+        $at = Get-LogTime $line
+        if ($null -ne $at) { $at.AddMilliseconds(-3000 - $took) }
+    }
+}
+# One line for each miss, with the recycle nearest to it: a miss that only
+# ever stands beside one says what caused it.
+function Get-MissLines([object[]]$Misses, [DateTime[]]$Recycles, [DateTime]$Start) {
+    foreach ($miss in $Misses) {
+        $near = $Recycles | Sort-Object { [math]::Abs(($miss.AtUtc - $_).TotalSeconds) } | Select-Object -First 1
+        $beside = if ($null -eq $near) { 'no recycle in this run' } else {
+            $gap = ($miss.AtUtc - $near).TotalSeconds
+            [string]::Format([Globalization.CultureInfo]::InvariantCulture, 'the nearest recycle began {0:0.0} s {1}', [math]::Abs($gap), $(if ($gap -ge 0) { 'before' } else { 'after' }))
+        }
+        $minute = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.0}', (($miss.AtUtc - $Start).TotalSeconds - 30) / 60)
+        "- $($miss.What), minute $minute ($($miss.AtUtc.ToString('HH:mm:ss')) UTC): $($miss.Why); $beside"
+    }
+}
 $script:points = $null
 function Get-Center($Rect) {
     return [pscustomobject]@{ X = [int]($Rect.X + $Rect.Width / 2); Y = [int]($Rect.Y + $Rect.Height / 2) }
@@ -211,7 +249,7 @@ function Use-ControlCenter {
         Start-Sleep -Milliseconds 800
         Click-At $script:points.Network
         Wait-Until -TimeoutMs 3000 -What 'the Control Center closes' -Condition { -not (Test-PanelShown) } | Out-Null
-    } catch { $script:missed['Control Center']++ }
+    } catch { Add-Miss 'Control Center' $_ }
 }
 # The previews open as the pointer rests on an app with several windows
 # and close as it leaves. (A click while they show closes them, as on the
@@ -223,10 +261,7 @@ function Use-Previews {
         Start-Sleep -Milliseconds 800
         Move-Pointer 0 0
         Wait-Until -TimeoutMs 3000 -What 'the previews close' -Condition { -not (Test-PreviewsShown) } | Out-Null
-    } catch {
-        $script:missed['previews']++
-        if ($script:missed['previews'] -le 3) { Write-Host "  previews missed: $($_.Exception.Message)" }
-    }
+    } catch { Add-Miss 'previews' $_ }
 }
 function Use-Menu {
     try {
@@ -235,7 +270,7 @@ function Use-Menu {
         Start-Sleep -Milliseconds 500
         Send-Click 2 2
         Wait-Until -TimeoutMs 3000 -What 'the menu closes' -Condition { -not (Test-MenuShown) } | Out-Null
-    } catch { $script:missed['menu']++ }
+    } catch { Add-Miss 'menu' $_ }
 }
 function Use-Sweep {
     $win = Get-DockWindowRect
@@ -260,6 +295,8 @@ function Use-Automation([switch]$Collect) {
     }
 }
 function Use-Dock {
+    $logFrom = Get-LogLength
+    $before = $script:misses.Count
     switch ($Mode) {
         'active' { Use-ControlCenter; Use-Previews; Use-Menu; Use-Sweep }
         'probe-control-center' { Use-ControlCenter; Move-Pointer 0 0 }
@@ -272,6 +309,10 @@ function Use-Dock {
         'probe-uia-collected' { Use-Automation -Collect }
     }
     $script:done++
+    if ($script:misses.Count -gt $before -and $before -lt $MissesWithLog) {
+        $script:misses[$before].Log = @((Read-LogSince $logFrom) -split "`r?`n" |
+                Where-Object { $_ -match '\s(previews|menus|panels|popups|handoff|memory): |dock pointer|page process' } | Select-Object -Last 60)
+    }
 }
 
 # Least-squares slope of $Values over $Minutes, in units a minute, and its
@@ -568,10 +609,9 @@ if ($recycleRun) {
     $renderer = 'webview2 renderer'
     # A log line's time as the run's minute, on the readings' scale.
     function Get-LogMinute([string]$Line) {
-        $stamp = ($Line.Trim() -split '\s+', 2)[0]
-        $at = [DateTimeOffset]::MinValue
-        if (-not [DateTimeOffset]::TryParse($stamp, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at)) { return -1 }
-        return [math]::Round((($at.UtcDateTime - $clockUtc).TotalSeconds - 30) / 60, 1)
+        $at = Get-LogTime $Line
+        if ($null -eq $at) { return -1 }
+        return [math]::Round((($at - $clockUtc).TotalSeconds - 30) / 60, 1)
     }
     $events = foreach ($line in $script:logLines) {
         if ($line -match 'memory: page process settled at ([\d.]+) MB') {
@@ -677,6 +717,13 @@ $end = $samples[$samples.Count - 1]
 $per100 = if ($script:done -gt 0) { ($end.CommitMB - $first.CommitMB) * 100 / $script:done } else { 0 }
 $use = if ($Mode -eq 'idle') { 'Left alone.' } else {
     "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '). Committed memory from minute $([math]::Round(($first.AtSeconds - 30) / 60)) on: $('{0:+0.0;-0.0;0}' -f $per100) MB per 100 rounds."
+}
+if ($script:misses.Count) {
+    $use += "`n`nWhat was missed:`n`n$((Get-MissLines $script:misses @(Get-RecycleStarts $script:logLines) $clockUtc) -join "`n")"
+    foreach ($miss in ($script:misses | Where-Object { $_.Log.Count })) {
+        Write-Host "== the dock's log in the round that missed the $($miss.What) at $($miss.AtUtc.ToString('HH:mm:ss')) UTC"
+        $miss.Log | ForEach-Object { Write-Host "  $_" }
+    }
 }
 # The whole tree against the budget: at start, at 10 minutes and at the
 # end, idle and in use.
