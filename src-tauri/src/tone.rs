@@ -20,10 +20,11 @@
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
-//! before it shows: `look_behind` reads the screen where it will be, cell
-//! by cell, and `kaleo_core::glass::popup_look` chooses its tone and, where
-//! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
-//! its root (`data-tone`, `data-guarded`), over the default above.
+//! before it shows: `look_behind` (for a panel `read_behind`, beside its
+//! page's drawing) reads the screen where it will be, cell by cell, and
+//! `kaleo_core::glass::popup_look` chooses its tone and, where its texts
+//! can't be read otherwise, how much glass/guard. Its UI sets it on its root
+//! (`data-tone`, `data-guarded`), over the default above.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::glass::{PopupLook, ToneChoice, desk_look, popup_look};
-use kaleo_core::tone::{Reason, Tone};
+use kaleo_core::tone::{Linear, Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
 use kaleo_core::win::monitor::{self, primary_monitor};
@@ -539,17 +540,46 @@ pub fn cell(scale: f64) -> u32 {
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
 /// with guard. Where Windows' blur stays black, the popups that have it are
 /// solid as well (`popup_blur`). `what` is the popup's name: its own texts are the ones that
-/// have to be read there.
+/// have to be read there. Main thread, which stands still for the reading:
+/// two or three frames on a PC without a graphics card. A popup whose page
+/// has to draw meanwhile reads elsewhere (`read_behind`, then `take`).
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
-    if crate::solid::wanted() {
-        return GlassLook {
-            dark: current().is_dark(),
-            guard: 0,
-        };
-    }
+    solid_look().unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what)))
+}
+
+/// The look of every popup while the surfaces are solid: nothing behind it
+/// has to be read.
+pub fn solid_look() -> Option<GlassLook> {
+    crate::solid::wanted().then(|| GlassLook {
+        dark: current().is_dark(),
+        guard: 0,
+    })
+}
+
+/// What a popup's place on the screen was read as, and the look picked for
+/// it there.
+pub struct Seen {
+    cell: u32,
+    cells: Vec<Linear>,
+    look: GlassLook,
+}
+
+/// Nothing could be read: Windows' app theme with guard, which reads on
+/// anything.
+pub fn unread(scale: f64, what: &'static str) -> Seen {
+    pick(cell(scale), Vec::new(), what, Instant::now())
+}
+
+/// Reads the screen for the popup `what` at `rect`. Any thread; `take` has
+/// the rest.
+pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
     let started = Instant::now();
     let cell = cell(scale);
     let cells = screen::cells_in(rect, cell);
+    pick(cell, cells, what, started)
+}
+
+fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();
     let PopupLook { look, worst } =
@@ -569,6 +599,13 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
     };
+    Seen { cell, cells, look }
+}
+
+/// The popup `what` at `rect` takes the look that was `seen` for it. Main
+/// thread.
+pub fn take(rect: Rect, what: &'static str, seen: Seen) -> GlassLook {
+    let Seen { cell, cells, look } = seen;
     let look = crate::popup_blur::look(what, look);
     crate::popup_blur::behind(what, rect, cell, cells, look);
     look

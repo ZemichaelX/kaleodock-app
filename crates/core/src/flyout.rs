@@ -292,8 +292,135 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
+/// What a panel that is drawn but still hidden waits for: the screen behind
+/// it is read while its page draws it in a guessed look, and it shows once
+/// both are done and the page has drawn it in the look that was read
+/// (KD-428). Times are from the panel's opening.
+#[derive(Debug, Clone, Copy)]
+pub struct Unseen<L> {
+    look: L,
+    read: Option<Duration>,
+    drawn: Option<(Duration, L)>,
+    relooked: bool,
+}
+
+impl<L: Copy + PartialEq> Unseen<L> {
+    /// In the look `guess` until what is behind it has been read.
+    pub fn guessed(guess: L) -> Self {
+        Self {
+            look: guess,
+            read: None,
+            drawn: None,
+            relooked: false,
+        }
+    }
+
+    /// In `look`, whatever is behind it.
+    pub fn known(look: L) -> Self {
+        Self {
+            read: Some(Duration::ZERO),
+            ..Self::guessed(look)
+        }
+    }
+
+    pub fn look(&self) -> L {
+        self.look
+    }
+
+    /// Nothing behind it has been read yet: its look is a guess.
+    pub fn is_guess(&self) -> bool {
+        self.read.is_none()
+    }
+
+    /// It takes `look` for another reason. `true`: the page has to hear it.
+    pub fn take(&mut self, look: L) -> bool {
+        let other = self.look != look;
+        self.look = look;
+        other
+    }
+
+    /// The screen behind it was read, `after` its opening, and asks for
+    /// `look`. `true`: not the guess, so the page has to hear it. Only the
+    /// first reading counts.
+    pub fn was_read(&mut self, after: Duration, look: L) -> bool {
+        if !self.is_guess() {
+            return false;
+        }
+        self.read = Some(after);
+        self.relooked = self.take(look);
+        self.relooked
+    }
+
+    /// The page has drawn it in `look`, `after` its opening.
+    pub fn was_drawn(&mut self, after: Duration, look: L) {
+        let first = self.drawn.map_or(after, |(first, _)| first);
+        self.drawn = Some((first, look));
+    }
+
+    /// It may show: nothing of it can be seen in another look than its own.
+    pub fn may_show(&self) -> bool {
+        !self.is_guess() && self.drawn.is_some_and(|(_, look)| look == self.look)
+    }
+
+    /// When the reading and the first drawing were done, and whether the
+    /// guess was wrong: for the log.
+    pub fn parts(&self) -> (Option<Duration>, Option<Duration>, bool) {
+        (self.read, self.drawn.map(|(first, _)| first), self.relooked)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_panel_shows_once_it_is_read_and_drawn_in_that_look() {
+        let ms = Duration::from_millis;
+        // The guess holds: whichever comes last shows it.
+        let mut panel = Unseen::guessed("light");
+        assert!(!panel.was_read(ms(40), "light"));
+        assert!(!panel.may_show());
+        panel.was_drawn(ms(50), "light");
+        assert!(panel.may_show());
+        let mut panel = Unseen::guessed("light");
+        panel.was_drawn(ms(50), "light");
+        assert!(!panel.may_show(), "still a guess");
+        assert!(!panel.was_read(ms(60), "light"));
+        assert!(panel.may_show());
+        assert_eq!(panel.parts(), (Some(ms(60)), Some(ms(50)), false));
+    }
+
+    #[test]
+    fn a_wrong_guess_is_never_shown() {
+        let ms = Duration::from_millis;
+        for drawn_first in [false, true] {
+            let mut panel = Unseen::guessed("light");
+            if drawn_first {
+                panel.was_drawn(ms(30), "light");
+            }
+            assert!(panel.was_read(ms(40), "dark"), "the page has to hear it");
+            assert!(!panel.may_show());
+            // The page's word from before it heard.
+            panel.was_drawn(ms(41), "light");
+            assert!(!panel.may_show());
+            panel.was_drawn(ms(45), "dark");
+            assert!(panel.may_show());
+            assert_eq!(panel.look(), "dark");
+            // A second reading, too late, changes nothing.
+            assert!(!panel.was_read(ms(90), "light"));
+            assert!(panel.may_show());
+        }
+    }
+
+    #[test]
+    fn a_panel_with_nothing_to_read_waits_for_its_page_alone() {
+        let mut panel = Unseen::known("solid");
+        assert!(!panel.is_guess() && !panel.may_show());
+        panel.was_drawn(Duration::from_millis(30), "solid");
+        assert!(panel.may_show());
+        // It turned solid, or back, while it was drawn.
+        assert!(panel.take("glass"));
+        assert!(!panel.may_show());
+    }
+
     use super::*;
 
     const MONITOR: Rect = Rect {

@@ -337,13 +337,28 @@ where it opened, as long as there is room above.
 - Scripts that ask where a panel is get its card, not its window
   (`Get-WindowRect` in `scripts/ci/Win32.ps1`).
 
+**The screen is read while the page draws (KD-428).** A panel's tone comes
+from what is behind it, and reading that took 20 to 56 ms on the runner,
+before the page was told anything. Now a thread reads it while the page
+draws the panel in the last panel's look. The panel shows once both are done
+and the page has drawn it in the look that was read (`flyout::Unseen`): after
+a wrong guess the page is told the right look, changes to it without a
+transition while it is still invisible, and says so (`panel_drawn(…, look)`).
+If the reading takes longer than the page may (400 ms), the panel shows with
+guard in Windows' tone. The log has the parts: `panels: shown … ms=` from the
+click, `queued=` until the panel was opened, and from there `read=` and
+`page=` side by side; `relooked=true` is a wrong guess.
+
 The glitch job opens the notifications panel six times with Windows' answer
 held back 600 ms and 24 notifications long (`slow-notes=600` in the
 measurement build), then the Control Center, the clock and Hidden icons. It
 films each opening for a second and a half and fails when the card is on the
-screen later than 100 ms after the press, has a second size, moves its
+screen later than 100 ms after the press (a frame more on the film, which is
+50 ms coarse; exactly 100 ms from the click by the app's log), fades in
+through another tone than its own, has a second size, moves its
 bottom edge, or has its head, foot or shadow drawn anywhere but where the
-card is. What it can't tell it calls NOT JUDGED, which is red too.
+card is. The first opening is over a blue backdrop, where the card's edge can
+be told from what is behind it as it grows (KD-429). What it can't tell it calls NOT JUDGED, which is red too.
 
 Start search (`search.rs`, `src/search/Search.tsx`) is a panel too: the
 same popups window, renamed "Kaleo Dock search" while it holds search, with

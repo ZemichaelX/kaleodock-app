@@ -79,6 +79,16 @@
   border-radius: 20px;
 }
 
+/* Still invisible, and its look may change before it shows (KD-428): at
+   once, or its colours would still be on their way as it fades in. Start
+   search too, which is no .cc. */
+[data-stage="prepare"],
+[data-stage="prepare"] *,
+[data-stage="prepare"] *::before,
+[data-stage="prepare"] *::after {
+  transition: none !important;
+}
+
 .cc[data-stage="show"] {
   opacity: 1;
   transform: none;

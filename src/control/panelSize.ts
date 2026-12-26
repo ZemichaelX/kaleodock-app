@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { PanelCore, PanelView } from "../ipc/core";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { GlassLook, PanelCore, PanelView } from "../ipc/core";
 import { GLIDING } from "./gliding";
 
 // How big a panel is, told to the core (src-tauri/src/panel.rs), which
@@ -55,22 +55,35 @@ function glideMs(element: HTMLElement): number {
 }
 
 /** What a panel's size needs to know of it. */
-type Sized = Pick<PanelView, "seq" | "frame">;
+type Sized = Pick<PanelView, "seq" | "frame" | "look">;
 
 /**
  * Tells the core `panel`'s size once its own content is drawn (`ready`), a
  * frame after layout, when what was measured is what is painted; and again
- * whenever it changes. Give the ref to the panel's card.
+ * whenever it changes. The look it is drawn in goes with it: the core reads
+ * what is behind the panel meanwhile, and one that takes another look than
+ * it was first given shows only once it is drawn in that (KD-428). Give the
+ * ref to the panel's card.
  */
 export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized | null, ready: boolean) {
   const root = useRef<HTMLElement>(null);
   const seq = panel?.seq;
   const tall = panel?.frame?.height;
+  const dark = panel?.look.dark;
+  const guard = panel?.look.guard;
+  const drawnIn = useRef<GlassLook>({ dark: false, guard: 0 });
+  const relooked = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (dark === undefined || guard === undefined) return;
+    drawnIn.current = { dark, guard };
+    relooked.current?.();
+  }, [dark, guard]);
   useEffect(() => {
     const element = root.current;
     if (seq === undefined || !ready || !element) return;
     /** What the core was last told. */
     let told: Size | null = null;
+    let toldIn: GlassLook | null = null;
     let frame = 0;
     let glide: Animation | null = null;
     let waited = false;
@@ -81,9 +94,13 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
 
     const tell = () => {
       const size = sizeOf(element);
-      if (glide || size.height === 0 || (size.width === told?.width && size.height === told.height)) return;
+      const look = drawnIn.current;
+      const sameLook = look.dark === toldIn?.dark && look.guard === toldIn.guard;
+      if (glide || size.height === 0) return;
+      if (sameLook && size.width === told?.width && size.height === told.height) return;
       told = size;
-      void core.panelDrawn(seq, size.width, size.height, 0);
+      toldIn = look;
+      void core.panelDrawn(seq, size.width, size.height, 0, look);
     };
     const report = () => {
       cancelAnimationFrame(frame);
@@ -119,7 +136,7 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
       const go = () => {
         if (glide === moving) moving.play();
       };
-      core.panelDrawn(seq, to.width, to.height, ms).then(go, go);
+      core.panelDrawn(seq, to.width, to.height, ms, drawnIn.current).then(go, go);
       moving.onfinish = () => {
         if (glide !== moving) return;
         glide = null;
@@ -130,6 +147,11 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
       };
     };
 
+    // The core only waits for the new look to be the page's own: measuring
+    // the card settles its styles, and nothing of it is on screen yet.
+    relooked.current = () => {
+      if (told) tell();
+    };
     const observer = new ResizeObserver(change);
     observer.observe(element);
     window.addEventListener("resize", report);
@@ -140,6 +162,7 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
     // Measured in the font it is drawn in, never a fallback.
     void document.fonts.ready.then(change);
     return () => {
+      relooked.current = null;
       observer.disconnect();
       window.removeEventListener("resize", report);
       clearTimeout(timer);

@@ -355,7 +355,7 @@ export interface ControlCore extends IconCore {
    * shows it. For a size that changed while it shows, `glide` is how many
    * ms the page takes to get there; it starts once this has answered.
    */
-  panelDrawn: (seq: number, width: number, height: number, glide: number) => Promise<void>;
+  panelDrawn: (seq: number, width: number, height: number, glide: number, look: GlassLook) => Promise<void>;
   /** Esc: the panel closes. */
   closePanel: (seq: number) => Promise<void>;
   /** Panel `seq` has faded out (stage `leave`): its window can go. */
@@ -796,7 +796,7 @@ export const tauriControlCore: ControlCore = {
     events.controlChanged.listen((event) => {
       listener(event.payload);
     }),
-  panelDrawn: (seq, width, height, glide) => commands.panelDrawn(seq, width, height, glide),
+  panelDrawn: (seq, width, height, glide, look) => commands.panelDrawn(seq, width, height, glide, look),
   closePanel: (seq) => commands.closePanel(seq),
   panelLeft: (seq) => commands.panelLeft(seq),
   setRadio: (radio, on) => commands.setRadio(radio, on),

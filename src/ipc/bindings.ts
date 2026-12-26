@@ -394,12 +394,12 @@ export const commands = {
 	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
-	 *  The UI laid panel `seq` out at `width` x `height` DIP: its card is
-	 *  placed and shown. One that changed while it shows glides there over
+	 *  The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+	 *  `look`: its card is placed, and shown once that is the look it has. One that changed while it shows glides there over
 	 *  `glide` ms (0: at once), and the page starts to draw the glide when this
 	 *  has returned: the window has room for it by then.
 	 */
-	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, look: GlassLook, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide, look }, options),
 	/**  Panel `seq` faded out (`leave`): its window goes. */
 	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */

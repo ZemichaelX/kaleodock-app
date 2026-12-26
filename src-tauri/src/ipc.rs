@@ -1342,17 +1342,17 @@ fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     }
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP: its card is
-/// placed and shown. One that changed while it shows glides there over
+/// The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+/// `look`: its card is placed, and shown once that is the look it has. One that changed while it shows glides there over
 /// `glide` ms (0: at once), and the page starts to draw the glide when this
 /// has returned: the window has room for it by then.
 #[tauri::command]
 #[specta::specta]
-fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32) {
+fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32, look: GlassLook) {
     #[cfg(windows)]
-    crate::panel::drawn(seq, width, height, glide);
+    crate::panel::drawn(seq, width, height, glide, look);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, glide);
+    let _ = (seq, width, height, glide, look);
 }
 
 /// Panel `seq` faded out (`leave`): its window goes.
