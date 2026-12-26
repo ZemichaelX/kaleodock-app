@@ -11,6 +11,9 @@
 //! OS. Paths are Windows paths and are taken apart by hand, so the words
 //! come out the same wherever the tests run.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 use crate::kept::KeptFile;
@@ -262,6 +265,9 @@ pub enum Carry {
     /// It is not on the shelf: a page can never make the dock hand out a
     /// file that was not parked.
     NotParked,
+    /// It is there, but its disk took longer than [`IN_HAND`] to say so
+    /// ([`DragOut::start`]): nothing is carried.
+    TooLate,
 }
 
 /// Decides a drag out of `path`, asking the disk now (`find`), not what a
@@ -274,6 +280,73 @@ pub fn carry(shelf: &Shelf, path: &str, find: impl Fn(&str) -> Option<Found>) ->
         Carry::Yes
     } else {
         Carry::Gone
+    }
+}
+
+/// The longest a disk may take to say that a dragged file is there. After
+/// that the button may be down for something else, and the file would be
+/// dropped where nobody meant it.
+pub const IN_HAND: Duration = Duration::from_secs(1);
+
+/// The drags out of the shelf. There is one mouse: one drag at a time.
+#[derive(Debug, Default)]
+pub struct DragOut {
+    under_way: AtomicBool,
+}
+
+/// Says the drag is over when its thread ends, however it ends.
+struct Over(&'static DragOut);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.under_way.store(false, Ordering::SeqCst);
+    }
+}
+
+impl DragOut {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            under_way: AtomicBool::new(false),
+        }
+    }
+
+    /// A drag of `path` was asked for. Returns at once: a share that has
+    /// gone away can take 20 seconds to say so, and this is called on the
+    /// thread that draws the dock (KD-476). The disk is asked (`find`) and
+    /// the drag done (`then`, told what was decided) on a thread of their
+    /// own. `parked` is a copy, so whoever keeps the shelf holds no lock.
+    ///
+    /// Whether it was begun: one asked for while another is under way, or
+    /// still waits for its disk, is dropped.
+    ///
+    /// # Errors
+    ///
+    /// When there is no thread for it.
+    pub fn start(
+        &'static self,
+        parked: Shelf,
+        path: String,
+        find: impl Fn(&str) -> Option<Found> + Send + 'static,
+        then: impl FnOnce(Carry, &str) + Send + 'static,
+    ) -> std::io::Result<bool> {
+        if self.under_way.swap(true, Ordering::SeqCst) {
+            return Ok(false);
+        }
+        // Dropped with the closure too, where no thread takes it.
+        let over = Over(self);
+        std::thread::Builder::new()
+            .name("shelf-drag".into())
+            .spawn(move || {
+                let _over = over;
+                let asked = Instant::now();
+                let decided = match carry(&parked, &path, find) {
+                    Carry::Yes if asked.elapsed() > IN_HAND => Carry::TooLate,
+                    decided => decided,
+                };
+                then(decided, &path);
+            })?;
+        Ok(true)
     }
 }
 
@@ -1009,5 +1082,66 @@ mod tests {
         let gone = view(&shelf(&[DECK]), |_| None);
         assert_eq!(gone.summary, "1 missing");
         assert_eq!(gone.total, "");
+    }
+
+    /// What a drag ended with, one word for each.
+    type Said = std::sync::mpsc::Receiver<Carry>;
+
+    /// Starts a drag of `DECK` whose disk answers as `find` does.
+    fn drag(
+        out: &'static DragOut,
+        find: impl Fn(&str) -> Option<Found> + Send + 'static,
+    ) -> Result<(bool, Said), std::io::Error> {
+        let (say, said) = std::sync::mpsc::channel();
+        let begun = out.start(shelf(&[DECK]), DECK.to_owned(), find, move |decided, _| {
+            let _ = say.send(decided);
+        })?;
+        Ok((begun, said))
+    }
+
+    #[test]
+    fn a_drag_never_waits_for_the_disk_and_a_second_one_meanwhile_is_dropped() -> TestResult {
+        // KD-476: a share that has gone away took 21 s to say so, on the
+        // thread that draws the dock.
+        static OUT: DragOut = DragOut::new();
+        let limit = Duration::from_secs(5);
+        let (answer, silent) = std::sync::mpsc::channel::<Option<Found>>();
+        let silent = std::sync::Mutex::new(silent);
+        let asked = Instant::now();
+        let (begun, said) = drag(&OUT, move |_| {
+            let silent = silent.lock().ok()?;
+            silent.recv_timeout(limit).ok()?
+        })?;
+        assert!(begun);
+        assert!(asked.elapsed() < Duration::from_millis(250));
+        // The next one, on a disk that would answer at once.
+        let (begun, dropped) = drag(&OUT, |_| Some(Found::File(1)))?;
+        assert!(!begun);
+        assert!(dropped.recv_timeout(limit).is_err());
+        assert!(said.try_recv().is_err());
+        answer.send(None)?;
+        assert_eq!(said.recv_timeout(limit)?, Carry::Gone);
+        // Then drags are begun again, once the first one's thread is over.
+        let since = Instant::now();
+        loop {
+            let (begun, said) = drag(&OUT, |_| Some(Found::File(1)))?;
+            if begun {
+                assert_eq!(said.recv_timeout(limit)?, Carry::Yes);
+                return Ok(());
+            }
+            assert!(since.elapsed() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_disk_that_answers_late_begins_no_drag() -> TestResult {
+        static OUT: DragOut = DragOut::new();
+        let (_, said) = drag(&OUT, |_| {
+            std::thread::sleep(IN_HAND + Duration::from_millis(50));
+            Some(Found::File(1))
+        })?;
+        assert_eq!(said.recv_timeout(Duration::from_secs(10))?, Carry::TooLate);
+        Ok(())
     }
 }
