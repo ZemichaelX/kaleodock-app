@@ -33,9 +33,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{
-    GlassSettings, GlassStyle, PopupLook, ToneChoice, desk_look, desktop_look, popup_look,
-};
+use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
 use kaleo_core::tone::{Fit, Linear, Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -520,6 +518,10 @@ fn apply(app: &AppHandle, tone: Option<Tone>) {
     }
     settle_dock(app, None);
     crate::widgets::desk_changed();
+    // They lie over whatever is there, and read the screen for it: over the
+    // bare desktop that is a new picture now (KD-441).
+    crate::island::desk_changed();
+    crate::notifications::desk_changed();
 }
 
 fn give(window: &WebviewWindow, tone: Tone) {
@@ -662,27 +664,11 @@ pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
     pick(cell, cells, what, started)
 }
 
-/// The look of the closed Island (`what`) with nothing but the desktop
-/// behind it, over the wallpaper's own `cells`: Clear stays clear there, and
-/// the names of the desktop's icons pick no tone (KD-443).
-pub fn look_on_desktop(cells: Vec<Linear>, what: &'static str) -> GlassLook {
-    solid_look().unwrap_or_else(|| pick_by(desktop_look, 0, cells, what, Instant::now()).look)
-}
-
 fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
-    pick_by(popup_look, cell, cells, what, started)
-}
-
-fn pick_by(
-    rule: fn(GlassSettings, &[Linear], bool, &str, &str) -> PopupLook,
-    cell: u32,
-    cells: Vec<Linear>,
-    what: &'static str,
-    started: Instant,
-) -> Seen {
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();
-    let PopupLook { look, worst } = rule(settings, &cells, apps_dark, what, crate::glass::scene());
+    let PopupLook { look, worst } =
+        popup_look(settings, &cells, apps_dark, what, crate::glass::scene());
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,

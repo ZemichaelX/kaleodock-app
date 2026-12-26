@@ -26,8 +26,9 @@ use crate::tokens::{
 };
 use crate::tone::{Linear, Placement, Reason, Tone, average, coverage, pick_on, with_background};
 pub use readable::{
-    Asker, Behind, Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone, Looks, PopupLook, Shows, Surface,
-    TextLook, Under, Well, desktop_look, fine_size, popup_look, text_look, together,
+    Asker, Behind, DESKTOP_MOST, DESKTOP_OPEN_MOST, Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone,
+    Looks, PopupLook, Shows, Surface, TextLook, Under, Well, desktop_look, fine_size, popup_look,
+    text_look, together,
 };
 
 /// What the glass is made of.

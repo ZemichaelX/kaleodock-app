@@ -119,7 +119,7 @@ fn looks_of(desk: &Desk, widgets: &[Surface]) -> Vec<(String, TextLook)> {
             ground.colours_in(area).unwrap_or_default()
         })
         .collect();
-    let island = desktop_look(desk.glass, &cells, false, "island", desk.scene);
+    let island = desktop_look(desk.glass, &cells, false, "island", desk.scene, false);
     looks.push(("the closed Island".into(), island.look));
     looks
 }
@@ -249,7 +249,7 @@ fn a_closed_island_reads_as_little_glass_as_it_takes() {
         tone: ToneChoice::Auto,
     };
     let beige = [Linear::from_rgb([226, 212, 190])];
-    let look = desktop_look(glass, &beige, false, "island", "desktop");
+    let look = desktop_look(glass, &beige, false, "island", "desktop", false);
     assert_eq!(look.look.tone, Tone::Light);
     assert!(most(look.look), "{:?}", look.look);
 }

@@ -1,0 +1,878 @@
+//! The Island's look: its tone and its glass over what is behind it.
+//!
+//! The Island opens from a pill 44 DIP high to as much as 410, over things
+//! the pill never lay on. Read only once it was open, it opened dark and
+//! turned into a nearly solid light card a moment later: the strip it could
+//! still read, under its lower edge, ran through the names of the desktop's
+//! icons (KD-441). So both sizes are read while it is closed:
+//!
+//! - One tone for both. It is light only where the place it opens to is
+//!   light as a whole too, so it never opens as a light card over
+//!   something dark. Over the bare desktop the wallpaper alone says it, not
+//!   the names of the icons on it.
+//! - Over the bare desktop the glass is read on the wallpaper alone too:
+//!   Clear stays clear there, closed with 30% of glass/guard at most, open
+//!   with 60 (KD-443).
+//! - Open over a window it has the glass that reads over anything: the
+//!   window's words ran right through the song's title (KD-446).
+//! - While it is open the tone stays.
+//! - Closed again, it is read afresh.
+//!
+//! No Windows in here; `src-tauri/src/island/look.rs` reads the screen.
+
+use crate::appbar::Rect;
+use crate::glass::{
+    GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, popup_look,
+};
+use crate::tone::{Linear, Tone};
+
+/// The name the Island's texts are listed under (`tone::look_behind`).
+const NAME: &str = "island";
+
+/// The place it opens to, in DIP: as wide as the panel, and down to the
+/// tallest one (src/island/shape.ts, `PANEL` and `BODY`).
+const OPEN_WIDTH: f64 = 400.0;
+const OPEN_HEIGHT: f64 = 424.0;
+/// A closed surface is 44 high (`COMPACT`); one that is taller is open.
+const CLOSED_HEIGHT: f64 = 46.0;
+/// This far from the surface nothing is its own, in DIP: a hair of its edge
+/// may be. (Its shadow falls further and darkens a light window a little,
+/// not enough to change which ink is read.)
+const EDGE: f64 = 4.0;
+
+#[expect(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
+fn px(dip: f64, scale: f64) -> i32 {
+    (dip * scale).round() as i32
+}
+
+/// Whether a surface from `top` to `bottom` (physical pixels) is open.
+#[must_use]
+pub fn is_open(top: i32, bottom: i32, scale: f64) -> bool {
+    bottom - top > px(CLOSED_HEIGHT, scale)
+}
+
+/// The place the surface `closed` opens to: from its top down, around its
+/// middle, and never less than it has.
+#[must_use]
+pub fn opens_to(closed: Rect, scale: f64) -> Rect {
+    let middle = i32::midpoint(closed.left, closed.right);
+    let half = px(OPEN_WIDTH / 2.0, scale);
+    Rect {
+        left: closed.left.min(middle - half),
+        top: closed.top,
+        right: closed.right.max(middle + half),
+        bottom: closed.bottom.max(closed.top + px(OPEN_HEIGHT, scale)),
+    }
+}
+
+/// The surface with the edge that may still be its own.
+#[must_use]
+pub fn hides(surface: Rect, scale: f64) -> Rect {
+    let edge = px(EDGE, scale);
+    Rect {
+        left: surface.left - edge,
+        top: surface.top - edge,
+        right: surface.right + edge,
+        bottom: surface.bottom + edge,
+    }
+}
+
+/// What the screen shows at the place the Island opens to, in cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sight {
+    place: Rect,
+    /// A cell's side, in pixels.
+    cell: i32,
+    across: i32,
+    /// Row by row; `None` where the Island itself was in the way.
+    cells: Vec<Option<Linear>>,
+}
+
+impl Sight {
+    /// `cells` as `win::screen::cells_in` gives them for `place`. What
+    /// meets `hidden`, the Island's own surface, is not taken.
+    #[must_use]
+    pub fn new(place: Rect, cell: u32, cells: Vec<Linear>, hidden: Option<Rect>) -> Self {
+        let cell = i32::try_from(cell).unwrap_or(16).max(1);
+        let mut sight = Self {
+            place,
+            cell,
+            across: (place.width().max(1) + cell - 1) / cell,
+            cells: cells.into_iter().map(Some).collect(),
+        };
+        if let Some(hidden) = hidden {
+            for at in 0..sight.cells.len() {
+                if sight.at(at).intersection(&hidden).is_some() {
+                    sight.cells[at] = None;
+                }
+            }
+        }
+        sight
+    }
+
+    /// Where the cell `at` is on the screen.
+    fn at(&self, at: usize) -> Rect {
+        let at = i32::try_from(at).unwrap_or(i32::MAX);
+        let left = self.place.left + at % self.across * self.cell;
+        let top = self.place.top + at / self.across * self.cell;
+        Rect {
+            left,
+            top,
+            right: left + self.cell,
+            bottom: top + self.cell,
+        }
+    }
+
+    /// What it saw in `area`.
+    #[must_use]
+    pub fn within(&self, area: Rect) -> Vec<Linear> {
+        let cells = self.cells.iter().enumerate();
+        cells
+            .filter_map(|(at, cell)| {
+                let cell = (*cell)?;
+                self.at(at).intersection(&area).map(|_| cell)
+            })
+            .collect()
+    }
+
+    /// All it saw.
+    #[must_use]
+    pub fn all(&self) -> Vec<Linear> {
+        self.cells.iter().flatten().copied().collect()
+    }
+
+    /// What a closed surface at `closed` stands on: what was seen there, or
+    /// with the Island in the way the row right under it, the nearest place
+    /// it does not cover.
+    #[must_use]
+    pub fn behind(&self, closed: Rect) -> Vec<Linear> {
+        let there = self.within(closed);
+        if !there.is_empty() {
+            return there;
+        }
+        let under = (0..self.cells.len())
+            .filter(|at| self.cells[*at].is_some())
+            .map(|at| self.at(at))
+            .find(|cell| cell.top >= closed.bottom && cell.left < closed.right);
+        under.map_or_else(Vec::new, |row| {
+            self.within(Rect {
+                top: row.top,
+                bottom: row.bottom,
+                ..closed
+            })
+        })
+    }
+}
+
+/// What the look is worked out with beside what is behind.
+#[derive(Clone, Copy, Debug)]
+pub struct By {
+    pub glass: GlassSettings,
+    pub apps_dark: bool,
+    pub scene: &'static str,
+}
+
+impl By {
+    /// The one tone for both sizes. `closed` and `opened`: what is behind
+    /// each. `desktop`: nothing but the wallpaper is, and these are the
+    /// wallpaper's own colours, without its icons.
+    #[must_use]
+    pub fn tone(&self, closed: &[Linear], opened: &[Linear], desktop: bool) -> Tone {
+        if let Some(asked) = self.glass.tone.asked(self.apps_dark) {
+            return asked;
+        }
+        // Closed over a window: as every popup picks its own.
+        let first = if desktop {
+            self.whole(closed)
+        } else {
+            popup_look(self.glass, closed, self.apps_dark, NAME, self.scene)
+                .look
+                .tone
+        };
+        let opens_dark = !opened.is_empty() && self.whole(opened).is_dark();
+        Tone::from_dark(first.is_dark() || opens_dark)
+    }
+
+    /// The tone for `cells` taken together, as the dock's is picked.
+    fn whole(&self, cells: &[Linear]) -> Tone {
+        let count = f64::from(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+        let mean = (!cells.is_empty()).then(|| {
+            Linear([0, 1, 2].map(|at| cells.iter().map(|c| c.0[at]).sum::<f64>() / count))
+        });
+        desk_look(self.glass, mean, self.apps_dark).tone
+    }
+
+    /// The glass that has the Island's texts read over `cells` in `tone`, in
+    /// percent of glass/guard; 0 where the style's own does. Nothing seen:
+    /// what reads over anything.
+    #[must_use]
+    pub fn guard(&self, tone: Tone, cells: &[Linear]) -> u8 {
+        self.glass(tone, cells).0
+    }
+
+    /// [`By::guard`], and the least contrast its texts have there with it.
+    fn glass(&self, tone: Tone, cells: &[Linear]) -> (u8, f64) {
+        Self::of(&popup_look(
+            self.asking(tone),
+            cells,
+            self.apps_dark,
+            NAME,
+            self.scene,
+        ))
+    }
+
+    /// The same over the bare desktop's own `cells`, closed or `open`.
+    fn on_desktop(&self, tone: Tone, cells: &[Linear], open: bool) -> (u8, f64) {
+        let glass = self.asking(tone);
+        Self::of(&desktop_look(
+            glass,
+            cells,
+            self.apps_dark,
+            NAME,
+            self.scene,
+            open,
+        ))
+    }
+
+    fn asking(&self, tone: Tone) -> GlassSettings {
+        GlassSettings {
+            tone: match tone {
+                Tone::Light => ToneChoice::Light,
+                Tone::Dark => ToneChoice::Dark,
+            },
+            ..self.glass
+        }
+    }
+
+    fn of(on: &PopupLook) -> (u8, f64) {
+        (on.look.guard.unwrap_or(0), on.worst)
+    }
+
+    /// Whether the wallpaper's colours are all this look needs, so that the
+    /// screen needn't be read.
+    #[must_use]
+    pub fn reads_paper(&self, bare: &Bare) -> bool {
+        let both = [bare.closed.as_ref(), bare.opened.as_ref()];
+        self.is_clear() && both.into_iter().all(|paper| known(paper).is_some())
+    }
+
+    /// Clear and Prism are clear on the desktop; Frost has a look of its own.
+    fn is_clear(&self) -> bool {
+        matches!(self.glass.style, GlassStyle::Clear | GlassStyle::Prism)
+    }
+}
+
+/// What the Island is in: a tone, and how much of glass/guard (percent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub tone: Tone,
+    pub guard: u8,
+}
+
+/// The wallpaper's own colours behind the pill and behind the place it
+/// opens to, each where no window is; empty where the wallpaper isn't known.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bare {
+    pub closed: Option<Vec<Linear>>,
+    pub opened: Option<Vec<Linear>>,
+}
+
+/// The Island's look from one reading of the screen to the next.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    look: Look,
+    /// The least contrast its texts have over what it was picked for.
+    worst: f64,
+    /// What was last seen of the place it opens to.
+    sight: Sight,
+    /// The window under that place.
+    under: Option<Under>,
+    bare: Bare,
+    open: bool,
+    /// How many of the cells the surface had covered when its glass was
+    /// last worked out; all of them where that doesn't matter.
+    covered: usize,
+}
+
+impl Kept {
+    /// Read while it is closed: `sight`, of the place the pill at `closed`
+    /// opens to, with the window `under` that place, and the wallpaper's
+    /// colours where there is none. A new wallpaper is known before it is on
+    /// the screen: `sight` is empty then.
+    #[must_use]
+    pub fn read(by: &By, closed: Rect, sight: Sight, under: Option<Under>, bare: Bare) -> Self {
+        let mut behind = sight.behind(closed);
+        let opened = known(bare.opened.as_ref()).map_or_else(|| sight.all(), <[_]>::to_vec);
+        let (tone, (guard, worst)) = match (&bare.closed, by.is_clear()) {
+            (Some(paper), true) => {
+                let paper = known(Some(paper)).unwrap_or(&behind);
+                let tone = by.tone(paper, &opened, true);
+                (tone, by.on_desktop(tone, paper, false))
+            }
+            (Some(paper), false) => {
+                let on = known(Some(paper)).unwrap_or(&behind);
+                let tone = by.tone(on, &opened, true);
+                // The pill in the way of its own reading: the wallpaper is
+                // known behind it, the row under it says whether anything
+                // lies on it.
+                behind.extend_from_slice(paper);
+                (tone, by.glass(tone, &behind))
+            }
+            (None, _) => {
+                let tone = by.tone(&behind, &opened, false);
+                (tone, by.glass(tone, &behind))
+            }
+        };
+        Self {
+            look: Look { tone, guard },
+            worst,
+            sight,
+            under,
+            bare,
+            open: false,
+            covered: 0,
+        }
+    }
+
+    #[must_use]
+    pub fn look(&self) -> Look {
+        self.look
+    }
+
+    #[must_use]
+    pub fn worst(&self) -> f64 {
+        self.worst
+    }
+
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// It begins to open, in the tone it shows.
+    pub fn opens(&mut self) {
+        self.open = true;
+        self.covered = 0;
+    }
+
+    /// The surface is at `surface` now, on its way open or at rest there.
+    /// `Some` where it needs more glass than it has.
+    pub fn covers(&mut self, by: &By, surface: Rect) -> Option<Look> {
+        if !self.open {
+            return None;
+        }
+        let (guard, worst) = self.needs(by, surface)?;
+        (guard > self.look.guard).then(|| self.takes(guard, worst))
+    }
+
+    /// The glass it needs open at `surface`; `None` where that is what was
+    /// last worked out.
+    fn needs(&mut self, by: &By, surface: Rect) -> Option<(u8, f64)> {
+        let tone = self.look.tone;
+        let frosted = self.under.is_none() && !by.is_clear();
+        // Only Frost depends on how much of the place it covers.
+        let behind = frosted.then(|| self.sight.within(surface));
+        let covered = behind.as_ref().map_or(usize::MAX, Vec::len);
+        if covered <= self.covered {
+            return None;
+        }
+        self.covered = covered;
+        Some(match behind {
+            Some(behind) => by.glass(tone, &behind),
+            None if self.under.is_some() => by.glass(tone, &[]),
+            None => {
+                let seen = self.sight.all();
+                let paper = known(self.bare.opened.as_ref()).unwrap_or(&seen);
+                by.on_desktop(tone, paper, true)
+            }
+        })
+    }
+
+    /// Windows says something changed behind it while it is open, with
+    /// `under` and `bare` there now. The same window in the same place: what
+    /// it has holds. Another window gets the glass that reads over anything,
+    /// and where none is left the desktop is seen through it again.
+    pub fn changed(&mut self, by: &By, under: Option<Under>, bare: Bare) -> Option<Look> {
+        if !self.open || under == self.under {
+            return None;
+        }
+        self.under = under;
+        self.again(by, bare)
+    }
+
+    /// The wallpaper is another one while it is open. Over a window that
+    /// has all of `surface` nothing changed.
+    pub fn repainted(&mut self, by: &By, surface: Rect, bare: Bare) -> Option<Look> {
+        let hidden = self
+            .under
+            .is_some_and(|(_, frame)| frame.intersection(&surface) == Some(surface));
+        if !self.open || hidden {
+            return None;
+        }
+        self.again(by, bare)
+    }
+
+    /// What is behind it now can't be read off the screen through it.
+    fn again(&mut self, by: &By, bare: Bare) -> Option<Look> {
+        self.bare = bare;
+        self.covered = usize::MAX;
+        let tone = self.look.tone;
+        let (guard, worst) = if self.under.is_none() && by.is_clear() {
+            let paper = known(self.bare.opened.as_ref()).unwrap_or(&[]);
+            by.on_desktop(tone, paper, true)
+        } else {
+            by.glass(tone, &[])
+        };
+        (guard != self.look.guard).then(|| self.takes(guard, worst))
+    }
+
+    fn takes(&mut self, guard: u8, worst: f64) -> Look {
+        self.look.guard = guard;
+        self.worst = worst;
+        self.look
+    }
+}
+
+/// The wallpaper's colours, where they are known.
+fn known(paper: Option<&Vec<Linear>>) -> Option<&[Linear]> {
+    paper.map(Vec::as_slice).filter(|cells| !cells.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glass::{DESKTOP_MOST, DESKTOP_OPEN_MOST};
+
+    const AUTO: By = By {
+        glass: GlassSettings {
+            style: crate::glass::GlassStyle::Clear,
+            tone: ToneChoice::Auto,
+        },
+        apps_dark: false,
+        scene: "game",
+    };
+    /// Game's own wallpaper, about.
+    const DARK_RED: [u8; 3] = [40, 10, 14];
+    const PALE: [u8; 3] = [226, 222, 214];
+    const CELL: u32 = 16;
+    /// The pill, 200 wide, at 100% on a screen of 1920.
+    const PILL: Rect = Rect {
+        left: 860,
+        top: 16,
+        right: 1060,
+        bottom: 60,
+    };
+
+    /// The place the pill opens to, in one colour, with `names` in light
+    /// grey: rows of the desktop's icons' names, in pixels from its top.
+    fn desktop(ground: [u8; 3], names: &[i32], hidden: Option<Rect>) -> Sight {
+        let place = opens_to(PILL, 1.0);
+        let side = i32::try_from(CELL).unwrap_or(16);
+        let (across, down) = (place.width() / side, (place.height() + side - 1) / side);
+        let cells = (0..down)
+            .flat_map(|row| (0..across).map(move |column| (row, column)))
+            .map(|(row, column)| {
+                let name = names.iter().any(|top| top / side == row) && column % 5 > 1;
+                Linear::from_rgb(if name { [206, 204, 205] } else { ground })
+            })
+            .collect();
+        Sight::new(place, CELL, cells, hidden)
+    }
+
+    fn flat(colour: [u8; 3]) -> Vec<Linear> {
+        vec![Linear::from_rgb(colour); 24]
+    }
+
+    /// How it was until KD-441: read afresh under the lower edge of the
+    /// surface once it had opened, by the popups' rule.
+    fn as_it_was(sight: &Sight, open: Rect) -> (Tone, u8) {
+        let strip = Rect {
+            top: open.bottom + 6,
+            bottom: open.bottom + 22,
+            ..open
+        };
+        let look = popup_look(
+            AUTO.glass,
+            &sight.within(strip),
+            AUTO.apps_dark,
+            NAME,
+            AUTO.scene,
+        )
+        .look;
+        (look.tone, look.guard.unwrap_or(0))
+    }
+
+    #[test]
+    fn over_icons_on_a_dark_wallpaper_it_opens_in_the_tone_it_had() {
+        // The owner's PC, 26 December: 5 of 13 openings ended light.
+        let open = Rect {
+            left: 760,
+            right: 1160,
+            bottom: 400,
+            ..PILL
+        };
+        let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
+        assert_eq!(as_it_was(&sight, open), (Tone::Light, 88));
+
+        let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(DARK_RED));
+        let plain = Look {
+            tone: Tone::Dark,
+            guard: 0,
+        };
+        assert_eq!(kept.look(), plain);
+        kept.opens();
+        assert_eq!(kept.covers(&AUTO, open), None);
+        assert_eq!(kept.look(), plain);
+    }
+
+    #[test]
+    fn a_new_wallpaper_is_another_tone() {
+        for (from, to, wanted) in [(PALE, DARK_RED, Tone::Dark), (DARK_RED, PALE, Tone::Light)] {
+            let (was, now) = (flat(from), flat(to));
+            assert_ne!(AUTO.tone(&was, &was, true), wanted);
+            assert_eq!(AUTO.tone(&now, &now, true), wanted);
+            assert_eq!(AUTO.guard(wanted, &now), 0);
+        }
+    }
+
+    #[test]
+    fn it_is_light_only_where_the_place_it_opens_to_is_light_too() {
+        let (pale, dark) = (flat(PALE), flat(DARK_RED));
+        for bare in [true, false] {
+            assert_eq!(AUTO.tone(&pale, &pale, bare), Tone::Light);
+            assert_eq!(AUTO.tone(&dark, &dark, bare), Tone::Dark);
+            // A light sky over dark hills, a light title bar over a dark page.
+            assert_eq!(AUTO.tone(&pale, &dark, bare), Tone::Dark);
+            // A dark title bar over a white page.
+            assert_eq!(AUTO.tone(&dark, &pale, bare), Tone::Dark);
+        }
+        // One dark picture in a light page doesn't turn it.
+        let mut sheet = flat(PALE);
+        sheet[3] = Linear::from_rgb(DARK_RED);
+        assert_eq!(AUTO.tone(&pale, &sheet, false), Tone::Light);
+    }
+
+    #[test]
+    fn a_tone_that_was_asked_for_stays() {
+        let light = By {
+            glass: GlassSettings {
+                tone: ToneChoice::Light,
+                ..AUTO.glass
+            },
+            ..AUTO
+        };
+        let dark = flat(DARK_RED);
+        assert_eq!(light.tone(&dark, &dark, true), Tone::Light);
+        assert!(light.guard(Tone::Light, &dark) >= 62);
+    }
+
+    #[test]
+    fn what_cannot_be_seen_gets_the_most_glass_and_more_of_it_never_less() {
+        for tone in [Tone::Light, Tone::Dark] {
+            let unread = AUTO.guard(tone, &[]);
+            let mut cells = Vec::new();
+            let mut last = 0;
+            for step in 0..=5_u8 {
+                let grey = if tone.is_dark() {
+                    step * 51
+                } else {
+                    255 - step * 51
+                };
+                cells.push(Linear::from_rgb([grey; 3]));
+                let guard = AUTO.guard(tone, &cells);
+                assert!(guard >= last && guard <= unread, "{tone:?} {grey}: {guard}");
+                last = guard;
+            }
+            assert_eq!(last, unread);
+        }
+    }
+
+    #[test]
+    fn the_pill_in_the_way_is_not_read_as_what_is_behind_it() {
+        // On the screen the pill itself is light: over the dark desktop it
+        // must not be taken for it.
+        let lit = |hidden| {
+            let mut sight = desktop(DARK_RED, &[], None);
+            for at in 0..sight.cells.len() {
+                if sight.at(at).intersection(&PILL).is_some() {
+                    sight.cells[at] = Some(Linear::from_rgb(PALE));
+                }
+            }
+            let cells = sight.all();
+            Sight::new(sight.place, CELL, cells, hidden)
+        };
+        let dark = Linear::from_rgb(DARK_RED);
+        assert!(lit(None).behind(PILL).iter().any(|cell| *cell != dark));
+        let around = lit(Some(hides(PILL, 1.0)));
+        assert!(around.within(PILL).is_empty());
+        let under = around.behind(PILL);
+        assert!(!under.is_empty() && under.iter().all(|cell| *cell == dark));
+        assert!(around.all().iter().all(|cell| *cell == dark));
+    }
+
+    #[test]
+    fn the_place_it_opens_to_holds_every_size_at_every_scale() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let at = |dip: f64| px(dip, scale);
+            let pill = |width: f64| Rect {
+                left: at(960.0 - width / 2.0),
+                top: at(16.0),
+                right: at(960.0 + width / 2.0),
+                bottom: at(16.0) + at(44.0),
+            };
+            let place = opens_to(pill(200.0), scale);
+            // The panel at its tallest is within, to a pixel.
+            assert!(place.left <= at(760.0) + 1 && place.right >= at(1160.0) - 1);
+            assert!(place.bottom - place.top >= at(410.0));
+            // A pill wider than the panel keeps its own width.
+            let wide = opens_to(pill(440.0), scale);
+            assert!(wide.left <= at(740.0) && wide.right >= at(1180.0));
+            // The pill is closed, the smallest open level (64) is not.
+            assert!(!is_open(at(16.0), at(16.0) + at(44.0) + 1, scale));
+            assert!(is_open(at(16.0), at(16.0) + at(64.0) - 1, scale));
+        }
+    }
+
+    fn bare(colour: [u8; 3]) -> Bare {
+        Bare {
+            closed: Some(flat(colour)),
+            opened: Some(flat(colour)),
+        }
+    }
+
+    /// The surface `tall` DIP high, as wide as the panel once it is open.
+    fn surface(tall: i32) -> Rect {
+        let wide = if tall > 44 { 200 } else { 100 };
+        Rect {
+            left: 960 - wide,
+            right: 960 + wide,
+            bottom: PILL.top + tall,
+            ..PILL
+        }
+    }
+
+    /// Opens to 410 and closes again, as the page draws it, and gives each
+    /// look it had on the way.
+    fn open_and_close(kept: &mut Kept) -> Vec<Look> {
+        let mut looks = vec![kept.look()];
+        kept.opens();
+        let down = (44..=410).rev().step_by(17);
+        for tall in (48..=410).step_by(11).chain([410]).chain(down) {
+            looks.extend(kept.covers(&AUTO, surface(tall)));
+        }
+        looks
+    }
+
+    fn empty() -> Sight {
+        Sight::new(opens_to(PILL, 1.0), CELL, Vec::new(), None)
+    }
+
+    const WINDOW: Under = (
+        7,
+        Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        },
+    );
+
+    #[test]
+    fn ten_openings_over_the_icons_keep_the_tone_and_stay_clear() {
+        let hidden = Some(hides(PILL, 1.0));
+        for colour in [DARK_RED, PALE] {
+            for _ in 0..10 {
+                let sight = desktop(colour, &[20, 90, 190, 290, 392], hidden);
+                let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(colour));
+                assert!(!kept.is_open());
+                let looks = open_and_close(&mut kept);
+                assert!(
+                    looks.iter().all(|look| look.tone == kept.look().tone),
+                    "{looks:?}"
+                );
+                assert!(looks[0].guard <= DESKTOP_MOST, "{looks:?}");
+                assert!(kept.look().guard <= DESKTOP_OPEN_MOST, "{looks:?}");
+                assert!(kept.is_open());
+            }
+        }
+    }
+
+    /// Whatever the wallpaper, in any tone: closed at most 30, open at most
+    /// 60, and the same names or none (KD-443).
+    #[test]
+    fn on_any_wallpaper_it_is_clear() {
+        let steps = [0, 64, 128, 192, 255];
+        for choice in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
+            for style in [GlassStyle::Clear, GlassStyle::Prism] {
+                let by = By {
+                    glass: GlassSettings {
+                        style,
+                        tone: choice,
+                    },
+                    ..AUTO
+                };
+                for nth in 0..125 {
+                    let colour = [steps[nth / 25], steps[nth / 5 % 5], steps[nth % 5]];
+                    let mut mixed = flat(colour);
+                    mixed.extend(flat(DARK_RED));
+                    let paper = Bare {
+                        closed: Some(mixed.clone()),
+                        opened: Some(mixed),
+                    };
+                    let mut kept = Kept::read(&by, PILL, empty(), None, paper);
+                    assert!(kept.look().guard <= DESKTOP_MOST, "{colour:?} {kept:?}");
+                    kept.opens();
+                    kept.covers(&by, surface(410));
+                    assert!(
+                        kept.look().guard <= DESKTOP_OPEN_MOST,
+                        "{colour:?} {kept:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn open_over_a_window_its_words_do_not_read_through_it() {
+        // KD-446: a white page with words under the open card had 62.
+        for colour in [PALE, DARK_RED] {
+            let sight = desktop(colour, &[], Some(hides(PILL, 1.0)));
+            let mut kept = Kept::read(&AUTO, PILL, sight, Some(WINDOW), Bare::default());
+            assert_eq!(kept.look().guard, 0);
+            let looks = open_and_close(&mut kept);
+            let last = looks[looks.len() - 1];
+            assert_eq!(last.tone, looks[0].tone);
+            assert_eq!(last.guard, AUTO.guard(last.tone, &[]));
+            assert_eq!(looks.len(), 2, "all of it as it begins to open: {looks:?}");
+        }
+    }
+
+    /// A window lower on the screen, under the place it opens to and not
+    /// under the pill: closed it is on the desktop.
+    #[test]
+    fn a_window_under_the_pill_alone_counts_while_it_is_closed() {
+        let sight = desktop(PALE, &[20], None);
+        let paper = Bare {
+            closed: Some(flat([90, 90, 90])),
+            opened: None,
+        };
+        let mut kept = Kept::read(&AUTO, PILL, sight, Some(WINDOW), paper);
+        assert!(kept.look().guard <= DESKTOP_MOST);
+        kept.opens();
+        let open = kept.covers(&AUTO, surface(410));
+        assert_eq!(
+            open.map(|look| look.guard),
+            Some(AUTO.guard(kept.look().tone, &[]))
+        );
+    }
+
+    #[test]
+    fn what_comes_under_it_while_it_is_open_gets_glass_that_reads_over_anything() {
+        let other: Under = (8, WINDOW.1);
+        let read = |under: Option<Under>| {
+            let sight = desktop(DARK_RED, &[], None);
+            let paper = if under.is_some() {
+                Bare::default()
+            } else {
+                bare(DARK_RED)
+            };
+            let mut kept = Kept::read(&AUTO, PILL, sight, under, paper);
+            kept.opens();
+            kept.covers(&AUTO, surface(410));
+            kept
+        };
+        let most = AUTO.guard(Tone::Dark, &[]);
+        let mut kept = read(None);
+        assert_eq!(kept.look().guard, 0);
+        assert_eq!(kept.changed(&AUTO, None, bare(DARK_RED)), None);
+        let look = kept.changed(&AUTO, Some(WINDOW), Bare::default());
+        assert_eq!(look.map(|look| look.guard), Some(most));
+        // Another one: it has that glass already.
+        assert_eq!(kept.changed(&AUTO, Some(other), Bare::default()), None);
+        assert_eq!(kept.covers(&AUTO, surface(410)), None);
+        // And clear again once it is gone.
+        let look = kept.changed(&AUTO, None, bare(DARK_RED));
+        assert_eq!(look.map(|look| look.guard), Some(0));
+
+        // Another wallpaper: only where it can be seen behind it, and never
+        // in another tone while it is open.
+        assert_eq!(
+            read(Some(WINDOW)).repainted(&AUTO, surface(410), Bare::default()),
+            None
+        );
+        let grown = read(None).repainted(&AUTO, surface(410), bare(PALE));
+        assert!(
+            grown.is_some_and(
+                |look| look.tone == Tone::Dark && (1..=DESKTOP_OPEN_MOST).contains(&look.guard)
+            ),
+            "{grown:?}"
+        );
+
+        // Closed, a change is for a new reading, not for more glass.
+        let sight = desktop(DARK_RED, &[], None);
+        let mut closed = Kept::read(&AUTO, PILL, sight, Some(WINDOW), Bare::default());
+        assert_eq!(closed.changed(&AUTO, Some(other), Bare::default()), None);
+        assert_eq!(closed.repainted(&AUTO, PILL, bare(PALE)), None);
+        assert_eq!(closed.covers(&AUTO, surface(410)), None);
+    }
+
+    #[test]
+    fn ten_scene_changes_with_nothing_else_moved_each_turn_it() {
+        for scene in 0..10 {
+            let (colour, dark) = if scene % 2 == 0 {
+                (DARK_RED, true)
+            } else {
+                (PALE, false)
+            };
+            let mut kept = Kept::read(&AUTO, PILL, empty(), None, bare(colour));
+            let known = kept.look();
+            assert_eq!((known.tone.is_dark(), known.guard), (dark, 0));
+            // It may open before the picture stands still.
+            kept.opens();
+            assert_eq!(kept.covers(&AUTO, surface(410)), None);
+            // Read once it does: the same.
+            let sight = desktop(colour, &[20], Some(hides(PILL, 1.0)));
+            let read = Kept::read(&AUTO, PILL, sight, None, bare(colour));
+            assert_eq!(read.look(), known);
+        }
+    }
+
+    #[test]
+    fn a_screen_that_cannot_be_read_is_a_plate_only_over_a_window() {
+        let mut over = Kept::read(&AUTO, PILL, empty(), Some(WINDOW), Bare::default());
+        assert_eq!(over.look().guard, AUTO.guard(over.look().tone, &[]));
+        over.opens();
+        assert_eq!(over.covers(&AUTO, surface(410)), None);
+
+        let unknown = Bare {
+            closed: Some(Vec::new()),
+            opened: Some(Vec::new()),
+        };
+        let mut bare = Kept::read(&AUTO, PILL, empty(), None, unknown);
+        assert_eq!(bare.look().guard, DESKTOP_MOST);
+        bare.opens();
+        bare.covers(&AUTO, surface(410));
+        assert_eq!(bare.look().guard, DESKTOP_OPEN_MOST);
+    }
+
+    /// Frost is as it was: read on all that lies there, more of it the
+    /// further it opens.
+    #[test]
+    fn frost_only_gains_glass_as_it_opens() {
+        let frost = By {
+            glass: GlassSettings {
+                style: GlassStyle::Frost,
+                ..AUTO.glass
+            },
+            ..AUTO
+        };
+        let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
+        let mut kept = Kept::read(&frost, PILL, sight, None, bare(DARK_RED));
+        kept.opens();
+        let grown: Vec<_> = (48..=410)
+            .filter_map(|tall| kept.covers(&frost, surface(tall)))
+            .collect();
+        assert!(grown.windows(2).all(|two| two[0].guard < two[1].guard));
+        assert!(grown.iter().all(|look| look.tone == Tone::Dark));
+    }
+}

@@ -564,8 +564,8 @@ mod win {
     }
 
     /// The wallpaper's colours in `area` (physical pixels), without the
-    /// icons on it: what the closed Island is read on on the bare desktop
-    /// (KD-443). `None` where it could not be read, or is not looked at.
+    /// icons on it: what the Island is read on on the bare desktop (KD-441,
+    /// KD-443). `None` where it could not be read, or is not looked at.
     pub fn wallpaper_in(area: Rect) -> Option<Vec<Linear>> {
         with(|state| state.desk.as_ref()?.0.ground.as_ref()?.colours_in(area))
     }

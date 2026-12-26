@@ -1053,8 +1053,9 @@ of 1%, for its texts only and to 30% at most (`DESKTOP_MOST`); a mark in the
 accent never asks for more. A wallpaper that can't be read is no reason for
 more either. Each surface with more than its style's own fill says so in one
 log line: which one, how much, and which text asked (its ink and its place).
-Over a window, in the open Island and in popups the glass that reads there
-stays, and Frost and Solid are as they were.
+The open Island has 60% there at most (`DESKTOP_OPEN_MOST`). Over a window and
+in popups the glass that reads there stays, and Frost and Solid are as they
+were.
 
 **What can be read decides** (`kaleo_core::glass`, `text_look`). The dock,
 each widget and each popup is judged by its own texts (`glass/texts.rs`,

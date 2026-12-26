@@ -17,6 +17,8 @@
 //! This file is the rule for the sensor's shape, with no Windows in it,
 //! so it is tested on any OS. `src-tauri/src/island.rs` applies it.
 
+pub mod look;
+
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 

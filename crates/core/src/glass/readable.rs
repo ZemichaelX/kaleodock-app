@@ -228,6 +228,9 @@ fn inset(area: Rect, scale: f64) -> Rect {
 /// The most glass a surface in Clear or Prism has on the desktop, in percent
 /// of glass/guard's colour: at 30 the wallpaper still comes through it.
 pub const DESKTOP_MOST: u8 = 30;
+/// The same for the open Island: it may have more, and the desktop is still
+/// seen through it.
+pub const DESKTOP_OPEN_MOST: u8 = 60;
 /// What the wallpaper could be where it can't be read.
 const UNREAD: [[u8; 3]; 2] = [[0; 3], [255; 3]];
 /// How much thicker the glass gets at a time, in percent.
@@ -239,6 +242,8 @@ enum On {
     /// Nothing but the wallpaper and the icons on it. Clear is clear there
     /// (KD-443): at most [`DESKTOP_MOST`], in small steps, for texts alone.
     Desktop,
+    /// The open Island there: at most [`DESKTOP_OPEN_MOST`], in small steps.
+    Opened,
     /// Windows, or a popup's own mixed patch: what reads there.
     Anything,
 }
@@ -254,20 +259,28 @@ impl On {
         }
     }
 
+    /// The most glass there may be here.
+    fn most(self) -> u8 {
+        match self {
+            Self::Desktop => DESKTOP_MOST,
+            Self::Opened => DESKTOP_OPEN_MOST,
+            Self::Anything => 100,
+        }
+    }
+
     /// `look` with no more glass than there may be here.
     fn within(self, look: TextLook) -> TextLook {
-        let guard = match self {
-            Self::Desktop => look.guard.map(|guard| guard.min(DESKTOP_MOST)),
-            Self::Anything => look.guard,
-        };
-        TextLook { guard, ..look }
+        TextLook {
+            guard: look.guard.map(|guard| guard.min(self.most())),
+            ..look
+        }
     }
 
     /// What asks for more glass than the style's own.
     fn asks(self) -> What {
         match self {
             Self::Desktop => What::Texts,
-            Self::Anything => What::All,
+            Self::Opened | Self::Anything => What::All,
         }
     }
 }
@@ -357,8 +370,8 @@ fn popup_look_on(
     }
 }
 
-/// The look of the closed Island (`name`) over the wallpaper's own `cells`,
-/// with no window behind it.
+/// The look of the Island (`name`) over the wallpaper's own `cells`, with no
+/// window behind it, closed or `open`.
 #[must_use]
 pub fn desktop_look(
     glass: GlassSettings,
@@ -366,8 +379,12 @@ pub fn desktop_look(
     apps_dark: bool,
     name: &str,
     scene: &str,
+    open: bool,
 ) -> PopupLook {
-    let on = On::of(glass, true);
+    let on = match On::of(glass, true) {
+        On::Desktop if open => On::Opened,
+        on => on,
+    };
     popup_look_on(on, glass, cells, apps_dark, name, scene)
 }
 
@@ -434,7 +451,7 @@ fn first_that_reads(
     let guarded = tones.iter().map(|tone| {
         // From the style's own fill up to where Clear is still clear, and
         // then what glass/guard has.
-        let little = (on == On::Desktop).then(|| above(fill_of(fills, *tone))..=DESKTOP_MOST);
+        let little = (on != On::Anything).then(|| above(fill_of(fills, *tone))..=on.most());
         let enough = little
             .into_iter()
             .flatten()
