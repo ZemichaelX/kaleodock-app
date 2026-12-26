@@ -2120,6 +2120,10 @@ function Test-FirstTone {
                 }
                 if ($seenUp) {
                     Write-Host "  note: the Windows taskbar was last seen $up ms after the dock was, and came back $cameBack time(s) before that"
+                    # What the dock itself says: each time Windows showed it
+                    # again and the dock hid it, with the moment.
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'what="hide the taskbar"|Windows showed it again' } |
+                        ForEach-Object { Write-Host "  log | $($_.Trim())" }
                 }
                 Assert ($up -lt 3000) "$script:prefix the Windows taskbar is gone within 3 s of the dock being drawn, and stays gone"
                 Save-Dock 'b-five-seconds-later'
