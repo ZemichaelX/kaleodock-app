@@ -11,6 +11,7 @@
 #      takes the spot back by itself; an update asks nothing. What is in
 #      the widgets, their places and "Start with Windows" come back with the
 #      reinstall; nothing else of the web profile stays.
+#      What the dock found out about this PC's blur and ink goes (KD-351).
 #   3. The reminder shows with 48 hours left, once, and its button opens the
 #      license window.
 #   4. The trial's end waits for a full-screen app, then comes (KD-282).
@@ -201,9 +202,16 @@ try {
     Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value "`"$script:dock`""
     $run = Start-Dock $script:dock
     $uuid = Get-ShownUuid
+    # What the dock finds out about this PC by itself goes; put here by the
+    # test, since not every machine's blur turns black.
+    $foundOut = @('blur.json', 'blur-doubt', 'tone.json')
+    foreach ($name in $foundOut) { Set-Content -Path (Join-Path $script:DataDir $name) -Value '{}' -Encoding utf8NoBOM }
     Set-Mode 'ok'
     $ms = Invoke-Uninstall
     $run = $null
+    $stayed = @($foundOut | Where-Object { Test-Path (Join-Path $script:DataDir $_) })
+    Assert ($stayed.Count -eq 0) "what the dock found out about the blur and the wallpaper's ink is gone (left: $($stayed -join ', '))"
+    Assert (Test-Path $settingsFile) 'the settings are kept'
     Assert-Requests 'deactivate' 'uninstall'
     $state = Read-State
     Assert ($state.key -eq $key -and -not $state.token -and $state.uninstalled -eq $true) "the spot is free and the key is kept ($ms ms)"
