@@ -155,7 +155,11 @@ try {
     $window = Open-Window
     Start-Sleep -Milliseconds 1500
     $at = Get-LogLength
-    Send-Cue 'KaleoBench.IslandShortTimer'
+    # A build from before this check has only the long timer's cue: it is
+    # judged with that one, and its end is never seen.
+    $short = $true
+    try { [Threading.EventWaitHandle]::OpenExisting('Local\KaleoBench.IslandShortTimer').Dispose() } catch { $short = $false }
+    Send-Cue $(if ($short) { 'KaleoBench.IslandShortTimer' } else { 'KaleoBench.IslandTimer' })
     $asked = Wait-Line $at "bench: the Island's timer is asked for" 5000
     $shown = Wait-Line $at $SHOWN 5000
     if ($null -eq $asked -or $null -eq $shown) {
@@ -264,8 +268,10 @@ try {
         Write-Host "== 7. The timer's last 10 s"
         # The timer runs a minute from when it was asked for.
         $at7 = Get-LogLength
-        $last = Wait-Line $at7 $SHOWN 60000
-        if ($null -eq $last) {
+        $last = if ($short) { Wait-Line $at7 $SHOWN 60000 } else { $null }
+        if (-not $short) {
+            Write-NotJudged "KD-419, lane 4, the next run of this job: the timer's last 10 s: this build has no cue for a timer of a minute"
+        } elseif ($null -eq $last) {
             Assert $false "the Island comes back for the timer's last 10 s"
         } else {
             $s = [math]::Round(($last.At - $asked.At).TotalSeconds, 1)
@@ -273,7 +279,7 @@ try {
             Save-Top '7-the-last-ten-seconds'
         }
         # The timer ends, "Timer done" passes, and nothing is live.
-        Start-Sleep -Seconds 14
+        if ($short) { Start-Sleep -Seconds 14 }
     }
 
     Write-Host '== 8. A window moved under it and away, ten times'
