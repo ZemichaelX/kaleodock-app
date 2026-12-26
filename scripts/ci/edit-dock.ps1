@@ -301,9 +301,18 @@ function Open-Edit([string]$What = 'Edit dock') {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Send-Button $LeftDown
     Send-Button $LeftUp
-    while (-not (Test-PanelOpen) -and $clock.ElapsedMilliseconds -lt 5000) { [Threading.Thread]::Sleep(1) }
-    $took = $clock.ElapsedMilliseconds
-    if (-not (Test-PanelOpen)) { throw 'the panel did not come' }
+    # Seen on screen, and the app says that it has shown it: one look alone
+    # can say "there" while the window is only being got ready (lane 3, run
+    # 52010264370). The time is the first look that both agree on.
+    $took = -1; $shown = $false
+    while (-not $shown -and $clock.ElapsedMilliseconds -lt 5000) {
+        if (Test-PanelOpen) {
+            $took = $clock.ElapsedMilliseconds
+            $shown = (Read-LogSince $since) -match 'panels: shown.* kind=Edit\b' -and (Test-PanelOpen)
+        }
+        if (-not $shown) { [Threading.Thread]::Sleep(1) }
+    }
+    if (-not $shown) { throw "the panel did not come$(if ($took -ge 0) { ', though something was seen in its place' })" }
     Write-Host "OPENED $What after $took ms"
     (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Assert ($took -le $OpenMs) "${What}: on screen $took ms after the press (at most $OpenMs)"

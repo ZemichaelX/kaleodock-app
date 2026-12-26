@@ -38,7 +38,12 @@ namespace KaleoCi
             RECT at, clip;
             if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out at)) return place;
             place.Left = at.Left; place.Top = at.Top; place.Right = at.Right; place.Bottom = at.Bottom;
-            if (GetWindowRgnBox(hwnd, out clip) > 0)
+            // 0 is "not clipped", and also what Windows says while the clip is
+            // being changed: a popup got ready looked whole for one look (run
+            // 52010264370). So it is asked once more.
+            int kind = GetWindowRgnBox(hwnd, out clip);
+            if (kind == 0) { Thread.Sleep(1); kind = GetWindowRgnBox(hwnd, out clip); }
+            if (kind > 0)
             {
                 place.Left = at.Left + clip.Left; place.Top = at.Top + clip.Top;
                 place.Right = at.Left + clip.Right; place.Bottom = at.Top + clip.Bottom;
