@@ -1049,3 +1049,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **KD-420, S2, lane 5, before launch:** the Island shows a song that isn't playing, with Spotify's logo as the cover. Seen by the owner once, on a6c0bf9f. Two causes are sure from the code (the first picture is kept; one read per word from Windows), which one it was is not known. Line 92.
 - **KD-419, lane 4, before launch:** the Island steps aside when a window is under it; a setting Automatic, Always, Off. Line 93.
 - Brief for both: docs/island-and-music.md on branch orchestrator/edit-dock-and-alt-tab (6de42b1c). The checks must be red on a6c0bf9f first. Goal: read and green on Windows by 28 December, 18:00. Next free number: KD-421.
+
+**26 December, 13:09:** Alt+Tab (KD-418): typing chooses the first match that isn't the window you come from, that one only if it is the sole match; today it is always the first match. The red runs of KD-419 and KD-420 on a6c0bf9f have the go, after the full run and once the checks are read. The full run has my "read, go" for tree 51df7f5a (dc4b8eef plus de4fc68a); pull request 435's Checks job is green.
