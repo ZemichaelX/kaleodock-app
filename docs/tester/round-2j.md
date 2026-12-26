@@ -1202,3 +1202,7 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **KD-434 (S4, the test's fault, lane 2): a page test of Edit dock fell once in 15 runs here** (a whole run on a busy machine; `Edit.test.tsx`, "says whose dock it is, and has the keyboard in the search field"). It asks for the focus as soon as the panel is in the page, and the focus comes a moment later. The app is right.
 
 **Suggestion, KD-435: the weather of a city far away shows this PC's hours and doesn't say so.** Seen in the pictures and in the code (`WeatherWidget.tsx`, the hours have no time zone of their own): for Nairobi it says 72° at 7 AM while it is 3 PM there. Right for travel plans, odd for a glance. After launch, unless the orchestrator wants it earlier.
+
+**26 December, 15:10: KD-419's last head b3dc34af, read, right.** KD-431 is mended: one thread waits for the newest moment only, goes by the PC's clock and looks again after sleep and after the clock is set (four new tests). KD-433 is mended in the same commit: with the Island on Off the calendar isn't read for it. Named once its code checks (160603577586) are green. KD-434 is mended too, 6eb33027, the test only, and goes in after KD-417.
+
+The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothing else.
