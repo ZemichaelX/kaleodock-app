@@ -968,3 +968,5 @@ Each finding held against the code of a6c0bf9f:
 1. **Frost gets the wrong ink.** With Frost the dock draws a still picture of the wallpaper and lets no window through, so it has to be judged on the wallpaper. Judged on a dark window it would take light ink on a light picture. That would be a new fault.
 2. **A new wallpaper or Scene while the dock shows** leaves the ink of the old one, until the dock has been away once.
 3. **The words behind still show.** Over a flat dark window with text no thicker glass comes; the order asks that the dock's text reads and the words behind it don't (with KD-411's icon names).
+
+**KD-408's mend, lane 3, [#432](https://github.com/ZemichaelX/kaleodock-app/pull/432) at 16fe8df0:** read, right (the Lead read it too). Only a wish for another window goes through explorer.exe, for File Explorer, Control Panel and Windows Tools; a plain click, administrator starts and pins to a folder of their own stay as they are. 30 tests of the part pass here. Its scenario explorer-new-window hasn't run on Windows; a second Windows Tools window has been seen nowhere yet.
