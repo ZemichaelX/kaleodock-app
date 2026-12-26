@@ -11,3 +11,6 @@ Bugs and wishes the orchestrator or the owner has put off until after launch. No
 | Moving a setup (pins, widgets, Scenes) to a new PC | Wish | The site says so in one line until then | 24 December, the owner |
 | Quick note, a game's last day and a Bluetooth device's last day show no year | S4 | Those widgets | Before 25 December |
 | Badges and progress on app icons | Wish | On the Roadmap | Before 25 December |
+| KD-409: with 21 icons the last one slides over the hidden icons arrow while the pointer is on the icons. By the code: the growth of the icons under the pointer pushes every later one along, and nothing holds the last one back at the tray | S4 | A full dock | 26 December |
+| KD-410: after a Scene change running apps stand between the pins of the new Scene. The code does this on purpose for a drag (docs/dock-behaviour.md: a running app that is not pinned can sit between pins); a Scene change goes the same way | S4 | Create, after a restart | 26 December |
+| KD-412: going back to Desktop shows letters in place of some icons for about a second. The dock draws the app's first letter until Windows has given the icon | S4 | Scene change | 26 December |
