@@ -478,7 +478,7 @@ describe("Panel", () => {
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     await mounted(core);
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, false]]);
     rect.mockRestore();
   });
 
@@ -506,7 +506,7 @@ describe("Panel", () => {
     try {
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, false]]);
     } finally {
       vi.unstubAllGlobals();
       style.mockRestore();
@@ -514,7 +514,7 @@ describe("Panel", () => {
     }
   });
 
-  it("a panel that changes size while it shows is held at the old one until the core has made room, then glides (KD-416)", async () => {
+  it("a panel that changes size while it shows is held at the old one until the core has made room, then fitted once it is drawn (KD-416)", async () => {
     const size = { width: 360, height: 412 };
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
@@ -530,39 +530,39 @@ describe("Panel", () => {
         disconnect = vi.fn();
       },
     );
-    const moving = { onfinish: null as (() => void) | null, pause: vi.fn(), play: vi.fn(), cancel: vi.fn() };
-    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => moving as unknown as Animation);
     try {
       const core = fakeCore();
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
-      let made: () => void = () => undefined;
-      core.panelDrawn.mockImplementationOnce(() => new Promise<void>((done) => (made = done)));
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, false]]);
+      const rooms: (() => void)[] = [];
+      core.panelDrawn.mockImplementation(() => new Promise<void>((done) => rooms.push(done)));
+      const dialog = screen.getByRole("dialog", { name: "Control Center" });
       size.height = 700;
       resized();
-      const dialog = screen.getByRole("dialog", { name: "Control Center" });
-      expect(animate.mock.calls[0]?.[0]).toEqual([{ height: "412px" }, { height: "700px" }]);
-      expect(moving.pause).toHaveBeenCalledTimes(1);
-      expect(dialog.hasAttribute("data-gliding")).toBe(true);
-      expect(core.panelDrawn.mock.calls[1]?.slice(0, 3)).toEqual([7, 360, 700]);
-      expect(core.panelDrawn.mock.calls[1]?.[3]).toBeGreaterThan(0);
-      expect(moving.play).not.toHaveBeenCalled();
-      made();
-      await frames(1);
-      expect(moving.play).toHaveBeenCalledTimes(1);
-      // Its own steps are no new sizes; what came meanwhile is told at the end.
-      size.height = 500;
+      expect(dialog.style.height).toBe("412px");
+      expect(dialog.hasAttribute("data-held")).toBe(true);
+      expect(core.panelDrawn.mock.calls.slice(1)).toEqual([[7, 360, 700, true]]);
+      // What it is held at is no new size.
       resized();
+      await frames(3);
       expect(core.panelDrawn).toHaveBeenCalledTimes(2);
-      moving.onfinish?.();
-      expect(core.panelDrawn.mock.calls[2]?.slice(0, 3)).toEqual([7, 360, 500]);
-      moving.onfinish?.();
-      expect(dialog.hasAttribute("data-gliding")).toBe(false);
+      // It changed once more while the core made room: room for that first.
+      size.height = 500;
+      rooms[0]?.();
+      await act(() => Promise.resolve());
+      expect(core.panelDrawn.mock.calls.slice(2)).toEqual([[7, 360, 500, true]]);
+      expect(dialog.style.height).toBe("412px");
+      rooms[1]?.();
+      await act(() => Promise.resolve());
+      expect(dialog.style.height).toBe("");
+      expect(dialog.hasAttribute("data-held")).toBe(false);
+      // Fitted once the new size has been painted.
       expect(core.panelDrawn).toHaveBeenCalledTimes(3);
+      await frames(3);
+      expect(core.panelDrawn.mock.calls.slice(3)).toEqual([[7, 360, 500, false]]);
     } finally {
       vi.unstubAllGlobals();
-      animate.mockRestore();
       rect.mockRestore();
     }
   });
@@ -584,7 +584,7 @@ describe("Panel", () => {
       window.innerHeight = was + 100;
       fireEvent(window, new Event("resize"));
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, false]]);
     } finally {
       window.innerHeight = was;
       rect.mockRestore();
@@ -615,7 +615,7 @@ describe("Panel", () => {
     expect(dialog.dataset.stage).toBe("prepare");
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, false]]);
     rect.mockRestore();
   });
 

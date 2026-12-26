@@ -28,8 +28,6 @@
      shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
   --panel-in: var(--kd-dur-island-new-content-in);
   --panel-out: var(--kd-dur-island-old-content-out);
-  /* A card that changes size while it shows (panelSize.ts). */
-  --panel-glide: var(--kd-dur-dock-placement-change);
   /* It starts 8 px toward the dock, whichever edge that is on. */
   --panel-from-x: 0px;
   --panel-from-y: 8px;
@@ -425,7 +423,6 @@
   /* Still a fade, never a pop; no movement. */
   .cc,
   .cc[data-stage] {
-    --panel-glide: 0ms;
     transform: none;
   }
 

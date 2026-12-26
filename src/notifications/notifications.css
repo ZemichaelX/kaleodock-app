@@ -133,8 +133,8 @@
   }
 }
 
-/* While the panel glides to another size the foot stays at its bottom. */
-[data-gliding] > .note-list > .note-foot {
+/* While the panel is held at its old size the foot stays at its bottom. */
+[data-held] > .note-list > .note-foot {
   margin-top: auto;
 }
 

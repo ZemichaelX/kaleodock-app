@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
-import { whenAtRest } from "../control/gliding";
+import { whenAtRest } from "../control/held";
 import "./halfRow.css";
 
 // A list in the dock's panel that has more rows than there is room for
@@ -77,7 +77,7 @@ export function useHalfRow(list: RefObject<HTMLElement | null>, rows: string, dr
     const element = list.current;
     if (!element || !drawn) return undefined;
     let callOff: (() => void) | undefined;
-    // Not while the panel glides to another size: the list then has less
+    // Not while the panel is held at its old size: the list then has less
     // room than it will.
     const soon = () => {
       callOff?.();

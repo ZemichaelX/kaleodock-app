@@ -352,10 +352,11 @@ export interface ControlCore extends IconCore {
   onControl: (listener: (control: ControlView | null) => void) => Promise<() => void>;
   /**
    * Panel `seq` is laid out at this size (CSS px): the core places and
-   * shows it. For a size that changed while it shows, `glide` is how many
-   * ms the page takes to get there; it starts once this has answered.
+   * shows it. For a size that changed while it shows, first with `held`: the
+   * page still draws the old one, and draws the new one once this has
+   * answered. Then again without: the new one is on the screen.
    */
-  panelDrawn: (seq: number, width: number, height: number, glide: number) => Promise<void>;
+  panelDrawn: (seq: number, width: number, height: number, held: boolean) => Promise<void>;
   /** Esc: the panel closes. */
   closePanel: (seq: number) => Promise<void>;
   /** Panel `seq` has faded out (stage `leave`): its window can go. */
@@ -787,7 +788,7 @@ export const tauriControlCore: ControlCore = {
     events.controlChanged.listen((event) => {
       listener(event.payload);
     }),
-  panelDrawn: (seq, width, height, glide) => commands.panelDrawn(seq, width, height, glide),
+  panelDrawn: (seq, width, height, held) => commands.panelDrawn(seq, width, height, held),
   closePanel: (seq) => commands.closePanel(seq),
   panelLeft: (seq) => commands.panelLeft(seq),
   setRadio: (radio, on) => commands.setRadio(radio, on),
