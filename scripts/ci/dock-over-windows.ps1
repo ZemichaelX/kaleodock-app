@@ -37,6 +37,12 @@
 #
 # Then Hide on Never, the dark window open: nothing is read at all.
 #
+# First of all, on a dark wallpaper, Win+D (KD-461): Windows lifts the
+# desktop over a light window, and the window is still there under it. The
+# dock has to be as on the wallpaper then, Dark with 30 % more glass at
+# most, and on "When a window is in the way" it has to come and stay; with
+# the second Win+D the window is behind it, or in its way, again.
+#
 # All of that is about glass, and a dock that starts solid stops the check
 # at once with one line that says so. Last, on purpose, the solid dock
 # (transparency effects off, or no blur drawn here): it keeps the
@@ -62,6 +68,15 @@ public static class OverWindows {
     [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    // Win (0x5B, an extended key) and D.
+    public static void ShowDesktop() {
+        keybd_event(0x5B, 0, 1, UIntPtr.Zero);
+        keybd_event(0x44, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(30);
+        keybd_event(0x44, 0, 2, UIntPtr.Zero);
+        keybd_event(0x5B, 0, 3, UIntPtr.Zero);
+    }
     // The strip a hidden dock keeps is 2 px (autohide.rs, STRIP_PX): its
     // window is clipped to it. 0 where the window has no clip.
     public static int ClipDepth(IntPtr hwnd) {
@@ -89,7 +104,7 @@ public static class OverWindows {
     }
 }
 }
-'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives
+'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Threading.Thread
 
 $script:passed = 0
 $script:failures = [System.Collections.Generic.List[string]]::new()
@@ -333,6 +348,66 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
     }
 }
 
+# Waits up to $TimeoutMs for the look $Is wants, then half a second more:
+# the look has to stay.
+function Wait-Look([scriptblock]$Is, [int]$TimeoutMs = 3000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (& $Is (Get-LoggedLook)) -and $clock.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 50 }
+    Start-Sleep -Milliseconds 500
+    return Get-LoggedLook
+}
+# KD-461: a light window full of dark words on a dark wallpaper, and Win+D,
+# there and back.
+function Test-ShownDesktop([string]$Hide) {
+    $case = "win-d-$Hide"
+    Write-Host "== $case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $onWallpaper = { param($look) $look.Tone -eq 'Dark' -and ($look.Guard -eq '' -or [int]$look.Guard -le 30) }
+    $said = { param($look) "logged last: $($look.Tone), guard '$($look.Guard)'" }
+    Send-PointerTo 100 60
+    $window = Open-ColourWindow $light $lightInk
+    try {
+        Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
+        if ($Hide -eq 'always') {
+            Send-PointerTo ([int]($width / 2)) ($height - 1)
+            Wait-Until -TimeoutMs 8000 -What 'the dock at rest over the window' -Condition { Test-DockAtRest } | Out-Null
+            $look = Wait-Look { param($look) $look.Guard -ne '' }
+            Save-Band "$case-a-window"
+            Assert ($look.Tone -eq 'Light' -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$case`: over the light window the dock is Light with more glass ($(& $said $look))"
+        } else { Save-Band "$case-a-window" }
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window')
+        [KaleoCi.OverWindows]::ShowDesktop()
+        # The Windows key alone brings a hidden dock for a moment. One that
+        # finds nothing in its way is still there after it.
+        if ($Hide -ne 'always') { Start-Sleep -Seconds 6 }
+        $look = Wait-Look $onWallpaper
+        Save-Band "$case-b-desktop"
+        # A window Windows minimised says nothing of one under the desktop.
+        Write-Host "  the window under the shown desktop: minimised $([KaleoCi.Native]::IsIconic($hwnd)), shown $([KaleoCi.Native]::IsWindowVisible($hwnd))"
+        Assert (Test-DockAtRest) "$case`: with the desktop shown the dock is there"
+        Assert (& $onWallpaper $look) "$case`: with the desktop shown the dock is as on the wallpaper, Dark with 30 % more glass at most ($(& $said $look))"
+        Assert-InInk $case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Dark'
+        [KaleoCi.OverWindows]::ShowDesktop()
+        if ($Hide -eq 'always') {
+            $look = Wait-Look { param($look) $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
+            Save-Band "$case-c-window-again"
+            Assert ($look.Guard -ne '' -and [int]$look.Guard -ge 55) "$case`: with the window back behind it the dock has more glass again ($(& $said $look))"
+        } else {
+            $away = $false
+            try { $away = Wait-Until -TimeoutMs 9000 -What 'the dock away again' -Condition { Test-DockAway } } catch { }
+            Save-Band "$case-c-window-again"
+            Assert $away "$case`: with the window back in its way the dock goes again"
+        }
+    } catch {
+        Assert $false "$case`: $($_.Exception.Message)"
+    } finally {
+        Send-PointerTo 100 60
+        if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1200
+    }
+}
+
 # A dock in one glass style and one way of hiding, started fresh, as glass
 # or as the solid card; if it is not what was asked for, the check stops.
 function Start-Styled([string]$Style, [string]$Hide, [switch]$Solid) {
@@ -396,8 +471,17 @@ try {
         }
         $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $widgets -Force
     }
-    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     Set-Transparency 1
+    # Before the files below: their names under the dock would ask for glass.
+    Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    foreach ($hide in 'always', 'inTheWay') {
+        $run = Start-Styled 'clear' $hide
+        Test-ShownDesktop $hide
+        Stop-Dock $dock $run.Process
+        $run = $null
+    }
+    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Files on the desktop, so that icons with names stand on it; whether
     # one lies under the dock is Windows' own arrangement.
     $made = 1..14 | ForEach-Object {
