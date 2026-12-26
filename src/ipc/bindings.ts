@@ -3420,6 +3420,20 @@ export type IslandButton = "left" | "right" | "middle";
 export type IslandChoice = "automatic" | "always" | "off";
 
 /**
+ *  As [`GlassLook`], and where the Island's texts cover the name of a
+ *  desktop icon behind them (`kaleo_core::island::look::Names`).
+ */
+export type IslandGlass = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**  Behind the closed pill. */
+	backed?: boolean,
+	/**  Behind the place it opens to. */
+	backedOpen?: boolean,
+};
+
+/**
  *  What the pointer did on the Island's surface. The Island's window
  *  never takes the pointer: a sensor shaped like the surface does, and
  *  the page is told what happened there and acts on it.
@@ -3453,7 +3467,7 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
-export type IslandLook = GlassLook;
+export type IslandLook = IslandGlass;
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;

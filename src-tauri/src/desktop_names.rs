@@ -1,5 +1,5 @@
-//! The names of the desktop's icons behind the dock's and the widgets'
-//! texts (KD-462): Windows draws them sharp behind clear glass, so where one
+//! The names of the desktop's icons behind the dock's, the widgets'
+//! and the Island's texts (KD-462): Windows draws them sharp behind clear glass, so where one
 //! lies behind a text it is covered there.
 //!
 //! `kaleo_core::win::desktop_icons` asks Windows on threads of its own;
@@ -80,6 +80,7 @@ fn heard(app: &AppHandle, Said { icons, took }: Said) {
     let _ = app.run_on_main_thread(move || {
         crate::tone::settle_dock(&handle, None);
         crate::widgets::desk_changed();
+        crate::island::names_heard();
         // Numbers alone: what they are called is never read.
         let (dock, widgets) = crate::glass::backed();
         info!(

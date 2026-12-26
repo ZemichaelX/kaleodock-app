@@ -24,7 +24,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 
 use super::{LABEL, State, Told, px, watch_behind, with};
-use crate::ipc::{GlassLook, IslandLook};
+use crate::ipc::{GlassLook, IslandGlass, IslandLook};
 
 /// From Windows naming a new wallpaper to it standing still on the screen:
 /// Windows fades it in. The icons on it are read then.
@@ -145,7 +145,14 @@ pub(super) fn look_again(shown: bool) -> bool {
     }
     if let Some(solid) = crate::tone::solid_look(crate::tone::OpensFrom::Itself) {
         with(|state| state.looks.kept = None);
-        return tell(solid, shown);
+        let GlassLook { dark, guard, help } = solid;
+        let look = IslandGlass {
+            dark,
+            guard,
+            help,
+            ..IslandGlass::default()
+        };
+        return tell(look, shown);
     }
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
@@ -166,7 +173,7 @@ pub(super) fn look_again(shown: bool) -> bool {
         kept.covers(&by, on);
     }
     picked(&kept);
-    let look = glass_look(kept.look());
+    let look = glass_look(&kept);
     with(|state| {
         state.looks.kept = Some(kept);
         state.looks.open = tall.is_some();
@@ -203,16 +210,17 @@ pub(super) fn surface_moved(resting: bool, moved: bool) {
     }
 }
 
-/// Gives an open Island the glass `needs` says.
+/// Gives an open Island the glass `needs` says, and its texts their covers.
 fn change(needs: impl FnOnce(&mut Kept) -> Option<Look>) -> bool {
     let changed = with(|state| {
         let kept = state.looks.kept.as_mut()?;
-        let look = needs(kept)?;
-        picked(kept);
-        Some(look)
+        if needs(kept).is_some() {
+            picked(kept);
+        }
+        Some(glass_look(kept))
     })
     .flatten();
-    changed.is_some_and(|look| tell(glass_look(look), true))
+    changed.is_some_and(|look| tell(look, true))
 }
 
 /// The wallpaper, the glass or the tone changed (`tone::apply`): Windows
@@ -255,7 +263,7 @@ pub fn desk_changed() {
                 bare(closed, place, under),
             );
             picked(&kept);
-            let look = glass_look(kept.look());
+            let look = glass_look(&kept);
             with(|state| state.looks.kept = Some(kept));
             tell(look, true);
         }
@@ -286,16 +294,32 @@ fn picked(kept: &Kept) {
     );
 }
 
-fn glass_look(look: Look) -> GlassLook {
-    GlassLook {
+fn glass_look(kept: &Kept) -> IslandGlass {
+    let look = kept.look();
+    let names = crate::glass::with_icons(|icons| kept.names(&by(), icons));
+    IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
         help: look.help,
+        backed: names.closed,
+        backed_open: names.opened,
+    }
+}
+
+/// Windows said where the desktop's icons are. Hidden, the Island takes it
+/// in before it shows.
+pub fn names_heard() {
+    let look = with(|state| {
+        let kept = state.looks.kept.as_ref().filter(|_| state.shown)?;
+        Some(glass_look(kept))
+    });
+    if let Some(Some(look)) = look {
+        tell(look, true);
     }
 }
 
 /// Tells the page `look` where that is not the one it has.
-fn tell(look: GlassLook, shown: bool) -> bool {
+fn tell(look: IslandGlass, shown: bool) -> bool {
     let Some(Some((app, open))) = with(|state| {
         if state.look.look() == Some(look) {
             return None;
@@ -312,6 +336,8 @@ fn tell(look: GlassLook, shown: bool) -> bool {
         help = look.help,
         shown,
         open,
+        names = look.backed,
+        names_open = look.backed_open,
         "island: look"
     );
     if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {

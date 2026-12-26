@@ -16,11 +16,14 @@
 //! - Open over a window it has the glass that reads over anything: the
 //!   window's words ran right through the song's title (KD-446).
 //! - While it is open the tone stays.
+//! - Where a desktop icon lies behind it on the bare desktop, its texts lie
+//!   on a cover, as a widget's do (KD-462).
 //! - Closed again, it is read afresh.
 //!
 //! No Windows in here; `src-tauri/src/island/look.rs` reads the screen.
 
 use crate::appbar::Rect;
+use crate::glass::names;
 use crate::glass::{
     GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, popup_look,
 };
@@ -300,12 +303,24 @@ pub struct Bare {
     pub opened: Option<Vec<Linear>>,
 }
 
+/// Whether one of the desktop's icons lies behind it and shows through its
+/// glass (`kaleo_core::glass::names`): behind the pill, and behind the place
+/// it opens to. Both are known before it opens, so the open one's covers
+/// come with its texts and not after them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Names {
+    pub closed: bool,
+    pub opened: bool,
+}
+
 /// The Island's look from one reading of the screen to the next.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
     look: Look,
     /// The least contrast its texts have over what it was picked for.
     worst: f64,
+    /// The pill, as it was read.
+    closed: Rect,
     /// What was last seen of the place it opens to.
     sight: Sight,
     /// The window under that place.
@@ -353,6 +368,7 @@ impl Kept {
                 help: glass.help,
             },
             worst: glass.worst,
+            closed,
             sight,
             under,
             bare,
@@ -369,6 +385,18 @@ impl Kept {
     #[must_use]
     pub fn worst(&self) -> f64 {
         self.worst
+    }
+
+    /// Whether one of `icons` lies behind it; `None` where Windows never
+    /// said. Not where a window covers the desktop, nor through Frost and
+    /// Solid.
+    #[must_use]
+    pub fn names(&self, by: &By, icons: Option<&[Rect]>) -> Names {
+        let on = |bare: bool, area| bare && by.is_clear() && names::behind(icons, &[area]);
+        Names {
+            closed: on(self.bare.closed.is_some(), self.closed),
+            opened: on(self.bare.opened.is_some(), self.sight.place),
+        }
     }
 
     #[must_use]
@@ -552,6 +580,41 @@ mod tests {
         kept.opens();
         assert_eq!(kept.covers(&AUTO, open), None);
         assert_eq!(kept.look(), plain);
+    }
+
+    #[test]
+    fn an_icon_behind_it_is_covered_where_it_lies() {
+        let icon = |top| Rect {
+            left: 940,
+            top,
+            right: 1040,
+            bottom: top + 100,
+        };
+        let desk = |by: &By, bare| Kept::read(by, PILL, desktop(DARK_RED, &[], None), None, bare);
+        let kept = desk(&AUTO, bare(DARK_RED));
+        let names = |icons: Option<&[Rect]>| {
+            let Names { closed, opened } = kept.names(&AUTO, icons);
+            (closed, opened)
+        };
+        assert_eq!(names(Some(&[icon(20)])), (true, true));
+        assert_eq!(names(Some(&[icon(80)])), (false, true), "under the pill");
+        assert_eq!(names(Some(&[icon(700)])), (false, false));
+        assert_eq!(names(Some(&[])), (false, false));
+        assert_eq!(names(None), (true, true), "Windows never said");
+
+        // Over a window the desktop doesn't show; Frost doesn't let it.
+        let icons = [icon(20)];
+        let over = desk(&AUTO, Bare::default());
+        assert_eq!(over.names(&AUTO, Some(&icons)), Names::default());
+        let frost = By {
+            glass: GlassSettings {
+                style: GlassStyle::Frost,
+                ..AUTO.glass
+            },
+            ..AUTO
+        };
+        let frosted = desk(&frost, bare(DARK_RED));
+        assert_eq!(frosted.names(&frost, Some(&icons)), Names::default());
     }
 
     #[test]

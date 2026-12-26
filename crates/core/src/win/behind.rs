@@ -3,8 +3,9 @@
 //!
 //! One thread, only while someone watches, asleep until Windows says
 //! something changed: another window in front, one minimised or restored,
-//! a virtual desktop switched (cloaked), or the window under the place
-//! moved, sized, hidden or closed. That one is the topmost app window over
+//! a virtual desktop switched (cloaked), the desktop lifted over all windows
+//! or put back (Win+D), or the window under the place moved, sized, hidden
+//! or closed. That one is the topmost app window over
 //! the place, or the one in front while there is none, so the busy "a
 //! window moved" event is only heard from one program. Nothing polls: a
 //! change is told at once, and once more when the windows have settled.
@@ -21,15 +22,17 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW,
-    GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
-    WM_TIMER,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
+use super::desktop_layer::windows_over_desktop;
 use super::peek_scene::frame_bounds;
+use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
 
 /// Windows' own maximise and restore animations end within this.
@@ -48,6 +51,7 @@ struct State {
     /// The window whose moves are heard, and the hooks on its thread.
     followed: Option<HWND>,
     hooks: Vec<HWINEVENTHOOK>,
+    order: ShellOrder,
     settling: bool,
 }
 
@@ -118,6 +122,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
         changed,
         followed: None,
         hooks: Vec::new(),
+        order: ShellOrder::hear(EVENT_OBJECT_REORDER, Some(on_event)),
         settling: false,
     }));
     let everywhere: Vec<_> = [
@@ -183,11 +188,18 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
+    if is_new_order(event, hwnd) {
+        with(stirred);
+        return;
+    }
     // The caret and the pointer move too, and so do buttons in a window.
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() {
         return;
     }
     with(|state| {
+        if event == EVENT_SYSTEM_FOREGROUND {
+            state.order.follow();
+        }
         let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
             || event == EVENT_OBJECT_LOCATIONCHANGE;
         if !one_window || state.followed == Some(hwnd) {
@@ -209,17 +221,17 @@ fn stirred(state: &mut State) {
 }
 
 /// The topmost app window that shares any of the screen with `place`, and
-/// its frame: what a watch on `place` follows. For whoever must know
+/// its frame: what a watch on `place` follows. None under the desktop, as
+/// Win+D has them: nobody sees those (KD-461). For whoever must know
 /// whether it is still the same one (`glass::Behind`).
 #[must_use]
 pub fn under(place: Rect) -> Option<(isize, Rect)> {
-    apps::top_level_windows().into_iter().find_map(|handle| {
-        let hwnd = HWND(handle as *mut core::ffi::c_void);
+    windows_over_desktop().into_iter().find_map(|hwnd| {
         if !apps::is_open_app_window(hwnd) {
             return None;
         }
         let frame = frame_bounds(hwnd).filter(|frame| meets(*frame, place))?;
-        Some((handle, frame))
+        Some((hwnd.0 as isize, frame))
     })
 }
 

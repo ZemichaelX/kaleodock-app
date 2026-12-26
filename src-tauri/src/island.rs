@@ -45,9 +45,9 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, IslandLook, IslandShown, KeysToIsland};
-pub use look::desk_changed;
+use crate::ipc::{IslandGlass, IslandLook, IslandShown, KeysToIsland};
 use look::look_again;
+pub use look::{desk_changed, names_heard};
 
 pub const LABEL: &str = "island";
 
@@ -117,15 +117,15 @@ enum Told {
     #[default]
     Nothing,
     /// Told, not drawn yet.
-    Waiting(GlassLook),
-    Drawn(GlassLook),
+    Waiting(IslandGlass),
+    Drawn(IslandGlass),
     /// Drawn, and the window has been hidden since: what the page shows
     /// of time is as old as that hide ([`draw_afresh`]).
-    Old(GlassLook),
+    Old(IslandGlass),
 }
 
 impl Told {
-    fn look(self) -> Option<GlassLook> {
+    fn look(self) -> Option<IslandGlass> {
         match self {
             Self::Nothing => None,
             Self::Waiting(look) | Self::Drawn(look) | Self::Old(look) => Some(look),
