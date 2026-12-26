@@ -33,6 +33,7 @@ import { useReading } from "../widgets/useReading";
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
+import { noteTakenOut } from "../widgets/local/saved";
 import { nameOf } from "../widgets/names";
 import { isOnline } from "../widgets/online/kinds";
 import { NO_PLACE, usePlace } from "../widgets/online/usePlace";
@@ -602,6 +603,9 @@ export function DockWidgets({
       stop?.();
     };
   }, [core]);
+  useEffect(() => {
+    if (view) noteTakenOut(view.takenOut.map(({ id }) => id));
+  }, [view]);
   const tiles = useMemo(() => pinned(view), [view]);
   const hidden = useMemo(() => tiles.filter(({ id }) => behind.includes(id)), [tiles, behind]);
   const editing = useEditing();

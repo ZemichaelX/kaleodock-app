@@ -29,7 +29,8 @@ use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
 use kaleo_core::settings::Settings;
 use kaleo_core::widgets::{
-    Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
+    Added, PlacedWidget, Placing, TakenOut, WidgetKind, WidgetLayout, WidgetSize, again,
+    note_taken_out, wanted,
 };
 use kaleo_core::win::cover::{CoverWatch, solid_frames};
 use kaleo_core::win::{clock, desktop_layer, popup};
@@ -60,6 +61,9 @@ struct State {
     /// (`crate::scenes`): not removed, so what they keep stays and those
     /// that ring or remind still do.
     away: Vec<PlacedWidget>,
+    /// Those that were only in the dock and were taken out of it: what they
+    /// keep stays, and does nothing.
+    taken_out: Vec<TakenOut>,
     /// What was changed here and isn't in the file yet.
     changes: Changes<WidgetLayout>,
     /// The work area in physical pixels, and its scale.
@@ -106,7 +110,7 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 }
 
 /// Takes the saved widgets. The window comes once the dock is placed.
-pub fn start(app: &AppHandle, layout: WidgetLayout) {
+pub fn start(app: &AppHandle, layout: WidgetLayout, taken_out: Vec<TakenOut>) {
     let held = layout.held().len();
     info!(widgets = layout.items.len() - held, held, "widgets: loaded");
     let away = crate::scenes::away();
@@ -121,6 +125,7 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     let known = !crate::settings_write::not_all_known();
     crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
     let out = layout.items.iter().chain(&away).map(|item| item.id);
+    let out = out.chain(taken_out.iter().map(|one| one.id));
     take_numbers(out.max().unwrap_or_default().max(layout.above), 0);
     take_numbers(crate::settings_write::unseen(), 0);
     with(|state| {
@@ -128,6 +133,7 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         state.layout = layout;
         state.scene = crate::scenes::on();
         state.away = away;
+        state.taken_out = taken_out;
         if state.layout.tidy() {
             save(state);
         }
@@ -252,6 +258,7 @@ pub fn view() -> Option<WidgetsView> {
         let mut view = WidgetsView::new(
             &state.layout,
             &away,
+            &state.taken_out,
             state.calendar.clone().unwrap_or_else(read_calendar),
             !crate::settings_write::not_all_known(),
         );
@@ -373,12 +380,15 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 /// Puts a new widget of `kind` on the desktop at `size`, or has it wait
 /// for room. `None` when it wasn't added.
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
+    let not = crate::edit::taken_elsewhere();
     let added = with(|state| {
         let (area, scale) = state.area?;
         let known = state.layout.items.iter().map(|item| item.id).max();
         let known = known.unwrap_or_default().max(state.layout.above);
         state.layout.above = take_numbers(known, 1);
-        let added = state.layout.add(kind, size, dip_size(area, scale));
+        let number = again(&state.taken_out, kind, &not);
+        let area = dip_size(area, scale);
+        let added = state.layout.add_as(number, kind, size, area);
         save(state);
         Some(added)
     })
@@ -519,24 +529,44 @@ fn is_out(state: &State, id: u32) -> bool {
 }
 
 /// Edit dock closed: the widgets that were only in the dock and are still
-/// out of it are gone for good.
+/// out of it do nothing any more. What the user wrote or set in them stays
+/// for the next one of their kind ([`again`]).
 pub fn gone_from_dock(taken: &[PlacedWidget]) {
-    let gone: Vec<PlacedWidget> = with(|state| {
+    let gone: Vec<u32> = with(|state| {
         let gone = taken.iter().filter(|item| !is_out(state, item.id));
         let gone: Vec<_> = gone.copied().collect();
         state.removed.extend(gone.iter().map(|item| item.kind));
-        gone
+        gone.iter().map(|item| item.id).collect()
     })
     .unwrap_or_default();
     if gone.is_empty() {
         return;
     }
-    info!(widgets = gone.len(), "widgets: removed with their tiles");
-    for item in &gone {
-        crate::local::forget(item.id);
-        crate::settings_write::never_again(item.id);
+    info!(widgets = gone.len(), "widgets: gone with their tiles");
+    for id in gone {
+        crate::local::forget(id);
     }
     refresh();
+}
+
+/// Takes widget `id` out of the dock, where alone it was, outside Edit dock
+/// or by its Undo: as [`gone_from_dock`], at once.
+fn take_tile_away(id: u32) {
+    let taken = with(|state| {
+        let item = *state.layout.items.iter().find(|item| item.id == id)?;
+        state.layout.remove(id);
+        save_gone(state, &[item]);
+        Some(item)
+    })
+    .flatten();
+    let Some(item) = taken else {
+        return;
+    };
+    // What Edit dock's Undo may still have back goes on until that closes.
+    if !crate::edit::taken().iter().any(|item| item.id == id) {
+        gone_from_dock(&[item]);
+        stop_without_widget();
+    }
 }
 
 /// Gives the widgets window the keyboard, for a widget's text field (the
@@ -682,8 +712,8 @@ fn change_dock(made: Option<u32>, before: Vec<u32>, change: impl FnOnce(&mut Wid
         if after == before && made.is_none() {
             return None;
         }
-        save(state);
         taken.retain(|item| !is_out(state, item.id));
+        save_gone(state, &taken);
         let change = WidgetsChange {
             before,
             after,
@@ -706,11 +736,13 @@ fn dock_now() -> Vec<u32> {
 
 /// A new widget of `kind` in the dock, and only there.
 fn add_docked(kind: WidgetKind) -> Option<u32> {
+    let not = crate::edit::taken_elsewhere();
     let id = with(|state| {
         let known = state.layout.items.iter().map(|item| item.id).max();
         let known = known.unwrap_or_default().max(state.layout.above);
         state.layout.above = take_numbers(known, 1);
-        state.layout.add_docked(kind)
+        let number = again(&state.taken_out, kind, &not);
+        state.layout.add_docked(kind, number)
     })
     .flatten();
     if let Some(id) = id {
@@ -772,8 +804,11 @@ pub fn move_in_dock(id: u32, to: usize) {
 
 /// Edit dock's Undo: the dock's widgets as they were before `change`.
 pub fn take_back(change: &WidgetsChange) {
-    if let Some(id) = change.made {
-        remove(id);
+    // One put on the desktop since is the user's there.
+    if let Some(id) = change.made
+        && with(|state| state.layout.is_only_docked(id)).unwrap_or(false)
+    {
+        take_tile_away(id);
     }
     with(|state| {
         change.undo(&mut state.layout);
@@ -783,10 +818,10 @@ pub fn take_back(change: &WidgetsChange) {
 }
 
 /// Pins widget `id` to the dock or takes it out; the desktop widget stays.
-/// One that was only in the dock is gone with its tile.
+/// One that was only in the dock goes with its tile.
 fn set_docked(id: u32, docked: bool) {
     if !docked && with(|state| state.layout.is_only_docked(id)).unwrap_or(false) {
-        remove(id);
+        take_tile_away(id);
         return;
     }
     let changed = with(|state| {
@@ -808,11 +843,23 @@ fn set_docked(id: u32, docked: bool) {
 }
 
 fn save(state: &mut State) {
+    save_gone(state, &[]);
+}
+
+/// Saves what is out, and with it that those in `gone` were taken out of the
+/// dock: a crash or End task loses nothing they keep.
+fn save_gone(state: &mut State, gone: &[PlacedWidget]) {
+    let mut taken_out = std::mem::take(&mut state.taken_out);
+    note_taken_out(&mut taken_out, gone, |id| is_out(state, id));
+    state.taken_out.clone_from(&taken_out);
     let (scene, layout) = (state.scene, state.layout.clone());
     let number = state.changes.made(scene, &layout);
     crate::settings_write::change_then(
         "widgets",
-        move |settings| settings.save_widgets(scene, layout),
+        move |settings| {
+            settings.taken_out = taken_out;
+            settings.save_widgets(scene, layout);
+        },
         move |saved| {
             if saved.is_ok() {
                 SAVED.store(number, Ordering::SeqCst);
@@ -1115,8 +1162,16 @@ fn tell_wanted(app: &AppHandle) {
     let exporting = [WidgetKind::ExportProgress];
     tell(&exporting, &|yes| exports::wanted(app, yes));
     tell(&[WidgetKind::Ruler], &ruler::wanted);
+    // The user's own picture stays for the next widget, as a note's text.
     let picture = [WidgetKind::ReferenceImage];
-    tell(&picture, &|yes| reference::wanted(app, yes));
+    let kept = with(|state| again(&state.taken_out, WidgetKind::ReferenceImage, &[]).is_some());
+    tell(&picture, &|yes| {
+        if yes || !kept.unwrap_or(false) {
+            reference::wanted(app, yes);
+        } else {
+            reference::rest(app);
+        }
+    });
     // The bell's list copies what Windows held for the widget only while
     // one is out; with the last one gone, what was held is dropped.
     tell(

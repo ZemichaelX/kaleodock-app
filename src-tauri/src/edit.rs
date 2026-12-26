@@ -15,7 +15,10 @@ use crate::scenes::SceneName;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{apps_changing, attach, changed, ended, opened, scene_on, taken, widgets_changed};
+pub use win::{
+    apps_changing, attach, changed, ended, opened, scene_on, taken, taken_elsewhere,
+    widgets_changed,
+};
 
 /// An app that is in the dock or can be.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

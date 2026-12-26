@@ -67,6 +67,11 @@ pub fn taken() -> Vec<PlacedWidget> {
     with(|session| session.taken().to_vec()).unwrap_or_default()
 }
 
+/// Of those, the ones that belong to a Scene that isn't on now.
+pub fn taken_elsewhere() -> Vec<u32> {
+    with(|session| session.taken_elsewhere()).unwrap_or_default()
+}
+
 /// Another Scene is on, with these pinned apps: its dock is the one that is
 /// edited now. Main thread, once its widgets are out.
 pub fn scene_on(scene: Option<SceneId>, pins: &[PinnedApp]) {

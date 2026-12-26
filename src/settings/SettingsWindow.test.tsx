@@ -185,7 +185,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
-        away: [],
+        away: [], takenOut: [],
         forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },

@@ -23,7 +23,7 @@ use crate::keep_awake::KeepAwakeOptions;
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
 use crate::wallpapers::WallpaperSettings;
-use crate::widgets::{FAR_ABOVE, WidgetLayout};
+use crate::widgets::{FAR_ABOVE, TakenOut, WidgetLayout};
 
 mod known;
 mod store;
@@ -33,9 +33,9 @@ pub use store::SettingsStore;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes. Tonight's numbers (docs/lanes.md): glass 13, Scenes 14,
-/// wallpapers 15, dock edges 16, in the way 17. A version this build skips
+/// wallpapers 15, dock edges 16, in the way 17, Edit dock 18. A version this build skips
 /// is one of those: a field it doesn't know is never in a file it reads.
-pub const SETTINGS_VERSION: u32 = 17;
+pub const SETTINGS_VERSION: u32 = 18;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -55,6 +55,11 @@ pub struct Settings {
     /// of the file while 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lost_widgets: u32,
+    /// The widgets that were only in the dock and were taken out of it, in
+    /// any Scene, the last one last: what they kept stays for the next one of
+    /// their kind. Left out of the file while there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_out: Vec<TakenOut>,
     /// The Keep awake widget's options.
     pub keep_awake: KeepAwakeOptions,
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
@@ -307,6 +312,7 @@ impl Default for Settings {
             tray_icons: TrayPlaces::default(),
             widgets: WidgetLayout::default(),
             lost_widgets: 0,
+            taken_out: Vec::new(),
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
@@ -540,6 +546,9 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     // an older build can't read, hence the version) and keeps the last
     // hiding choice ("lastHide", Always until the user picks one): both
     // come with their defaults, so no step is needed.
+    // v18 keeps what a widget taken out of the dock had ("takenOut"): none
+    // to start. An older build doesn't know those numbers are taken and
+    // would forget what is under them, hence the version.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
@@ -923,6 +932,7 @@ mod tests {
     use super::*;
     use crate::glass::{GlassStyle, ToneChoice};
     use crate::scenes::SceneId;
+    use crate::widgets::{WidgetKind, WidgetSize};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -1781,14 +1791,16 @@ mod tests {
     /// combined build, v13 by the glass (#131), v14 with Scenes in use, v15
     /// with wallpapers picked, v16 with the dock on the left as well, v17
     /// hiding while a window is in the way, by a build that had neither
-    /// wallpapers nor edges yet. Each has pins and widgets of the user's.
-    const FILES: [(u32, &str); 6] = [
+    /// wallpapers nor edges yet, v18 with a widget only in the dock and two
+    /// taken out of it. Each has pins and widgets of the user's.
+    const FILES: [(u32, &str); 7] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
         (15, include_str!("settings/v15.json")),
         (16, include_str!("settings/v16.json")),
         (17, include_str!("settings/v17.json")),
+        (18, include_str!("settings/v18.json")),
     ];
 
     /// Whether `now` has all of `was`, as it was. A field added since is fine.
@@ -1887,6 +1899,70 @@ mod tests {
                 assert_eq!(std::fs::metadata(path)?.modified()?, long_ago, "v{version}");
             }
         }
+        Ok(())
+    }
+
+    /// KD-417: a file the build before Edit dock wrote (a6c0bf9f), with the
+    /// Desktop and four Scenes in use, widgets in their docks and some that
+    /// wait for room. Every widget is where it was, on the desktop and in the
+    /// dock, and none is taken for one that is only in the dock.
+    #[test]
+    fn the_build_before_edit_dock_has_every_widget_where_it_was() -> TestResult {
+        let file = include_str!("settings/v17-scenes.json");
+        let was: Value = serde_json::from_str(file)?;
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), file)?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 17 });
+        assert!(settings.taken_out.is_empty());
+        let mut layouts = vec![("the Desktop", &settings.widgets, was.get("widgets"))];
+        let scenes = [
+            (SceneId::Focus, "/scenes/scenes/focus/set/widgets"),
+            (SceneId::Stream, "/scenes/scenes/stream/set/widgets"),
+            (SceneId::Night, "/scenes/scenes/night/set/widgets"),
+            (SceneId::Create, "/scenes/scenes/create/set/widgets"),
+        ];
+        for (scene, at) in scenes {
+            let kept = settings.scenes.scenes.get(&scene).ok_or(at)?;
+            let set = kept.set.as_ref().ok_or(at)?;
+            layouts.push((at, &set.widgets, was.pointer(at)));
+        }
+        for (of, now, was) in layouts {
+            assert_eq!(Some(&serde_json::to_value(now)?), was, "{of}");
+            assert!(!now.dock.is_empty(), "{of} has some in its dock");
+            assert!(now.only_docked().is_empty(), "{of}");
+        }
+        // The same once it is saved as this version's.
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    /// KD-417: the numbers of widgets taken out of the dock are never a new
+    /// widget's, or it would have what they kept.
+    #[test]
+    fn the_numbers_of_those_taken_out_are_theirs() -> TestResult {
+        let mut settings = Settings::default();
+        let area = (1536, 800);
+        settings.widgets.add(WidgetKind::Clock, WidgetSize::S, area);
+        settings.taken_out = vec![TakenOut {
+            id: 40,
+            kind: WidgetKind::QuickNote,
+        }];
+        assert_eq!(settings.highest_widget(), 40);
+        let doc = serde_json::to_value(&settings)?;
+        assert_eq!(known::highest_widget(&doc), Some(40));
+        assert_eq!(migrate(doc)?.0.taken_out, settings.taken_out);
+        // None, and the file doesn't say so.
+        let none = serde_json::to_value(Settings::default())?;
+        assert!(none.get("takenOut").is_none());
+        // One that can't be read: the user's widgets aren't all known, so
+        // nothing they kept is forgotten.
+        let mut bad = serde_json::to_value(&settings)?;
+        bad["takenOut"] = serde_json::json!("notes");
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), serde_json::to_vec(&bad)?)?;
+        let (settings, outcome) = store.load();
+        assert!(outcome.unseen(&settings) > 0);
         Ok(())
     }
 

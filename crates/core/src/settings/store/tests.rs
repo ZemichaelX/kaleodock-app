@@ -9,13 +9,14 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Files as the builds of tonight's branches wrote them, with everything in
 /// them set to something: next, glass, Scenes, the dock's edges, wallpapers,
 /// in the way. Two of them are version 14.
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
     ("next", include_str!("../v12.json")),
     ("glass", include_str!("../v13.json")),
     ("scenes", include_str!("../v14.json")),
     ("edges", include_str!("../v14-edges.json")),
     ("wallpapers", include_str!("../v15.json")),
     ("in the way", include_str!("../v17.json")),
+    ("edit dock", include_str!("../v18.json")),
 ];
 
 fn store() -> io::Result<(tempfile::TempDir, SettingsStore)> {

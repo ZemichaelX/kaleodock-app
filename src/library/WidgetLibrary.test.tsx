@@ -147,7 +147,7 @@ function libraryOf(
       dock,
       held: [],
       waiting,
-      away: [],
+      away: [], takenOut: [],
       forget: true,
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },

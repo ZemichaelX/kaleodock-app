@@ -6230,6 +6230,12 @@ export type SwitcherView_Serialize = {
 	look: GlassLook,
 };
 
+/**  A widget that was only in the dock and was taken out of it. */
+export type TakenOutWidget = {
+	id: number,
+	kind: WidgetKind,
+};
+
 /**
  *  The PC's clock or its time zone was set: every page works its times out
  *  again.
@@ -6965,6 +6971,12 @@ export type WidgetsView_Deserialize = {
 	 */
 	away: WaitingWidget[],
 	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
+	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.
 	 */
@@ -6991,6 +7003,12 @@ export type WidgetsView_Serialize = {
 	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.

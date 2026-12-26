@@ -15,6 +15,7 @@ import { StopwatchWidget } from "./StopwatchWidget";
 import { WeatherWidget } from "./WeatherWidget";
 import { prune as pruneFocus } from "./focus";
 import { useKeyboardHere, useKeys } from "./keys";
+import { noteTakenOut } from "./local/saved";
 import { prune } from "./stopwatch";
 import { prune as pruneWeather } from "./weather";
 import { FocusWidget } from "./FocusWidget";
@@ -133,12 +134,16 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     if (view && seen && sceneSwitched(seen, view)) setArriving(view.items.map((item) => item.id));
   }
 
+  useEffect(() => {
+    if (view) noteTakenOut(view.takenOut.map((item) => item.id));
+  }, [view]);
+
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view?.forget) {
       // One waiting for room or put away with another Scene keeps what it
-      // had, and so does one held back.
-      const saved = [...view.items, ...view.waiting, ...view.away];
+      // had, and so does one held back or taken out of the dock.
+      const saved = [...view.items, ...view.waiting, ...view.away, ...view.takenOut];
       pruneLocal(saved);
       pruneOnline(saved, view.held);
       prune(saved.filter((item) => item.kind === "stopwatch").map((item) => item.id));

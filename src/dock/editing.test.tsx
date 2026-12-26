@@ -43,7 +43,7 @@ const layout = (kinds: WidgetKind[]): WidgetsView => ({
   dock: kinds.map((_, at) => at + 1),
   held: [],
   waiting: [],
-  away: [],
+  away: [], takenOut: [],
   forget: true,
 });
 

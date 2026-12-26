@@ -2254,6 +2254,10 @@ pub struct WidgetsView {
     /// are only in the dock: what they keep stays, and those that ring or
     /// remind still do.
     pub away: Vec<WaitingWidget>,
+    /// Widgets that were only in the dock and were taken out of it. They do
+    /// nothing, but what they keep stays: the next one of their kind has
+    /// their number again.
+    pub taken_out: Vec<TakenOutWidget>,
     /// What a widget that isn't here kept can go. `false` when the user may
     /// have widgets this run doesn't know of: their settings couldn't be read.
     pub forget: bool,
@@ -2267,6 +2271,7 @@ impl WidgetsView {
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
         away: &[kaleo_core::widgets::PlacedWidget],
+        taken_out: &[kaleo_core::widgets::TakenOut],
         calendar: CalendarView,
         all_known: bool,
     ) -> Self {
@@ -2302,6 +2307,15 @@ impl WidgetsView {
                 .map(unplaced)
                 .collect(),
             waiting: layout.waiting_items().iter().map(unplaced).collect(),
+            // Edit dock's Undo may have it back: until then it goes on.
+            taken_out: taken_out
+                .iter()
+                .filter(|one| !away.iter().any(|item| item.id == one.id))
+                .map(|one| TakenOutWidget {
+                    id: one.id,
+                    kind: one.kind.into(),
+                })
+                .collect(),
             forget: all_known,
         }
     }
@@ -2323,6 +2337,14 @@ pub struct WaitingWidget {
     pub id: u32,
     pub kind: WidgetKind,
     pub size: WidgetSize,
+}
+
+/// A widget that was only in the dock and was taken out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenOutWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
 }
 
 /// What became of a waiting widget the user asked to place.
@@ -8608,6 +8630,7 @@ mod tests {
             WidgetsView::new(
                 &settings.widgets,
                 &settings.scenes.elsewhere(),
+                &settings.taken_out,
                 calendar.clone(),
                 outcome.unseen(settings) == 0,
             )
@@ -8648,7 +8671,9 @@ mod tests {
                 let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
                 assert_eq!(damaged, start == 0);
                 let known = outcome.unseen(&settings) == 0;
-                assert!(!WidgetsView::new(&settings.widgets, &[], calendar.clone(), known).forget);
+                assert!(
+                    !WidgetsView::new(&settings.widgets, &[], &[], calendar.clone(), known).forget
+                );
             }
         }
         Ok(())

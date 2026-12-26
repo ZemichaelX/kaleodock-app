@@ -81,7 +81,7 @@ pub struct Session {
     /// the Start menu doesn't list it.
     known: Vec<PinnedApp>,
     /// The widgets that were only in the dock and were taken out of it. They
-    /// go for good once it closes: Undo has them back with what they keep.
+    /// go on until it closes, as Undo may have them back.
     taken: Vec<PlacedWidget>,
     /// Oldest first. Those of a Scene put away wait until it is on again.
     done: Vec<(Option<SceneId>, Change)>,
@@ -126,6 +126,21 @@ impl Session {
     #[must_use]
     pub fn taken(&self) -> &[PlacedWidget] {
         &self.taken
+    }
+
+    /// Those that Undo has back in a Scene that isn't on now, by number. The
+    /// next of their kind here isn't one of them.
+    #[must_use]
+    pub fn taken_elsewhere(&self) -> Vec<u32> {
+        let elsewhere = self.done.iter().filter(|(place, _)| *place != self.place);
+        elsewhere
+            .filter_map(|(_, change)| match change {
+                Change::Widgets(change) => Some(&change.taken),
+                Change::Apps(_) => None,
+            })
+            .flatten()
+            .map(|item| item.id)
+            .collect()
     }
 
     /// Another Scene is on: its dock is the one that is edited now.
@@ -206,7 +221,10 @@ pub fn in_order(all: Vec<Listed>, first: &[String]) -> Vec<Listed> {
 mod tests {
     use super::*;
     use crate::apps::{Identity, Launch};
-    use crate::widgets::WidgetSize;
+    use crate::settings::Settings;
+    use crate::widgets::{WidgetSize, again, note_taken_out};
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     fn pin(name: &str) -> PinnedApp {
         PinnedApp {
@@ -335,7 +353,7 @@ mod tests {
     #[test]
     fn what_went_with_its_tile_is_known_until_it_closes() {
         let mut layout = WidgetLayout::default();
-        layout.add_docked(WidgetKind::Cpu);
+        layout.add_docked(WidgetKind::Cpu, None);
         let change = || {
             Change::Widgets(WidgetsChange {
                 taken: layout.only_docked(),
@@ -349,11 +367,100 @@ mod tests {
         assert_eq!(session.taken(), layout.only_docked());
     }
 
+    /// KD-417, as the app does it: every change is saved with who left the
+    /// dock, so what a widget keeps is still under its number after Undo,
+    /// after Done, and after a restart at any moment.
+    #[test]
+    fn a_note_a_timer_and_an_alarm_have_their_numbers_again() -> TestResult {
+        let kinds = [
+            WidgetKind::QuickNote,
+            WidgetKind::Todos,
+            WidgetKind::Timer,
+            WidgetKind::Alarm,
+        ];
+        let mut settings = Settings::default();
+        for kind in kinds {
+            settings.widgets.add_docked(kind, None);
+        }
+        // One of them is on the desktop as well.
+        let sticky = settings
+            .widgets
+            .add(WidgetKind::StickyNote, WidgetSize::M, AREA);
+        settings.widgets.pin(sticky.id());
+        let whole = settings.widgets.clone();
+        let out = |layout: &WidgetLayout| {
+            let ids: Vec<u32> = layout.items.iter().map(|item| item.id).collect();
+            move |id| ids.contains(&id)
+        };
+
+        // The minus on each.
+        let mut taken = settings.widgets.only_docked();
+        for id in whole.dock.clone() {
+            settings.widgets.unpin(id);
+        }
+        let is_out = out(&settings.widgets);
+        taken.retain(|item| !is_out(item.id));
+        note_taken_out(&mut settings.taken_out, &taken, is_out);
+        assert_eq!(settings.taken_out.len(), 4);
+        assert_eq!(settings.widgets.items, [whole.items[4]], "it stays there");
+        let change = WidgetsChange {
+            before: whole.dock.clone(),
+            after: Vec::new(),
+            made: None,
+            taken,
+        };
+
+        // Undo: the same ones, none taken out.
+        let mut undone = settings.clone();
+        change.undo(&mut undone.widgets);
+        assert_eq!(undone.widgets.dock, whole.dock);
+        note_taken_out(&mut undone.taken_out, &[], out(&undone.widgets));
+        assert!(undone.taken_out.is_empty());
+
+        // The app starts again instead, and they are added again.
+        let file = serde_json::to_string(&settings)?;
+        let mut settings: Settings = serde_json::from_str(&file)?;
+        for kind in kinds {
+            let had = whole.items.iter().find(|item| item.kind == kind);
+            let number = again(&settings.taken_out, kind, &[]);
+            assert_eq!(
+                settings.widgets.add_docked(kind, number),
+                had.map(|item| item.id)
+            );
+            note_taken_out(&mut settings.taken_out, &[], out(&settings.widgets));
+            assert_eq!(again(&settings.taken_out, kind, &[]), None);
+        }
+        assert!(settings.taken_out.is_empty());
+        // The next one is a new one.
+        let timer = settings.widgets.add_docked(WidgetKind::Timer, None);
+        assert!(timer.is_some_and(|id| !whole.items.iter().any(|item| item.id == id)));
+        Ok(())
+    }
+
+    #[test]
+    fn one_that_undo_has_back_in_another_scene_is_not_the_next_one_here() {
+        let mut layout = WidgetLayout::default();
+        let id = layout.add_docked(WidgetKind::QuickNote, None);
+        let mut session = Session::new(Some(SceneId::Create), Vec::new(), Vec::new());
+        let change = Change::Widgets(WidgetsChange {
+            taken: layout.only_docked(),
+            ..WidgetsChange::default()
+        });
+        session.made(Some(SceneId::Create), change);
+        assert!(session.taken_elsewhere().is_empty(), "here it is");
+        session.show(Some(SceneId::Focus), Vec::new(), Vec::new());
+        assert_eq!(session.taken_elsewhere(), Vec::from_iter(id));
+        session.show(Some(SceneId::Create), Vec::new(), Vec::new());
+        assert!(session.undo().is_some());
+        session.show(Some(SceneId::Focus), Vec::new(), Vec::new());
+        assert!(session.taken_elsewhere().is_empty());
+    }
+
     #[test]
     fn one_that_was_only_in_the_dock_is_back_as_it_was() {
         let mut layout = WidgetLayout::default();
-        let cpu = layout.add_docked(WidgetKind::Cpu);
-        let weather = layout.add_docked(WidgetKind::Weather);
+        let cpu = layout.add_docked(WidgetKind::Cpu, None);
+        let weather = layout.add_docked(WidgetKind::Weather, None);
         let before = layout.clone();
         let taken = layout.only_docked();
         for id in cpu.iter().chain(&weather) {

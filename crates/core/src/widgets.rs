@@ -600,6 +600,41 @@ const fn is_zero(number: &u32) -> bool {
     *number == 0
 }
 
+/// A widget that was only in the dock and was taken out of it. It is nowhere
+/// now, but what the user wrote or set in it stays on the PC under its
+/// number, and the next one of its kind has that number again, and so all of
+/// it (KD-417).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TakenOut {
+    pub id: u32,
+    pub kind: WidgetKind,
+}
+
+/// `gone` left the dock, where alone they were, and are in `taken_out` now;
+/// what is out again isn't. For every change that is saved.
+pub fn note_taken_out(
+    taken_out: &mut Vec<TakenOut>,
+    gone: &[PlacedWidget],
+    out: impl Fn(u32) -> bool,
+) {
+    for PlacedWidget { id, kind, .. } in gone.iter().copied() {
+        taken_out.retain(|one| one.id != id);
+        taken_out.push(TakenOut { id, kind });
+    }
+    taken_out.retain(|one| !out(one.id));
+}
+
+/// The number the next widget of `kind` has again: the last one's that was
+/// taken out of the dock, but for those in `not`: Edit dock's Undo may have
+/// them back in another Scene.
+#[must_use]
+pub fn again(taken_out: &[TakenOut], kind: WidgetKind, not: &[u32]) -> Option<u32> {
+    let mut of_kind = taken_out.iter().filter(|one| one.kind == kind);
+    let last = of_kind.rfind(|one| !not.contains(&one.id));
+    last.map(|one| one.id)
+}
+
 /// Above any number the user's own widgets have: where new ones begin in a
 /// run that doesn't know all of those (its settings couldn't be read, or are
 /// from a newer version). That run saves no widgets.
@@ -872,12 +907,12 @@ impl WidgetLayout {
     }
 
     /// Puts a new widget in the dock and nowhere else, at its right end.
-    /// `None` for a kind without a dock tile.
-    pub fn add_docked(&mut self, kind: WidgetKind) -> Option<u32> {
+    /// `None` for a kind without a dock tile. `number` as in [`Self::add_as`].
+    pub fn add_docked(&mut self, kind: WidgetKind, number: Option<u32>) -> Option<u32> {
         if !kind.docks() {
             return None;
         }
-        let id = self.next_id();
+        let id = number.unwrap_or_else(|| self.next_id());
         self.bring(PlacedWidget {
             id,
             kind,
@@ -902,11 +937,24 @@ impl WidgetLayout {
     /// it waits for room. One of its kind that was only in the dock is the
     /// one, and stays there too; else it is a new one.
     pub fn add(&mut self, kind: WidgetKind, size: WidgetSize, area: (i32, i32)) -> Added {
+        self.add_as(None, kind, size, area)
+    }
+
+    /// As [`Self::add`]. A new one has `number`, one's that was taken out of
+    /// the dock ([`again`]), and with it what that one kept.
+    pub fn add_as(
+        &mut self,
+        number: Option<u32>,
+        kind: WidgetKind,
+        size: WidgetSize,
+        area: (i32, i32),
+    ) -> Added {
         let docked = self
             .only_docked()
             .into_iter()
             .find(|item| item.kind == kind);
-        let id = docked.map_or_else(|| self.next_id(), |item| item.id);
+        let id = docked.map(|item| item.id).or(number);
+        let id = id.unwrap_or_else(|| self.next_id());
         self.items.retain(|item| item.id != id);
         self.waiting.retain(|waiting| *waiting != id);
         let (width, height) = size.dip();
@@ -1900,7 +1948,9 @@ mod tests {
     #[test]
     fn one_put_in_the_dock_alone_is_nowhere_on_the_desktop() {
         let mut layout = WidgetLayout::default();
-        let id = layout.add_docked(WidgetKind::Weather).unwrap_or_default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
         assert!(layout.is_only_docked(id));
         assert_eq!(layout.shown().items, []);
         assert_eq!(layout.shown().dock, [id]);
@@ -1918,7 +1968,7 @@ mod tests {
         assert!(!layout.tidy());
         assert!(layout.is_only_docked(id));
         assert_eq!(
-            layout.add_docked(WidgetKind::Timer),
+            layout.add_docked(WidgetKind::Timer, None),
             layout.dock.get(1).copied()
         );
         // Out of the dock it is nowhere, so it is gone.
@@ -1930,7 +1980,9 @@ mod tests {
     #[test]
     fn put_on_the_desktop_too_it_is_the_same_one() {
         let mut layout = WidgetLayout::default();
-        let id = layout.add_docked(WidgetKind::Weather).unwrap_or_default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
         let other = layout.add(WidgetKind::Clock, WidgetSize::M, AREA).id();
         assert_ne!(other, id);
         let added = layout.add(WidgetKind::Weather, WidgetSize::L, AREA);
@@ -1952,7 +2004,9 @@ mod tests {
     fn a_build_that_knows_nothing_of_it_keeps_the_widget() -> serde_json::Result<()> {
         let mut layout = WidgetLayout::default();
         layout.add(WidgetKind::Clock, WidgetSize::S, AREA);
-        let id = layout.add_docked(WidgetKind::Weather).unwrap_or_default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
         let file = serde_json::json!({
             "items": [
                 { "id": 1, "kind": "clock", "size": "S", "x": 1732, "y": 24 },
@@ -1972,10 +2026,46 @@ mod tests {
         Ok(())
     }
 
+    /// KD-417: what the user wrote in it is kept under its number.
+    #[test]
+    fn the_next_of_its_kind_is_the_one_that_was_taken_out() {
+        let kept = |id, kind| TakenOut { id, kind };
+        let taken_out = [
+            kept(4, WidgetKind::QuickNote),
+            kept(7, WidgetKind::QuickNote),
+            kept(9, WidgetKind::Todos),
+        ];
+        let note = again(&taken_out, WidgetKind::QuickNote, &[]);
+        assert_eq!(note, Some(7), "the last one first");
+        assert_eq!(again(&taken_out, WidgetKind::QuickNote, &[7]), Some(4));
+        assert_eq!(again(&taken_out, WidgetKind::QuickNote, &[4, 7]), None);
+        assert_eq!(again(&taken_out, WidgetKind::Timer, &[]), None);
+
+        // In the dock, and from Settings, Widgets on the desktop.
+        let mut layout = WidgetLayout::default();
+        assert_eq!(layout.add_docked(WidgetKind::QuickNote, note), Some(7));
+        let todos = again(&taken_out, WidgetKind::Todos, &[]);
+        let added = layout.add_as(todos, WidgetKind::Todos, WidgetSize::S, AREA);
+        assert_eq!(added, Added::Placed(9));
+        // One in the dock still is the one that goes on the desktop too.
+        let added = layout.add_as(Some(4), WidgetKind::QuickNote, WidgetSize::S, AREA);
+        assert_eq!(added, Added::Placed(7));
+        // Without one it is as ever.
+        let timer = again(&taken_out, WidgetKind::Timer, &[]);
+        let mut as_ever = layout.clone();
+        assert_eq!(
+            layout.add_as(timer, WidgetKind::Timer, WidgetSize::S, AREA),
+            as_ever.add(WidgetKind::Timer, WidgetSize::S, AREA)
+        );
+        assert_eq!(layout, as_ever);
+    }
+
     #[test]
     fn one_whose_tile_is_gone_waits_for_room_instead() {
         let mut layout = WidgetLayout::default();
-        let id = layout.add_docked(WidgetKind::Weather).unwrap_or_default();
+        let id = layout
+            .add_docked(WidgetKind::Weather, None)
+            .unwrap_or_default();
         layout.dock.clear();
         layout.tidy();
         assert!(layout.arrange(AREA));
