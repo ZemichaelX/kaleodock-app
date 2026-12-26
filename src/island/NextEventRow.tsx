@@ -19,7 +19,7 @@ export function NextEventRow({ core }: { core: NextEventRowCore }) {
   return (
     <ToggleRow
       title="Next event on the Island"
-      text="Shows your next event from 30 minutes before it starts. Over a window it shows only for a few seconds, five minutes before and at the start. Off, the Island doesn’t read your calendar."
+      text="Shows your next event from 30 minutes before it starts. Off, the Island doesn’t read your calendar."
       on={on}
       onChange={core.set}
     />
