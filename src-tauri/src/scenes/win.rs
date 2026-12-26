@@ -161,6 +161,7 @@ pub fn switch(to: Option<SceneId>, why: &'static str) {
 }
 
 fn switched(to: Option<SceneId>, why: &'static str, by_key: bool) {
+    crate::wallpapers::clicked();
     change(why, Who::User(to), move |settings, area| {
         settings.scenes.back = None;
         // In the same write: a Scene left by hand is left after a restart.
