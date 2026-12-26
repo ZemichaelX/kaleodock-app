@@ -1222,3 +1222,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **KD-438 (S3 until filmed, NOT JUDGED, before launch, lane 3): a taller menu after a shorter one may show for a moment laid out for the shorter one, then jump.** The page says it is drawn without checking that it has its new window; panels have waited for that since KD-416. Whether it is ever on the screen, no log says. Asked for: a film check, red first on 45e270eb's app, and a small mend. The mend goes on tonight's branch if I have read it by 16:00 UTC.
 
 **26 December, 15:35:** the evening branch stands at 6d60ff75, compared: 1bcf5979 plus KD-428/429 and nothing else. KD-432 (a5786905) is named, code checks green.
+
+**26 December, 15:20:** the evening branch stands at 3ae71a58, compared: 6d60ff75 plus KD-432 and nothing else. Still to come: KD-419 (new head), KD-422 last, lane 3's checks.
