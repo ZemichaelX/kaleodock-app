@@ -200,7 +200,15 @@ function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [
     Write-Host "== $Name"
     if ($Panel -in 'stays', 'closes' -and -not (Test-PanelOpen)) { Write-NotJudged "${Name}: the panel wasn't open for it"; return }
     [void]$script:camera.Cut()
-    try { & $Body } catch { Assert $false "${Name}: $($_.Exception.Message)" }
+    $since = Get-LogLength
+    try { & $Body } catch {
+        Assert $false "${Name}: $($_.Exception.Message)"
+        # What there was instead, for whoever has only this log.
+        (Read-LogSince $since) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Write-Host "  the keyboard is on '$(try { $Uia::FocusedElement.Current.Name } catch { '' })'"
+        $script:failed++
+        Save-Picture "failed-$($script:failed)-$($Name.ToLowerInvariant() -replace '[^a-z0-9]+', '-')"
+    }
     Start-Sleep -Milliseconds 400
     $shots = $script:camera.Cut()
     $hole = [math]::Round([KaleoCi.Film]::LongestGap($shots))
@@ -229,6 +237,7 @@ function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [
     }
 }
 $script:dockStays = $true
+$script:failed = 0
 
 function Save-Picture([string]$Name) {
     $screen = Get-MonitorRect (Get-Window $DockTitle)
@@ -282,13 +291,13 @@ show(0);
 # after the press the panel stood on screen.
 function Open-Edit([string]$What = 'Edit dock') {
     $at = Get-DockEmptyPoint
+    $since = Get-LogLength
     $rows = @(Open-ContextMenu $at.X $at.Y)
     $first = @($rows | Where-Object { $_ -ne 'Restart to update' -and $_ -notmatch '^Restart to update' })[0]
     Assert ($first -eq 'Edit dock') "${What}: the menu's first row is Edit dock ($($rows -join ' | '))"
-    $row = $script:menuRows | Where-Object { $_.Current.Name -eq 'Edit dock' } | Select-Object -First 1
-    $on = Get-Centre $row
-    Move-Pointer $on.X $on.Y
-    Start-Sleep -Milliseconds 300
+    # Where the menu shows the row now: UI Automation can still have it where
+    # the menu before stood, and a press there only closes this one (KD-437).
+    [void](Move-ToMenuRow 'Edit dock')
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Send-Button $LeftDown
     Send-Button $LeftUp
@@ -296,6 +305,7 @@ function Open-Edit([string]$What = 'Edit dock') {
     $took = $clock.ElapsedMilliseconds
     if (-not (Test-PanelOpen)) { throw 'the panel did not come' }
     Write-Host "OPENED $What after $took ms"
+    (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Assert ($took -le $OpenMs) "${What}: on screen $took ms after the press (at most $OpenMs)"
     # Its page has drawn what is in it.
     Wait-Until -TimeoutMs 8000 -What 'the tiles' -Condition { @(Get-TileNames).Count -gt 0 } | Out-Null
@@ -304,7 +314,9 @@ function Open-Edit([string]$What = 'Edit dock') {
 function Assert-Place([string]$Edge) {
     $panel = [KaleoCi.Film]::Of($Title)
     $glass = Get-DockGlassRect
-    $scale = Get-DisplayScale
+    # The dock's own: this script began before the scale was set, and Windows
+    # keeps telling it the one it began with.
+    $scale = [KaleoCi.Native]::GetDpiForWindow((Get-Window $DockTitle)) / 96
     $work = Get-WorkArea
     $gap = Get-GapToGlass $Edge $glass $panel
     Assert ([math]::Abs($gap - 12 * $scale) -le 1) "on the $Edge edge it is 12 px from the glass ($([math]::Round($gap / $scale, 1)))"
@@ -370,7 +382,12 @@ if (-not $dock) {
 Invoke-WarmUpIfSkipped $dock
 $original = Get-DisplayResolution
 $animated = Get-AnimationEffects
-[void](Set-DisplayResolution 1920 1200)
+# Not every machine has 1920 x 1200. At 1024 x 768 the dock has no room for
+# its widgets: they are behind "+6", where no step finds them.
+foreach ($size in @(1920, 1200), @(1920, 1080)) { if ((Set-DisplayResolution $size[0] $size[1]) -eq 0) { break } }
+$now = Get-DisplayResolution
+Write-Host "the screen: $($now.Width) x $($now.Height)"
+if ($now.Width -lt 1920) { throw "Windows gives no screen of 1920 across here ($($now.Width) x $($now.Height))" }
 Set-DisplayScale 125
 Set-Look 'dark'
 Set-AnimationEffects $true
@@ -624,8 +641,12 @@ try {
 
     # The same with Hide on Always, over a maximised window.
     Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force }
-    $other = Start-Backdrop '#3A5A78'
-    [void][KaleoCi.Native]::ShowWindow((Get-Window 'Kaleo CI backdrop'), 3)
+    # One with a title bar: a backdrop without one that is maximised takes the
+    # whole screen, and the dock is right to stay away. With words on it, so
+    # a frame without the dock isn't one colour.
+    $other = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', '#3A5A78', '-Ink', '#E6E6EA'
+    Wait-Until -TimeoutMs 20000 -What 'a maximised window' -Condition { (Get-Window 'Kaleo CI window') -ne [IntPtr]::Zero } | Out-Null
+    Start-Sleep -Milliseconds 1500
     $screen = Get-MonitorRect (Get-Window $DockTitle)
     function Show-HiddenDock {
         Send-PointerTo ([int](($screen.Left + $screen.Right) / 2)) ($screen.Bottom - 1)

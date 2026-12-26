@@ -280,8 +280,11 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
     try {
         Send-PointerTo ([int]($width / 2)) ($height - 1)
         Wait-Until -TimeoutMs 8000 -What 'the dock at rest over the desktop' -Condition { Test-DockAtRest } | Out-Null
-        $glass = Get-DockGlassRect
-        if ($null -eq $glass) { throw 'the glass was not found' }
+        # The first question to a page that has just started finds nothing: it
+        # makes what UI Automation can read only once it was asked.
+        $script:comesOver = $null
+        Wait-Until -TimeoutMs 8000 -What "the dock's glass" -Condition { $script:comesOver = Get-DockGlassRect; $null -ne $script:comesOver } | Out-Null
+        $glass = $script:comesOver
         # On the third icon: it is magnified, and its name is up.
         Send-PointerTo ($glass.Left + 133) ([int](($glass.Top + $glass.Bottom) / 2))
         Start-Sleep -Milliseconds 700

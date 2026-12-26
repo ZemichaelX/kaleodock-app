@@ -25,7 +25,9 @@ namespace KaleoCi
         {
             public int Left, Top, Right, Bottom;
             public bool Seen { get { return Right - Left > 4 && Bottom - Top > 4; } }
-            public bool Same(Place other) { return Left == other.Left && Top == other.Top && Right == other.Right && Bottom == other.Bottom; }
+            /// <summary>Two that can't be seen are the same: a popup's one pixel moves as it is laid out.</summary>
+            public bool Same(Place other) { return Seen == other.Seen && (!Seen || At(other)); }
+            bool At(Place other) { return Left == other.Left && Top == other.Top && Right == other.Right && Bottom == other.Bottom; }
             public override string ToString() { return Seen ? Left + "," + Top + "-" + Right + "," + Bottom : "not seen"; }
         }
 
