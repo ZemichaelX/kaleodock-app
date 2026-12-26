@@ -1150,7 +1150,7 @@ jobs:
         if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: |
-          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)' } | ForEach-Object { $_.Line }
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)|tone: (slow to read the wallpaper|kept ink corrected)' } | ForEach-Object { $_.Line }
           Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
       - name: UI stalls (fails on any over 1 s)
         if: always() && steps.scope.outputs.run == 'true'
