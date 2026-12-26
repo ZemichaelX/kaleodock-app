@@ -19,6 +19,7 @@ use taskbar_guard::HideMode;
 use crate::appbar::{DockSize, Edge};
 use crate::apps::AppsSettings;
 use crate::glass::GlassSettings;
+use crate::island::IslandMode;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
@@ -128,6 +129,10 @@ pub struct DockSettings {
     /// [`Self::set_hide`].
     #[serde(default = "DockHide::first_choice")]
     pub last_hide: DockHide,
+    /// "Island": whether it lies over other apps' windows (KD-419).
+    /// Automatic where the file doesn't say.
+    #[serde(default)]
+    pub island: IslandMode,
 }
 
 /// When the dock hides itself.
@@ -267,6 +272,7 @@ impl Default for DockSettings {
             tray_order: TrayOrder::DEFAULT,
             hide: DockHide::Never,
             last_hide: DockHide::first_choice(),
+            island: IslandMode::Automatic,
         }
     }
 }
@@ -547,6 +553,8 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     // an older build can't read, hence the version) and keeps the last
     // hiding choice ("lastHide", Always until the user picks one): both
     // come with their defaults, so no step is needed.
+    // v18 lets the Island step aside for windows ("island": Automatic
+    // where the file doesn't say), with its default too.
     // v19 keeps what a widget taken out of the dock had ("takenOut"): none
     // to start. An older build doesn't know those numbers are taken and
     // would forget what is under them, hence the version.
@@ -1266,6 +1274,7 @@ mod tests {
             tray_order: TrayOrder::new([TrayTile::Clock, TrayTile::Sound]),
             hide: DockHide::Always,
             last_hide: DockHide::Always,
+            island: IslandMode::Off,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -1792,15 +1801,17 @@ mod tests {
     /// combined build, v13 by the glass (#131), v14 with Scenes in use, v15
     /// with wallpapers picked, v16 with the dock on the left as well, v17
     /// hiding while a window is in the way, by a build that had neither
-    /// wallpapers nor edges yet, v19 with a widget only in the dock and two
-    /// taken out of it. Each has pins and widgets of the user's.
-    const FILES: [(u32, &str); 7] = [
+    /// wallpapers nor edges yet, v18 with the Island on Always, v19 with a
+    /// widget only in the dock and two taken out of it. Each has pins and
+    /// widgets of the user's.
+    const FILES: [(u32, &str); 8] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
         (15, include_str!("settings/v15.json")),
         (16, include_str!("settings/v16.json")),
         (17, include_str!("settings/v17.json")),
+        (18, include_str!("settings/v18.json")),
         (19, include_str!("settings/v19.json")),
     ];
 
@@ -1815,7 +1826,9 @@ mod tests {
     }
 
     /// No upgrade resets anything (KD-062's list): the pins, the widgets,
-    /// the glass and the Scenes each file holds are there after it, and
+    /// the glass and the Scenes each file holds are there after it, saved
+    /// as this version's and the same when opened again, the Island's
+    /// choice and the widgets taken out of the dock as the file says, and
     /// nothing is put aside as damaged.
     #[test]
     fn every_file_since_v12_loads_whole() -> TestResult {
@@ -1839,6 +1852,11 @@ mod tests {
 
             // In what is used now, and in what is on the disk.
             let saved = serde_json::from_slice::<Value>(&std::fs::read(store.path())?)?;
+            assert_eq!(
+                saved.get("version"),
+                Some(&Value::from(SETTINGS_VERSION)),
+                "v{version}: saved as this version's"
+            );
             for now in [serde_json::to_value(&settings)?, saved] {
                 for (key, value) in doc.as_object().ok_or("not an object")? {
                     let kept = now.get(key).is_some_and(|now| holds(now, value));
@@ -1854,6 +1872,19 @@ mod tests {
             }
             if doc.get("wallpapers").is_none() {
                 assert_eq!(settings.wallpapers, WallpaperSettings::default());
+            }
+            // The Island steps aside for windows unless the file says
+            // otherwise (KD-419).
+            let island = if version < 18 {
+                IslandMode::Automatic
+            } else {
+                IslandMode::Always
+            };
+            assert_eq!(settings.dock.island, island, "v{version}: the Island");
+            // Only Edit dock (v19) takes widgets out of the dock (KD-417):
+            // an older file has none taken out.
+            if version < 19 {
+                assert!(settings.taken_out.is_empty(), "v{version}: none taken out");
             }
             assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
             assert!(store.good_copy().exists());

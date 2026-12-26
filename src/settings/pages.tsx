@@ -29,6 +29,7 @@ import {
 import type {
   EdgeChoice,
   HideChoice,
+  IslandChoice,
   SettingsCore,
   SettingsView,
   SizeChoice,
@@ -89,6 +90,19 @@ const HIDE_TEXT: Record<HideChoice, string> = {
     "The dock slides off its edge and windows get the whole screen. Rest the pointer on that edge or press the Windows key to bring it back.",
   inTheWay:
     "The dock stays until a window covers it, then slides off its edge. Windows get the whole screen while it’s away.",
+};
+
+const ISLAND: readonly { value: IslandChoice; label: string }[] = [
+  { value: "automatic", label: "Automatic" },
+  { value: "always", label: "Always" },
+  { value: "off", label: "Off" },
+];
+
+const ISLAND_TEXT: Record<IslandChoice, string> = {
+  automatic:
+    "The Island steps aside while a window is under it. It shows for a few seconds when a song or a timer starts. Rest the pointer at the top edge of the screen to bring it back.",
+  always: "The Island stays on top of every window while something is live.",
+  off: "The Island never shows. A timer that ends still tells you.",
 };
 
 const EDGES: readonly { value: EdgeChoice; label: string }[] = [
@@ -167,6 +181,15 @@ export function DockPage({ core, view }: PageProps) {
           value={view.hide}
           onChange={(hide) => {
             core.change({ hide });
+          }}
+        />
+        <ChoiceRow
+          title="Island"
+          text={ISLAND_TEXT[view.island]}
+          options={ISLAND}
+          value={view.island}
+          onChange={(island) => {
+            core.change({ island });
           }}
         />
         <ToggleRow

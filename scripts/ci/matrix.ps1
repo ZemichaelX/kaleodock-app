@@ -1359,63 +1359,145 @@ $scenarios['alt-tab-dead'] = @{
 # KD-407: an always-on-top window lies over every other, so its place on the
 # screen says nothing about when it was used. Windows' own Alt+Tab goes first,
 # at the same steps: Kaleo's has to choose what Windows chooses.
+$altTabApps = 'ProbeA', 'ProbeB', 'ProbeFlash'
+function Get-AltTabNames { @{ (Get-Window 'ProbeA 1') = 'ProbeA'; (Get-Window 'ProbeB 1') = 'ProbeB'; (Get-Window 'ProbeFlash 1') = 'ProbeFlash (always on top)' } }
+
+# HWND_TOPMOST; not moved, sized or brought forward.
+function Set-OnTop { Expect ([KaleoCi.Matrix]::SetWindowPos((Get-Window 'ProbeFlash 1'), [IntPtr]::new(-1), 0, 0, 0, 0, 0x13)) 'set up: ProbeFlash always on top' }
+
+function Undo-AltTab {
+    if ($script:altTabOn) { Set-AltTab $false }
+    [void][KaleoCi.Matrix]::SetWindowPos((Get-Window 'ProbeFlash 1'), [IntPtr]::new(-2), 0, 0, 0, 0, 0x13)
+}
+
+# Alt held and Tab: which test window comes forward, or none if none does.
+# Fails if the wrong Alt+Tab took it, Windows' or Kaleo's.
+function Invoke-AltTab([bool]$Ours, [hashtable]$Names, [bool]$Quick = $false) {
+    $from = Get-Front
+    $since = Get-LogLength
+    Key-Down 0x12
+    try {
+        Press-Key 0x09
+        if (-not $Quick) { Start-Sleep -Milliseconds 400 }
+    } finally { Key-Up 0x12 }
+    $came = [IntPtr]::Zero
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    # The same one for 200 ms: Windows' own card is in front for a moment.
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        $came = Get-Front
+        if ($came -ne $from -and $Names.ContainsKey($came) -and -not (Test-Iconic $came)) {
+            Start-Sleep -Milliseconds 200
+            if (Test-InFront $came) { break }
+        }
+        $came = [IntPtr]::Zero
+        Start-Sleep -Milliseconds 25
+    }
+    $took = (Read-LogSince $since) -match 'shortcuts: Alt\+Tab'
+    Expect ([bool]$took -eq $Ours) "$(if ($Ours) { "Kaleo's" } else { "Windows'" }) Alt+Tab, but the dock's log says it took it: $([bool]$took)"
+    return $came
+}
+
 $scenarios['alt-tab-always-on-top'] = @{
-    Apps = @('ProbeA', 'ProbeB', 'ProbeFlash')
+    Apps = $altTabApps
     Setup = { Wait-ShortcutsTaken }
     Run = {
         param($n)
         $a = Get-Window 'ProbeA 1'
         $b = Get-Window 'ProbeB 1'
         $top = Get-Window 'ProbeFlash 1'
-        $names = @{ $a = 'ProbeA'; $b = 'ProbeB'; $top = 'ProbeFlash (always on top)' }
-        # HWND_TOPMOST; not moved, sized or brought forward.
-        Expect ([KaleoCi.Matrix]::SetWindowPos($top, [IntPtr]::new(-1), 0, 0, 0, 0, 0x13)) 'set up: ProbeFlash always on top'
+        $names = Get-AltTabNames
+        Set-OnTop
+        # Each on its own: Windows' red doesn't hide Kaleo's (KD-436).
+        $red = @()
         foreach ($ours in $false, $true) {
-            # The menu's row turns it round, so only where it isn't so already.
-            if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
             $whose = if ($ours) { "Kaleo's" } else { "Windows'" }
             $expected = {
                 param([IntPtr]$Want, [string]$When, [bool]$Quick)
-                $since = Get-LogLength
-                Key-Down 0x12
-                try {
-                    Press-Key 0x09
-                    if (-not $Quick) { Start-Sleep -Milliseconds 400 }
-                } finally { Key-Up 0x12 }
-                try {
-                    Wait-Stable { Test-InFront $Want } "$whose Alt+Tab brings $($names[$Want]) forward: $When" 3000 200
-                } catch { throw "$($_.Exception.Message); in front: $(Describe (Get-Front))" }
-                $took = (Read-LogSince $since) -match 'shortcuts: Alt\+Tab'
-                Expect ([bool]$took -eq $ours) "$whose Alt+Tab, but the dock's log says it took it: $([bool]$took)"
+                $came = Invoke-AltTab $ours $names $Quick
+                Expect ($came -eq $Want) "$whose Alt+Tab brings $($names[$Want]) forward: $When; it brought $(if ($came -eq [IntPtr]::Zero) { 'none of the test windows' } else { $names[$came] }), in front: $(Describe (Get-Front))"
             }
-            # Used first, then ProbeA, then ProbeB.
-            Set-Front $top
-            Set-Front $a
-            Set-Front $b
-            & $expected $a 'used before ProbeB' $false
-            & $expected $b 'and back' $false
-            if ($ours) {
-                & $expected $a 'quick, no card' $true
-                & $expected $b 'quick, and back' $true
-            }
-            # Used just before, the always-on-top one is the right one.
-            Set-Front $top
-            Set-Front $b
-            & $expected $top 'used just before ProbeB' $false
-            # Minimised, ProbeA goes last, whenever it was used.
-            Set-Front $top
-            Set-Front $a
-            Set-Front $b
-            [void][KaleoCi.Matrix]::ShowWindow($a, 7) # SW_SHOWMINNOACTIVE
-            Wait-Until -TimeoutMs 3000 -What 'ProbeA minimised' -Condition { Test-Iconic $a } | Out-Null
-            & $expected $top 'ProbeA, used later, is minimised' $false
-            [void][KaleoCi.Matrix]::ShowWindow($a, 4) # SW_SHOWNOACTIVATE
+            try {
+                # The menu's row turns it round, so only where it isn't so already.
+                if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
+                # Used first, then ProbeA, then ProbeB.
+                Set-Front $top
+                Set-Front $a
+                Set-Front $b
+                & $expected $a 'used before ProbeB' $false
+                & $expected $b 'and back' $false
+                if ($ours) {
+                    & $expected $a 'quick, no card' $true
+                    & $expected $b 'quick, and back' $true
+                }
+                # Used just before, the always-on-top one is the right one.
+                Set-Front $top
+                Set-Front $b
+                & $expected $top 'used just before ProbeB' $false
+            } catch { $red += $_.Exception.Message }
         }
+        if ($red) { throw ($red -join ' | ') }
     }
-    Cleanup = {
-        if ($script:altTabOn) { Set-AltTab $false }
-        [void][KaleoCi.Matrix]::SetWindowPos((Get-Window 'ProbeFlash 1'), [IntPtr]::new(-2), 0, 0, 0, 0, 0x13)
+    Cleanup = { Undo-AltTab }
+}
+
+# KD-436: where a minimised window stands. Windows goes first and the script
+# notes which window it brings; Kaleo has to bring the same one.
+$scenarios['alt-tab-minimised'] = @{
+    Apps = $altTabApps
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        $top = Get-Window 'ProbeFlash 1'
+        $names = Get-AltTabNames
+        Set-OnTop
+        $ways = [ordered]@{
+            # In front, and minimised with its own button: Windows brings
+            # another window forward, and Alt+Tab goes on from there.
+            'ProbeA minimised by its user' = {
+                Set-Front $top
+                Set-Front $b
+                Set-Front $a
+                [void][KaleoCi.Matrix]::PostMessageW($a, 0x0112, [IntPtr]::new(0xF020), [IntPtr]::Zero) # WM_SYSCOMMAND, SC_MINIMIZE
+            }
+            # Behind ProbeB, used just before it.
+            'ProbeA minimised from outside' = {
+                Set-Front $top
+                Set-Front $a
+                Set-Front $b
+                [void][KaleoCi.Matrix]::ShowWindow($a, 7) # SW_SHOWMINNOACTIVE
+            }
+        }
+        $seen = @{}
+        $red = @()
+        foreach ($ours in $false, $true) {
+            foreach ($way in $ways.Keys) {
+                try {
+                    if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
+                    & $ways[$way]
+                    Wait-Until -TimeoutMs 3000 -What 'ProbeA minimised' -Condition { Test-Iconic $a } | Out-Null
+                    Wait-Stable { (Test-InFront $b) -or (Test-InFront $top) } "set up: another test window in front, $way" 3000 200
+                    $from = $names[(Get-Front)]
+                    $came = Invoke-AltTab $ours $names
+                    $brought = if ($came -eq [IntPtr]::Zero) { 'none of the test windows' } else { $names[$came] }
+                    if (-not $ours) {
+                        $seen[$way] = @{ From = $from; Brought = $brought }
+                        Write-Host "    run $n, ${way}: Windows' Alt+Tab goes from $from to $brought"
+                        Expect ($came -ne [IntPtr]::Zero) "NOT JUDGED: ${way}: Windows' Alt+Tab brought none of the test windows (in front: $(Describe (Get-Front)))"
+                        continue
+                    }
+                    Expect ($seen.ContainsKey($way)) "NOT JUDGED: ${way}: what Windows does wasn't seen"
+                    $windows = $seen[$way]
+                    Expect ($from -eq $windows.From) "NOT JUDGED: ${way}: Kaleo's started from $from, Windows' from $($windows.From)"
+                    Expect ($brought -eq $windows.Brought) "${way}: from $from, Windows' Alt+Tab brings $($windows.Brought) and Kaleo's $brought"
+                } catch { $red += $_.Exception.Message }
+            }
+        }
+        if (Test-Iconic $a) { [void][KaleoCi.Matrix]::ShowWindow($a, 4) } # SW_SHOWNOACTIVATE
+        if ($red) { throw ($red -join ' | ') }
     }
+    Cleanup = { Undo-AltTab }
 }
 
 # KD-408: File Explorer and Control Panel are folders to Windows, which only

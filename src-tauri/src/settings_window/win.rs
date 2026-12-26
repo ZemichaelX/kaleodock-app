@@ -77,6 +77,7 @@ pub fn view() -> Option<SettingsView> {
     Some(SettingsView {
         dark: crate::glass::ask_dark().unwrap_or_else(|| DARK.load(Ordering::SeqCst)),
         hide: settings.dock.hide.into(),
+        island: settings.dock.island.into(),
         edge: settings.dock.edge.into(),
         size: settings.dock.size.into(),
         reserve: settings.dock.reserve_space,
@@ -144,7 +145,12 @@ pub fn change(app: &AppHandle, change: SettingChange) {
         SettingChange::Hide(hide) => crate::dock::save_hide(app, hide.into()),
         SettingChange::Seconds(on) => crate::tray::save_seconds(on),
         SettingChange::AltTab(on) => crate::shortcut::save_alt_tab(on),
-        // The dock follows the file for these three.
+        // The dock follows the file for these four; it tells the Island.
+        SettingChange::Island(island) => {
+            crate::settings_write::change("dock: island", move |settings| {
+                settings.dock.island = island.into();
+            });
+        }
         SettingChange::Edge(edge) => {
             crate::settings_write::change("dock: position", move |settings| {
                 settings.dock.edge = edge.into();
