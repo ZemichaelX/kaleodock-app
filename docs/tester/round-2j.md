@@ -1244,3 +1244,14 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:45: the evening branch didn't build for Windows at 6d60ff75 and 3ae71a58, mended in d4713421, read, right.** KD-417 and KD-428 each fit alone; together a panel's request lacked the time of its click. The Lead found it. I had called both heads right after comparing their contents, without building them for Windows; from now on I build each head for Windows first. Nobody got a build of them.
 
 **26 December, 15:50: KD-419 (77b9b009) named for tonight, its code checks are green.** My trial of d4713421 with KD-419 and lane 3's two pieces: no conflict, all 4,185 page tests pass, the strict code check for Windows is clean. The Rust tests are the Lead's, after each merge. Not run on Windows yet.
+
+**26 December, 15:50: the owner's PC with the Spotify build (36bda0cb), log of 15:27 to 15:36, read by the orchestrator.**
+
+- **KD-439, S2, new, before launch, lane 3: Kaleo's Alt+Tab is too slow on the owner's PC.** 13 windows at 125 %, ten openings: 178, 199, 199, 203, 210, 219, 239, 271, 282 and 385 ms. Three times the 250 ms ran out, Windows' own came, and Kaleo's flashed up 20 ms later and went. That is still the narrow card. 131 to 256 ms go before the card is laid out.
+  - Sure, from the code: the flash is a race. The part that gives Alt+Tab to Windows and the part that shows the card don't ask each other.
+  - Sure, from the code: the card never shows before 150 ms, on purpose, so that a quick Alt+Tab shows nothing. "Under 120 ms" can therefore only mean ready, not on screen, unless the 150 go down.
+  - A guess: the read of the screen for the card's colours takes much of it. The next log is to name each step.
+- **KD-420: the lag didn't show itself, its cause is not known, stays open.** 24 of 24 presses brought another song, 18 in 176 to 262 ms, 6 in 617 to 1401 ms. All 27 songs and covers right at the first read.
+- **KD-405, partly shown:** seven times Windows said busy for a clear window over the screen, the dock stayed on top each time, and the edge brought it 16 times. Not shown: F11 and the two films.
+- **KD-428, first real numbers, without its mend:** hidden icons 114, Wi-Fi 184, battery 73, notifications 145, 72, 68 ms. The first opening of each kind is the slow one.
+- **KD-404** (the dock over a dark window) isn't in this log; the owner's own look decides it.
