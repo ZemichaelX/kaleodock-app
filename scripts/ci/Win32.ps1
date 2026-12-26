@@ -642,6 +642,7 @@ function Get-DockEmptyPoint {
     $apps = $script:dockApps
     if ($null -eq $script:dockTray -or $apps.Count -eq 0) { throw "no app buttons and tray tiles in the dock to find its empty glass by ($($apps.Count) apps, tray $($null -ne $script:dockTray))" }
     $last = ($apps | Sort-Object -Property Right -Descending)[0]
+    if ($script:dockEnd - $last.Right -lt 2) { throw "no empty glass in the dock to right-click: the last app ends at $($last.Right), what comes after it begins at $($script:dockEnd)" }
     $x = ($last.Right + $script:dockEnd) / 2
     return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
 }
