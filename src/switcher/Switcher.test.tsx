@@ -48,7 +48,7 @@ describe("Switcher", () => {
   });
 
   // KD-345: a plain box stood where each window should be.
-  it("leaves the box to Windows for a picture and shows a minimised window's icon in it, large", () => {
+  it("leaves the box to Windows for a picture and shows the icon of a window without one in it, large", () => {
     show();
     const boxes = screen.getAllByRole("option").map((option) => option.querySelector<HTMLElement>(".switcher-thumb"));
     expect(boxes.map((box) => box?.dataset.picture)).toEqual(["1", undefined, undefined]);

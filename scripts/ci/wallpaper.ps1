@@ -455,7 +455,7 @@ function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) 
         $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Ink = Get-DockInk })
     }
     $after = Get-SettledInk
-    @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
+    @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|wallpapers: a change, step by step|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
         ForEach-Object { Write-Host "  log | $($_.Trim())" }
     $up = $film | Where-Object { $_.Up } | Select-Object -First 1
     Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')"
