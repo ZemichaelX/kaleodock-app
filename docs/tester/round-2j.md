@@ -1039,3 +1039,7 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 13:15: KD-418, lane 3's pictures (branch lane-3/alt-tab-wide-pictures, 26c88ab7), all 24 opened:** sample data only, nothing cut or unreadable, the sizes are the brief's. Not wired up. 19 windows fit in three rows on 1536 x 960; on 1280 x 720 "11 to 19 of 19" shows.
 - **Time, today's card only:** 24 openings in the Design run 51917987095: shown after 179 ms at most; with 12, 16 and 18 cards 159, 172 and 161 ms. The new card has not been measured on Windows: that needs a run of its own.
 - **Can't be done:** round corners on the live pictures; Windows draws them itself, as rectangles.
+
+**26 December, 13:20: KD-416 is on the landing branch, dc4b8eef,** read, right: c7f0a61d plus the Lead's own fix for the blue rows (`data-ghost`). Still to come on top: lane 3's measuring line (de4fc68a, one test script). The one run waits for that and for the Checks job of pull request 435.
+
+**Lane 4's question from #418's pictures: desktop icons shine sharp through a widget's text.** No new number: the test puts the widget there and switches the blur off; new widgets fill from the top right, where Windows has no icons at first. How it looks with the real blur is NOT JUDGED: line 49 has the case now.

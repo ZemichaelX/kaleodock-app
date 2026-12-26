@@ -171,7 +171,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
-| 49 | Put 12 widgets on the desktop, S, M and L. **LD** | They land beside each other and not over desktop icons. Every line easy to read, nothing cut | A | Owner's PC | Lane 2 |
+| 49 | Put 12 widgets on the desktop, S, M and L. Then drag one over two desktop icons. **LD** | They land beside each other and not over desktop icons. Over the icons the widget's text can still be read, the icons behind are blurred (the test machine shows them sharp, it can't blur). Every line easy to read, nothing cut | A | Owner's PC | Lane 2 |
 | 50 | The four styles: Clear, Prism, Frost, Solid. **LD** | Each looks different and none is black. Text easy to read on a busy picture | A | Owner's PC | Lane 2 |
 | 51 | Battery and Energy saver on a laptop | Right number. With Energy saver on, still easy to read (KD-214) | A | Owner's PC | Lane 2 |
 | 52 | GPU temperature, beside Task Manager | The same number, within 2 degrees, or a sentence that there is none | A | Owner's PC, then somebody's AMD and Intel | Lane 2 |
