@@ -101,7 +101,7 @@
   background: var(--kd-fill-track);
 }
 
-.note-ghost[data-ghost="app"] {
+.note-ghost[data-line="app"] {
   flex: none;
   width: 20px;
   height: 20px;
@@ -109,16 +109,16 @@
   border-radius: 6px;
 }
 
-.note-ghost[data-ghost="name"] {
+.note-ghost[data-line="name"] {
   width: 72px;
 }
 
-.note-ghost[data-ghost="title"] {
+.note-ghost[data-line="title"] {
   width: 45%;
   margin: 6px 0;
 }
 
-.note-ghost[data-ghost="body"] {
+.note-ghost[data-line="body"] {
   width: 70%;
 }
 
