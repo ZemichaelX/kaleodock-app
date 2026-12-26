@@ -30,7 +30,7 @@ mod look;
 use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
-use kaleo_core::appbar::{Edge, Rect};
+use kaleo_core::appbar::Rect;
 use kaleo_core::island::{
     Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer,
     compact_width, due, has_moved, look_again_after_ms, meeting_link, on_screen, screen_taken,
@@ -403,20 +403,11 @@ pub fn set_next_event(on: bool) -> bool {
     true
 }
 
-/// The work area is `area` now, and the dock rests with its glass at
-/// `glass` on `edge` of `monitor`: the Island goes to the top centre
-/// (`kaleo_core::island::Beside`; primary screen only, v1), made the
-/// first time. `glass` is the dock's resting place, also while a dock
-/// that hides itself is out of sight.
-pub fn area_changed(area: Rect, glass: Rect, edge: Edge, monitor: Rect, scale: f64) {
+/// The work area or the dock's place on it is `beside` now: the Island goes
+/// to the top centre (primary screen only, v1), made the first time.
+pub fn area_changed(beside: Beside) {
     let Some((app, made)) = with(|state| {
-        state.area = Some(Beside {
-            area,
-            glass,
-            edge,
-            monitor,
-            scale,
-        });
+        state.area = Some(beside);
         state.app.clone().map(|app| (app, state.hwnd.is_some()))
     })
     .flatten() else {

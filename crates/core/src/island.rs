@@ -299,6 +299,8 @@ pub struct Beside {
     pub glass: Rect,
     /// The edge the dock is on.
     pub edge: Edge,
+    /// The dock hides itself, by either choice, and keeps no room.
+    pub hides: bool,
     /// The whole screen the dock is on.
     pub monitor: Rect,
     pub scale: f64,
@@ -329,10 +331,16 @@ impl Beside {
     /// is the work area as the Island's design means it ("the screen
     /// minus the dock", docs/island-2.md), whether or not the dock keeps
     /// its room from other windows. With the dock on the top or the
-    /// bottom it is the whole width of the screen.
+    /// bottom it is the whole width of the screen, and so it is with one
+    /// that hides itself: beside no dock an Island half a dock off the
+    /// middle looks wrong (KD-454). It doesn't move as the dock comes and
+    /// goes.
     #[must_use]
     pub fn span(&self) -> (i32, i32) {
         let (left, right) = (self.monitor.left, self.monitor.right);
+        if self.hides {
+            return (left, right);
+        }
         match self.edge {
             Edge::Left => (self.glass.right.clamp(left, right), right),
             Edge::Right => (left, self.glass.left.clamp(left, right)),
@@ -676,8 +684,32 @@ mod tests {
             area,
             glass,
             edge,
+            hides: false,
             monitor,
             scale,
+        }
+    }
+
+    #[test]
+    fn beside_a_dock_that_hides_itself_the_island_is_in_the_middle_of_the_screen() {
+        let screen = at(0, 0, 1920, 1080);
+        for (glass, edge) in [
+            (at(20, 140, 84, 940), Edge::Left),
+            (at(1836, 140, 1900, 940), Edge::Right),
+            (at(560, 996, 1360, 1060), Edge::Bottom),
+        ] {
+            let there = Beside {
+                hides: true,
+                ..beside(screen, glass, edge, screen, 1.0)
+            };
+            assert_eq!(there.window_left(480), 720, "{edge:?}");
+            let strip = there.edge_strip().map(|strip| strip.left + strip.right);
+            assert_eq!(strip, Some(1920), "{edge:?}");
+            let under = there.under(None);
+            assert_eq!(under.left + under.right, 1920, "{edge:?}");
+            // As wide as it gets it still keeps clear of the dock that
+            // comes out beside it.
+            assert!(there.window_left(400) > 84 && there.window_left(400) + 400 < 1836);
         }
     }
 

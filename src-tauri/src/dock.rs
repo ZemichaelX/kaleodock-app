@@ -1752,7 +1752,14 @@ impl DockController {
         crate::widgets::area_changed(area, placed.scale);
         // The Island's choice for windows under it (KD-419), as saved.
         crate::island_aside::set_mode(self.settings.island);
-        crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
+        crate::island::area_changed(kaleo_core::island::Beside {
+            area,
+            glass: placed.glass,
+            edge: self.edge,
+            hides: self.settings.hide != DockHide::Never,
+            monitor: placed.monitor,
+            scale: placed.scale,
+        });
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
 
