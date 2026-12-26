@@ -1279,3 +1279,7 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **Started or free to start now:** KD-422 red first (the Lead), KD-420 red first (lane 5), KD-438 red first (lane 3), KD-419's and KD-426's checks on the old app (lane 4, only if it costs nothing today). KD-436 and KD-437 (6957731e) are named for tonight, code checks green.
 
 **26 December, 16:02, from the orchestrator.** KD-439's goal: the card ready under 120 ms after the Tab, on the screen between 150 and 170; the 150 ms stay. KD-420: the six slow presses on the owner's PC (617 to 1401 ms) weren't Kaleo's: it read the new song about 40 to 50 ms after Windows' word each time, the rest was Spotify and Windows. Nothing to mend there.
+
+**26 December, 15:50.** The evening branch stands at e6a50365, compared: 438733a4 plus KD-436 and KD-437's checks. Runs on the old code, meant to be red: KD-422 [51949517774](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51949517774), KD-420 [51949606261](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51949606261).
+
+**[#447](https://github.com/ZemichaelX/kaleodock-app/pull/447), lane 5, b74a8291, a check only, read, right.** After an uninstall that keeps the settings, the three files with what the dock found out by itself about the PC's blur and the wallpaper's ink are gone. The uninstall deletes them already, nothing had looked. Goes on tonight once its code checks are green.
