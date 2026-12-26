@@ -1224,3 +1224,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:35:** the evening branch stands at 6d60ff75, compared: 1bcf5979 plus KD-428/429 and nothing else. KD-432 (a5786905) is named, code checks green.
 
 **26 December, 15:20:** the evening branch stands at 3ae71a58, compared: 6d60ff75 plus KD-432 and nothing else. Still to come: KD-419 (new head), KD-422 last, lane 3's checks.
+
+**26 December, 15:25: KD-419 now carries the evening branch (16e46f15), read, the merge is right.** Settings version 19 holds the Island's choice (18) and Edit dock's (19). **The orchestrator's two settings files are covered:** `every_file_since_v12_loads_whole` opens a file of 17 and one of 18 with version 19; nothing in them is lost, in use or on the disk, the Island is Automatic for 17 and the file's own choice for 18, and a second start finds the same and writes nothing. One sentence in Settings still goes out; my own run of the tests is under way.
