@@ -1488,3 +1488,12 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - **The restart:** night run 51997978748 on aae92bc8 (1af4a437, KD-480's mend, the Settings check's sentence, the generated types), started 22:35. 51987494719 was stopped with 34 jobs finished, seven of them red: four from the late panels or the old sentence (Smoke, Edit dock, Glitch watcher, Apps), three with numbers (KD-481 to KD-483). The glitch watcher didn't catch KD-439 on the old build this time, so its zero there proves nothing; judged again in the new run.
 
 **26 December, 23:20: start check with panels GREEN on aae92bc8** (run 52002108797, installer 17933620061). Five of five starts, silent 0 times. Seven of seven panels within 200 ms: 52, 64, 72, 63, 52, 60 and Edit dock 187; at their measured size. The same check was red on 1af4a437 (992 to 1006 ms, page=-1). Smoke green with its Settings cases judged. **KD-480 PASSED on test Windows**, line 109 for the owner's PC. Red as expected: Songs (KD-481, the same four), Win+M (KD-482, 49 ms).
+
+**26 December, 23:35: Edit dock (160784364116), red.** 24 cases NOT JUDGED.
+- **KD-486** (S4, the check, lane 2): "the panel did not come" 3 times. In the presses whose log is there the menu closes without a choice, so the press most likely missed the row (KD-437's raw place). Not proven: lane 3 opens it three times in a row tonight, on two fresh starts. The check also takes 125 % for 100 %: 900 px is the right 720, not too wide. Hide on Always (4 of 4 in two runs) and the menu key after a restart stay NOT JUDGED.
+- **KD-487** (S3, Lead, before launch): as the first panel after a start Edit dock takes 410 to 468 ms, 5 of 5, limit 200. The second time 143 ms.
+- Good: with 60 s after Done memory is back (2.4 MB more; the 27.6 MB of the old build are gone); note, to-dos, timer and alarm come back whole after Undo, Done, a restart and End task.
+
+**Red once, each re-run once on the same installer when the rest is through:** Design shots 160784364012 (stopped at the tooltip with windows, most pictures missing), Dock over windows 160784364030 (the glass not found, 2 cases, both right after a start), Wallpaper 160784363683 (a Scene's key sent before the app was ready). Both runs count.
+
+KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487) dc1d81eb), KD-483 [#486](https://github.com/ZemichaelX/kaleodock-app/pull/486); one build with both and [#481](https://github.com/ZemichaelX/kaleodock-app/pull/481) tomorrow. KD-484: the dock's signs lane 2 with KD-479, the widgets' texts lane 4.
