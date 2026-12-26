@@ -197,6 +197,14 @@ pub struct Scenario {
     /// written down is dropped, so CI can check that the dock sees it all
     /// the same as it comes in (scripts/ci/wallpaper.ps1, KD-460).
     pub wallpaper_unseen: bool,
+    /// `edge-unheard`: the page's word that the pointer has come to the
+    /// hidden dock is dropped, as if the page had missed it, so CI can
+    /// check that the dock comes out all the same
+    /// (scripts/ci/edge-rest.ps1, KD-473).
+    pub edge_unheard: bool,
+    /// `edge-page-only`, the fault put back: Windows isn't asked where the
+    /// pointer is, so CI can see that check go red.
+    pub edge_page_only: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -312,6 +320,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "song-word-missing" => scenario.song_word_missing = true,
             None if part == "wallpaper-unseen" => scenario.wallpaper_unseen = true,
+            None if part == "edge-unheard" => scenario.edge_unheard = true,
+            None if part == "edge-page-only" => scenario.edge_page_only = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -391,6 +401,16 @@ pub fn no_tray_found() -> bool {
 /// With `wallpaper-unseen`: Windows' notice of another wallpaper never comes.
 pub fn wallpaper_unseen() -> bool {
     scenario().wallpaper_unseen
+}
+
+/// With `edge-unheard`: the page misses a pointer that comes to the edge.
+pub fn edge_unheard() -> bool {
+    scenario().edge_unheard
+}
+
+/// With `edge-page-only`: only the page says that it is there.
+pub fn edge_page_only() -> bool {
+    scenario().edge_page_only
 }
 
 /// With `song-word-missing`: Windows' word about the song never comes.
@@ -1402,7 +1422,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1447,6 +1467,8 @@ mod tests {
                 no_tray_found: true,
                 song_word_missing: true,
                 wallpaper_unseen: true,
+                edge_unheard: true,
+                edge_page_only: true,
             }
         );
         assert_eq!(
