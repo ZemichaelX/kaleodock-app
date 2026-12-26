@@ -30,6 +30,14 @@
 # maximised one with a resize frame and no title bar, with the dock hidden
 # automatically. The dock takes no notice of it and comes in at the edge.
 #
+# Win+D over each kind (KD-463): Windows lifts the desktop over the window
+# and leaves it where it is. The user stands on the desktop then, so the
+# dock is there within a second, with the Island and a toast that is due;
+# with the second Win+D it is under the window again, 100 ms after the
+# window is seen at the latest. Twice in a row. Where Windows left the
+# window over the desktop, the dock has to stay under it; where it
+# minimised the window, the case proves nothing about this and says so.
+#
 # -Expect caught runs the test build with the fault put back
 # (fullscreen-ignored: the dock takes no notice of a full-screen app) and
 # passes only if the check goes red.
@@ -52,6 +60,8 @@ using System.Text;
 namespace KaleoCi {
 public static class Full {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
@@ -866,6 +876,109 @@ function Test-Resolution([string]$Edge) {
     Start-Sleep -Milliseconds 800
 }
 
+# Half the screen's size, printed in pieces: an artifact can't always be read.
+function Save-Picture([string]$Name) {
+    $all = Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1))
+    $half = [Drawing.Bitmap]::new($all, [int]($all.Width / 2), [int]($all.Height / 2))
+    $all.Dispose()
+    $path = Join-Path $OutDir "$Name.png"
+    $half.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    $half.Dispose()
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+    $count = [Math]::Ceiling($data.Length / 12000)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT full-screen-$Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+    }
+}
+
+function Send-WinD {
+    # Win (an extended key) and D, down and up again.
+    [KaleoCi.Full]::keybd_event(0x5B, 0, 1, [UIntPtr]::Zero)
+    [KaleoCi.Full]::keybd_event(0x44, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 30
+    [KaleoCi.Full]::keybd_event(0x44, 0, 2, [UIntPtr]::Zero)
+    [KaleoCi.Full]::keybd_event(0x5B, 0, 3, [UIntPtr]::Zero)
+}
+
+# KD-463: a full-screen window, Win+D, and Win+D again, twice in a row.
+# Whether the window can be seen is read at the middle of the screen's left
+# half, where nothing of the dock or the Island is.
+function Test-WinD([string]$Kind) {
+    $what = "$Kind, Win+D"
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $freeX = [int]($w / 4); $freeY = [int]($h / 2)
+    $tile = Get-TilePoints 'bottom'
+    $script:caseFrom = Get-LogLength
+    $full = Start-Full $Kind
+    if ($null -eq $full) { return }
+    $there = { (Get-WindowAtPoint $freeX $freeY) -eq $full.Hwnd }
+    try {
+        Wait-Under $tile $full.Hwnd
+        Watch-Full "$what, before" $tile @($full.Hwnd) 1000
+        Save-Picture "win-d-$Kind-a-full"
+        foreach ($round in 1, 2) {
+            $say = "$what ($round of 2)"
+            $from = Get-LogLength
+            Send-WinD
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ((& $there) -and $clock.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 5 }
+            if (& $there) {
+                Note "  ${say}: Windows left the window over the desktop"
+                Watch-Full "$say, the window still there" $tile @($full.Hwnd) 1500
+                Skip-Case "$Kind under the shown desktop" 'Windows left the window over the desktop.'
+                Save-Picture "win-d-$Kind-b-desktop-$round"
+                Send-WinD
+                Start-Sleep -Milliseconds 1500
+                continue
+            }
+            $gone = [Diagnostics.Stopwatch]::StartNew()
+            $minimised = [KaleoCi.Full]::IsIconic($full.Hwnd)
+            Note "  ${say}: the desktop is there after $($clock.ElapsedMilliseconds) ms; the window: minimised $minimised, $([KaleoCi.Full]::Describe($full.Hwnd))"
+            if ($minimised) { Skip-Case "$Kind under the shown desktop" 'Windows minimised the window, so none was under the desktop. The lines below are about a minimised one.' }
+            Assert-Back "$say, the desktop shown" $tile $gone $script:islandDue
+            # What had to wait for the window comes now.
+            Send-Cue 'KaleoBench.Toast'
+            $toast = $false
+            try { $toast = Wait-Until -TimeoutMs 6000 -What 'the toast' -Condition { Test-Shown 'Kaleo Dock toast' } } catch { }
+            if ($toast) { Pass "$say, the desktop shown: a toast that is due comes" } else { Fail "$say, the desktop shown: a toast that is due does not come within 6 s" }
+            Save-Picture "win-d-$Kind-b-desktop-$round"
+            # It stays: nothing takes it for a window in full screen again.
+            Start-Sleep -Seconds 2
+            if ((Get-WindowAtPoint $tile.X $tile.Y) -ne (Get-DockHwnd)) { Fail "$say, the desktop shown: the dock did not stay"; Write-Stayed $tile }
+            Note-Moment $from @($full.Hwnd)
+
+            $from = Get-LogLength
+            Send-WinD
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $seen = -1; $free = -1
+            while ($clock.ElapsedMilliseconds -lt 5000 -and ($seen -lt 0 -or $free -lt 0)) {
+                if ($seen -lt 0 -and (& $there)) { $seen = [int]$clock.ElapsedMilliseconds }
+                if ($free -lt 0 -and (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd) { $free = [int]$clock.ElapsedMilliseconds }
+            }
+            Save-Picture "win-d-$Kind-c-full-again-$round"
+            if ($seen -lt 0) {
+                Skip-Case "$Kind back from under the desktop" 'The second Win+D did not bring the window back within 5 s.'
+                Write-Windows
+                return
+            }
+            if ($free -lt 0) { Fail "$say, the window back: the dock is still over it 5 s later"; Write-Stayed $tile }
+            else {
+                $over = [Math]::Max(0, $free - $seen)
+                Note "  ${say}: the window was back after $seen ms, and the dock under it $over ms later"
+                if ($over -gt 100) { Fail "$say, the window back: the dock stood over it for $over ms, the limit is 100"; Write-Stayed $tile }
+                else { Pass "$say, the window back: the dock was under it $over ms after it was seen" }
+            }
+            # The toast was called up on the desktop; it goes with the dock.
+            Watch-Full "$say, the window back" $tile @($full.Hwnd) 1500
+            Note-Moment $from @($full.Hwnd)
+        }
+    } finally {
+        $clock = Stop-Full $full $true
+    }
+    Assert-Back "$what, the window gone after it" $tile $clock $script:islandDue
+    Start-Sleep -Milliseconds 800
+}
+
 $null = Install-Dock $Installer
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 # The half with the fault put back gets no moment of the Island: its two
@@ -903,6 +1016,10 @@ try {
             Note "- $kind"
             Test-Full $kind 'bottom' $false 'moments'
             Test-Full $kind 'bottom' $true 'nothing'
+        }
+        foreach ($kind in 'borderless', 'video', 'topmost') {
+            Note "- $kind, Win+D there and back"
+            Test-WinD $kind
         }
         # The dock starts again for this one too, told what Windows says.
         Note '- a clear, click-through overlay over the whole screen, while Windows says busy'

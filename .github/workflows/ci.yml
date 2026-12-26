@@ -76,7 +76,7 @@ on:
         type: boolean
         default: false
       on_desktop:
-        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
+        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island, full screen"
         type: boolean
         default: false
 
@@ -1111,7 +1111,7 @@ jobs:
     needs: windows
     # Not in a build_only or Windows 10 run: those build, or test the old
     # shell, and nothing else (run 51607390706 ran it beside a build alone).
-    if: ${{ !inputs.build_only && !inputs.design_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.design_only && !inputs.windows10 && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
