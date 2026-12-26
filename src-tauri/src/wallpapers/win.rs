@@ -269,6 +269,7 @@ pub(super) fn with_run(change: impl FnOnce(&mut Run)) {
 pub fn change(change: WallpaperChange) {
     match change {
         WallpaperChange::Pick { scene, id } => {
+            show::clicked();
             reshape();
             let scene = scene.into();
             with(|desk| desk.pick(scene, Pick::Library(id)));
@@ -276,6 +277,7 @@ pub fn change(change: WallpaperChange) {
             download();
         }
         WallpaperChange::Folder(scene) => {
+            show::clicked();
             let scene = scene.into();
             with(|desk| desk.pick(scene, Pick::Folder));
             show::picked(&[scene]);

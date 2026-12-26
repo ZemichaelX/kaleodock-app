@@ -60,6 +60,11 @@ button.dock-w:hover {
   color: var(--kd-ink-secondary);
 }
 
+/* Next was pressed: the song that still stands there is on its way out. */
+.dock-w-track[data-changing] {
+  opacity: 0.5;
+}
+
 .dock-w-label,
 .dock-w-track {
   font-family: var(--kd-type-text-label-family);

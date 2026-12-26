@@ -3,8 +3,10 @@ import { Icon } from "../design/Icon";
 import { takeFocus } from "../focus";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { NextEventRow } from "../island/NextEventRow";
 import { useRelease } from "../license/useRelease";
 import { clockFormatter } from "../tray/clock";
+import { CalendarRow } from "../widgets/online/CalendarRow";
 import {
   BUSY,
   NOT_RELEASED,
@@ -27,6 +29,7 @@ import {
 import type {
   EdgeChoice,
   HideChoice,
+  IslandChoice,
   SettingsCore,
   SettingsView,
   SizeChoice,
@@ -41,7 +44,7 @@ export interface PageProps {
 export function GeneralPage({ core, view }: PageProps) {
   return (
     <>
-      <PageHead title="General" text="How Kaleo Dock starts and quits." />
+      <PageHead title="General" text="How Kaleo Dock starts and quits, and the calendar it reads." />
       <Rows>
         <ToggleRow
           title="Start with Windows"
@@ -68,6 +71,8 @@ export function GeneralPage({ core, view }: PageProps) {
             </Button>
           )}
         />
+        <CalendarRow core={core.calendar} />
+        <NextEventRow core={core.nextEvent} />
       </Rows>
     </>
   );
@@ -85,6 +90,19 @@ const HIDE_TEXT: Record<HideChoice, string> = {
     "The dock slides off its edge and windows get the whole screen. Rest the pointer on that edge or press the Windows key to bring it back.",
   inTheWay:
     "The dock stays until a window covers it, then slides off its edge. Windows get the whole screen while it’s away.",
+};
+
+const ISLAND: readonly { value: IslandChoice; label: string }[] = [
+  { value: "automatic", label: "Automatic" },
+  { value: "always", label: "Always" },
+  { value: "off", label: "Off" },
+];
+
+const ISLAND_TEXT: Record<IslandChoice, string> = {
+  automatic:
+    "The Island steps aside while a window is under it. It shows for a few seconds when a song or a timer starts. Rest the pointer at the top edge of the screen to bring it back.",
+  always: "The Island stays on top of every window while something is live.",
+  off: "The Island never shows. A timer that ends still tells you.",
 };
 
 const EDGES: readonly { value: EdgeChoice; label: string }[] = [
@@ -165,6 +183,15 @@ export function DockPage({ core, view }: PageProps) {
             core.change({ hide });
           }}
         />
+        <ChoiceRow
+          title="Island"
+          text={ISLAND_TEXT[view.island]}
+          options={ISLAND}
+          value={view.island}
+          onChange={(island) => {
+            core.change({ island });
+          }}
+        />
         <ToggleRow
           title="Keep windows clear of the dock"
           text={reserveText(view)}
@@ -222,7 +249,7 @@ export function KeyboardPage({ core, view }: PageProps) {
           title="Use Kaleo Dock’s Alt+Tab"
           text={
             view.altTab
-              ? "Alt+Tab opens the dock’s switcher."
+              ? "Hold Alt and press Tab to move on, Shift+Tab to go back. The arrows and the mouse work too. Type to filter, Esc to stay."
               : "Alt+Tab is Windows’ own."
           }
           on={view.altTab}
