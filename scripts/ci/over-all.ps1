@@ -9,8 +9,9 @@
 #
 # 'aside' is for on-top.ps1: as 'dimmed', half clear and taking the clicks,
 # but it never comes in front, so the window in front stays the same as it
-# comes and goes.
-param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside')] [string]$Look)
+# comes and goes. 'tool' is a topmost tool window, solid by every other
+# style, as a picker may be.
+param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside', 'tool')] [string]$Look)
 $ErrorActionPreference = 'Stop'
 # The class below only needs the assembly to compile; this script needs it loaded.
 Add-Type -AssemblyName System.Windows.Forms
@@ -21,7 +22,7 @@ using System.Windows.Forms;
 public class OverAll : Form
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    const int Layered = 0x80000, Transparent = 0x20, Cloak = 13, ThickFrame = 0x40000, NoActivate = 0x8000000;
+    const int Layered = 0x80000, Transparent = 0x20, Cloak = 13, ThickFrame = 0x40000, NoActivate = 0x8000000, ToolWindow = 0x80;
     readonly string look;
     public OverAll(string look)
     {
@@ -47,6 +48,7 @@ public class OverAll : Form
             // WS_THICKFRAME, with no caption beside it.
             if (look == "frame") made.Style |= ThickFrame;
             if (look == "aside") made.ExStyle |= NoActivate;
+            if (look == "tool") made.ExStyle |= ToolWindow;
             return made;
         }
     }

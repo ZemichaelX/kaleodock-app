@@ -113,26 +113,24 @@ pub enum Front {
     Other,
 }
 
-/// `WS_EX_TRANSPARENT`, `WS_EX_TOOLWINDOW`, `WS_EX_LAYERED` and
-/// `WS_EX_NOREDIRECTIONBITMAP`.
+/// `WS_EX_TRANSPARENT`, `WS_EX_TOOLWINDOW` and `WS_EX_LAYERED`.
 const CLICKS_GO_THROUGH: u32 = 0x20;
 const TOOL_WINDOW: u32 = 0x80;
 const LAYERED: u32 = 0x0008_0000;
-const OWN_SURFACE: u32 = 0x0020_0000;
 
 /// Whether something may be seen through a window with the extended style
 /// `ex`, so it is no app that has the screen. `alpha` is the one a layered
 /// window is blended with, `None` when it has none for all of it.
 ///
 /// Clicks go through it, it is blended with what is under it, or it is a
-/// tool window drawn on a surface Windows cannot vouch for, as overlays
-/// are. An app's own window on such a surface is solid (a film in a
-/// browser's full screen), and so is a layered one at full opacity.
+/// tool window, whatever that is drawn on: overlays, pickers and recorders
+/// are, and the dock's own look for a full-screen app has always left them
+/// out. Any other window is solid, also one on a surface of its own (a film
+/// in a browser's full screen) or a layered one at full opacity.
 #[must_use]
 pub const fn clear_window(ex: u32, alpha: Option<u8>) -> bool {
-    ex & CLICKS_GO_THROUGH != 0
+    ex & (CLICKS_GO_THROUGH | TOOL_WINDOW) != 0
         || (ex & LAYERED != 0 && !matches!(alpha, Some(u8::MAX)))
-        || (ex & TOOL_WINDOW != 0 && ex & OWN_SURFACE != 0)
 }
 
 /// Whether a window that fills a screen is an ordinary maximised one for
@@ -1348,8 +1346,9 @@ mod tests {
         }
     }
 
-    /// `WS_EX_TOPMOST`.
+    /// `WS_EX_TOPMOST` and `WS_EX_NOREDIRECTIONBITMAP`.
     const TOPMOST: u32 = 0x8;
+    const OWN_SURFACE: u32 = 0x0020_0000;
 
     /// KD-346 with another window: a recorder's, which is half clear and
     /// takes the clicks. A borderless game that starts under it brings no
@@ -1375,6 +1374,24 @@ mod tests {
         }
     }
 
+    /// KD-405: a picker nobody has read the styles of. Solid by its other
+    /// styles, topmost, in front, on the only screen.
+    #[test]
+    fn a_solid_tool_window_never_counts_and_is_guarded_under() {
+        for (surface, alpha) in [(0, None), (OWN_SURFACE, None), (LAYERED, Some(u8::MAX))] {
+            let picker = Filler {
+                clear: clear_window(TOPMOST | TOOL_WINDOW | surface, alpha),
+                ..OVERLAY
+            };
+            for fillers in [&[picker][..], &[picker, MAXIMISED]] {
+                assert!(!busy(fillers), "{surface:x}");
+                assert!(guards_under_overlay(false, fillers), "{surface:x}");
+            }
+            // A game under it still counts.
+            assert!(busy(&[picker, GAME]), "{surface:x}");
+        }
+    }
+
     #[test]
     fn a_film_in_a_browsers_full_screen_counts() {
         let film = Filler {
@@ -1382,8 +1399,7 @@ mod tests {
             ..GAME
         };
         assert!(busy(&[film]));
-        // The same surface in an overlay's tool window is no app.
-        assert!(clear_window(OWN_SURFACE | TOOL_WINDOW, None));
+        // The same surface with clicks going through is an overlay's.
         assert!(clear_window(OWN_SURFACE | CLICKS_GO_THROUGH, None));
     }
 

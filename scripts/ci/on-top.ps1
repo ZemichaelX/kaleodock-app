@@ -11,6 +11,7 @@
 # - a maximised window that draws its own title bar;
 # - a clear topmost window that takes clicks over that one, as a screenshot
 #   being picked or a recorder's;
+# - a topmost tool window over it, solid by every other style;
 # - the same as such a window goes: the dock and the Island are there
 #   within a second, with the same window in front all along;
 #
@@ -359,6 +360,23 @@ function Judge-Gone([string]$Case, $At, [IntPtr]$Frame) {
     Judge-Busy $Case $At
 }
 
+# A window of over-all.ps1 with this look comes over the whole screen while
+# the dock is hidden, topmost and taking the clicks, as a picker does.
+function Judge-Under([string]$Case, [string]$Look, $At) {
+    if (-not (Wait-Hidden $At)) { Skip $Case 'the dock did not hide by itself'; return }
+    $over = Open-OverAll $Look
+    if ($null -eq $over) { Skip $Case "the window over it did not come up: $script:whyNot"; return }
+    try {
+        Start-Sleep -Seconds 2
+        Write-Host "  the window over it: $([KaleoCi.Order]::Describe($over.Hwnd))"
+        if (-not [KaleoCi.Order]::Topmost($over.Hwnd) -or (Get-WindowAtPoint $At.X $At.Y) -ne $over.Hwnd) { Skip $Case "the window over it does not take the clicks at the dock's place" }
+        else { Judge-Busy $Case $At }
+    } finally {
+        Close-OverAll $over.Process
+        Start-Sleep -Seconds 1
+    }
+}
+
 # The owner's cases (KD-405): what Windows said busy of on that PC while no
 # app had the screen. The dock hides by itself, and the test build is given
 # the answer. Starts the dock itself and leaves it running in $script:run.
@@ -366,6 +384,7 @@ function Test-Busy([string]$Bench, [string]$Scenario, $At) {
     $desktop = 'busy with the bare desktop in front'
     $alone = 'busy over a maximised window with its own title bar'
     $under = 'busy with a clear window that takes clicks over that one'
+    $tool = 'busy with a solid tool window over that one'
     $after = 'busy as a clear window goes, the same window in front'
     $from = Get-LogLength
     $script:run = Start-Dock $Bench "$Scenario,island-timer-cue,shell=busy"
@@ -373,7 +392,7 @@ function Test-Busy([string]$Bench, [string]$Scenario, $At) {
     Start-Sleep -Seconds 5
     $why = if (@(Get-Lines $from "Windows' word on full screen is given").Count -eq 0) { 'the test build did not give the answer busy' }
     elseif (-not (Send-IslandTimer)) { "the test build did not take the cue for the Island's timer" }
-    if ($why) { foreach ($case in $desktop, $alone, $under, $after) { Skip $case $why }; return }
+    if ($why) { foreach ($case in $desktop, $alone, $under, $tool, $after) { Skip $case $why }; return }
 
     Send-Click 100 60
     Start-Sleep -Milliseconds 800
@@ -383,11 +402,11 @@ function Test-Busy([string]$Bench, [string]$Scenario, $At) {
     else { Judge-Busy $desktop $At }
 
     $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
-    $frame = $null; $clear = $null
+    $frame = $null
     try {
         Send-PointerTo 100 60
         $frame = Open-OverAll 'frame'
-        if ($null -eq $frame) { foreach ($case in $alone, $under, $after) { Skip $case "the maximised window did not come up: $script:whyNot" }; return }
+        if ($null -eq $frame) { foreach ($case in $alone, $under, $tool, $after) { Skip $case "the maximised window did not come up: $script:whyNot" }; return }
         Start-Sleep -Seconds 1
         $style = [KaleoCi.Order]::StyleOf($frame.Hwnd)
         $box = Get-FrameBounds $frame.Hwnd
@@ -395,30 +414,18 @@ function Test-Busy([string]$Bench, [string]$Scenario, $At) {
         # WS_THICKFRAME without all of WS_CAPTION, over the whole screen.
         $staged = [KaleoCi.Order]::IsZoomed($frame.Hwnd) -and ($style -band 0x40000) -ne 0 -and ($style -band 0xC00000) -ne 0xC00000 -and
             $box.Left -le 0 -and $box.Top -le 0 -and $box.Right -ge $w -and $box.Bottom -ge $h
-        if (-not $staged) { foreach ($case in $alone, $under, $after) { Skip $case 'this PC did not make the window as meant (the line above)' }; return }
+        if (-not $staged) { foreach ($case in $alone, $under, $tool, $after) { Skip $case 'this PC did not make the window as meant (the line above)' }; return }
         if (-not (Wait-Hidden $At)) { Skip $alone 'the dock did not hide by itself' }
         elseif ((Get-WindowAtPoint $At.X $At.Y) -ne $frame.Hwnd) { Skip $alone "the maximised window is not at the dock's place" }
         else { Judge-Busy $alone $At }
 
-        # The dock is hidden as the clear window comes, as it was there.
-        $hidden = Wait-Hidden $At
-        $clear = Open-OverAll 'dimmed'
-        if ($null -eq $clear) { foreach ($case in $under, $after) { Skip $case "the clear window did not come up: $script:whyNot" }; return }
-        Start-Sleep -Seconds 2
-        Write-Host "  the clear window: $([KaleoCi.Order]::Describe($clear.Hwnd))"
-        if (-not $hidden) { Skip $under 'the dock did not hide by itself' }
-        elseif (-not [KaleoCi.Order]::Topmost($clear.Hwnd) -or (Get-WindowAtPoint $At.X $At.Y) -ne $clear.Hwnd) { Skip $under "the clear window does not take the clicks at the dock's place" }
-        else { Judge-Busy $under $At }
-
-        Close-OverAll $clear.Process
-        $clear = $null
-        Start-Sleep -Seconds 1
+        Judge-Under $under 'dimmed' $At
+        Judge-Under $tool 'tool' $At
         # The maximised window in front again.
         Send-Click 100 60
         Start-Sleep -Milliseconds 500
         Judge-Gone $after $At $frame.Hwnd
     } finally {
-        if ($clear) { Close-OverAll $clear.Process }
         if ($frame) { Close-OverAll $frame.Process }
         Send-PointerTo 100 60
         foreach ($line in @(Get-Lines $from 'whole screen') | Select-Object -Last 6) { Write-Host "  the dock's log: $("$line".Trim())" }

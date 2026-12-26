@@ -465,7 +465,7 @@ fn front() -> Front {
         .map_or(Front::Other, |screen| Front::Window { screen, app })
 }
 
-/// Whether something may be seen through `hwnd` ([`clear_window`]).
+/// Whether `hwnd` is clear, or a tool window ([`clear_window`]).
 fn is_clear(hwnd: HWND) -> bool {
     clear_window(ex_style(hwnd), looks(hwnd).alpha)
 }
@@ -577,7 +577,7 @@ pub(crate) fn covers_its_screen(hwnd: HWND) -> bool {
 /// other window.
 #[must_use]
 pub fn is_overlay_over_a_screen(hwnd: HWND) -> bool {
-    let maybe = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0 | WS_EX_NOREDIRECTIONBITMAP.0;
+    let maybe = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
     ex_style(hwnd) & maybe != 0 && covers_its_screen(hwnd) && is_clear(hwnd)
 }
 
