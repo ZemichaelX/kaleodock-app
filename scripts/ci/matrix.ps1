@@ -23,7 +23,10 @@ param(
     # Kaleo not installed at all, 'taskbar-hidden' the same with Windows'
     # taskbar hidden by this script alone, to see how often Windows opens
     # Start by itself on these injected bursts.
-    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock'
+    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock',
+    # Milliseconds between Alt and Tab in Windows' own Alt+Tab, for the two
+    # scenarios with Kaleo gone (KD-493): a hand takes 50 to 150.
+    [ValidateRange(0, 1000)] [int]$KeyGap = 0
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -1397,7 +1400,9 @@ function Write-Desk([string]$When) {
 function Invoke-WindowsAltTab {
     Key-Down 0x12
     try {
-        Press-Key 0x09
+        # Without -KeyGap Tab comes a millisecond after Alt and is up in the
+        # same one, faster than any hand.
+        if ($KeyGap) { Start-Sleep -Milliseconds $KeyGap; Key-Down 0x09; Start-Sleep -Milliseconds 60; Key-Up 0x09 } else { Press-Key 0x09 }
         Start-Sleep -Milliseconds 2000
         $script:heldFront = Describe (Get-Front)
     } finally { Key-Up 0x12 }
@@ -1451,7 +1456,9 @@ $scenarios['alt-tab-dead'] = @{
             # Windows waits for a hung hook before it goes on, key by key.
             Start-Sleep -Milliseconds 1500
             Wait-Stable { Test-InFront $b } "ProbeB stays in front, Kaleo $how with its switcher open" 3000 200
+            $menu = [KaleoCi.Menus]::Open($b)
             Invoke-WindowsAltTab
+            Write-Host "    run $n, ${how}: a menu open in ProbeB before Windows' own Alt+Tab: $menu; in front while held: $script:heldFront"
             Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo $how" 6000 300
         } catch {
             # A miss after a kill: what there is to say of it, and the dock

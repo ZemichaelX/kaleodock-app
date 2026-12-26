@@ -83,6 +83,10 @@ on:
         description: "Only this: the behaviour matrix after alt-tab-dead, and the two Alt+Tab cases that stopped it, with a finished run's installer. That run's id"
         type: string
         default: ""
+      matrix_rest_by_hand:
+        description: "With matrix_rest: only Windows' own Alt+Tab with Kaleo gone, Tab a hand's 100 ms after Alt (KD-493)"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -2245,12 +2249,13 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Windows' own Alt+Tab without Kaleo, 10 times
+        if: ${{ !inputs.matrix_rest_by_hand }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -Control no-dock -Only alt-tab-bare -Runs 10
       - name: Every scenario after alt-tab-dead
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.matrix_rest_by_hand }}
         shell: pwsh
         run: |
           # As a fresh install has them: a part that stopped midway may have
@@ -2260,7 +2265,7 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -After alt-tab-dead
       - name: The mouse in the switcher, with a picture of the X
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.matrix_rest_by_hand }}
         shell: pwsh
         run: |
           # As a fresh install has them: a part that stopped midway may have
@@ -2270,7 +2275,7 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -Only alt-tab-mouse
       - name: Kaleo hung or killed with its switcher open
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.matrix_rest_by_hand }}
         shell: pwsh
         run: |
           # As a fresh install has them: a part that stopped midway may have
@@ -2279,6 +2284,18 @@ jobs:
           Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -Only alt-tab-dead
+      - name: By hand's speed, Windows' own Alt+Tab without Kaleo, 20 times
+        if: ${{ inputs.matrix_rest_by_hand }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Control no-dock -Only alt-tab-bare -Runs 20 -KeyGap 100
+      - name: By hand's speed, Kaleo hung or killed with its switcher open, 40 times
+        if: ${{ !cancelled() && inputs.matrix_rest_by_hand }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Only alt-tab-dead -Runs 40 -KeyGap 100
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
