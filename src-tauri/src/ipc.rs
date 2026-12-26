@@ -2250,8 +2250,9 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
-    /// Widgets put away with the Desktop or another Scene: what they keep
-    /// stays, and those that ring or remind still do.
+    /// Widgets put away with the Desktop or another Scene, and those that
+    /// are only in the dock: what they keep stays, and those that ring or
+    /// remind still do.
     pub away: Vec<WaitingWidget>,
     /// What a widget that isn't here kept can go. `false` when the user may
     /// have widgets this run doesn't know of: their settings couldn't be read.
@@ -2260,7 +2261,7 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
-    /// Desktop or another Scene, each widget as the desk is. `all_known` is whether it is all the
+    /// Desktop or another Scene or just taken out of the dock, each widget as the desk is. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
@@ -2294,9 +2295,10 @@ impl WidgetsView {
                         .map(|item| item.id),
                 )
                 .collect(),
-            away: away
+            away: layout
+                .only_docked()
                 .iter()
-                .filter(|item| item.kind.offered())
+                .chain(away.iter().filter(|item| item.kind.offered()))
                 .map(unplaced)
                 .collect(),
             waiting: layout.waiting_items().iter().map(unplaced).collect(),

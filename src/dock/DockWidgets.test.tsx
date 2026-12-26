@@ -179,6 +179,15 @@ describe("dock widget tiles", () => {
     expect(pinned({ ...view, waiting }).map((widget) => widget.id)).toEqual([3, 12, 1]);
   });
 
+  it("has the tile of a widget that is only in the dock", () => {
+    const view = layout([3, 12, 1]);
+    const away: WidgetsView["away"] = [
+      { id: 12, kind: "timer", size: "M" },
+      { id: 13, kind: "timer", size: "M" },
+    ];
+    expect(pinned({ ...view, away }).map((widget) => widget.id)).toEqual([3, 12, 1]);
+  });
+
   it("writes timers as the dock shows them", () => {
     expect(dockClock(1_104_000)).toBe("18:24");
     expect(dockClock(221_400)).toBe("03:41");

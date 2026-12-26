@@ -444,6 +444,21 @@ describe("A widget put away with another Scene", () => {
     expect(arriving()).toEqual([false, true, false]);
   });
 
+  it("has one that was only in the dock come out alone", async () => {
+    const { publish } = await mounted();
+    const inDock: WidgetsView = { ...base, dock: [2], away: [{ id: 2, kind: "date", size: "M" }] };
+    act(() => {
+      publish(inDock);
+    });
+    const added = { id: 2, kind: "date", size: "M", x: 24, y: 24 } as const;
+    act(() => {
+      publish({ ...base, dock: [2], items: [...base.items, added] });
+    });
+    const all = screen.getAllByRole("group").filter((node) => node.classList.contains("kd-widget"));
+    expect(all).toHaveLength(2);
+    for (const node of all) expect(node.dataset.arriving).toBeUndefined();
+  });
+
   it("has its page kept by the core for the same kinds as here", () => {
     const rust = readFileSync("crates/core/src/widgets.rs", "utf8");
     const list = /fn works_unseen[\s\S]*?matches!\(([\s\S]*?)\)/.exec(rust)?.[1] ?? "";

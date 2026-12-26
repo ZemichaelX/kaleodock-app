@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use crate::apps::PinnedApp;
 use crate::scenes::SceneId;
-use crate::widgets::{WidgetKind, WidgetLayout};
+use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout};
 
 /// The panel's width, in DIP.
 pub const WIDTH_DIP: f64 = 720.0;
@@ -39,6 +39,8 @@ pub struct WidgetsChange {
     pub after: Vec<u32>,
     /// The widget made for it, if none was out.
     pub made: Option<u32>,
+    /// Those that were only in the dock, and went with it.
+    pub taken: Vec<PlacedWidget>,
 }
 
 impl WidgetsChange {
@@ -46,6 +48,9 @@ impl WidgetsChange {
     /// some other way since stays so. The widget it made isn't taken away
     /// here: that is a removal, with all that goes with one.
     pub fn undo(&self, layout: &mut WidgetLayout) {
+        for item in &self.taken {
+            layout.bring(*item);
+        }
         let now = std::mem::take(&mut layout.dock);
         let gone = |id: &u32| self.after.contains(id) && !now.contains(id);
         let mut dock: Vec<u32> = self.before.iter().filter(|id| !gone(id)).copied().collect();
@@ -75,6 +80,9 @@ pub struct Session {
     /// Every app seen pinned since: one taken out can be put back also when
     /// the Start menu doesn't list it.
     known: Vec<PinnedApp>,
+    /// The widgets that were only in the dock and were taken out of it. They
+    /// go for good once it closes: Undo has them back with what they keep.
+    taken: Vec<PlacedWidget>,
     /// Oldest first. Those of a Scene put away wait until it is on again.
     done: Vec<(Option<SceneId>, Change)>,
 }
@@ -114,6 +122,12 @@ impl Session {
         &self.known
     }
 
+    /// Every widget that went with its tile since, those that are back too.
+    #[must_use]
+    pub fn taken(&self) -> &[PlacedWidget] {
+        &self.taken
+    }
+
     /// Another Scene is on: its dock is the one that is edited now.
     pub fn show(
         &mut self,
@@ -135,6 +149,11 @@ impl Session {
                     self.known.push(pin.clone());
                 }
             }
+        }
+        if let Change::Widgets(change) = &change {
+            let known = |id| self.taken.iter().any(|item| item.id == id);
+            let new: Vec<_> = change.taken.iter().filter(|item| !known(item.id)).collect();
+            self.taken.extend(new);
         }
         self.done.push((place, change));
     }
@@ -307,10 +326,50 @@ mod tests {
         let change = WidgetsChange {
             before: ids.clone(),
             after: layout.dock.clone(),
-            made: None,
+            ..WidgetsChange::default()
         };
         change.undo(&mut layout);
         assert_eq!(layout.dock, ids, "back in its own place");
+    }
+
+    #[test]
+    fn what_went_with_its_tile_is_known_until_it_closes() {
+        let mut layout = WidgetLayout::default();
+        layout.add_docked(WidgetKind::Cpu);
+        let change = || {
+            Change::Widgets(WidgetsChange {
+                taken: layout.only_docked(),
+                ..WidgetsChange::default()
+            })
+        };
+        let mut session = Session::new(None, Vec::new(), Vec::new());
+        session.made(None, change());
+        assert!(session.undo().is_some());
+        session.made(None, change());
+        assert_eq!(session.taken(), layout.only_docked());
+    }
+
+    #[test]
+    fn one_that_was_only_in_the_dock_is_back_as_it_was() {
+        let mut layout = WidgetLayout::default();
+        let cpu = layout.add_docked(WidgetKind::Cpu);
+        let weather = layout.add_docked(WidgetKind::Weather);
+        let before = layout.clone();
+        let taken = layout.only_docked();
+        for id in cpu.iter().chain(&weather) {
+            layout.unpin(*id);
+        }
+        assert_eq!(layout.items, []);
+        let change = WidgetsChange {
+            before: before.dock.clone(),
+            taken,
+            ..WidgetsChange::default()
+        };
+        change.undo(&mut layout);
+        assert_eq!(layout, before);
+        // Once more changes nothing.
+        change.undo(&mut layout);
+        assert_eq!(layout, before);
     }
 
     #[test]
@@ -325,7 +384,7 @@ mod tests {
         let change = WidgetsChange {
             before: ids.clone(),
             after: layout.dock.clone(),
-            made: None,
+            ..WidgetsChange::default()
         };
         // Removed on the desktop, and another one pinned from the library.
         layout.remove(ids[0]);

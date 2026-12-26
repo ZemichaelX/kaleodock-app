@@ -71,6 +71,7 @@ const UPDATE: u32 = 17;
 const SHOW_DESKTOP: u32 = 18;
 const SCENES: u32 = 19;
 const EDIT: u32 = 20;
+const WIDGET_TO_DESKTOP: u32 = 21;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -988,6 +989,13 @@ pub enum WidgetChoice {
     Remove,
 }
 
+/// What was picked in the menu of a widget's tile in the dock.
+#[derive(Clone, Copy)]
+pub enum DockWidgetChoice {
+    Desktop,
+    Unpin,
+}
+
 /// The dock row a widget's menu offers.
 #[derive(Clone, Copy)]
 pub enum DockRow {
@@ -1067,31 +1075,45 @@ pub fn open_widget_menu(
     );
 }
 
-/// A widget's tile in the dock: "Unpin from dock", beside the tile.
+/// The rows of a widget's tile in the dock. `only`: it isn't on the desktop,
+/// where a widget is set up (its city, its list).
+fn dock_widget_rows(only: bool) -> Vec<MenuItem> {
+    let show = only.then(|| MenuItem {
+        id: WIDGET_TO_DESKTOP,
+        label: "Add to desktop".into(),
+        icon: MenuIcon::Desktop,
+        hint: None,
+    });
+    let unpin = MenuItem {
+        id: UNPIN_WIDGET,
+        label: "Unpin from dock".into(),
+        icon: MenuIcon::PinOff,
+        hint: None,
+    };
+    show.into_iter().chain([unpin]).collect()
+}
+
+/// A widget's tile in the dock: its menu, beside the tile.
 pub fn open_dock_widget_menu(
     id: u32,
     anchor: PxRect,
     keyboard: bool,
-    unpin: impl FnOnce() + Send + 'static,
+    only: bool,
+    chosen: impl FnOnce(DockWidgetChoice) + Send + 'static,
 ) {
     open(
         Owner::Widget(id),
         vec![MenuSection {
             heading: None,
             scrolls: false,
-            items: vec![MenuItem {
-                id: UNPIN_WIDGET,
-                label: "Unpin from dock".into(),
-                icon: MenuIcon::PinOff,
-                hint: None,
-            }],
+            items: dock_widget_rows(only),
         }],
         Anchor::Slot(anchor),
         keyboard,
-        Box::new(move |picked| {
-            if picked == Some(UNPIN_WIDGET) {
-                unpin();
-            }
+        Box::new(move |picked| match picked {
+            Some(UNPIN_WIDGET) => chosen(DockWidgetChoice::Unpin),
+            Some(WIDGET_TO_DESKTOP) => chosen(DockWidgetChoice::Desktop),
+            _ => {}
         }),
     );
 }
@@ -1099,6 +1121,16 @@ pub fn open_dock_widget_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_whose_widget_isnt_on_the_desktop_can_bring_it_there() {
+        let names = |only| {
+            let rows = dock_widget_rows(only);
+            rows.into_iter().map(|row| row.label).collect::<Vec<_>>()
+        };
+        assert_eq!(names(false), ["Unpin from dock"]);
+        assert_eq!(names(true), ["Add to desktop", "Unpin from dock"]);
+    }
 
     #[test]
     fn the_docks_menu_has_scenes_beside_widgets() {

@@ -101,7 +101,8 @@ interface Drag {
  */
 function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
   const both = (out: WidgetsView, away: WidgetsView) =>
-    out.items.some((item) => away.away.some((other) => other.id === item.id));
+    // One that was only in the dock comes out alone.
+    out.items.some(({ id }) => away.away.some((other) => other.id === id) && !away.dock.includes(id));
   return both(before, after) || both(after, before);
 }
 

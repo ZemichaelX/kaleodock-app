@@ -533,8 +533,9 @@ type PinnedWidget = Pick<WidgetView, "id" | "kind">;
 /** The pinned widgets, in pin order; the dock's layout puts the last ones behind the "+3" tile when tight. */
 export function pinned(view: WidgetsView | null): PinnedWidget[] {
   if (!view) return [];
-  // One waiting for room on the desktop keeps its tile: the dock has its own room.
-  const all: PinnedWidget[] = [...view.items, ...view.waiting];
+  // One waiting for room on the desktop keeps its tile: the dock has its own
+  // room. One that is only in the dock is among those that aren't out there.
+  const all: PinnedWidget[] = [...view.items, ...view.waiting, ...view.away];
   return view.dock.flatMap((id) => all.filter((item) => item.id === id));
 }
 

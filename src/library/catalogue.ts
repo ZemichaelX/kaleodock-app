@@ -163,9 +163,10 @@ export function whereabouts({ out }: LibraryView): {
 } {
   const docked = new Set(out.dock);
   return {
-    // One that waits for space on the desktop keeps its tile.
+    // One that waits for space on the desktop keeps its tile, and one put
+    // in with Edit dock is only there.
     dock: new Set(
-      [...out.items, ...out.waiting]
+      [...out.items, ...out.waiting, ...out.away]
         .filter((item) => docked.has(item.id))
         .map((item) => item.kind),
     ),

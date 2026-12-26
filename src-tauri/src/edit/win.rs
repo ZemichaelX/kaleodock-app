@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::edit::{AppsBefore, Change, Session, WidgetsChange, in_order};
 use kaleo_core::scenes::SceneId;
+use kaleo_core::widgets::PlacedWidget;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -53,10 +54,17 @@ pub fn opened() {
 
 /// The panel is off the screen: what it kept goes. Main thread.
 pub fn ended() {
-    if let Ok(mut open) = SESSION.lock() {
-        *open = None;
-    }
+    let closed = SESSION.lock().ok().and_then(|mut open| open.take());
     leave_dock();
+    if let Some(session) = closed {
+        crate::widgets::gone_from_dock(session.taken());
+    }
+}
+
+/// The widgets taken out of the dock that Undo may have back: what they keep
+/// stays until the panel closes.
+pub fn taken() -> Vec<PlacedWidget> {
+    with(|session| session.taken().to_vec()).unwrap_or_default()
 }
 
 /// Another Scene is on, with these pinned apps: its dock is the one that is

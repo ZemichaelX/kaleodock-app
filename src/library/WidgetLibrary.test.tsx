@@ -3,7 +3,7 @@ import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WaitingWidget, WidgetKind, WidgetView } from "../ipc/bindings";
 import { Widget } from "../widgets/Desktop";
-import { noteOf } from "./catalogue";
+import { noteOf, whereabouts } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
 import { WidgetLibrary } from "./WidgetLibrary";
 
@@ -458,6 +458,14 @@ describe("Widget library", () => {
     expect(rows()).toEqual(["CPU: Size M"]);
     await press("Place CPU");
     expect(core.place.mock.calls).toEqual([[2, "M"]]);
+  });
+
+  it("counts one put in with Edit dock as in the dock, and nowhere else", () => {
+    const view = libraryOf([placed(1, "cpu")], [2], widgets);
+    const away = [waits(2, "weather", "M"), waits(3, "cpu", "M")];
+    const { dock, desktop } = whereabouts({ ...view, out: { ...view.out, away } });
+    expect([...dock]).toEqual(["weather"]);
+    expect([...desktop]).toEqual(["cpu"]);
   });
 
   it("goes back to the card it came from", async () => {

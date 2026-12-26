@@ -6959,8 +6959,9 @@ export type WidgetsView_Deserialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
 	/**
@@ -6985,8 +6986,9 @@ export type WidgetsView_Serialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
 	/**
