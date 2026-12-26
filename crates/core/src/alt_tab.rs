@@ -348,6 +348,36 @@ pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
     !shown && released.saturating_duration_since(opened) < QUICK_SWITCH
 }
 
+/// Where a window goes in the switcher, first to last. To sort the windows
+/// by it, front first, so those with the same place keep Windows' order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    /// Open and in front at some time since the dock started: by when, the
+    /// last one 0. Not by what lies on what: an always-on-top window is over
+    /// the one in use, so the second from the top was the one in use itself,
+    /// or another always-on-top one, at every Alt+Tab (KD-407).
+    Used(usize),
+    /// Open and not in front since then: what lies higher was used later.
+    Unused,
+    /// The same, and always on top, which says nothing about its last use.
+    UnusedOnTop,
+    /// Minimised: last, as Windows has it, the one minimised last at the end.
+    Minimized,
+}
+
+impl Place {
+    /// `used`: how many windows were in front since this one was, if it was.
+    #[must_use]
+    pub fn of(minimized: bool, used: Option<usize>, on_top: bool) -> Self {
+        match (minimized, used) {
+            (true, _) => Self::Minimized,
+            (false, Some(since)) => Self::Used(since),
+            (false, None) if on_top => Self::UnusedOnTop,
+            (false, None) => Self::Unused,
+        }
+    }
+}
+
 /// A window in the switcher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitchWindow {
@@ -408,9 +438,9 @@ pub fn most_room(windows: usize, height: f64) -> (f64, f64) {
 }
 
 impl SwitchList {
-    /// The windows in z-order (front first) with `foreground` moved to the
-    /// top, and the selection on the second one, as Windows has it; on the
-    /// last one when `back` (Alt+Shift+Tab).
+    /// The windows by their [`Place`] with `foreground` moved to the top,
+    /// and the selection on the second one, as Windows has it; on the last
+    /// one when `back` (Alt+Shift+Tab).
     #[must_use]
     pub fn new(mut windows: Vec<SwitchWindow>, foreground: Option<&str>, back: bool) -> Self {
         if let Some(at) = foreground.and_then(|id| windows.iter().position(|w| w.id == id)) {
@@ -801,6 +831,47 @@ mod tests {
         let alone = SwitchList::new(vec![window("9", "Only", "App")], None, false);
         assert_eq!(alone.selected_at(), 0);
         assert_eq!(SwitchList::new(Vec::new(), None, false).selected(), None);
+    }
+
+    /// The windows as (id, minimised, always on top), front first, in the
+    /// switcher's order. `used`: the ids by last use.
+    fn placed(windows: &[(&'static str, bool, bool)], used: &[&'static str]) -> Vec<&'static str> {
+        let mut windows = windows.to_vec();
+        windows.sort_by_key(|&(id, minimized, on_top)| {
+            Place::of(minimized, used.iter().position(|w| *w == id), on_top)
+        });
+        windows.into_iter().map(|(id, ..)| id).collect()
+    }
+
+    #[test]
+    fn an_always_on_top_window_is_where_it_was_used_last() {
+        let windows = [
+            ("top", false, true),
+            ("b", false, false),
+            ("a", false, false),
+            ("c", false, false),
+        ];
+        // b in front, a before it, the always-on-top one long ago.
+        let order = placed(&windows, &["b", "a", "c", "top"]);
+        assert_eq!(order, ["b", "a", "c", "top"]);
+        // Used just now, it is the one before.
+        assert_eq!(placed(&windows, &["b", "top", "a", "c"])[1], "top");
+        // Right after the dock's start only the one in front is known.
+        assert_eq!(placed(&windows, &["b"]), ["b", "a", "c", "top"]);
+        assert_eq!(placed(&windows, &[]), ["b", "a", "c", "top"]);
+    }
+
+    #[test]
+    fn minimised_windows_are_last_in_windows_order() {
+        let windows = [
+            ("top", true, true),
+            ("a", false, false),
+            ("new", false, false),
+            ("m1", true, false),
+            ("m2", true, false),
+        ];
+        let order = placed(&windows, &["m2", "a", "top", "m1"]);
+        assert_eq!(order, ["a", "new", "top", "m1", "m2"]);
     }
 
     #[test]

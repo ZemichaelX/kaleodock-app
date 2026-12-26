@@ -26,8 +26,8 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_tone, dock_well, looked, scene, scene_on, settings,
-    settle_dock, start, tray_begins, widget_looks,
+    ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper, dock_tone,
+    dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -179,8 +179,8 @@ mod win {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
-        Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small, Surface,
-        TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
+        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
+        Surface, TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
@@ -229,6 +229,11 @@ mod win {
         tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
+        /// The dock's look on the wallpaper alone: what it is while windows
+        /// keep clear of it, and what is kept from one start to the next.
+        dock_plain: Option<TextLook>,
+        /// What a dock that can lie over windows is read on (KD-404).
+        behind: Behind,
         widgets: Looks<Vec<InTone>>,
     }
 
@@ -252,6 +257,8 @@ mod win {
         tray: None,
         dock: Looks::new(),
         dock_look: None,
+        dock_plain: None,
+        behind: Behind::Wallpaper,
         widgets: Looks::new(),
     });
 
@@ -408,6 +415,16 @@ mod win {
                 state.picture = drawn;
             }
             let changed = state.desk.as_ref().is_none_or(|(known, _)| *known != desk);
+            // A new wallpaper while the dock shows over the desktop: what
+            // was read off the screen there was the old one (KD-404).
+            let repainted = state
+                .desk
+                .as_ref()
+                .is_some_and(|(known, _)| known.ground != desk.ground);
+            if repainted {
+                let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+                state.behind = was.after_wallpaper(state.dock_area);
+            }
             if changed {
                 state.dock.forget();
                 state.widgets.forget();
@@ -438,8 +455,17 @@ mod win {
                     shows: Shows::Dock(state.docked.clone(), state.tray),
                     area: state.dock_area,
                 };
-                let looks = state.dock.of(vec![dock], |dock| desk.look(dock));
-                state.dock_look = looks.first().copied();
+                let looks = state.dock.of(vec![dock.clone()], |dock| desk.look(dock));
+                state.dock_plain = looks.first().copied();
+                // Frost with its picture draws the wallpaper, whatever
+                // lies behind the dock.
+                let pictured = state.picture.is_some();
+                state.dock_look = match &state.behind {
+                    Behind::Wallpaper => state.dock_plain,
+                    // Over windows: the same rule, on what is behind it,
+                    // and the glass that keeps its words from reading.
+                    behind => Some(desk.dock_look(behind, &dock, pictured)),
+                };
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
@@ -464,6 +490,31 @@ mod win {
         with(|state| state.dock_look.map(|look| look.tone))
     }
 
+    /// The tone the dock has on the wallpaper alone, whatever lies behind
+    /// it now: a window's tone is not the wallpaper's, and is not kept for
+    /// the next start (`tone_kept`).
+    pub fn dock_on_wallpaper() -> Option<Tone> {
+        with(|state| state.dock_plain.map(|look| look.tone))
+    }
+
+    /// The dock's glass, in physical pixels, as the tone thread was last
+    /// told it; empty before that.
+    pub fn dock_area() -> Rect {
+        with(|state| state.dock_area)
+    }
+
+    /// What the dock is read on from here on (`crate::dock_behind`). `true`
+    /// if that is news: the dock is to be settled again.
+    pub fn dock_behind(change: impl FnOnce(Behind) -> Behind) -> bool {
+        with(|state| {
+            let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+            let now = change(was.clone());
+            let news = now != was;
+            state.behind = now;
+            news
+        })
+    }
+
     /// The well another app's tray icon needs on the dock as it looks now,
     /// when the icon is a glyph in one flat `ink`: none where it can be
     /// seen on the dock's glass there (`Desk::well_for`), and none before
@@ -481,7 +532,10 @@ mod win {
                 shows: Shows::Dock(Vec::new(), state.tray),
                 area: state.dock_area,
             };
-            desk.well_for(&dock, look, ink)
+            // On the glass as the dock has it: over a window, that window.
+            let pictured = state.picture.is_some();
+            desk.behind_dock(&state.behind, state.dock_area, pictured)
+                .well_for(&dock, look, ink)
         })
     }
 

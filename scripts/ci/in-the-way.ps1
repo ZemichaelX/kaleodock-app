@@ -177,6 +177,30 @@ function Reset-Desktop([switch]$Settle) {
     if (-not [KaleoCi.InTheWay]::Stays($false, 300)) { throw "the dock did not stay with nothing in its way: $([KaleoCi.InTheWay]::Region())" }
 }
 
+# Brings the hidden dock in at the screen's edge, all the way.
+function Show-DockAtEdge {
+    [KaleoCi.InTheWay]::Start()
+    Send-PointerTo $icon.X ($screenH - 1)
+    if ([KaleoCi.InTheWay]::Wait($false, 3000)[1] -lt 0) { throw 'the edge did not bring the dock in' }
+}
+
+function Get-PreviewHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews') }
+function Test-PreviewsShown {
+    $p = Get-PreviewHwnd
+    return $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
+}
+
+# Notepad's icon in the dock: the test's own windows are open under it.
+function Get-AppIcon {
+    $button = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $all = @([Windows.Automation.AutomationElement]::FromHandle([KaleoCi.InTheWay]::Dock).FindAll([Windows.Automation.TreeScope]::Descendants, $button))
+    $app = $all | Where-Object { $_.Current.Name -match 'Notepad' } | Select-Object -First 1
+    if ($null -eq $app) { throw "Notepad's icon is not in the dock: $(($all | ForEach-Object { $_.Current.Name }) -join ' | ')" }
+    $r = $app.Current.BoundingRectangle
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
 # Has the first window over the dock and the dock gone.
 function Cover-Dock {
     Move-NearDock $one $overX
@@ -285,6 +309,7 @@ try {
     $two = $opened[1].MainWindowHandle
 
     Reset-Desktop -Settle
+    $icon = Get-AppIcon
     # Its box ends where the dock's begins. The invisible border Windows
     # puts round it reaches over the dock, and must not count.
     Move-Window $one $overX (Get-TopFor $one $glass.Top)
@@ -330,8 +355,51 @@ try {
         [KaleoCi.InTheWay]::Start()
         Send-PointerTo $awayX $awayY
         $left = [KaleoCi.InTheWay]::Wait($true, 4000)
-        Assert-Between $left[0] 700 1200 'the pointer left, the dock started to leave'
+        # HIDE_AFTER, 300 ms (KD-414); a slow runner's half a second on top.
+        Assert-Between $left[0] 250 800 'the pointer left, the dock started to leave'
         $times[0]
+    }
+    Test-Case "The pointer goes from an app's icon to its menu: the dock stays, and leaves after it" {
+        Assert-Gone (Cover-Dock) 'the window reached the dock'
+        Show-DockAtEdge
+        Send-Click $icon.X $icon.Y $true
+        # Off the dock at once, before the menu is there.
+        Send-PointerTo $icon.X ($glass.Top - 60)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-MenuShown)) {
+            if ([KaleoCi.InTheWay]::Strip()) { throw "the dock left after $($clock.ElapsedMilliseconds) ms, before the menu was there" }
+            if ($clock.ElapsedMilliseconds -gt 5000) { throw 'no menu opened' }
+            Start-Sleep -Milliseconds 5
+        }
+        $opened = $clock.ElapsedMilliseconds
+        if (-not [KaleoCi.InTheWay]::Stays($false, 1500)) { throw 'the dock left with its menu open' }
+        [KaleoCi.InTheWay]::Start()
+        [KaleoCi.InTheWay]::Press(0x1B)
+        $left = [KaleoCi.InTheWay]::Wait($true, 4000)
+        Assert-Between $left[0] 0 900 'the menu closed, the dock started to leave'
+        $opened
+    }
+    Test-Case "The pointer goes from an app's icon to its previews: the dock stays, and leaves after it" {
+        Assert-Gone (Cover-Dock) 'the window reached the dock'
+        Show-DockAtEdge
+        Send-PointerTo $icon.X $icon.Y
+        Wait-Until -TimeoutMs 5000 -What 'the previews' -Condition { Test-PreviewsShown } | Out-Null
+        Start-Sleep -Milliseconds 300
+        # Over the gap and onto the card, as a hand moves: 150 ms.
+        $card = Get-WindowRect (Get-PreviewHwnd)
+        $to = [int](($card.Top + $card.Bottom) / 2)
+        foreach ($step in 1..10) {
+            Send-PointerTo $icon.X ([int]($icon.Y + ($to - $icon.Y) * $step / 10))
+            Start-Sleep -Milliseconds 15
+        }
+        if (-not [KaleoCi.InTheWay]::Stays($false, 1500)) { throw 'the dock left with the pointer on its previews' }
+        [KaleoCi.InTheWay]::Start()
+        Send-PointerTo $awayX $awayY
+        $left = [KaleoCi.InTheWay]::Wait($true, 4000)
+        # The previews close 250 ms after the pointer, the dock looks every
+        # 300 ms.
+        Assert-Between $left[0] 200 1200 'the pointer left the previews, the dock started to leave'
+        $left[0]
     }
     Test-Case 'The Windows key: it comes in over the window' {
         Assert-Gone (Cover-Dock) 'the window reached the dock'

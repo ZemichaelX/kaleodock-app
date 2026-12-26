@@ -376,7 +376,7 @@ function NowPlayingTile({ id, core }: KindProps) {
       ) : (
         <Icon name="music" />
       )}
-      <span className="dock-w-track">
+      <span className="dock-w-track" data-changing={view?.changing ? "" : undefined}>
         <span className="dock-w-title" dir="auto">
           {view ? view.title : "Nothing playing"}
         </span>

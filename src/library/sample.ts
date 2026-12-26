@@ -467,6 +467,8 @@ const track = () => ({
   positionMs: 71_000,
   durationMs: 214_000,
   sampledMs: Date.now(),
+  song: 1,
+  changing: false,
 });
 
 function graphics() {

@@ -1,7 +1,8 @@
 //! Kaleo's Alt+Tab switcher (opt-in, `kaleo_core::alt_tab`), in the
-//! popups' shared web view (`popups`): the open windows the dock knows, in
-//! z-order, as cards centred on the work area of the dock's screen. The keyboard stays with
-//! the window in front; the keyboard hook hands each key here.
+//! popups' shared web view (`popups`): the open windows the dock knows, the
+//! one used last first (`alt_tab::Place`), as cards centred on the work area
+//! of the dock's screen. The keyboard stays with the window in front; the
+//! keyboard hook hands each key here.
 //!
 //! Shown in two steps, like the other popups: the window is put on screen
 //! clipped to one clear pixel, the UI lays the cards out and answers
@@ -28,11 +29,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::alt_tab::{
-    QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room, rows_that_fit,
+    Place, QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room, rows_that_fit,
 };
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::preview::fit;
-use kaleo_core::win::apps::hwnd_of;
+use kaleo_core::win::apps::{hwnd_of, is_always_on_top, last_used, top_level_windows};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::thumbnail::Thumbnail;
@@ -190,7 +191,8 @@ pub fn close_now() {
     with_switcher(Switcher::hide);
 }
 
-/// The windows the dock knows, front first, with their apps and icons.
+/// The windows the dock knows in the switcher's order ([`Place`]), with
+/// their apps and icons.
 fn windows_now() -> Vec<SwitcherItem> {
     let icons: HashMap<String, String> = ICONS
         .lock()
@@ -218,10 +220,23 @@ fn windows_now() -> Vec<SwitcherItem> {
             }
         }
     }
-    kaleo_core::win::apps::top_level_windows()
+    let used: HashMap<String, usize> = last_used()
         .into_iter()
-        .filter_map(|hwnd| known.remove(&hwnd.to_string()))
-        .collect()
+        .enumerate()
+        .map(|(since, window)| (window.to_string(), since))
+        .collect();
+    let mut placed: Vec<(Place, SwitcherItem)> = top_level_windows()
+        .into_iter()
+        .filter_map(|hwnd| {
+            let item = known.remove(&hwnd.to_string())?;
+            let since = used.get(&item.id).copied();
+            let place = Place::of(!item.picture, since, is_always_on_top(hwnd));
+            Some((place, item))
+        })
+        .collect();
+    // Stable: the same place keeps Windows' order, the higher one first.
+    placed.sort_by_key(|(place, _)| *place);
+    placed.into_iter().map(|(_, item)| item).collect()
 }
 
 impl Switcher {
@@ -363,6 +378,13 @@ impl Switcher {
             .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
         let shadow_ms = ms(open.at.elapsed());
         let lost = open.draw_pictures(self.hwnd, &laid.boxes, dock.scale);
+        // Where the pictures' boxes are on the screen, for the look at the
+        // glass beside them.
+        let pictures = || {
+            let boxes = laid.boxes.iter().map(|space| px(space, dock.scale));
+            boxes.map(|space| moved(space, rect)).collect()
+        };
+        crate::popup_blur::shows(self.hwnd, pictures, first);
         if first {
             info!(
                 seq,
@@ -479,6 +501,16 @@ fn px(space: &SwitcherBox, scale: f64) -> Rect {
         top,
         right: left + to_px(space.width, scale),
         bottom: top + to_px(space.height, scale),
+    }
+}
+
+/// `space`, in the pixels of the window at `window`, on the screen.
+fn moved(space: Rect, window: Rect) -> Rect {
+    Rect {
+        left: window.left + space.left,
+        top: window.top + space.top,
+        right: window.left + space.right,
+        bottom: window.top + space.bottom,
     }
 }
 

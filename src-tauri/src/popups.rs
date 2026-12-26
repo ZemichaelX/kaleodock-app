@@ -222,6 +222,12 @@ pub fn release(role: Role) {
     }
 }
 
+/// A menu, a panel, search, previews, a tooltip or the switcher is on
+/// screen. Main thread.
+pub fn open() -> bool {
+    HOST.get().is_some_and(|host| popup::is_shown(host.hwnd))
+}
+
 /// Windows' blur behind the window on or off for the popup about to
 /// show, changed only when it differs. Never while transparency effects
 /// are off. Call with the window veiled, and for the blur on also shown

@@ -9,6 +9,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-page-fault",
+    "allow-page-used",
     "allow-change-setting",
     "allow-close-settings",
     "allow-copy-diagnostics",

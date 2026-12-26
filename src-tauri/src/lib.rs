@@ -28,6 +28,8 @@ mod calendar;
 #[cfg(windows)]
 mod dock;
 #[cfg(windows)]
+mod dock_behind;
+#[cfg(windows)]
 mod drag_hold;
 #[cfg(windows)]
 mod flyout;

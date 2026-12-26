@@ -20,6 +20,7 @@ const COMMANDS: &[&str] = &[
     "shelf_clear",
     "shelf_drag",
     "page_fault",
+    "page_used",
     "save_widget",
     "saved_widgets",
     "unsaved_widgets",

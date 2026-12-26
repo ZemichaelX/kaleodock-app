@@ -458,6 +458,9 @@ fn change(
                     if made {
                         with(|now| now.hint = now.first(who, &settings.scenes).or(now.hint));
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
+                        // By its key no window of ours was touched, yet every
+                        // page draws anew (KD-406).
+                        crate::memory::used(app);
                         show(settings);
                         start_timer(settings);
                     } else {

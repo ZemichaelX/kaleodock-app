@@ -27,6 +27,8 @@ param(
 . $PSScriptRoot/Win32.ps1
 Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr hwnd, uint msg, System.IntPtr wparam, System.IntPtr lparam);
 [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
@@ -1084,6 +1086,7 @@ function Set-AltTab([bool]$On) {
     Wait-Until -TimeoutMs 3000 -What "Kaleo's Alt+Tab turned $want" -Condition {
         (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab on=$want"
     } | Out-Null
+    $script:altTabOn = $On
 }
 
 # The name of the window the switcher has chosen, once it shows.
@@ -1162,6 +1165,147 @@ $scenarios['alt-tab-on'] = @{
         Wait-Stable { Test-InFront $b } 'Esc leaves ProbeB in front' 2000 300
     }
     Cleanup = { Set-AltTab $false }
+}
+
+# KD-407: an always-on-top window lies over every other, so its place on the
+# screen says nothing about when it was used. Windows' own Alt+Tab goes first,
+# at the same steps: Kaleo's has to choose what Windows chooses.
+$scenarios['alt-tab-always-on-top'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeFlash')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        $top = Get-Window 'ProbeFlash 1'
+        $names = @{ $a = 'ProbeA'; $b = 'ProbeB'; $top = 'ProbeFlash (always on top)' }
+        # HWND_TOPMOST; not moved, sized or brought forward.
+        Expect ([KaleoCi.Matrix]::SetWindowPos($top, [IntPtr]::new(-1), 0, 0, 0, 0, 0x13)) 'set up: ProbeFlash always on top'
+        foreach ($ours in $false, $true) {
+            # The menu's row turns it round, so only where it isn't so already.
+            if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
+            $whose = if ($ours) { "Kaleo's" } else { "Windows'" }
+            $expected = {
+                param([IntPtr]$Want, [string]$When, [bool]$Quick)
+                $since = Get-LogLength
+                Key-Down 0x12
+                try {
+                    Press-Key 0x09
+                    if (-not $Quick) { Start-Sleep -Milliseconds 400 }
+                } finally { Key-Up 0x12 }
+                try {
+                    Wait-Stable { Test-InFront $Want } "$whose Alt+Tab brings $($names[$Want]) forward: $When" 3000 200
+                } catch { throw "$($_.Exception.Message); in front: $(Describe (Get-Front))" }
+                $took = (Read-LogSince $since) -match 'shortcuts: Alt\+Tab'
+                Expect ([bool]$took -eq $ours) "$whose Alt+Tab, but the dock's log says it took it: $([bool]$took)"
+            }
+            # Used first, then ProbeA, then ProbeB.
+            Set-Front $top
+            Set-Front $a
+            Set-Front $b
+            & $expected $a 'used before ProbeB' $false
+            & $expected $b 'and back' $false
+            if ($ours) {
+                & $expected $a 'quick, no card' $true
+                & $expected $b 'quick, and back' $true
+            }
+            # Used just before, the always-on-top one is the right one.
+            Set-Front $top
+            Set-Front $b
+            & $expected $top 'used just before ProbeB' $false
+            # Minimised, ProbeA goes last, whenever it was used.
+            Set-Front $top
+            Set-Front $a
+            Set-Front $b
+            [void][KaleoCi.Matrix]::ShowWindow($a, 7) # SW_SHOWMINNOACTIVE
+            Wait-Until -TimeoutMs 3000 -What 'ProbeA minimised' -Condition { Test-Iconic $a } | Out-Null
+            & $expected $top 'ProbeA, used later, is minimised' $false
+            [void][KaleoCi.Matrix]::ShowWindow($a, 4) # SW_SHOWNOACTIVATE
+        }
+    }
+    Cleanup = {
+        if ($script:altTabOn) { Set-AltTab $false }
+        [void][KaleoCi.Matrix]::SetWindowPos((Get-Window 'ProbeFlash 1'), [IntPtr]::new(-2), 0, 0, 0, 0, 0x13)
+    }
+}
+
+# KD-408: File Explorer and Control Panel are folders to Windows, which only
+# shows the window they have when they are started again by their app id. The
+# handles of the open folder windows, as Explorer lists them.
+function Get-Folders {
+    @((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { try { [long]$_.HWND } catch { } } | Where-Object { $_ })
+}
+
+function Close-Folders {
+    foreach ($hwnd in Get-Folders) { [void][KaleoCi.Matrix]::PostMessageW([IntPtr]::new($hwnd), 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    Wait-Until -TimeoutMs 8000 -What 'the folder windows closed' -Condition { @(Get-Folders).Count -eq 0 } | Out-Null
+}
+
+function Click-Middle([string]$Name) {
+    $at = Get-RestCentre "^$Name, "
+    Move-Pointer $at.X $at.Y
+    [KaleoCi.Native]::mouse_event(0x0020, 0, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Native]::mouse_event(0x0040, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+$folderApps = @{ Name = 'File Explorer'; Id = 'Microsoft.Windows.Explorer' }, @{ Name = 'Control Panel'; Id = 'Microsoft.Windows.ControlPanel' }
+$newWindowWays = 'a middle click', 'Shift and a click', "the menu's New window", 'a plain click'
+# What Windows' own File Explorer pin is here: whether it names a program, and
+# with what arguments, decides how the dock knows it (apps::opens_folder).
+function Write-ExplorerPin {
+    $pins = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    $links = @(Get-ChildItem $pins -Filter '*Explorer*.lnk' -ErrorAction SilentlyContinue)
+    $links += @(Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter '*Explorer*.lnk' -ErrorAction SilentlyContinue)
+    Write-Host "  File Explorer's shortcuts on this machine: $($links.Count)"
+    foreach ($file in $links) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file.FullName)
+        $id = (New-Object -ComObject Shell.Application).NameSpace($file.DirectoryName).ParseName($file.Name).ExtendedProperty('System.AppUserModel.ID')
+        Write-Host "    $($file.Directory.Name)\$($file.Name): target '$($link.TargetPath)', arguments '$($link.Arguments)', id '$id'"
+    }
+}
+
+$scenarios['explorer-new-window'] = @{
+    Apps = @('ProbeA')
+    Setup = { Write-ExplorerPin; Close-Folders }
+    # One app and one way a run: 20 runs have each at least twice.
+    Run = {
+        param($n)
+        $app = $folderApps[$n % 2]
+        $way = $newWindowWays[[Math]::Floor(($n - 1) / 2) % 4]
+        $name = $app.Name
+        Close-Folders
+        Start-Process "shell:AppsFolder\$($app.Id)"
+        Wait-Until -TimeoutMs 10000 -What "set up: one $name window" -Condition { @(Get-Folders).Count -eq 1 } | Out-Null
+        $first = @(Get-Folders)[0]
+        [void](Wait-Button "^$name, 1 window")
+        $since = Get-LogLength
+        switch ($way) {
+            'a middle click' { Click-Middle $name }
+            'Shift and a click' { Click-App $name -Hold 0x10 }
+            'a plain click' {
+                Set-Front (Get-Window 'ProbeA 1')
+                Click-App $name
+            }
+            default {
+                $at = Get-RestCentre "^$name, "
+                [void](Open-ContextMenu $at.X $at.Y)
+                Invoke-MenuItem 'New window'
+            }
+        }
+        if ($way -eq 'a plain click') {
+            Wait-Stable { Test-InFront ([IntPtr]::new($first)) } "$name, ${way}: the open window comes forward" 3000 300
+            Start-Sleep -Milliseconds 1500
+            Expect (@(Get-Folders).Count -eq 1) "$name, ${way}: no second window"
+        } else {
+            Wait-Stable { @(Get-Folders).Count -eq 2 } "$name, ${way}: a second window, and only one" 10000 1000
+            $second = @(Get-Folders | Where-Object { $_ -ne $first })
+            Expect ($second.Count -eq 1) "$name, ${way}: the first window stays"
+            Wait-Stable { Test-InFront ([IntPtr]::new($second[0])) } "$name, ${way}: the new window is in front" 3000 200
+            Expect ((Read-LogSince $since) -match 'another window, by explorer\.exe') "$name, ${way}: the dock logs the way it took"
+        }
+        Close-Folders
+    }
+    Cleanup = { Close-Folders }
 }
 
 $scenarios['menu-while-windows-change'] = @{

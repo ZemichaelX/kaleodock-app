@@ -291,6 +291,9 @@ pub fn list(read: bool) -> Listed {
             (Access::Allowed, Some(listener)) => listener.read(),
             _ => Vec::new(),
         };
+        #[cfg(feature = "bench")]
+        let (access, theirs) =
+            crate::bench::slow_notes().map_or((access, theirs), |notes| (Access::Allowed, notes));
         let widget_out = WIDGET_OUT.load(Ordering::SeqCst);
         let ended = open_list().finish(began, access, theirs, widget_out);
         match ended {
