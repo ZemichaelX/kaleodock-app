@@ -985,6 +985,20 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
           exit $LASTEXITCODE
+      - name: The check sees the dock that never looks whether it is on top (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build keeps its place on top of the plain windows (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

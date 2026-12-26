@@ -153,6 +153,11 @@ pub struct Scenario {
     /// full-screen app opened, and stays on top of it, so CI can check that
     /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
     pub fullscreen_ignored: bool,
+    /// Faults put back, both of KD-405: the dock asks for its place on top
+    /// once and never looks whether it has it, nor asks as it comes in; and
+    /// Windows' "busy" counts whatever is on the screen. So CI can
+    /// check that scripts/ci/on-top.ps1 goes red.
+    pub on_top_once: bool,
     /// `shell=<name>`: Windows' word on what the user is doing, given in
     /// place of its own (`kaleo_core::cover::ShellState::from_name`), so
     /// each answer can be tried: the runners always say quiet time.
@@ -274,6 +279,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "saver-cue" => scenario.saver_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
             None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
+            None if part == "on-top-once" => scenario.on_top_once = true,
             None if part == "glass-anyway" => scenario.glass_anyway = true,
             None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "no-tray-found" => scenario.no_tray_found = true,
@@ -404,6 +410,10 @@ pub fn fullscreen_ignored() -> bool {
     scenario().fullscreen_ignored
 }
 
+pub fn on_top_once() -> bool {
+    scenario().on_top_once
+}
+
 pub fn glass_anyway() -> bool {
     scenario().glass_anyway
 }
@@ -449,6 +459,10 @@ pub fn start(app: &AppHandle) {
             "bench: Windows' word on full screen is given"
         );
         kaleo_core::win::cover::answer_as(Some(state));
+    }
+    #[cfg(windows)]
+    if scenario.on_top_once {
+        kaleo_core::win::cover::busy_always(true);
     }
     for index in 0..scenario.extra_webviews {
         let built = crate::surfaces::build(
@@ -1317,7 +1331,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1352,6 +1366,7 @@ mod tests {
                 saver_cue: true,
                 start_hang: true,
                 fullscreen_ignored: true,
+                on_top_once: true,
                 shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),

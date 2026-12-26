@@ -65,6 +65,21 @@ desktop.
 - Every click is logged with what was in front, what the dock decided and
   what Windows did ("apps: click" in the log).
 
+The dock stays on top of ordinary windows, as the taskbar does. A
+maximised one fills the whole screen once the dock hides by itself, since
+the dock keeps no room then. Windows can call that busy, the word it also
+has for a game, and it says it of Snipping Tool and of the bare desktop
+too. The dock steps back only for a window that really has the screen: a
+game, a film, F11 (KD-405). While a clear window lies over the screen, a
+recorder's say, the hidden dock keeps its edge on top of it, so it still
+comes in there; a dock that is shown stays where it is, so a screenshot
+being picked isn't disturbed.
+
+Another program can take the dock's place on top away, so the dock looks
+after each ask whether it has it, and asks again. The log says each time
+that it had to, with no window's name in it. `scripts/ci/on-top.ps1` takes
+the place away and looks who is there.
+
 ## Start button
 
 | Input | Start closed | Start open |

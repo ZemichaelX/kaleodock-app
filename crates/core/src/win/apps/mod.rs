@@ -716,6 +716,27 @@ pub(crate) fn desktop_window() -> Option<HWND> {
     windows::desktop_window()
 }
 
+/// Whether `hwnd`, of any program, is on the screen now: shown, not
+/// minimised, not cloaked, and not the desktop or a taskbar.
+pub(crate) fn is_on_screen(hwnd: HWND) -> bool {
+    windows::is_on_screen(hwnd, 0)
+}
+
+/// Whether `hwnd` is Windows' own desktop.
+pub(crate) fn is_desktop(hwnd: HWND) -> bool {
+    matches!(windows::class_name(hwnd).as_str(), "Progman" | "WorkerW")
+}
+
+/// Whether `hwnd` is the frame Windows puts round a Store app.
+pub(crate) fn is_store_frame(hwnd: HWND) -> bool {
+    windows::class_name(hwnd) == "ApplicationFrameWindow"
+}
+
+/// The process `hwnd` belongs to; 0 for a window that is gone.
+pub(crate) fn window_pid(hwnd: HWND) -> u32 {
+    windows::window_pid(hwnd)
+}
+
 /// The handles (as numbers) of every top-level window there is now.
 pub fn top_level_windows() -> Vec<isize> {
     windows::top_level_windows()
@@ -745,6 +766,7 @@ unsafe extern "system" fn on_event(
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
+        super::shell_window::look_on_top();
     }
     if event == EVENT_OBJECT_DESTROY {
         // A copy, so a listener never runs under the lock.
