@@ -1010,3 +1010,7 @@ Each finding held against the code of a6c0bf9f:
 - Not shown yet: Windows' own first frame, glass and shadow in step with the card. The new check films 15 openings on Windows; what it can't tell is red.
 - If Windows never answers, Kaleo's own notes show after 5 s (lane 3's addition).
 - **Not in yet.** The Lead wants the glide without animating the card's height, or one step for now and the glide later. One step isn't what was ordered, so that is the orchestrator's decision. The run waits for the new head.
+
+**26 December, 12:40:** the orchestrator decided: KD-416 goes in as it is, with the glide. If the film on Windows shows the glide dropping frames, this build takes the one-step size change. The film doesn't measure that yet; lane 3 is asked for one line of numbers, in the check script only. The run doesn't wait for it.
+
+Site, pull request 53 at 42a8442d: 54 of 55 checks green and read, 0 failing measurements; the last contrast job is running.
