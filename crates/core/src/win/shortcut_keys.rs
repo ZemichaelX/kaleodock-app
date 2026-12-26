@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
 };
 
-use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
+use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, CHOOSE_WITHIN, SwitchKey};
 use crate::shortcuts::{Handover, Held, Hold, Keys, MASK_KEY, Shortcut, Verdict};
 
 /// Marks the key presses the hook makes itself, so it lets them by.
@@ -474,12 +474,21 @@ fn alt_tab(event: &KBDLLHOOKSTRUCT, up: bool) -> Option<LRESULT> {
         }
         AltVerdict::TakeMaskThenPass(key) => {
             stop_waiting();
-            press(Pressed::Switch(key));
+            // SAFETY: plain call.
+            let late_ms = unsafe { GetTickCount() }.wrapping_sub(event.time);
+            let late = Duration::from_millis(u64::from(late_ms)) >= CHOOSE_WITHIN;
+            press(Pressed::Switch(if late { SwitchKey::Cancel } else { key }));
             mask();
             None
         }
         AltVerdict::MaskThenPass => {
             mask();
+            None
+        }
+        AltVerdict::LetGo => {
+            stop_waiting();
+            warn!("shortcuts: Alt was let go unheard; Alt+Tab closes");
+            press(Pressed::Switch(SwitchKey::Cancel));
             None
         }
     }
@@ -558,6 +567,12 @@ fn handed_on(tab_passes: bool) {
     if !tab_passes {
         send_keys(VIRTUAL_KEY(VK_TAB));
     }
+}
+
+/// Whether Windows has Alt down.
+#[must_use]
+pub fn alt_held() -> bool {
+    held().alt
 }
 
 /// The keys Windows has down now.

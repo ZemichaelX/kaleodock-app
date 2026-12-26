@@ -104,7 +104,15 @@ pub enum AltVerdict {
     TakeMaskThenPass(SwitchKey),
     /// Alt's release after the switcher was cancelled: mask, then pass.
     MaskThenPass,
+    /// Alt was let go without the hook hearing of it (Kaleo hung, and
+    /// Windows went on without it): the switcher closes, choosing nothing,
+    /// and this key is Windows'.
+    LetGo,
 }
+
+/// Alt let go, or Enter, brings the chosen window forward only if Kaleo gets
+/// to it within this time. After a hang the user is long somewhere else.
+pub const CHOOSE_WITHIN: Duration = Duration::from_secs(1);
 
 /// Where the switcher is, while Alt is held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -132,8 +140,8 @@ pub struct AltKeys {
 
 impl AltKeys {
     /// One key event at `now`: virtual key `vk`, `up` for a release.
-    /// `held` reads the keys Windows has down, asked only for a Tab;
-    /// `letter` what the key types on the user's keyboard, asked only while
+    /// `held` reads the keys Windows has down, asked only for a Tab and
+    /// while the switcher is open; `letter` what the key types on the user's keyboard, asked only while
     /// the switcher is open.
     pub fn key(
         &mut self,
@@ -176,11 +184,16 @@ impl AltKeys {
         if !self.is_open() {
             return self.closed_key(vk, now, held);
         }
+        let held = held();
+        if !held.alt {
+            *self = Self::default();
+            return AltVerdict::LetGo;
+        }
         let Some(bit) = bit else {
             return AltVerdict::Pass;
         };
         self.taken |= bit;
-        let Some(key) = open_key(vk, held, letter) else {
+        let Some(key) = open_key(vk, held.shift, letter) else {
             // An accent that waits for its letter: the filter does without,
             // and the app behind never sees it.
             return AltVerdict::Swallow;
@@ -332,13 +345,9 @@ const fn types(vk: u32) -> bool {
 }
 
 /// What `vk` does while the switcher is open.
-fn open_key(
-    vk: u32,
-    held: impl FnOnce() -> Held,
-    letter: impl FnOnce() -> Option<char>,
-) -> Option<SwitchKey> {
+fn open_key(vk: u32, shift: bool, letter: impl FnOnce() -> Option<char>) -> Option<SwitchKey> {
     let key = match vk {
-        VK_TAB => SwitchKey::Move(if held().shift { Step::Back } else { Step::Next }),
+        VK_TAB => SwitchKey::Move(if shift { Step::Back } else { Step::Next }),
         VK_RIGHT => SwitchKey::Move(Step::Next),
         VK_LEFT => SwitchKey::Move(Step::Back),
         VK_UP => SwitchKey::Move(Step::Up),
@@ -637,6 +646,20 @@ mod tests {
             keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT, || None),
             AltVerdict::Take(SwitchKey::Open { back: true })
         );
+    }
+
+    /// Kaleo hung while the switcher was open and Windows let Alt's release
+    /// by: what is typed afterwards belongs to the window in front.
+    #[test]
+    fn an_alt_let_go_unheard_closes_the_switcher() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        keys.answered();
+        let without = Held { alt: false, ..ALT };
+        let verdict = keys.key(0x43, false, Instant::now(), || without, || None);
+        assert_eq!(verdict, AltVerdict::LetGo);
+        assert_eq!(keys, AltKeys::default());
+        assert_eq!(down(&mut keys, 0x44), AltVerdict::Pass);
     }
 
     #[test]

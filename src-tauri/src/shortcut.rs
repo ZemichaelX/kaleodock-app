@@ -25,6 +25,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use kaleo_core::alt_tab::{CHOOSE_WITHIN, SwitchKey};
 use kaleo_core::keys_route::{self, Out, Place, Presses};
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
 use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
@@ -174,8 +175,12 @@ pub fn take_keys(app: &AppHandle) {
     let handle = app.clone();
     *keys = KeyHook::install(move |press| {
         let app = handle.clone();
+        let at = Instant::now();
         let _ = handle.run_on_main_thread(move || match press {
             Pressed::Shortcut(shortcut) => pressed(&app, shortcut),
+            Pressed::Switch(SwitchKey::Choose) if at.elapsed() >= CHOOSE_WITHIN => {
+                crate::switcher::key(SwitchKey::Cancel);
+            }
             Pressed::Switch(key) => crate::switcher::key(key),
             // Start opens: a hidden dock comes in, as the taskbar does
             // (Figma, "Auto-hide - motion and rules": Reveal).

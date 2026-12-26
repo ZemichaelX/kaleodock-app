@@ -147,6 +147,10 @@
   background: color-mix(in srgb, currentcolor 18%, transparent);
 }
 
+.switcher-close:active {
+  background: color-mix(in srgb, currentcolor 30%, transparent);
+}
+
 /* Every picture's room is as high as the tallest: a lower one (a window that
    is very wide, or small) stands in its middle. A narrow one starts where
    its icon and title do. */

@@ -55,6 +55,11 @@ use crate::popups::{self, Role};
 const RADIUS_DIP: f64 = 24.0;
 /// Timer id on the window ("KDSW").
 const REVEAL_TIMER: usize = 0x4B44_5357;
+/// While the switcher is on screen, Alt is looked at this often: one whose
+/// release the hook never heard (Kaleo hung meanwhile) must not leave the
+/// switcher standing.
+const LET_GO_TIMER: usize = 0x4B44_534C;
+const LOOK_AT_ALT: Duration = Duration::from_millis(500);
 /// How far, in DIP, the pointer goes from where it rested before it chooses:
 /// a nudge of the desk moves it by less.
 const SLOP: f64 = 4.0;
@@ -113,6 +118,9 @@ struct Open {
     laid_out: Option<Duration>,
     /// On screen at its laid-out size.
     revealed: bool,
+    /// Alt was up at the last look ([`LOOK_AT_ALT`]). Up twice, the release
+    /// isn't on its way any more.
+    alt_up: bool,
     /// Laid out before [`QUICK_SWITCH`] had passed: shown when it has.
     pending: Option<Laid>,
     moved: u32,
@@ -350,6 +358,7 @@ impl Switcher {
             at,
             laid_out: None,
             revealed: false,
+            alt_up: false,
             pending: None,
             moved: 0,
         });
@@ -414,6 +423,7 @@ impl Switcher {
             // The card is on screen: said before its shadow and the pictures,
             // which take longer the bigger it is.
             open.revealed = true;
+            popup::run_after(self.hwnd, LET_GO_TIMER, LOOK_AT_ALT, Some(look_at_alt));
             kaleo_core::win::shortcut_keys::switcher_shown();
         }
         let shown_ms = ms(open.at.elapsed());
@@ -543,6 +553,7 @@ impl Switcher {
             return;
         };
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
+        popup::stop_soon(self.hwnd, LET_GO_TIMER);
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
@@ -708,6 +719,22 @@ unsafe extern "system" fn reveal_due(hwnd: HWND, _msg: u32, id: usize, _time: u3
     with_switcher(|switcher| {
         if let Some(laid) = switcher.open.as_mut().and_then(|open| open.pending.take()) {
             switcher.reveal(laid);
+        }
+    });
+}
+
+/// [`LOOK_AT_ALT`] has passed, again and again until the switcher goes.
+unsafe extern "system" fn look_at_alt(_hwnd: HWND, _msg: u32, _id: usize, _time: u32) {
+    let up = !kaleo_core::win::shortcut_keys::alt_held();
+    with_switcher(|switcher| {
+        let Some(open) = switcher.open.as_mut() else {
+            return;
+        };
+        if up && open.alt_up {
+            warn!("shortcuts: Alt+Tab goes, Alt was let go unheard");
+            switcher.hide();
+        } else {
+            open.alt_up = up;
         }
     });
 }
