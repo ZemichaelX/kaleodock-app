@@ -14,11 +14,12 @@
 # A state is a Scene, or the Desktop with none on, in Kaleo's Light or Dark
 # (Windows' own mode set to the same). In each: the start; the dock away and
 # back three times; a light window full of words opened, then a dark one;
-# both closed; every window minimised; the wallpaper changed; the dock away
+# both closed; Win+D (KD-447: the widgets stay); every window minimised; the wallpaper changed; the dock away
 # and back; the next Scene and back; the Island hovered, opened, closed.
 #
-# On Auto, which most buyers have, a state is only the start, the first time
-# the dock comes back and the light window. After those: the Desktop in each
+# On Auto, which most buyers have, a state is the start, the first time the
+# dock comes back, an app's menu, its previews and the calendar opened from
+# the dock (KD-448: they have the dock's tone), and the light window. After those: the Desktop in each
 # of the four glasses, Clear, Prism, Frost and Solid, in Light and Dark.
 #
 # With -Beside, instead: the wallpaper alone, which is what Clear is held
@@ -473,7 +474,39 @@ function Get-IslandPoint {
     $rect = Get-WindowRect $island
     return @([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 20 * (Get-DisplayScale)))
 }
-# With -Glass only the first two pictures, with -Short a third.
+function Send-Escape { [KaleoCi.LookDesk]::Key(0x1B, $false); [KaleoCi.LookDesk]::Key(0x1B, $true); Start-Sleep -Milliseconds 700 }
+function Send-WinD { foreach ($one in @(0x5B, $false), @(0x44, $false), @(0x44, $true), @(0x5B, $true)) { [KaleoCi.LookDesk]::Key($one[0], $one[1]) } }
+# The middle of the first button in the dock whose name matches one of
+# these, in their order.
+function Get-DockPoint([string[]]$Patterns) {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button))
+    foreach ($pattern in $Patterns) {
+        foreach ($one in $all) {
+            $r = $one.Current.BoundingRectangle
+            if ($one.Current.Name -match $pattern -and $r.Width -gt 0) { return @([int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2)) }
+        }
+    }
+    throw "the dock has no $($Patterns -join ' or ')"
+}
+function Wait-Open([string]$Title) {
+    Wait-Until -TimeoutMs 8000 -What "$Title on screen" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+    } | Out-Null
+    Start-Sleep -Milliseconds 1200
+}
+# What opens from the dock, over the desktop.
+function Test-Opened {
+    $app = '^Notepad, ', '^File Explorer, ', '^Task Manager, '
+    Step 'app-menu' { Show-Dock; $at = Get-DockPoint $app; Send-Click $at[0] $at[1] $true; Wait-Open 'Kaleo Dock menu' }
+    Send-Escape
+    Step 'app-previews' { Show-Dock; $at = Get-DockPoint $app; Send-PointerTo $at[0] $at[1]; Wait-Open 'Kaleo Dock previews' }
+    Send-Escape
+    Step 'calendar' { Hide-Dock; Show-Dock; $at = Get-DockPoint '^\d{1,2}:\d{2}'; Send-Click $at[0] $at[1]; Wait-Open 'Kaleo Dock clock' }
+    Send-Escape
+}
+# With -Glass only the first two pictures, with -Short four more.
 function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glass) {
     $script:state = $Name
     $script:step = 0
@@ -483,6 +516,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         Step 'start' { Show-Dock; try { Confirm-Names } catch { Write-NotSeen "$script:state, whether names lie behind the dock: $_" } }
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
+            if ($Short) { Test-Opened }
             if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
             return
         }
@@ -490,8 +524,11 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
         Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
         Step 'both-closed' { Hide-Dock; Close-Words; Start-Sleep -Seconds 1; Show-Dock }
+        Step 'win-d' { Hide-Dock; Send-WinD; Start-Sleep -Seconds 2; Show-Dock }
         Step 'all-minimised' {
             Hide-Dock
+            Send-WinD
+            Start-Sleep -Seconds 1
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Start-Sleep -Seconds 1
             Show-Dock
