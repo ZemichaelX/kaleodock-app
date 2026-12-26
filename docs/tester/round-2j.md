@@ -1160,3 +1160,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **26 December, 14:45: KD-420 step 2, c7623b81, named for the evening branch.** Its code checks (160587142652) are green, the head is unchanged. Not run on Windows yet: that is tonight's songs check. Named so far for tonight: KD-418 (85f9b17e), KD-420 step 1 (f0d167a8) and step 2.
 - **Update job of the full run (160579125120): green, log read.** From an older build to this one with every setting kept, back again from one that doesn't start, a locked program file, a full disk. No crash.
+
+**26 December, 14:50: KD-426, lane 4's first mend e8a4f7e3 read, right, not named yet.** Glass without the blur, the words behind in two columns so that a line always crosses the place measured, no limit softened. Still asked for: a stop at once if the dock isn't glass, and one case with the solid dock whose text colour is judged too. The Lead's clean numbers for the evening branch at 471c80a1: 1,722 Rust and 4,087 page tests, none failing.
