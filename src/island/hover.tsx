@@ -20,9 +20,11 @@ export interface HoverActions {
   media?: ((button: MediaButton) => void) | undefined;
   /** Moves the track to `positionMs`: only where the app playing it can. */
   seek?: ((positionMs: number) => void) | undefined;
-  /** The Focus timer's two: missing until lane 2's timers are given. */
+  /** The timer's three: missing until lane 2's timers are given. */
   addMinute?: (() => void) | undefined;
   toggleTimer?: (() => void) | undefined;
+  /** Ends it before its time. */
+  endTimer?: (() => void) | undefined;
   quietOff?: (() => void) | undefined;
   /** Opens a meeting's link. */
   join?: ((link: string) => void) | undefined;
@@ -69,11 +71,14 @@ export function Round({
 /** A text control: "+1 min", "Turn off", or the accent "Join". */
 export function Pill({
   label,
+  name,
   strong = false,
   shown,
   onPress,
 }: {
   label: string;
+  /** What a screen reader says, where the word alone is too short. */
+  name?: string;
   strong?: boolean;
   shown: boolean;
   onPress: (() => void) | undefined;
@@ -83,6 +88,7 @@ export function Pill({
       type="button"
       className="island-pill-button"
       data-strong={strong}
+      aria-label={name}
       disabled={!onPress}
       tabIndex={shown ? 0 : -1}
       onClick={onPress}
@@ -304,6 +310,9 @@ export function TimerHover({
       <Text title={minutesSeconds(timer.left)} caption={timer.caption} figure />
       {actions.addMinute ? (
         <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
+      ) : null}
+      {actions.endTimer ? (
+        <Pill label="End" name="End timer" shown={shown} onPress={actions.endTimer} />
       ) : null}
       {actions.toggleTimer ? (
         <Round

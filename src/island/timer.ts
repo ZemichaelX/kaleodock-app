@@ -25,7 +25,7 @@ import {
 import { lengthText } from "./length";
 
 // The timers the Island shows and acts on (Figma Level=Hover, State=Timer
-// 728:113282: +1 min and pause): each Focus widget's timer, and the
+// 728:113282: +1 min and pause, and End, KD-450): each Focus widget's timer, and the
 // Island's own quick timer (quickTimer.ts).
 //
 // The Focus timers are lane 2's (src/widgets/focus.ts), and so is their
@@ -55,6 +55,8 @@ export interface FocusTimers {
   addMinute: (id: number, now: number) => void;
   /** Pauses widget `id`'s timer, or starts it again. */
   toggle: (id: number, now: number) => void;
+  /** Ends widget `id`'s session: a first round that waits for Start. */
+  end: (id: number, now: number) => void;
 }
 
 /** One timer as the Island shows it. */
@@ -199,6 +201,13 @@ export function toggleTimer(timers: FocusTimers | undefined, key: string, now: n
   const quick = loadQuick(now);
   if (!quick || quickDone(quick, now)) return;
   saveQuick(quickRunning(quick) ? quickPause(quick, now) : quickResume(quick, now));
+}
+
+/** Ends the timer `key` names before its time: no toast, nothing left to resume. */
+export function endTimer(timers: FocusTimers | undefined, key: string, now: number): void {
+  const id = focusId(key);
+  if (id !== null) timers?.end(id, now);
+  else if (key === "quick") saveQuick(null);
 }
 
 /** Starts the quick timer at `minutes`, in place of any before. */

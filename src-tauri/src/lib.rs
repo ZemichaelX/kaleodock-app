@@ -28,13 +28,18 @@ mod calendar;
 #[cfg(windows)]
 mod dock;
 #[cfg(windows)]
+mod dock_behind;
+#[cfg(windows)]
 mod drag_hold;
+mod edit;
 #[cfg(windows)]
 mod flyout;
 #[cfg(windows)]
 mod icon_drag;
 #[cfg(windows)]
 mod island;
+#[cfg(windows)]
+mod island_aside;
 #[cfg(windows)]
 mod keep_awake;
 #[cfg(windows)]

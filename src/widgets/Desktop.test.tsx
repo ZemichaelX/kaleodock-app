@@ -1,16 +1,20 @@
 import { readFileSync } from "node:fs";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sendFaults } from "../fault/tell";
 import type { CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { sampleCore } from "../library/sample";
 import { Desktop } from "./Desktop";
+import { focusWidgets, fresh, isFocusKey, runningEntry, save, start } from "./focus";
 import newer from "./fixtures/newer-settings.json";
+import { alarmStore } from "./local/alarms";
 import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
+import { TAKEN_OUT } from "./local/saved";
 import type { Unsaved } from "./local/saved";
+import { useAll } from "./local/store";
 import { ONLINE_NAMES } from "./online/kinds";
 import { quietOnlineCore } from "./online/quiet";
 
@@ -35,7 +39,7 @@ const base: WidgetsView = {
   dock: [],
   held: [],
   waiting: [],
-  away: [],
+  away: [], takenOut: [],
   forget: true,
 };
 
@@ -373,6 +377,173 @@ it("forgets nothing with a settings file from a newer version", async () => {
   window.localStorage.clear();
 });
 
+describe("A widget that was only in the dock and is taken out of it (KD-417)", () => {
+  // The dock has it: no place on the desktop, so it is drawn nowhere here.
+  // Every Quick note has the same notes, and To-dos the same list: those
+  // stay whatever is removed.
+  const WHAT = [
+    ["quickNote", "kd.notes.0", () => [{ id: 1, text: "Call Sam", items: [{ id: 1, text: "at noon", done: false }], edited: 1 }]],
+    ["todos", "kd.todos.0", () => [{ id: 1, text: "Water the plants", due: "2026-12-30", doneAt: null }]],
+    ["timer", "kd.timer.7", () => [{ id: 1, name: "Pasta", length: 600_000, since: Date.now(), left: 600_000 }]],
+    ["alarm", "kd.alarms.7", () => ({ list: [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "Up", on: true, once: null }], stopped: 0, snoozed: null })],
+  ] as const;
+  const open = async (view: WidgetsView) => {
+    const fake = fakeCore(view);
+    const setRings = vi.fn<NonNullable<LocalCore["setRings"]>>(() => Promise.resolve());
+    const page = render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const show = (next: WidgetsView) => {
+      act(() => {
+        fake.publish(next);
+      });
+    };
+    return { ...page, setRings, show };
+  };
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  for (const [kind, key, what] of WHAT) {
+    const is = { id: 7, kind, size: "M" } as const;
+    const gone = { id: 7, kind };
+    const rings = kind === "timer" || kind === "alarm";
+
+    it(`${kind}: Undo has it back whole, and it goes on meanwhile`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      const { show, setRings } = await open({ ...base, away: [is] });
+      const told = setRings.mock.lastCall;
+      if (rings) expect(told).toEqual([7, expect.arrayContaining([expect.objectContaining({ alarm: kind === "alarm" })])]);
+      // The minus: Undo may have it back, so the core has it as put away.
+      show({ ...base, away: [is] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(setRings.mock.lastCall).toEqual(told);
+      show({ ...base, away: [is], dock: [7] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+    });
+
+    it(`${kind}: added again after Done and a restart it has what it had`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      // One that was removed on the desktop meanwhile.
+      window.localStorage.setItem("kd.timer.8", saved);
+      const { show, setRings, unmount } = await open({ ...base, away: [is] });
+      show({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      expect(window.localStorage.getItem("kd.timer.8")).toBeNull();
+      if (rings) expect(setRings).toHaveBeenLastCalledWith(7, []);
+      unmount();
+
+      const again = await open({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      expect(again.setRings.mock.calls.filter(([, list]) => list.length > 0)).toEqual([]);
+      again.show({ ...base, items: [{ ...is, x: 0, y: 0 }] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(again.setRings.mock.lastCall).toEqual([7, expect.arrayContaining([expect.objectContaining({ alarm: kind === "alarm" })])]);
+      // Taken off the desktop itself, its own timer or alarm is gone as ever.
+      again.show(base);
+      expect(window.localStorage.getItem(key)).toBe(rings ? null : saved);
+    });
+
+    it(`${kind}: after "Unpin from dock" and added again it has what it had`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      const { show, setRings } = await open({ ...base, dock: [7], away: [is] });
+      const told = setRings.mock.lastCall;
+      show({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(setRings).toHaveBeenLastCalledWith(7, []);
+      show({ ...base, dock: [7], away: [is] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(setRings.mock.lastCall).toEqual(told);
+    });
+
+    it(`${kind}: the app ended with Edit dock open, and added again it has what it had`, async () => {
+      const saved = JSON.stringify(what());
+      window.localStorage.setItem(key, saved);
+      const { show, unmount } = await open({ ...base, dock: [7], away: [is] });
+      show({ ...base, away: [is] });
+      // No Done: the page is never told that it is taken out.
+      unmount();
+      const again = await open({ ...base, takenOut: [gone] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      expect(again.setRings.mock.calls.filter(([, list]) => list.length > 0)).toEqual([]);
+      again.show({ ...base, dock: [7], away: [is] });
+      expect(window.localStorage.getItem(key)).toBe(saved);
+      if (rings) expect(again.setRings.mock.lastCall).toEqual([7, expect.arrayContaining([expect.objectContaining({ alarm: kind === "alarm" })])]);
+    });
+  }
+
+  it("says how long a timer that is out again has left, or that it is over, and rings no late sound", async () => {
+    vi.useFakeTimers();
+    try {
+      const since = Date.now();
+      window.localStorage.setItem("kd.timer.7", JSON.stringify([{ id: 1, name: "Pasta", length: 600_000, since, left: 600_000 }]));
+      const { show, setRings } = await open({ ...base, takenOut: [{ id: 7, kind: "timer" }] });
+      vi.setSystemTime(since + 240_000);
+      show({ ...base, items: [{ id: 7, kind: "timer", size: "L", x: 0, y: 0 }] });
+      expect(screen.getByRole("group", { name: /Timer/ }).textContent).toContain("6:00");
+      show({ ...base, takenOut: [{ id: 7, kind: "timer" }] });
+      vi.setSystemTime(since + 900_000);
+      setRings.mockClear();
+      show({ ...base, items: [{ id: 7, kind: "timer", size: "L", x: 0, y: 0 }] });
+      expect(screen.getByRole("group", { name: /Timer/ }).textContent).toMatch(/0:00|Done|over/);
+      // Its end has passed, and the core passes over one that has.
+      for (const [, list] of setRings.mock.calls) for (const ring of list as { at: number }[]) expect(ring.at).toBeLessThan(Date.now());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isn't the timer the Island shows, nor the alarm the Clock names, until it is out again", async () => {
+    const now = Date.now();
+    save(7, start(fresh(now), now));
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.8", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    const heard: string[] = [];
+    const hear = (event: Event) => heard.push((event as CustomEvent<string>).detail);
+    window.addEventListener("kl-saved", hear);
+    const { show } = await open({
+      ...base,
+      away: [
+        { id: 7, kind: "focus", size: "M" },
+        { id: 8, kind: "alarm", size: "M" },
+      ],
+    });
+    const alarms = renderHook(() => useAll(alarmStore, undefined));
+    expect(runningEntry(now)?.id).toBe(7);
+    expect(alarms.result.current).toHaveLength(1);
+    show({
+      ...base,
+      takenOut: [
+        { id: 7, kind: "focus" },
+        { id: 8, kind: "alarm" },
+      ],
+    });
+    expect(runningEntry(now)).toBeNull();
+    expect(focusWidgets()).toEqual([]);
+    expect(alarms.result.current).toEqual([]);
+    // Who shows them is told, here and in the other pages.
+    expect(heard).toContain(TAKEN_OUT);
+    expect(isFocusKey(TAKEN_OUT)).toBe(true);
+    show({ ...base, dock: [7, 8], away: [{ id: 7, kind: "focus", size: "M" }, { id: 8, kind: "alarm", size: "M" }] });
+    expect(runningEntry(now)?.id).toBe(7);
+    expect(alarms.result.current).toHaveLength(1);
+    window.removeEventListener("kl-saved", hear);
+  });
+
+  it("leaves one that is on the desktop too there, with what it has", async () => {
+    window.localStorage.setItem("kd.sticky.7", '{"text":"Call Sam"}');
+    const items = [{ id: 7, kind: "stickyNote" as const, size: "M" as const, x: 0, y: 0 }];
+    const { show } = await open({ ...base, items, dock: [7] });
+    show({ ...base, items, dock: [] });
+    expect(screen.getByRole("group", { name: /Sticky/ })).toBeTruthy();
+    expect(window.localStorage.getItem("kd.sticky.7")).toBe('{"text":"Call Sam"}');
+  });
+});
+
 describe("A widget put away with another Scene", () => {
   it("isn't drawn, keeps what it had, and its alarm still rings", async () => {
     const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
@@ -442,6 +613,21 @@ describe("A widget put away with another Scene", () => {
       publish({ ...scene, items: [...scene.items, { id: 5, kind: "date", size: "S", x: 24, y: 220 }] });
     });
     expect(arriving()).toEqual([false, true, false]);
+  });
+
+  it("has one that was only in the dock come out alone", async () => {
+    const { publish } = await mounted();
+    const inDock: WidgetsView = { ...base, dock: [2], away: [{ id: 2, kind: "date", size: "M" }] };
+    act(() => {
+      publish(inDock);
+    });
+    const added = { id: 2, kind: "date", size: "M", x: 24, y: 24 } as const;
+    act(() => {
+      publish({ ...base, dock: [2], items: [...base.items, added] });
+    });
+    const all = screen.getAllByRole("group").filter((node) => node.classList.contains("kd-widget"));
+    expect(all).toHaveLength(2);
+    for (const node of all) expect(node.dataset.arriving).toBeUndefined();
   });
 
   it("has its page kept by the core for the same kinds as here", () => {

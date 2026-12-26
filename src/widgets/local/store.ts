@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { pruneSaved, put, useKeeps } from "./saved";
+import { SAVED, TAKEN_OUT, pruneSaved, put, takenOut, useKeeps } from "./saved";
 
 /**
  * A widget's own settings and content, kept in the page's storage on this
@@ -26,9 +26,6 @@ export function load<T>(store: Store<T>, id: number): T {
     return store.fresh();
   }
 }
-
-/** Sent in this page when an entry is saved: a storage event only reaches the other pages. */
-const SAVED = "kl-saved";
 
 export function save<T>(store: Store<T>, id: number, value: T): void {
   const key = keyOf(store, id);
@@ -91,13 +88,16 @@ export function useStore<T>(store: Store<T>, id: number, fixed: T | undefined): 
   return [fixed ?? value, change];
 }
 
-/** Every widget's entry in `store`, as saved. */
+/** Every widget's entry in `store`, as saved, but those of widgets that were taken out. */
 function loadAll<T>(store: Store<T>): T[] {
   try {
     const all: T[] = [];
+    const gone = takenOut();
     for (let at = 0; at < window.localStorage.length; at += 1) {
       const key = window.localStorage.key(at);
-      if (key?.startsWith(`${store.prefix}.`)) all.push(load(store, Number(key.slice(store.prefix.length + 1))));
+      if (!key?.startsWith(`${store.prefix}.`)) continue;
+      const id = Number(key.slice(store.prefix.length + 1));
+      if (!gone.has(id)) all.push(load(store, id));
     }
     return all;
   } catch {
@@ -111,7 +111,7 @@ export function useAll<T>(store: Store<T>, fixed: readonly T[] | undefined): rea
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     return onChange((changed) => {
-      if (changed === null || changed.startsWith(`${store.prefix}.`)) setAll(loadAll(store));
+      if (changed === null || changed === TAKEN_OUT || changed.startsWith(`${store.prefix}.`)) setAll(loadAll(store));
     });
   }, [store, fixed]);
   return fixed ?? all;

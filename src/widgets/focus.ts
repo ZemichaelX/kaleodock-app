@@ -5,7 +5,7 @@
 // focus round waits for Start.
 
 import { lengthText } from "../island/length";
-import { pruneSaved, put } from "./local/saved";
+import { TAKEN_OUT, pruneSaved, put, takenOut } from "./local/saved";
 
 export type Phase = "focus" | "break";
 
@@ -143,6 +143,12 @@ export function pause(focus: Focus, now: number): Focus {
   return { ...bank(state, now), since: null, left: left(state, now) };
 }
 
+/** Ends the session: back to a first round that waits for Start. The time run counts for today. */
+export function stop(focus: Focus, now: number): Focus {
+  const { day, today } = bank(settle(focus, now), now);
+  return { ...fresh(now), day, today };
+}
+
 /** Ends this phase now, as if its time were up; a paused timer stays paused. */
 export function skip(focus: Focus, now: number): Focus {
   const state = settle(focus, now);
@@ -212,9 +218,9 @@ export function load(id: number, now: number): Focus {
   }
 }
 
-/** Whether a storage key is a Focus timer's. */
+/** Whether a storage key is a Focus timer's, or says which of them no widget has now. */
 export function isFocusKey(key: string | null): boolean {
-  return key?.startsWith(KEY) ?? false;
+  return key === TAKEN_OUT || (key?.startsWith(KEY) ?? false);
 }
 
 /** One Focus widget's timer. */
@@ -224,15 +230,21 @@ export interface FocusEntry {
   focus: Focus;
 }
 
-/** The timers kept for widgets on the desktop, settled to `now`. */
+/** The numbers of the Focus widgets that keep a timer and weren't taken out. */
+export function focusWidgets(): number[] {
+  const gone = takenOut();
+  return Object.keys(window.localStorage)
+    .filter((key) => key.startsWith(KEY))
+    .map((key) => Number(key.slice(KEY.length)))
+    .filter((id) => Number.isInteger(id) && !gone.has(id));
+}
+
+/** The timers kept for widgets on the desktop or in the dock, settled to `now`. */
 function stored(now: number): FocusEntry[] {
   const found: FocusEntry[] = [];
   try {
-    for (let at = 0; at < window.localStorage.length; at += 1) {
-      const key = window.localStorage.key(at);
-      const id = Number(key?.slice(KEY.length));
-      if (key === null || key !== keyOf(id)) continue;
-      const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    for (const id of focusWidgets()) {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(keyOf(id)) ?? "null");
       if (valid(parsed)) found.push({ id, focus: settle(parsed, now) });
     }
   } catch {
@@ -270,6 +282,12 @@ export function addMinute(id: number, now: number): void {
 export function toggle(id: number, now: number): void {
   const found = entry(id, now);
   if (found) save(id, running(found.focus) ? pause(found.focus, now) : start(found.focus, now));
+}
+
+/** Ends widget `id`'s session (`stop`). */
+export function end(id: number, now: number): void {
+  const found = entry(id, now);
+  if (found) save(id, stop(found.focus, now));
 }
 
 export function save(id: number, focus: Focus): void {

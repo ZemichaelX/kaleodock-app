@@ -9,7 +9,7 @@ Rest the pointer on the Island for 150 ms and it opens to the live state's contr
 | State | Hover level |
 |---|---|
 | Music | cover, title, artist, previous, play or pause, next, and the timeline with time played and time left. The wheel turns the PC's volume 2% a notch, and the volume shows in place of the timeline while it turns. A track with no length shows the volume all the time. |
-| Timer | time left, +1 min, pause or resume |
+| Timer | time left, +1 min, End, pause or resume |
 | Charging | "82%, charging" and "Full at 23:10, in 48 min" |
 | App launched | the app's icon, its name, "Opened just now" |
 | Do Not Disturb | Turn off |

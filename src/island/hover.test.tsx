@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
-import { fresh, keyOf, left, pause, running, start, type Focus } from "../widgets/focus";
+import { fresh, keyOf, left, pause, ready, running, start, stop, todayMs, type Focus } from "../widgets/focus";
 import { chargeDetail, hasTimeline, isMeetingHost, MEETING_HOSTS, meetingLink, placeOf } from "./hover";
 import { Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
 import { contains, covered, HOVER_MUSIC, parts, physical, STAGE } from "./shape";
@@ -22,6 +22,8 @@ const TRACK: NowPlayingView = {
   positionMs: 72_000,
   durationMs: 240_000,
   sampledMs: NOW,
+  song: 1,
+  changing: false,
 };
 
 function tray(quiet = false): TrayView {
@@ -53,6 +55,9 @@ function focusTimers(id: number, first: Focus) {
       },
       toggle: (wanted, now) => {
         if (wanted === id) focus = running(focus) ? pause(focus, now) : start(focus, now);
+      },
+      end: (wanted, now) => {
+        if (wanted === id) focus = stop(focus, now);
       },
     } satisfies FocusTimers,
   };
@@ -489,6 +494,34 @@ describe("Island hover level", () => {
     act(() => {
       vi.advanceTimersByTime(250);
     });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+  });
+
+  it("Timer: End stops it for good, with no toast, and the Island closes (KD-450)", async () => {
+    const focus = focusTimers(4, start(fresh(NOW), NOW - 6 * 60_000));
+    const { island, buttons } = core();
+    const sessionEnded = vi.fn();
+    await hovered({ ...island, sessionEnded, controls: { ...buttons, timers: focus.timers } });
+    fireEvent.click(live().getByRole("button", { name: "End timer" }));
+    // Nothing is left to resume, the pointer still on it.
+    expect(ready(focus.now())).toBe(true);
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+    act(() => {
+      vi.advanceTimersByTime(30 * 60_000);
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+    expect(sessionEnded).not.toHaveBeenCalled();
+    // The six minutes still count for today.
+    expect(todayMs(focus.now(), NOW)).toBe(6 * 60_000);
+  });
+
+  it("Timer: a paused one ends too", async () => {
+    const focus = focusTimers(4, start(fresh(NOW), NOW - 6 * 60_000));
+    const { island, buttons } = core();
+    await hovered({ ...island, controls: { ...buttons, timers: focus.timers } });
+    fireEvent.click(live().getByRole("button", { name: "Pause timer" }));
+    fireEvent.click(live().getByRole("button", { name: "End timer" }));
+    expect(ready(focus.now())).toBe(true);
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
   });
 
