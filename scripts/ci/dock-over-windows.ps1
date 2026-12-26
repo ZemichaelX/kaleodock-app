@@ -398,6 +398,8 @@ try {
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
     if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
+    # None before: the next check in this job starts as on a new PC.
+    elseif (Test-Path $settingsFile) { Remove-Item $settingsFile -Force -ErrorAction SilentlyContinue }
     if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
     $made | Where-Object { Test-Path $_ } | Remove-Item -Force -ErrorAction SilentlyContinue
     Write-Shots

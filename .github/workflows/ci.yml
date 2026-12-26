@@ -881,16 +881,20 @@ jobs:
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
-      - name: Windows over the dock, off it, maximised and minimised
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/in-the-way.ps1 -Installer $installer
+      # KD-404's check first: it is the one the owner's next build waits on,
+      # and it leaves the settings as it found them for the 20-times cases.
       - name: The dock over a dark and a light window (Hide on Always and When a window is in the way)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/dock-over-windows.ps1 -Installer $installer
+      - name: Windows over the dock, off it, maximised and minimised
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/in-the-way.ps1 -Installer $installer
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
