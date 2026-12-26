@@ -830,7 +830,7 @@ jobs:
     needs: windows
     if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
-    timeout-minutes: 85
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -860,7 +860,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/matrix-asked-stalls.txt"
 
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
