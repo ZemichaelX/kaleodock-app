@@ -1161,7 +1161,12 @@ Record 'A Scene that comes under a full-screen app does not use the question up'
         Wait-Until -TimeoutMs 30000 -What 'the question to wait' -Condition { (Read-LogSince $at) -match 'wallpapers: a full-screen app is in front; the question waits' } | Out-Null
         Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the screen'
         Assert ((Get-Questions $at) -eq 0) 'nothing should be asked behind it'
+        Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys given back to the full-screen app' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1 .*hold=false' } | Out-Null
+        $closes = Get-LogLength
     } finally { Stop-FullWindow $full }
+    # Kaleo has its keys back only once it knows that the app is gone. One
+    # pressed before that isn't Kaleo's (red once in two, run 51997978748).
+    Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys held again' -Condition { (Read-LogSince $closes) -match 'scenes: Alt\+1 .*hold=true' } | Out-Null
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
     # That was its second time: it only waits in Settings now.
