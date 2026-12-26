@@ -62,24 +62,25 @@ impl Covers {
         let Some(mark) = picture else {
             return (self.on.as_ref().map_or(Cover::None, |on| on.cover), false);
         };
-        let mut new = true;
-        let mut grey = false;
-        match &self.on {
-            Some(on) if on.mark == mark => {
-                if on.cover == Cover::There {
-                    return (Cover::There, false);
-                }
-                new = false;
-                grey = on.grey;
-            }
-            Some(on) if on.grey && !self.logos.contains(&on.mark) => {
-                self.logos.truncate(MOST - 1);
-                self.logos.insert(0, on.mark);
-            }
-            _ => {}
+        let on = self.on.as_ref();
+        if on.is_some_and(|on| on.mark == mark && on.cover == Cover::There) {
+            return (Cover::There, false);
         }
-        if new {
-            grey = is_spotify(&track.source) && looks();
+        let known = on.filter(|on| on.mark == mark).map(|on| on.grey);
+        let new = known.is_none();
+        let grey = known.unwrap_or_else(|| is_spotify(&track.source) && looks());
+        if let Some(on) = on {
+            // The logo never takes a real cover away.
+            if grey && !on.grey {
+                return (on.cover, false);
+            }
+            // Learnt only from one that was still waiting: a grey cover
+            // that was shown may have been a real one.
+            if on.cover == Cover::Logo && !grey && !self.logos.contains(&on.mark) {
+                let logo = on.mark;
+                self.logos.truncate(MOST - 1);
+                self.logos.insert(0, logo);
+            }
         }
         let cover = if grey && (more || self.logos.contains(&mark)) {
             Cover::Logo
@@ -200,6 +201,41 @@ mod tests {
         assert_eq!(
             covers.take(&one, Some(GREY), || true, true),
             (Cover::There, false)
+        );
+    }
+
+    #[test]
+    fn the_logo_never_takes_a_real_cover_away() {
+        let mut covers = Covers::default();
+        let one = song("one");
+        covers.take(&one, Some(10), || false, true);
+        assert_eq!(
+            covers.take(&one, Some(LOGO), || true, true),
+            (Cover::There, false)
+        );
+        // Still that cover: nothing to put when it comes again.
+        assert_eq!(
+            covers.take(&one, Some(10), || false, true),
+            (Cover::There, false)
+        );
+    }
+
+    #[test]
+    fn a_grey_cover_that_was_shown_is_never_taken_for_the_logo() {
+        let mut covers = Covers::default();
+        let one = song("one");
+        covers.take(&one, Some(GREY), || true, true);
+        assert_eq!(
+            covers.take(&one, Some(GREY), || true, false).0,
+            Cover::There
+        );
+        // Replaced later, and on again with another song of that album.
+        covers.take(&one, Some(10), || false, false);
+        let two = song("two");
+        covers.take(&two, Some(GREY), || true, true);
+        assert_eq!(
+            covers.take(&two, Some(GREY), || true, false).0,
+            Cover::There
         );
     }
 

@@ -42,6 +42,8 @@ const NONE_FOR: Duration = Duration::from_millis(300);
 pub const ANEW_EVERY: Duration = Duration::from_secs(20);
 /// "Back at the start": within this of it, from at least twice as far.
 const START_MS: u64 = 3_000;
+/// Two readings this close are one.
+const TOGETHER: Duration = Duration::from_millis(150);
 /// Our own seek: a jump this soon after it is no sign.
 const SOUGHT: Duration = Duration::from_secs(2);
 
@@ -120,10 +122,6 @@ struct Place {
 pub struct Follow {
     /// The song last read.
     song: Option<Track>,
-    /// The song before the word or the press these readings follow.
-    before: Option<Track>,
-    /// How many readings in a row gave this song.
-    agree: u32,
     /// The readings to come, the next one first.
     reads: Vec<Instant>,
     /// What the readings follow, for the log: how long ago it was.
@@ -202,20 +200,12 @@ impl Follow {
             self.reads.push(last);
             self.reads.sort_unstable();
         }
-        self.before.clone_from(&self.song);
-        self.agree = 0;
         self.began = Some(now);
     }
 
     /// A reading was made at `now`; `unix_ms` is the same moment as the
     /// player's own reports count it.
-    pub fn read(
-        &mut self,
-        playing: Option<&Playing>,
-        cover: Cover,
-        now: Instant,
-        unix_ms: i64,
-    ) -> Read {
+    pub fn read(&mut self, playing: Option<&Playing>, now: Instant, unix_ms: i64) -> Read {
         self.reads.retain(|at| *at > now);
         let Some(playing) = playing else {
             return self.nothing(now);
@@ -223,12 +213,10 @@ impl Follow {
         self.nothing = None;
         let mut read = Read::default();
         if self.song.as_ref() == Some(&playing.track) {
-            self.agree += 1;
             self.same_song(playing, now, unix_ms, &mut read);
         } else {
             read.another = true;
             self.song = Some(playing.track.clone());
-            self.agree = 1;
             self.jumped = None;
             self.stale = None;
             self.place = None;
@@ -236,27 +224,19 @@ impl Follow {
             if let Some(press) = self.press.take() {
                 read.press = Some(now.saturating_duration_since(press.at));
             }
-            // Found by a reading of our own, or by the position's word:
-            // its cover is still to come.
-            if self.reads.is_empty() {
-                let before = self.before.take();
-                self.begin(&AFTER_A_WORD, now);
-                self.before = before;
-                self.agree = 1;
-            }
+            // Its cover is still to come, and after two presses the next
+            // song may be: read on from here, too. Never less than was
+            // meant to come: two readings that agree prove nothing.
+            self.reads
+                .extend(AFTER_A_WORD.iter().map(|after| now + *after));
+            self.reads.sort_unstable();
+            // Two that nearly fall together are one, the later.
+            self.reads.reverse();
+            self.reads
+                .dedup_by(|earlier, later| *later < *earlier + TOGETHER);
+            self.reads.reverse();
         }
         self.keep_place(playing, now, unix_ms);
-        // Settled: another song than before the word, read twice, with its
-        // cover. While it is still the song from before, a second reading
-        // that agrees proves nothing: read on to the end.
-        if self.agree >= 2
-            && cover == Cover::There
-            && self.press.is_none()
-            && self.jumped.is_none()
-            && self.song != self.before
-        {
-            self.reads.clear();
-        }
         read
     }
 
@@ -278,7 +258,6 @@ impl Follow {
             }
         } else {
             self.song = None;
-            self.agree = 0;
             self.press = None;
         }
         Read {
@@ -443,8 +422,8 @@ mod tests {
         begin: Instant,
         follow: Follow,
         /// From when on Windows gives this: the song (0 for none), its
-        /// position then and its length, and whether its cover is there.
-        gives: Vec<(u64, u32, u64, u64, bool)>,
+        /// position then and its length.
+        gives: Vec<(u64, u32, u64, u64)>,
         words: Vec<(u64, Word)>,
         /// Next (false) and Previous (true).
         presses: Vec<(u64, bool)>,
@@ -457,7 +436,7 @@ mod tests {
     }
 
     impl Pc {
-        fn new(gives: &[(u64, u32, u64, u64, bool)]) -> Self {
+        fn new(gives: &[(u64, u32, u64, u64)]) -> Self {
             Self {
                 begin: Instant::now(),
                 follow: Follow::default(),
@@ -473,7 +452,7 @@ mod tests {
 
         fn read(&mut self, at: u64) {
             let seen = self.stale.map_or(at, |stale| at.min(stale));
-            let (since, song, position, length, cover) = self
+            let (since, song, position, length) = self
                 .gives
                 .iter()
                 .rev()
@@ -488,10 +467,9 @@ mod tests {
                 sampled_ms: i64::try_from(1_000_000 + since).unwrap_or(0),
                 ..Playing::default()
             });
-            let cover = if cover { Cover::There } else { Cover::None };
             let now = self.begin + ms(at);
             let unix = i64::try_from(1_000_000 + at).unwrap_or(0);
-            let read = self.follow.read(playing.as_ref(), cover, now, unix);
+            let read = self.follow.read(playing.as_ref(), now, unix);
             self.reads.push(at);
             if !read.hold && self.shown.last().map(|(_, song)| *song) != Some(song) {
                 self.shown.push((at, song));
@@ -557,7 +535,7 @@ mod tests {
     fn a_song_given_after_its_word_is_shown_all_the_same() {
         // KD-420: read once, 40 ms after the word, and never again.
         for late in [100, 500, 2_000] {
-            let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_000 + late, 2, 0, LONG, true)]);
+            let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_000 + late, 2, 0, LONG)]);
             pc.words = vec![(60_000, Word::Playback)];
             let pc = pc.run(70_000);
             let at = pc.at(2).unwrap_or(u64::MAX);
@@ -569,11 +547,7 @@ mod tests {
 
     #[test]
     fn a_song_whose_word_never_comes_is_found_after_our_own_press() {
-        let mut pc = Pc::new(&[
-            (0, 1, 0, LONG, true),
-            (60_300, 2, 0, LONG, true),
-            (61_300, 3, 0, LONG, true),
-        ]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_300, 2, 0, LONG), (61_300, 3, 0, LONG)]);
         pc.presses = vec![(60_000, false), (61_000, false)];
         let pc = pc.run(80_000);
         assert!(pc.at(2).is_some_and(|at| at <= 61_300), "{:?}", pc.shown);
@@ -584,14 +558,14 @@ mod tests {
 
     #[test]
     fn a_song_whose_word_never_comes_is_found_at_the_end_of_the_one_before() {
-        let pc = Pc::new(&[(0, 1, 0, 60_000, true), (60_000, 2, 0, LONG, true)]).run(70_000);
+        let pc = Pc::new(&[(0, 1, 0, 60_000), (60_000, 2, 0, LONG)]).run(70_000);
         assert!(pc.at(2).is_some_and(|at| at <= 63_100), "{:?}", pc.shown);
         assert!(pc.anew.is_empty());
     }
 
     #[test]
     fn what_has_gone_stale_is_asked_for_anew_after_a_press() {
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_300, 2, 0, LONG, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_300, 2, 0, LONG)]);
         pc.stale = Some(50_000);
         pc.presses = vec![(60_000, false)];
         let pc = pc.run(80_000);
@@ -601,7 +575,7 @@ mod tests {
 
     #[test]
     fn what_has_gone_stale_is_asked_for_anew_when_the_song_should_be_over() {
-        let mut pc = Pc::new(&[(0, 1, 0, 60_000, true), (60_000, 2, 0, LONG, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, 60_000), (60_000, 2, 0, LONG)]);
         pc.stale = Some(50_000);
         let pc = pc.run(80_000);
         assert_eq!(pc.anew, [(63_000, Why::Over)]);
@@ -611,7 +585,7 @@ mod tests {
     #[test]
     fn a_song_that_starts_again_is_asked_about_once() {
         // On repeat: the position goes back and the song is the same.
-        let mut pc = Pc::new(&[(0, 1, 0, 60_000, true), (60_000, 1, 0, 60_000, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, 60_000), (60_000, 1, 0, 60_000)]);
         pc.words = vec![(60_000, Word::Position)];
         let pc = pc.run(100_000);
         assert_eq!(pc.anew, [(61_000, Why::Jumped)]);
@@ -622,10 +596,10 @@ mod tests {
     fn an_ordinary_change_asks_for_nothing_anew() {
         // The position's word first, the song's 200 ms after it.
         let mut pc = Pc::new(&[
-            (0, 1, 0, 60_000, true),
-            (60_000, 1, 0, 60_000, true),
-            (60_200, 2, 0, LONG, false),
-            (60_500, 2, 0, LONG, true),
+            (0, 1, 0, 60_000),
+            (60_000, 1, 0, 60_000),
+            (60_200, 2, 0, LONG),
+            (60_500, 2, 0, LONG),
         ]);
         pc.words = vec![
             (60_000, Word::Position),
@@ -641,7 +615,7 @@ mod tests {
     #[test]
     fn windows_is_asked_anew_once_in_twenty_seconds_at_most() {
         // Next, and nothing ever changes, again and again.
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG)]);
         pc.presses = (0..12)
             .map(|press| (10_000 + press * 5_000, false))
             .collect();
@@ -654,7 +628,7 @@ mod tests {
 
     #[test]
     fn a_sign_that_had_to_wait_is_dropped_once_the_song_has_changed() {
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (30_000, 2, 0, LONG, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (30_000, 2, 0, LONG)]);
         pc.presses = vec![(10_000, false), (20_000, false)];
         pc.words = vec![(30_000, Word::Song)];
         let pc = pc.run(LONG - 10_000);
@@ -662,21 +636,30 @@ mod tests {
     }
 
     #[test]
-    fn it_reads_no_more_once_the_song_is_settled() {
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_000, 2, 0, LONG, true)]);
-        pc.words = vec![(60_000, Word::Song)];
-        let pc = pc.run(LONG);
-        // At the start, at the word and once more after it. The song's own
-        // end is past the run's.
-        assert_eq!(pc.reads.iter().filter(|at| **at >= 60_000).count(), 2);
-        assert_eq!(pc.follow.reads, []);
+    fn the_second_of_two_quick_presses_is_not_lost() {
+        // The owner's own case: the first of the two songs answers the
+        // press, and the second comes a second later, without a word.
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_400, 2, 0, LONG), (61_400, 3, 0, LONG)]);
+        pc.presses = vec![(60_000, false), (60_300, false)];
+        let pc = pc.run(80_000);
+        assert!(pc.at(3).is_some_and(|at| at <= 62_400), "{:?}", pc.shown);
     }
 
     #[test]
-    fn it_reads_on_while_the_cover_is_missing_and_then_stops() {
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_000, 2, 0, LONG, false)]);
+    fn a_song_long_after_the_second_word_is_not_lost() {
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_600, 2, 0, LONG), (62_600, 3, 0, LONG)]);
+        pc.words = vec![(60_000, Word::Playback), (60_500, Word::Playback)];
+        let pc = pc.run(80_000);
+        assert!(pc.at(3).is_some_and(|at| at <= 63_600), "{:?}", pc.shown);
+    }
+
+    #[test]
+    fn it_reads_to_the_end_and_then_no_more() {
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_000, 2, 0, LONG)]);
         pc.words = vec![(60_000, Word::Song)];
         let pc = pc.run(LONG);
+        // At the word and three times after it, though the first reading
+        // was right already: it can't know.
         let after: Vec<u64> = pc
             .reads
             .iter()
@@ -684,15 +667,35 @@ mod tests {
             .filter(|at| *at >= 60_000)
             .collect();
         assert_eq!(after, [60_000, 60_300, 61_000, 63_000]);
+        assert_eq!(pc.follow.reads, []);
+    }
+
+    #[test]
+    fn readings_that_nearly_fall_together_are_one() {
+        // The thread reads 40 ms after the word.
+        let begin = Instant::now();
+        let song = |song| Playing {
+            track: track(song),
+            ..Playing::default()
+        };
+        let mut follow = Follow::default();
+        follow.read(Some(&song(1)), begin, 1);
+        let word = begin + ms(60_000);
+        follow.word(Word::Song, word);
+        follow.read(Some(&song(2)), word + ms(40), 60_041);
+        assert_eq!(
+            follow.reads,
+            [340, 1_040, 3_040].map(|after| word + ms(after))
+        );
     }
 
     #[test]
     fn nothing_runs_while_nothing_plays() {
-        let pc = Pc::new(&[(0, 0, 0, 0, false)]).run(LONG);
+        let pc = Pc::new(&[(0, 0, 0, 0)]).run(LONG);
         assert_eq!(pc.reads, [0]);
         assert_eq!(pc.follow.due(pc.begin + ms(LONG)), None);
         // Nor once a player has gone.
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_000, 0, 0, 0, false)]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_000, 0, 0, 0)]);
         pc.words = vec![(60_000, Word::Players)];
         let pc = pc.run(LONG);
         assert_eq!(pc.follow.due(pc.begin + ms(LONG)), None);
@@ -702,11 +705,7 @@ mod tests {
     #[test]
     fn a_player_with_nothing_for_an_instant_keeps_its_song() {
         // Between two songs: none, then the next.
-        let mut pc = Pc::new(&[
-            (0, 1, 0, LONG, true),
-            (60_000, 0, 0, 0, false),
-            (60_200, 2, 0, LONG, true),
-        ]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_000, 0, 0, 0), (60_200, 2, 0, LONG)]);
         pc.words = vec![(60_000, Word::Playback), (60_200, Word::Song)];
         let pc = pc.run(80_000);
         assert_eq!(pc.shown, [(0, 1), (60_200, 2)]);
@@ -714,7 +713,7 @@ mod tests {
 
     #[test]
     fn previous_that_takes_the_song_to_its_start_is_an_answer() {
-        let mut pc = Pc::new(&[(0, 1, 0, LONG, true), (60_100, 1, 0, LONG, true)]);
+        let mut pc = Pc::new(&[(0, 1, 0, LONG), (60_100, 1, 0, LONG)]);
         pc.presses = vec![(60_000, true)];
         pc.words = vec![(60_100, Word::Position)];
         let pc = pc.run(100_000);
@@ -734,14 +733,9 @@ mod tests {
             sampled_ms,
             ..Playing::default()
         };
-        follow.read(Some(&playing(60_000, 1)), Cover::There, begin, 1);
+        follow.read(Some(&playing(60_000, 1)), begin, 1);
         follow.sought(begin + ms(900));
-        follow.read(
-            Some(&playing(0, 1_001)),
-            Cover::There,
-            begin + ms(1_000),
-            1_001,
-        );
+        follow.read(Some(&playing(0, 1_001)), begin + ms(1_000), 1_001);
         assert_eq!(follow.jumped, None);
     }
 
