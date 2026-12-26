@@ -83,6 +83,10 @@ on:
         description: "Only this: the behaviour matrix after alt-tab-dead, and the two Alt+Tab cases that stopped it, with a finished run's installer. That run's id"
         type: string
         default: ""
+      edit_after_kill:
+        description: "Only this: Edit dock pressed in the first menu after the dock was ended with the Edit panel open, 10 times (KD-494), with a finished run's installer. That run's id"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -91,7 +95,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.matrix_rest && '-matrix-rest' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.matrix_rest && '-matrix-rest' || '' }}${{ inputs.edit_after_kill && '-edit-after-kill' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -121,7 +125,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest && !inputs.edit_after_kill }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -183,7 +187,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest && !inputs.edit_after_kill }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -295,7 +299,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest && !inputs.edit_after_kill }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -1803,7 +1807,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_rest && !inputs.edit_after_kill }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -2215,6 +2219,53 @@ jobs:
   # The behaviour matrix of run 51997978748 stopped at alt-tab-dead, and what
   # comes after it never ran (KD-492, KD-493). The control goes first: it
   # needs a machine on which Kaleo has never been.
+  edit-after-kill:
+    name: Edit dock, first press after the dock was ended (10 times)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.edit_after_kill != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the symbols, from the run named in edit_after_kill.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+          run-id: ${{ inputs.edit_after_kill }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.edit_after_kill }}
+          github-token: ${{ github.token }}
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Ended with the panel open, started again, Edit dock pressed
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/edit-after-kill.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-after-kill"
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   matrix-rest:
     name: Behaviour matrix, what never ran (each scenario 20 times)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.matrix_rest != '' }}
