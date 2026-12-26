@@ -728,6 +728,75 @@ function Get-PanelJumps([object[]]$Boxes, [bool]$MayChange) {
     }
 }
 
+# How a card that grows gets there, read from the pixels (KD-416): where its
+# top edge is drawn in each frame from the one before its clip changes, for
+# 700 ms. A strip in the card's left padding, where nothing of its content
+# is, is compared row by row (2 px) with the desktop before and the card at
+# the end. Gives the line to print, or why it can't be told.
+function Read-Glide($Rec, $Shots, [object[]]$Boxes, [int]$First) {
+    $no = { param($why) [pscustomobject]@{ Judged = $false; Line = $why } }
+    $last = $Shots.Count - 1
+    $from = $First
+    while ($from -lt $last -and $Boxes[$from + 1] -and $Boxes[$from + 1][1] -eq $Boxes[$First][1]) { $from++ }
+    if ($from -ge $last) { return & $no 'its clip never changed' }
+    $old = $Boxes[$from]; $new = $Boxes[$last]
+    $clip = $Shots[$from + 1].At
+    $rows = [int][Math]::Floor(($old[1] - $new[1]) / 2)
+    if ($rows -lt 20) { return & $no "it went from $($old[3] - $old[1]) to $($new[3] - $new[1]) px, too little to read" }
+    $x = $new[0] + 3 - $Rec.X; $y = $new[1] - $Rec.Y
+    if ($x -lt 0 -or $y -lt 0 -or $x + 6 -gt $Rec.Width -or $y + 2 * $rows -gt $Rec.Height) { return & $no 'it is past the recorded screen' }
+    # Three columns of three colours a row.
+    $look = { param($shot) , [KaleoCi.Watch]::Blocks($shot.Pixels, $Rec.Width, $x, $y, 6, 2 * $rows, 2) }
+    $before = & $look $Shots[$from]
+    $after = & $look $Shots[$last]
+    $clear = @(for ($r = 0; $r -lt $rows; $r++) {
+            $far = 0.0
+            for ($k = 9 * $r; $k -lt 9 * $r + 9; $k++) { $far += [Math]::Abs($before[$k] - $after[$k]) }
+            if ($far -ge 54) { $r }
+        })
+    if ($clear.Count -lt 0.8 * $rows) { return & $no "the card is too like what is behind it ($($clear.Count) of $rows rows told apart)" }
+    $read = [Collections.Generic.List[object]]::new()
+    $frames = 0
+    for ($i = $from; $i -le $last -and $Shots[$i].At - $clip -le 700; $i++) {
+        $frames++
+        $now = & $look $Shots[$i]
+        # Rows that are the card's already: the split with the fewest wrong.
+        $card = @(foreach ($r in $clear) {
+                $a = 0.0; $b = 0.0
+                for ($k = 9 * $r; $k -lt 9 * $r + 9; $k++) { $b += [Math]::Abs($now[$k] - $before[$k]); $a += [Math]::Abs($now[$k] - $after[$k]) }
+                $a -lt $b
+            })
+        $wrong = @($card | Where-Object { -not $_ }).Count
+        $best = $wrong; $at = 0
+        for ($c = 0; $c -lt $card.Count; $c++) {
+            if ($card[$c]) { $wrong++ } else { $wrong-- }
+            if ($wrong -lt $best) { $best = $wrong; $at = $c + 1 }
+        }
+        if ($best -gt 0.1 * $card.Count) { continue }
+        $top = if ($at -lt $clear.Count) { $clear[$at] } else { -1 }
+        $read.Add([pscustomobject]@{ At = $Shots[$i].At - $clip; Row = $top })
+    }
+    if ($read.Count -lt 0.8 * $frames) { return & $no "its edge could be read in $($read.Count) of $frames frames" }
+    # The rounded corner starts a few rows down, the same at every height.
+    $corner = $clear[0]
+    foreach ($f in $read) {
+        $f | Add-Member Tall $(if ($f.Row -lt 0) { $old[3] - $old[1] } else { $new[3] - $new[1] - 2 * ($f.Row - $corner) })
+    }
+    $start = $read[0].Tall; $end = $read[$read.Count - 1].Tall
+    if ($end -lt $new[3] - $new[1] - 4) { return & $no "it was drawn $end px tall at the end, its clip is $($new[3] - $new[1])" }
+    $moved = -1.0; $since = 0.0; $still = 0.0; $there = -1.0
+    for ($i = 1; $i -lt $read.Count; $i++) {
+        if ($read[$i].Tall -eq $read[$i - 1].Tall) { continue }
+        if ($moved -lt 0) { $moved = $read[$i].At } else { $still = [Math]::Max($still, $read[$i].At - $since) }
+        $since = $read[$i].At
+        # Its last 5 % take half the time, a pixel or two a frame.
+        if ($read[$i].Tall -ge $start + 0.95 * ($end - $start)) { $there = $read[$i].At; break }
+    }
+    $heights = @($read | ForEach-Object { $_.Tall } | Select-Object -Unique).Count
+    $each = @($read | Where-Object { $_.At -le $there + 200 } | ForEach-Object { "$($_.At.ToString('0')):$($_.Tall)" }) -join ' '
+    return [pscustomobject]@{ Judged = $true; Line = "$heights different heights, first moved $($moved.ToString('0')) ms after the clip, 95 % there at $($there.ToString('0')) ms, stood still at most $($still.ToString('0')) ms on the way, recorder $($Rec.Rate().ToString('0')) fps; ms:px $each" }
+}
+
 # Records a panel as it opens and judges every frame of its first second and
 # a half, from the screen: when its card is first there, where the card and
 # its shadow are, and whether what is drawn stands where the card is. $Kind
@@ -817,6 +886,12 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
         }
         $tall = @($boxes[$first..$last] | Where-Object { $_ } | ForEach-Object { $_[3] - $_[1] } | Select-Object -Unique)
         Note "- $scenario`: on the screen $($shownIn.ToString('0')) ms after the press$answered; $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, card $($tall -join ' then ') px tall, drawn off by at most $($worst.ToString('0'))"
+        if ($late -and $N -eq 1) {
+            # Numbers to judge by hand: a slow runner alone isn't red.
+            $glide = Read-Glide $rec $shots $boxes $first
+            if ($glide.Judged) { Note "- $scenario, how it grew: $($glide.Line)" }
+            else { Found 'panel glide' $scenario "NOT JUDGED: $($glide.Line)" $rec $shots $last $crop }
+        }
         if ($late -and $N -le 2) { Write-Crop $rec $shots[[Math]::Min($last, $first + 20)] $crop[0] $crop[1] $crop[2] $crop[3] "late-list-$N-waiting" }
         if ($N -eq 1) { Write-Crop $rec $shots[$last] $crop[0] $crop[1] $crop[2] $crop[3] "opening-$Kind" }
     } finally { $rec.Dispose() }
