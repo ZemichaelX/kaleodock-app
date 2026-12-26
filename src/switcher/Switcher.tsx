@@ -16,7 +16,7 @@ export interface SwitcherWindow {
   app: string;
   /** The app's icon as a data URL; none while it loads. */
   icon?: string;
-  /** Windows draws its live picture in the card's box; without one (it is minimised) the box holds the icon. */
+  /** Windows draws its live picture in the card's box; without one (it is minimised and Windows has none) the box holds the icon. */
   picture?: boolean;
   /** Its picture's own size, in the window's shape. */
   width: number;

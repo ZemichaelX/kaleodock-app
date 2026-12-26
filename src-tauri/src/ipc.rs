@@ -1747,7 +1747,8 @@ pub struct SwitcherItem {
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
     /// Windows draws the window's live picture in the box left for it.
-    /// Otherwise (it is minimised) the box holds the icon, large.
+    /// Otherwise (it is minimised, and Windows has none) the box holds the
+    /// icon, large.
     pub picture: bool,
     /// That box, in DIP, in the window's own shape.
     pub width: u32,
@@ -7919,13 +7920,14 @@ pub struct PxRect {
 }
 
 /// One window in the previews: its tile, and where DWM draws its live
-/// thumbnail (the UI leaves that part clear; for a minimised window it
-/// shows the app's icon there instead).
+/// thumbnail (the UI leaves that part clear).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewTile {
     pub id: String,
     pub title: String,
+    /// It is minimised and Windows has no picture of it: the app's icon is
+    /// in the thumbnail's place.
     pub minimized: bool,
     pub frame: PxRect,
     pub thumb: PxRect,

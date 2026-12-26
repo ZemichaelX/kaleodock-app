@@ -5267,12 +5267,15 @@ export type PreviewChanged_Serialize = WindowPreview | null;
 
 /**
  *  One window in the previews: its tile, and where DWM draws its live
- *  thumbnail (the UI leaves that part clear; for a minimised window it
- *  shows the app's icon there instead).
+ *  thumbnail (the UI leaves that part clear).
  */
 export type PreviewTile = {
 	id: string,
 	title: string,
+	/**
+	 *  It is minimised and Windows has no picture of it: the app's icon is
+	 *  in the thumbnail's place.
+	 */
 	minimized: boolean,
 	frame: PxRect,
 	thumb: PxRect,
@@ -6276,7 +6279,8 @@ export type SwitcherItem_Deserialize = {
 	icon?: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
 	/**  That box, in DIP, in the window's own shape. */
@@ -6295,7 +6299,8 @@ export type SwitcherItem_Serialize = {
 	icon: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
 	/**  That box, in DIP, in the window's own shape. */

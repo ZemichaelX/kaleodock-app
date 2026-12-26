@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::{Background, Screen, Slides, Walls, same};
+use crate::steps::step;
 
 /// How long Windows gets to take a change over. It needs about 300 ms on
 /// GitHub's Windows Server 2025, and says it is done before that.
@@ -166,8 +167,13 @@ impl Walls for WindowsWalls {
             .as_ref()
             .map_or(PCWSTR::null(), |id| PCWSTR(id.as_ptr()));
         // SAFETY: both strings outlive the call; no id means every screen.
-        unsafe { self.0.SetWallpaper(id, &HSTRING::from(file)) }?;
-        came(until(|| Ok(!self.has_slides()? && !self.changing()?))?)
+        step("set", || unsafe {
+            self.0.SetWallpaper(id, &HSTRING::from(file))
+        })?;
+        let named = step("named", || {
+            until(|| Ok(!self.has_slides()? && !self.changing()?))
+        });
+        came(named?)
     }
 
     fn show_colour(&self) -> io::Result<()> {

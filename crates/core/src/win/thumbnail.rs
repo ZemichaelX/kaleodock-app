@@ -1,6 +1,7 @@
 //! Live window thumbnails drawn by DWM into one of our windows (the window
 //! previews, and Peek's). DWM composes them; we only say where.
 
+use tracing::debug;
 use windows::Win32::Foundation::{HWND, SIZE};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
@@ -9,7 +10,10 @@ use windows::Win32::Graphics::Dwm::{
 };
 
 use crate::appbar::Rect;
+use crate::preview::is_whole;
+use crate::win::apps::is_minimized;
 use crate::win::monitor::to_win;
+use crate::win::peek::restored_rect;
 use crate::win::peek_scene::{frame_bounds, window_rect};
 
 /// The size in pixels a window's thumbnail will have, from its own
@@ -36,8 +40,29 @@ impl Thumbnail {
         unsafe { DwmRegisterThumbnail(destination, source) }.map(Self)
     }
 
+    /// The size in pixels of the picture Windows has of the window, or
+    /// `None` if it has none: one that is closing, or a minimised one that
+    /// only has something as large as a title bar ([`is_whole`]).
+    #[must_use]
+    pub fn picture_size(&self, source: HWND) -> Option<(i32, i32)> {
+        let size = self.source_size();
+        if !is_minimized(source) {
+            return size;
+        }
+        let own = restored_rect(source).map(|own| (own.width(), own.height()));
+        let whole = size.zip(own).is_some_and(|(size, own)| is_whole(size, own));
+        debug!(
+            window = source.0 as isize,
+            ?size,
+            ?own,
+            whole,
+            "thumbnail: what Windows has of a minimised window"
+        );
+        size.filter(|_| whole)
+    }
+
     /// The source window's size in pixels, or `None` if DWM can't say (a
-    /// window that is minimised or closing).
+    /// window that is closing).
     #[must_use]
     pub fn source_size(&self) -> Option<(i32, i32)> {
         // SAFETY: `self.0` is a live registration owned by `self`.
