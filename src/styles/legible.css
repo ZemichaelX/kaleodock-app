@@ -120,7 +120,7 @@
    known: Windows draws it sharp behind the glass. Then what is right behind
    the text covers the name, whatever the picture. Every tile of the dock is
    filled in its own shape, the clock's too, all of them alike. A widget has
-   one calm shape behind each block of text (glass/cover.ts). What lies
+   one plain rounded box behind each block (glass/cover.ts). What lies
    between the tiles and beside the text stays clear. How much covers a
    name: kaleo_core::glass::names, NAME_COVER. */
 :root,
@@ -132,9 +132,10 @@
 [data-backed][data-backed] {
   --kd-halo: none;
   --kd-halo-art: none;
-  --kd-fill-track: var(--kd-cover);
-  --kd-fill-well: var(--kd-cover);
-  --kd-fill-well-strong: var(--kd-cover);
+  /* These lie on the cover: in its colour they couldn't be seen. */
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 15%);
+  --kd-fill-well: rgb(from var(--kd-ink-primary) r g b / 8%);
+  --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 12%);
 
   text-shadow: none;
 }
@@ -149,10 +150,26 @@
     linear-gradient(color-mix(in srgb, var(--kd-ink-primary) 8%, transparent) 0 0), linear-gradient(var(--kd-cover) 0 0) !important;
 }
 
-.kd-widget[data-backed][data-tone="light"] > * {
-  filter: url("#kd-cover-light");
+/* The covers of a widget (glass/cover.ts), over its glass and under all it
+   draws. Two that lie on each other are no darker there. */
+.kd-widget[data-backed] {
+  isolation: isolate;
 }
 
-.kd-widget[data-backed][data-tone="dark"] > * {
-  filter: url("#kd-cover-dark");
+.kd-covers {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+.kd-covers > i {
+  position: absolute;
+  background: rgb(from var(--kd-glass-guard) r g b / 1);
+}
+
+/* A song without a picture: the place of one is a cover of its own. */
+.kd-widget[data-backed] :is(.kd-np-art-none, .kl-cover) {
+  background-color: var(--kd-cover);
 }

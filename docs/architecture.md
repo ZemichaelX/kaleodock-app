@@ -1026,14 +1026,21 @@ covers it (`dockBacked`, `WidgetLook::backed`, `data-backed`): 95% of the
 glass's own colour, so the name stands out by 1.3:1 at most and full ink
 reads. In the dock any icon behind its glass covers under every tile, each in
 its own shape, the clock's too, so none stands out; on a widget an icon behind
-one of its lines gives one calm shape behind each block of text
-(`src/glass/cover.ts`). The glass between stays clear. Only for Clear and
+one of its lines gives one plain rounded box behind each block of what it
+draws, 9 px past it beside and 6 px above and below, and boxes that touch are
+one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
+A line with a value at its right end is one box across. Tracks and wells on a
+cover are the ink's, or they would vanish on it. `scripts/readable.mjs` checks
+in a real browser that every text of every widget, at every size, lies on a
+box. The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,
-`IFolderView`): places only, never a name, on a thread of its own with 2 s at
-most, so neither the main thread nor a reveal waits. No answer means an icon
-may be anywhere. It is asked when the dock is placed (start, screen, scale,
+`IFolderView`): places only, never a name, on a thread of its own with 1 s at
+most, so neither the main thread nor a reveal waits. Without an answer the
+last places stand; if there never was one, an icon may be anywhere, and until
+the first answer or that second nothing is covered, so nothing flashes at the
+start. It is asked when the dock is placed (start, screen, scale,
 edge, Explorer's restart), at each reveal, when the glass changes, and a
 quarter of a second after the desktop's own window says an icon came, went,
 moved or was hidden (an event hook on that one thread). "Show desktop icons"

@@ -8,7 +8,6 @@
 // them are in styles/glass.css. Each widget and popup, the Island and the
 // toast are told their own guard, and Windows blurs behind a popup, so it
 // needs no picture.
-import { addCovers } from "./cover";
 import type { FrostView, GlassView } from "../ipc/bindings";
 
 /** Where the glass comes from: the core, or a fake in tests. */
@@ -86,7 +85,6 @@ export async function followGlass(
     shown = glass.frost;
     void readFrost();
   };
-  if (over === "widgets") addCovers(root.ownerDocument);
   await source.onGlass((glass) => {
     seen.event = true;
     apply(glass);

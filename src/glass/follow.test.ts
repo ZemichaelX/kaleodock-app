@@ -65,13 +65,6 @@ describe("the glass on a page's root", () => {
     expect(root.dataset).not.toHaveProperty("help");
   });
 
-  it("puts what covers a name into the widgets' page once, one for each tone", async () => {
-    const { source } = fake();
-    await followGlass(source, { over: "widgets" }, root);
-    await followGlass(source, { over: "widgets" }, root);
-    expect([...document.querySelectorAll("filter")].map((one) => one.id)).toEqual(["kd-cover-light", "kd-cover-dark"]);
-  });
-
   it("guards the dock, and leaves the widgets and what moves over the desk to theirs", async () => {
     const { source } = fake({ ...clear, asked: true, guardDock: 62 });
     await followGlass(source, { over: "widgets" }, root);
