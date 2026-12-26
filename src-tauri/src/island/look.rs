@@ -143,7 +143,7 @@ pub(super) fn look_again(shown: bool) -> bool {
         let under = behind::under(place);
         return change(|kept| kept.changed(&by(), under, bare(closed, place, under)));
     }
-    if let Some(solid) = crate::tone::solid_look() {
+    if let Some(solid) = crate::tone::solid_look(crate::tone::OpensFrom::Itself) {
         with(|state| state.looks.kept = None);
         return tell(solid, shown);
     }

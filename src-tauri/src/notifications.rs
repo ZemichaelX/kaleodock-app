@@ -1118,7 +1118,7 @@ mod window {
         let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
             return false;
         };
-        let look = crate::tone::look_behind(rect, scale, "toast");
+        let look = crate::tone::look_behind(rect, scale, "toast", crate::tone::OpensFrom::Itself);
         let Some(Some(app)) = with(|state| {
             if state.look.look() == Some(look) {
                 return None;

@@ -96,6 +96,22 @@ pub struct GlassSettings {
     pub tone: ToneChoice,
 }
 
+impl GlassSettings {
+    /// These settings for something that opens from a surface in `tone`: in
+    /// Auto it takes that tone, whatever is behind it, and what it lies on
+    /// says only how much glass it needs (KD-448). A tone the user asked for
+    /// stays.
+    #[must_use]
+    pub fn opened_from(self, tone: Tone) -> Self {
+        let tone = match (self.tone, tone) {
+            (ToneChoice::Auto, Tone::Light) => ToneChoice::Light,
+            (ToneChoice::Auto, Tone::Dark) => ToneChoice::Dark,
+            (asked, _) => asked,
+        };
+        Self { tone, ..self }
+    }
+}
+
 /// A style's fill in each tone, as RGBA.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fills {

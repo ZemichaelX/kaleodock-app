@@ -320,7 +320,7 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
     let scale = crate::page_scale::on(LABEL, scale, area);
     let rect = middle(area, scale);
     // Read before the window is there, so it isn't what is read.
-    let look = crate::tone::look_behind(rect, scale, "settings");
+    let look = crate::tone::look_behind(rect, scale, "settings", crate::tone::OpensFrom::Itself);
     DARK.store(look.dark, Ordering::SeqCst);
     let builder = crate::surfaces::builder(
         app,

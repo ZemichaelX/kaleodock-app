@@ -390,7 +390,8 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
 /// which waits for this.
 fn read_behind(opening: u32, rect: Rect, scale: f64) {
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let seen = crate::tone::read_behind(rect, scale, "switcher");
+        let seen =
+            crate::tone::read_behind(rect, scale, "switcher", crate::tone::OpensFrom::Itself);
         if let Some(app) = APP.get() {
             let _ = app.run_on_main_thread(move || {
                 with_switcher(|switcher| switcher.toned(opening, rect, seen));
@@ -438,7 +439,7 @@ impl Switcher {
             height: f64::from(area.height()) / dock.scale,
         };
         let most = centred(area, room.most(&sizes), dock.scale);
-        let solid = crate::tone::solid_look();
+        let solid = crate::tone::solid_look(crate::tone::OpensFrom::Itself);
         if solid.is_none() {
             read_behind(opening, most, dock.scale);
         }
@@ -495,8 +496,8 @@ impl Switcher {
             return;
         };
         // Solid since: nothing behind it counts any more.
-        let look =
-            crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "switcher", seen));
+        let look = crate::tone::solid_look(crate::tone::OpensFrom::Itself)
+            .unwrap_or_else(|| crate::tone::take(rect, "switcher", seen));
         open.took.toned = Some(ms(open.at.elapsed()));
         self.last_look = Some(look);
         if open.look != look {
