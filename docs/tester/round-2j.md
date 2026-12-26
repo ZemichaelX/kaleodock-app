@@ -1059,3 +1059,7 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 13:10: the one full run has started: 51932711557** on 45e270eb, tree 51df7f5a, the one I gave the "read, go" for: 3cc52847 with KD-416 (pull request 435 at 770c124f) and its measuring line. update=true, no memory jobs.
 
 **13:12, new dates from the orchestrator:** KD-420, 418, 419, 417 (in this order) finished in code today by 19:00; who won't make it says so by 16:00. The Lead puts them on one branch in the evening, the Windows run goes overnight. Passed on to the Lead and all four lanes.
+
+**26 December, 13:17: KD-420 in two steps.** Step 1 by 14:30 (reading until it is settled, after our own press, the cover replaced, a fresh manager, the log), for the owner's PC with Spotify in the afternoon; step 2 by 19:00 (the window's title, the player that plays, the check). Lane 5: both hold. The Lead's small run for step 1 (branch claude/kd420-try-1798280147, a34ccc3d, `safety_only`: checks, Windows build, the two taskbar safety jobs) read, right.
+- **The check 6450c014, read:** 19 cases on three surfaces, 57 verdicts, the judge tries itself first. One hole, sent back: in "logo first, cover later" the cover of the song before has the same colour, so the case could pass with the fault in. Its red run on a6c0bf9f comes after the full run.
+- **The Lead on 19:00:** works; the evening branch starts from 45e270eb.
