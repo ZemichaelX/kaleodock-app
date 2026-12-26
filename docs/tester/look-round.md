@@ -35,6 +35,13 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 18:55: an End for the Island's timer (KD-450), lane 4's 426339b2. One change first
+
+28 pictures over desktop icons: hover card and panel, timer alone and beside music, four Scenes in Light and Dark. It fits everywhere and reads.
+- **To change:** the button is a cross. In a card that means "close this", and here it ends a session of 25 minutes with no way back. It becomes the word End, a pill like "+1 min".
+- What it could make worse: a press meant for Pause can end the session, the two are 8 px apart.
+- NOT SEEN: real Windows, the longest line ("of 15 min, long break"). Goes in tomorrow, not tonight.
+
 ### 26 December, 18:49: a window opens behind the dock while it shows (KD-470). A hole in this round, closed
 
 The orchestrator saw it on the owner's PC: a milky white bar over a black window. The round should have shown it first and didn't: it opened only a light window while the dock was out, and the black bar that leaves on dark desktops was drawn and passed as it read. Both are now events of their own (6a, 6b), and a dock whose tone is the opposite of the window behind it is a fault, however well it reads.
