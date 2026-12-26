@@ -7,9 +7,10 @@
 //! Shown in two steps, like the other popups: the window is put on screen
 //! clipped to one clear pixel, the UI lays the cards out and answers
 //! `switcher_drawn` with its size, and only then is the window sized,
-//! placed and revealed. Only then does the hook keep the keys
-//! (`shortcut_keys::switcher_shown`); until it does they go to Windows. So
-//! nothing before that may take longer the more windows are open.
+//! placed and revealed. Just before that the hook is asked
+//! (`shortcut_keys::switcher_shown`): it keeps the keys from there on, or
+//! has given them to Windows meanwhile, and then this switcher never shows.
+//! So nothing before that may take longer the more windows are open.
 //!
 //! The windows' pictures are DWM's own, live, as in the dock's previews
 //! (`kaleo_core::win::thumbnail`): the UI says where it left a box for each,
@@ -114,6 +115,8 @@ struct Open {
     rested: (i32, i32),
     pointed: bool,
     at: Instant,
+    /// Which Alt+Tab it is, as the hook counts them.
+    opening: u32,
     /// How long the UI took to lay the first cards out.
     laid_out: Option<Duration>,
     /// On screen at its laid-out size.
@@ -171,10 +174,10 @@ pub fn current() -> Option<SwitcherView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
 }
 
-/// A key the hook took for the switcher. Main thread.
-pub fn key(key: SwitchKey) {
+/// A key the hook took for the switcher of `opening`. Main thread.
+pub fn key(key: SwitchKey, opening: u32) {
     with_switcher(|switcher| match key {
-        SwitchKey::Open { back } => switcher.open(back),
+        SwitchKey::Open { back } => switcher.open(back, opening),
         SwitchKey::Cancel => {
             if switcher.open.is_some() {
                 info!("shortcuts: Alt+Tab cancelled");
@@ -198,6 +201,8 @@ pub fn key(key: SwitchKey) {
 /// The UI laid `seq` out at `width` x `height` (DIP): sized, placed and
 /// revealed, centred on the dock's screen.
 pub fn drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+    #[cfg(feature = "bench")]
+    crate::bench::alt_tab_late();
     with_switcher(|switcher| {
         switcher.reveal(Laid {
             seq,
@@ -320,7 +325,7 @@ fn windows_now(scale: f64) -> (Vec<SwitchWindow>, HashMap<String, Kept>) {
 }
 
 impl Switcher {
-    fn open(&mut self, back: bool) {
+    fn open(&mut self, back: bool, opening: u32) {
         let at = Instant::now();
         let Some(dock) = crate::dock::geometry() else {
             return;
@@ -356,6 +361,7 @@ impl Switcher {
             rested: popup::pointer(),
             pointed: false,
             at,
+            opening,
             laid_out: None,
             revealed: false,
             alt_up: false,
@@ -403,6 +409,12 @@ impl Switcher {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
+        if !open.revealed && !kaleo_core::win::shortcut_keys::switcher_shown(open.opening) {
+            // Windows has the keys, or Alt is up: what closes this one is on
+            // its way here, and nothing of it shows until then.
+            info!("shortcuts: Alt+Tab was laid out too late to show");
+            return;
+        }
         let due_ms = ms(open.at.elapsed());
         let rect = centred(work_area(dock.monitor), size_dip, dock.scale);
         if let Err(err) = popup::place(self.hwnd, rect) {
@@ -420,11 +432,8 @@ impl Switcher {
         if first {
             // The pointer may have moved while nothing was on screen.
             open.rested = popup::pointer();
-            // The card is on screen: said before its shadow and the pictures,
-            // which take longer the bigger it is.
             open.revealed = true;
             popup::run_after(self.hwnd, LET_GO_TIMER, LOOK_AT_ALT, Some(look_at_alt));
-            kaleo_core::win::shortcut_keys::switcher_shown();
         }
         let shown_ms = ms(open.at.elapsed());
         self.shadow

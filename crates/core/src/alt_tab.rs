@@ -8,8 +8,10 @@
 //! Windows must always have Alt+Tab: a switcher that the dock's UI doesn't
 //! answer within [`ANSWER_WITHIN`] stops taking keys, so the next Tab goes
 //! to Windows' own switcher; turned off, or the hook removed, every key
-//! passes.
+//! passes. Showing the switcher and giving the keys to Windows are on two
+//! threads: [`Answer`] lets one of them win.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::search::fold;
@@ -114,6 +116,80 @@ pub enum AltVerdict {
 /// to it within this time. After a hang the user is long somewhere else.
 pub const CHOOSE_WITHIN: Duration = Duration::from_secs(1);
 
+/// Who has the Alt+Tab opened last, the dock's switcher or Windows' own:
+/// whoever is first, and never both. The UI thread asks before the card is on
+/// the screen ([`Self::show`]) and the hook before the keys go to Windows
+/// ([`Self::give_up`]). Before, a card that was laid out as the time ran out
+/// flashed up over Windows' own switcher (KD-439).
+///
+/// Each opening has a number, so what the UI thread still does for the one
+/// before says nothing about this one.
+#[derive(Debug)]
+pub struct Answer(AtomicU32);
+
+impl Answer {
+    const WAITING: u32 = 0;
+    const SHOWN: u32 = 1;
+    const GIVEN_UP: u32 = 2;
+    const STATE: u32 = 3;
+
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(AtomicU32::new(Self::GIVEN_UP))
+    }
+
+    /// Alt+Tab was pressed: the next opening waits for its switcher. On the
+    /// hook's thread only.
+    pub fn wait(&self) {
+        let next = self.opening().wrapping_add(1) << 2;
+        self.0.store(next | Self::WAITING, Ordering::SeqCst);
+    }
+
+    /// The number of the opening last.
+    #[must_use]
+    pub fn opening(&self) -> u32 {
+        self.0.load(Ordering::SeqCst) >> 2
+    }
+
+    /// Whether its switcher may show, or does already. Once this says yes the
+    /// keys stay with the dock until Alt is released.
+    #[must_use]
+    pub fn show(&self, opening: u32) -> bool {
+        self.settle(opening, Self::SHOWN)
+    }
+
+    /// The switcher of the opening last may not show any more: it wasn't there
+    /// in time, or Alt was let go. `false`: it shows.
+    pub fn give_up(&self) -> bool {
+        self.settle(self.opening(), Self::GIVEN_UP)
+    }
+
+    /// Whether the dock's switcher shows, for the opening last.
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
+        self.0.load(Ordering::SeqCst) & Self::STATE == Self::SHOWN
+    }
+
+    /// `opening` ends up as `to`, unless it was settled the other way or
+    /// another one came since.
+    fn settle(&self, opening: u32, to: u32) -> bool {
+        let opening = opening << 2;
+        let done = self.0.compare_exchange(
+            opening | Self::WAITING,
+            opening | to,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+        done.is_ok() || done == Err(opening | to)
+    }
+}
+
+impl Default for Answer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Where the switcher is, while Alt is held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {
@@ -154,12 +230,7 @@ impl AltKeys {
         if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) {
             return self.alt_key(vk != VK_RMENU, up, held);
         }
-        if let Phase::Open {
-            at,
-            answered: false,
-        } = self.phase
-            && now.saturating_duration_since(at) >= ANSWER_WITHIN
-        {
+        if self.is_overdue(now) {
             // The UI never showed the switcher: Windows has the keys, and
             // this Tab opens its own.
             self.phase = Phase::HandedOn;
@@ -202,6 +273,14 @@ impl AltKeys {
             self.phase = Phase::Shut;
         }
         AltVerdict::Take(key)
+    }
+
+    /// Whether the switcher opened [`ANSWER_WITHIN`] ago and nobody said yet
+    /// that it shows: the next key goes to Windows ([`Self::key`]).
+    #[must_use]
+    pub fn is_overdue(self, now: Instant) -> bool {
+        matches!(self.phase, Phase::Open { at, answered: false }
+            if now.saturating_duration_since(at) >= ANSWER_WITHIN)
     }
 
     /// The dock's UI is showing the switcher: from now on it has the keys
@@ -843,6 +922,70 @@ mod tests {
         );
         // Windows' switcher is up: Alt's release goes to it as it is.
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    /// KD-439: the card was laid out as the time ran out, and flashed up over
+    /// Windows' own switcher.
+    #[test]
+    fn a_switcher_that_windows_was_faster_than_never_shows() {
+        let answer = Answer::new();
+        answer.wait();
+        assert!(answer.give_up());
+        assert!(!answer.show(answer.opening()));
+        assert!(!answer.is_shown());
+        // The other way round Windows isn't given the keys, however late.
+        answer.wait();
+        assert!(answer.show(answer.opening()));
+        assert!(!answer.give_up());
+        assert!(answer.is_shown());
+        assert!(answer.show(answer.opening()), "drawn again while it shows");
+    }
+
+    #[test]
+    fn what_is_left_of_one_alt_tab_shows_nothing_of_the_next() {
+        let answer = Answer::new();
+        assert!(!answer.show(answer.opening()), "nothing was pressed yet");
+        answer.wait();
+        let first = answer.opening();
+        assert!(answer.give_up());
+        answer.wait();
+        assert!(!answer.show(first));
+        assert!(!answer.is_shown());
+        assert!(answer.show(answer.opening()));
+    }
+
+    #[test]
+    fn showing_and_giving_up_at_once_has_one_winner() {
+        let answer = Answer::new();
+        for _ in 0..2_000 {
+            answer.wait();
+            let opening = answer.opening();
+            let start = std::sync::Barrier::new(2);
+            let (shown, given) = std::thread::scope(|scope| {
+                let show = scope.spawn(|| {
+                    start.wait();
+                    answer.show(opening)
+                });
+                start.wait();
+                let given = answer.give_up();
+                (show.join().ok(), given)
+            });
+            assert_eq!(shown, Some(!given));
+            assert_eq!(answer.is_shown(), !given);
+        }
+    }
+
+    #[test]
+    fn a_switcher_is_overdue_once_its_time_ran_out_and_nobody_answered() {
+        let mut keys = AltKeys::default();
+        let start = Instant::now();
+        assert!(!keys.is_overdue(start));
+        down(&mut keys, VK_LMENU);
+        keys.key(VK_TAB, false, start, || ALT, || None);
+        assert!(!keys.is_overdue(start));
+        assert!(keys.is_overdue(start + ANSWER_WITHIN));
+        keys.answered();
+        assert!(!keys.is_overdue(start + ANSWER_WITHIN));
     }
 
     #[test]

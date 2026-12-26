@@ -462,7 +462,8 @@ Notes, row by row:
   letting go of Alt brings the chosen window forward. Alt+Tab let go
   within 150 ms shows nothing and switches straight to the previous
   window. If the switcher isn't on screen 250 ms after the Tab, the dock
-  sends Windows a Tab and Windows' own switcher opens instead. Alt's
+  sends Windows a Tab and Windows' own switcher opens instead; the dock's
+  doesn't show any more then, however soon after it is ready (KD-439). Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead` and

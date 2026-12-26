@@ -176,6 +176,10 @@ pub struct Scenario {
     /// answer this much later, as on the owner's PC (486 to 640 ms every
     /// time, KD-416): the runners have none, and answer at once.
     pub slow_notes: Option<std::time::Duration>,
+    /// `alt-tab-late=MS`: the UI thread stands still for this long when the
+    /// page has laid Kaleo's Alt+Tab out, so that Windows is given the keys
+    /// with the card ready to show (KD-439).
+    pub alt_tab_late: std::time::Duration,
     /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
     /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
     /// on Windows 11 too (scripts/ci/windows-tray.ps1).
@@ -252,6 +256,9 @@ pub fn parse(spec: &str) -> Scenario {
             }
             Some(("slow-notes", ms)) => {
                 scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
+            }
+            Some(("alt-tab-late", ms)) => {
+                scenario.alt_tab_late = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             Some(("shell", name)) => {
@@ -379,6 +386,11 @@ pub fn song_word_missing() -> bool {
 /// With `start-slow`: how much later the dock's web view is built.
 pub fn start_slow() -> std::time::Duration {
     scenario().start_slow
+}
+
+/// With `alt-tab-late`: holds the UI thread up, the switcher laid out.
+pub fn alt_tab_late() {
+    std::thread::sleep(scenario().alt_tab_late);
 }
 
 /// With `slow-notes`: a long list in place of what Windows holds, after its
@@ -1368,7 +1380,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,windows-tray,no-tray-found,song-word-missing,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1408,6 +1420,7 @@ mod tests {
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
                 slow_notes: Some(std::time::Duration::from_millis(600)),
+                alt_tab_late: std::time::Duration::from_millis(300),
                 windows_tray: true,
                 no_tray_found: true,
                 song_word_missing: true,

@@ -24,7 +24,9 @@
 #              the clock and Hidden icons (KD-416): each on the screen
 #              within 100 ms of the press, one card, one size (a list's
 #              first opening may go to its own once), its bottom edge still
-#              in every frame, its foot, head and shadow where it stands.
+#              in every frame, its foot, head and shadow where it stands;
+#   late       Kaleo's Alt+Tab, six times, laid out after its 250 ms ran
+#              out (KD-439): Windows' own is there, ours in no frame.
 # A frame fails when it shows a caption Windows drew on the dock (its title
 # or its close button, matched against the caption Windows draws on this
 # screen for a window of the old shape, or the red close button), a resize
@@ -58,6 +60,7 @@ Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
 [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool repaint);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr wparam, string lparam, uint flags, uint timeout, out System.UIntPtr result);
 '@
 
@@ -947,6 +950,56 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
     Start-Sleep -Milliseconds 900
 }
 
+# Kaleo's Alt+Tab with the UI thread held up for 300 ms once the page has
+# laid it out (alt-tab-late): by then the keys are Windows', whose own
+# switcher is on the screen, and ours must not show in any frame (KD-439).
+# Holding only the page back would show nothing: a free UI thread has closed
+# ours by then. What the app logged is judged too, as a card that is there
+# for a few milliseconds can fall between two frames.
+function Watch-LateSwitcher([int]$N, [IntPtr]$Front, [IntPtr]$Before) {
+    $scenario = "Alt+Tab too late, $N"
+    foreach ($window in $Before, $Front) {
+        # An input of its own first, so Windows lets the front change.
+        [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+        [void][KaleoCi.Keys]::SetForegroundWindow($window)
+        Start-Sleep -Milliseconds 400
+        if ([KaleoCi.Keys]::GetForegroundWindow() -ne $window) { throw "NOT JUDGED: $scenario`: a window did not come to the front to start from" }
+    }
+    $at = Get-LogLength
+    $rec = New-Recorder 0 0 $screenW $screenH 300
+    try {
+        $rec.Start()
+        Start-Sleep -Milliseconds 100
+        [KaleoCi.Keys]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+        try {
+            [KaleoCi.Keys]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+            [KaleoCi.Keys]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 1300
+            $shots = $rec.Finish()
+        } finally { [KaleoCi.Keys]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero) }
+        $script:rates.Add($rec.Rate())
+        Start-Sleep -Milliseconds 700
+        $log = Read-LogSince $at
+        if ($log -notmatch 'shortcuts: Alt\+Tab windows=') { throw "NOT JUDGED: $scenario`: the app didn't take the Tab" }
+        if ($log -notmatch 'Alt\+Tab went to Windows') { throw "NOT JUDGED: $scenario`: Windows wasn't given the keys" }
+        $on = @(for ($i = 0; $i -lt $shots.Count; $i++) {
+                $box = Get-PanelBox $shots[$i]
+                if ($box -and $box[3] - $box[1] -gt 2) { $i }
+            })
+        if ($on.Count) {
+            $box = Get-PanelBox $shots[$on[0]]
+            Found 'switcher late' $scenario "Kaleo's is on the screen in $($on.Count) frames, with the keys given to Windows" $rec $shots $on[0] @(($box[0] - 20), ($box[1] - 20), ($box[2] + 20), ($box[3] + 20))
+        }
+        $logged = $log -match 'shortcuts: Alt\+Tab shown'
+        if ($logged -and -not $on.Count) { Found 'switcher late' $scenario "the app logs that Kaleo's showed, with the keys given to Windows" $rec $shots ($shots.Count - 1) @(0, 0, $screenW, $screenH) }
+        # The Tab the hook sent went to Windows: its Alt+Tab goes back.
+        $front = [KaleoCi.Keys]::GetForegroundWindow()
+        if ($front -ne $Before) { throw "NOT JUDGED: $scenario`: Windows' own Alt+Tab did not bring the window before forward" }
+        Note "- $scenario`: ours in $($on.Count) of $($shots.Count) frames at $($rec.Rate().ToString('0')) fps, shown by the app's log: $logged; Windows' own went to the window before"
+        if ($N -eq 1) { Write-Crop $rec $shots[$shots.Count - 1] 0 0 $screenW $screenH 'late-switcher-windows-own' }
+    } finally { $rec.Dispose() }
+}
+
 # Records a tile while it is clicked and the pointer stays on it, and
 # judges its glyph in every frame once its panel is shown.
 function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
@@ -1596,6 +1649,28 @@ try {
                 } catch { Stopped "$($panel.Kind) panel opening" $_ }
             }
         } catch { Stopped 'panels opening' $_ }
+
+        # 11. Kaleo's Alt+Tab, ready only when Windows has the keys (KD-439).
+        try {
+            Note ''
+            Note "### $Name, Kaleo's Alt+Tab laid out too late"
+            Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+            Write-Settings 'm' @('cmd', 'notepad' | ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" }) 'bottom'
+            $file = Join-Path $script:DataDir 'settings.json'
+            $settings = Get-Content $file -Raw | ConvertFrom-Json
+            $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+            $settings | ConvertTo-Json -Depth 6 | Set-Content $file -Encoding utf8NoBOM
+            $at = Get-LogLength
+            $run = Start-Watched ',alt-tab-late=300'
+            if ((Read-LogSince $at) -notmatch "shortcuts: Kaleo's Alt\+Tab is on") { throw "NOT JUDGED: Kaleo's Alt+Tab is not on" }
+            $apps = @((Start-Process notepad.exe -PassThru), (Start-Process charmap.exe -PassThru))
+            foreach ($p in $apps) { Wait-Until -TimeoutMs 10000 -What "$($p.ProcessName)'s window" -Condition { $p.Refresh(); $p.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null }
+            Start-Sleep -Milliseconds 1000
+            for ($n = 1; $n -le 6; $n++) {
+                $pair = if ($n % 2) { 0, 1 } else { 1, 0 }
+                try { Watch-LateSwitcher $n $apps[$pair[0]].MainWindowHandle $apps[$pair[1]].MainWindowHandle } catch { Stopped "Alt+Tab too late, $n" $_ }
+            }
+        } catch { Stopped 'Alt+Tab too late' $_ }
     }
     }
 } catch {
@@ -1625,6 +1700,7 @@ $groups = [ordered]@{
     '1. frame or resize cursor on hover' = { $_.Scenario -like 'hover*' }
     '2. caption on switching, minimising, a toast or a tone flip' = { $_.Kind -eq 'caption' -and $_.Scenario -notlike 'hover*' }
     '3. panel content, pop or late change' = { $_.Kind -like 'panel*' }
+    "Kaleo's Alt+Tab over Windows' own (KD-439)" = { $_.Kind -eq 'switcher late' }
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
