@@ -1554,3 +1554,7 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - **KD-491** is one cause, not ten: the Island opened over the gap on the first press and stood there for the other nine. Lane 4 prints the app's own times first.
 - KD-493's second look runs since 01:07: [52015654367](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52015654367), 208e5ced. KD-492: "no X at rest" was measured in all 20 runs, the picture was taken once. The check's own mends are [#490](https://github.com/ZemichaelX/kaleodock-app/pull/490), draft: no scenario stops the ones behind it any more.
 - **01:14: KD-493 closed, it was the check's speed.** With Tab 100 ms after Alt, as a hand presses, on the same installer: Kaleo hung or killed with its switcher open **40 of 40 right on the first press**, without Kaleo 20 of 20. No crash, no stall. The matrix keeps the hand's 100 ms, and then the first press has to be right.
+
+**01:45, on the orchestrator's word, beside the re-runs instead of after them:**
+- **KD-467, site #56:** the long checks run since 01:40 on 353d862, [52019502071](https://github.com/ZemichaelX/kaleodock-site/actions/runs/52019502071), about 90 minutes. No merge.
+- **KD-473:** the separate build of 119f4bf7 with its four jobs is asked for from the Lead. Code checks before it: #478's head green on GitHub; the three commits after it checked here, fmt and clippy for Windows clean, core tests 1443 of 1443.
