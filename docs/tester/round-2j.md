@@ -1112,3 +1112,6 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **KD-420 step 2, 9a717d55 (draft pull request 440): read, right but for one small thing.** The player that plays is shown, and Spotify's window title is the second witness. 46 media tests and the type checks pass; not run on Windows. Sent back: a player that says "changing" for a moment while it skips counts as paused, so with a video playing as well the Island could jump to that and back.
 - Known limits: Next and then Previous within a second may show the song in between for a moment; with Spotify closed to the tray there is no title to help.
 - The red run on a6c0bf9f uses b3389534 (22 cases, 66 verdicts).
+
+**26 December, 14:07, the orchestrator's decisions.** "Add to desktop" stays; a row that opens the setting directly (the weather's city, an alarm, the to-dos) comes with it if it is little work, otherwise it is **KD-424**, after launch. The owner gets the Spotify build, not 17906929001, unless that turns red. Order for the machines: Spotify run, full run, the lanes' own runs, the site.
+- Site, pull request 55: its run was cancelled to free machines. contrast (26) was red with the same bell as 21 and 22 (KD-423), in Dark. The Site Builder pushes the mend when I say so; the next run has to be whole.
