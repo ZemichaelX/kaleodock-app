@@ -333,6 +333,195 @@ Record 'Switching fast ends on the last Scene, and on the Desktop' {
     Stop-Dock $script:Dock $run.Process
 }
 
+# KD-422: the dock's text takes its ink with the picture. On the owner's PC
+# a 5120 x 2880 picture was up after 0.4 to 0.6 s and the dock's text took
+# its colour 1.7 to 2.3 s after the click: the file was read in full twice,
+# and only once Windows had named it. Here a dark and a light picture of
+# that size, made at run time, by Settings, by Alt+number and set in
+# Windows itself. Judged by what the screen shows: the moment the picture
+# is up (a patch of it beside the widgets), and the dock's glass, whose
+# brightness moves by far more with a change of ink than with anything
+# else. The ink must be the new picture's within 0.3 s of the picture being
+# up, and never change before it.
+$BigWide = 5120
+$BigHigh = 2880
+# The patch the screen is read at: picture pixels 400 to 1600 across and 800
+# to 1600 down, which a 16:9 screen shows around (300, 450) at any size.
+$PatchAt = @{ X = 300; Y = 450 }
+$BigPatch = @{ light = '#E4D9C6'; dark = '#1F2738' }
+function New-BigPicture([string]$Path, [string]$Tone) {
+    $bitmap = [Drawing.Bitmap]::new($BigWide, $BigHigh)
+    $drawing = [Drawing.Graphics]::FromImage($bitmap)
+    $from, $to = if ($Tone -eq 'light') { '#EDE6DA', '#D3E1EC' } else { '#141820', '#2C2238' }
+    $whole = [Drawing.Rectangle]::new(0, 0, $BigWide, $BigHigh)
+    $brush = [Drawing.Drawing2D.LinearGradientBrush]::new($whole, [Drawing.ColorTranslator]::FromHtml($from), [Drawing.ColorTranslator]::FromHtml($to), 30.0)
+    $drawing.FillRectangle($brush, $whole)
+    $brush.Dispose()
+    # Detail above the dock's strip, as a photo has, so the file is read
+    # as slowly as one: shapes in the top two thirds only, clear of the
+    # patch.
+    $random = [Random]::new(11)
+    $colours = if ($Tone -eq 'light') { '#F2B134', '#E5604B', '#5FA8D3', '#F7F5F0', '#8BC34A' } else { '#F2B134', '#7E57C2', '#5FA8D3', '#0B0D11', '#C9D6DF' }
+    for ($i = 0; $i -lt 400; $i++) {
+        $x = $random.Next(1700, $BigWide)
+        $y = $random.Next(-200, [int]($BigHigh * 0.6))
+        $size = $random.Next(40, 700)
+        $fill = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(140, [Drawing.ColorTranslator]::FromHtml($colours[$i % $colours.Count])))
+        $drawing.FillEllipse($fill, $x, $y, $size, [int]($size * (0.5 + $random.NextDouble())))
+        $fill.Dispose()
+    }
+    $patch = [Drawing.SolidBrush]::new([Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone]))
+    $drawing.FillRectangle($patch, 400, 800, 1200, 800)
+    $patch.Dispose()
+    $drawing.Dispose()
+    $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+    Write-Host "  made $(Split-Path $Path -Leaf): $BigWide x $BigHigh, $([int]((Get-Item $Path).Length / 1KB)) KB"
+}
+$BigLight = Join-Path $Mine 'big-light.jpg'
+$BigDark = Join-Path $Mine 'big-dark.jpg'
+New-BigPicture $BigLight 'light'
+New-BigPicture $BigDark 'dark'
+
+# The dock's glass along its bottom edge, clear of its rounded ends: the
+# mean brightness of every 12th pixel. $null while the dock isn't there.
+function Get-GlassBright {
+    $d = Get-DockWindowRect
+    if ($null -eq $d) { return $null }
+    $left = $d.Left + 24; $width = $d.Right - 24 - $left
+    if ($width -lt 100) { return $null }
+    $strip = Get-ScreenBitmap $left ($d.Bottom - 12) $width 1
+    try {
+        $sum = 0.0; $count = 0
+        for ($x = 0; $x -lt $width; $x += 12) { $c = $strip.GetPixel($x, 0); $sum += ($c.R + $c.G + $c.B) / 3; $count++ }
+        return $sum / $count
+    } finally { $strip.Dispose() }
+}
+function Get-SettledBright {
+    $all = @(for ($i = 0; $i -lt 8; $i++) { Get-GlassBright; Start-Sleep -Milliseconds 40 }) | Where-Object { $null -ne $_ } | Sort-Object
+    if ($all.Count -eq 0) { throw 'the dock should be on the screen' }
+    return $all[[int]($all.Count / 2)]
+}
+
+# Films the patch and the dock's glass from $Act on, for 6 s, and judges:
+# the picture's patch comes up; the glass keeps the old ink until it is up;
+# and it has the new one, to stay, within 0.3 s of that.
+function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) {
+    $wanted = [Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone])
+    $before = Get-SettledBright
+    $at = Get-LogLength
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    & $Act
+    $film = [System.Collections.Generic.List[object]]::new()
+    while ($clock.ElapsedMilliseconds -lt 6000) {
+        $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
+        $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Bright = Get-GlassBright })
+    }
+    $after = Get-SettledBright
+    @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
+        ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $up = $film | Where-Object { $_.Up } | Select-Object -First 1
+    Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]))"
+    $moved = [math]::Abs($after - $before)
+    Write-Host "  $What`: picture up after $($up.Ms) ms; the glass $([int]$before) before, $([int]$after) after"
+    if ($moved -lt 40) {
+        Skip-Case "$What`: the glass moved by $([int]$moved) only, so a change of ink can't be told from the picture behind it"
+        return
+    }
+    $early = @($film | Where-Object { $_.Ms -lt $up.Ms - 40 -and $null -ne $_.Bright -and [math]::Abs($_.Bright - $before) -gt 30 })
+    Assert ($early.Count -eq 0) "$What`: the ink should not change before the picture is up ($($early.Count) looks, the first at $($early[0].Ms) ms with $([int]$early[0].Bright))"
+    $off = @($film | Where-Object { $_.Ms -ge $up.Ms -and ($null -eq $_.Bright -or [math]::Abs($_.Bright - $after) -gt 20) })
+    $inked = if ($off.Count) { $off[$off.Count - 1].Ms } else { $up.Ms }
+    $late = $inked - $up.Ms
+    Write-Host "  $What`: the new ink to stay $late ms after the picture ($($film.Count) looks)"
+    Assert ($late -le 300) "$What`: the dock's text should take the new picture's ink within 300 ms of it, took $late ms"
+}
+
+# The test library's Chill and Code, and the Desktop's two, as the big
+# pictures, with the list saying so: the dock checks each file it sets.
+function Use-BigInLibrary {
+    $list = Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json -Depth 30
+    foreach ($one in @(@{ Id = 'chill/test-1'; From = $BigLight }, @{ Id = 'code/test-1'; From = $BigDark },
+            @{ Id = 'desktop/test-1'; From = $BigLight }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
+        $entry = $list.wallpapers | Where-Object { $_.id -eq $one.Id }
+        $file = $entry.variants.'16:9'.jpg
+        $to = Join-Path $library $file.file
+        Copy-Item $one.From $to -Force
+        $file.bytes = (Get-Item $to).Length
+        $file.sha256 = (Get-FileHash $to -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    Set-Content -Path (Join-Path $library 'library.json') -Value ($list | ConvertTo-Json -Depth 30) -Encoding utf8NoBOM
+}
+function Use-TestLibrary { Copy-Item (Join-Path $Pictures '*.jpg'), (Join-Path $Pictures 'library.json') $library -Force }
+
+function Select-FromDockMenu([string]$Name) {
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem $Name
+}
+function Invoke-InSettings([string]$Name) {
+    $wanted = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+    Wait-Until -TimeoutMs 15000 -What "'$Name' in Settings" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $script:found = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $wanted)
+        $null -ne $script:found
+    } | Out-Null
+    $script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with it within 0.3 s' {
+    try {
+        Use-BigInLibrary
+        Set-SceneOn $null
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Wait-Up $Own | Out-Null
+        $run = Start-SceneDock
+        Start-Sleep -Seconds 2
+        Select-FromDockMenu 'Settings'
+        Invoke-InSettings 'Wallpapers'
+        Start-Sleep -Seconds 1
+        Assert-InkWithPicture 'light' { Invoke-InSettings 'Desktop test 1' } 'Desktop test 1, light, by Settings'
+        Assert-InkWithPicture 'dark' { Invoke-InSettings 'Desktop test 2' } 'Desktop test 2, dark, by Settings'
+        Stop-Dock $script:Dock $run.Process
+    } finally {
+        Use-TestLibrary
+        $s = Read-Settings
+        if ($s -and $s.wallpapers.picks.PSObject.Properties['desktop']) {
+            $s.wallpapers.picks.PSObject.Properties.Remove('desktop')
+            Set-Content -Path $SettingsFile -Value ($s | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+        }
+    }
+}
+
+Record 'KD-422 by Alt+number: a Scene''s 5120 x 2880 picture, the ink with it within 0.3 s' {
+    try {
+        Use-BigInLibrary
+        $run = Start-InScene 'chill'
+        Start-Sleep -Seconds 2
+        Assert-InkWithPicture 'dark' { Send-SceneKey $Numbers.code } 'Code, dark, by Alt+6'
+        Assert-InkWithPicture 'light' { Send-SceneKey $Numbers.chill } 'Chill, light, by Alt+4'
+        Send-SceneKey 0
+        Assert-Mine
+        Stop-Dock $script:Dock $run.Process
+    } finally { Use-TestLibrary }
+}
+
+Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3 s' {
+    Set-SceneOn $null
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 2
+    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fit) } 'light, set in Windows'
+    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Windows'
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    Stop-Dock $script:Dock $run.Process
+}
+
 # Three wallpapers left the library before launch; test builds may have saved
 # one. What is on the screen stays, a Scene shows its own, nothing downloads.
 Record 'A saved wallpaper that left the library: nothing changes by itself, a Scene shows its own' {
