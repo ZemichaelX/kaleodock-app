@@ -10,6 +10,7 @@ import {
   NOTHING_HEARD,
   OPEN_WAY,
   shows,
+  UNSAID_WAY,
   type Calls,
   type Heard,
   type IslandMode,
@@ -45,10 +46,13 @@ export interface AsideCore {
  */
 export const SETTLING_MS = 2000;
 
-/** What the app says of the Island's place; before it has said anything, as it always was. */
+/**
+ * What the app says of the Island's place; until it has, not over anything
+ * (`UNSAID_WAY`). An app that says nothing of it, or can't: as it always was.
+ */
 export function useWay(core: AsideCore, fixed?: Way): Way {
-  const [way, setWay] = useState<Way>(fixed ?? OPEN_WAY);
   const source = core.way;
+  const [way, setWay] = useState<Way>(fixed ?? (source ? UNSAID_WAY : OPEN_WAY));
   useEffect(() => {
     if (fixed !== undefined || !source) return undefined;
     let live = true;
@@ -66,9 +70,11 @@ export function useWay(core: AsideCore, fixed?: Way): Way {
     void source
       .read()
       .then((next) => {
-        if (live && !told && next) setWay(next);
+        if (live && !told) setWay(next ?? OPEN_WAY);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live && !told) setWay(OPEN_WAY);
+      });
     return () => {
       live = false;
       unlisten?.();

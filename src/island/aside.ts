@@ -172,6 +172,13 @@ export interface Way {
 export const OPEN_WAY: Way = { mode: "always", covered: false, called: false };
 
 /**
+ * An app that says where the Island may be has not answered yet: nothing
+ * that was live before the page shows, so it is never over a window for the
+ * moment that takes.
+ */
+export const UNSAID_WAY: Way = { mode: "automatic", covered: null, called: false };
+
+/**
  * Which lasting states show: all of them with nothing under the Island,
  * on Always, or while it is held by hand (`held`: brought from outside, or
  * the pointer or the keyboard is on it); none on Off; else the called ones.

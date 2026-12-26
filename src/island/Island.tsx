@@ -1408,6 +1408,11 @@ export function Island({
           state.radius = still(reduced || lifted ? shape.radius : COMPACT.radius);
           state.lift = lifted ? aim(state.lift, 0, springs.open, now, 0) : still(0);
           void core.live(true).catch(() => undefined);
+        } else if (state.lift.spring.target !== 0) {
+          // Called again while it was still on its way out of the way: it
+          // comes back down from where it is. Its lift was aimed only when
+          // it opened anew, and it stood there cut off by the screen's edge.
+          state.lift = reduced ? still(0) : aim(state.lift, 0, springs.open, now, 0);
         }
         const moves =
           state.width.spring.target !== shape.width ||
