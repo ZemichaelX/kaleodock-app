@@ -139,7 +139,7 @@
   cursor: default;
 }
 
-.switcher-card[data-pointed] .switcher-close {
+.switcher-card[data-pointed]:hover .switcher-close {
   display: grid;
 }
 
@@ -148,10 +148,13 @@
 }
 
 /* Every picture's room is as high as the tallest: a lower one (a window that
-   is very wide, or small) stands in its middle. */
+   is very wide, or small) stands in its middle. A narrow one starts where
+   its icon and title do. */
 .switcher-space {
   display: grid;
-  place-items: center;
+  align-items: center;
+  align-self: stretch;
+  justify-items: start;
 }
 
 /* A window without a picture (it is minimised) has its app's icon in a box.

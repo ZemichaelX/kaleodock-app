@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::search::fold;
 use crate::shortcuts::Held;
+use crate::switcher_rows::Rows;
 
 /// Alt+Tab released sooner than this, before the switcher shows, switches
 /// straight to the previous window without showing anything.
@@ -50,10 +51,14 @@ const VK_OEM_102: u32 = 0xE2;
 /// Which way the selection moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Tab, Right or Down: the next window, round to the first.
+    /// Tab or Right: the next window, round to the first.
     Next,
-    /// Shift+Tab, Left or Up: the one before, round to the last.
+    /// Shift+Tab or Left: the one before, round to the last.
     Back,
+    /// The nearest window in the row above, round to the last row.
+    Up,
+    /// The nearest window in the row below, round to the first row.
+    Down,
 }
 
 /// A key that types something, as the switcher's filter has it.
@@ -334,8 +339,10 @@ fn open_key(
 ) -> Option<SwitchKey> {
     let key = match vk {
         VK_TAB => SwitchKey::Move(if held().shift { Step::Back } else { Step::Next }),
-        VK_RIGHT | VK_DOWN => SwitchKey::Move(Step::Next),
-        VK_LEFT | VK_UP => SwitchKey::Move(Step::Back),
+        VK_RIGHT => SwitchKey::Move(Step::Next),
+        VK_LEFT => SwitchKey::Move(Step::Back),
+        VK_UP => SwitchKey::Move(Step::Up),
+        VK_DOWN => SwitchKey::Move(Step::Down),
         VK_ESCAPE => SwitchKey::Cancel,
         VK_RETURN => SwitchKey::Choose,
         VK_BACK => SwitchKey::Erase,
@@ -405,46 +412,11 @@ pub struct SwitchList {
     keys: String,
     /// Into [`Self::shown`].
     selected: usize,
-}
-
-/// The card's sizes in DIP (src/switcher/Switcher.css, Figma 689:64838):
-/// its width, what is in a row and the height of one, the room between rows,
-/// what is over and under them (the padding, the help line and its gap), and
-/// what the field adds while filtering. [`MARGIN`] is left free over and
-/// under the card.
-const CARD_WIDTH: f64 = 944.0;
-const IN_A_ROW: usize = 4;
-const ROW_HEIGHT: f64 = 168.0;
-const ROW_GAP: f64 = 12.0;
-const AROUND: f64 = 15.0 + 14.0 + 16.0 + 13.0;
-const FIELD: f64 = 40.0 + 14.0;
-const MARGIN: f64 = 12.0;
-
-/// The height of the card with `rows` rows, in DIP.
-fn card_height(rows: u32, filtering: bool) -> f64 {
-    let field = if filtering { FIELD } else { 0.0 };
-    AROUND + field + f64::from(rows) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
-}
-
-/// How many whole rows of windows a screen with `height` DIP of room can
-/// show, at least one. The page shows those round the chosen window.
-#[must_use]
-pub fn rows_that_fit(height: f64, filtering: bool) -> u32 {
-    let room = height - 2.0 * MARGIN - card_height(0, filtering);
-    // Within 1..=99 after the clamp.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rows = (room / (ROW_HEIGHT + ROW_GAP)).clamp(1.0, 99.0) as u32;
-    rows
-}
-
-/// The most room the switcher takes for `windows` windows on a screen with
-/// `height` DIP of room, in DIP, whatever is typed: what is behind that is
-/// what its texts have to be read on.
-#[must_use]
-pub fn most_room(windows: usize, height: f64) -> (f64, f64) {
-    let rows = u32::try_from(windows.div_ceil(IN_A_ROW).max(1)).unwrap_or(u32::MAX);
-    let tall = |filtering| card_height(rows.min(rows_that_fit(height, filtering)), filtering);
-    (CARD_WIDTH, tall(false).max(tall(true)))
+    /// The window it was opened from: typing chooses it only if nothing else
+    /// matches.
+    from: Option<String>,
+    /// The window it opened on: chosen again once the filter is empty.
+    opened: Option<String>,
 }
 
 impl SwitchList {
@@ -462,11 +434,15 @@ impl SwitchList {
         } else {
             usize::from(windows.len() > 1)
         };
+        let id = |at: usize| windows.get(at).map(|window| window.id.clone());
+        let (from, opened) = (id(0), id(selected));
         Self {
             all: windows,
             filter: String::new(),
             keys: String::new(),
             selected,
+            from,
+            opened,
         }
     }
 
@@ -507,8 +483,9 @@ impl SwitchList {
         &self.filter
     }
 
-    /// Moves the selection, round the ends.
-    pub fn step(&mut self, step: Step) {
+    /// Moves the selection, round the ends; `rows` is how the windows of
+    /// [`Self::shown`] are laid out.
+    pub fn step(&mut self, step: Step, rows: &Rows) {
         let count = self.shown().len();
         if count == 0 {
             return;
@@ -516,16 +493,18 @@ impl SwitchList {
         self.selected = match step {
             Step::Next => (self.selected + 1) % count,
             Step::Back => (self.selected + count - 1) % count,
+            Step::Up | Step::Down => rows.beside(self.selected, step == Step::Up).min(count - 1),
         };
     }
 
-    /// The pointer moved onto window `id`: it is chosen. `false`: it is not
-    /// shown (any more), or was chosen already.
+    /// The pointer is on window `id`: it is chosen. `false`: it is not shown
+    /// (any more).
     pub fn point(&mut self, id: &str) -> bool {
         let Some(at) = self.shown().iter().position(|window| window.id == id) else {
             return false;
         };
-        std::mem::replace(&mut self.selected, at) != at
+        self.selected = at;
+        true
     }
 
     /// Window `id` closed: it goes, and the selection stays on its window,
@@ -547,22 +526,38 @@ impl SwitchList {
     pub fn type_char(&mut self, typed: Typed) {
         self.filter.push(typed.letter);
         self.keys.push(typed.key.unwrap_or(typed.letter));
-        self.selected = 0;
+        self.choose_match();
+    }
+
+    /// After the filter changed: the first window it lets through that isn't
+    /// the one the switcher was opened from, or that one if it is the only
+    /// one. With no filter, the window the switcher opened on.
+    fn choose_match(&mut self) {
+        let shown = self.shown();
+        self.selected = if self.filter.is_empty() {
+            let opened = shown
+                .iter()
+                .position(|w| Some(&w.id) == self.opened.as_ref());
+            opened.unwrap_or(usize::from(shown.len() > 1))
+        } else {
+            let other = shown.iter().position(|w| Some(&w.id) != self.from.as_ref());
+            other.unwrap_or(0)
+        };
     }
 
     /// Backspace: the filter widens and the selection goes to the first.
     pub fn erase(&mut self) {
         self.keys.pop();
         if self.filter.pop().is_some() {
-            self.selected = 0;
+            self.choose_match();
         }
     }
 
     /// Acts on a key the hook took, other than opening, cancelling or
     /// choosing.
-    pub fn apply(&mut self, key: SwitchKey) {
+    pub fn apply(&mut self, key: SwitchKey, rows: &Rows) {
         match key {
-            SwitchKey::Move(step) => self.step(step),
+            SwitchKey::Move(step) => self.step(step, rows),
             SwitchKey::Type(typed) => self.type_char(typed),
             SwitchKey::Erase => self.erase(),
             SwitchKey::Open { .. } | SwitchKey::Cancel | SwitchKey::Choose => {}
@@ -573,6 +568,7 @@ impl SwitchList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::switcher_rows::Room;
 
     const ALT: Held = Held {
         win: false,
@@ -649,9 +645,9 @@ mod tests {
         opened(&mut keys);
         let cases = [
             (VK_RIGHT, SwitchKey::Move(Step::Next)),
-            (VK_DOWN, SwitchKey::Move(Step::Next)),
+            (VK_DOWN, SwitchKey::Move(Step::Down)),
             (VK_LEFT, SwitchKey::Move(Step::Back)),
-            (VK_UP, SwitchKey::Move(Step::Back)),
+            (VK_UP, SwitchKey::Move(Step::Up)),
             (0x43, typed('c')),
             (0x37, typed('7')),
             (VK_BACK, SwitchKey::Erase),
@@ -872,6 +868,11 @@ mod tests {
         ]
     }
 
+    /// In one row.
+    fn rows() -> Rows {
+        Rows::default()
+    }
+
     fn ids(list: &SwitchList) -> Vec<&str> {
         list.shown().iter().map(|w| w.id.as_str()).collect()
     }
@@ -932,27 +933,27 @@ mod tests {
     #[test]
     fn steps_go_round_the_ends() {
         let mut list = SwitchList::new(three(), None, false);
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected_at(), 2);
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected_at(), 0);
-        list.step(Step::Back);
+        list.step(Step::Back, &rows());
         assert_eq!(list.selected_at(), 2);
     }
 
     #[test]
     fn typing_filters_by_title_or_app() {
         let mut list = SwitchList::new(three(), None, false);
-        list.apply(typed('n'));
-        list.apply(typed('o'));
+        list.apply(typed('n'), &rows());
+        list.apply(typed('o'), &rows());
         assert_eq!(list.filter(), "no");
         assert_eq!(ids(&list), ["2"]);
         assert_eq!(list.selected_at(), 0);
-        list.apply(SwitchKey::Erase);
+        list.apply(SwitchKey::Erase, &rows());
         assert_eq!(ids(&list), ["1", "2"]);
-        list.apply(SwitchKey::Erase);
-        list.apply(typed('x'));
-        list.apply(typed('c'));
+        list.apply(SwitchKey::Erase, &rows());
+        list.apply(typed('x'), &rows());
+        list.apply(typed('c'), &rows());
         assert_eq!(ids(&list), ["3"]);
     }
 
@@ -969,7 +970,7 @@ mod tests {
         let find = |keys: &[(char, Option<char>)]| {
             let mut list = SwitchList::new(windows.clone(), None, false);
             for &(letter, key) in keys {
-                list.apply(SwitchKey::Type(Typed { letter, key }));
+                list.apply(SwitchKey::Type(Typed { letter, key }), &rows());
             }
             ids(&list).join(" ")
         };
@@ -990,24 +991,28 @@ mod tests {
 
     /// The card as the page draws it, with the field over its rows.
     #[test]
-    fn what_is_behind_is_read_as_far_as_the_card_can_reach() {
-        for (windows, height) in [(0, 280.0), (1, 280.0), (4, 280.0), (5, 460.0), (17, 1000.0)] {
-            assert_eq!(most_room(windows, 1300.0), (944.0, height), "{windows}");
+    fn up_and_down_go_between_the_rows() {
+        let mut list = SwitchList::new(three(), None, false);
+        // Two over one.
+        let room = Room {
+            width: 720.0,
+            height: 900.0,
+        };
+        let rows = room.rows(&[Some((1600.0, 1000.0)); 3], 168.0, false, 0.0);
+        assert_eq!(rows.rows.len(), 2);
+        for (step, at) in [
+            (Step::Down, 2),
+            (Step::Up, 0),
+            (Step::Up, 2),
+            (Step::Back, 1),
+            (Step::Down, 2),
+        ] {
+            list.step(step, &rows);
+            assert_eq!(list.selected_at(), at, "{step:?}");
         }
-        // Three rows without the field are taller than two with it.
-        assert_eq!(most_room(40, 640.0), (944.0, 586.0));
-    }
-
-    /// A 1080p screen at 150% without the dock's room, a small one, a tall
-    /// one, and one without room.
-    #[test]
-    fn as_many_whole_rows_as_the_screen_has_room_for() {
-        for (height, plain, filtering) in
-            [(640.0, 3, 2), (536.0, 2, 2), (1000.0, 5, 4), (0.0, 1, 1)]
-        {
-            assert_eq!(rows_that_fit(height, false), plain, "{height}");
-            assert_eq!(rows_that_fit(height, true), filtering, "{height}");
-        }
+        // In one row they stay.
+        list.step(Step::Up, &Rows::default());
+        assert_eq!(list.selected_at(), 2);
     }
 
     #[test]
@@ -1016,7 +1021,6 @@ mod tests {
         let first = ids(&list)[0].to_owned();
         assert!(list.point(&first));
         assert_eq!(list.selected_at(), 0);
-        assert!(!list.point(&first));
         assert!(!list.point("gone"));
         assert_eq!(list.selected_at(), 0);
     }
@@ -1039,12 +1043,42 @@ mod tests {
         assert_eq!(list.selected(), None);
     }
 
+    /// The window you come from is the last one you look for.
+    #[test]
+    fn typing_chooses_another_window_than_the_one_you_come_from() {
+        let mut list = SwitchList::new(three(), None, false);
+        let chosen = |list: &SwitchList| list.selected().map(|w| w.id.clone());
+        // "n" is in Inbox, where you are, and in Notes.txt.
+        list.apply(typed('n'), &rows());
+        assert_eq!(ids(&list), ["1", "2"]);
+        assert_eq!(chosen(&list).as_deref(), Some("2"));
+        // Only Inbox has "nb".
+        list.apply(typed('b'), &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("1"));
+        list.apply(SwitchKey::Erase, &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("2"));
+        // Without a filter, the window it opened on.
+        for back in [false, true] {
+            let mut list = SwitchList::new(three(), None, back);
+            let opened = chosen(&list);
+            list.apply(typed('n'), &rows());
+            list.apply(SwitchKey::Erase, &rows());
+            assert_eq!(chosen(&list), opened, "{back}");
+        }
+        // Once that one is closed, as if opened now.
+        let mut list = SwitchList::new(three(), None, false);
+        list.close("2");
+        list.apply(typed('n'), &rows());
+        list.apply(SwitchKey::Erase, &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("3"));
+    }
+
     #[test]
     fn no_match_chooses_nothing() {
         let mut list = SwitchList::new(three(), None, false);
-        list.apply(typed('q'));
+        list.apply(typed('q'), &rows());
         assert!(list.shown().is_empty());
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected(), None);
         list.erase();
         assert_eq!(list.shown().len(), 3);

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { PointerEvent, Ref } from "react";
+import type { Ref } from "react";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
 import type { GlassLook, SwitcherBox, SwitcherCore, SwitcherView } from "../ipc/core";
@@ -23,15 +23,22 @@ export interface SwitcherWindow {
   height: number;
 }
 
-export interface SwitcherProps {
-  /** The rows in view, each with its windows, most recent first (kaleo_core::switcher_rows). */
-  rows: readonly (readonly SwitcherWindow[])[];
-  /** Where the first window in view is among those the filter lets through. */
+/** A row of the switcher, its windows most recent first. */
+export interface SwitcherRow {
+  /** Where its first window is among those the filter lets through. */
   from: number;
+  windows: readonly SwitcherWindow[];
+}
+
+export interface SwitcherProps {
+  /** The rows in view (kaleo_core::switcher_rows). */
+  rows: readonly SwitcherRow[];
   /** How many windows the filter lets through. */
   count: number;
   /** Where the selection is among them. */
   selected: number;
+  /** The pointer chose it: its card has the close button. */
+  pointed?: boolean;
   /** What was typed while Alt is held; empty when not filtering. */
   filter: string;
   /** How many windows are open, filtered or not. */
@@ -41,37 +48,13 @@ export interface SwitcherProps {
   /** The pictures' height: one that is lower stands in the middle of it. */
   picture: number;
   look: GlassLook;
-  /** The pointer moved onto a window. */
-  onPoint?: (id: string) => void;
+  /** The pointer moved on a window that it hasn't chosen yet, or pressed it (`down`). */
+  onPoint?: (id: string, down: boolean) => void;
   /** A window was pressed: it comes forward. */
   onChoose?: (id: string) => void;
   /** Its close button was pressed. */
   onClose?: (id: string) => void;
   ref?: Ref<HTMLElement>;
-}
-
-/**
- * The window under a pointer that has moved since the switcher opened. A
- * card that comes to lie under a resting one stays as it is: the browser
- * says "move" then too, at the place it was before.
- */
-function usePointed(onPoint: ((id: string) => void) | undefined) {
-  const [pointed, setPointed] = useState<string | null>(null);
-  const at = useRef<{ x: number; y: number } | null>(null);
-  return {
-    pointed,
-    move: (event: PointerEvent, id: string) => {
-      const before = at.current;
-      at.current = { x: event.screenX, y: event.screenY };
-      if (!before || (before.x === event.screenX && before.y === event.screenY)) return;
-      if (pointed === id) return;
-      setPointed(id);
-      onPoint?.(id);
-    },
-    leave: () => {
-      setPointed(null);
-    },
-  };
 }
 
 /**
@@ -82,9 +65,9 @@ function usePointed(onPoint: ((id: string) => void) | undefined) {
  */
 export function Switcher({
   rows,
-  from,
   count,
   selected,
+  pointed = false,
   filter,
   total,
   width,
@@ -97,10 +80,8 @@ export function Switcher({
 }: SwitcherProps) {
   const ids = useId();
   const optionId = (at: number) => `${ids}-${String(at)}`;
-  const { pointed, move, leave } = usePointed(onPoint);
-  const seen = rows.reduce((sum, row) => sum + row.length, 0);
-  // Where each row starts among all the windows.
-  const starts = rows.map((_, at) => rows.slice(0, at).reduce((sum, row) => sum + row.length, from));
+  const seen = rows.reduce((sum, row) => sum + row.windows.length, 0);
+  const from = rows[0]?.from ?? 0;
   const inView = selected >= from && selected < from + seen;
   return (
     <section
@@ -131,29 +112,30 @@ export function Switcher({
           role="listbox"
           aria-label="Open windows"
           aria-activedescendant={inView ? optionId(selected) : undefined}
-          onPointerLeave={leave}
         >
-          {rows.map((row, line) => (
-            <div key={row[0]?.id} className="switcher-row" role="presentation">
-              {row.map((window, place) => {
-                const at = (starts[line] ?? from) + place;
+          {rows.map((row) => (
+            <div key={row.from} className="switcher-row" role="presentation">
+              {row.windows.map((window, place) => {
+                const at = row.from + place;
+                const chosen = at === selected;
                 return (
                   <div
                     key={window.id}
                     id={optionId(at)}
                     className="switcher-card"
                     role="option"
-                    data-pointed={window.id === pointed ? "" : undefined}
-                    aria-selected={at === selected}
+                    data-pointed={chosen && pointed ? "" : undefined}
+                    aria-selected={chosen}
                     aria-posinset={at + 1}
                     aria-setsize={count}
                     aria-label={window.title === window.app ? window.title : `${window.title}, ${window.app}`}
-                    onPointerMove={(event) => {
-                      move(event, window.id);
+                    onPointerMove={() => {
+                      if (!(chosen && pointed)) onPoint?.(window.id, false);
                     }}
                     onPointerDown={(event) => {
-                      if (event.button === 0) onChoose?.(window.id);
+                      if (event.button === 0) onPoint?.(window.id, true);
                     }}
+                    onClick={() => onChoose?.(window.id)}
                   >
                     <div className="switcher-card-head">
                       {window.icon ? (
@@ -167,10 +149,10 @@ export function Switcher({
                         className="switcher-close"
                         tabIndex={-1}
                         aria-label={`Close ${window.title}`}
-                        onPointerDown={(event) => {
+                        onClick={(event) => {
                           event.stopPropagation();
+                          onClose?.(window.id);
                         }}
-                        onClick={() => onClose?.(window.id)}
                       >
                         <Icon name="close" size={16} />
                       </button>
@@ -276,9 +258,12 @@ export function SwitcherPopup({ core }: { core: SwitcherCore }) {
     <Switcher
       ref={rootRef}
       {...rest}
-      rows={rows.map((row) => row.map(({ icon, ...window }) => (icon ? { ...window, icon } : window)))}
-      onPoint={(id) => void core.pointSwitcher(id)}
-      onChoose={(id) => void core.chooseSwitcher(id)}
+      rows={rows.map(({ from, windows }) => ({
+        from,
+        windows: windows.map(({ icon, ...window }) => (icon ? { ...window, icon } : window)),
+      }))}
+      onPoint={(id, down) => void core.pointSwitcher(id, down)}
+      onChoose={(id) => void core.chooseInSwitcher(id)}
       onClose={(id) => void core.closeInSwitcher(id)}
     />
   );

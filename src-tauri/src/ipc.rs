@@ -1702,6 +1702,18 @@ pub struct SwitcherItem {
     /// Windows draws the window's live picture in the box left for it.
     /// Otherwise (it is minimised) the box holds the icon, large.
     pub picture: bool,
+    /// That box, in DIP, in the window's own shape.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A row of the switcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherRow {
+    /// Where its first window is among those the filter lets through.
+    pub from: u32,
+    pub windows: Vec<SwitcherItem>,
 }
 
 /// The box the switcher's UI left for the picture of window `id`, in DIP
@@ -1721,17 +1733,24 @@ pub struct SwitcherBox {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
-    /// How many rows of windows the screen has room for.
-    pub rows: u32,
     pub seq: u32,
-    /// The windows the filter lets through, most recent first.
-    pub windows: Vec<SwitcherItem>,
-    /// Where the selection is in `windows`.
+    /// The rows in view, of the windows the filter lets through, most recent
+    /// first (`kaleo_core::switcher_rows`).
+    pub rows: Vec<SwitcherRow>,
+    /// How many windows the filter lets through.
+    pub count: u32,
+    /// Where the selection is among them.
     pub selected: u32,
+    /// The pointer chose it: it moved, and no key has since.
+    pub pointed: bool,
     /// What was typed while Alt is held.
     pub filter: String,
     /// How many windows are open, filtered or not.
     pub total: u32,
+    /// The card's width, in DIP.
+    pub width: u32,
+    /// The pictures' height: one that is lower stands in the middle of it.
+    pub picture: u32,
     pub look: GlassLook,
 }
 
@@ -1748,6 +1767,41 @@ fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
     let _ = (seq, width, height, boxes);
+}
+
+/// The pointer moved on the switcher's card of window `id`, or pressed it
+/// (`down`). The core chooses it once the pointer has really moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn point_switcher(id: String, down: bool) {
+    #[cfg(windows)]
+    crate::switcher::point(&id, down);
+    #[cfg(not(windows))]
+    let _ = (id, down);
+}
+
+/// The switcher's card of window `id` was clicked: it comes forward.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn choose_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::press(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The close button on the switcher's card of window `id`. The switcher
+/// stays open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -8196,6 +8250,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_icons,
         search_choose,
         switcher_drawn,
+        point_switcher,
+        choose_in_switcher,
+        close_in_switcher,
         open_tray_tile,
         open_bell,
         open_shelf,
