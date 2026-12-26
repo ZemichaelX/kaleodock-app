@@ -415,6 +415,16 @@ mod win {
                 state.picture = drawn;
             }
             let changed = state.desk.as_ref().is_none_or(|(known, _)| *known != desk);
+            // A new wallpaper while the dock shows over the desktop: what
+            // was read off the screen there was the old one (KD-404).
+            let repainted = state
+                .desk
+                .as_ref()
+                .is_some_and(|(known, _)| known.ground != desk.ground);
+            if repainted {
+                let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+                state.behind = was.after_wallpaper(state.dock_area);
+            }
             if changed {
                 state.dock.forget();
                 state.widgets.forget();
@@ -447,10 +457,14 @@ mod win {
                 };
                 let looks = state.dock.of(vec![dock.clone()], |dock| desk.look(dock));
                 state.dock_plain = looks.first().copied();
+                // Frost with its picture draws the wallpaper, whatever
+                // lies behind the dock.
+                let pictured = state.picture.is_some();
                 state.dock_look = match &state.behind {
                     Behind::Wallpaper => state.dock_plain,
-                    // Over windows: the same rule, on what is behind it.
-                    behind => Some(desk.behind_dock(behind, state.dock_area).look(&dock)),
+                    // Over windows: the same rule, on what is behind it,
+                    // and the glass that keeps its words from reading.
+                    behind => Some(desk.dock_look(behind, &dock, pictured)),
                 };
             }
             let look = state.dock_look;
@@ -519,7 +533,8 @@ mod win {
                 area: state.dock_area,
             };
             // On the glass as the dock has it: over a window, that window.
-            desk.behind_dock(&state.behind, state.dock_area)
+            let pictured = state.picture.is_some();
+            desk.behind_dock(&state.behind, state.dock_area, pictured)
                 .well_for(&dock, look, ink)
         })
     }

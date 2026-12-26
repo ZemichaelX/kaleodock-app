@@ -29,7 +29,7 @@ use kaleo_core::glass::{Behind, Ground, Small};
 use kaleo_core::win::behind::{self, BehindWatch};
 use kaleo_core::win::{monitor, screen};
 use tauri::{AppHandle, Manager};
-use tracing::info;
+use tracing::{debug, info};
 
 /// The dock's glass is away past the edge: what is on the screen at its
 /// place is what is behind it.
@@ -103,13 +103,14 @@ fn read(app: &AppHandle) -> bool {
         (None, None) => Behind::Wallpaper,
     });
     let toned = news && crate::tone::settle_dock_in_place(app, None);
-    let us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-    info!(
+    // How long the dock's reveal waited for it, and nothing of what was
+    // read: that is never logged, kept or written.
+    debug!(
         read,
         window = under.is_some(),
         news,
         toned,
-        us,
+        ms = started.elapsed().as_secs_f64() * 1000.0,
         "dock: read what is behind it before it comes in"
     );
     toned
