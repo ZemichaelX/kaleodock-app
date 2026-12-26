@@ -14,13 +14,17 @@
 # - the page misses it every time (the test build, edge-unheard): the dock
 #   comes out all the same, stays while the pointer rests there, and hides
 #   again after it;
+# - another window lies over the strip, always on top, and the pointer comes
+#   to rest there: the dock stays away. The window goes and the pointer
+#   doesn't move: the dock comes out. The page hears nothing in this one
+#   (edge-unheard), so it is Windows' word alone that is judged;
 # - a window dragged to the edge brings nothing out while the button is
 #   held;
 # - what it costs while the pointer moves about and the dock is hidden:
 #   said, not judged.
 #
 # -Expect caught puts the fault back (edge-page-only: Windows isn't asked)
-# and passes only if the case in which the page misses it goes red. A case
+# and passes only if both cases in which the page misses it go red. A case
 # this PC can't set up is NOT JUDGED, which is not a pass: either run fails
 # for it, and the last line names them.
 param(
@@ -96,6 +100,31 @@ function Write-Throws {
     }
 }
 
+# What there is to say of a dock that stayed away: where the pointer is, whose
+# window lies there, the dock's clip (2 px while it is hidden), and whether
+# one more pixel of the pointer's way brings it, as a hand would.
+Add-Type -Namespace KaleoCi -Name Clip -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out Box box);
+'@
+Add-Type -AssemblyName System.Windows.Forms
+function Get-WhyAway($At, [int]$X, [int]$Edge) {
+    try {
+        $pointer = [System.Windows.Forms.Cursor]::Position
+        $there = Get-WindowAtPoint $pointer.X $pointer.Y
+        $class = [Text.StringBuilder]::new(128)
+        [void][KaleoCi.Layers]::GetClassNameW($there, $class, 128)
+        $whose = if ($there -eq (Get-Dock)) { "the dock's own window" } else { "a window of class '$class'" }
+        $box = [KaleoCi.Clip+Box]::new()
+        $kind = [KaleoCi.Clip]::GetWindowRgnBox((Get-Dock), [ref]$box)
+        $clip = if ($kind -lt 2) { 'none' } else { "$($box.Right - $box.Left) x $($box.Bottom - $box.Top)" }
+        Send-PointerTo ($X + 1) $Edge
+        $ms = Wait-Out $At 2000
+        $then = if ($ms -ge 0) { "brought it after $ms ms" } else { 'did not bring it' }
+        return "pointer at $($pointer.X), $($pointer.Y), thrown to $X, $Edge; under it $whose; the dock's clip: $clip; one more pixel $then"
+    } catch { return "why is not known: $_" }
+}
+
 # The first hide after each of $Starts starts.
 function Test-FirstHide($At, [int]$Edge) {
     $case = 'thrown to the edge after the first hide of a start'
@@ -111,7 +140,8 @@ function Test-FirstHide($At, [int]$Edge) {
         if (-not (Wait-Gone $At)) { Skip $case "the dock did not hide by itself (start $round)"; return }
         if ($wait) { Start-Sleep -Milliseconds $wait }
         $from = Get-LogLength
-        Send-PointerTo ($At.X - 60 + 10 * ($round % 13)) $Edge
+        $x = $At.X - 60 + 10 * ($round % 13)
+        Send-PointerTo $x $Edge
         $ms = Wait-Out $At
         $said = [string](Read-LogSince $from)
         $told = $said.Contains($missed)
@@ -121,6 +151,7 @@ function Test-FirstHide($At, [int]$Edge) {
             $lost.Add("start $round, $(Get-When $wait)")
             Write-Host "    not out after 3 s: $($lost[-1])"
             Write-Said $from
+            Write-Host "    $(Get-WhyAway $At $x $Edge)"
         }
         Stop-Dock $bench $script:run.Process
         $script:run = $null
@@ -183,6 +214,40 @@ function Test-Unheard($At, [int]$Edge) {
     if ($unsaid -eq 0) { Skip $case 'the page said it all the same: the fault was not there'; return }
     if (-not (Wait-Gone $At)) { Fail $case 'it did not hide again once the pointer had left'; Write-Said $from; return }
     Pass $case "out after $($took -join ', ') ms, there while the pointer rested on it, and gone after it"
+}
+
+# Always on top, and moved without taking the keyboard.
+Add-Type -Namespace KaleoCi -Name Over -MemberDefinition @'
+[DllImport("user32.dll")] static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int w, int h, uint flags);
+public static bool Put(System.IntPtr hwnd, int x, int y, int w, int h) { return SetWindowPos(hwnd, new System.IntPtr(-1), x, y, w, h, 0x10); }
+'@
+function Test-Covered($At, [int]$Edge) {
+    $case = 'a window over the strip goes, and the pointer lies there'
+    $over = Start-Process notepad -PassThru
+    try {
+        Wait-Until -What 'the window' -Condition { $over.Refresh(); $over.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+        $hwnd = $over.MainWindowHandle
+        # With the fault put back it is away already, from the case before.
+        if (Test-DockAt $At) { if (-not (Wait-Gone $At)) { Skip $case 'the dock did not hide by itself'; return } }
+        else { Send-PointerTo 100 60 }
+        # Past the edge, so its frame isn't what the pointer is on.
+        if (-not [KaleoCi.Over]::Put($hwnd, $At.X - 240, $Edge - 260, 480, 300)) { Skip $case 'Windows did not put the window there'; return }
+        Start-Sleep -Milliseconds 500
+        $from = Get-LogLength
+        Send-PointerTo $At.X $Edge
+        Start-Sleep -Milliseconds 1200
+        if ((Get-WindowAtPoint $At.X $Edge) -ne $hwnd) { Skip $case 'the window was not over the strip'; return }
+        if ((Read-LogSince $from) -match 'dock: revealed') { Fail $case 'the dock came out under the window'; Write-Said $from; return }
+        [void][KaleoCi.Over]::Put($hwnd, 100, 100, 480, 300)
+        $ms = Wait-Out $At
+        if ($ms -ge 0) { Pass $case "away while it lay there, out $ms ms after it had gone" }
+        else { Fail $case 'the dock is not out 3 s after the window went'; Write-Said $from; Write-Host "    $(Get-WhyAway $At $At.X $Edge)" }
+    } catch { Skip $case "no window to put there: $_" }
+    finally {
+        if (-not $over.HasExited) { Stop-Process -Id $over.Id -Force -ErrorAction SilentlyContinue }
+        Send-PointerTo 100 60
+        Start-Sleep -Seconds 2
+    }
 }
 
 # The left button down on a window's title bar, and up again.
@@ -276,6 +341,7 @@ try {
         $run = Start-Dock $bench ('renderer-limit,edge-unheard' + $(if ($Expect -eq 'caught') { ',edge-page-only' }))
         Start-Sleep -Seconds 4
         Test-Unheard $at $edge
+        Test-Covered $at $edge
         if ($run.Process.HasExited) { Fail 'the dock' 'it ended during the check' }
     }
 } finally {
