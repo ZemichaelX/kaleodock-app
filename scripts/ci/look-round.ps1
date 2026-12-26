@@ -14,17 +14,22 @@
 # A state is a Scene, or the Desktop with none on, in Kaleo's Light or Dark
 # (Windows' own mode set to the same). In each: the start; the dock away and
 # back three times; a light window full of words opened, then a dark one;
-# both closed; Win+D (KD-447: the widgets stay); every window minimised; the wallpaper changed; the dock away
-# and back; the next Scene and back; the Island hovered, opened, closed.
+# both closed; Win+D (KD-447: the widgets stay); every window minimised; the
+# wallpaper changed as Windows' Settings does it (in the Desktop
+# first as another program may); the dock away and back; the next Scene and
+# back; the Island hovered, opened, closed.
 #
 # On Auto, which most buyers have, a state is the start, the first time the
 # dock comes back, an app's menu, its previews and the calendar opened from
-# the dock (KD-448: they have the dock's tone), and the light window. After those: the Desktop in each
-# of the four glasses, Clear, Prism, Frost and Solid, in Light and Dark.
+# the dock (KD-448: they have the dock's tone), and the light window. After
+# those: the Desktop in each of the four glasses, Clear, Prism, Frost and
+# Solid, in Light and Dark.
 #
 # With -Beside, instead: the wallpaper alone, which is what Clear is held
 # against, then the same desk and the same Alt+Tab, once as Windows has them
-# and once as Kaleo does.
+# and once as Kaleo does, and one picture with the widgets put on icons.
+# Everywhere else they stand top right, where new ones go and the desktop
+# has no icons.
 #
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
@@ -68,6 +73,10 @@ public static class LookDesk {
     static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
     static extern IntPtr SendNumbers(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", CharSet = CharSet.Unicode)]
+    static extern bool SetParameter(uint what, uint number, string value, uint flags);
+    // SPI_SETDESKWALLPAPER, saved and told to every window, as Settings does.
+    public static bool Wallpaper(string file) { return SetParameter(0x0014, 0, file, 3); }
     [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr first, IntPtr second);
 
     // The windows Alt+Tab would list, Kaleo's own and the shell's left out:
@@ -202,12 +211,16 @@ function Save-Picture([string]$Name) {
 # costs its own picture and no other.
 function Step([string]$Name, [scriptblock]$Do) {
     $full = '{0}-{1:d2}-{2}' -f $script:state, (++$script:step), $Name
+    $began = Get-LogLength
     Write-Host "== $full"
     try {
         & $Do
         Save-Picture $full
         Write-Looks $full
-    } catch { Write-NotTaken $full "$_" }
+    } catch {
+        Write-NotTaken $full "$_"
+        (Read-LogSince $began) -split "`n" | Select-Object -Last 30 | ForEach-Object { Write-Host "  log: $("$_".Trim())" }
+    }
 }
 
 # --- the dock
@@ -299,6 +312,8 @@ function Set-Desk {
     Set-DisplayScale 125
     Start-Sleep -Seconds 3
     $dpi = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value))
+    # GetDpiForSystem says what it was when this script began.
+    $script:scale = $dpi / 96
     Write-Host "The screen: $($now.Width) x $($now.Height) at $([int]($dpi / 0.96)) %"
     if ($now.Width -ne 1920 -or $now.Height -ne 1200 -or $dpi -ne 120) { Write-NotSeen "1920 x 1200 at 125 %: this machine gave $($now.Width) x $($now.Height) at $([int]($dpi / 0.96)) %" }
 }
@@ -341,7 +356,7 @@ function Confirm-Names {
 }
 function New-DeskFiles {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
-    foreach ($n in 1..150) {
+    foreach ($n in 1..105) {
         $path = Join-Path ([Environment]::GetFolderPath('Desktop')) "$($names[$n % $names.Count]) $n"
         if ($n % 5) { Set-Content -Path "$path.txt" -Value 'A file for the look round.' } else { New-Item -ItemType Directory -Force -Path $path | Out-Null }
     }
@@ -479,7 +494,9 @@ function Get-IslandPoint {
     $island = Get-Island
     if ($island -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($island)) { throw 'the Island is not on screen' }
     $rect = Get-WindowRect $island
-    return @([int](($rect.Left + $rect.Right) / 2), [int]($rect.Top + 20 * (Get-DisplayScale)))
+    # Left of the middle: with two things on, the Island is two pills and its
+    # middle is the gap between them.
+    return @([int](($rect.Left + $rect.Right) / 2 - 50 * $script:scale), [int]($rect.Top + 20 * $script:scale))
 }
 function Send-Escape { [KaleoCi.LookDesk]::Key(0x1B, $false); [KaleoCi.LookDesk]::Key(0x1B, $true); Start-Sleep -Milliseconds 700 }
 function Send-WinD { foreach ($one in @(0x5B, $false), @(0x44, $false), @(0x44, $true), @(0x5B, $true)) { [KaleoCi.LookDesk]::Key($one[0], $one[1]) } }
@@ -513,7 +530,7 @@ function Test-Opened {
     Step 'calendar' { Hide-Dock; Show-Dock; $at = Get-DockPoint '^\d{1,2}:\d{2}'; Send-Click $at[0] $at[1]; Wait-Open 'Kaleo Dock clock' }
     Send-Escape
 }
-# With -Glass only the first two pictures, with -Short four more.
+# With -Glass only the first two pictures, with -Short four more after them.
 function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glass) {
     $script:state = $Name
     $script:step = 0
@@ -541,7 +558,21 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Show-Dock
         }
         # The dock stays on screen while its wallpaper changes under it.
-        Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$script:paper]], 4); Start-Sleep -Seconds 4 }
+        $to = $script:own[$Other[$script:paper]]
+        if ($Scene -eq 'desktop') {
+            Step 'wallpaper-changed-by-a-program' {
+                $since = Get-LogLength
+                [KaleoCi.Walls]::Set($to, 4)
+                Start-Sleep -Seconds 4
+                Write-Host "  the dock looked again by itself: $([bool]((Read-LogSince $since) -match 'tone: (a new wallpaper|picked|unchanged)'))"
+            }
+        }
+        Step 'wallpaper-changed' {
+            $since = Get-LogLength
+            if (-not [KaleoCi.LookDesk]::Wallpaper($to)) { throw 'Windows did not take the wallpaper' }
+            Start-Sleep -Seconds 4
+            Write-Host "  the dock looked again: $([bool]((Read-LogSince $since) -match 'tone: (a new wallpaper|picked|unchanged)'))"
+        }
         Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
         $names = @($Numbers.Keys)
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
@@ -614,6 +645,10 @@ function Test-Beside([string]$Tone) {
         Step-AltTab 'alt-tab-kaleo'
         if (-not ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown')) { Write-NotTaken "$script:state alt-tab-kaleo" "the picture has Windows' own Alt+Tab: the dock logged none of its own" }
         Stop-LookDock
+        Edit-Settings { param($s) $s.widgets.items | ForEach-Object { $_.x = 24 + 180 * (($_.id - 1) % 2) } }
+        Start-LookDock
+        Step 'widgets-over-icons' { Show-Dock }
+        Stop-LookDock
     } catch { Write-NotTaken "$script:state" "$_" } finally {
         Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
@@ -624,16 +659,19 @@ function Test-Beside([string]$Tone) {
 # the Focus timer in the dock, as on the owner's PC.
 function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
     $script:style = $Style
+    $wide = [int]([KaleoCi.Native]::GetSystemMetrics(0) / $script:scale)
+    $script:far = $wide - 24 - 164
+    $script:near = $script:far - 180
     Edit-Settings {
         param($settings)
         $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
         $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $Style; tone = $Tone }) -Force
         $widgets = [pscustomobject]@{
             items = @(
-                [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = 24; y = 24 }
-                [pscustomobject]@{ id = 2; kind = 'focus'; size = 'S'; x = 204; y = 24 }
-                [pscustomobject]@{ id = 3; kind = 'clock'; size = 'S'; x = 24; y = 204 }
-                [pscustomobject]@{ id = 4; kind = 'memory'; size = 'S'; x = 204; y = 204 }
+                [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = $script:near; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'focus'; size = 'S'; x = $script:far; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'clock'; size = 'S'; x = $script:near; y = 204 }
+                [pscustomobject]@{ id = 4; kind = 'memory'; size = 'S'; x = $script:far; y = 204 }
             )
             dock = @(1, 2)
         }
