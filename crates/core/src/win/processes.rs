@@ -110,6 +110,14 @@ fn open(pid: u32) -> Option<Process> {
         .map(Process)
 }
 
+/// When process `pid` started, in 100 ns ticks since 1601; none if it is
+/// gone or can't be opened.
+pub(crate) fn created(pid: u32) -> Option<u64> {
+    open(pid)
+        .and_then(|process| times(&process))
+        .map(|(created, _)| created)
+}
+
 /// When the process started, and its processor time so far.
 fn times(process: &Process) -> Option<(u64, u64)> {
     let (mut created, mut exited, mut kernel, mut user) = (

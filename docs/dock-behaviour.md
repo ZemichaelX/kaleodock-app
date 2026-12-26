@@ -519,11 +519,14 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   or `Advanced\TaskbarEndTask` where an early build kept it, each time
   the menu opens, never written). It ends at once, as Task Manager's End
   task does, each process that owns one of the app's windows (for a Store
-  app, the app inside the frame, not the frame's host). Never the dock or
-  a process it started, never File Explorer or another part of the shell.
+  app, the app inside the frame, not the frame's host). An app opened from
+  the dock is ended like any other. Never the dock or its own programs (its
+  web view, its watchdog), never File Explorer or another part of the shell.
   An administrator's app can't be ended by the dock (it has no
   administrator rights): nothing happens and the log says so. Logged as
-  `apps: end task` with the app and counts. Scenario `end-task`.
+  `apps: end task` with the app, the counts, why any process was kept
+  and its number (never its name). Scenarios `end-task` and
+  `end-task-opened-from-dock`.
 - Shift+right-click on a running app opens the **window menu** instead:
   one window gets Restore, Minimise, Maximise and Close (Alt+F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
@@ -796,6 +799,7 @@ longer.
 | `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |
 | `end-task` | With Windows' End task setting off the row is absent; on, End task ends the app within 3 s and its slot closes |
+| `end-task-opened-from-dock` | An app opened by a click on its pin (the dock is its parent) is ended by End task within 3 s; its pin stays, not running |
 | `jump-list-tasks` | An app's own task shows under "Tasks"; choosing it runs it |
 | `start-toggle` | Click opens Start, the next click closes it |
 | `search` | Search opens with the keyboard; "ProbeA" puts ProbeA first and Enter brings it forward with search gone; `12*(3+4)` shows a row named with 84; Esc closes search and gives the keyboard back |

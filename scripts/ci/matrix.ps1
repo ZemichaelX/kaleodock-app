@@ -1198,12 +1198,24 @@ function Set-EndTask([int]$On) {
     Set-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -Value $On -Type DWord
 }
 
+function Save-EndTask {
+    $script:endTaskHadKey = Test-Path $endTaskKey
+    $script:endTaskBefore = (Get-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue).TaskbarEndTask
+}
+
+function Restore-EndTask {
+    if ($null -ne $script:endTaskBefore) {
+        Set-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -Value $script:endTaskBefore -Type DWord
+    } elseif ($script:endTaskHadKey) {
+        Remove-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue
+    } else {
+        Remove-Item -Path $endTaskKey -Recurse -ErrorAction SilentlyContinue
+    }
+}
+
 $scenarios['end-task'] = @{
     Apps = @('ProbeA')
-    Setup = {
-        $script:endTaskHadKey = Test-Path $endTaskKey
-        $script:endTaskBefore = (Get-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue).TaskbarEndTask
-    }
+    Setup = { Save-EndTask }
     Run = {
         param($n)
         if ($null -eq (Get-Process ProbeA -ErrorAction SilentlyContinue)) { [void](Start-Probe 'ProbeA') }
@@ -1226,14 +1238,44 @@ $scenarios['end-task'] = @{
         Expect ($null -ne (Get-DockHwnd) -and (Test-DockAnswers)) 'the dock keeps running and answering'
         [void](Start-Probe 'ProbeA')
     }
+    Cleanup = { Restore-EndTask }
+}
+
+# KD-386: an app opened from its pin in the dock is the dock's child
+# (ShellExecuteEx), and End task ends it all the same. The case above starts
+# ProbeA from this script; this one has the dock open it.
+$scenarios['end-task-opened-from-dock'] = @{
+    Apps = @('ProbeA')
+    Setup = {
+        Save-EndTask
+        Set-Pinned 'ProbeA' $true
+    }
+    Run = {
+        param($n)
+        Get-Process ProbeA -ErrorAction SilentlyContinue | Stop-Process -Force
+        [void](Wait-Button '^ProbeA, not running')
+        $logAt = Get-LogLength
+        Click-App 'ProbeA'
+        Wait-Until -TimeoutMs 10000 -What 'ProbeA opened from its pin' -Condition { (Get-Window 'ProbeA 1') -ne [IntPtr]::Zero } | Out-Null
+        Expect ((Read-LogSince $logAt) -match 'apps: launching') 'the dock logs the launch'
+        $probe = @(Get-Process ProbeA)
+        Expect ($probe.Count -eq 1) "one ProbeA ($($probe.Count))"
+        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = $($probe[0].Id)").ParentProcessId
+        Expect ($parent -eq $script:run.Process.Id) "ProbeA's parent is the dock ($parent, dock $($script:run.Process.Id))"
+        Set-EndTask 1
+        $at = Get-RestCentre '^ProbeA, 1 window'
+        $items = @(Open-ContextMenu $at.X $at.Y)
+        Expect ($items -contains 'End task') "End task in the menu ($($items -join ' | '))"
+        $logAt = Get-LogLength
+        Invoke-MenuItem 'End task'
+        Wait-Until -TimeoutMs 3000 -What 'ProbeA ended within 3 s' -Condition { $null -eq (Get-Process -Id $probe[0].Id -ErrorAction SilentlyContinue) } | Out-Null
+        Expect ((Read-LogSince $logAt) -match 'apps: end task.*ended=1') "the dock logs it ended ($(((Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'apps: end task' }) -join ' / '))"
+        [void](Wait-Button '^ProbeA, not running' 3000)
+        Expect ($null -ne (Get-DockHwnd) -and (Test-DockAnswers)) 'the dock keeps running and answering'
+    }
     Cleanup = {
-        if ($null -ne $script:endTaskBefore) {
-            Set-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -Value $script:endTaskBefore -Type DWord
-        } elseif ($script:endTaskHadKey) {
-            Remove-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue
-        } else {
-            Remove-Item -Path $endTaskKey -Recurse -ErrorAction SilentlyContinue
-        }
+        Set-Pinned 'ProbeA' $false
+        Restore-EndTask
     }
 }
 
