@@ -108,6 +108,10 @@ public static class LookDesk {
         UIntPtr result;
         SendNumbers(icons, 0x1016, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
     }
+    public static void Close(IntPtr window) {
+        UIntPtr result;
+        SendNumbers(window, 0x0010, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
+    }
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
 }
@@ -312,9 +316,11 @@ function Get-Icons {
 function Measure-NamesUnderDock {
     $glass = Get-DockGlassRect
     $icons = Get-Icons
+    $script:icons = 0
     if (-not $glass -or $icons -eq [IntPtr]::Zero) { return 0 }
     $item = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
-    $all = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Children, $item)
+    $all = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Descendants, $item)
+    $script:icons = $all.Count
     return @($all | Where-Object {
             $r = $_.Current.BoundingRectangle
             $r.Width -gt 0 -and $r.Left -lt $glass.Right -and $r.Right -gt $glass.Left -and $r.Top -lt $glass.Bottom -and $r.Bottom -gt $glass.Top
@@ -329,8 +335,9 @@ function Confirm-Names {
         Start-Sleep -Seconds 2
         $under = Measure-NamesUnderDock
     }
-    Write-Host "  desktop icons under the dock: $under"
-    if (-not $under) { Write-NotSeen "$script:state, names of desktop icons behind the dock: none lies there" }
+    Write-Host "  desktop icons under the dock: $under of $script:icons"
+    if (-not $script:icons) { Write-NotSeen "$script:state, whether names lie behind the dock: Windows names no icon of the desktop, so see the picture" }
+    elseif (-not $under) { Write-NotSeen "$script:state, names of desktop icons behind the dock: none lies there" }
 }
 function New-DeskFiles {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
@@ -589,8 +596,10 @@ function Test-Beside([string]$Tone) {
         try {
             Step 'wallpaper-alone' {
                 (New-Object -ComObject Shell.Application).MinimizeAll()
-                $bare | ForEach-Object { [void][KaleoCi.Native]::ShowWindow($_, 0) }
                 Start-Sleep -Seconds 2
+                # Last: Windows brings its taskbar back as the windows go.
+                $bare | ForEach-Object { [void][KaleoCi.Native]::ShowWindow($_, 0) }
+                Start-Sleep -Milliseconds 400
             }
         } finally { $bare | ForEach-Object { [void][KaleoCi.Native]::ShowWindow($_, 8) } }
         Set-Windows
@@ -658,6 +667,9 @@ try {
     Stop-Dock $script:Dock $first.Process
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
     New-DeskFiles
+    # The machine's own word about its paging file, in the middle of the screen.
+    $word = [KaleoCi.Native]::FindWindowW('#32770', 'System Properties')
+    if ($word -ne [IntPtr]::Zero) { [KaleoCi.LookDesk]::Close($word); Write-Host "  the machine's own message about its paging file is closed" }
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
