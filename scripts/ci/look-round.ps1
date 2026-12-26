@@ -233,8 +233,9 @@ function Test-DockAtRest {
     $shadow = Get-ShadowWindow
     -not (Test-DockAway) -and $shadow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($shadow)
 }
+# Right of the desktop's files: resting on one brings up its tip.
 function Hide-Dock {
-    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.8)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
     Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
     Start-Sleep -Milliseconds 500
 }
@@ -328,32 +329,14 @@ function Get-Icons {
     }
     return [IntPtr]::Zero
 }
-# How many of the desktop's icons, name and all, lie under the dock's glass.
-function Measure-NamesUnderDock {
-    $glass = Get-DockGlassRect
-    $icons = Get-Icons
-    $script:icons = 0
-    if (-not $glass -or $icons -eq [IntPtr]::Zero) { return 0 }
-    $item = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
-    $all = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Descendants, $item)
-    $script:icons = $all.Count
-    return @($all | Where-Object {
-            $r = $_.Current.BoundingRectangle
-            $r.Width -gt 0 -and $r.Left -lt $glass.Right -and $r.Right -gt $glass.Left -and $r.Top -lt $glass.Bottom -and $r.Bottom -gt $glass.Top
-        }).Count
-}
 # With the dock shown. Windows' taskbar, back while no dock runs, takes the
-# lowest row's room: the icons are set out anew where none is left there.
-function Confirm-Names {
-    $under = Measure-NamesUnderDock
-    if (-not $under) {
-        [KaleoCi.LookDesk]::Arrange((Get-Icons))
-        Start-Sleep -Seconds 2
-        $under = Measure-NamesUnderDock
-    }
-    Write-Host "  desktop icons under the dock: $under of $script:icons"
-    if (-not $script:icons) { Write-NotSeen "$script:state, whether names lie behind the dock: Windows names no icon of the desktop, so see the picture" }
-    elseif (-not $under) { Write-NotSeen "$script:state, names of desktop icons behind the dock: none lies there" }
+# lowest row's room: the icons are set out anew. Windows names none of them
+# to other programs, so whether names lie under the dock is in the picture.
+function Set-Icons {
+    $icons = Get-Icons
+    if ($icons -eq [IntPtr]::Zero) { Write-NotSeen "$script:state, names behind the dock: the desktop has no icons"; return }
+    [KaleoCi.LookDesk]::Arrange($icons)
+    Start-Sleep -Seconds 2
 }
 function New-DeskFiles {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
@@ -546,7 +529,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
     Write-Host "::group::$script:state"
     try {
         Start-State $Scene
-        Step 'start' { Show-Dock; try { Confirm-Names } catch { Write-NotSeen "$script:state, whether names lie behind the dock: $_" } }
+        Step 'start' { Show-Dock; Set-Icons }
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
@@ -635,7 +618,7 @@ function Test-Beside([string]$Tone) {
         Set-Windows
         Edit-Settings { param($s) $s | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force }
         Start-LookDock
-        Step 'desk-kaleo' { Show-Dock; Confirm-Names }
+        Step 'desk-kaleo' { Show-Dock; Set-Icons }
         Step 'desk-kaleo-dock-away' { Hide-Dock }
         $since = Get-LogLength
         Step-AltTab 'alt-tab-kaleo'
@@ -758,9 +741,16 @@ try {
     Stop-Dock $script:Dock $first.Process
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
     New-DeskFiles
-    # The machine's own word about its paging file, in the middle of the screen.
-    $word = [KaleoCi.Native]::FindWindowW('#32770', 'System Properties')
-    if ($word -ne [IntPtr]::Zero) { [KaleoCi.LookDesk]::Close($word); Write-Host "  the machine's own message about its paging file is closed" }
+    # The machine's own word about its paging file, in the middle of the
+    # screen. Closing it can bring up the settings it speaks of.
+    $until = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        foreach ($title in 'System Properties', 'Performance Options', 'Virtual Memory') {
+            $word = [KaleoCi.Native]::FindWindowW('#32770', $title)
+            if ($word -ne [IntPtr]::Zero) { [KaleoCi.LookDesk]::Close($word); Write-Host "  the machine's own '$title' is closed" }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $until)
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
@@ -793,7 +783,7 @@ try {
 }
 
 # What no picture from here shows, whatever it looks like.
-Write-NotSeen "the dock's glass on a graphics card, with Windows' blur behind panels and menus: this machine has no card, and the blur is off on purpose"
+Write-NotSeen "the glass as a graphics card draws it: this machine has none, and the blur is off on purpose. In Clear a real card shows no blur behind the dock and widgets either (KD-462)"
 Write-NotSeen "a real screen's colours, HDR, a second screen, and anything that moves: these are still pictures"
 Write-NotSeen "the user's own apps (Spotify, Discord, Chrome with pages) and their icons in the tray"
 Write-NotSeen "the pointer: Windows leaves it out of a picture of the screen"
