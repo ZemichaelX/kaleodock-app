@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockAppInfo, GlassLook, NowPlayingView, TrayView } from "../ipc/bindings";
+import type { DockAppInfo, IslandGlass, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import {
   chooseKind,
@@ -25,6 +25,8 @@ const TRACK: NowPlayingView = {
   positionMs: 0,
   durationMs: 0,
   sampledMs: 0,
+  song: 1,
+  changing: false,
 };
 
 function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {
@@ -692,7 +694,7 @@ describe("Island words", () => {
 describe("Island look", () => {
   /** A core whose look the test tells, as the app's core does when what is behind the Island changes. */
   function lookCore() {
-    let tell: (look: GlassLook) => void = () =>
+    let tell: (look: IslandGlass) => void = () =>
       undefined;
     const lookDrawn = vi.fn(() => Promise.resolve());
     const onLook = vi.fn((listener: typeof tell) => {
@@ -717,6 +719,29 @@ describe("Island look", () => {
     expect(root()?.hasAttribute("data-tone")).toBe(false);
     expect(root()?.hasAttribute("data-guarded")).toBe(false);
     expect(lookDrawn).not.toHaveBeenCalled();
+  });
+
+  it("covers a desktop icon's name behind its texts, closed and open each where one is (KD-462)", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const backed = () => [...new Set([...document.querySelectorAll<HTMLElement>(".island-content[data-backed]")].map(({ dataset }) => dataset.level))].sort();
+    const layers = () => document.querySelectorAll(".island-content > .kd-covers").length === document.querySelectorAll(".island-content[data-backed]").length;
+    tell({ dark: false, guard: 30 });
+    expect(backed()).toEqual([]);
+    // Under the pill alone nothing is behind it yet.
+    tell({ dark: false, guard: 30, backedOpen: true });
+    expect(backed()).toEqual(["hover", "panel"]);
+    expect(layers()).toBe(true);
+    tell({ dark: false, guard: 30, backed: true, backedOpen: true });
+    expect(backed()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    expect(layers()).toBe(true);
+    // A window came over the desktop.
+    tell({ dark: false, guard: 62 });
+    expect(backed()).toEqual([]);
+    expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
   });
 
   it("takes the tone of what is behind it, not the dock's", async () => {

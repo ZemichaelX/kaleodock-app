@@ -3,10 +3,11 @@
 //!
 //! One thread, only while someone watches, asleep until Windows says
 //! something changed: another window in front, one minimised or restored,
-//! a virtual desktop switched (cloaked), or the window under the place
-//! moved, sized, hidden or closed. That one is the topmost app window over
-//! the place, or the one in front while there is none, so the busy "a
-//! window moved" event is only heard from one program. Nothing polls: a
+//! a virtual desktop switched (cloaked), the desktop lifted over all windows
+//! or put back (Win+D), or one of two windows moved, sized, hidden or
+//! closed: the topmost app window over the place, and the one in front,
+//! which can be snapped or dragged there. So the busy "a window moved" event
+//! is only heard from two programs at most. Nothing polls: a
 //! change is told at once, and once more when the windows have settled.
 //! What a window draws inside itself (a page scrolled from dark to light)
 //! raises no event and is not heard.
@@ -21,15 +22,17 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW,
-    GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
-    WM_TIMER,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GUI_INMOVESIZE,
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId,
+    KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
+use super::desktop_layer::windows_over_desktop;
 use super::peek_scene::frame_bounds;
+use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
 
 /// Windows' own maximise and restore animations end within this.
@@ -45,9 +48,11 @@ pub type Changed = Box<dyn Fn() + Send>;
 struct State {
     place: Arc<Mutex<Rect>>,
     changed: Changed,
-    /// The window whose moves are heard, and the hooks on its thread.
-    followed: Option<HWND>,
+    /// The windows whose moves are heard, the one under the place and the
+    /// one in front, and the hooks on their threads.
+    followed: [Option<HWND>; 2],
     hooks: Vec<HWINEVENTHOOK>,
+    order: ShellOrder,
     settling: bool,
 }
 
@@ -116,8 +121,9 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
     STATE.set(Some(State {
         place,
         changed,
-        followed: None,
+        followed: [None; 2],
         hooks: Vec::new(),
+        order: ShellOrder::hear(EVENT_OBJECT_REORDER, Some(on_event)),
         settling: false,
     }));
     let everywhere: Vec<_> = [
@@ -149,7 +155,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
             _ => drop(unsafe { DispatchMessageW(&raw const msg) }),
         }
     }
-    with(|state| follow(state, None));
+    with(|state| follow(state, [None; 2]));
     unhook(everywhere);
     STATE.set(None);
 }
@@ -183,14 +189,21 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
+    if is_new_order(event, hwnd) {
+        with(stirred);
+        return;
+    }
     // The caret and the pointer move too, and so do buttons in a window.
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() {
         return;
     }
     with(|state| {
+        if event == EVENT_SYSTEM_FOREGROUND {
+            state.order.follow();
+        }
         let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
             || event == EVENT_OBJECT_LOCATIONCHANGE;
-        if !one_window || state.followed == Some(hwnd) {
+        if !one_window || state.followed.contains(&Some(hwnd)) {
             stirred(state);
         }
     });
@@ -208,19 +221,41 @@ fn stirred(state: &mut State) {
     }
 }
 
-/// Follows the window that is under the place now.
+/// The topmost app window that shares any of the screen with `place`, and
+/// its frame: what a watch on `place` follows. None under the desktop, as
+/// Win+D has them: nobody sees those (KD-461). For whoever must know
+/// whether it is still the same one (`glass::Behind`).
+#[must_use]
+pub fn under(place: Rect) -> Option<(isize, Rect)> {
+    windows_over_desktop().into_iter().find_map(|hwnd| {
+        if !apps::is_open_app_window(hwnd) {
+            return None;
+        }
+        let frame = frame_bounds(hwnd).filter(|frame| meets(*frame, place))?;
+        Some((hwnd.0 as isize, frame))
+    })
+}
+
+/// Whether the user has a window in hand now, to move or size it.
+#[must_use]
+pub fn window_in_hand() -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: thread 0 is the one in front; `info` has its size set.
+    unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
+}
+
+/// Follows the window that is under the place now, and the one in front: it
+/// can be snapped or dragged over that one (KD-470).
 fn look(state: &mut State) {
     let place = *state.place.lock().unwrap_or_else(PoisonError::into_inner);
-    let under = apps::top_level_windows()
-        .into_iter()
-        .map(|handle| HWND(handle as *mut core::ffi::c_void))
-        .find(|hwnd| {
-            apps::is_open_app_window(*hwnd)
-                && frame_bounds(*hwnd).is_some_and(|frame| meets(frame, place))
-        });
+    let under = under(place).map(|(handle, _)| HWND(handle as *mut core::ffi::c_void));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
-    follow(state, under.or((!front.is_invalid()).then_some(front)));
+    let front = (!front.is_invalid()).then_some(front);
+    follow(state, [under, front.filter(|_| front != under)]);
 }
 
 /// Whether `frame` and `place` share any of the screen.
@@ -231,26 +266,28 @@ fn meets(frame: Rect, place: Rect) -> bool {
         && place.top < frame.bottom
 }
 
-/// Hears the moves of `target` instead of the window followed so far.
-fn follow(state: &mut State, target: Option<HWND>) {
-    if state.followed == target {
+/// Hears the moves of `targets` instead of the windows followed so far.
+fn follow(state: &mut State, targets: [Option<HWND>; 2]) {
+    if state.followed == targets {
         return;
     }
     unhook(std::mem::take(&mut state.hooks));
-    state.followed = target;
-    let Some(hwnd) = target else {
-        return;
-    };
-    // SAFETY: plain query on a window handle; a stale one reads 0.
-    let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
-    // 0 would hear every program.
-    if thread == 0 {
-        return;
+    state.followed = targets;
+    let mut threads: Vec<u32> = targets
+        .into_iter()
+        .flatten()
+        // SAFETY: plain query on a window handle; a stale one reads 0.
+        .map(|hwnd| unsafe { GetWindowThreadProcessId(hwnd, None) })
+        // 0 would hear every program.
+        .filter(|thread| *thread != 0)
+        .collect();
+    threads.dedup();
+    for thread in threads {
+        let hooks = [
+            (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+            (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        ]
+        .map(|(min, max)| hook(min, max, thread));
+        state.hooks.extend(hooks.into_iter().flatten());
     }
-    let hooks = [
-        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
-        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
-    ]
-    .map(|(min, max)| hook(min, max, thread));
-    state.hooks.extend(hooks.into_iter().flatten());
 }

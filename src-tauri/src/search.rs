@@ -15,7 +15,7 @@
 //!
 //! Window titles are matched but never logged.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -23,17 +23,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::to_px;
+use kaleo_core::apps::PinnedApp;
 use kaleo_core::calc::{self, Marks};
+use kaleo_core::edit::Listed;
 use kaleo_core::search::{Named, best, fold, rank};
 use kaleo_core::taskband::is_packaged_aumid;
-use kaleo_core::win::apps::{ClickInput, shell};
+use kaleo_core::win::apps::{ClickInput, PutIn, shell};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
 use crate::ipc::{
-    APPS, AppIcon, DockAppInfo, SearchApp, SearchCalc, SearchChoice, SearchIconsAdded,
+    APPS, AppIcon, DockAppInfo, ICONS, SearchApp, SearchCalc, SearchChoice, SearchIconsAdded,
     SearchIndexChanged, SearchResults, SearchWindowHit,
 };
 
@@ -246,6 +248,7 @@ fn read() {
     {
         warn!(%err, "search: the UI was not told");
     }
+    crate::edit::changed();
 }
 
 fn index_of(found: Vec<shell::StartApp>, read_in: Duration) -> Index {
@@ -425,6 +428,100 @@ pub fn query(query: &str, all: bool) -> SearchResults {
     }
 }
 
+/// Every app that can be in the dock, for Edit dock: those the dock shows,
+/// `known` ones that were in it, and the Start menu's; one may be named
+/// more than once, the surest first. `false` while the Start menu's list
+/// is still being read. An app has one ID in the dock and out of it.
+pub fn listed(known: &[PinnedApp]) -> (Vec<Listed>, bool) {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let index = index.as_deref();
+    let dock = APPS.lock().map(|apps| apps.clone()).unwrap_or_default();
+    let drawn: HashSet<String> = ICONS
+        .lock()
+        .map(|icons| icons.iter().map(|icon| icon.key.clone()).collect())
+        .unwrap_or_default();
+    let of_dock = |key: String, name: String, pinned| {
+        let id = id_in(index, &key);
+        Listed {
+            folded: fold(&name),
+            name,
+            icon: if drawn.contains(&key) {
+                key
+            } else {
+                id.clone()
+            },
+            id,
+            pinned,
+        }
+    };
+    let shown = dock
+        .into_iter()
+        .map(|app| of_dock(app.key, app.name, app.pinned));
+    let known = known
+        .iter()
+        .map(|app| of_dock(app.identity.key(), app.name.clone(), false));
+    let start = index.into_iter().flat_map(|index| &index.apps).map(|app| {
+        let id = format!("{START_ID}{}", app.app_id);
+        Listed {
+            icon: id.clone(),
+            id,
+            name: app.name.clone(),
+            folded: app.folded.clone(),
+            pinned: false,
+        }
+    });
+    (shown.chain(known).chain(start).collect(), index.is_some())
+}
+
+/// The ID [`listed`] has for the dock's app with this key.
+pub fn id_of(key: &str) -> String {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    id_in(index.as_deref(), key)
+}
+
+fn id_in(index: Option<&Index>, key: &str) -> String {
+    index
+        .and_then(|index| index.apps.get(*index.by_dock.get(key)?))
+        .map_or_else(
+            || format!("{DOCK_ID}{key}"),
+            |app| format!("{START_ID}{}", app.app_id),
+        )
+}
+
+/// What to pin for the app with this ID of [`listed`]'s: the one the dock
+/// shows, one that was in it, or the Start menu's.
+pub fn to_put_in(id: &str, known: &[PinnedApp]) -> Option<PutIn> {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let index = index.as_deref();
+    let shown = APPS.lock().ok().and_then(|apps| {
+        let app = apps.iter().find(|app| id_in(index, &app.key) == id)?;
+        Some(PutIn::Shown(app.key.clone()))
+    });
+    let was_in = || {
+        let app = known
+            .iter()
+            .find(|app| id_in(index, &app.identity.key()) == id)?;
+        Some(PutIn::Listed(app.clone()))
+    };
+    let start = || {
+        let app_id = id.strip_prefix(START_ID)?;
+        let app = index?.apps.iter().find(|app| app.app_id == app_id)?;
+        Some(PutIn::Listed(PinnedApp::listed(
+            app.name.clone(),
+            app.app_id.clone(),
+            app.exe.clone(),
+        )))
+    };
+    shown.or_else(was_in).or_else(start)
+}
+
+/// An icon [`icons`] has loaded.
+pub fn icon(key: &str) -> Option<String> {
+    let open = OPEN.lock().ok()?;
+    let icon = open.as_ref()?.icons.get(key)?;
+    (!icon.is_empty()).then(|| icon.clone())
+}
+
 /// Icons for the results on screen: the Start menu's apps' icons load on
 /// the search thread (the dock's apps have theirs already).
 pub fn icons(keys: Vec<String>) {
@@ -580,11 +677,7 @@ fn pin(id: &str, on: bool) {
             return;
         };
         ASK_AGAIN.store(true, Ordering::SeqCst);
-        crate::apps::pin_listed(kaleo_core::apps::PinnedApp::listed(
-            name,
-            app_id.to_owned(),
-            exe,
-        ));
+        crate::apps::pin_listed(PinnedApp::listed(name, app_id.to_owned(), exe));
     }
 }
 

@@ -14,6 +14,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
     ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
@@ -27,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
-use crate::apps::{Identity, Launch, PinnedApp};
+use crate::apps::{Identity, Launch, PinnedApp, opens_folder};
 use crate::outside;
 use crate::taskband::{is_packaged_aumid, packaged_aumids, pinned_id_lists};
 
@@ -412,12 +413,17 @@ pub fn has_app_for(scheme: &str) -> bool {
 }
 
 /// Starts an app the way its pin or window says, falling back to what else
-/// is known about it if a shortcut has gone.
+/// is known about it if a shortcut has gone. `another`: it is open and
+/// another window was asked for (New window, Shift or a middle click).
 pub fn launch(
     launch: Option<&Launch>,
     identity: &Identity,
+    another: bool,
     elevated: bool,
 ) -> windows::core::Result<()> {
+    if another && !elevated && open_another_folder(launch, identity) {
+        return Ok(());
+    }
     let mut tries: Vec<(String, Option<PathBuf>)> = Vec::new();
     match launch {
         Some(Launch::Shortcut { path }) if path.exists() => {
@@ -451,6 +457,42 @@ pub fn launch(
         }
     }
     last
+}
+
+/// Opens another window of an app that is really a folder ([`opens_folder`]).
+/// `false`: it isn't one, or that didn't work.
+fn open_another_folder(launch: Option<&Launch>, identity: &Identity) -> bool {
+    let Some(windows) = windows_folder() else {
+        tracing::warn!("apps: Windows did not say where its folder is");
+        return false;
+    };
+    let Some(folder) = opens_folder(launch, identity, &windows, has_arguments) else {
+        return false;
+    };
+    let explorer = windows.join("explorer.exe");
+    match execute(&explorer.to_string_lossy(), folder.with, None, false) {
+        Ok(()) => {
+            tracing::info!(
+                folder = folder.name,
+                "apps: another window, by explorer.exe"
+            );
+            true
+        }
+        Err(err) => {
+            tracing::warn!(folder = folder.name, %err, "apps: explorer.exe opened no other window");
+            false
+        }
+    }
+}
+
+/// Windows' own folder, from Windows and not from the environment.
+fn windows_folder() -> Option<PathBuf> {
+    let mut path = [0u16; 260];
+    // SAFETY: writes at most the slice's length.
+    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut path)) };
+    let length = usize::try_from(length).ok()?;
+    let path = path.get(..length).filter(|path| !path.is_empty())?;
+    Some(PathBuf::from(String::from_utf16_lossy(path)))
 }
 
 /// The Windows taskbar's pins, in taskbar order: programs (their
@@ -639,14 +681,32 @@ fn pinned_shortcuts() -> Vec<PinnedApp> {
         .collect()
 }
 
-/// A pin for a shortcut: its program and AUMID, named like the shortcut.
-pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+/// A shortcut's file, read only, on a thread with COM.
+fn shortcut(path: &Path) -> Option<IShellLinkW> {
     // SAFETY: plain COM creation on a thread with COM.
     let link: IShellLinkW =
         unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
     let file: IPersistFile = link.cast().ok()?;
     // SAFETY: the path string outlives the call.
     unsafe { file.Load(&HSTRING::from(path), STGM_READ) }.ok()?;
+    Some(link)
+}
+
+/// Whether a shortcut gives its program arguments. One that can't be read
+/// may, so it keeps its own way.
+fn has_arguments(path: &Path) -> bool {
+    let Some(link) = shortcut(path) else {
+        return true;
+    };
+    let mut arguments = [0u16; 1024];
+    // SAFETY: writes at most the slice's length, with the end.
+    let read = unsafe { link.GetArguments(&mut arguments) };
+    read.is_err() || arguments[0] != 0
+}
+
+/// A pin for a shortcut: its program and AUMID, named like the shortcut.
+pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+    let link = shortcut(path)?;
     let mut target = vec![0u16; 1024];
     // SAFETY: `target` is a valid buffer; no find data is asked for.
     let exe = unsafe { link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32) }
