@@ -3184,20 +3184,14 @@ export type GlassName = "clear" | "prism" | "frost" | "solid";
 /**  The glass of every surface on a page. */
 export type GlassView = {
 	style: GlassName,
-	/**
-	 *  The user picked the tone: where a popup, the Island or the toast needs
-	 *  glass/guard, the guard lies over the style's own fill
-	 *  (`Fills::guarded`).
-	 */
+	/**  The user picked the tone. */
 	asked: boolean,
 	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
-	 *  style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
-	 *  says for itself.
+	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
+	 *  and the toast (`GlassLook`) say for themselves.
 	 */
 	guardDock: number,
-	/**  The Island and the toast need glass/guard. */
-	guardDesk: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };

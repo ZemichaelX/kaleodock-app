@@ -243,9 +243,9 @@ function Get-LoggedLook {
 # What is behind the dock in one case, and what the dock has to be there.
 # $Colour '' is the bare desktop. $Tone: the tone that reads there. $Words:
 # 'yes' (something to read behind: glass), 'no' (flat: none for that),
-# 'picture' (Frost draws the wallpaper: nothing shows through) or 'maybe'
-# (the desktop's icons: only said to be under the glass if the dock found
-# them) or 'solid' (the dock is a solid card: nothing shows through at all).
+# 'picture' (Frost draws the wallpaper: nothing shows through), 'desktop'
+# (no window at all: Clear is clear there, whatever the icons' names, KD-443)
+# or 'solid' (the dock is a solid card: nothing shows through at all).
 function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, [string]$Words) {
     Write-Host "== $Case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
@@ -297,6 +297,7 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         switch ($Words) {
             'yes' { Assert ($look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: with words behind it the dock has glass (guard '$($look.Guard)')" }
             'solid' { Assert ($look.Guard -eq '') "$Case`: a solid dock has no guard (guard '$($look.Guard)')" }
+            'desktop' { Assert ($look.Guard -eq '' -or [int]$look.Guard -le 30) "$Case`: on the desktop the dock stays clear glass, 30 percent at most (guard '$($look.Guard)')" }
             'no' { Assert ($look.Guard -eq '') "$Case`: with nothing to read behind it the dock has no more glass (guard '$($look.Guard)')" }
         }
         Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
@@ -307,12 +308,8 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         $glass = Get-DockGlassRect
         $before = if ($null -ne $glass) { Get-MarginContrast $glass "$Case-a-behind" } else { $null }
         $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
-        if ($Words -eq 'maybe') {
-            if ($look.Guard -ne '') {
-                Assert ($null -ne $after -and $after -lt 3) "$Case`: the dock found something to read under it and took glass (guard $($look.Guard)); in its margin what is behind now has $after to 1"
-            } else {
-                Write-NotJudged "$Case`: KD-411, lane 4, real PC list: the names of the desktop's icons through the dock. The dock took no glass, and nothing here says whether a name was under it: see $Case-a-behind and $Case-c-at-rest"
-            }
+        if ($Words -eq 'desktop') {
+            Write-NotJudged "$Case`: KD-443, lane 4, real PC list: a text of the dock that lies on an icon's name. Nothing here says whether a name was under one: see $Case-a-behind and $Case-c-at-rest"
         } elseif ($Words -in 'yes', 'picture', 'solid') {
             if ($null -eq $before -or $null -eq $after) {
                 Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: the glass was not found (before: '$before', after: '$after')"
@@ -414,7 +411,7 @@ try {
         Test-Over "always-$style-dark-words" $dark $darkInk $onDark $over
         Test-Over "always-$style-light-words" $light $lightInk 'Light' $over
         if ($style -eq 'clear') { Test-Over "always-$style-dark-flat" $dark '' 'Dark' 'no' }
-        Test-Over "always-$style-desktop" '' '' 'Light' 'maybe'
+        Test-Over "always-$style-desktop" '' '' 'Light' 'desktop'
         Stop-Dock $dock $run.Process
         $run = $null
     }
