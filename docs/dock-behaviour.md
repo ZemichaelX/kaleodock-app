@@ -474,7 +474,10 @@ Notes, row by row:
   within 150 ms shows nothing and switches straight to the previous
   window. If the switcher isn't on screen 250 ms after the Tab, the dock
   sends Windows a Tab and Windows' own switcher opens instead; the dock's
-  doesn't show any more then, however soon after it is ready (KD-439). Alt's
+  doesn't show any more then, however soon after it is ready (KD-439). What
+  is behind it is read while its page lays the cards out in the look of the
+  last time. The log line `Alt+Tab shown` has every step's ms from the Tab,
+  `page_ms` aside, which the page counts itself. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead`, and
@@ -499,12 +502,16 @@ Notes, row by row:
   when it opens. A window wider than 2 to 1 has a lower picture in the middle
   of that height, and one that is smaller is not enlarged. A narrow window's
   picture stands under its icon at the left. The shapes come from the
-  windows' rectangles, so no picture is asked for before the cards are laid
-  out.
+  windows' rectangles, so no picture of an open window is asked for before
+  the cards are laid out.
 - In each box of the switcher Windows draws the window's live picture, whole,
-  with square corners, as in the dock's previews. A minimised window has no
-  picture: its box holds the app's icon at 48 px. The pictures are asked for
-  right after the switcher shows, and only for the cards in sight, so many
+  with square corners, as in the dock's previews. Of a minimised window
+  Windows keeps the picture it had, so it is shown too (KD-440). Only where
+  Windows has none, or nothing larger than a title bar
+  (`kaleo_core::preview::is_whole`), the box holds the app's icon at 48 px;
+  minimised windows are asked about before the cards are laid out, as their
+  rectangles don't tell. The other pictures are asked for right after the
+  switcher shows, and only for the cards in sight, so many
   windows don't cost it the 250 ms above. The switcher reads what is
   behind it once, before it shows, and takes the tone and guard its texts
   need there, as the menu and the previews do. The CI `design` job opens it
@@ -630,7 +637,8 @@ Figma "Window previews" (464:27495).
 - Placement: centred over the app, 12 px off the glass (the flyout gap),
   and 12 px inside the work area's sides.
 - One tile per window, in the order they opened, with its title and a
-  live thumbnail; a minimised window shows its icon. Click a tile: that
+  live thumbnail; a minimised window shows the picture Windows kept of it,
+  or its icon if there is none (KD-440). Click a tile: that
   window comes to the front.
 - Close (Figma "Previews - close on hover" 830:36479): the close button
   (Kitset close, 20 px on the well, 8 px in from the tile's top-right)

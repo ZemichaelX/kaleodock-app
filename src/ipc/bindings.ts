@@ -187,9 +187,9 @@ export const commands = {
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
 	/**
 	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-	 *  boxes for the windows' pictures.
+	 *  boxes for the windows' pictures, `page_ms` after it heard of it.
 	 */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], pageMs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes, pageMs }, options),
 	/**
 	 *  The pointer moved on the switcher's card of window `id`, or pressed it
 	 *  (`down`). The core chooses it once the pointer has really moved.
@@ -5273,12 +5273,15 @@ export type PreviewChanged_Serialize = WindowPreview | null;
 
 /**
  *  One window in the previews: its tile, and where DWM draws its live
- *  thumbnail (the UI leaves that part clear; for a minimised window it
- *  shows the app's icon there instead).
+ *  thumbnail (the UI leaves that part clear).
  */
 export type PreviewTile = {
 	id: string,
 	title: string,
+	/**
+	 *  It is minimised and Windows has no picture of it: the app's icon is
+	 *  in the thumbnail's place.
+	 */
 	minimized: boolean,
 	frame: PxRect,
 	thumb: PxRect,
@@ -6282,7 +6285,8 @@ export type SwitcherItem_Deserialize = {
 	icon?: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
 	/**  That box, in DIP, in the window's own shape. */
@@ -6301,7 +6305,8 @@ export type SwitcherItem_Serialize = {
 	icon: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
 	/**  That box, in DIP, in the window's own shape. */

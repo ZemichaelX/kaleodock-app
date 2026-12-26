@@ -421,8 +421,8 @@ export interface FlyoutCore {
 export interface SwitcherCore {
   getSwitcher: () => Promise<SwitcherView | null>;
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
-  /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
-  switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
+  /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures, `pageMs` after the page heard of it: the core sizes, places and shows it. */
+  switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[], pageMs: number) => Promise<void>;
   /** The pointer moved on the card of window `id`, or pressed it (`down`): the core chooses it once the pointer has really moved. */
   pointSwitcher: (id: string, down: boolean) => Promise<void>;
   /** The card of window `id` was clicked: it comes forward. */
@@ -619,7 +619,7 @@ export const tauriSwitcherCore: SwitcherCore = {
     events.switcherChanged.listen((event) => {
       listener(event.payload);
     }),
-  switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
+  switcherDrawn: (seq, width, height, boxes, pageMs) => commands.switcherDrawn(seq, width, height, boxes, pageMs),
   pointSwitcher: (id, down) => commands.pointSwitcher(id, down),
   chooseInSwitcher: (id) => commands.chooseInSwitcher(id),
   closeInSwitcher: (id) => commands.closeInSwitcher(id),

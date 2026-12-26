@@ -182,9 +182,9 @@ pub fn take_keys(app: &AppHandle) {
                 key: SwitchKey::Choose,
                 opening,
             } if at.elapsed() >= CHOOSE_WITHIN => {
-                crate::switcher::key(SwitchKey::Cancel, opening);
+                crate::switcher::key(SwitchKey::Cancel, opening, at);
             }
-            Pressed::Switch { key, opening } => crate::switcher::key(key, opening),
+            Pressed::Switch { key, opening } => crate::switcher::key(key, opening, at),
             // Start opens: a hidden dock comes in, as the taskbar does
             // (Figma, "Auto-hide - motion and rules": Reveal).
             Pressed::WindowsKey => dock::shortcut(),

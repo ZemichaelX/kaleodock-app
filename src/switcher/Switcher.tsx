@@ -16,7 +16,7 @@ export interface SwitcherWindow {
   app: string;
   /** The app's icon as a data URL; none while it loads. */
   icon?: string;
-  /** Windows draws its live picture in the card's box; without one (it is minimised) the box holds the icon. */
+  /** Windows draws its live picture in the card's box; without one (it is minimised and Windows has none) the box holds the icon. */
   picture?: boolean;
   /** Its picture's own size, in the window's shape. */
   width: number;
@@ -194,8 +194,9 @@ function boxesIn(card: HTMLElement): SwitcherBox[] {
 }
 
 /** The switcher from the core, and the latest one only. */
-function useSwitcher(core: SwitcherCore): SwitcherView | null {
+function useSwitcher(core: SwitcherCore) {
   const [view, setView] = useState<SwitcherView | null>(null);
+  const heardAt = useRef(0);
   useEffect(() => {
     let active = true;
     let heard = false;
@@ -203,6 +204,7 @@ function useSwitcher(core: SwitcherCore): SwitcherView | null {
     void core
       .onSwitcher((next) => {
         heard = true;
+        heardAt.current = performance.now();
         if (active) setView(next);
       })
       .then((unlisten) => {
@@ -217,7 +219,7 @@ function useSwitcher(core: SwitcherCore): SwitcherView | null {
       stop?.();
     };
   }, [core]);
-  return view;
+  return { view, heardAt };
 }
 
 /**
@@ -228,7 +230,7 @@ function useSwitcher(core: SwitcherCore): SwitcherView | null {
  * keys; until it does, Alt+Tab is Windows'.
  */
 export function SwitcherPopup({ core }: { core: SwitcherCore }) {
-  const view = useSwitcher(core);
+  const { view, heardAt } = useSwitcher(core);
   const rootRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -243,14 +245,14 @@ export function SwitcherPopup({ core }: { core: SwitcherCore }) {
     const boxes = boxesIn(element);
     first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        void core.switcherDrawn(view.seq, width, height, boxes);
+        void core.switcherDrawn(view.seq, width, height, boxes, Math.round(performance.now() - heardAt.current));
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [core, view]);
+  }, [core, view, heardAt]);
 
   if (!view) return null;
   const { rows, ...rest } = view;

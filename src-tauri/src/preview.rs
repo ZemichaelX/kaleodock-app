@@ -110,7 +110,8 @@ struct Previews {
     peek_due: Option<String>,
 }
 
-/// A window's size in pixels, or `None` when it is minimised.
+/// A window's size in pixels, or `None` when Windows has no picture of it
+/// (it is minimised).
 type Source = Option<(i32, i32)>;
 
 /// The app whose previews were asked for before they could open.
@@ -570,8 +571,8 @@ impl Previews {
     }
 
     /// Keeps the thumbnails of windows still open and starts new ones.
-    /// Returns the windows that have one, and each one's size (`None` when
-    /// minimised).
+    /// Returns the windows that have one, and each one's size (`None`:
+    /// minimised, and Windows has no picture of it).
     fn sync_thumbs<'a>(
         &mut self,
         windows: &'a [DockWindowInfo],
@@ -595,11 +596,7 @@ impl Previews {
                     }
                 }
             };
-            sources.push(if window.minimized {
-                None
-            } else {
-                thumb.1.source_size()
-            });
+            sources.push(thumb.1.picture_size(hwnd_of(id)));
             thumbs.push(thumb);
             shown.push(window);
         }
@@ -886,10 +883,12 @@ impl Previews {
                 .iter()
                 .find(|tile| tile.id == id && tile.shown)
         });
-        let (Some(tile), Ok(source)) = (tile, id.parse::<u64>()) else {
+        let (Some(_), Ok(source)) = (tile, id.parse::<u64>()) else {
             return;
         };
-        let (target, minimized) = (hwnd_of(source), tile.minimized);
+        // The tile's own word is whether it shows the icon.
+        let target = hwnd_of(source);
+        let minimized = kaleo_core::win::apps::is_minimized(target);
         let below = crate::dock::hwnd();
         let shown = if let Some((on, peek)) = self.peek.as_mut() {
             peek.aim(target, minimized, below).map(|()| *on = id)
