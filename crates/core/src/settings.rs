@@ -1826,7 +1826,9 @@ mod tests {
     }
 
     /// No upgrade resets anything (KD-062's list): the pins, the widgets,
-    /// the glass and the Scenes each file holds are there after it, and
+    /// the glass and the Scenes each file holds are there after it, saved
+    /// as this version's and the same when opened again, the Island's
+    /// choice and the widgets taken out of the dock as the file says, and
     /// nothing is put aside as damaged.
     #[test]
     fn every_file_since_v12_loads_whole() -> TestResult {
@@ -1850,6 +1852,11 @@ mod tests {
 
             // In what is used now, and in what is on the disk.
             let saved = serde_json::from_slice::<Value>(&std::fs::read(store.path())?)?;
+            assert_eq!(
+                saved.get("version"),
+                Some(&Value::from(SETTINGS_VERSION)),
+                "v{version}: saved as this version's"
+            );
             for now in [serde_json::to_value(&settings)?, saved] {
                 for (key, value) in doc.as_object().ok_or("not an object")? {
                     let kept = now.get(key).is_some_and(|now| holds(now, value));
@@ -1874,6 +1881,11 @@ mod tests {
                 IslandMode::Always
             };
             assert_eq!(settings.dock.island, island, "v{version}: the Island");
+            // Only Edit dock (v19) takes widgets out of the dock (KD-417):
+            // an older file has none taken out.
+            if version < 19 {
+                assert!(settings.taken_out.is_empty(), "v{version}: none taken out");
+            }
             assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
             assert!(store.good_copy().exists());
             assert_eq!(std::fs::read_dir(dir.path())?.count(), 2, "nothing aside");
