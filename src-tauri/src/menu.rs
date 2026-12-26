@@ -23,6 +23,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::autohide::{Coming, OnTheWay};
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{
     APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk,
@@ -189,6 +190,36 @@ pub fn init(hwnd: HWND) {
             );
         });
     }
+}
+
+/// The menus asked for and not open yet.
+static ON_THE_WAY: OnTheWay = OnTheWay::new();
+
+/// Holds the dock on screen until the menu asked for now is open, or won't
+/// come ([`OnTheWay`]).
+pub struct Asking(Option<Coming>);
+
+/// A menu is asked for that takes a moment: keep the answer until [`open`]
+/// has been called, or it is clear that no menu comes.
+#[must_use]
+pub fn asking() -> Asking {
+    Asking(Some(ON_THE_WAY.begin()))
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        let coming = self.0.take();
+        // After the menu itself, which opens on the main thread too: in
+        // between nothing would hold the dock.
+        if let Some(app) = APP.get() {
+            let _ = app.run_on_main_thread(move || drop(coming));
+        }
+    }
+}
+
+/// A menu is on its way.
+pub fn coming() -> bool {
+    ON_THE_WAY.any()
 }
 
 /// A menu is open. Main thread.
