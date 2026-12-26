@@ -1138,3 +1138,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - A widget taken out of the dock is noted by its number in the same save. The next of its kind has that number again, and with it the note, the to-dos, the timer, the alarm or the picture, from Edit dock and from Settings, Widgets. After Done it is silent. A new Windows case takes four of them out and has them back, by Undo and after a restart.
 - **Decided:** the Island (KD-419) keeps settings version 18, Edit dock takes 19. Both had 18 with different fields.
 - Still to come: a test each for "Unpin from dock" and for End task with the panel open, and the pictures and film from Windows.
+
+**26 December, 14:35: the full run 51932711557, four more jobs green, logs read.** Apps in the dock (40 pictures opened), drag magnify, memory suspend beside recycle, Do Not Disturb while Windows stalls (quit).
+- **NOT JUDGED, three, as before:** a mirrored tray icon that changes its picture, its white well, and an app that ended without taking its icon away. This Windows tells nothing of them (real PC list).
+- **KD-427, S4, a fault of the check, with the Lead.** The picture early-click-control-center is empty: only the desktop, no Control Center. The script takes it in the moment the window counts as shown, without waiting for its fade in. The log says it was drawn and opened. Asked for: a short wait and a look at whether the panel is really in the picture.
+- KD-417 at 10f0d710, run here: 4,124 page tests, 207 core tests, the types and the Windows code check pass.
+- Site, KD-423: the Site Builder's own numbers on 218f442d, light, light after launch and dark: 96 frames each, none failing; a bell made too light is caught. Both site runs are cancelled until their turn.
