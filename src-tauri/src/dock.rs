@@ -42,6 +42,7 @@ use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
 use kaleo_core::win::cover::{self, Fullscreen};
+use kaleo_core::win::edge_pointer::EdgePointer;
 use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::{self, RehideHook};
@@ -306,6 +307,9 @@ struct DockController {
     /// The watch for a window over the dock, while the choice is "When a
     /// window is in the way" and the dock has taken over.
     in_the_way: Option<InTheWay>,
+    /// Windows' own word on the pointer at the edge, from the first hide on
+    /// (KD-473).
+    edge_pointer: Option<EdgePointer>,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
@@ -488,7 +492,15 @@ pub fn pointer<R: Runtime>(app: &AppHandle<R>, on: bool) {
     } else {
         Event::PointerLeft
     };
-    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.auto_hide(event)));
+    let _ = app.run_on_main_thread(move || {
+        with_dock(|dock| {
+            #[cfg(feature = "bench")]
+            if on && dock.autohide.hidden() && crate::bench::edge_unheard() {
+                return;
+            }
+            dock.auto_hide(event);
+        });
+    });
 }
 
 /// The UI finished sliding the glass out (`hidden`) or back in.
@@ -751,6 +763,7 @@ pub fn start(
         clipped: None,
         autohide: AutoHide::new(settings.hide),
         in_the_way: None,
+        edge_pointer: None,
         slide: Slide::Still,
         edge_change: None,
         slide_count: 0,
@@ -1063,6 +1076,7 @@ impl DockController {
         }
         info!(open, "dock: a full-screen app opened or closed");
         self.fullscreen = open;
+        self.watch_edge();
         cover::dock_stepped_back(open);
         crate::island::fullscreen(open);
         crate::scenes::fullscreen(open);
@@ -1959,6 +1973,7 @@ impl DockController {
         };
         let hit = self.hit(&placed);
         if self.clipped.as_ref() == Some(&hit) {
+            self.watch_edge();
             return;
         }
         match &hit {
@@ -1967,6 +1982,36 @@ impl DockController {
             Clip::Veil => kaleo_core::win::popup::veil(self.hwnd),
         }
         self.clipped = Some(hit);
+        self.watch_edge();
+    }
+
+    /// Has Windows say when the pointer is on the strip of a hidden dock,
+    /// and nothing while the dock is out or an app has the whole screen.
+    fn watch_edge(&mut self) {
+        let away = self.autohide.hidden()
+            && self.edge_change.is_none()
+            && self.slide == Slide::Still
+            && !self.fullscreen;
+        let strip = self.placed.filter(|_| away).map(|placed| {
+            let window = self.window_for(&placed);
+            edge_strip(window.width(), window.height(), self.edge, STRIP_PX)
+                .offset(window.left, window.top)
+        });
+        #[cfg(feature = "bench")]
+        let strip = strip.filter(|_| !crate::bench::edge_page_only());
+        if strip.is_some() && self.edge_pointer.is_none() {
+            let app = self.app.clone();
+            let notify = move || {
+                let _ = app.run_on_main_thread(|| with_dock(|dock| dock.auto_hide(Event::AtEdge)));
+            };
+            match EdgePointer::start(self.hwnd, notify) {
+                Ok(watch) => self.edge_pointer = Some(watch),
+                Err(err) => warn!(%err, "dock: only the page says that the pointer is at the edge"),
+            }
+        }
+        if let Some(watch) = &self.edge_pointer {
+            watch.watch(strip);
+        }
     }
 
     /// Moves the dock to `rect`, on top of the other windows, or where it
@@ -2131,6 +2176,11 @@ impl DockController {
                     _ => "setting",
                 };
                 info!("dock: revealed ({why})");
+                if matches!(event, Event::RestCheck { .. }) && then.is_some() {
+                    // Its web view may sleep: awake for what comes next.
+                    info!("dock: Windows said that the pointer is at the edge, the page didn't");
+                    crate::memory::used(&self.app);
+                }
                 // A dock changing edge comes in on its own.
                 if self.edge_change.is_none() {
                     self.slide(false);

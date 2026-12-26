@@ -18,6 +18,7 @@ pub mod desktop_icons;
 pub mod desktop_layer;
 pub mod dpapi;
 pub mod drop_target;
+pub mod edge_pointer;
 pub mod frameless;
 pub mod handoff;
 pub mod hang;
