@@ -1,6 +1,8 @@
 //! Keeps the primary taskbar hidden. Windows shows it again on some events
 //! (Start menu, resume, display changes); a WinEvent hook tells us the moment
-//! it does, so there is no polling. If it keeps coming back (another
+//! it does, so there is no polling. The hook hears only shows after it is
+//! on, so once it is on we look once whether the taskbar is up ([`look`]).
+//! If it keeps coming back (another
 //! taskbar tool fighting us), it is left visible for 30 s, then hidden
 //! again. Where the dock can't show other apps' tray icons (Windows 10),
 //! the dock may hold the taskbar up for a moment ([`hold`]).
@@ -22,6 +24,8 @@ use crate::taskbar::{Reshown, ShowRate};
 #[derive(Clone, Copy)]
 struct Target {
     taskbar: HWND,
+    /// The Explorer that owns `taskbar`: the hook hears only it.
+    explorer_pid: u32,
     rate: ShowRate,
     /// Paused after a fight: the timer that ends the pause.
     pause: Option<usize>,
@@ -59,6 +63,7 @@ impl RehideHook {
         rate.settle(Instant::now());
         TARGET.set(Some(Target {
             taskbar,
+            explorer_pid,
             rate,
             pause: None,
             held: false,
@@ -80,6 +85,8 @@ impl RehideHook {
             TARGET.set(None);
             return None;
         }
+        // A show between Explorer's hide and this hook was heard by nobody.
+        look();
         Some(Self { hook })
     }
 }
@@ -155,6 +162,47 @@ pub fn taskbar() -> Option<HWND> {
     TARGET.get().map(|target| target.taskbar)
 }
 
+/// Whether the hook already watches `taskbar`, of the same Explorer: then
+/// it can stay on rather than be taken off and put on again, with a gap
+/// between in which a show goes unheard (KD-399).
+#[must_use]
+pub fn watches(taskbar: HWND) -> bool {
+    let Some(target) = TARGET.get() else {
+        return false;
+    };
+    let mut explorer_pid = 0u32;
+    // SAFETY: `explorer_pid` is a valid out-pointer for the call.
+    unsafe { GetWindowThreadProcessId(taskbar, Some(&raw mut explorer_pid)) };
+    target.taskbar == taskbar && explorer_pid != 0 && target.explorer_pid == explorer_pid
+}
+
+/// Looks once whether the taskbar is up, and hides it if so. The hook hears
+/// only the shows after it is on: Windows shows its taskbar again as it lays
+/// the screen out (KD-389), and one of those between Explorer's hide and the
+/// hook would stay up until the next (KD-399). Not while the dock holds it
+/// or a fight's pause runs. UI thread only, like the hook. True if it was
+/// up and is being hidden.
+pub fn look() -> bool {
+    let Some(target) = TARGET.get() else {
+        return false;
+    };
+    if target.held || target.pause.is_some() {
+        return false;
+    }
+    // SAFETY: reads a flag of any window handle.
+    if !unsafe { IsWindowVisible(target.taskbar) }.as_bool() {
+        return false;
+    }
+    // Up here is either a show nobody heard (KD-399) or the dock's own hide,
+    // posted to Explorer and not yet taken: from here the two look the same.
+    tracing::info!(
+        "taskbar: still up as the watch on it began (a show not heard, or our own hide still on its way); hiding it"
+    );
+    // SAFETY: posts a hide to the taskbar window; any handle is accepted.
+    let _ = unsafe { ShowWindowAsync(target.taskbar, SW_HIDE) };
+    true
+}
+
 /// Stops a pause's timer, if one runs.
 fn end_pause() {
     if let Some(mut target) = TARGET.get()
@@ -227,5 +275,143 @@ unsafe extern "system" fn resume(_hwnd: HWND, _msg: u32, timer: usize, _time: u3
         tracing::info!("hiding the taskbar again after the pause");
         // SAFETY: posts a hide to the taskbar window; any handle is accepted.
         let _ = unsafe { ShowWindowAsync(target.taskbar, SW_HIDE) };
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "tests")]
+mod tests {
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE,
+        PeekMessageW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::w;
+
+    use super::*;
+
+    unsafe extern "system" fn procedure(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        // SAFETY: Windows passes our arguments through unchanged.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    /// A shown window of this thread, standing in for a taskbar that
+    /// Windows showed again before the hook was on. The hook watches its
+    /// owner, this process, whose shows it skips: only [`look`] can hide it.
+    fn shown() -> HWND {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            lpszClassName: w!("KaleoRehideTest"),
+            ..Default::default()
+        };
+        // SAFETY: a valid class; the second registration just fails.
+        unsafe { RegisterClassW(&raw const class) };
+        // SAFETY: plain values; the class is registered.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("KaleoRehideTest"),
+                w!(""),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a window");
+        assert!(visible(hwnd), "shown to begin with");
+        hwnd
+    }
+
+    fn visible(hwnd: HWND) -> bool {
+        // SAFETY: reads a flag of our own window.
+        unsafe { IsWindowVisible(hwnd) }.as_bool()
+    }
+
+    /// Runs this thread's messages for up to 2 s, until `hwnd` is hidden.
+    fn pump_until_hidden(hwnd: HWND) {
+        let started = Instant::now();
+        while visible(hwnd) && started.elapsed() < Duration::from_secs(2) {
+            let mut msg = MSG::default();
+            // SAFETY: a valid out-pointer; this thread's own messages.
+            if unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                // SAFETY: a message Windows just gave us.
+                unsafe { DispatchMessageW(&raw const msg) };
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn close(hwnd: HWND) {
+        // SAFETY: our own window, on its own thread.
+        unsafe { DestroyWindow(hwnd) }.expect("closed");
+    }
+
+    #[test]
+    fn a_taskbar_shown_before_the_hook_is_hidden_when_it_goes_on() {
+        let taskbar = shown();
+        let hook = RehideHook::install(taskbar).expect("the hook");
+        pump_until_hidden(taskbar);
+        assert!(
+            !visible(taskbar),
+            "shown between the hide and the hook, and left up (KD-399)"
+        );
+        drop(hook);
+        close(taskbar);
+    }
+
+    #[test]
+    fn the_same_taskbar_is_watched_already() {
+        let taskbar = shown();
+        let other = shown();
+        let hook = RehideHook::install(taskbar).expect("the hook");
+        assert!(watches(taskbar));
+        assert!(!watches(other));
+        drop(hook);
+        assert!(!watches(taskbar), "nothing is watched once the hook is off");
+        close(taskbar);
+        close(other);
+    }
+
+    #[test]
+    fn a_taskbar_the_dock_holds_up_is_left_up() {
+        let taskbar = shown();
+        let hook = RehideHook::install(taskbar).expect("the hook");
+        pump_until_hidden(taskbar);
+        assert!(hold(true));
+        pump_until_visible(taskbar);
+        assert!(visible(taskbar), "held up");
+        assert!(!look(), "a held taskbar is not hidden");
+        assert!(hold(false));
+        pump_until_hidden(taskbar);
+        assert!(!visible(taskbar), "let go, it is hidden again");
+        drop(hook);
+        close(taskbar);
+    }
+
+    /// Runs this thread's messages for up to 2 s, until `hwnd` is shown.
+    fn pump_until_visible(hwnd: HWND) {
+        let started = Instant::now();
+        while !visible(hwnd) && started.elapsed() < Duration::from_secs(2) {
+            let mut msg = MSG::default();
+            // SAFETY: a valid out-pointer; this thread's own messages.
+            if unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                // SAFETY: a message Windows just gave us.
+                unsafe { DispatchMessageW(&raw const msg) };
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

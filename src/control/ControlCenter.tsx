@@ -9,6 +9,8 @@ import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import type { ControlCore, ControlView, PanelCore, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { later } from "./later";
+import { PanelFrame } from "./PanelFrame";
+import { useReportSize } from "./panelSize";
 import { batteryLine, networkTile, outputLabels } from "./text";
 import "./ControlCenter.css";
 
@@ -393,55 +395,6 @@ interface PanelProps {
 }
 
 /**
- * The panel's size, in CSS px, reported once this panel's own content is
- * drawn (`ready`) and again whenever it changes. Reported a frame after
- * layout, when what was measured is what is painted.
- */
-/** The scale an element is drawn at by its own transform (1 with none). */
-function drawnScale(element: HTMLElement): { x: number; y: number } {
-  const transform = getComputedStyle(element).transform;
-  if (!transform || transform === "none" || typeof DOMMatrixReadOnly !== "function") return { x: 1, y: 1 };
-  const matrix = new DOMMatrixReadOnly(transform);
-  return { x: Math.hypot(matrix.a, matrix.b) || 1, y: Math.hypot(matrix.c, matrix.d) || 1 };
-}
-
-export function useReportSize(core: Pick<PanelCore, "panelDrawn">, seq: number | undefined, ready: boolean) {
-  const root = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const element = root.current;
-    if (seq === undefined || !ready || !element) return;
-    let reported = "";
-    let frame = 0;
-    const report = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          // Its laid-out size: the box on screen, without the short rise
-          // and scale it opens with.
-          const box = element.getBoundingClientRect();
-          const scale = drawnScale(element);
-          const width = Math.ceil(box.width / scale.x);
-          const height = Math.ceil(box.height / scale.y);
-          const size = `${String(width)}x${String(height)}`;
-          if (size === reported || height === 0) return;
-          reported = size;
-          void core.panelDrawn(seq, width, height);
-        });
-      });
-    };
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    // Measured in the font it is drawn in, never a fallback.
-    void document.fonts.ready.then(report);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [core, seq, ready]);
-  return root;
-}
-
-/**
  * The longest the Control Center waits for its first reading (radios,
  * brightness, time to full) before it is drawn without it. The core waits
  * a little longer for the page (panel.rs `DRAWN_WITHIN`).
@@ -550,7 +503,7 @@ export function Panel({ core }: PanelProps) {
   const reading = useCoreValue(core.getControl, core.onControl);
   const ready = useContentReady(panel, reading) && tray !== null;
   const control = useSettledControl(panel?.seq, ready, reading);
-  const root = useReportSize(core, panel?.seq, ready);
+  const root = useReportSize(core, panel, ready);
   useLeave(core, panel, root);
   const close = useCallback(() => {
     if (panel) void core.closePanel(panel.seq);
@@ -582,29 +535,30 @@ export function Panel({ core }: PanelProps) {
   if (!panel || !tray || !ready) return null;
   const { className, label } = PANELS[panel.kind];
   return (
-    <section
-      key={panel.seq}
-      ref={root}
-      className={className}
-      role="dialog"
-      aria-label={label}
-      data-edge={panel.edge}
-      data-stage={panel.stage}
-      // The room beside the dock: a list with more to show scrolls inside it.
-      {...lookAttributes(panel.look, panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : {})}
-    >
-      {panel.kind === "clock" && <ClockFlyout clock={tray.clock} week={tray.week} />}
-      {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
-      {panel.kind === "hidden" && <HiddenIcons core={core} />}
-      {panel.kind === "notifications" && core.notifications ? (
-        <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
-      ) : null}
-      {panel.kind === "shelf" && core.shelf ? (
-        <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
-      ) : null}
-      {panel.kind === "language" && core.language ? (
-        <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
-      ) : null}
-    </section>
+    <PanelFrame key={panel.seq} frame={panel.frame}>
+      <section
+        ref={root}
+        className={className}
+        role="dialog"
+        aria-label={label}
+        data-edge={panel.edge}
+        data-stage={panel.stage}
+        // The room beside the dock: a list with more to show scrolls inside it.
+        {...lookAttributes(panel.look, panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : {})}
+      >
+        {panel.kind === "clock" && <ClockFlyout clock={tray.clock} week={tray.week} />}
+        {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
+        {panel.kind === "hidden" && <HiddenIcons core={core} />}
+        {panel.kind === "notifications" && core.notifications ? (
+          <BellPanel core={core.notifications} quiet={tray.quiet.on} inPanel takeFocus={shown && keyboard} />
+        ) : null}
+        {panel.kind === "shelf" && core.shelf ? (
+          <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
+        ) : null}
+        {panel.kind === "language" && core.language ? (
+          <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
+        ) : null}
+      </section>
+    </PanelFrame>
   );
 }

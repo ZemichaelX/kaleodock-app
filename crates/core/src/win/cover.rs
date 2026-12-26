@@ -32,11 +32,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::apps;
 use super::monitor;
-use super::peek_scene::frame_bounds;
+use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
 use crate::cover::{
-    Cover, Filler, Looks, Seen, ShellState, app_has_screen, guards_under_overlay, hides,
-    ordinary_maximised, seen_through, shell_says_fullscreen, shell_word_counts,
+    Cover, Filler, Front, Looks, Seen, ShellState, app_has_screen, clear_window,
+    guards_under_overlay, hides, ordinary_filler, ordinary_maximised, seen_through,
+    shell_says_fullscreen, shell_word_counts,
 };
 
 /// Windows' own maximise and restore animations end within this.
@@ -343,7 +344,7 @@ fn looks(hwnd: HWND) -> Looks {
     }
 }
 
-fn is_topmost(hwnd: HWND) -> bool {
+pub(crate) fn is_topmost(hwnd: HWND) -> bool {
     ex_style(hwnd) & WS_EX_TOPMOST.0 != 0
 }
 
@@ -398,9 +399,10 @@ struct ShellWord {
 fn shell_word() -> ShellWord {
     let state = shell_answer();
     let fillers = fillers();
+    let fullscreen = says_fullscreen(state, &fillers);
     ShellWord {
-        fullscreen: shell_says_fullscreen(state, fillers.iter().copied()),
-        overlay: guards_under_overlay(state, &fillers),
+        fullscreen,
+        overlay: guards_under_overlay(fullscreen, &fillers),
     }
 }
 
@@ -409,48 +411,153 @@ fn shell_word() -> ShellWord {
 /// app opened: that notice also comes, with no app filling the screen,
 /// when Windows brings its own hidden taskbar forward.
 ///
-/// "Busy" alone does not count while the only window that fills a screen
-/// is a clear, click-through overlay ([`shell_says_fullscreen`], KD-333).
+/// "Busy" alone counts only for a solid window that fills a screen and
+/// isn't an ordinary maximised one ([`shell_says_fullscreen`]).
 #[must_use]
 pub fn shell_sees_fullscreen() -> bool {
     let state = shell_answer();
     if state == ShellState::Busy {
-        shell_says_fullscreen(state, fillers())
+        says_fullscreen(state, &fillers())
     } else {
         state.fullscreen()
     }
 }
 
+/// The fault put back, for a test build (`on-top-once`): "busy" counts
+/// whatever is on the screen, as it did for a clear window that takes
+/// clicks, a maximised one and the bare desktop before KD-405.
+static BUSY_ALWAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For a test build only: see [`BUSY_ALWAYS`].
+pub fn busy_always(counts: bool) {
+    BUSY_ALWAYS.store(counts, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn says_fullscreen(state: ShellState, fillers: &[Filler]) -> bool {
+    if state != ShellState::Busy {
+        return state.fullscreen();
+    }
+    BUSY_ALWAYS.load(std::sync::atomic::Ordering::SeqCst)
+        || shell_says_fullscreen(state, fillers, front(), screens())
+}
+
+/// What is in front now, for the rule on "busy".
+fn front() -> Front {
+    // SAFETY: takes no arguments.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_invalid() {
+        return Front::Other;
+    }
+    if apps::is_desktop(hwnd) {
+        return Front::Desktop;
+    }
+    let app = apps::window_pid(hwnd);
+    let ordinary = app != std::process::id()
+        && apps::is_on_screen(hwnd)
+        && !apps::is_shell_pane_window(hwnd)
+        && !is_topmost(hwnd)
+        && !is_clear(hwnd);
+    let on = monitor::bounds_for(hwnd);
+    monitor::all()
+        .iter()
+        .position(|screen| Some(*screen) == on)
+        .filter(|_| ordinary)
+        .map_or(Front::Other, |screen| Front::Window { screen, app })
+}
+
+/// Whether `hwnd` is clear, or a tool window ([`clear_window`]).
+fn is_clear(hwnd: HWND) -> bool {
+    clear_window(ex_style(hwnd), looks(hwnd).alpha)
+}
+
+/// The windows that fill a screen now, for the log: what each is by its
+/// styles and its place, never its title or its app. Windows' "busy" is
+/// about one of them, and which kind it was is what no log said (KD-405).
+#[must_use]
+pub fn fillers_for_the_log() -> String {
+    let said: Vec<String> = filling()
+        .into_iter()
+        .map(|(hwnd, screen)| {
+            let filler = filler(hwnd, screen);
+            let facts = [
+                (is_maximised(hwnd), " maximised"),
+                (ends_at_the_edges(hwnd), " to the edges"),
+                (apps::is_store_frame(hwnd), " store"),
+                (is_topmost(hwnd), " topmost"),
+                (filler.clear, " clear"),
+                (filler.ordinary_maximised, " ordinary"),
+            ];
+            let facts: String = facts
+                .iter()
+                .filter(|fact| fact.0)
+                .map(|fact| fact.1)
+                .collect();
+            format!(
+                "style {:#010x} ex {:#010x}{facts}",
+                style(hwnd),
+                ex_style(hwnd)
+            )
+        })
+        .collect();
+    let front = match front() {
+        Front::Desktop => "the desktop",
+        Front::Window { .. } => "an ordinary window",
+        Front::Other => "something else",
+    };
+    let said = if said.is_empty() {
+        "none".to_owned()
+    } else {
+        said.join("; ")
+    };
+    format!("{said}; in front: {front}")
+}
+
+fn fillers() -> Vec<Filler> {
+    filling()
+        .into_iter()
+        .map(|(hwnd, screen)| filler(hwnd, screen))
+        .collect()
+}
+
 /// Every window of another program that fills a whole screen now, tool
 /// windows too: overlays are tool windows more often than not. Windows'
-/// own panes and the dock's windows never count.
-fn fillers() -> Vec<Filler> {
+/// own panes and the dock's windows never count. Top of the z-order first,
+/// each with the place of its screen in the list of screens.
+fn filling() -> Vec<(HWND, usize)> {
     // SAFETY: takes no arguments.
     let own = unsafe { GetCurrentProcessId() };
     let screens = monitor::all();
     apps::shown_windows(own)
         .into_iter()
         .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
-        .filter(|hwnd| {
-            frame_bounds(*hwnd)
-                .is_some_and(|frame| screens.iter().any(|screen| hides(frame, *screen)))
+        .filter_map(|hwnd| {
+            let frame = frame_bounds(hwnd)?;
+            let screen = screens.iter().position(|screen| hides(frame, *screen))?;
+            Some((hwnd, screen))
         })
-        .map(filler)
         .collect()
 }
 
-/// `hwnd`, which fills a screen, as the rule for Windows' "busy" sees it.
-fn filler(hwnd: HWND) -> Filler {
-    let ex = ex_style(hwnd);
-    let looks = looks(hwnd);
-    // Clear: blended with what is under it, or drawn on a surface Windows
-    // cannot vouch for.
-    let clear =
-        (looks.layered && looks.alpha != Some(u8::MAX)) || ex & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
+/// `hwnd`, which fills the screen at `screen` in the list, as the rule for
+/// Windows' "busy" sees it.
+fn filler(hwnd: HWND, screen: usize) -> Filler {
     Filler {
-        overlay: ex & WS_EX_TRANSPARENT.0 != 0 && clear,
-        ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+        screen,
+        app: apps::window_pid(hwnd),
+        clear: is_clear(hwnd),
+        ordinary_maximised: ordinary_filler(
+            is_maximised(hwnd),
+            style(hwnd),
+            apps::is_store_frame(hwnd),
+            ends_at_the_edges(hwnd),
+        ),
     }
+}
+
+/// Whether `hwnd`'s box is exactly its screen's: no resize border hangs
+/// over the edges, as a maximised window's does.
+fn ends_at_the_edges(hwnd: HWND) -> bool {
+    window_rect(hwnd).is_some_and(|window| monitor::bounds_for(hwnd) == Some(window))
 }
 
 /// Whether the dock has stepped back for a full-screen app.
@@ -464,13 +571,14 @@ pub(crate) fn covers_its_screen(hwnd: HWND) -> bool {
         .is_some_and(|frame| monitor::bounds_for(hwnd).is_some_and(|screen| hides(frame, screen)))
 }
 
-/// Whether `hwnd` is a clear, click-through window over the whole of the
-/// screen it is on: an overlay. Asked as such a window is shown, so a
-/// dock that started before the overlay asks again (KD-346). One read of
-/// its styles for any other window.
+/// Whether `hwnd` is a clear window over the whole of the screen it is on:
+/// an overlay. Asked as such a window is shown, so a dock that started
+/// before the overlay asks again (KD-346). One read of its styles for any
+/// other window.
 #[must_use]
 pub fn is_overlay_over_a_screen(hwnd: HWND) -> bool {
-    ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0 && covers_its_screen(hwnd) && filler(hwnd).overlay
+    let maybe = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
+    ex_style(hwnd) & maybe != 0 && covers_its_screen(hwnd) && is_clear(hwnd)
 }
 
 /// Whether a game draws the whole screen itself. A topmost window over
@@ -596,15 +704,11 @@ fn app_fills(monitor: Rect) -> bool {
         .into_iter()
         .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
         .filter_map(|hwnd| {
-            let looks = looks(hwnd);
             Some(Seen {
                 frame: frame_bounds(hwnd)?,
                 topmost: is_topmost(hwnd),
                 ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
-                // A browser or a game may draw on a surface of its own
-                // (no redirection bitmap) and still be solid.
-                clear: ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0
-                    || (looks.layered && looks.alpha != Some(u8::MAX)),
+                clear: is_clear(hwnd),
             })
         });
     app_has_screen(windows, monitor)
