@@ -928,7 +928,8 @@ function Test-Start($Plan) {
         $script:run = Start-Dock $script:Dock
         $script:since = [Diagnostics.Stopwatch]::StartNew()
         $script:askers = @('Kaleo Dock', 'Kaleo Dock Island', 'Kaleo Dock widgets' | ForEach-Object { [KaleoCi.Asker]::new($_, [uint32]$script:run.Process.Id) })
-        Write-Host "  the dock is on screen after $($script:run.AppMs) ms"
+        Write-Host "  the dock is on screen after $($script:run.AppMs) ms by its own clock, $($script:run.WallMs) ms by this script's"
+        if ($script:run.WallMs -gt 20000) { Write-Wrong "$script:state, the dock came only after $($script:run.WallMs) ms" }
         if ($Plan.LateMusic) { Wait-Second 5; Start-Music }
         Invoke-Act {
             Wait-Until -TimeoutMs 20000 -What 'the line "panels ready"' -Condition { Assert-Alive; (Read-LogSince $at) -match 'panels ready' } | Out-Null
@@ -969,8 +970,12 @@ function Test-Start($Plan) {
             if ($silent.Count) { Write-Wrong "$script:state, $($asker.Title) did not answer within a second $($silent.Count) times: $(($silent | Select-Object -First 6) -join ', ')" }
             if (-not $hung -and $asker.Asked -lt $StartSeconds - 15) { Write-NotJudged "$script:state, $($asker.Title): asked only $($asker.Asked) times, its window was not there $($asker.Absent) times" }
         }
-        # Before the dock's first show it is start time (ui-stalls.ps1).
-        $stalls = @([regex]::Matches((Read-LogSince $script:startedAt), 'ui stall: [^\r\n]+') | ForEach-Object Value | Where-Object { $_ -notmatch "before the dock's first show" })
+        # Before the dock's first show it is start time (ui-stalls.ps1): said,
+        # not judged.
+        $stalls = @([regex]::Matches((Read-LogSince $script:startedAt), 'ui stall: [^\r\n]+') | ForEach-Object Value)
+        $early = @($stalls | Where-Object { $_ -match "before the dock's first show" })
+        $early | ForEach-Object { Write-Host "  start time, not judged: $_" }
+        $stalls = @($stalls | Where-Object { $_ -notin $early })
         if ($stalls.Count) { Write-Wrong "$script:state, $($stalls.Count) stall(s) in the log: $($stalls[0])" }
         if (-not $hung) {
             try { Stop-LookDock } catch { Write-Wrong "$script:state, Quit: $_"; $hung = $true }
