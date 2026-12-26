@@ -397,8 +397,11 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         } else {
             debug!(?tone, ?reason, ?contrast, "tone: unchanged");
         }
+        // A run's first look gives every window its tone, changed or not:
+        // one that was being made while the kept ink was handed out was
+        // not among the app's windows yet.
         let settled = (toned || again || first)
-            .then(|| settle(app, toned.then_some(tone)))
+            .then(|| settle(app, (toned || first).then_some(tone)))
             .flatten();
         let pick = Pick {
             tone,
@@ -477,6 +480,26 @@ pub fn current() -> Tone {
 /// previews, a menu, the dock's page after it was lost).
 pub fn window_theme(label: &str) -> Theme {
     theme_for(window_tone(label))
+}
+
+/// A window is built, with the theme `took` (`window_theme`, asked before
+/// its making). The making runs other main-thread tasks while it waits,
+/// and the window is among the app's windows only once it is made: a tone
+/// handed out in between passed it by. It takes its tone once more. Main
+/// thread, right after the making.
+pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) {
+    let now = window_theme(window.label());
+    if took == Some(now) {
+        return;
+    }
+    info!(
+        label = window.label(),
+        ?now,
+        "tone: a window made while the tone changed takes it now"
+    );
+    if let Err(err) = window.set_theme(Some(now)) {
+        warn!(%err, label = window.label(), "tone: a window kept its old tone");
+    }
 }
 
 fn window_tone(label: &str) -> Tone {
