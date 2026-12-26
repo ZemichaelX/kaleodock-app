@@ -1557,4 +1557,4 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 
 **01:45, on the orchestrator's word, beside the re-runs instead of after them:**
 - **KD-467, site #56:** the long checks run since 01:40 on 353d862, [52019502071](https://github.com/ZemichaelX/kaleodock-site/actions/runs/52019502071), about 90 minutes. No merge.
-- **KD-473:** the separate build of 119f4bf7 with its four jobs is asked for from the Lead. Code checks before it: #478's head green on GitHub; the three commits after it checked here, fmt and clippy for Windows clean, core tests 1443 of 1443.
+- **KD-473:** the separate build of 119f4bf7 with its four jobs runs since 01:44, [52020009523](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52020009523). Code checks before it: #478's head green on GitHub; the three commits after it checked here, fmt and clippy for Windows clean, core tests 1443 of 1443.
