@@ -1283,3 +1283,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:50.** The evening branch stands at e6a50365, compared: 438733a4 plus KD-436 and KD-437's checks. Runs on the old code, meant to be red: KD-422 [51949517774](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51949517774), KD-420 [51949606261](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51949606261).
 
 **[#447](https://github.com/ZemichaelX/kaleodock-app/pull/447), lane 5, b74a8291, a check only, read, right.** After an uninstall that keeps the settings, the three files with what the dock found out by itself about the PC's blur and the wallpaper's ink are gone. The uninstall deletes them already, nothing had looked. Goes on tonight once its code checks are green.
+
+**26 December, 16:00: the evening branch stands at 7c086c50, compared and built for Windows, right.** KD-422 (1edd880a) is on, earlier than planned, because KD-441 builds on it. The only joined lines are two imports in tone.rs. KD-438's mend (f69b1969) is named, its code checks are green; the uninstall check (#447) follows.
