@@ -85,13 +85,13 @@ function WaitingRows() {
       {Array.from({ length: WAITING_GROUPS }, (_, at) => (
         <div key={at} className="note-group">
           <div className="note-group-head">
-            <i className="note-ghost" data-line="app" />
-            <i className="note-ghost" data-line="name" />
+            <i className="note-ghost" data-ghost="app" />
+            <i className="note-ghost" data-ghost="name" />
           </div>
           <div className="note-item">
             <span className="note-words">
-              <i className="note-ghost" data-line="title" />
-              <i className="note-ghost" data-line="body" />
+              <i className="note-ghost" data-ghost="title" />
+              <i className="note-ghost" data-ghost="body" />
             </span>
           </div>
         </div>
