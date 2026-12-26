@@ -488,6 +488,12 @@ process far more than this VM's software renderer does. So, from step 3:
   memory at 45 s and 10 min by process, and prints one line starting
   `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
   Windows PowerShell 5.1.
+- **Which step costs what** (KD-406): `memory.ps1 -Steps` says what to
+  click, reads every process after it and again once the dock was left
+  alone, and after the pointer was on the dock once, twice over, and
+  prints one line starting `KALEO-MEMORY-STEPS v1`.
+  `scripts/ci/memory-steps.ps1` does the same steps by itself in the
+  Performance job, three rounds and once by key alone.
 - **CI catches growth at Normal.** The perf job also measures with the trim
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
   the memory at 45 s and the commit after use (the middle reading from 75 to
@@ -562,6 +568,17 @@ at d67e98a, in MB by process:
   the design tokens the app doesn't use (no change for either).
 
 What the numbers decided:
+- **Low 10 s after the last use of any of Kaleo's windows** (KD-406,
+  `src-tauri/src/memory.rs`). Low trims once, and until then only the
+  pointer leaving the dock set it: what a Scene's key, Settings or a widget
+  brought back stayed until the pointer next came to the dock. Now a window
+  shown or hidden, a key, press, wheel or pointer move in a page and a
+  switched Scene each start the wait again, and put web views at Low back
+  at Normal, so the next Low is a change and not the level they have. While
+  the pointer is on the dock, a menu, panel, search or previews are open or
+  a drag is on, nothing goes Low. One timer runs from the last use, and none
+  once all is Low. What it gives back is still to be measured on Windows
+  (`scripts/ci/memory-steps.ps1`, by key alone).
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
   waits. Low gives it back, and the first hover after idle is as quick as on a
@@ -920,12 +937,84 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
    scheme), so the CSS is unchanged, and to the native shadow.
 
+**The ink is kept from one start to the next (KD-357).** A run's first read
+of the wallpaper's pixels takes about a second while the web view starts
+(`pixels_read=1169` of `picture_ms=1171`, run 51843048295), and until it
+ended the dock had the ink of Windows' app theme: drawn at 749 ms, its text
+flipped at 1637 ms. So the tone thread writes the pick to `tone.json` in the
+app's folder (`kaleo_core::tone_kept`, tested), with what it was picked for:
+the app's build, a hash of the wallpaper's path (never the path), the file's
+date, the fit, the background colour, the dock's screen, Windows' app theme,
+the glass style, the Scene, and whether the surfaces are solid. It holds the
+desk's ink and the dock's own, which is the other one where the dock's texts
+can't be read in the desk's.
+
+- When the dock is first placed the thread asks Windows what it shows, a few
+  milliseconds, and where all of it is as the file says the dock starts in
+  the kept inks, before the picture is read. Only on Auto: a tone the user
+  chose wins as before.
+- The first look always runs. It confirms the inks or corrects them, and a
+  correction is logged once (`tone: kept ink corrected`).
+- A file that is missing, cut off, of another shape or from another build is
+  no pick: the start is as it was before.
+- The file is written on the tone thread, only when the pick or what it was
+  made for changes. A wallpaper that could not be read is no pick to keep.
+- Where no kept ink is likely to hold (a first start, a new wallpaper), the
+  thread reads the wallpaper as it starts, before the dock is placed: the
+  same work, a little earlier.
+- Uninstall deletes `tone.json`, also where the user keeps their settings.
+
 A thread does the reading. It sleeps on a channel and is woken when the dock
 is placed somewhere new (start, a display or monitor change, a new size) and
 on `WM_SETTINGCHANGE`. A burst of requests is read once. Scenes will add
 their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
+
+### The dock over windows (KD-404, KD-411)
+
+With "Hide the dock" on Always or on "When a window is in the way" the dock
+keeps no room: it comes in over whatever is there. Picked from the wallpaper,
+its ink stood dark on a dark window over a light wallpaper, and the app's
+words stood sharp through the Clear glass. So a dock that can lie over
+windows is read on what the screen shows at its place
+(`src-tauri/src/dock_behind.rs`, `kaleo_core::glass::Behind`):
+
+- **Before each reveal**, while the glass is away past the screen's edge, the
+  screen is copied at the glass's place: one small copy, on the main thread,
+  before the slide begins, timed in a debug line. The dock's own rule then
+  reads on it in the wallpaper's place, and the tone it starts from is picked
+  for what is there. A reveal that begins while the glass is still on its way
+  out reads nothing and keeps its look, so the dock is never in its own
+  picture. What was read is never logged, kept or written.
+- **Words behind it.** Where what was read has something to read in it (a
+  window's words, the names of the desktop's icons: six or more looks that
+  stand out 2:1 from the 16 DIP around them), the dock takes at least the
+  glass it has over what it can't read at all, about three quarters of
+  glass/guard, as the Island has over windows. Its text reads and the words
+  behind it are left at about 2:1. A flat place gets none for that, and on
+  the bare desktop the wallpaper's own detail is taken off first.
+- **While it shows**, a watch on its place (`win::behind`: the window in
+  front, minimise and restore, cloak, and the move, hide or end of the window
+  under it; it tells at once and once more half a second after the last of
+  them) says the window behind may have changed. Nothing can be read through
+  the dock then. The same window in the same place: nothing. Another window:
+  the glass that reads over anything, until the next reveal reads again,
+  which with Always can be a while. No window any more: the wallpaper.
+  A new wallpaper while it shows: what was read of the bare desktop is
+  dropped.
+- **Frost** with its picture, and Solid, show nothing through: they stay
+  read on the wallpaper they draw.
+- **Never**: nothing is read and nothing watched. Nor while the dock is
+  hidden. Nothing polls.
+- Other apps' tray icons are judged on the same ground. `tone.json` keeps
+  the dock's ink on the wallpaper, never the one it has over a window.
+
+Not covered: a window that changes what it draws without moving (a page
+scrolled from dark to light under a dock that shows); a dock that has not
+been away yet (with "When a window is in the way" it starts over the desktop
+and is read on the wallpaper until its first hide); and nothing waits for the
+dock's page to have drawn a new ink before the slide begins.
 
 ## Glass styles, and light or dark
 
@@ -1014,7 +1103,14 @@ it, which the solid fill would cover anyway.
   own. Each looks at it as the popups do (`popup_blur`), and one black blur
   found anywhere holds for all: the popups and these two turn solid, since
   their glass over black is a dull grey (KD-371). It is written down for the
-  next start. The dock has no blur and keeps its glass. `Solid` says both to
+  next start. Kaleo's Alt+Tab may be the first popup of all and is gone
+  before that look is done, so it is looked at right after it shows too, on
+  the glass beside the windows' pictures (KD-398). Black twice, 50 ms apart:
+  it turns solid at once and a doubt is written down (`blur-doubt`). While
+  there is one, Alt+Tab and the previews are solid from their first frame. It
+  ends when a menu, a panel or a tooltip is seen to have a real blur; if that
+  took a new glass, the next start begins with it again. The dock has no blur
+  and keeps its glass. `Solid` says both to
   the pages: `everywhere`, and `windows` for these two.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
@@ -1137,9 +1233,10 @@ Nothing polls. Every reaction starts from a Windows event:
 | Process ends (any reason) | watchdog, blocked in `WaitForSingleObject` | Restores the taskbar unless a new instance is running |
 | Watchdog ends | app, blocked in `WaitForSingleObject` on a thread | Starts a new one (at most 5 a minute, then gives the taskbar back) |
 | `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
-| `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after. Whether an app has the screen is Windows' own word or the dock's look at the windows. Windows' "busy" alone does not count while the only window that fills a screen is a clear, click-through overlay (a recorder's, NVIDIA's): it says busy of those too, and the dock, the Island and the Scenes' keys went away over nothing but the desktop (KD-333, `kaleo_core::cover::shell_says_fullscreen`). A Direct3D full screen and a presentation always count With a clear, click-through overlay over a screen Windows sends no notice for a full-screen app that starts under it (run 51793807572, where Windows' own word was not even "busy"). So while such an overlay fills a screen and no app has it by Windows' word, the dock guards: it looks at each change of the window in front, and at a move of that window that makes it cover its screen, steps back at once, and after the app has gone guards again, also where Windows itself says that the app closed. The guard ends at the first look after the overlay has gone. An overlay that starts after the dock is seen as Windows tells of a shown window. Each look asks Windows' word on a thread of its own, one at a time, and a look that Windows' notice overtook is not taken (KD-346). A look that comes back while the dock is busy is freed all the same and made again, so the dock never stops looking (KD-353). No timer. |
+| `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after. Whether an app has the screen is Windows' own word or the dock's look at the windows. Windows' "busy" alone does not count while the only window that fills a screen is a clear, click-through overlay (a recorder's, NVIDIA's): it says busy of those too, and the dock, the Island and the Scenes' keys went away over nothing but the desktop (KD-333, `kaleo_core::cover::shell_says_fullscreen`). Nor while ordinary maximised windows are all that fills a screen: they do once the dock hides by itself and keeps no room, Windows says busy, and the dock came in under them (KD-405). A Direct3D full screen and a presentation always count. With a clear, click-through overlay over a screen Windows sends no notice for a full-screen app that starts under it (run 51793807572, where Windows' own word was not even "busy"). So while such an overlay fills a screen and no app has it by Windows' word, the dock guards: it looks at each change of the window in front, and at a move of that window that makes it cover its screen, steps back at once, and after the app has gone guards again, also where Windows itself says that the app closed. The guard ends at the first look after the overlay has gone. An overlay that starts after the dock is seen as Windows tells of a shown window. Each look asks Windows' word on a thread of its own, one at a time, and a look that Windows' notice overtook is not taken (KD-346). A look that comes back while the dock is busy is freed all the same and made again, so the dock never stops looking (KD-353). No timer. |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
-| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
+| `WM_WINDOWPOSCHANGED` that left the dock out of the topmost windows; `EVENT_SYSTEM_FOREGROUND` | dock window subclass; window tracker | The dock takes its place on top back and reads whether it got it (KD-405, `kaleo_core::on_top`), as it does each time it is placed, comes in from hiding or comes back from a full-screen app. Not while an app has the whole screen, and never against another topmost window. Taken away more than 10 times in 5 s, it is left alone for 30 s; a reveal sets it all the same. Kaleo's own open menu or panel stays over the dock |
+| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`). The hook hears only shows after it is on, so as it goes on, and at each later settle of a taskbar change, the dock looks once whether the taskbar is up and hides it if so (not while the dock holds it up or a pause runs). The INFO line can't tell such a show from the dock's own hide still on its way to Explorer, and says so. The hook stays on while it watches the same taskbar of the same Explorer, so no show falls between taking it off and putting it on (KD-399) |
 | Another window in front, minimised, restored or cloaked; the one over the desktop (or in front) moves, hides or closes | the `cover` thread, only while widgets are on the desktop | Looks whether an opaque app window hides the widgets' whole area (`kaleo_core::cover`). Cloaked windows, tool windows, see-through ones (overlays) and topmost ones that aren't a full-screen game don't count. If so, or if the session is locked or the screen off, the widgets' page is told it is hidden (the controller's `IsVisible`), so its clocks and readings stop; it is told otherwise as soon as they can be seen. Covering waits 500 ms for the windows to settle, uncovering doesn't. What rings or reminds is kept in the core and goes on |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |

@@ -65,6 +65,14 @@ desktop.
 - Every click is logged with what was in front, what the dock decided and
   what Windows did ("apps: click" in the log).
 
+The dock stays on top of ordinary windows, as the taskbar does. A
+maximised one fills the whole screen once the dock hides by itself, since
+the dock keeps no room then. Windows calls that busy, the word it also has
+for a game; the dock doesn't take it for one (KD-405). Another
+program can take the dock's place on top away, so the dock looks after each
+ask whether it has it, and asks again. The log says each time that it had to, with no window's name in
+it. `scripts/ci/on-top.ps1` takes the place away and looks who is there.
+
 ## Start button
 
 | Input | Start closed | Start open |
@@ -271,6 +279,13 @@ Notes, row by row:
   until its first new window shows or 10 s pass, so a slow app (Slack,
   Teams) is never started twice. Shift+click and middle click still start
   another copy. Scenario `launch-once`.
+- **Another copy of a folder**: File Explorer, Control Panel and Windows
+  Tools are folders to Windows. Started again by their app id they only
+  show the window they have, so another window of theirs is asked of
+  `explorer.exe` (`apps::folder_app`, KD-408). File Explorer's opens
+  where the user has it open, as Win+E does. A pinned shortcut to a folder
+  of the user's own opens that folder, as before. Settings has one window, as
+  in Windows. Scenario `explorer-new-window`.
 - **A window that closes as the click lands**: if the app showed windows
   when it was clicked and has none by the time the click is handled, the
   click does nothing; it never starts the app by surprise. Scenario
@@ -422,7 +437,12 @@ Notes, row by row:
   off by default. Off, the hook never touches Alt+Tab. On, Alt held and
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one
-  chosen. Tab moves on, Shift+Tab and the arrows move back and forth,
+  chosen. Most recent is by when each was last in front, not by what lies
+  on what: an always-on-top window lies over the one in use (KD-407).
+  Windows not in front since the dock started come after those, the higher
+  one first and always-on-top ones after the rest, and minimised windows
+  come last (`alt_tab::Place`). Tab moves on, Shift+Tab and the arrows
+  move back and forth,
   typing filters ("No windows match" when nothing does), with what the
   keys type on the keyboard that is on, so ü, ж and Space too, and with
   the English letters on them as well (a Russian keyboard finds
@@ -436,7 +456,8 @@ Notes, row by row:
   sends Windows a Tab and Windows' own switcher opens instead. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
-  `alt-tab-off` and `alt-tab-on`.
+  `alt-tab-off`, `alt-tab-on` and `alt-tab-always-on-top`, which has
+  Windows' own Alt+Tab take the same steps first.
 - In each box of the switcher Windows draws the window's live picture, whole
   and never enlarged, as in the dock's previews. A minimised window has no
   picture: its box holds the app's icon at 40 px. The pictures are asked for
@@ -635,7 +656,7 @@ forward yet; they come after launch (KD-290).
 - A dock that hides comes out for a file as it does for the pointer:
   the file rests at the dock's edge for the same short moment (120 ms)
   and the dock slides in, on every edge; it stays while the file is over
-  it and hides again 800 ms after the file has left, unless previews the
+  it and hides again 300 ms after the file has left, unless previews the
   drag opened hold it (`drag_hold.rs` tells the dock's hide rule of a
   drag as the page tells it of the pointer, KD-285). Seen on Windows on
   all four edges: out after 119 to 152 ms, where the plain pointer takes
