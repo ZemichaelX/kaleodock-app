@@ -21,6 +21,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 - **Contrast, from the real screenshot,** not by eye and not from the app's own values: 4.5 to 1 for text, 3 to 1 for icons and large text. The worst spot along a text counts, not its average.
 - **What stands out behind a text, measured too:** contrast alone passes a dark text over a white icon name, and nobody can read it. A name or an edge behind a text may stand out from its own surroundings by 1.3 to 1 at most. Lane 3's proof on today's pictures: a covered name 1.1, "Pin to dock" over "notes 70" 1.9.
 - **Too much glass is red as well,** so that no mend for readable text brings the solid bar back: more than 30 % over the bare desktop, a plate, or a patch where nothing lies behind.
+- **The dock over a window (KD-479, decided 27 December, 00:32):** all of its texts get the soft backing together, also those with nothing behind them, and it goes when the window goes. There that is no red patch. Over the bare desktop only a text that lies on an icon's name gets it. Right at the letters, no plate, no thicker glass for the whole bar.
 - Lane 3's round on Windows measures. What the test machines can't show, blur above all, goes to the orchestrator as a list, for the owner's PC. Menus, panels, previews and Settings blur on a real card, so there they are **NOT JUDGED** until seen, which blocks the launch too. Dock, tiles, widgets and Island count as they are.
 
 ## The table
