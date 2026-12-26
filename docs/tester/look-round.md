@@ -34,9 +34,9 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ### 26 December, 16:30: fe8b0497, tonight's branch before the mend. NOT PASSED
 
-Drawn round: 100 pictures, four sheets, all opened. No picture of it goes to the owner; this is the "before".
+Drawn round: 100 pictures, looked at on six sheets (Frost, Prism and Solid in two Scenes only). No picture of it goes to the owner; this is the "before".
 
-- **KD-443, Clear isn't clear, blocker.** Of the looks on the desktop, above 30 %: the dock 178, the resting Island 44, Next event 44, CPU 32, clock 30, music 30, weather 24, date 24. In 18 desks the dock is thinner at the start and thick from the first reveal on. Prism has the same.
+- **KD-443, Clear isn't clear, blocker.** Of the looks on the desktop, above 30 %: the dock 178 of 192; of 72 each: the resting Island 44, Next event 44, CPU 32, clock 30, music 30, weather 24, date 24. In 18 of 24 desks the dock is thinner at the start and thick from the first reveal on. Prism has the same.
 - **Next to each other, Clear, Frost and Prism are hard to tell apart in Light on a dark picture,** and next to Solid only a shade greyer. Same cause.
 - **KD-446, S3, new, lane 4, before launch:** the open Island over a light window in Light or Auto. The lines of the page run through the song's title, and the card's edge disappears. The dock got a rule against that with KD-411, the Island never did.
 - **Right:** the tone is always the one asked for. Three reveals give the same dock. With the windows gone the dock is as before. Solid is solid. Dark on dark pictures is clear and reads.
