@@ -1,6 +1,6 @@
 // The commands there are: all built in, none is typed.
 import { useEffect, useState } from "react";
-import { isFocusKey, running, load as loadFocus, save as saveFocus, start as startFocus } from "../focus";
+import { focusWidgets, keyOf as focusKeyOf, running, load as loadFocus, save as saveFocus, start as startFocus } from "../focus";
 import type { LocalCore } from "./core";
 import type { IconName } from "../../design/icons";
 import { fold } from "../../language/fold";
@@ -70,14 +70,13 @@ export const commandStore: Store<readonly CommandKey[]> = {
 
 /** Starts the Focus timer if one is out, in every window that shows it. */
 function startTimer(now: number): void {
-  const key = Object.keys(window.localStorage).find(isFocusKey);
-  const id = Number(key?.split(".").at(-1));
-  if (key === undefined || !Number.isInteger(id)) return;
+  const id = focusWidgets()[0];
+  if (id === undefined) return;
   const was = loadFocus(id, now);
   if (running(was) || was.phase !== "focus") return;
   saveFocus(id, startFocus(was, now));
   // The browser tells only the other windows.
-  window.dispatchEvent(new StorageEvent("storage", { key }));
+  window.dispatchEvent(new StorageEvent("storage", { key: focusKeyOf(id) }));
 }
 
 /** How long a tile says what came of a press, and how long a question waits. */
