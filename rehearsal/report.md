@@ -7,10 +7,11 @@ published.
 
 | Part | State |
 |---|---|
-| From the tag to the first check: keys, address, client IDs, tag, wallpapers | Gone through on 25 December, on Linux, with the scripts `release.yml` runs |
-| The build, its five files, what the program holds | Not yet. It needs a Windows run |
-| Install 1.0.0, take 1.0.1, go back from one that doesn't start | Not yet. It needs that build |
-| A PC without WebView2, with the release's installer | Not yet with this build. Proven on Windows with a test build (run 51777594914) |
+| From the tag to the first check: keys, address, client IDs, tag, wallpapers | Gone through, on Linux on 25 December and on Windows on 26 December |
+| The build, its five files, what the program holds | Green for 1.0.0 (job 160509164479) and 1.0.1 (160509164563) |
+| Install 1.0.0, and let it find and download 1.0.1 by itself | Judged and right (job 160514579155) |
+| Take 1.0.1, and go back from one that doesn't start | NOT JUDGED. The job is red: its right-click for Settings hit the pinned clock widget. The check is mended, and needs a second run |
+| A PC without WebView2, with the release's installer | Green (job 160514579100) |
 
 To start the rest: push a commit to `lane-5/launch-rehearsal` whose message begins with
 `[rehearse]`. It takes two Windows builds and two test jobs. The Lead says when.
@@ -27,6 +28,20 @@ To start the rest: push a commit to `lane-5/launch-rehearsal` whose message begi
 | Everything set | "1.0.0 has all it needs", and that it will be unsigned without a certificate |
 | Microsoft's and SSL.com's downloads | CodeSignTool is still there with the SHA-256 the build expects |
 
+## What the Windows run showed
+
+Run 51915065107, 26 December.
+
+| Looked at | What it showed |
+|---|---|
+| The five files | `KaleoDock-Setup.exe`, `KaleoDock_1.0.0_x64-setup.exe`, its `.sig`, `latest.json`, `SHA256SUMS.txt`. The installer is 8.0 MB |
+| The program | Version 1.0.0, not signed, holds the keys, the address and the client IDs. The update passes the app's own check |
+| Time of the build | 16 minutes for 1.0.0, 11 for 1.0.1 |
+| Install | 11.6 s, with the settings that were there |
+| The look for an update | 121 s after the start. It asks for `latest.json` and the installer, and names neither version nor PC. Nothing installs by itself |
+| Without WebView2, offline | It says what is missing. Cancel installs nothing, Retry goes on once online: 62 s, 276 MB |
+| WebView2 removed later | The app says so 0.2 s after the start, and the taskbar is there |
+
 ## Faults found
 
 | Fault | State |
@@ -41,6 +56,7 @@ To start the rest: push a commit to `lane-5/launch-rehearsal` whose message begi
 | WebView2 was fetched unprotected, with no Retry | Fixed |
 | The app without WebView2 said nothing useful | Fixed, proven on Windows |
 | The site's list made the key pair after the installer | Fixed |
+| The rehearsal's own check took a pinned widget for the dock's empty glass | Fixed, waits for a run. The usual update test never met it: the old version it starts from could not pin that widget |
 | `release.yml` isn't on `main` | Open. The pull request into `main` that the Lead makes for 1.0.0 brings it. Until then no tag builds anything |
 
 The two lists fit: every step of the site's list that the app's list names is there under
@@ -72,4 +88,4 @@ The site's "about 30 seconds" doesn't hold for a PC without WebView2.
 
 ## Still to fill in
 
-- Minutes of the release build, in `docs/launch-day-app.md` ("Not timed yet, count on 60").
+- Taking 1.0.1 and going back: a second run of the Windows part.
