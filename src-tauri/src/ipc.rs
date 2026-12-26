@@ -7893,6 +7893,15 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::dock::pointer(&app, active);
 }
 
+/// The user is using this page (`src/used.ts`): a key, a press, the wheel or
+/// the pointer moving over it. Memory goes back 10 s after the last use.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_used<R: Runtime>(app: AppHandle<R>) {
+    crate::memory::used(&app);
+}
+
 /// What the dock draws beyond its glass, into the room for magnified
 /// icons: the window shows and takes the pointer only there and on the
 /// glass, so a click in the clear room above the icons reaches the window
@@ -8223,6 +8232,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_clear,
         shelf_drag,
         page_fault,
+        page_used::<tauri::Wry>,
         save_widget,
         saved_widgets,
         unsaved_widgets,

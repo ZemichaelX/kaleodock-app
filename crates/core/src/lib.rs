@@ -70,6 +70,7 @@ pub mod taskbar;
 pub mod taskbar_hold;
 pub mod tokens;
 pub mod tone;
+pub mod tone_kept;
 pub mod tracker;
 pub mod tray;
 pub mod tray_pictures;

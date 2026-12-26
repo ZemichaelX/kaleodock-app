@@ -426,6 +426,11 @@ export const commands = {
 	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
 	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
 	/**
+	 *  The user is using this page (`src/used.ts`): a key, a press, the wheel or
+	 *  the pointer moving over it. Memory goes back 10 s after the last use.
+	 */
+	pageUsed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("page_used", undefined, options),
+	/**
 	 *  Keeps a copy of what a widget saved in the page's storage, which can't
 	 *  say when the disk is full. No value takes it away.
 	 */

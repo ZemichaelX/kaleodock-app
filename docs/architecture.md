@@ -488,6 +488,12 @@ process far more than this VM's software renderer does. So, from step 3:
   memory at 45 s and 10 min by process, and prints one line starting
   `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
   Windows PowerShell 5.1.
+- **Which step costs what** (KD-406): `memory.ps1 -Steps` says what to
+  click, reads every process after it and again once the dock was left
+  alone, and after the pointer was on the dock once, twice over, and
+  prints one line starting `KALEO-MEMORY-STEPS v1`.
+  `scripts/ci/memory-steps.ps1` does the same steps by itself in the
+  Performance job, three rounds and once by key alone.
 - **CI catches growth at Normal.** The perf job also measures with the trim
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
   the memory at 45 s and the commit after use (the middle reading from 75 to
@@ -562,6 +568,17 @@ at d67e98a, in MB by process:
   the design tokens the app doesn't use (no change for either).
 
 What the numbers decided:
+- **Low 10 s after the last use of any of Kaleo's windows** (KD-406,
+  `src-tauri/src/memory.rs`). Low trims once, and until then only the
+  pointer leaving the dock set it: what a Scene's key, Settings or a widget
+  brought back stayed until the pointer next came to the dock. Now a window
+  shown or hidden, a key, press, wheel or pointer move in a page and a
+  switched Scene each start the wait again, and put web views at Low back
+  at Normal, so the next Low is a change and not the level they have. While
+  the pointer is on the dock, a menu, panel, search or previews are open or
+  a drag is on, nothing goes Low. One timer runs from the last use, and none
+  once all is Low. What it gives back is still to be measured on Windows
+  (`scripts/ci/memory-steps.ps1`, by key alone).
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
   waits. Low gives it back, and the first hover after idle is as quick as on a
@@ -919,6 +936,33 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
 5. The tone goes to every web view as its `prefers-color-scheme`
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
    scheme), so the CSS is unchanged, and to the native shadow.
+
+**The ink is kept from one start to the next (KD-357).** A run's first read
+of the wallpaper's pixels takes about a second while the web view starts
+(`pixels_read=1169` of `picture_ms=1171`, run 51843048295), and until it
+ended the dock had the ink of Windows' app theme: drawn at 749 ms, its text
+flipped at 1637 ms. So the tone thread writes the pick to `tone.json` in the
+app's folder (`kaleo_core::tone_kept`, tested), with what it was picked for:
+the app's build, a hash of the wallpaper's path (never the path), the file's
+date, the fit, the background colour, the dock's screen, Windows' app theme,
+the glass style, the Scene, and whether the surfaces are solid. It holds the
+desk's ink and the dock's own, which is the other one where the dock's texts
+can't be read in the desk's.
+
+- When the dock is first placed the thread asks Windows what it shows, a few
+  milliseconds, and where all of it is as the file says the dock starts in
+  the kept inks, before the picture is read. Only on Auto: a tone the user
+  chose wins as before.
+- The first look always runs. It confirms the inks or corrects them, and a
+  correction is logged once (`tone: kept ink corrected`).
+- A file that is missing, cut off, of another shape or from another build is
+  no pick: the start is as it was before.
+- The file is written on the tone thread, only when the pick or what it was
+  made for changes. A wallpaper that could not be read is no pick to keep.
+- Where no kept ink is likely to hold (a first start, a new wallpaper), the
+  thread reads the wallpaper as it starts, before the dock is placed: the
+  same work, a little earlier.
+- Uninstall deletes `tone.json`, also where the user keeps their settings.
 
 A thread does the reading. It sleeps on a channel and is woken when the dock
 is placed somewhere new (start, a display or monitor change, a new size) and
