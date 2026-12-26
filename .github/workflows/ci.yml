@@ -76,7 +76,7 @@ on:
         type: boolean
         default: false
       on_desktop:
-        description: "With build_only: also the check that the widgets stay when Windows shows the desktop (widgets-on-desktop.ps1), and no other Windows job"
+        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
         type: boolean
         default: false
 
@@ -922,7 +922,7 @@ jobs:
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
     needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1713,7 +1713,7 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.build_only && !inputs.design_only && needs.island-scope.outputs.run == 'true' }}
+    if: ${{ !inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
