@@ -970,3 +970,10 @@ Each finding held against the code of a6c0bf9f:
 3. **The words behind still show.** Over a flat dark window with text no thicker glass comes; the order asks that the dock's text reads and the words behind it don't (with KD-411's icon names).
 
 **KD-408's mend, lane 3, [#432](https://github.com/ZemichaelX/kaleodock-app/pull/432) at 16fe8df0:** read, right (the Lead read it too). Only a wish for another window goes through explorer.exe, for File Explorer, Control Panel and Windows Tools; a plain click, administrator starts and pins to a folder of their own stay as they are. 30 tests of the part pass here. Its scenario explorer-new-window hasn't run on Windows; a second Windows Tools window has been seen nowhere yet.
+
+**KD-405 and KD-414, lane 2, read and right, neither run on Windows:**
+
+- **[#430](https://github.com/ZemichaelX/kaleodock-app/pull/430) at b23eb461 (KD-405):** "busy" no longer counts when only ordinary maximised windows or clear overlays fill a screen; a game, F11 in a browser, or nothing that can be named still counts. The read-back stays as the net under it. The new Windows case gives the word "busy" itself, over a maximised window with its own title bar, and has to go red with the old rule put back.
+- **NOT JUDGED there:** a Store app in full screen (Media Player, F11). Lane 2 added a guard by a guess: a Store window that ends exactly at the screen's edges still counts. The log line "Windows' own full-screen answer" now says what fills the screen, so one film on the owner's PC settles it (line 85).
+- **[#433](https://github.com/ZemichaelX/kaleodock-app/pull/433) at d8bc837a (KD-414):** 300 ms in place of 800, the return stays at 800. An app's menu can take up to 650 ms to open, so the right click now holds the dock until the menu is there. Two new cases, icon to menu and icon to previews.
+- The two together: 94 tests of these parts pass here.
