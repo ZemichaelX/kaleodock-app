@@ -19,7 +19,7 @@
 #   tiles      in the dark tone with the tray down to its glyphs (as on the
 #              owner's PC), each tile opened with the pointer left on it;
 #   menus      File Explorer's tall menu right after the clock's short one,
-#              six times (KD-437): its rows where they end in every frame;
+#              six times (KD-438): its rows where they end in every frame;
 #   left edge  the dock on the left, 20 crossings of its side;
 #   opening    the notifications panel opened six times while Windows'
 #              answer takes 600 ms and is long, then the Control Center,
@@ -480,7 +480,7 @@ function Test-MenuCorners([string]$Scenario) {
     Start-Sleep -Milliseconds 400
 }
 
-# A tall menu right after a short one, from the screen (KD-437): both are
+# A tall menu right after a short one, from the screen (KD-438): both are
 # drawn in one window, and a page that hasn't its new size yet has the rows
 # somewhere else. File Explorer's menu opens after the clock's, and every
 # frame of it has to be between what was there before and what it ends as:
@@ -536,9 +536,11 @@ function Watch-MenuAfterMenu([int]$N) {
             if ($off -gt 24) { $wrong++ }
             if ($off -gt $worst) { $worst = $off; $worstAt = $i }
         }
-        if ((Read-LogSince $at) -match 'menus: revealed before the UI answered') { Found 'menu late' $scenario 'its page did not say it was drawn in time' $rec $shots $first $crop }
+        $log = Read-LogSince $at
+        $took = [regex]::Match($log, '(?m)menus: revealed\b.*\bms=(\d+)').Groups[1].Value
+        if ($log -match 'menus: revealed before the UI answered') { Found 'menu late' $scenario 'its page did not say it was drawn in time' $rec $shots $first $crop }
         if ($wrong) { Found 'menu jump' $scenario "its rows stand elsewhere in $wrong frames, worst $(($shots[$worstAt].At - $shots[$first].At).ToString('0')) ms after its first (off by $($worst.ToString('0')) of 255)" $rec $shots $worstAt $crop }
-        Note "- $scenario`: $($end[3] - $end[1]) px after $($short.Bottom - $short.Top), $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, drawn off by at most $($worst.ToString('0'))"
+        Note "- $scenario`: $($end[3] - $end[1]) px after $($short.Bottom - $short.Top), $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, drawn off by at most $($worst.ToString('0')), on the screen $(if ($took) { "$took ms after it was asked for by the app's log" } else { "after a time this build doesn't log" })"
         if ($N -eq 1) { Write-Crop $rec $shots[$last] $crop[0] $crop[1] $crop[2] $crop[3] 'menu-after-menu' }
     } finally { $rec.Dispose() }
     Send-Keys @(0x1B)
@@ -1635,7 +1637,7 @@ $groups = [ordered]@{
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
-    'a menu whose rows stand elsewhere at first (KD-437)' = { $_.Kind -like 'menu*' }
+    'a menu whose rows stand elsewhere at first (KD-438)' = { $_.Kind -like 'menu*' }
     '6. the dock on the wrong edge while it moves' = { $_.Kind -eq 'edge change' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
@@ -1671,7 +1673,7 @@ if ($Expect -eq 'caught') {
     $corners = '5. pale bar at the top corners (KD-007)'
     # 787ee74 knows no edge but the bottom.
     $edges = '6. the dock on the wrong edge while it moves'
-    $menus = 'a menu whose rows stand elsewhere at first (KD-437)'
+    $menus = 'a menu whose rows stand elsewhere at first (KD-438)'
     $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $menus -and $_ -ne $edges -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
