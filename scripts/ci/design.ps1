@@ -2128,6 +2128,135 @@ function Test-FirstTone {
     Set-DisplayScale 100
 }
 
+# One start of the test build with its full tray, looked at from the moment
+# the dock is seen and for five seconds: the brightness of its glass at each
+# look, and what the dock logged. The dock is closed again.
+function Watch-StartLooks([string]$Bench, [string]$Shot) {
+    # Only the last line's object leaves this function.
+    Move-Pointer 0 0 | Out-Null
+    $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+    $at = Get-LogLength
+    $run = Start-Dock $Bench 'renderer-limit'
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+    $looks = [System.Collections.Generic.List[object]]::new()
+    try {
+        $bright = Get-GlassBrightness 1.0
+        if ($null -ne $bright) { $looks.Add(@{ Ms = 0; Bright = $bright }) }
+        Save-Dock "$Shot-a-first" | Out-Null
+        while ($watch.ElapsedMilliseconds -lt 5000) {
+            $ms = $watch.ElapsedMilliseconds
+            $bright = Get-GlassBrightness 1.0
+            if ($null -ne $bright) { $looks.Add(@{ Ms = $ms; Bright = $bright }) }
+            Start-Sleep -Milliseconds 100
+        }
+        Save-Dock "$Shot-b-five-seconds-later" | Out-Null
+    } finally {
+        Stop-Dock $Bench $run.Process | Out-Null
+    }
+    $log = [string](Read-LogSince $at)
+    @($log -split "`n" | Where-Object { $_ -match "tone: |glass: the dock's look|drawn_on_screen" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $tones = [regex]::Matches($log, "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark)")
+    $tone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
+    # A change of ink moves the glass by 100 of 255 and more; nothing else
+    # in these five seconds moves it by 30.
+    $other = @()
+    if ($looks.Count) {
+        $last = $looks[$looks.Count - 1].Bright
+        $other = @($looks | Where-Object { [Math]::Abs($_.Bright - $last) -gt 30 })
+    }
+    $seen = "$($looks.Count) looks, brightness $(if ($looks.Count) { "$([int]$looks[0].Bright) at first and $([int]$looks[$looks.Count - 1].Bright) at the end" } else { 'never read' })"
+    if ($other.Count) { $seen += ", $($other.Count) in another ink until $($other[$other.Count - 1].Ms) ms" }
+    return [pscustomobject]@{
+        Looks = $looks.Count
+        Other = $other.Count
+        Seen = $seen
+        Tone = $tone
+        Log = $log
+        Started = $log.IndexOf('tone: the dock starts in the ink it picked last time')
+        Drawn = $log.IndexOf('step="drawn_on_screen"')
+        Corrected = $log.Contains('tone: kept ink corrected')
+    }
+}
+
+# KD-357: the dock starts in the ink it picked last time. Until its first
+# look at the wallpaper ended the dock had the ink of Windows' app theme,
+# for about a second where that is not the wallpaper's (run 51843048295:
+# drawn at 749 ms, the wallpaper's ink at 1637 ms). Test-FirstTone can't see
+# it: there Windows' theme is the wallpaper's tone. Here it is the other
+# one, the dark wallpaper with Windows' apps in light mode.
+# The first start has no tone.json and writes one; what it showed is
+# printed and not judged, that start is as it always was. From the second
+# start's first picture on the glass must not change, the log must say the
+# dock started in the kept ink before it was drawn, and never that the ink
+# was corrected. Then, with the dock closed each time: another wallpaper,
+# and a broken file. Neither may be used, and each start writes a good file.
+function Test-KeptInk {
+    $script:prefix = '100-kept-ink'
+    if (-not $BenchDir) { Write-NotJudged "$script:prefix the dock starts in the ink it picked last time: no bench build given"; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $kept = Join-Path $script:DataDir 'tone.json'
+    $wasWallpaper = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+    $wasLight = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    Write-Host "== The dock starts in the ink it picked last time (KD-357)"
+    Set-DisplayScale 100
+    $dark = New-Wallpaper 'dark'
+    Set-Wallpaper $dark
+    Set-AppTheme 'light'
+    Remove-Item $kept -ErrorAction SilentlyContinue
+    try {
+        $first = Watch-StartLooks $bench 'first-start' | Select-Object -Last 1
+        Write-Host "  first start, nothing kept: $($first.Seen)"
+        Assert ($first.Started -lt 0) "$script:prefix a start with no tone.json starts as it always did"
+        Assert ($first.Tone -eq 'Dark') "$script:prefix the first start ends Dark over the dark wallpaper (logged: $($first.Tone))"
+        Assert (Test-Path $kept) "$script:prefix the first start writes tone.json"
+        if (-not (Test-Path $kept)) { return }
+        $text = Get-Content $kept -Raw
+        Write-Host "  tone.json: $($text -replace '\s+', ' ')"
+        $names = @(@('wallpaper-dark', '.bmp', ':\', $env:USERNAME) | Where-Object { $_ -and $text.Contains($_) })
+        Assert ($names.Count -eq 0) "$script:prefix tone.json names no folder and no picture ($($names -join ', '))"
+
+        $second = Watch-StartLooks $bench 'second-start' | Select-Object -Last 1
+        Write-Host "  second start: $($second.Seen)"
+        Assert ($second.Started -ge 0 -and $second.Drawn -ge 0 -and $second.Started -lt $second.Drawn) "$script:prefix the second start takes the kept ink before the dock is drawn"
+        Assert (-not $second.Corrected) "$script:prefix the second start's first look confirms the kept ink"
+        Assert ($second.Tone -eq 'Dark') "$script:prefix the second start ends Dark (logged: $($second.Tone))"
+        if ($second.Looks -lt 10) {
+            Write-NotJudged "$script:prefix the second start's glass keeps one ink from its first picture: seen $($second.Looks) time(s) in 5 s"
+        } else {
+            Assert ($second.Other -eq 0) "$script:prefix the second start's glass keeps one ink from its first picture ($($second.Seen))"
+        }
+        # The pictures prove the mend only where the first start showed the
+        # change of ink it mends.
+        if ($first.Other -eq 0) {
+            Write-NotJudged "$script:prefix the change of ink at a first start was not seen on this machine (its first look ended before the dock was seen), so the second start's pictures alone show no difference"
+        }
+
+        Set-Wallpaper (New-Wallpaper 'light')
+        Set-AppTheme 'dark'
+        $third = Watch-StartLooks $bench 'another-wallpaper' | Select-Object -Last 1
+        Write-Host "  another wallpaper and theme: $($third.Seen)"
+        Assert ($third.Started -lt 0) "$script:prefix a pick for another wallpaper is not used"
+        Assert ($third.Tone -eq 'Light') "$script:prefix that start ends Light over the light wallpaper (logged: $($third.Tone))"
+        $rewritten = Get-Content $kept -Raw
+        Assert ($rewritten -ne $text -and $rewritten -cmatch '"dark":\s*false') "$script:prefix tone.json holds the new pick"
+
+        Set-Content -Path $kept -Value '{ "pickedFor": { "app"' -Encoding utf8NoBOM
+        $fourth = Watch-StartLooks $bench 'broken-file' | Select-Object -Last 1
+        Write-Host "  a tone.json cut off: $($fourth.Seen)"
+        Assert ($fourth.Started -lt 0) "$script:prefix a broken tone.json is not used"
+        Assert ($fourth.Tone -eq 'Light') "$script:prefix that start ends Light (logged: $($fourth.Tone))"
+        $mended = $null
+        try { $mended = Get-Content $kept -Raw | ConvertFrom-Json } catch { $mended = $null }
+        Assert ($null -ne $mended -and $mended.dark -eq $false) "$script:prefix that start writes a good tone.json again"
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
+        Set-AppTheme $(if ($wasLight -eq 0) { 'dark' } else { 'light' })
+    }
+}
+
 # The tiles in each state Figma draws (425:22901), from the bench build's
 # KALEO_TRAY_SAMPLE, over both wallpapers; then solid with transparency
 # effects off; the battery's and the sound's tooltips; then the clock's
@@ -4992,6 +5121,8 @@ try {
     Test-WallpaperTone
     Save-Looks
     Test-FirstTone
+    Save-Looks
+    Test-KeptInk
     Save-Looks
     Test-PopupTone
     Save-Looks
