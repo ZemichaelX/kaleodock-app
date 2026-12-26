@@ -987,13 +987,15 @@ windows is read on what the screen shows at its place
   for what is there. A reveal that begins while the glass is still on its way
   out reads nothing and keeps its look, so the dock is never in its own
   picture. What was read is never logged, kept or written.
-- **Words behind it.** Where what was read has something to read in it (a
-  window's words, the names of the desktop's icons: six or more looks that
-  stand out 2:1 from the 16 DIP around them), the dock takes at least the
-  glass it has over what it can't read at all, about three quarters of
-  glass/guard, as the Island has over windows. Its text reads and the words
-  behind it are left at about 2:1. A flat place gets none for that, and on
-  the bare desktop the wallpaper's own detail is taken off first.
+- **Words behind it.** Where a window is there and has something to read in it
+  (six or more looks that stand out 2:1 from the 16 DIP around them), the dock
+  takes at least the glass it has over what it can't read at all, about three
+  quarters of glass/guard, as the Island has over windows. Its text reads and
+  the words behind it are left at about 2:1. A flat place gets none for that.
+- **On the desktop, Clear is clear** (KD-443,
+  `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
+  read on the wallpaper alone: the names of the desktop's icons pick no tone
+  and add no glass.
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of
@@ -1041,15 +1043,24 @@ from what is behind it: that tone was picked for what shows through). Popups hav
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one
-they get. Where its ink would fall under 4.5:1 the Island and the toast take
-glass/guard over the style's fill, if any of 8 by 5 cells of the wallpaper
-needs it.
+they get.
+
+**On the desktop, Clear is clear** (KD-443). With no window behind it, a
+surface in Clear or Prism (the dock, a widget, the closed Island) never
+becomes a plate, whatever the wallpaper, the icons, the Scene or the tone. It
+starts at the style's own fill and gets more of glass/guard's colour in steps
+of 1%, for its texts only and to 30% at most (`DESKTOP_MOST`); a mark in the
+accent never asks for more. A wallpaper that can't be read is no reason for
+more either. Each surface with more than its style's own fill says so in one
+log line: which one, how much, and which text asked (its ink and its place).
+Over a window, in the open Island and in popups the glass that reads there
+stays, and Frost and Solid are as they were.
 
 **What can be read decides** (`kaleo_core::glass`, `text_look`). The dock,
 each widget and each popup is judged by its own texts (`glass/texts.rs`,
 written by `scripts/readable.mjs` from the tests' own faces) over what is
 behind it: the desk's tone, then on Auto the other one, then as little
-glass/guard as it takes. Popups read the screen and lie on Windows' blur, so
+glass/guard as it takes (on the desktop within the limit above). Popups read the screen and lie on Windows' blur, so
 each text needs 4.5:1 on every 16 DIP average behind them. The dock and the
 widgets are judged line by line, by how bright the wallpaper in the line's box
 is on the screen, through the glass: the middle must give 4.5:1, and the 5th

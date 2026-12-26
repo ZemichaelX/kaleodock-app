@@ -27,7 +27,8 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper, dock_tone,
-    dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins, widget_looks,
+    dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins, wallpaper_in,
+    widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -99,16 +100,12 @@ impl From<ToneName> for ToneChoice {
 #[serde(rename_all = "camelCase")]
 pub struct GlassView {
     pub style: GlassName,
-    /// The user picked the tone: where a popup, the Island or the toast needs
-    /// glass/guard, the guard lies over the style's own fill
-    /// (`Fills::guarded`).
+    /// The user picked the tone.
     pub asked: bool,
     /// How much of glass/guard's colour the dock needs, in percent; 0 is the
-    /// style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
-    /// says for itself.
+    /// style's own fill. Each widget (`WidgetLook`) and popup, the Island
+    /// and the toast (`GlassLook`) say for themselves.
     pub guard_dock: u8,
-    /// The Island and the toast need glass/guard.
-    pub guard_desk: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -149,7 +146,6 @@ pub fn read_glass() -> GlassView {
             style: GlassName::Clear,
             asked: false,
             guard_dock: 0,
-            guard_desk: false,
             frost: 0,
         }
     }
@@ -180,10 +176,10 @@ mod win {
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
         Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
-        Surface, TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
+        Surface, TextLook, ToneChoice, Well, fine_size, frost, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
-    use kaleo_core::tone::{Placement, Tone};
+    use kaleo_core::tone::{Linear, Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
     use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
@@ -215,7 +211,6 @@ mod win {
         settings: GlassSettings,
         /// The Scene that is on, whose accent the pages draw (`data-scene`).
         scene: &'static str,
-        guard_desk: bool,
         picture: Option<Blurred>,
         /// How many pictures there have been; never 0 while there is one.
         pictures: u32,
@@ -235,6 +230,8 @@ mod win {
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
         widgets: Looks<Vec<InTone>>,
+        /// The widgets with more glass than the style's own, as last logged.
+        thicker: Vec<(Surface, TextLook)>,
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
@@ -243,7 +240,6 @@ mod win {
             tone: ToneChoice::Auto,
         },
         scene: DESKTOP_MODE,
-        guard_desk: false,
         picture: None,
         pictures: 0,
         desk: None,
@@ -260,6 +256,7 @@ mod win {
         dock_plain: None,
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
+        thicker: Vec::new(),
     });
 
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
@@ -322,7 +319,6 @@ mod win {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
-                guard_desk: self.guard_desk,
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -363,8 +359,7 @@ mod win {
     }
 
     /// The tone thread looked at the wallpaper `sampler` holds: the desk is
-    /// in `tone`, with the dock's glass at `dock` on `monitor`. The pages hear
-    /// what that changed for the surfaces that move. `true` where the dock and
+    /// in `tone`, with the dock's glass at `dock` on `monitor`. `true` where the dock and
     /// the widgets are to look again ([`settle_dock`], [`widget_looks`]).
     pub fn looked(
         app: &AppHandle,
@@ -372,17 +367,8 @@ mod win {
         monitor: Rect,
         dock: Rect,
         tone: Tone,
-        apps_dark: bool,
     ) -> bool {
         let glass = settings();
-        // Auto never guards them, so it needn't look.
-        let guard_desk = glass.tone != ToneChoice::Auto && {
-            let cells = sampler.last().map(|(shown, picture)| {
-                let placement = placement(shown, picture, monitor, wallpaper::desktop());
-                screen_cells(picture.map(small), &placement, shown.background)
-            });
-            desk_guard(glass, &cells.unwrap_or_default(), apps_dark)
-        };
         let source = source(sampler, monitor, glass.style);
         let known = with(|state| {
             let (desk, made_from) = state.desk.as_ref()?;
@@ -409,7 +395,6 @@ mod win {
             let before = state.view();
             // One may have come on since.
             desk.scene = state.scene;
-            state.guard_desk = guard_desk;
             if !same {
                 state.pictures += u32::from(drawn.is_some());
                 state.picture = drawn;
@@ -435,7 +420,7 @@ mod win {
             (before, state.view(), changed || moved)
         });
         if before != after {
-            debug!(guard_desk, frost = after.frost, "glass: the pages follow");
+            debug!(frost = after.frost, "glass: the pages follow");
             tell(app, after);
         }
         again
@@ -455,7 +440,11 @@ mod win {
                     shows: Shows::Dock(state.docked.clone(), state.tray),
                     area: state.dock_area,
                 };
-                let looks = state.dock.of(vec![dock.clone()], |dock| desk.look(dock));
+                let looks = state.dock.of(vec![dock.clone()], |dock| {
+                    let look = desk.look(dock);
+                    say_thicker(desk, dock, look);
+                    look
+                });
                 state.dock_plain = looks.first().copied();
                 // Frost with its picture draws the wallpaper, whatever
                 // lies behind the dock.
@@ -547,21 +536,49 @@ mod win {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
             };
+            let placed = widgets.clone();
             let each = state.widgets.of(widgets, |widget| {
                 let looks = desk.look_in_each(widget);
                 debug!(?widget, ?looks, "glass: a widget's look in each tone");
                 looks
             });
             let looks = together(&each);
+            let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
+                .filter(|(_, look)| look.guard.is_some())
+                .collect();
+            for (widget, look) in &thicker {
+                if !state.thicker.contains(&(widget.clone(), *look)) {
+                    say_thicker(desk, widget, *look);
+                }
+            }
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,
             };
+            state.thicker = thicker;
             looks
                 .into_iter()
                 .map(|look| (look != plain).then_some(look))
                 .collect()
         })
+    }
+
+    /// The wallpaper's colours in `area` (physical pixels), without the
+    /// icons on it: what the closed Island is read on on the bare desktop
+    /// (KD-443). `None` where it could not be read, or is not looked at.
+    pub fn wallpaper_in(area: Rect) -> Option<Vec<Linear>> {
+        with(|state| state.desk.as_ref()?.0.ground.as_ref()?.colours_in(area))
+    }
+
+    /// Says which surface on the desktop has more glass than its style's
+    /// own, how much, and which of its texts asked for it (KD-443).
+    fn say_thicker(desk: &Desk, surface: &Surface, look: TextLook) {
+        let Some(percent) = look.guard else {
+            return;
+        };
+        let asked = desk.asked_by(surface, look);
+        let read = desk.ground.is_some();
+        info!(shows = ?surface.shows, percent, tone = ?look.tone, ?asked, read, "glass: more than the style's own on the desktop");
     }
 
     fn cells(sampler: &Sampler, source: &Source) -> Ground {
