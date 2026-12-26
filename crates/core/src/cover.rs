@@ -78,21 +78,26 @@ const fn has_a_frame(style: u32) -> bool {
 
 /// Whether a window that covers `screen` and isn't maximised is an ordinary
 /// one all the same, only as big as the screen: Snipping Tool with a video,
-/// while the dock keeps no room (KD-469). `window` is its box with the
-/// resize border, which can't be seen and hangs over the screen's sides and
-/// its lower edge then, with the title bar still on the screen.
+/// while the dock keeps no room (KD-469). It has a frame, its title bar is
+/// on the screen, and Windows keeps a border at its sides and its lower
+/// edge: `window`, its box, is larger there than `inner`, what it shows and
+/// draws itself. On Windows 10 and 11 nobody sees that border, and it hangs
+/// over the screen's edges. The border tells, not the hanging over: what is
+/// seen of a window may end [`SHORT`] of the edges and still cover them.
 ///
-/// An app in full screen makes its box the screen's own, also where it
-/// keeps the style of a window (a Store app's film may). An old game in a
-/// "borderless" mode may push its title bar off the screen instead. Both
-/// have the screen.
+/// An app in full screen draws all of its box. One whose box is the
+/// screen's own is taken for that whatever its style and its border (a
+/// Store app's film may keep both; nobody has read it there yet). An old
+/// game in a "borderless" mode may push its title bar off the screen
+/// instead. These have the screen.
 #[must_use]
-pub fn ordinary_size(style: u32, window: Rect, screen: Rect) -> bool {
+pub fn ordinary_size(style: u32, window: Rect, inner: Rect, screen: Rect) -> bool {
     has_a_frame(style)
-        && window.top >= screen.top
-        && window.left < screen.left
-        && window.right > screen.right
-        && window.bottom > screen.bottom
+        && window != screen
+        && window.top >= screen.top - SHORT
+        && window.left < inner.left
+        && window.right > inner.right
+        && window.bottom > inner.bottom
 }
 
 /// Whether Windows' own word that a full-screen app is in front counts for
@@ -1007,46 +1012,87 @@ mod tests {
         assert!(!app_has_screen([discord], SCREEN));
     }
 
-    /// KD-469, the owner's PC: Snipping Tool with a video was as big as the
-    /// screen without being maximised. Under a clear overlay the dock took
-    /// it for a full-screen app and couldn't be brought out.
+    /// A window's box with Windows' border, `border` pixels at its sides and
+    /// its lower edge, round what it shows and draws itself.
+    const fn bordered(inner: Rect, border: i32) -> Rect {
+        rect(
+            inner.left - border,
+            inner.top,
+            inner.right + border,
+            inner.bottom + border,
+        )
+    }
+
+    /// KD-469, the owner's PC, by its log: Snipping Tool with a video (style
+    /// 0x14cf0000, not maximised, not "to the edges") covered the screen, an
+    /// ordinary maximised window behind it and a clear overlay above. The
+    /// dock took it for a full-screen app and couldn't be brought out.
     #[test]
     fn a_window_as_big_as_the_screen_is_an_ordinary_one() {
         const SNIPPING_TOOL: u32 = 0x14CF_0000;
-        // Its resize border, 7 px at 100 %, hangs over; nobody sees it.
-        let over = rect(-7, 0, 1927, 1087);
-        assert!(ordinary_size(SNIPPING_TOOL, over, SCREEN));
-        let video = Seen {
-            ordinary: ordinary_size(SNIPPING_TOOL, over, SCREEN),
-            ..seen(SCREEN)
-        };
-        let overlay = Seen {
-            topmost: true,
-            clear: true,
-            ..seen(SCREEN)
-        };
-        assert!(!app_has_screen([overlay, video], SCREEN));
-        // Windows says "busy" for the overlay's sake.
-        let filler = Filler {
-            ordinary: video.ordinary,
-            ..GAME
-        };
-        assert!(!busy(&[OVERLAY, filler]));
+        const BEHIND: u32 = 0x17CF_0000;
+        // What is seen of it ends at the edges, or as far short of them or
+        // over them as still counts as covering the screen.
+        for (inner, border) in [
+            (SCREEN, 7),
+            (SCREEN, 9),
+            (rect(1, 1, 1919, 1079), 7),
+            (rect(2, 2, 1918, 1078), 7),
+            (rect(-1, -1, 1921, 1081), 7),
+            // A border one can see, so the box itself is short of the edges.
+            (rect(2, 0, 1918, 1078), 1),
+        ] {
+            let ordinary = ordinary_size(SNIPPING_TOOL, bordered(inner, border), inner, SCREEN);
+            assert!(ordinary, "{inner:?} {border}");
+            let video = Seen {
+                ordinary,
+                ..seen(inner)
+            };
+            let behind = Seen {
+                ordinary: ordinary_maximised(true, BEHIND),
+                ..seen(SCREEN)
+            };
+            let overlay = Seen {
+                topmost: true,
+                clear: true,
+                ..seen(SCREEN)
+            };
+            assert!(!app_has_screen([overlay, video, behind], SCREEN));
+            // Windows says "busy" for the overlay's sake.
+            let filler = Filler { ordinary, ..GAME };
+            assert!(!busy(&[OVERLAY, filler, MAXIMISED]));
+        }
         // On a second screen, left of the first.
         let left = rect(-1920, 0, 0, 1080);
-        assert!(ordinary_size(SNIPPING_TOOL, rect(-1927, 0, 7, 1087), left));
+        assert!(ordinary_size(SNIPPING_TOOL, bordered(left, 7), left, left));
     }
 
     /// The same style on an app that does have the screen.
     #[test]
     fn a_full_screen_app_that_keeps_its_windows_style_has_the_screen() {
         const FRAMED: u32 = 0x14CF_0000;
-        // A Store app's film: its box is the screen's.
-        assert!(!ordinary_size(FRAMED, SCREEN, SCREEN));
+        // It draws all of its box: to the edges, a pixel short, a bit over.
+        for all in [
+            SCREEN,
+            rect(0, 0, 1920, 1079),
+            rect(-1, -1, 1921, 1081),
+            rect(-7, 0, 1927, 1087),
+        ] {
+            assert!(!ordinary_size(FRAMED, all, all, SCREEN), "{all:?}");
+        }
+        // A Store app's film, whose frame may keep its border.
+        assert!(!ordinary_size(
+            FRAMED,
+            SCREEN,
+            rect(7, 0, 1913, 1073),
+            SCREEN
+        ));
         // A game with its title bar pushed above the screen.
-        assert!(!ordinary_size(FRAMED, rect(-8, -31, 1928, 1088), SCREEN));
-        // Borderless, a little over the edges.
-        assert!(!ordinary_size(0x9400_0000, rect(-7, 0, 1927, 1087), SCREEN));
+        let pushed = rect(-8, -31, 1928, 1088);
+        assert!(!ordinary_size(FRAMED, pushed, SCREEN, SCREEN));
+        // No frame.
+        let over = bordered(SCREEN, 7);
+        assert!(!ordinary_size(0x9400_0000, over, SCREEN, SCREEN));
     }
 
     #[test]

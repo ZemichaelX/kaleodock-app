@@ -22,10 +22,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE,
-    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetSystemMetrics,
+    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetSystemMetrics, GetWindowInfo,
     GetWindowLongPtrW, GetWindowThreadProcessId, IsZoomed, KillTimer,
     LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE,
-    PeekMessageW, PostThreadMessageW, SM_CMONITORS, SetTimer, WINEVENT_OUTOFCONTEXT,
+    PeekMessageW, PostThreadMessageW, SM_CMONITORS, SetTimer, WINDOWINFO, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::apps;
 use super::desktop_layer;
 use super::monitor;
+use super::monitor::from_win;
 use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
 use crate::cover::{
@@ -483,6 +484,10 @@ pub fn fillers_for_the_log() -> String {
             let facts = [
                 (is_maximised(hwnd), " maximised"),
                 (ends_at_the_edges(hwnd), " to the edges"),
+                (
+                    box_and_inner(hwnd).is_some_and(|(window, inner)| window != inner),
+                    " bordered",
+                ),
                 (apps::is_store_frame(hwnd), " store"),
                 (is_topmost(hwnd), " topmost"),
                 (filler.clear, " clear"),
@@ -562,11 +567,26 @@ fn ends_at_the_edges(hwnd: HWND) -> bool {
     window_rect(hwnd).is_some_and(|window| monitor::bounds_for(hwnd) == Some(window))
 }
 
-/// Whether `hwnd` is only as big as its screen ([`ordinary_size`]).
+/// Whether `hwnd`, which covers its screen, is only as big as that
+/// ([`ordinary_size`]).
 fn is_ordinary_size(hwnd: HWND) -> bool {
-    window_rect(hwnd).is_some_and(|window| {
-        monitor::bounds_for(hwnd).is_some_and(|screen| ordinary_size(style(hwnd), window, screen))
+    box_and_inner(hwnd).is_some_and(|(window, inner)| {
+        monitor::bounds_for(hwnd)
+            .is_some_and(|screen| ordinary_size(style(hwnd), window, inner, screen))
     })
+}
+
+/// `hwnd`'s box, and what of it is both seen and drawn by the app itself.
+fn box_and_inner(hwnd: HWND) -> Option<(Rect, Rect)> {
+    let mut info = WINDOWINFO {
+        cbSize: u32::try_from(size_of::<WINDOWINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `info` has its size set and outlives the call; Windows checks
+    // the handle.
+    unsafe { GetWindowInfo(hwnd, &raw mut info) }.ok()?;
+    let inner = from_win(info.rcClient).intersection(&frame_bounds(hwnd)?)?;
+    Some((from_win(info.rcWindow), inner))
 }
 
 /// Whether the dock has stepped back for a full-screen app.
