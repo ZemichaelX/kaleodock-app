@@ -463,8 +463,9 @@ Notes, row by row:
   sends Windows a Tab and Windows' own switcher opens instead. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
-  `alt-tab-off`, `alt-tab-on` and `alt-tab-always-on-top`, which has
-  Windows' own Alt+Tab take the same steps first.
+  `alt-tab-off`, `alt-tab-on`, `alt-tab-always-on-top` and
+  `alt-tab-minimised`. In the last two Windows' own Alt+Tab takes the same
+  steps first; where a minimised window stands is what Windows does there.
 - In each box of the switcher Windows draws the window's live picture, whole
   and never enlarged, as in the dock's previews. A minimised window has no
   picture: its box holds the app's icon at 40 px. The pictures are asked for
