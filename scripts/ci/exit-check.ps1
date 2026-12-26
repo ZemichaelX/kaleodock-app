@@ -36,7 +36,10 @@ try {
         ForEach-Object { $seen = & $at $_.Line; if ($null -ne $seen) { [pscustomobject]@{ Drawn = $seen; Began = $seen.AddMilliseconds(-[int]$_.Matches[0].Groups[1].Value) } } } | Sort-Object Began)
     $inks = @(Select-String -Path $files -Pattern 'tone: picked tone=|tone: the dock starts in the ink it picked last time' -ErrorAction SilentlyContinue |
         ForEach-Object { & $at $_.Line } | Sort-Object)
-    $late = [System.Collections.Generic.List[double]]::new()
+    # Which start of the job it was is said too: the late one has been
+    # the first every time it could be told, and the first start after a
+    # machine came up is a buyer's start at sign-in.
+    $late = [System.Collections.Generic.List[object]]::new()
     $none = 0
     for ($i = 0; $i -lt $drawn.Count; $i++) {
         $from = $drawn[$i].Began
@@ -44,9 +47,9 @@ try {
         $ink = $inks | Where-Object { $_ -ge $from -and $_ -lt $to } | Select-Object -First 1
         if ($null -eq $ink) { $none++; continue }
         $after = ($ink - $drawn[$i].Drawn).TotalMilliseconds
-        if ($after -gt 0) { $late.Add($after) }
+        if ($after -gt 0) { $late.Add([pscustomobject]@{ Start = $i + 1; Ms = [int]$after }) }
     }
-    $worst = if ($late.Count) { ", the latest $([int]($late | Measure-Object -Maximum).Maximum) ms after ($((($late | Sort-Object | ForEach-Object { [int]$_ }) -join ', ')))" } else { '' }
+    $worst = if ($late.Count) { ", the latest $(($late | Measure-Object -Property Ms -Maximum).Maximum) ms after ($((($late | ForEach-Object { "start $($_.Start) of $($drawn.Count): $($_.Ms) ms" }) -join ', ')))" } else { '' }
     Write-Host "ink at start: $($drawn.Count) start(s) drawn, $($late.Count) got their ink after the dock was drawn$worst; $none with no ink in the log"
 } catch {
     Write-Host "wallpaper looks: not counted ($($_.Exception.Message))"
