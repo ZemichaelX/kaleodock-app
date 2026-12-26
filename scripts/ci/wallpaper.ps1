@@ -31,6 +31,10 @@ $SettingsFile = Join-Path $script:DataDir 'settings.json'
 $WatchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
 $Pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test' | Resolve-Path
 $Fit = 3
+# For the cases that judge the dock's text: this runner's screen is 4:3 and
+# the pictures are 16:9, so Fit leaves a black bar right behind the dock,
+# and pale text is right there over a light picture too.
+$Fill = 4
 # Scenes that leave Do Not Disturb alone: its answers can take minutes here.
 $Numbers = @{ chill = 4; code = 6; game = 2 }
 
@@ -433,6 +437,41 @@ function Hide-Windows {
     (New-Object -ComObject Shell.Application).MinimizeAll()
     Start-Sleep -Milliseconds 1500
 }
+# What is really behind the dock, off the screen: the middle brightness of
+# what shows round it, at its two sides, under it and right above it. A case
+# about the dock's text over a light or a dark picture judges nothing where
+# the screen isn't that there: a black bar beside a picture that doesn't fill
+# the screen, say. Above is only written down: the Settings window may be
+# there. Whether it is so, said in the log both ways.
+function Test-BehindDock([string]$Tone, [string]$What) {
+    $d = Get-DockWindowRect
+    if ($null -eq $d) { Skip-Case "$What`: there is no dock, so nothing behind it"; return $false }
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    $tall = [math]::Min($d.Bottom, $high) - $d.Top
+    $round = @(
+        @{ At = 'left of'; X = 0; Y = $d.Top; W = $d.Left - 8; H = $tall }
+        @{ At = 'right of'; X = $d.Right + 8; Y = $d.Top; W = $wide - $d.Right - 8; H = $tall }
+        @{ At = 'under'; X = $d.Left; Y = $d.Bottom + 1; W = $d.Right - $d.Left; H = $high - $d.Bottom - 3 }
+        @{ At = 'above'; X = $d.Left; Y = $d.Top - 14; W = $d.Right - $d.Left; H = 6 }
+    )
+    $seen = @()
+    $counts = 0
+    $other = $false
+    foreach ($part in $round) {
+        if ($part.W -lt 4 -or $part.H -lt 3) { continue }
+        $shot = Get-ScreenBitmap $part.X $part.Y $part.W $part.H
+        try { $middle = [KaleoCi.InkRead]::Spread($shot)[1] } finally { $shot.Dispose() }
+        $seen += "$($part.At) it $middle"
+        if ($part.At -eq 'above') { continue }
+        $counts++
+        if (($Tone -eq 'light' -and $middle -lt 160) -or ($Tone -eq 'dark' -and $middle -gt 95)) { $other = $true }
+    }
+    Write-Host "  $What`: the screen round the dock, brightness of 255: $($seen -join ', ')"
+    if ($counts -and -not $other) { return $true }
+    Skip-Case "$What`: the screen round the dock isn't the $Tone picture ($($seen -join ', ')), so the dock's text says nothing about it"
+    return $false
+}
 # Whose window a click on the patch would reach, for the message.
 function Get-OverPatch {
     $class = [Text.StringBuilder]::new(128)
@@ -461,6 +500,7 @@ function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) 
     Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')"
     $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })" }) -join ' '
     Write-Host "  $What`: picture up after $($up.Ms) ms; ink $before before, $after after; film (ms:ink) $inks"
+    if (-not (Test-BehindDock $Tone $What)) { return }
     $should = if ($Tone -eq 'light') { 'dark' } else { 'light' }
     Assert ($after -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is $after"
     if ($null -eq $before -or $before -eq $after) {
@@ -573,10 +613,10 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     $run = Start-SceneDock
     Start-Sleep -Seconds 2
     # Dark first, unjudged, so each judged one changes the ink.
-    [KaleoCi.Walls]::Set($BigDark, $Fit)
+    [KaleoCi.Walls]::Set($BigDark, $Fill)
     Start-Sleep -Seconds 4
-    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fit) } 'light, set in Windows'
-    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Windows'
+    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fill) } 'light, set in Windows'
+    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fill) } 'dark, set in Windows'
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     Stop-Dock $script:Dock $run.Process
@@ -594,6 +634,7 @@ function Assert-InkSoon([string]$Tone, [string]$What, [int]$WithinMs = 3000) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do { $ink = Get-SettledInk } while ($ink -ne $should -and $clock.ElapsedMilliseconds -lt $WithinMs)
     Write-Host "  $What`: ink $ink after $($clock.ElapsedMilliseconds) ms, should be $should"
+    if (-not (Test-BehindDock $Tone $What)) { return }
     Assert ($ink -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is still $(if ($ink) { $ink } else { 'not to be read' }) after $WithinMs ms"
 }
 function Write-ToneLog([long]$Since) {
@@ -610,10 +651,10 @@ Record 'KD-460 with a Scene on: a wallpaper another program sets, the ink with i
     Hide-Windows
     $run = Start-InScene 'chill'
     Start-Sleep -Seconds 2
-    [KaleoCi.Walls]::Set($BigLight, $Fit)
+    [KaleoCi.Walls]::Set($BigLight, $Fill)
     Start-Sleep -Seconds 4
-    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Chill'
-    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fit) } 'light, set in Chill'
+    Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fill) } 'dark, set in Chill'
+    Assert-InkWithPicture 'light' { [KaleoCi.Walls]::Set($BigLight, $Fill) } 'light, set in Chill'
     # Theirs to keep: Alt+0 doesn't take it away, as in "One the user picks".
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
@@ -627,12 +668,13 @@ Copy-Item $BigDark (Join-Path $InkSlides 'two-dark.jpg') -Force
 Record 'KD-460 a slideshow: the ink follows each picture' {
     Hide-Windows
     Set-SceneOn $null
-    [KaleoCi.Walls]::Set($Own, $Fit)
+    [KaleoCi.Walls]::Set($Own, $Fill)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
     try {
         Start-Sleep -Seconds 2
         $at = Get-LogLength
+        # A slideshow keeps the position there was, Fill from just above.
         [KaleoCi.Walls]::SetSlides($InkSlides)
         $last = ''
         $turns = 0
@@ -673,7 +715,7 @@ Record 'KD-460 by Explorer''s "Set as desktop background": the ink follows' {
     foreach ($bench in 'wallpaper-unseen', '') {
         Hide-Windows
         Set-SceneOn $null
-        [KaleoCi.Walls]::Set($BigDark, $Fit)
+        [KaleoCi.Walls]::Set($BigDark, $Fill)
         Wait-Up $BigDark | Out-Null
         $run = Start-SceneDock $bench
         Start-Sleep -Seconds 2
@@ -709,7 +751,7 @@ Record 'KD-460 the dock comes in over another wallpaper: its ink is right, also 
             $how = if ($bench) { 'by the look as it comes in' } else { "by Windows' notice" }
             Hide-Windows
             Set-SceneOn $null
-            [KaleoCi.Walls]::Set($BigDark, $Fit)
+            [KaleoCi.Walls]::Set($BigDark, $Fill)
             Wait-Up $BigDark | Out-Null
             Move-Pointer 300 300
             $at = Get-LogLength
@@ -717,7 +759,7 @@ Record 'KD-460 the dock comes in over another wallpaper: its ink is right, also 
             Wait-Until -TimeoutMs 15000 -What 'the dock away' -Condition { (Read-LogSince $at) -match 'dock: hidden' } | Out-Null
             foreach ($tone in 'light', 'dark') {
                 $picture = if ($tone -eq 'light') { $BigLight } else { $BigDark }
-                [KaleoCi.Walls]::Set($picture, $Fit)
+                [KaleoCi.Walls]::Set($picture, $Fill)
                 Wait-Up $picture | Out-Null
                 Start-Sleep -Seconds 3
                 $since = Get-LogLength
