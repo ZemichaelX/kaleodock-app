@@ -1,6 +1,6 @@
 # Next event on the Island: the switch (KD-021)
 
-The owner's decision of 23 December: the Island's Next event has a switch, "Next event on the Island", on by default. The Island needs the calendar only while a link is set and that switch is on.
+The owner's decision of 23 December: the Island's Next event has a switch, "Next event on the Island", on by default. The Island needs the calendar only while a link is set, that switch is on, and "Island" in Settings, Dock is not Off (KD-433; on Automatic also while the Island is away, as the event may bring it).
 
 ## What it does
 
@@ -22,7 +22,7 @@ Lane 3 owns the reader (`src-tauri/src/calendar.rs`) and its call, `calendar::ne
 
 | Who | Says it needs the calendar | Where |
 |---|---|---|
-| The Island's Next event | while the switch is on | `island::start` and `island::set_next_event` |
+| The Island's Next event | while the switch is on and the Island is not Off | `island::calendar_needed`, called at the start, at the switch and when the Island's choice changes |
 | "Focus when a meeting starts" | while that Smart moment is on | `moments::start` and `moments::set_switches` |
 
 The reader itself knows whether a link is set, so neither passes that.

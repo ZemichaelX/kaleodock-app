@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
 };
 
-use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
+use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, CHOOSE_WITHIN, SwitchKey};
 use crate::shortcuts::{Handover, Held, Hold, Keys, MASK_KEY, Shortcut, Verdict};
 
 /// Marks the key presses the hook makes itself, so it lets them by.
@@ -124,6 +124,9 @@ static HOOK: AtomicIsize = AtomicIsize::new(0);
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 /// The dock's UI is showing the switcher opened last.
 static SWITCHER_SHOWN: AtomicBool = AtomicBool::new(false);
+/// A window in the switcher was pressed with the mouse, so it is closed.
+/// The hook hears of it with the next key.
+static SWITCHER_PRESSED: AtomicBool = AtomicBool::new(false);
 
 /// Turns Kaleo's Alt+Tab on or off, from any thread. Off, every key passes
 /// from the next key event on.
@@ -136,6 +139,14 @@ pub fn set_alt_tab(on: bool) {
 /// Tab, Windows is given Alt+Tab.
 pub fn switcher_shown() {
     SWITCHER_SHOWN.store(true, Ordering::SeqCst);
+}
+
+/// A window in the switcher was pressed with the mouse and it closes, most
+/// often with Alt still down: from now on the keys are Windows' again, and
+/// Alt's release is masked, as after Esc. Said before the window is brought
+/// forward, whose menu that release would open.
+pub fn switcher_pressed() {
+    SWITCHER_PRESSED.store(true, Ordering::SeqCst);
 }
 
 thread_local! {
@@ -440,6 +451,9 @@ fn alt_tab(event: &KBDLLHOOKSTRUCT, up: bool) -> Option<LRESULT> {
     if SWITCHER_SHOWN.load(Ordering::SeqCst) {
         alt.answered();
     }
+    if SWITCHER_PRESSED.swap(false, Ordering::SeqCst) {
+        alt.pressed();
+    }
     let was_open = alt.is_open();
     let verdict = alt.key(vk, up, Instant::now(), held, || letter(event));
     ALT.with(|cell| cell.set(alt));
@@ -460,12 +474,21 @@ fn alt_tab(event: &KBDLLHOOKSTRUCT, up: bool) -> Option<LRESULT> {
         }
         AltVerdict::TakeMaskThenPass(key) => {
             stop_waiting();
-            press(Pressed::Switch(key));
+            // SAFETY: plain call.
+            let late_ms = unsafe { GetTickCount() }.wrapping_sub(event.time);
+            let late = Duration::from_millis(u64::from(late_ms)) >= CHOOSE_WITHIN;
+            press(Pressed::Switch(if late { SwitchKey::Cancel } else { key }));
             mask();
             None
         }
         AltVerdict::MaskThenPass => {
             mask();
+            None
+        }
+        AltVerdict::LetGo => {
+            stop_waiting();
+            warn!("shortcuts: Alt was let go unheard; Alt+Tab closes");
+            press(Pressed::Switch(SwitchKey::Cancel));
             None
         }
     }
@@ -544,6 +567,12 @@ fn handed_on(tab_passes: bool) {
     if !tab_passes {
         send_keys(VIRTUAL_KEY(VK_TAB));
     }
+}
+
+/// Whether Windows has Alt down.
+#[must_use]
+pub fn alt_held() -> bool {
+    held().alt
 }
 
 /// The keys Windows has down now.

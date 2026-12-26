@@ -9,6 +9,7 @@ import { SettingsWindow } from "./SettingsWindow";
 const saved: SettingsView = {
   dark: false,
   hide: "never",
+  island: "automatic",
   edge: "bottom",
   size: "m",
   reserve: true,
@@ -185,7 +186,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
-        away: [],
+        away: [], takenOut: [],
         forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
@@ -311,7 +312,8 @@ describe("Settings window", () => {
   it("sets the size and when the dock hides", async () => {
     const { core } = await open("Dock");
     fireEvent.click(screen.getByRole("radio", { name: "L" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Always" }));
+    const hide = screen.getByRole("radiogroup", { name: "Hide the dock" });
+    fireEvent.click(within(hide).getByRole("radio", { name: "Always" }));
     fireEvent.click(
       screen.getByRole("switch", { name: "Keep windows clear of the dock" }),
     );
@@ -357,6 +359,22 @@ describe("Settings window", () => {
     });
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Left" }).checked).toBe(true);
     expect(screen.getByText("Every widget becomes a small tile. Panels open toward the screen.")).toBeTruthy();
+  });
+
+  it("sets whether the Island lies over windows, and says what each choice does", async () => {
+    const { core, heard } = await open("Dock");
+    const island = screen.getByRole("radiogroup", { name: "Island" });
+    const choices = within(island).getAllByRole<HTMLInputElement>("radio");
+    expect(choices.map((choice) => choice.labels?.[0]?.textContent)).toEqual(["Automatic", "Always", "Off"]);
+    expect(choices.map((choice) => choice.checked)).toEqual([true, false, false]);
+    expect(screen.getByText(/steps aside while a window is under it/)).toBeTruthy();
+    fireEvent.click(within(island).getByRole("radio", { name: "Always" }));
+    fireEvent.click(within(island).getByRole("radio", { name: "Off" }));
+    expect(core.change.mock.calls).toEqual([[{ island: "always" }], [{ island: "off" }]]);
+    act(() => {
+      heard.tell?.({ ...saved, island: "off" });
+    });
+    expect(screen.getByText("The Island never shows. A timer that ends still tells you.")).toBeTruthy();
   });
 
   it("hides the dock when a window is in the way", async () => {
