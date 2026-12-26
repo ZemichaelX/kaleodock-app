@@ -27,6 +27,7 @@ param(
 . $PSScriptRoot/Win32.ps1
 Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
 [DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
@@ -1084,6 +1085,7 @@ function Set-AltTab([bool]$On) {
     Wait-Until -TimeoutMs 3000 -What "Kaleo's Alt+Tab turned $want" -Condition {
         (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab on=$want"
     } | Out-Null
+    $script:altTabOn = $On
 }
 
 # The name of the window the switcher has chosen, once it shows.
@@ -1162,6 +1164,68 @@ $scenarios['alt-tab-on'] = @{
         Wait-Stable { Test-InFront $b } 'Esc leaves ProbeB in front' 2000 300
     }
     Cleanup = { Set-AltTab $false }
+}
+
+# KD-407: an always-on-top window lies over every other, so its place on the
+# screen says nothing about when it was used. Windows' own Alt+Tab goes first,
+# at the same steps: Kaleo's has to choose what Windows chooses.
+$scenarios['alt-tab-always-on-top'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeFlash')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        $top = Get-Window 'ProbeFlash 1'
+        $names = @{ $a = 'ProbeA'; $b = 'ProbeB'; $top = 'ProbeFlash (always on top)' }
+        # HWND_TOPMOST; not moved, sized or brought forward.
+        Expect ([KaleoCi.Matrix]::SetWindowPos($top, [IntPtr]::new(-1), 0, 0, 0, 0, 0x13)) 'set up: ProbeFlash always on top'
+        foreach ($ours in $false, $true) {
+            # The menu's row turns it round, so only where it isn't so already.
+            if ([bool]$script:altTabOn -ne $ours) { Set-AltTab $ours }
+            $whose = if ($ours) { "Kaleo's" } else { "Windows'" }
+            $expected = {
+                param([IntPtr]$Want, [string]$When, [bool]$Quick)
+                $since = Get-LogLength
+                Key-Down 0x12
+                try {
+                    Press-Key 0x09
+                    if (-not $Quick) { Start-Sleep -Milliseconds 400 }
+                } finally { Key-Up 0x12 }
+                try {
+                    Wait-Stable { Test-InFront $Want } "$whose Alt+Tab brings $($names[$Want]) forward: $When" 3000 200
+                } catch { throw "$($_.Exception.Message); in front: $(Describe (Get-Front))" }
+                $took = (Read-LogSince $since) -match 'shortcuts: Alt\+Tab'
+                Expect ([bool]$took -eq $ours) "$whose Alt+Tab, but the dock's log says it took it: $([bool]$took)"
+            }
+            # Used first, then ProbeA, then ProbeB.
+            Set-Front $top
+            Set-Front $a
+            Set-Front $b
+            & $expected $a 'used before ProbeB' $false
+            & $expected $b 'and back' $false
+            if ($ours) {
+                & $expected $a 'quick, no card' $true
+                & $expected $b 'quick, and back' $true
+            }
+            # Used just before, the always-on-top one is the right one.
+            Set-Front $top
+            Set-Front $b
+            & $expected $top 'used just before ProbeB' $false
+            # Minimised, ProbeA goes last, whenever it was used.
+            Set-Front $top
+            Set-Front $a
+            Set-Front $b
+            [void][KaleoCi.Matrix]::ShowWindow($a, 7) # SW_SHOWMINNOACTIVE
+            Wait-Until -TimeoutMs 3000 -What 'ProbeA minimised' -Condition { Test-Iconic $a } | Out-Null
+            & $expected $top 'ProbeA, used later, is minimised' $false
+            [void][KaleoCi.Matrix]::ShowWindow($a, 4) # SW_SHOWNOACTIVATE
+        }
+    }
+    Cleanup = {
+        if ($script:altTabOn) { Set-AltTab $false }
+        [void][KaleoCi.Matrix]::SetWindowPos((Get-Window 'ProbeFlash 1'), [IntPtr]::new(-2), 0, 0, 0, 0, 0x13)
+    }
 }
 
 $scenarios['menu-while-windows-change'] = @{

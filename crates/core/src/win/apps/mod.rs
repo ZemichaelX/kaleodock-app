@@ -323,9 +323,41 @@ fn with_state(f: impl FnOnce(&mut State)) {
         if let Ok(mut state) = cell.try_borrow_mut()
             && let Some(state) = state.as_mut()
         {
+            let uses = state.tracker.uses();
             f(state);
+            if state.tracker.uses() != uses
+                && let Ok(mut used) = LAST_USED.lock()
+            {
+                *used = state.tracker.last_used();
+            }
         }
     });
+}
+
+/// [`Tracker::last_used`], for the switcher: Alt+Tab doesn't wait for the
+/// service's thread, which can be busy with an icon or a hung app.
+static LAST_USED: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// The windows (see `id`) that have been in front since the dock started,
+/// the one used last first: the one in front now, if it is an app's.
+#[must_use]
+pub fn last_used() -> Vec<u64> {
+    let mut used = LAST_USED
+        .lock()
+        .map(|used| used.clone())
+        .unwrap_or_default();
+    // Read now: the record may be a moment behind.
+    if let Front::Window(front) = front_now(std::process::id()) {
+        used.retain(|window| *window != front);
+        used.insert(0, front);
+    }
+    used
+}
+
+/// Whether the window stays over all others that aren't always on top too.
+#[must_use]
+pub fn is_always_on_top(window: isize) -> bool {
+    crate::win::cover::is_topmost(HWND(window as _))
 }
 
 fn run(

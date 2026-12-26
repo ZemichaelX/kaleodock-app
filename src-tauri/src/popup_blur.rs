@@ -21,6 +21,13 @@
 //! solid from its first popup on, until the app, Windows or the graphics
 //! driver is another one: then the blur is judged anew.
 //!
+//! Kaleo's Alt+Tab is held and let go sooner than that, and may be the first
+//! popup there is (KD-398). So it is looked at right after it shows too, on
+//! its glass beside the windows' pictures. Black at two looks in a row: it
+//! turns solid at once, and that is written down as a doubt. While there is
+//! one, it and the previews are solid from their first frame, until a menu,
+//! a panel or a tooltip has shown that the blur is real, if after a new glass.
+//!
 //! Each popup is asked about until its blur is known to be real: Windows may
 //! give a window that has the keyboard another picture than one that hasn't.
 //! Nothing runs while no popup opens, and nothing read off the screen is kept
@@ -32,7 +39,7 @@ use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::glass::black::{self, Here, Kept};
-use kaleo_core::glass::blur::{Blur, dark_around, judge, popup_fill, strips, window_fill, within};
+use kaleo_core::glass::blur::{Blur, beside, dark_around, judge, popup_fill, strips, window_fill};
 use kaleo_core::tone::Linear;
 use kaleo_core::win::{monitor, popup, screen, theme, version};
 use tauri::AppHandle;
@@ -54,17 +61,28 @@ const IN_WINDOW: [&str; 6] = [
     "tooltip",
     "dragged icon",
 ];
-/// Those that are looked at. The previews and Kaleo's Alt+Tab show other
-/// apps' pictures, where a dark terminal is as good as the Dark fill over
-/// black.
-const JUDGED: [&str; 3] = ["menu", "panel", "tooltip"];
+const SWITCHER: &str = "switcher";
+/// Those that are looked at. The previews show other apps' pictures and
+/// little else, and a dark terminal is as good as the Dark fill over black.
+/// Kaleo's Alt+Tab has pictures too, but enough glass beside them.
+const JUDGED: [&str; 4] = ["menu", "panel", SWITCHER, "tooltip"];
+/// Those that are solid while the blur is in doubt. The others show that it
+/// is real, which takes their glass.
+const SOLID_IN_DOUBT: [&str; 2] = ["previews", SWITCHER];
 /// From the blur going on to the look at the screen: the page has drawn
 /// (a first one within 400 ms) and faded in.
 const AT_REST: Duration = Duration::from_millis(900);
 const REST_TIMER: usize = 0x4B44_424C;
+/// From the switcher showing to the first look at it, and from there to the
+/// second: a few frames, for Windows to have drawn it.
+const GLANCE: Duration = Duration::from_millis(50);
+const GLANCE_TIMER: usize = 0x4B44_4247;
 
 /// The blur stays black here: every popup is solid.
 static STAYS_BLACK: AtomicBool = AtomicBool::new(false);
+/// The popups' blur was black, now or at an earlier start, and hasn't been
+/// seen to be real since.
+static DOUBT: AtomicBool = AtomicBool::new(false);
 
 /// The popups' window, which one popup has at a time.
 const POPUPS: &str = "popups";
@@ -73,10 +91,14 @@ const POPUPS: &str = "popups";
 pub const SETTINGS: &str = "settings";
 pub const LICENSE: &str = "license";
 
+fn in_popups(what: &str) -> bool {
+    IN_WINDOW.contains(&what)
+}
+
 /// Where `what` shows, if that is looked at: what opens in one place ends
 /// the look at what was there before it, and at nothing else (KD-368).
 fn place(what: &str) -> Option<&'static str> {
-    if IN_WINDOW.contains(&what) {
+    if in_popups(what) {
         return Some(POPUPS);
     }
     [SETTINGS, LICENSE].into_iter().find(|own| *own == what)
@@ -96,6 +118,10 @@ struct Behind {
     cells: Vec<Linear>,
     /// What it is drawn in.
     fill: [u8; 4],
+    /// Where it shows other windows, on the screen.
+    pictures: Vec<Rect>,
+    /// It was black at the first look right after it showed.
+    was_black: bool,
 }
 
 thread_local! {
@@ -119,7 +145,7 @@ pub fn start() {
     }
     let dir = taskbar_guard::paths::data_dir();
     match black::kept(&dir, here) {
-        Kept::Nothing => {}
+        Kept::Nothing => DOUBT.store(black::doubted(&dir), Ordering::SeqCst),
         Kept::Black => {
             STAYS_BLACK.store(true, Ordering::SeqCst);
             info!("popups: blur stayed black at an earlier start so popups are solid");
@@ -128,11 +154,29 @@ pub fn start() {
             info!(
                 "popups: blur stayed black with another version of the app, Windows or the graphics driver, so it is judged anew"
             );
+            doubt();
             if let Err(err) = black::forget(&dir) {
                 warn!(%err, "popups: the old finding on the blur stays");
             }
         }
     }
+    if in_doubt() {
+        info!("popups: blur was black here before so Alt+Tab and the previews start solid");
+    }
+}
+
+fn in_doubt() -> bool {
+    DOUBT.load(Ordering::SeqCst)
+}
+
+/// The blur was black: known at the next start too.
+fn doubt() {
+    DOUBT.store(true, Ordering::SeqCst);
+    drop(tauri::async_runtime::spawn_blocking(|| {
+        if let Err(err) = black::doubt(&taskbar_guard::paths::data_dir()) {
+            warn!(%err, "popups: the next start won't know that the blur was black");
+        }
+    }));
 }
 
 /// What the finding holds for.
@@ -153,12 +197,17 @@ pub fn stays_black() -> bool {
     STAYS_BLACK.load(Ordering::SeqCst)
 }
 
-/// The look of the popup `what`: solid where the blur stays black.
+/// The look of the popup `what`: solid where the blur stays black, or may be
+/// black and `what` would be read before it is known.
 pub fn look(what: &str, look: GlassLook) -> GlassLook {
-    if stays_black() && BLURRED.contains(&what) {
+    if is_solid(what, stays_black(), in_doubt()) {
         return GlassLook { guard: 100, ..look };
     }
     look
+}
+
+fn is_solid(what: &str, stays_black: bool, in_doubt: bool) -> bool {
+    (stays_black && BLURRED.contains(&what)) || (in_doubt && SOLID_IN_DOUBT.contains(&what))
 }
 
 /// The popup `what` is about to show over `cells`, the screen in `area` in
@@ -177,8 +226,8 @@ pub fn behind(what: &'static str, area: Rect, cell: u32, cells: Vec<Linear>, loo
         LOOK.set(Some(look));
     }
     let known = (popup && !JUDGED.contains(&what))
-        || stays_black()
-        || REAL.with_borrow(|real| real.contains(&what));
+        || is_solid(what, stays_black(), in_doubt())
+        || REAL.with_borrow(|real| is_real(what, real));
     let seq = SEQ.get().wrapping_add(1);
     SEQ.set(seq);
     drop_place(place);
@@ -200,8 +249,17 @@ pub fn behind(what: &'static str, area: Rect, cell: u32, cells: Vec<Linear>, loo
             cell,
             cells,
             fill,
+            pictures: Vec::new(),
+            was_black: false,
         });
     });
+}
+
+/// Whether `what` has a real blur, going by the `real` ones. Neither the
+/// tooltip nor the switcher takes the keyboard, so what goes for one goes
+/// for the other.
+fn is_real(what: &str, real: &[&str]) -> bool {
+    real.contains(&what) || (what == SWITCHER && real.contains(&"tooltip"))
 }
 
 /// The license window is about to show in `area`: what is there now is
@@ -253,9 +311,23 @@ fn ask_in(app: &AppHandle, hwnd: HWND, place: &str) {
 
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
+/// The switcher in `hwnd` shows other windows at `pictures`, on the screen.
+/// `first`: it just came on screen, so it is looked at now, not only at
+/// rest. Nothing to do once its blur is known. Main thread.
+pub fn shows(hwnd: HWND, pictures: impl FnOnce() -> Vec<Rect>, first: bool) {
+    let open = BEHIND.with_borrow_mut(|open| {
+        let was = open.iter_mut().find(|was| was.window == hwnd.0 as isize);
+        was.map(|was| was.pictures = pictures()).is_some()
+    });
+    if open && first {
+        popup::run_after(hwnd, GLANCE_TIMER, GLANCE, Some(at_a_glance));
+    }
+}
+
 /// The blur behind the popup went off. Main thread.
 pub fn wait(hwnd: HWND) {
     popup::stop_soon(hwnd, REST_TIMER);
+    popup::stop_soon(hwnd, GLANCE_TIMER);
 }
 
 /// The popup went. Main thread.
@@ -267,6 +339,17 @@ pub fn forget(hwnd: HWND) {
 
 unsafe extern "system" fn at_rest(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
+    look_at(hwnd, judged);
+}
+
+unsafe extern "system" fn at_a_glance(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    look_at(hwnd, glanced);
+}
+
+/// Reads the screen where what is open in `hwnd` lies, off this thread, and
+/// hands `then` its number, where its card was and the verdict.
+fn look_at(hwnd: HWND, then: fn(u32, Rect, Blur)) {
     let was = BEHIND.with_borrow(|open| {
         let mut open = open.iter();
         open.find(|was| was.window == hwnd.0 as isize).cloned()
@@ -300,16 +383,59 @@ unsafe extern "system" fn at_rest(hwnd: HWND, _msg: u32, id: usize, _time: u32) 
             .into_iter()
             .flat_map(|strip| screen::cells_in(strip, was.cell))
             .collect();
-        let verdict = match judge(was.fill, &within(was.area, cell, card, &was.cells, &now)) {
+        let verdict = match judge(
+            was.fill,
+            &beside(was.area, cell, card, &was.pictures, &was.cells, &now),
+        ) {
             Blur::Black if dark_around(was.fill, &around) => Blur::Unsure,
             verdict => verdict,
         };
         let seq = was.seq;
-        let told = app.run_on_main_thread(move || judged(seq, card, verdict));
+        let told = app.run_on_main_thread(move || then(seq, card, verdict));
         if let Err(err) = told {
             warn!(%err, "popups: what the blur is was not told");
         }
     }));
+}
+
+/// The verdict on the switcher, opened as `seq`, right after it showed, read
+/// while its card was at `card`. Only black counts: not drawn yet, it would
+/// look as if all of the page showed through.
+fn glanced(seq: u32, card: Rect, verdict: Blur) {
+    if verdict != Blur::Black {
+        return;
+    }
+    let was = BEHIND.with_borrow_mut(|open| {
+        let was = open.iter_mut().find(|was| was.seq == seq)?;
+        let again = std::mem::replace(&mut was.was_black, true);
+        Some((HWND(was.window as *mut _), again))
+    });
+    let Some((hwnd, again)) = was else {
+        return;
+    };
+    if popup::card(hwnd) != Some(card) || crate::solid::is_solid() {
+        // Its next look is the one at rest.
+        return;
+    }
+    if again {
+        doubtful(hwnd);
+    } else {
+        popup::run_after(hwnd, GLANCE_TIMER, GLANCE, Some(at_a_glance));
+    }
+}
+
+/// The switcher in `hwnd` is on a black blur: it turns solid where it is. A
+/// menu, a panel or a tooltip finds out whether a new glass helps.
+fn doubtful(hwnd: HWND) {
+    warn!("popups: blur is black behind Alt+Tab so it turns solid");
+    doubt();
+    // What was real before is looked at again, or nothing would end the doubt.
+    REAL.with_borrow_mut(|real| real.retain(|it| !in_popups(it)));
+    wait(hwnd);
+    drop_place(POPUPS);
+    if let Some(look) = LOOK.get() {
+        crate::switcher::retone(GlassLook { guard: 100, ..look });
+    }
 }
 
 /// The verdict on what opened as `seq`, read while its card was at `card`.
@@ -351,13 +477,27 @@ fn judged(seq: u32, card: Rect, verdict: Blur) {
         Blur::Real => {
             REAL.with_borrow_mut(|real| real.push(what));
             drop_place(place);
+            if place == POPUPS {
+                DOUBT.store(false, Ordering::SeqCst);
+                // With a new glass, the next start begins black again.
+                if RENEWED.with_borrow(Vec::is_empty)
+                    && let Err(err) = black::trust(&taskbar_guard::paths::data_dir())
+                {
+                    warn!(%err, "popups: the doubt about the blur stays for the next start");
+                }
+            }
             if RENEWED.with_borrow(|done| done.contains(&place)) {
                 info!(what, "popups: blur was black and is real after a new glass");
             } else {
                 info!(what, "popups: blur is real");
             }
         }
+        Blur::Black if what == SWITCHER => doubtful(hwnd),
         Blur::Black if anew => {
+            // A window's says nothing against popups seen to be real.
+            if place == POPUPS || REAL.with_borrow(|real| !real.iter().any(|it| in_popups(it))) {
+                doubt();
+            }
             RENEWED.with_borrow_mut(|done| done.push(place));
             warn!(what, "popups: blur is black, so its glass is made anew");
             if !popup::renew_blur(hwnd) {
@@ -431,12 +571,35 @@ mod tests {
         // These take the popups' window from the menu.
         opens("panel");
         assert_eq!(looked_at(), ["panel"]);
-        for other in ["previews", "switcher", "dragged icon"] {
+        for other in ["previews", "dragged icon"] {
             opens("tooltip");
             assert_eq!(looked_at(), ["tooltip"]);
             opens(other);
             assert!(looked_at().is_empty(), "{other}");
         }
+        opens("tooltip");
+        opens(SWITCHER);
+        assert_eq!(looked_at(), [SWITCHER]);
+    }
+
+    /// KD-398: a menu keeps its glass while the blur is in doubt, or it could
+    /// never show that it is real.
+    #[test]
+    fn in_doubt_only_those_that_cant_be_judged_first_are_solid() {
+        for what in IN_WINDOW {
+            let unread = ["previews", SWITCHER].contains(&what);
+            assert_eq!(is_solid(what, false, true), unread, "{what}");
+            assert!(!is_solid(what, false, false), "{what}");
+            assert_eq!(is_solid(what, true, false), what != "dragged icon");
+        }
+    }
+
+    #[test]
+    fn a_menus_real_blur_doesnt_answer_for_the_switcher() {
+        assert!(!is_real(SWITCHER, &["menu", "panel", SETTINGS]));
+        assert!(is_real(SWITCHER, &["tooltip"]));
+        assert!(is_real(SWITCHER, &[SWITCHER]));
+        assert!(!is_real("tooltip", &[SWITCHER]));
     }
 
     #[test]
