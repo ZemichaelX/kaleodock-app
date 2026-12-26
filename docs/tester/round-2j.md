@@ -1089,3 +1089,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - Still to come in it: the quick press at the top edge, times kept by the app, lane 5's song number, the row in Settings.
 
 **Full run 51932711557: the Windows build is green (13:50). Installer: artifact 17906929001, kaleo-dock-installer.** The owner gets it once both taskbar safety jobs are green.
+
+**26 December, 13:57: KD-417 Edit dock, lane 2's whole head 2210d8a7 (draft pull request 439): read, one condition missing.** Lane 2: yes to 19:00, word by 16:00 if it slips. 2930 page tests, 167 core tests and the type checks pass here; the orchestrator's four changes are in the pictures. The Windows check films every step and judges every frame; it has not run yet.
+- **Missing:** what is written or set in a widget that is only in the dock is gone for good after minus and Done, after a crash with the panel open, when it is pressed again in the panel, and with "Unpin from dock". The orchestrator's condition of 13:04 asks that it is there again; that message had not reached the lane. Lane 2 is on it, with tests for each way.
+- Decided: a timer or an alarm that was taken out is silent once the panel has closed; back again, the alarm is set as it was.
+- For the orchestrator: "Add to desktop" in the menu of a tile that is only in the dock. It is not in the brief; without it the weather's city, an alarm or the to-dos can't be set up.
+- For the merge: one small conflict with KD-418 in popup.json, both sides stay. None with KD-419 and KD-420.
