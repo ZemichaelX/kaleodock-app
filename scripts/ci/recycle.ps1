@@ -15,6 +15,8 @@
 #      reference dock (FirstStart's measure, the same as first-start.ps1);
 #   4. checks the renderer's process id changed (the old one is gone) and
 #      that the saved settings and app order are byte for byte the same.
+#   5. opens the dock's menu with a right-click and closes it with a click
+#      elsewhere: the first menu after the pages loaded again must do both.
 # -Runs in a row (10), one dock start. Any miss fails. Every run must also
 # show the recycle's ending of the old process never counted as a crash
 # (no "page process ended on its own" or "keeps ending" line, the dock still
@@ -280,6 +282,7 @@ try {
     $started = Start-Dock $dock $(if ($Cue -eq 'real-lock') { 'renderer-limit,recycle-on-lock' } else { 'renderer-limit,recycle-now' })
     $process = $started.Process
     Start-Sleep -Seconds 8
+    $empty = Get-DockEmptyPoint
     $stateBefore = Get-SavedState
     Save-JsonTexts
     Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each $back. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
@@ -395,7 +398,21 @@ try {
         if (Test-TaskbarVisible) { $problems += 'the taskbar showed' }
         if (-not $changed) { $problems += "the renderer did not change (old $($old -join ' '), new $($new -join ' '), still running $($stillAlive -join ' '))" }
         if (-not $sameState) { $problems += 'the saved settings or app order changed' }
-        if ($process.HasExited) { $problems += 'the dock exited' }
+        if ($process.HasExited) { $problems += 'the dock exited' } else {
+            $menuAt = Get-LogLength
+            try {
+                Send-Click $empty.X $empty.Y $true
+                Wait-Until -TimeoutMs 5000 -What 'the first menu after the recycle opens' -Condition { Test-MenuShown } | Out-Null
+                Start-Sleep -Milliseconds 500
+                Send-Click 2 2
+                Wait-Until -TimeoutMs 3000 -What 'the first menu after the recycle closes at a click elsewhere' -Condition { -not (Test-MenuShown) } | Out-Null
+            } catch {
+                $problems += $_.Exception.Message
+                foreach ($line in @((Read-LogSince $menuAt) -split "`n" | Where-Object { $_ -match '\s(menus|popups|handoff|memory): |dock pointer|page process' } | Select-Object -Last 20)) {
+                    Write-Host "  dock log: $(("$line" -replace '^\S+\s+', '').Trim())"
+                }
+            }
+        }
 
         $run = [pscustomobject]@{
             Run = $n
