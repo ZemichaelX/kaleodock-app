@@ -89,7 +89,7 @@ import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 import { lengthText } from "./length";
-import { songOf, type Way } from "./aside";
+import { isChanging, songOf, type Way } from "./aside";
 import { useAside, type AsideCore } from "./useAside";
 
 export { timerCaption } from "./timer";
@@ -2122,6 +2122,7 @@ export function Island({
       data-kind={kind ?? "none"}
       data-level={level}
       data-live={several}
+      data-changing={isChanging(view) || undefined}
       onFocus={() => {
         setKeysIn(true);
       }}

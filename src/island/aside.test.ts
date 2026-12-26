@@ -77,6 +77,18 @@ describe("a song under a window (KD-419)", () => {
   });
 });
 
+describe("a song by the core's own count (KD-420)", () => {
+  const view = { title: "One", artist: "A", playing: true, song: 7 };
+
+  it("is another song only when the count goes up", () => {
+    // Other words for the same song: a call by its words would be one more.
+    expect(songOf({ ...view, artist: "A, B" })).toBe(songOf(view));
+    // Another song with the same words.
+    expect(songOf({ ...view, song: 8 })).not.toBe(songOf(view));
+    expect(songOf({ ...view, playing: false })).toBeNull();
+  });
+});
+
 describe("a timer under a window", () => {
   it("shows 4 s from its start, then from 10 s before its end until it is over", () => {
     const calls = steps(T, 0, [{ ...NOTHING_HEARD, timer: "quick" }]);

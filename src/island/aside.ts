@@ -33,9 +33,8 @@ export const LEAVE_MS = 300;
 /** What sounds or runs now, as far as a call goes by it. */
 export interface Heard {
   /**
-   * The song that plays: its title and artist, or null while nothing
-   * plays. A cover that comes later, or the same song read again, is the
-   * same song.
+   * The song that plays ([`songOf`]), or null while nothing plays. A cover
+   * that comes later, or the same song read again, is the same song.
    */
   song: string | null;
   /** The timer that ticks: which one, or null while none does. */
@@ -54,10 +53,33 @@ export interface Calls {
 export const NO_CALLS: Calls = { song: null, timer: null, quiet: null };
 export const NOTHING_HEARD: Heard = { song: null, timer: null, quiet: false };
 
-/** The song as a call goes by it: null unless it plays and has a name. */
-export function songOf(view: { title: string; artist: string; playing: boolean } | null): string | null {
+/** What plays, as far as a call goes by it. */
+export interface Playing {
+  title: string;
+  artist: string;
+  playing: boolean;
+  /**
+   * The core's own count of songs (KD-420): it goes up only when another
+   * song is shown, never for other words or a later cover of the same one.
+   * Missing from a core that does not count yet.
+   */
+  song?: number;
+  /** Next or Previous was pressed in Kaleo and the song has not changed yet (KD-420). */
+  changing?: boolean;
+}
+
+/** Whether a press on Next or Previous was taken and its song is still to come. */
+export const isChanging = (view: Playing | null): boolean => view?.changing === true;
+
+/**
+ * The song as a call goes by it: null unless it plays and has a name. By
+ * the core's count where it gives one, so that the Island and the check
+ * that songs are shown right (KD-420) mean the same by "another song"; else
+ * by its words.
+ */
+export function songOf(view: Playing | null): string | null {
   if (!view?.playing || (view.title === "" && view.artist === "")) return null;
-  return `${view.title}\n${view.artist}`;
+  return view.song === undefined ? `${view.title}\n${view.artist}` : `#${String(view.song)}`;
 }
 
 /**

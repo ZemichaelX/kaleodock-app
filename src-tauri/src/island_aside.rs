@@ -17,12 +17,12 @@
 //!   with something live, and it never keeps a press from the window
 //!   under it: at the pointer's first touch it lets go of everything and
 //!   one wait of 250 ms begins. At its end the app looks once: the pointer
-//!   still there and no button pressed, the Island comes; a button was
-//!   pressed, it waits once more; the pointer gone, the strip is back. So
-//!   pushing the pointer to the top and pressing a tab or a title bar
-//!   works as without Kaleo. Nothing polls: each wait is started by the
-//!   pointer being there. With the dock on the top edge there is no strip,
-//!   and the Island comes when the dock comes. F6 brings it too.
+//!   still there and no button pressed, the Island comes; the pointer
+//!   gone, the strip is back; a button was pressed, the Island does not
+//!   come until the pointer has left and returned ([`rest`]). So pushing
+//!   the pointer to the top and pressing a tab or a title bar works as
+//!   without Kaleo. With the dock on the top edge there is no strip, and
+//!   the Island comes when the dock comes. F6 brings it too.
 //!
 //! What it knows goes to the page as `IslandWay`, each time it changes.
 //! The Island's window is shown and hidden as before, on the page's word
@@ -375,33 +375,59 @@ fn on_edge(input: Input) {
 /// The Island is on screen because the pointer rested on the strip.
 static EDGE_BROUGHT: AtomicBool = AtomicBool::new(false);
 
-/// One wait after the pointer touched the strip, and one look at its end.
-/// A button pressed meanwhile was meant for the window under the strip:
-/// one more wait, with the strip still out of the way. On a thread of its
-/// own, which ends with the look that settles it.
+/// The longest wait between two looks after a press ([`rest`]).
+const AFTER_PRESS: Duration = Duration::from_secs(1);
+/// How long after the strip is back it is made sure that it has the pointer.
+const TAKEN_BACK: Duration = Duration::from_millis(60);
+
+/// One wait after the pointer touched the strip, and one look at its end:
+/// still there and nothing pressed, the Island comes; gone, the strip is
+/// back.
+///
+/// A button pressed meanwhile was meant for the window under the strip. The
+/// Island does not come then for as long as the pointer stays, and the strip
+/// stays out of the way for the next press. Windows says nothing of a
+/// pointer that is over another program's window, so whether it has gone is
+/// looked at again after 0.5 s and then once a second: only while the
+/// pointer stands in those 200 by 2 px where it has pressed.
+///
+/// On a thread of its own, which ends with the look that settles it.
 fn rest() {
+    let mut wait = Duration::from_millis(EDGE_REST_MS);
+    let mut spent = false;
     loop {
-        std::thread::sleep(Duration::from_millis(EDGE_REST_MS));
+        std::thread::sleep(wait);
         let Some(strip) = edge(|edge| edge.wanted) else {
             // The strip is no longer wanted at all.
             ON_EDGE.store(false, Ordering::SeqCst);
             return;
         };
-        let (x, y) = kaleo_core::win::popup::pointer();
-        let there = strip.contains(x, y);
-        let pressed = pressed();
-        if there && pressed {
+        let there = || {
+            let (x, y) = kaleo_core::win::popup::pointer();
+            strip.contains(x, y)
+        };
+        spent |= pressed();
+        if !there() {
+            ON_EDGE.store(false, Ordering::SeqCst);
+            take_pointer(true);
+            return;
+        }
+        if spent {
+            wait = (wait * 2).min(AFTER_PRESS);
             continue;
         }
-        if there {
-            // It rested: the Island comes, and the strip takes the
-            // pointer again so that its leaving is told.
-            EDGE_BROUGHT.store(true, Ordering::SeqCst);
-            on_main(|| by_edge(true));
-        } else {
-            ON_EDGE.store(false, Ordering::SeqCst);
-        }
+        // It rested: the Island comes, and the strip takes the pointer
+        // again so that its leaving is told.
+        EDGE_BROUGHT.store(true, Ordering::SeqCst);
+        on_main(|| by_edge(true));
         take_pointer(true);
+        // It may have left before the strip was back, and then nothing
+        // tells: one look, or the Island would stay for good.
+        std::thread::sleep(TAKEN_BACK);
+        if !there() && EDGE_BROUGHT.swap(false, Ordering::SeqCst) {
+            ON_EDGE.store(false, Ordering::SeqCst);
+            on_main(|| by_edge(false));
+        }
         return;
     }
 }
