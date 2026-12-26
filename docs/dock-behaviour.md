@@ -463,7 +463,10 @@ Notes, row by row:
   within 150 ms shows nothing and switches straight to the previous
   window. If the switcher isn't on screen 250 ms after the Tab, the dock
   sends Windows a Tab and Windows' own switcher opens instead; the dock's
-  doesn't show any more then, however soon after it is ready (KD-439). Alt's
+  doesn't show any more then, however soon after it is ready (KD-439). What
+  is behind it is read while its page lays the cards out in the look of the
+  last time. The log line `Alt+Tab shown` has every step's ms from the Tab,
+  `page_ms` aside, which the page counts itself. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead` and

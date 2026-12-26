@@ -4515,6 +4515,27 @@ function Test-SwitcherPictures([double]$Scale) {
     } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
 
+# KD-439: 13 windows, as on the owner's PC, whose log had 178 to 385 ms and
+# Windows' own three times out of ten. The first opening after a start, with
+# every icon new to the page, and five more: each ready 120 ms after the Tab
+# by the app's log. It shows no sooner than after 150, as a quick Alt+Tab
+# shows nothing. Which step took how long is in the line printed above.
+function Test-SwitcherReady {
+    $windows = @()
+    try {
+        $windows = 1..13 | ForEach-Object { Start-Process (Join-Path $work 'Swatch.exe') -ArgumentList "Ready$_", '#2850C8' -PassThru }
+        [void](Wait-Button '^Swatch, 13 windows' 20000)
+        foreach ($n in 1..6) {
+            try {
+                $since = Get-LogLength
+                Open-Switcher "thirteen windows, $n"
+                $ready = if ((Read-LogSince $since) -match 'Alt\+Tab shown.*? ready_ms=(\d+)') { [int]$Matches[1] }
+                Assert ($null -ne $ready -and $ready -lt 120) "$script:prefix ready: thirteen windows, opening $n, ready within 120 ms ($ready ms)"
+            } finally { Close-Switcher }
+        }
+    } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
+}
+
 # 19 windows, more than some screens have room for: shown in time (KD-358:
 # Windows gets the keys after 250 ms), the card on the screen, whole, and the
 # chosen window in it, with its picture.
@@ -4575,6 +4596,8 @@ function Test-Switcher {
                     Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
                     Wait-Until -TimeoutMs 10000 -What "Kaleo's Alt+Tab on" -Condition { (Read-LogSince $at) -match "shortcuts: Kaleo's Alt\+Tab is on" } | Out-Null
                     Wait-Until -TimeoutMs 10000 -What 'tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+                    # First: every icon is still new to the page.
+                    if ($percent -eq $Zoom -and $tone -eq 'dark') { Test-SwitcherReady }
                     if ($percent -in 100, $Zoom) {
                         $notepads = 1..3 | ForEach-Object { Start-Process notepad -PassThru }
                         [void](Wait-Button '^Notepad, 3 windows')
