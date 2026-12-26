@@ -45,7 +45,7 @@ was, except the strip below.
   way", asked of the Island's place: the compact Island and 8 around it.
   One rule and one kind of watch for both (`win::in_the_way`): shown, not
   minimised, not cloaked, not click-through, not a tool window, not wholly
-  clear, not one of Windows' panes, not Kaleo's own. It hears Windows'
+  clear (the Island's rule only), not one of Windows' panes, not Kaleo's own. It hears Windows'
   window events and polls nothing. A window the user drags or sizes counts
   once it is let go.
 - The watch runs only while the choice is Automatic and the page says
@@ -54,14 +54,25 @@ was, except the strip below.
   Island never shows over a window and then goes.
 - **The strip** is 2 px high and 200 wide, at the top edge above the Island.
   It is a window that draws nothing (`win::sensor`), and it is there only
-  while the Island is away with something live. A press on it is not passed
-  on: those 2 px, in the middle 200, do not reach the window under them
-  while the Island is away. From the third pixel down everything does.
+  while the Island is away with something live. It never keeps a press from
+  the window under it: at the pointer's first touch it lets go of everything
+  and one wait of 250 ms begins. At its end the app looks once. The pointer
+  still there and nothing pressed: the Island comes, and the strip takes the
+  pointer again to tell when it leaves. The pointer gone: the strip is back.
+  A button was pressed: the Island does not come until the pointer has left
+  and returned, and the strip stays out of the way for the next press.
+  Windows tells nobody of a pointer over another program's window, so whether
+  it has gone is then looked at after 0.5 s and once a second: only while it
+  stands in those 200 by 2 px where it has pressed. That is the one thing
+  here that looks again by itself.
 - The page reads the clock when something is heard and at each moment the
-  answer may change (`nextTurn`), never in between. A hidden page's timers
-  may be up to a second late, so "10 s before a timer's end" and "five
-  minutes before an event" can be that late. A song is an event from
-  Windows and is not.
+  answer may change (`nextTurn`), never in between. **The app keeps the
+  time** for it (`island_wake_at`, `IslandTurn`): a page hidden for five
+  minutes may have its own timers woken only once a minute. A timer's end is
+  one of those moments, so its toast is on time with the Island away or off.
+- **A song** is another one when the core's count goes up
+  (`NowPlayingView.song`, KD-420), never for other words or a later cover of
+  the same one. Until that count is there it goes by title and artist.
 - What the page finds as it begins is no call: its process is recycled now
   and then, and a song that already plays has not started.
 
@@ -80,5 +91,7 @@ within a job.
 ## Not judged on the test machine
 
 Two screens; the dock on the top edge; 125%; reduced motion; both looks;
-F6; a song from a real player; and how the motion looks. They are on the
-owner's list.
+F6; a song from a real player; and how the motion looks to the eye. They are
+on the owner's list. Songs, a late cover and ten skips are judged with the
+test player (`song-player.exe`, KD-420) where the build has it, and "never
+blinks" and "no flicker" by the glitch watcher's recorder, frame by frame.

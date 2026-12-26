@@ -12,15 +12,26 @@
 # 2. Then a double-click on the title bar where the Island was reaches the
 #    window: it leaves full size.
 # 3. The pointer crosses the top edge without resting: nothing comes.
+#    b. It goes there and presses at once, twice: the window has the
+#    double-click (it leaves full size), and no Island comes for as long as
+#    the pointer stays.
 # 4. It rests there 250 ms: the Island comes, and goes 300 ms after the
 #    pointer has left.
 # 5. The window goes away: the Island is back at once, and stays.
 # 6. The window is back: the Island steps aside again.
 # 7. From 10 s before the timer's end it is there again.
-# 8. A window moved under it and away ten times: one word each way, each
-#    time.
+# 8. A window moved under it and away ten times, filmed (Watch.cs, the
+#    glitch watcher's recorder, every frame Windows composes): the Island
+#    goes or comes once each time, and nothing flickers after.
+#    b. A window dragged under it by its title bar and held there: the
+#    Island stays until the window is let go.
 # 9. On Always it stays over the window; on Off it never shows; a restart
 #    keeps the choice.
+# 10. Songs, from the test player (song-player.exe, KD-420), with a window
+#    in full size in front: a song starts, and the Island is there within
+#    200 ms and away after 4 s; its cover comes 1.5 s later and starts no
+#    new 4 s; paused and played again, it comes; ten songs in 5 s, filmed:
+#    it is there in every frame until 4 s after the last.
 #
 # On a build without the change (a6c0bf9f) 1 and 2 fail: the Island stays
 # over the window while the timer runs and takes the double-click.
@@ -38,6 +49,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
 Add-Type -Namespace KaleoCi -Name Aside -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool paint);
@@ -103,8 +115,9 @@ function Wait-Line([long]$Offset, [string]$Pattern, [int]$TimeoutMs) {
 function Get-Ms($From, $To) { [int][math]::Round(($To.At - $From.At).TotalMilliseconds) }
 
 $SW_MINIMIZE = 6; $SW_MAXIMIZE = 3
-function Open-Window([string]$Box = '') {
-    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', '#18181C', '-Ink', '#ECECF0')
+function Open-Window([string]$Box = '', [string]$Color = '#18181C', [string]$Ink = '#ECECF0') {
+    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Color)
+    if ($Ink) { $arguments += '-Ink', $Ink }
     if ($Box) { $arguments += '-Box', $Box }
     $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 20000 -What 'the window' -Condition {
@@ -125,6 +138,65 @@ function Set-Island([string]$Choice) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
+# --- The film ---------------------------------------------------------------
+
+function Get-Island { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island') }
+# Films the middle of the Island's pill, 160 by 32 DIP, and says in each
+# frame whether its window shows.
+function New-Film([int]$Top, [int]$Max = 1500) {
+    $scale = Get-DisplayScale
+    $w = [int](160 * $scale); $h = [int](32 * $scale)
+    $film = New-Object KaleoCi.Watch+Recorder ($middle - [int]($w / 2)), ($Top + [int](6 * $scale)), $w, $h, ([IntPtr[]]@(Get-Island)), $Max
+    $film.Start()
+    return $film
+}
+# How far two frames are apart: the mean difference of their blocks of 8 px,
+# 0 to 255.
+function Get-Apart($Film, $One, $Other) {
+    $a = [KaleoCi.Watch]::Blocks($One.Pixels, $Film.Width, 0, 0, $Film.Width, $Film.Height, 8)
+    $b = [KaleoCi.Watch]::Blocks($Other.Pixels, $Film.Width, 0, 0, $Film.Width, $Film.Height, 8)
+    $sum = 0.0
+    for ($i = 0; $i -lt $a.Length; $i++) { $sum += [math]::Abs($a[$i] - $b[$i]) }
+    return $sum / [math]::Max(1, $a.Length)
+}
+function Save-Frame($Film, $Shot, [string]$Name) {
+    $bitmap = New-Object Drawing.Bitmap $Film.Width, $Film.Height, ([Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    $box = New-Object Drawing.Rectangle 0, 0, $Film.Width, $Film.Height
+    $data = $bitmap.LockBits($box, [Drawing.Imaging.ImageLockMode]::WriteOnly, $bitmap.PixelFormat)
+    [Runtime.InteropServices.Marshal]::Copy($Shot.Pixels, 0, $data.Scan0, [math]::Min($Shot.Pixels.Length, $data.Stride * $Film.Height))
+    $bitmap.UnlockBits($data)
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+}
+# The least frames a second a film must have to say anything.
+$LEAST_FPS = 15
+
+# --- The test player (KD-420) ------------------------------------------------
+
+function Start-Player {
+    $log = Join-Path $OutDir 'player.txt'
+    Remove-Item $log -ErrorAction SilentlyContinue
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $BenchDir 'song-player.exe'))
+    $start.ArgumentList.Add($log)
+    $start.RedirectStandardInput = $true
+    $start.UseShellExecute = $false
+    $process = [Diagnostics.Process]::Start($start)
+    Wait-Until -TimeoutMs 10000 -What 'the test player' -Condition { (Test-Path $log) -and (Read-FileFrom $log 0) -match '(?m) ready\s*$' } | Out-Null
+    return [pscustomobject]@{ Process = $process; Log = $log }
+}
+function Send-Player($Player, [string[]]$Lines) {
+    foreach ($line in $Lines) { $Player.Process.StandardInput.WriteLine($line) }
+    $Player.Process.StandardInput.Flush()
+}
+# When the player last did $Words, or $null.
+function Get-Played($Player, [string]$Words) {
+    $found = $null
+    foreach ($line in ((Read-FileFrom $Player.Log 0) -split "`r?`n")) {
+        if ($line -match "^(\d+) $Words\s*$") { $found = [pscustomobject]@{ At = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$Matches[1]) } }
+    }
+    return $found
+}
+
 $SHOWN = 'INFO island: shown'
 $HIDDEN = 'INFO island: hidden'
 $dock = try { Find-InstalledDock } catch { Install-Dock $Installer }
@@ -137,6 +209,7 @@ $width = [KaleoCi.Native]::GetSystemMetrics(0)
 $middle = [int]($width / 2)
 $run = $null
 $window = $null
+$player = $null
 try {
     if ($null -eq $wasSettings) {
         # A first start writes the settings.
@@ -220,6 +293,39 @@ try {
         Start-Sleep -Milliseconds 900
         Assert ((Get-Lines $at3 $SHOWN).Count -eq 0) 'the Island did not come for a pointer that only crossed the top edge'
 
+        Write-Host '== 3b. The pointer goes to the top edge and presses at once'
+        $hwnd = Get-Window
+        if (-not [KaleoCi.Aside]::IsZoomed($hwnd)) { [void][KaleoCi.Native]::ShowWindow($hwnd, $SW_MAXIMIZE); Start-Sleep -Milliseconds 1200 }
+        $at3b = Get-LogLength
+        Send-PointerTo $middle 60
+        Start-Sleep -Milliseconds 40
+        Send-PointerTo $middle 0
+        Start-Sleep -Milliseconds 40
+        Send-Click $middle 0
+        Start-Sleep -Milliseconds 70
+        Send-Click $middle 0
+        $left = $false
+        try { $left = Wait-Until -TimeoutMs 3000 -What 'the window out of full size' -Condition { -not [KaleoCi.Aside]::IsZoomed($hwnd) } } catch { }
+        Assert $left 'a double-click at the very top of the screen, 40 ms after the pointer came there, reached the window: it left full size'
+        # Out of full size the window may no longer be under the Island,
+        # which then comes, and rightly. So "no Island comes" is judged by
+        # one press, which leaves the window as it is.
+        [void][KaleoCi.Native]::ShowWindow($hwnd, $SW_MAXIMIZE)
+        Send-PointerTo 100 300
+        Start-Sleep -Milliseconds 1800
+        $at3c = Get-LogLength
+        Send-PointerTo $middle 60
+        Start-Sleep -Milliseconds 40
+        Send-PointerTo $middle 0
+        Start-Sleep -Milliseconds 40
+        Send-Click $middle 0
+        Start-Sleep -Milliseconds 2000
+        Assert ((Get-Lines $at3c $SHOWN).Count -eq 0) 'after a press at the top edge no Island comes for as long as the pointer stays there (2 s)'
+        Save-Top '3b-pressed-at-the-top-edge'
+        Send-PointerTo 100 300
+        # Looked at once a second after a press: then the strip is back.
+        Start-Sleep -Milliseconds 1500
+
         Write-Host '== 4. The pointer rests at the top edge'
         $at4 = Get-LogLength
         $rested = [DateTimeOffset]::UtcNow
@@ -268,8 +374,11 @@ try {
         Write-Host "== 7. The timer's last 10 s"
         # The timer runs a minute from when it was asked for.
         $at7 = Get-LogLength
-        $last = if ($short) { Wait-Line $at7 $SHOWN 60000 } else { $null }
-        if (-not $short) {
+        $spent = [int]([DateTimeOffset]::UtcNow - $asked.At).TotalSeconds
+        $last = if ($short -and $spent -lt 48) { Wait-Line $at7 $SHOWN 60000 } else { $null }
+        if ($short -and $spent -ge 48) {
+            Write-NotJudged "KD-419, lane 4, the next run of this job: the timer's last 10 s: the cases before it took $spent s, and it was already due"
+        } elseif (-not $short) {
             Write-NotJudged "KD-419, lane 4, the next run of this job: the timer's last 10 s: this build has no cue for a timer of a minute"
         } elseif ($null -eq $last) {
             Assert $false "the Island comes back for the timer's last 10 s"
@@ -282,27 +391,82 @@ try {
         if ($short) { Start-Sleep -Seconds 14 }
     }
 
-    Write-Host '== 8. A window moved under it and away, ten times'
+    Write-Host '== 8. A window moved under it and away, ten times, filmed'
     Close-Window $window
     $window = $null
     Send-Cue 'KaleoBench.IslandTimer'
     Start-Sleep -Seconds 6
-    $window = Open-Window "20,360,520,320"
+    # One flat colour, so that anything of the Island over it is seen.
+    $window = Open-Window '20,360,520,320' '#7A8896' ''
     Start-Sleep -Seconds 2
     $hwnd = Get-Window
-    $at8 = Get-LogLength
-    $wrong = 0
+    $rows = Get-Lines 0 'island: surface spans='
+    $pillTop = if ($rows.Count -and $rows[-1].Line -match 'top=(\d+)') { [int]$Matches[1] } else { 16 }
+    $slow = 0; $wrong = 0; $flickers = 0
     foreach ($n in 1..10) {
-        [void][KaleoCi.Aside]::MoveWindow($hwnd, $middle - 260, 0, 520, 320, $true)
-        if ($null -eq (Wait-Line $at8 "$HIDDEN" 3000)) { $wrong++ }
-        $now = Get-LogLength
-        Start-Sleep -Milliseconds 700
-        [void][KaleoCi.Aside]::MoveWindow($hwnd, 20, 360, 520, 320, $true)
-        if ($null -eq (Wait-Line $now $SHOWN 3000)) { $wrong++ }
-        $at8 = Get-LogLength
-        Start-Sleep -Milliseconds 700
+        foreach ($way in 'under', 'away') {
+            $from = Get-LogLength
+            $film = New-Film $pillTop 400
+            Start-Sleep -Milliseconds 120
+            if ($way -eq 'under') { [void][KaleoCi.Aside]::MoveWindow($hwnd, $middle - 260, 0, 520, 320, $true) }
+            else { [void][KaleoCi.Aside]::MoveWindow($hwnd, 20, 360, 520, 320, $true) }
+            $word = Wait-Line $from $(if ($way -eq 'under') { $HIDDEN } else { $SHOWN }) 3000
+            Start-Sleep -Milliseconds 900
+            $frames = $film.Finish()
+            $rate = $film.Rate()
+            if ($rate -lt $LEAST_FPS) { $slow++ }
+            if ($null -eq $word) { $wrong++; Write-Host "  move ${n}, ${way}: no word of it in 3 s" }
+            # Its window goes, or comes, once.
+            $turns = 0
+            for ($i = 1; $i -lt $frames.Count; $i++) { if ($frames[$i].Shown[0] -ne $frames[$i - 1].Shown[0]) { $turns++ } }
+            $end = $frames[$frames.Count - 1]
+            $right = $end.Shown[0] -eq ($way -eq 'away')
+            # And in the film's last 400 ms every frame is as the last one:
+            # exactly, over the bare window; but for the timer's own digits,
+            # which change once a second, with the Island there.
+            $still = if ($way -eq 'under') { 3 } else { 12 }
+            $restless = 0.0
+            foreach ($shot in $frames) { if ($shot.At -ge $end.At - 400) { $restless = [math]::Max($restless, (Get-Apart $film $shot $end)) } }
+            if ($turns -ne 1 -or -not $right -or $restless -gt $still) {
+                $flickers++
+                Write-Host "  move ${n}, ${way}: its window turned $turns time(s), it ends $(if ($end.Shown[0]) { 'shown' } else { 'hidden' }), the last 400 ms differ by $([math]::Round($restless, 1))"
+                if ($flickers -le 2) { Save-Frame $film $end "8-flicker-$n-$way" }
+            }
+            $film.Dispose()
+        }
     }
     Assert ($wrong -eq 0) "ten times under it and away: the Island stepped aside and came back each time ($wrong missed)"
+    if ($slow -gt 4) {
+        Write-NotJudged "KD-419, lane 4, the next run of this job: no flicker: $slow of the 20 films have fewer than $LEAST_FPS frames a second"
+    } else {
+        Assert ($flickers -eq 0) "filmed: in each of the 20 moves its window went or came once, and nothing changed after ($flickers did otherwise)"
+    }
+
+    Write-Host '== 8b. A window dragged under it and held there'
+    $at8 = Get-LogLength
+    # By its title bar, with the mouse, as a user does.
+    Send-PointerTo 280 372
+    Start-Sleep -Milliseconds 200
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    try {
+        foreach ($step in 1..20) {
+            Send-PointerTo ([int](280 + ($middle - 280) * $step / 20)) ([int](372 - 360 * $step / 20))
+            Start-Sleep -Milliseconds 25
+        }
+        Start-Sleep -Milliseconds 1200
+        $rect = Get-WindowRect $hwnd
+        $under = $rect.Top -lt ($pillTop + 40) -and $rect.Left -lt $middle -and $rect.Right -gt $middle
+        $early = Get-Lines $at8 $HIDDEN
+        Save-Top '8b-held-under-it'
+    } finally {
+        [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    }
+    if (-not $under) {
+        Write-NotJudged "KD-419, lane 4, the next run of this job: a window held under the Island: the drag did not bring the window there (it is at $($rect.Left),$($rect.Top)-$($rect.Right),$($rect.Bottom))"
+    } else {
+        Assert ($early.Count -eq 0) 'while the window is held under it the Island stays'
+        Assert ($null -ne (Wait-Line $at8 $HIDDEN 2500)) 'let go, the Island steps aside'
+    }
     Close-Window $window
     $window = $null
     Stop-Dock $bench $run.Process
@@ -339,14 +503,117 @@ try {
     Close-Window $window
     $window = $null
 
-    Write-NotJudged 'KD-419, lane 4, with lane 5''s test player (KD-420): ten songs skipped in 5 s under a window, the Island never blinks. The rule and the page are tested (aside.test.ts, asideIsland.test.tsx); no player publishes a song on this machine yet'
-    Write-NotJudged 'KD-419, lane 4, real PC list: a song that starts in a real player, there within 200 ms and away after 4 s'
+    Write-Host '== 10. Songs, from the test player'
+    if (-not (Test-Path (Join-Path $BenchDir 'song-player.exe'))) {
+        Write-NotJudged 'KD-419, lane 4, the first run on a branch that also has KD-420: a song that starts, a late cover, a pause, and ten songs in 5 s: this build has no song-player.exe. The rule and the page are tested (aside.test.ts, asideIsland.test.tsx)'
+    } else {
+        Set-Island 'automatic'
+        $run = Start-Dock $bench 'renderer-limit'
+        Start-Sleep -Seconds 4
+        $window = Open-Window '' '#7A8896' ''
+        Start-Sleep -Milliseconds 1500
+        $player = Start-Player
+        # The player is there, with nothing to show yet.
+        Send-Player $player @('open', 'at 0 200000')
+        Start-Sleep -Seconds 2
+        # A song with the player's logo for a cover, its own 1.5 s later.
+        $at10 = Get-LogLength
+        Send-Player $player @('logo 1', 'in 1500 cover')
+        $shown = Wait-Line $at10 $SHOWN 6000
+        $song = Get-Played $player 'logo 1'
+        if ($null -eq $shown -or $null -eq $song) {
+            Assert $false "the Island comes for a song that starts (published: $($null -ne $song), shown: $($null -ne $shown))"
+        } else {
+            $ms = Get-Ms $song $shown
+            Assert ($ms -le 200) "the Island is there $ms ms after the player published the song (200 at most)"
+            Start-Sleep -Milliseconds 700
+            Save-Top '10-a-a-song-starts'
+            $hidden = Wait-Line $at10 $HIDDEN 12000
+            $stayed = if ($null -ne $hidden) { Get-Ms $shown $hidden } else { -1 }
+            Assert ($null -ne (Get-Played $player 'cover')) 'the cover came 1.5 s after the song'
+            Assert ($stayed -ge 3800 -and $stayed -le 4700) "the Island was there for $stayed ms: 4 s, and the cover that came later started no new 4 s"
+        }
+        # Paused, then on again.
+        $at10b = Get-LogLength
+        Send-Player $player @('pause')
+        Start-Sleep -Milliseconds 2500
+        Assert ((Get-Lines $at10b $SHOWN).Count -eq 0) 'the Island does not come for a pause'
+        Send-Player $player @('play')
+        Assert ($null -ne (Wait-Line $at10b $SHOWN 3000)) 'the Island comes when the song goes on'
+        $null = Wait-Line $at10b $HIDDEN 9000
+        Start-Sleep -Milliseconds 600
+        # Ten songs in 5 s, filmed from before the first until all is over.
+        $rows = Get-Lines 0 'island: surface spans='
+        $pillTop = if ($rows.Count -and $rows[-1].Line -match 'top=(\d+)') { [int]$Matches[1] } else { 16 }
+        $at10c = Get-LogLength
+        $film = New-Film $pillTop 2500
+        Start-Sleep -Milliseconds 200
+        # The film's clock at the first song: its newest frame's.
+        $began = $film.Shots[$film.Shots.Count - 1].At
+        Send-Player $player @(0..9 | ForEach-Object { "in $($_ * 500) song $(2 + $_)" })
+        $gone = $null
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.ElapsedMilliseconds -lt 15000 -and $null -eq $gone) {
+            if ($watch.ElapsedMilliseconds -gt 5500) { $gone = Wait-Line $at10c $HIDDEN 500 } else { Start-Sleep -Milliseconds 100 }
+        }
+        Start-Sleep -Milliseconds 400
+        $frames = $film.Finish()
+        $rate = [math]::Round($film.Rate())
+        $first = Get-Played $player 'song 2'
+        $last = Get-Played $player 'song 11'
+        $came = Get-Lines $at10c $SHOWN
+        $went = Get-Lines $at10c $HIDDEN
+        if ($null -eq $first -or $null -eq $last -or $came.Count -eq 0) {
+            Assert $false "ten songs in 5 s: the Island came (first published: $($null -ne $first), last: $($null -ne $last), shown $($came.Count) time(s))"
+        } else {
+            Assert ($came.Count -eq 1 -and $went.Count -eq 1) "ten songs in 5 s: it came once and went once (came $($came.Count), went $($went.Count))"
+            if ($went.Count) {
+                $after = Get-Ms $last $went[-1]
+                Assert ($after -ge 3800 -and $after -le 5000) "it went $after ms after the last song (4 s, the song's own way here, and 200 ms to fade)"
+            }
+            # The frames from when it has come to rest until 3.5 s after the
+            # last song: its window shows, and it is drawn, in every one.
+            $from = $began + (Get-Ms $first $came[0]) + 900
+            $to = $began + (Get-Ms $first $last) + 3500
+            $empty = $frames[0]
+            $mid = @($frames | Where-Object { $_.At -ge $from -and $_.At -le $to })
+            if ($rate -lt $LEAST_FPS -or $mid.Count -lt 60) {
+                Write-NotJudged "KD-419, lane 4, the next run of this job: it never blinks through ten songs: the film has $rate frames a second and $($mid.Count) to judge"
+            } else {
+                $marks = @($mid | ForEach-Object { Get-Apart $film $_ $empty })
+                $usual = @($marks | Sort-Object)[[int]($marks.Count / 2)]
+                if ($usual -lt 4) {
+                    Write-NotJudged "KD-419, lane 4, the next run of this job: it never blinks through ten songs: the Island differs from the window under it by $([math]::Round($usual, 1)) only, too little to tell"
+                } else {
+                    $blinks = 0
+                    for ($i = 0; $i -lt $mid.Count; $i++) {
+                        if (-not $mid[$i].Shown[0] -or $marks[$i] -lt 0.35 * $usual) {
+                            $blinks++
+                            if ($blinks -le 2) { Save-Frame $film $mid[$i] "10-blink-$blinks" }
+                        }
+                    }
+                    Assert ($blinks -eq 0) "filmed: it is there in each of $($mid.Count) frames through ten songs in 5 s ($rate a second; $blinks without it)"
+                }
+            }
+        }
+        $film.Dispose()
+        Close-Window $window
+        $window = $null
+        Stop-Dock $bench $run.Process
+        $run = $null
+    }
+
+    Write-NotJudged 'KD-419, lane 4, real PC list: a song that starts in a real player (Spotify), there at once and away after 4 s'
     Write-NotJudged 'KD-419, lane 4, real PC list: two screens; the dock on the top edge (the Island comes with the dock); 125%; reduced motion; both looks; F6'
-    Write-NotJudged 'KD-419, lane 4, real PC list: how it moves (up by its own height and fading, 200 ms): pictures here, no film'
+    Write-NotJudged 'KD-419, lane 4, real PC list: how it moves to the eye (up by its own height and fading, 200 ms)'
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
     Get-Content $script:LogFile -Tail 60 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island|bench' } | ForEach-Object { Write-Host "  log | $_" }
+    if ($player -and -not $player.Process.HasExited) {
+        try { Send-Player $player 'quit' } catch { }
+        if (-not $player.Process.WaitForExit(3000)) { $player.Process.Kill() }
+    }
     if ($window) { Close-Window $window }
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $bench $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
     if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
