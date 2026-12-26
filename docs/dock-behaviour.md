@@ -448,34 +448,60 @@ Notes, row by row:
   on what: an always-on-top window lies over the one in use (KD-407).
   Windows not in front since the dock started come after those, the higher
   one first and always-on-top ones after the rest, and minimised windows
-  come last (`alt_tab::Place`). Tab moves on, Shift+Tab and the arrows
-  move back and forth,
-  typing filters ("No windows match" when nothing does), with what the
+  come last (`alt_tab::Place`). Tab and Right move
+  on, Shift+Tab and Left go back, Up and Down go to the nearest window in
+  the row above or below, and typing filters ("No windows match" when nothing does), with what the
   keys type on the keyboard that is on, so ü, ж and Space too, and with
   the English letters on them as well (a Russian keyboard finds
   "Chrome"; `search::fold` compares, as in Start search). A Chinese or
   Japanese keyboard puts words together in a window of its own, which the
   switcher can't have: there it filters by the Latin letters.
-  Backspace widens the filter, Esc closes it with nothing changed, and
+  Typing chooses the first match that isn't the window you come from, and
+  that one only if nothing else matches. Backspace widens the filter, and
+  with none left the window it opened on is chosen again. Esc closes it with nothing changed, and
   letting go of Alt brings the chosen window forward. Alt+Tab let go
   within 150 ms shows nothing and switches straight to the previous
   window. If the switcher isn't on screen 250 ms after the Tab, the dock
   sends Windows a Tab and Windows' own switcher opens instead. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
-  `alt-tab-off`, `alt-tab-on` and `alt-tab-always-on-top`, which has
-  Windows' own Alt+Tab take the same steps first.
-- In each box of the switcher Windows draws the window's live picture, whole
-  and never enlarged, as in the dock's previews. A minimised window has no
-  picture: its box holds the app's icon at 40 px. The pictures are asked for
+  `alt-tab-off`, `alt-tab-on`, `alt-tab-mouse`, `alt-tab-dead` and
+  `alt-tab-always-on-top`, which has Windows' own Alt+Tab take the same
+  steps first.
+- The mouse works in it too (KD-418). A click on a card brings that window
+  forward and closes the switcher, also while Alt is still held: its release
+  is masked as after Esc. The pointer chooses a card once it has moved by 4
+  DIP; no card is chosen because it came to lie under a pointer at rest. The
+  card the pointer chose has a close button at its top right. It asks the
+  window to close, as its own does; the card goes when the window has, and
+  one that asks to save stays. The switcher stays open meanwhile.
+- If Kaleo hangs or is killed with the switcher open, Windows has the keys:
+  its own Alt+Tab opens. A choice that Kaleo gets to more than a second late
+  is dropped, and an Alt let go that it never heard of closes the switcher
+  (`AltVerdict::LetGo`).
+- The switcher is as wide as its windows need, 48 DIP from each side of the
+  work area and never over 1680, and at most 80 % of its height
+  (`kaleo_core::switcher_rows`). All pictures have one height and each its
+  window's own width, from 0.6 to 2 times that. The height is the largest
+  that fits, 168 in one row, 140 in two or 116 in three, and is chosen once,
+  when it opens. A window wider than 2 to 1 has a lower picture in the middle
+  of that height, and one that is smaller is not enlarged. A narrow window's
+  picture stands under its icon at the left. The shapes come from the
+  windows' rectangles, so no picture is asked for before the cards are laid
+  out.
+- In each box of the switcher Windows draws the window's live picture, whole,
+  with square corners, as in the dock's previews. A minimised window has no
+  picture: its box holds the app's icon at 48 px. The pictures are asked for
   right after the switcher shows, and only for the cards in sight, so many
   windows don't cost it the 250 ms above. The switcher reads what is
-  behind it once, before it shows, and takes the tone and guard its titles
-  and help line need there, as the menu and the previews do. The CI `design`
-  job opens it over a white and a black window, and looks inside the boxes.
-- With more windows than fit the screen, the switcher shows as many whole
-  rows as there is room for, those round the chosen window, and the help
-  line says which ("5 to 16 of 17").
+  behind it once, before it shows, and takes the tone and guard its texts
+  need there, as the menu and the previews do. The CI `design` job opens it
+  over a white and a black window, and looks inside the boxes.
+- With more rows than fit, the switcher shows as many whole ones as there is
+  room for, and a line under them says which windows ("5 to 16 of 19").
+  While typing, the card keeps the width and the pictures it opened with, and
+  the field says how many match ("3 of 19"). What the keys do is said in
+  Settings, Keyboard, under the switch, and by Narrator.
 
 ## App menu (right-click)
 

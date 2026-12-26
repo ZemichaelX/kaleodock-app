@@ -92,6 +92,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
+                crate::switcher::apps_changed();
             }
         }),
         icons: Box::new(|icons| {

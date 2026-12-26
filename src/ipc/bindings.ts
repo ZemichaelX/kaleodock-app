@@ -191,6 +191,18 @@ export const commands = {
 	 */
 	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
 	/**
+	 *  The pointer moved on the switcher's card of window `id`, or pressed it
+	 *  (`down`). The core chooses it once the pointer has really moved.
+	 */
+	pointSwitcher: (id: string, down: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("point_switcher", { id, down }, options),
+	/**  The switcher's card of window `id` was clicked: it comes forward. */
+	chooseInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_in_switcher", { id }, options),
+	/**
+	 *  The close button on the switcher's card of window `id`. The switcher
+	 *  stays open.
+	 */
+	closeInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_in_switcher", { id }, options),
+	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
 	 *  its flyout; either closes if it is open from that tile.
@@ -6005,6 +6017,9 @@ export type SwitcherItem_Deserialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -6021,6 +6036,26 @@ export type SwitcherItem_Serialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow = SwitcherRow_Serialize | SwitcherRow_Deserialize;
+
+/**  A row of the switcher. */
+export type SwitcherRow_Deserialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Deserialize[],
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow_Serialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Serialize[],
 };
 
 /**
@@ -6034,17 +6069,26 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Deserialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Deserialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
 };
 
@@ -6053,17 +6097,26 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Serialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Serialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
 };
 
