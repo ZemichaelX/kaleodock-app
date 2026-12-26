@@ -1144,3 +1144,10 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **KD-427, S4, a fault of the check, with the Lead.** The picture early-click-control-center is empty: only the desktop, no Control Center. The script takes it in the moment the window counts as shown, without waiting for its fade in. The log says it was drawn and opened. Asked for: a short wait and a look at whether the panel is really in the picture.
 - KD-417 at 10f0d710, run here: 4,124 page tests, 207 core tests, the types and the Windows code check pass.
 - Site, KD-423: the Site Builder's own numbers on 218f442d, light, light after launch and dark: 96 frames each, none failing; a bell made too light is caught. Both site runs are cancelled until their turn.
+
+## 26 DECEMBER, 14:31, THE ORCHESTRATOR'S WORD
+
+- **next stays on a6c0bf9f** until the overnight run is green.
+- **KD-425 is real, KD-426 is the check.** KD-404 is not proven on Windows yet: the mended check goes into the overnight run, and the owner's PC with the Spotify build is the first real look, as line 1 of what he tries.
+- **Settings versions 18 (Island) and 19 (Edit dock) are right.** The evening's build gets a test that opens a file of version 17 and one that opens a file of version 18. Passed on to the Lead.
+- Confirmed: KD-425 comes first in lane 2.
