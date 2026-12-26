@@ -9,6 +9,7 @@ const saved: SettingsView = {
   island: "automatic",
   edge: "bottom",
   size: "m",
+  corners: "rounded",
   reserve: true,
   seconds: false,
   locale: "en-GB",

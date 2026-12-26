@@ -14,6 +14,8 @@ export type IslandChoice = "automatic" | "always" | "off";
 /** The screen edge the dock is on. */
 export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
+/** How round the bar's corners are. */
+export type CornersChoice = "slight" | "rounded" | "pill";
 export type GlassChoice = "clear" | "prism" | "frost" | "solid";
 /** "windows" is Match Windows. */
 export type ToneChoice = "auto" | "light" | "dark" | "windows";
@@ -28,6 +30,8 @@ export interface SettingsView {
   /** "Position". */
   edge: EdgeChoice;
   size: SizeChoice;
+  /** "Corners". */
+  corners: CornersChoice;
   /** "Keep windows clear of the dock". */
   reserve: boolean;
   seconds: boolean;
@@ -54,6 +58,7 @@ export type SettingChange =
   | { island: IslandChoice }
   | { edge: EdgeChoice }
   | { size: SizeChoice }
+  | { corners: CornersChoice }
   | { reserve: boolean }
   | { seconds: boolean }
   | { altTab: boolean }

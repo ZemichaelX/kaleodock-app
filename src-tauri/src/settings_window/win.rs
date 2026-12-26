@@ -80,6 +80,7 @@ pub fn view() -> Option<SettingsView> {
         island: settings.dock.island.into(),
         edge: settings.dock.edge.into(),
         size: settings.dock.size.into(),
+        corners: settings.dock.corners.into(),
         reserve: settings.dock.reserve_space,
         seconds: settings.dock.clock_seconds,
         locale: clock.locale,
@@ -145,7 +146,7 @@ pub fn change(app: &AppHandle, change: SettingChange) {
         SettingChange::Hide(hide) => crate::dock::save_hide(app, hide.into()),
         SettingChange::Seconds(on) => crate::tray::save_seconds(on),
         SettingChange::AltTab(on) => crate::shortcut::save_alt_tab(on),
-        // The dock follows the file for these four; it tells the Island.
+        // The dock follows the file for these five; it tells the Island.
         SettingChange::Island(island) => {
             crate::settings_write::change("dock: island", move |settings| {
                 settings.dock.island = island.into();
@@ -159,6 +160,11 @@ pub fn change(app: &AppHandle, change: SettingChange) {
         SettingChange::Size(size) => {
             crate::settings_write::change("dock: size", move |settings| {
                 settings.dock.size = dock_size(size);
+            });
+        }
+        SettingChange::Corners(corners) => {
+            crate::settings_write::change("dock: corners", move |settings| {
+                settings.dock.corners = corners.into();
             });
         }
         SettingChange::Reserve(on) => {

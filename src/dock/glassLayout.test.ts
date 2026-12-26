@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { DockPlacement } from "../ipc/core";
-import { glassStyle, hiddenStyle, hiddenTransform, moveFrom, overreach } from "./glassLayout";
+import { cornerStyle, glassStyle, hiddenStyle, hiddenTransform, moveFrom, overreach } from "./glassLayout";
 
 const base: DockPlacement = {
   edge: "bottom",
   size: "m",
   reserve: true,
+  corners: "rounded",
+  radiusPx: 24,
   glassPx: 62,
   gapPx: 8,
   grownPx: 0,
@@ -15,6 +17,14 @@ const base: DockPlacement = {
   hidden: false,
   changing: false,
 };
+
+describe("cornerStyle", () => {
+  it("is the core's own number at every scale, on each edge", () => {
+    expect(cornerStyle(base, 1)).toEqual({ borderRadius: "24px" });
+    expect(cornerStyle({ ...base, radiusPx: 30 }, 1.25)).toEqual({ borderRadius: "24px" });
+    expect(cornerStyle({ ...base, edge: "left", corners: "pill", radiusPx: 57 }, 1.5)).toEqual({ borderRadius: "38px" });
+  });
+});
 
 describe("glassStyle", () => {
   it("sits on the reserved gap, from the screen-edge side, while keeping windows clear", () => {

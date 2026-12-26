@@ -286,20 +286,22 @@ pub fn fit_band(adjusted: Rect, edge: Edge, thickness_px: i32) -> Rect {
 }
 
 /// The parts of the dock window that show and take the pointer, in the
-/// window's own pixels: the glass's `band`, and each box the page draws
-/// beyond it (`raised`: magnified icons, already in the window's pixels),
-/// cut to the window. Everywhere else, the room for magnified icons
-/// included, the pointer and its clicks go to the window behind.
+/// window's own pixels: the glass's `band`, its corners cut to the glass's
+/// own of `radius`, and each box the page draws beyond it (`raised`:
+/// magnified icons, already in the window's pixels), cut to the window.
+/// Everywhere else, the room for magnified icons included, the pointer and
+/// its clicks go to the window behind.
 #[must_use]
-pub fn hit_parts(window: Rect, band: Rect, raised: &[Rect]) -> Vec<Rect> {
+pub fn hit_parts(window: Rect, band: Rect, glass: Rect, radius: i32, raised: &[Rect]) -> Vec<Rect> {
     let whole = Rect {
         left: 0,
         top: 0,
         right: window.width(),
         bottom: window.height(),
     };
-    let band = band.offset(-window.left, -window.top);
-    std::iter::once(band)
+    let at = |rect: Rect| rect.offset(-window.left, -window.top);
+    crate::corners::rounded(at(band), at(glass), radius)
+        .into_iter()
         .chain(raised.iter().copied())
         .filter_map(|part| part.intersection(&whole))
         .collect()
@@ -613,7 +615,7 @@ mod tests {
             bottom: 1080,
         };
         assert_eq!(
-            hit_parts(window, band, &[]),
+            hit_parts(window, band, band, 0, &[]),
             vec![Rect {
                 left: 0,
                 top: 16,
@@ -642,7 +644,7 @@ mod tests {
             bottom: 70,
         };
         assert_eq!(
-            hit_parts(window, band, &[icon, tall, empty]),
+            hit_parts(window, band, band, 0, &[icon, tall, empty]),
             vec![
                 Rect {
                     left: 0,

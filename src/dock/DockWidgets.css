@@ -199,7 +199,7 @@ button.dock-w:hover {
   height: auto;
   min-height: 48px;
   padding: 2px 0;
-  border-radius: 14px;
+  border-radius: var(--dock-tile-corner, 14px);
 }
 
 .dock-band:is([data-edge="left"], [data-edge="right"])
@@ -251,5 +251,5 @@ button.dock-w:hover {
     :not(:has(> :is(.dock-w-figure, button, [data-side="body"])))
   ) {
   min-height: 44px;
-  border-radius: 22px;
+  border-radius: var(--dock-tile-corner, 22px);
 }

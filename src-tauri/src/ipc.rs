@@ -7,6 +7,7 @@
 use std::sync::Mutex;
 
 use kaleo_core::appbar::{DockSize, Edge};
+use kaleo_core::corners::DockCorners;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -71,6 +72,35 @@ impl From<DockSize> for DockSizeName {
     }
 }
 
+/// Settings, Dock, "Corners" (KD-464): [`DockCorners`], for the pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CornersChoice {
+    Slight,
+    Rounded,
+    Pill,
+}
+
+impl From<DockCorners> for CornersChoice {
+    fn from(corners: DockCorners) -> Self {
+        match corners {
+            DockCorners::Slight => Self::Slight,
+            DockCorners::Rounded => Self::Rounded,
+            DockCorners::Pill => Self::Pill,
+        }
+    }
+}
+
+impl From<CornersChoice> for DockCorners {
+    fn from(choice: CornersChoice) -> Self {
+        match choice {
+            CornersChoice::Slight => Self::Slight,
+            CornersChoice::Rounded => Self::Rounded,
+            CornersChoice::Pill => Self::Pill,
+        }
+    }
+}
+
 /// Where the dock sits, how big it is and where the glass is inside the
 /// dock window. The UI lays itself out from this. Pixel values are physical
 /// pixels; the UI divides by `devicePixelRatio`.
@@ -81,6 +111,11 @@ pub struct DockPlacement {
     pub size: DockSizeName,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
+    /// "Corners": the tiles in the bar go by it.
+    pub corners: CornersChoice,
+    /// How round the glass's corners are; its shadow and the parts of the
+    /// window that take the pointer have the same.
+    pub radius_px: u32,
     /// Depth of the glass.
     pub glass_px: u32,
     /// Distance from the window's screen-edge side to the glass.
@@ -115,6 +150,8 @@ impl Default for DockPlacement {
             edge: DockEdge::Bottom,
             size: DockSizeName::M,
             reserve: true,
+            corners: CornersChoice::Rounded,
+            radius_px: 24,
             glass_px: 62,
             gap_px: 8,
             grown_px: 0,

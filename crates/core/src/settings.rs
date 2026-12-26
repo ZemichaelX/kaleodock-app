@@ -18,6 +18,7 @@ use taskbar_guard::HideMode;
 
 use crate::appbar::{DockSize, Edge};
 use crate::apps::AppsSettings;
+use crate::corners::DockCorners;
 use crate::glass::GlassSettings;
 use crate::island::IslandMode;
 use crate::keep_awake::KeepAwakeOptions;
@@ -35,9 +36,9 @@ pub use store::SettingsStore;
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes. Tonight's numbers (docs/lanes.md): glass 13, Scenes 14,
 /// wallpapers 15, dock edges 16, in the way 17, the Island and windows 18,
-/// Edit dock 19. A version this build skips is one of those: a field it
+/// Edit dock 19, the bar's corners 20. A version this build skips is one of those: a field it
 /// doesn't know is never in a file it reads.
-pub const SETTINGS_VERSION: u32 = 19;
+pub const SETTINGS_VERSION: u32 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -133,6 +134,10 @@ pub struct DockSettings {
     /// Automatic where the file doesn't say.
     #[serde(default)]
     pub island: IslandMode,
+    /// "Corners": how round the bar's are (KD-464). Rounded where the file
+    /// doesn't say.
+    #[serde(default)]
+    pub corners: DockCorners,
 }
 
 /// When the dock hides itself.
@@ -273,6 +278,7 @@ impl Default for DockSettings {
             hide: DockHide::Never,
             last_hide: DockHide::first_choice(),
             island: IslandMode::Automatic,
+            corners: DockCorners::Rounded,
         }
     }
 }
@@ -558,6 +564,8 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     // v19 keeps what a widget taken out of the dock had ("takenOut"): none
     // to start. An older build doesn't know those numbers are taken and
     // would forget what is under them, hence the version.
+    // v20 lets the bar's corners be picked ("corners": Rounded, as they
+    // were, where the file doesn't say), with its default.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
@@ -1275,6 +1283,7 @@ mod tests {
             hide: DockHide::Always,
             last_hide: DockHide::Always,
             island: IslandMode::Off,
+            corners: DockCorners::Pill,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -1802,9 +1811,9 @@ mod tests {
     /// with wallpapers picked, v16 with the dock on the left as well, v17
     /// hiding while a window is in the way, by a build that had neither
     /// wallpapers nor edges yet, v18 with the Island on Always, v19 with a
-    /// widget only in the dock and two taken out of it. Each has pins and
-    /// widgets of the user's.
-    const FILES: [(u32, &str); 8] = [
+    /// widget only in the dock and two taken out of it, v20 with the
+    /// corners on Slight. Each has pins and widgets of the user's.
+    const FILES: [(u32, &str); 9] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
@@ -1813,6 +1822,7 @@ mod tests {
         (17, include_str!("settings/v17.json")),
         (18, include_str!("settings/v18.json")),
         (19, include_str!("settings/v19.json")),
+        (20, include_str!("settings/v20.json")),
     ];
 
     /// Whether `now` has all of `was`, as it was. A field added since is fine.
@@ -1881,6 +1891,14 @@ mod tests {
                 IslandMode::Always
             };
             assert_eq!(settings.dock.island, island, "v{version}: the Island");
+            // The bar's corners stay as they were until the user picks
+            // others (KD-464).
+            let corners = if version < 20 {
+                DockCorners::Rounded
+            } else {
+                DockCorners::Slight
+            };
+            assert_eq!(settings.dock.corners, corners, "v{version}: the corners");
             // Only Edit dock (v19) takes widgets out of the dock (KD-417):
             // an older file has none taken out.
             if version < 19 {

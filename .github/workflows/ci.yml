@@ -75,6 +75,10 @@ on:
         description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
         type: boolean
         default: false
+      corners:
+        description: "With build_only: also the pictures and the check of the bar's corners in every size, edge and glass (dock-corners.ps1), and no other Windows job"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -83,7 +87,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.corners && '-corners' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -640,6 +644,57 @@ jobs:
           path: |
             ${{ runner.temp }}/songs/
             !${{ runner.temp }}/songs/*.exe
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 300 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  dock-corners:
+    # "Corners" in Settings, Dock: Slight, Rounded and Pill in every size, on
+    # every edge, in every glass, set while the dock runs. The pointer's
+    # parts and the shadow follow the round, nothing grey stands outside it,
+    # and there is a sheet of each for the eye (dock-corners.ps1, KD-464).
+    # Only when asked for (`corners`), never by a push to `next`.
+    name: The bar's corners (every size, edge and glass)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.corners && !inputs.design_only }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Every look of the bar's corners, set while the dock runs
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-corners.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/dock-corners"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dock-corners
+          path: ${{ runner.temp }}/dock-corners/
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
         if: always()
         shell: pwsh

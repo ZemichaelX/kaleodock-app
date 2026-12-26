@@ -90,6 +90,14 @@ export function glassStyle(
   return style;
 }
 
+/**
+ * How round the glass is: the core's number, which its shadow and the parts
+ * of the window that take the pointer have too ("Corners" in Settings).
+ */
+export function cornerStyle(placement: DockPlacement, ratio: number): CSSProperties {
+  return { borderRadius: `${String(placement.radiusPx / ratio)}px` };
+}
+
 /** The glass is anchored to the window's screen-edge side (`glassStyle`). */
 export function atScreenEdge(placement: DockPlacement, holdEdge: boolean): boolean {
   return placement.reserve || holdEdge || placement.grownPx > 0;

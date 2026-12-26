@@ -842,6 +842,33 @@ menus, tooltip, the dragged tile and its label) uses one style,
   picked), whatever the glass style. Differs: Figma 682:56984 draws it in
   Clear glass, which can't be read over a window of the other tone (KD-377).
 
+## Corners
+
+"Corners" in Settings, Dock, right under Size (KD-464): Slight, Rounded
+(the default) or Pill, at once and without a restart. The radius in DIP,
+the same on all four screen edges:
+
+| Corners | S | M | L |
+| ------- | -- | -- | -- |
+| Slight | 10 | 12 | 14 |
+| Rounded | 18 | 24 | 30 |
+| Pill | 24 | 31 | 38 |
+
+- One number in the core (`crates/core/src/corners.rs`), in physical
+  pixels and never more than half the bar's depth. The page cuts the glass
+  by it, its rim and Frost's picture with it; the native shadow is drawn
+  round it; and the dock's window takes no pointer outside it, so a click
+  beside a round corner reaches what is behind the dock.
+- With "Keep windows clear of the dock" on, the 8 px between the dock and
+  the screen's edge stay the dock's into both corners: the pointer thrown
+  at the edge still finds it.
+- Slight takes the tiles in the bar along: 10 px corners at M, scaled with
+  the dock. At Rounded and Pill they keep their own (pills; on a side edge
+  as Figma's "Dock vertical" has them). App icons, panels, menus, widgets
+  and the Island don't change.
+- A settings file without a choice means Rounded (settings version 20).
+- Checked on Windows by `scripts/ci/dock-corners.ps1` (`corners` in CI).
+
 ## The matrix
 
 Each scenario runs 20 times in a row on the CI runner's desktop, with

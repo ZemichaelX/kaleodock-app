@@ -12,6 +12,7 @@ const saved: SettingsView = {
   island: "automatic",
   edge: "bottom",
   size: "m",
+  corners: "rounded",
   reserve: true,
   seconds: false,
   locale: "en-GB",
@@ -349,6 +350,32 @@ describe("Settings window", () => {
       [{ hide: "always" }],
       [{ reserve: false }],
     ]);
+  });
+
+  it("sets how round the dock's corners are, right under its size", async () => {
+    const { core, heard } = await open("Dock");
+    const corners = screen.getByRole("radiogroup", { name: "Corners" });
+    const choices = within(corners).getAllByRole<HTMLInputElement>("radio");
+    expect(choices.map((choice) => choice.labels?.[0]?.textContent)).toEqual(["Slight", "Rounded", "Pill"]);
+    expect(choices.map((choice) => choice.checked)).toEqual([false, true, false]);
+    const rows = screen.getAllByRole("radiogroup").map((row) => {
+      const title = document.getElementById(row.getAttribute("aria-labelledby") ?? "");
+      return title?.textContent;
+    });
+    expect(rows[rows.indexOf("Size") + 1]).toBe("Corners");
+    fireEvent.click(within(corners).getByRole("radio", { name: "Slight" }));
+    fireEvent.click(within(corners).getByRole("radio", { name: "Pill" }));
+    expect(core.change.mock.calls).toEqual([[{ corners: "slight" }], [{ corners: "pill" }]]);
+    for (const [choice, text] of [
+      ["slight", "Nearly square. The tiles in the dock go with it."],
+      ["rounded", "The default."],
+      ["pill", "The dock’s ends are half circles."],
+    ] as const) {
+      act(() => {
+        heard.tell?.({ ...saved, edge: "left", corners: choice });
+      });
+      expect(within(corners.closest<HTMLElement>(".kd-set-row") ?? corners).getByText(text)).toBeTruthy();
+    }
   });
 
   it("says how tall the dock is, and on the left and right how wide", async () => {

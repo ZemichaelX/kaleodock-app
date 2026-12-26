@@ -7,6 +7,8 @@ const initial: DockPlacement = {
   edge: "bottom",
   size: "m",
   reserve: true,
+  corners: "rounded",
+  radiusPx: 24,
   glassPx: 62,
   gapPx: 8,
   grownPx: 0,

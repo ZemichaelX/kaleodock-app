@@ -13,7 +13,7 @@ use specta::Type;
 use tauri_specta::Event;
 
 use crate::glass::{GlassName, ToneName};
-use crate::ipc::{DockEdge, DockSizeName, IslandChoice};
+use crate::ipc::{CornersChoice, DockEdge, DockSizeName, IslandChoice};
 
 #[cfg(windows)]
 mod win;
@@ -73,6 +73,8 @@ pub struct SettingsView {
     /// "Position": the screen edge the dock is on.
     pub edge: DockEdge,
     pub size: DockSizeName,
+    /// "Corners": how round the bar's are (KD-464).
+    pub corners: CornersChoice,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
     pub seconds: bool,
@@ -119,6 +121,7 @@ pub enum SettingChange {
     Island(IslandChoice),
     Edge(DockEdge),
     Size(DockSizeName),
+    Corners(CornersChoice),
     Reserve(bool),
     Seconds(bool),
     AltTab(bool),
@@ -311,6 +314,10 @@ mod tests {
                 SettingChange::Island(IslandChoice::Off),
             ),
             (r#"{"size":"l"}"#, SettingChange::Size(DockSizeName::L)),
+            (
+                r#"{"corners":"pill"}"#,
+                SettingChange::Corners(CornersChoice::Pill),
+            ),
             (r#"{"altTab":true}"#, SettingChange::AltTab(true)),
             (
                 r#"{"startWithWindows":false}"#,
@@ -338,6 +345,10 @@ mod tests {
         for island in kaleo_core::island::IslandMode::ALL {
             let shown = IslandChoice::from(island);
             assert_eq!(kaleo_core::island::IslandMode::from(shown), island);
+        }
+        for corners in kaleo_core::corners::DockCorners::ALL {
+            let shown = CornersChoice::from(corners);
+            assert_eq!(kaleo_core::corners::DockCorners::from(shown), corners);
         }
         for size in [DockSize::S, DockSize::M, DockSize::L] {
             assert_eq!(dock_size(DockSizeName::from(size)), size);

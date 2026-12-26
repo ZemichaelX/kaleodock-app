@@ -1806,6 +1806,10 @@ impl DockController {
             crate::island_aside::set_mode(settings.island);
             self.settings.island = settings.island;
         }
+        if settings.corners != self.settings.corners {
+            self.settings.corners = settings.corners;
+            self.corners_changed();
+        }
         if settings == self.settings {
             return;
         }
@@ -1861,6 +1865,27 @@ impl DockController {
             tokio::time::sleep(MOVE_TIMEOUT).await;
             let _ = app.run_on_main_thread(move || with_dock(|dock| dock.settle(Some(token))));
         });
+    }
+
+    /// The bar's corners were changed ("Corners" in Settings): the dock
+    /// stays where it is, and all that has its shape gets the new one at
+    /// once. A dock on its way reads it when it lands.
+    fn corners_changed(&mut self) {
+        info!(corners = ?self.settings.corners, "dock: the corners changed");
+        let Some(placed) = self.placed.filter(|_| self.moving.is_none()) else {
+            return;
+        };
+        self.apply_reach();
+        self.redraw_shadow();
+        self.publish(&placed, self.window_for(&placed), 0);
+    }
+
+    /// How round the glass's corners are on `placed`'s screen: the one
+    /// number the page, the shadow and the parts that take the pointer read.
+    fn radius_px(&self, placed: &Placed) -> i32 {
+        self.settings
+            .corners
+            .radius_px(self.settings.size, placed.scale)
     }
 
     /// Ends the gap animation `token` (or whichever is running): the window
@@ -1932,6 +1957,8 @@ impl DockController {
         Clip::Parts(kaleo_core::appbar::hit_parts(
             self.window_for(placed),
             placed.window,
+            placed.glass,
+            self.radius_px(placed),
             &self.raised.icons,
         ))
     }
@@ -1987,6 +2014,8 @@ impl DockController {
                 edge: self.edge.into(),
                 size: self.settings.size.into(),
                 reserve: placed.layout.reserve,
+                corners: self.settings.corners.into(),
+                radius_px: px(self.radius_px(placed)),
                 glass_px: px(placed.layout.height),
                 gap_px: px(window.outer_offset(&placed.glass, self.edge)),
                 grown_px: if travel == 0 && self.moving.is_none() {
@@ -2035,13 +2064,15 @@ impl DockController {
         if self.shadow_deferred {
             return;
         }
+        let radius = self.radius_px(placed);
         let Some(shadow) = &mut self.shadow else {
             return;
         };
         let glass = placed.glass;
-        let spec = ShadowSpec::clear(
+        let spec = ShadowSpec::dock(
             glass.width(),
             glass.height(),
+            radius,
             placed.scale,
             crate::tone::dock().is_dark(),
         );
