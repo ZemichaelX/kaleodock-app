@@ -59,6 +59,10 @@ on:
         description: "Only this: try a finished run's installer on a PC without WebView2, offline and online. That run's id"
         type: string
         default: ""
+      narrator:
+        description: "Only this: what a screen reader costs a finished run's build in memory, with Narrator, about 75 minutes. That run's id"
+        type: string
+        default: ""
       update_only:
         description: "Only this: the whole update from an older build, about 90 minutes"
         type: boolean
@@ -78,8 +82,8 @@ concurrency:
   # So has a run on Windows 10's kind of shell, and its facts-only run
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
-  # the installer from, and each of the other two that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}
+  # the installer from, and each of the others that run alone.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.narrator && '-narrator' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -109,7 +113,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.narrator && !inputs.update_only }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -171,7 +175,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.narrator && !inputs.update_only }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -280,7 +284,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.narrator && !inputs.update_only }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -1499,7 +1503,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.narrator && !inputs.update_only }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1894,6 +1898,51 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  # Start the workflow by hand with narrator = the id of a finished run:
+  # that run's build, with Windows' own screen reader on (KD-321). NOT
+  # JUDGED where Narrator doesn't run; the last line says so.
+  narrator:
+    name: Narrator (what a screen reader costs in memory)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.narrator != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      # The installer, from the run named in narrator.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.narrator }}
+          github-token: ${{ github.token }}
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: The dock with and without Narrator
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.narrator }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/narrator.ps1 -Installer $installer
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: narrator
+          path: ${{ runner.temp }}/narrator/
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
 
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
