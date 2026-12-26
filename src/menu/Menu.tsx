@@ -86,12 +86,6 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   return true;
 }
 
-/** The page has the window this menu is drawn in, not the last popup's. */
-function hasWindow({ width, height }: MenuView): boolean {
-  const scale = window.devicePixelRatio || 1;
-  return Math.abs(window.innerWidth - width / scale) <= 1 && Math.abs(window.innerHeight - height / scale) <= 1;
-}
-
 interface MenuProps {
   core: MenuCore;
 }
@@ -138,7 +132,7 @@ export function Menu({ core }: MenuProps) {
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
           // Else `resize` asks again.
-          if (hasWindow(menu)) void core.menuDrawn(menu.seq);
+          void core.menuDrawn(menu.seq);
         });
       });
     };
