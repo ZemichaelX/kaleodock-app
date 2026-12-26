@@ -5,7 +5,7 @@ import type { SwitcherCore, SwitcherView } from "../ipc/core";
 import { Switcher, SwitcherPopup } from "./Switcher";
 import type { SwitcherProps, SwitcherWindow } from "./Switcher";
 
-const look = { dark: false, guard: 0 };
+const look = { dark: false, guard: 0, help: 0 };
 
 const windows: SwitcherWindow[] = [
   { id: "1", title: "Pricing - Fieldnote", app: "Chrome", icon: "data:image/png;base64,AA==", picture: true, width: 269, height: 168 },
@@ -95,7 +95,7 @@ describe("Switcher", () => {
   });
 
   it("takes the tone it is given", () => {
-    show({ look: { dark: true, guard: 0 } });
+    show({ look: { dark: true, guard: 0, help: 0 } });
     const dialog = screen.getByRole("dialog", { name: "Switch windows" });
     expect(dialog.getAttribute("data-tone")).toBe("dark");
   });

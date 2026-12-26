@@ -3178,9 +3178,11 @@ export type GlassLook = {
 	guard: number,
 	/**
 	 *  How strong the patch right behind its texts is, in percent
-	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none. Never optional for
+	 *  the page: it hands the look back (`panel_drawn`), and one without it
+	 *  is refused whole (KD-480).
 	 */
-	help?: number,
+	help: number,
 };
 
 /**  A glass style, as the pages name it. */

@@ -11,7 +11,7 @@ const appMenu: MenuView = {
   width: 1024,
   height: 768,
   keyboard: false,
-  look: { dark: false, guard: 0 },
+  look: { dark: false, guard: 0, help: 0 },
   apps: [],
   widgets: [],
   sections: [
@@ -253,7 +253,7 @@ describe("Menu", () => {
     expect(card.dataset.tone).toBe("light");
     expect(card.dataset.guarded).toBeUndefined();
     act(() => {
-      emit({ ...appMenu, seq: 8, look: { dark: true, guard: 68 } });
+      emit({ ...appMenu, seq: 8, look: { dark: true, guard: 68, help: 0 } });
     });
     expect(screen.getByRole("menu").dataset.tone).toBe("dark");
     expect(screen.getByRole("menu").style.getPropertyValue("--kd-guard")).toBe("68%");

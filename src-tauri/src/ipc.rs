@@ -1737,8 +1737,9 @@ pub struct GlassLook {
     /// As [`WidgetLook`] has it.
     pub guard: u8,
     /// How strong the patch right behind its texts is, in percent
-    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
-    #[specta(optional)]
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none. Never optional for
+    /// the page: it hands the look back (`panel_drawn`), and one without it
+    /// is refused whole (KD-480).
     pub help: u8,
 }
 
@@ -8802,6 +8803,54 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// A value that only `#[specta(optional)]` says a page may leave out
+    /// makes serde refuse the whole call when it does. `GlassLook::help` was
+    /// one: no page's "I am drawn" arrived, and every panel came a second
+    /// late, by the clock (KD-480). What a command takes has none of those.
+    #[test]
+    fn what_a_command_takes_is_whole_by_its_types() -> Result<(), Box<dyn std::error::Error>> {
+        let look: Result<GlassLook, _> = serde_json::from_str(r#"{"dark":true,"guard":30}"#);
+        assert!(look.is_err(), "a look without its help is refused");
+        let ipc = include_str!("ipc.rs").replace("\r\n", "\n");
+        let ipc = ipc.split("\nmod tests {").next().unwrap_or_default();
+        let half: Vec<&str> = ipc
+            .split("\npub struct ")
+            .skip(1)
+            .filter(|rest| {
+                let fields = rest.split("\n}").next().unwrap_or_default();
+                let mut before = "";
+                fields.lines().map(str::trim).any(|line| {
+                    let bare = line == "#[specta(optional)]" && !before.starts_with("#[serde(");
+                    before = line;
+                    bare
+                })
+            })
+            .filter_map(|rest| rest.split([' ', '<', '(']).next())
+            .collect();
+        assert!(
+            half.contains(&"WidgetLook"),
+            "the types are found: {half:?}"
+        );
+        let mut arguments = 0;
+        for command in ipc.split("#[tauri::command").skip(1) {
+            let command = command.split("\n}").next().unwrap_or_default();
+            let named = command.split("fn ").nth(1).unwrap_or_default();
+            let takes = named.split(" {").next().unwrap_or_default();
+            let takes = takes.split("->").next().unwrap_or_default();
+            arguments += takes.matches(": ").count();
+            for word in takes.split(|c: char| !c.is_alphanumeric() && c != '_') {
+                assert!(
+                    !half.contains(&word),
+                    "{word} is handed back by a page: {takes}"
+                );
+            }
+        }
+        if arguments < 50 {
+            return Err(format!("only {arguments} arguments found").into());
+        }
+        Ok(())
+    }
 
     /// KD-063, the whole way: a settings file from a newer version, loaded,
     /// gives the page this view, and the page's own test

@@ -38,7 +38,7 @@ const panel: PanelView = {
   kind: "control",
   tile: "wifi",
   keyboard: false,
-  look: { dark: false, guard: 0 },
+  look: { dark: false, guard: 0, help: 0 },
   edge: "bottom",
   stage: "show",
 };
@@ -281,7 +281,7 @@ describe("Panel", () => {
   });
 
   it("is a dialog in the tone the core picked, and Esc closes it", async () => {
-    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: 68 } } });
+    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: 68, help: 0 } } });
     await mounted(core);
     const dialog = screen.getByRole("dialog", { name: "Control Center" });
     expect(dialog.dataset.tone).toBe("dark");
@@ -484,7 +484,7 @@ describe("Panel", () => {
 
   it("says once more that it is drawn when the core gives it another look before it shows (KD-428)", async () => {
     let send: (next: PanelView | null) => void = () => undefined;
-    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0, help: 0 } };
     const core = {
       ...fakeCore({ panel: opening }),
       onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
@@ -499,8 +499,8 @@ describe("Panel", () => {
     try {
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: false, guard: 0 }]]);
-      const dark = { dark: true, guard: 55 };
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: false, guard: 0, help: 0 }]]);
+      const dark = { dark: true, guard: 55, help: 0 };
       act(() => {
         send({ ...opening, look: dark });
       });
@@ -513,6 +513,11 @@ describe("Panel", () => {
       });
       await frames(2);
       expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+      // The help behind its texts is part of the look the core waits for.
+      act(() => {
+        send({ ...opening, look: { ...dark, help: 24 } });
+      });
+      expect(core.panelDrawn.mock.calls.slice(2)).toEqual([[7, 360, 412, 0, { ...dark, help: 24 }]]);
     } finally {
       rect.mockRestore();
     }
@@ -520,7 +525,7 @@ describe("Panel", () => {
 
   it("draws in the look it was given before it was measured, and says so once (KD-428)", async () => {
     let send: (next: PanelView | null) => void = () => undefined;
-    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0, help: 0 } };
     const core = {
       ...fakeCore({ panel: opening }),
       onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
@@ -534,7 +539,7 @@ describe("Panel", () => {
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     try {
       await mounted(core);
-      const dark = { dark: true, guard: 55 };
+      const dark = { dark: true, guard: 55, help: 0 };
       act(() => {
         send({ ...opening, look: dark });
       });

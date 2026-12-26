@@ -17,7 +17,7 @@ const panel: PanelView = {
   kind: "search",
   tile: null,
   keyboard: false,
-  look: { dark: false, guard: 0 },
+  look: { dark: false, guard: 0, help: 0 },
   edge: "bottom",
   stage: "show",
 };

@@ -699,7 +699,7 @@ describe("Kaleo's toast", () => {
       expect(stage?.getAttribute("data-tone")).toBeNull();
       show(NOTE);
       act(() => {
-        tell?.({ dark: false, guard: 0 });
+        tell?.({ dark: false, guard: 0, help: 0 });
       });
       expect(stage?.getAttribute("data-tone")).toBe("light");
       expect(stage?.hasAttribute("data-guarded")).toBe(false);
@@ -714,7 +714,7 @@ describe("Kaleo's toast", () => {
       expect(lookDrawn).toHaveBeenCalledTimes(1);
       // A dark window comes under it while it shows, a mixed one after.
       act(() => {
-        tell?.({ dark: true, guard: 62 });
+        tell?.({ dark: true, guard: 62, help: 0 });
       });
       expect(stage?.getAttribute("data-tone")).toBe("dark");
       expect(stage?.hasAttribute("data-guarded")).toBe(true);

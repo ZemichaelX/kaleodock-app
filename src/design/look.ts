@@ -9,7 +9,7 @@ import type { GlassLook } from "../ipc/core";
  * them (legible.css). Set on the popup's
  * root, with any `style` of its own.
  */
-export function lookAttributes({ dark, guard, help = 0 }: GlassLook, style: CSSProperties = {}) {
+export function lookAttributes({ dark, guard, help = 0 }: Omit<GlassLook, "help"> & { help?: number }, style: CSSProperties = {}) {
   return {
     "data-tone": dark ? "dark" : "light",
     "data-guarded": guard > 0 ? "" : undefined,

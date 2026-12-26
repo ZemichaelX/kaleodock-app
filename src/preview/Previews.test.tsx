@@ -28,7 +28,7 @@ const preview: WindowPreview = {
   ],
   first: 0,
   visible: 2,
-  look: { dark: false, guard: 0 },
+  look: { dark: false, guard: 0, help: 0 },
 };
 
 /** Nine windows, three in view from the second: a sliver of the first and fifth. */
@@ -49,7 +49,7 @@ const many: WindowPreview = {
   }),
   first: 1,
   visible: 3,
-  look: { dark: false, guard: 0 },
+  look: { dark: false, guard: 0, help: 0 },
 };
 
 function fakeCore() {
@@ -416,7 +416,7 @@ describe("Previews", () => {
     expect(card().dataset.tone).toBe("light");
     expect(card().dataset.guarded).toBeUndefined();
     act(() => {
-      emit({ ...preview, seq: 6, look: { dark: true, guard: 68 } });
+      emit({ ...preview, seq: 6, look: { dark: true, guard: 68, help: 0 } });
     });
     expect(card().dataset.tone).toBe("dark");
     expect(card().style.getPropertyValue("--kd-guard")).toBe("68%");

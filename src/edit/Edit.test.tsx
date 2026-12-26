@@ -10,7 +10,7 @@ const panel: PanelView = {
   kind: "edit",
   tile: null,
   keyboard: false,
-  look: { dark: true, guard: 55 },
+  look: { dark: true, guard: 55, help: 0 },
   edge: "bottom",
   stage: "show",
 };
