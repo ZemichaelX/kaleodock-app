@@ -181,9 +181,21 @@ function Assert-InInk([string]$What, [string]$Part, $Rect, [string]$Tone) {
 
 # The glass's own top margin, where the dock draws nothing: rows 3 to 7
 # inside it, its rounded ends left out. What shows there is what is behind.
-function Get-MarginContrast($Glass) {
+# On the screen as it is, or in the picture of Save-Band called $Band.
+function Get-MarginContrast($Glass, [string]$Band) {
     $inset = 24
-    $bitmap = Get-ScreenBitmap ($Glass.Left + $inset) ($Glass.Top + 3) ($Glass.Right - $Glass.Left - 2 * $inset) 5
+    $left = $Glass.Left + $inset; $top = $Glass.Top + 3; $width = $Glass.Right - $Glass.Left - 2 * $inset
+    if ($Band) {
+        $whole = [Drawing.Bitmap]::FromFile((Join-Path $OutDir "$Band.png"))
+        $inBand = $top - ([KaleoCi.Native]::GetSystemMetrics(1) - 140)
+        $bitmap = New-Object Drawing.Bitmap $width, 5
+        $g = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $g.DrawImage($whole, (New-Object Drawing.Rectangle 0, 0, $width, 5), (New-Object Drawing.Rectangle $left, $inBand, $width, 5), [Drawing.GraphicsUnit]::Pixel)
+        } finally { $g.Dispose(); $whole.Dispose() }
+    } else {
+        $bitmap = Get-ScreenBitmap $left $top $width 5
+    }
     try { return [math]::Round([KaleoCi.OverWindows]::Contrast($bitmap), 2) } finally { $bitmap.Dispose() }
 }
 
@@ -234,7 +246,6 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         }
         Start-Sleep -Milliseconds 700
         Save-Band "$Case-a-behind"
-        $before = if ($script:glass) { Get-MarginContrast $script:glass } else { $null }
         $at = Get-LogLength
         # The pointer rests at the edge, moved there as real input: the
         # dock comes in.
@@ -273,8 +284,9 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         Assert-InInk $Case 'the Now playing tile' (Get-NamedRect '^Nothing playing') $Tone
         Assert-InInk $Case 'the Focus tile' (Get-NamedRect ' left\. (Start|Pause)$') $Tone
         # The words behind, in the glass's own top margin.
+        # The same rows before the dock came in are in the first picture.
         $glass = Get-DockGlassRect
-        if ($null -ne $glass) { $script:glass = $glass }
+        $before = if ($null -ne $glass) { Get-MarginContrast $glass "$Case-a-behind" } else { $null }
         $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
         if ($Words -eq 'maybe') {
             if ($look.Guard -ne '') {
@@ -310,14 +322,11 @@ function Start-Styled([string]$Style, [string]$Hide) {
     $run = Start-Dock $script:dock
     # Past start-up, whose first hide waits 1.5 s, and the first look.
     Start-Sleep -Seconds 4
-    $glass = Get-DockGlassRect
-    if ($null -ne $glass) { $script:glass = $glass }
     return $run
 }
 
 $script:dock = try { Find-InstalledDock } catch { Install-Dock $Installer }
 $dock = $script:dock
-$script:glass = $null
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $wasWallpaper = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
 $wasSettings = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw } else { $null }
@@ -327,6 +336,12 @@ $run = $null
 # The read's line is a debug one: the installed build writes those when
 # asked (logging.rs).
 $env:KALEO_LOG = 'debug'
+# The runner has no graphics card, so the dock is solid there (KD-071), and
+# a solid dock shows nothing of what is behind it: the first run of this
+# check (51932711557) judged that one, not the glass. Glass without Windows'
+# blur, as the design shots ask for it; the dock itself has no blur of
+# Windows' to lose.
+$env:KALEO_BLUR = 'off'
 $dark = '#18181C'; $darkInk = '#ECECF0'
 $light = '#FAFAF8'; $lightInk = '#1C1C20'
 try {
@@ -395,7 +410,7 @@ try {
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
-    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Remove-Item Env:\KALEO_LOG, Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
     if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
     if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
