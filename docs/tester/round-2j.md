@@ -1381,3 +1381,6 @@ KD-422 in the same run: the text changes in the same moment as the picture, 0 ms
 - NOT JUDGED: Win+comma; Windows shows no desktop for it there.
 
 **KD-460's check on the app without the mend (run 51960301995):** the same black bar, so four of its five reds prove nothing. One does: with a Scene on, a dark picture set by a program, the text stays dark.
+
+**26 December, 18:41: the dock over windows with and without the Win+D mend (runs 51960852804 and 51960916912).** The dock goes out of the way 20 of 20 in all ten cases in both. One red in both: after Win+D, with Hide on In the way, the dock had 67 % glass on the bare desktop, because Windows Server's own words stand there. That app is from before KD-443; tonight's branch keeps the desktop's look there (read in the code, `dock_look`). Lane 2 keeps the case, so the overnight run proves it.
+NOT JUDGED: KD-461 for the dock. It needs a window that stays open under the shown desktop, and Windows minimised the check's window each time. Lane 2 tries one without a minimise box.
