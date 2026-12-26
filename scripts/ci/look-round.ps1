@@ -325,13 +325,32 @@ function Hide-Dock {
     Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
     Start-Sleep -Milliseconds 500
 }
+# A dock that does not come to the pointer at the edge is red (three of 128
+# first hides after a start, 2026-12-26). This says what there is to say:
+# where the pointer is, whose window lies there, how deep the dock's clip is,
+# and whether one more pixel of the pointer's way brings it, as a hand would.
+function Get-WhyAway([int]$X, [int]$Y) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $at = [System.Windows.Forms.Cursor]::Position
+        $there = Get-WindowAtPoint $at.X $at.Y
+        $class = [Text.StringBuilder]::new(128)
+        [void][KaleoCi.Layers]::GetClassNameW($there, $class, 128)
+        $whose = if ($there -eq (Get-Dock)) { "the dock's own window" } else { "a window of class '$class'" }
+        $said = "(pointer at $($at.X), $($at.Y), asked for $X, $Y; under it $whose; the dock's clip $([KaleoCi.LookDesk]::ClipDepth((Get-Dock))) px"
+        Send-PointerTo ($X + 1) $Y
+        $came = try { Wait-Until -TimeoutMs 2000 -What 'the dock' -Condition { Test-DockAtRest } | Out-Null; 'brought it' } catch { 'did not bring it' }
+        return "$said; one more pixel $came)"
+    } catch { return "(why is not known: $_)" }
+}
 # The pointer rests at the edge below the clock, the end of the dock where
 # no icon grows under it.
 function Show-Dock {
     $screen = [KaleoCi.Native]::GetSystemMetrics(1)
     $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
     Send-PointerTo $x ($screen - 1)
-    Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+    try { Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null }
+    catch { throw "$_ $(Get-WhyAway $x ($screen - 1))" }
     $glass = Get-DockGlassRect
     if ($glass) { Send-PointerTo ($glass.Right - [int](40 * (Get-DisplayScale))) ($screen - 1) }
     Start-Sleep -Milliseconds 1500
