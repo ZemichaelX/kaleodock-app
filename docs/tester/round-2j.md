@@ -1277,3 +1277,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **The run is red in four jobs, each with its lane:** full screen (KD-425, mended tonight), the dock over a dark window (KD-426, the check, mended tonight), the glitch watcher (KD-428, KD-429, mended tonight) and the behaviour matrix (KD-436, KD-437, checks mended tonight; KD-440 behind the first).
 
 **Started or free to start now:** KD-422 red first (the Lead), KD-420 red first (lane 5), KD-438 red first (lane 3), KD-419's and KD-426's checks on the old app (lane 4, only if it costs nothing today). KD-436 and KD-437 (6957731e) are named for tonight, code checks green.
+
+**26 December, 16:02, from the orchestrator.** KD-439's goal: the card ready under 120 ms after the Tab, on the screen between 150 and 170; the 150 ms stay. KD-420: the six slow presses on the owner's PC (617 to 1401 ms) weren't Kaleo's: it read the new song about 40 to 50 ms after Windows' word each time, the rest was Spotify and Windows. Nothing to mend there.
