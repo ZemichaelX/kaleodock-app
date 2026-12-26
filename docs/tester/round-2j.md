@@ -1285,3 +1285,22 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **[#447](https://github.com/ZemichaelX/kaleodock-app/pull/447), lane 5, b74a8291, a check only, read, right.** After an uninstall that keeps the settings, the three files with what the dock found out by itself about the PC's blur and the wallpaper's ink are gone. The uninstall deletes them already, nothing had looked. Goes on tonight once its code checks are green.
 
 **26 December, 16:00: the evening branch stands at 7c086c50, compared and built for Windows, right.** KD-422 (1edd880a) is on, earlier than planned, because KD-441 builds on it. The only joined lines are two imports in tone.rs. KD-438's mend (f69b1969) is named, its code checks are green; the uninstall check (#447) follows.
+
+**26 December, 16:15: a new blocker, KD-443, and KD-444.** The orchestrator's brief is docs/clear-glass-and-wallpaper.md on orchestrator/edit-dock-and-alt-tab. KD-442 is withdrawn.
+
+**KD-443, blocker, lane 4, one piece with KD-441.** On Clear glass the dock is nearly solid over the bare desktop. Proven with a test of my own on the rule in the code (6f355595; 125 plain colours and five busy pictures; looks above 30 % glass):
+
+| Clear glass, no window behind | Auto | Light | Dark |
+|---|---|---|---|
+| dock, names of icons behind it | 401 of 500 | 431 of 500 | 470 of 500 |
+| dock, plain wallpaper, no names | 90 of 250 | 174 of 250 | 166 of 250 |
+| widgets, plain wallpaper | 10,403 of 35,375 | 20,736 | 25,035 |
+| wallpaper can't be read | all, 80 to 88 % | | |
+
+Also: the names turn the dock's tone in Auto (20 times in Clear, 38 in Prism). At 30 % the main ink reads on every plain colour in the right tone (5.4 to 18 to 1), but not in a tone picked against the picture (Dark on white 1.8, on beige 2.6, Light on black 2.0). The help at the text belongs to the same piece.
+
+**KD-444, S2, lane 2, before launch.** A new wallpaper comes 1.0 to 1.95 s after the click, the look follows 0.5 to 1.3 s later. Tonight at least the log line with the time of each step. It takes KD-421 in.
+
+**The overnight run waits for KD-443 and KD-441, until 21:00 at the latest.** Before that a try build for the owner's PC with KD-443's first part.
+
+**The evening branch stands at c22cf836, compared, right:** plus KD-438 (6f355595, built for Windows) and the uninstall check (#447). **[#448](https://github.com/ZemichaelX/kaleodock-app/pull/448), lane 3, 2d672e3c:** KD-440's order and KD-439's flash, read, right, built for Windows; code checks running.
