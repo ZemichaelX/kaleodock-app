@@ -638,7 +638,19 @@ function Get-HoveredPoints([long]$LogStart) {
     Send-PointerTo ($compact.HoverX - 4) $compact.HoverY
     Start-Sleep -Milliseconds 50
     Send-PointerTo $compact.HoverX $compact.HoverY
-    Start-Sleep -Milliseconds 1200
+    # Read once the hover level is there, however long the page takes: read
+    # too early these are the pill's points, and the one beside the pill's
+    # right end lies on the card's "Turn off" (job 160662463750, after the
+    # recycle). A page with no hover level keeps the pill's.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $openAfter = $null
+    while ($clock.ElapsedMilliseconds -lt 5000) {
+        $now = Get-Surface $LogStart
+        if ($null -ne $now -and $now.Bottom -gt ($compact.Points[3].Y - $outside) + 8) { $openAfter = $clock.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 20
+    }
+    Note "$($script:percent)%: the hover level is open $(if ($null -eq $openAfter) { 'never (5 s waited)' } else { "$openAfter ms after the pointer came to rest" })"
+    if ($clock.ElapsedMilliseconds -lt 1200) { Start-Sleep -Milliseconds (1200 - $clock.ElapsedMilliseconds) }
     $set = Get-Points (Get-Surface $LogStart)
     Move-Pointer $set.AwayX $set.AwayY
     Start-Sleep -Milliseconds 800

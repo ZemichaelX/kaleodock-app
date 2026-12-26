@@ -205,6 +205,11 @@ $pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test' | Re
 $scenes = @(@{ Name = 'chill'; Key = 4; Dark = $false }, @{ Name = 'code'; Key = 6; Dark = $true })
 $made = @()
 $run = $null
+# The runner has no graphics card, so everything is solid there (KD-071) and
+# the Island takes the dock's tone: the first run of this check (job
+# 160662463750) judged that, not the glass. Glass without Windows' blur, as
+# dock-over-windows.ps1 asks for it.
+$env:KALEO_BLUR = 'off'
 $windows = [System.Collections.Generic.List[object]]::new()
 $list = [IntPtr]::Zero
 $style = 0
@@ -266,6 +271,7 @@ try {
     $started = Get-LogLength
     $run = Start-Dock $bench 'renderer-limit,island-timer-cue'
     Start-Sleep -Seconds 3
+    if ((Read-LogSince $started) -notmatch 'transparency effects.*surfaces glass') { throw 'the app has to start with glass here and does not say so. Nothing after this is judged' }
     Send-Cue 'KaleoBench.IslandTimer'
     Wait-Until -TimeoutMs 15000 -What 'the Island at rest' -Condition { $null -ne (Get-Surface $started) } | Out-Null
     Start-Sleep -Milliseconds 1500
@@ -374,7 +380,8 @@ try {
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
-    Get-Content $script:LogFile -Tail 80 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island: look|tone: |wallpapers: ' } | ForEach-Object { Write-Host "  log | $_" }
+    Get-Content $script:LogFile -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island: (look|shown|hidden|surface spans|read)|popup tone|tone: |wallpapers: |widgets: a window' } | ForEach-Object { Write-Host "  log | $_" }
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     Send-PointerTo 100 300
     foreach ($window in $windows) { if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue } }
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $bench $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }

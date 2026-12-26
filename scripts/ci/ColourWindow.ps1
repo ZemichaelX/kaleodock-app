@@ -17,6 +17,7 @@ param(
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int how);
 '@
 [void][KaleoCi.ColourDpi]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
 Add-Type -AssemblyName System.Windows.Forms
@@ -61,4 +62,8 @@ if ($Ink) {
     }
     $form.Controls.Add($columns)
 }
+# The caller starts this process hidden, for its console's sake, and Windows
+# gives that word to the first window it shows: one with -Box stayed hidden
+# (job 160662463750, section 8). Shown again, it is there.
+if ($Box) { $form.add_Shown({ [void][KaleoCi.ColourDpi]::ShowWindow($form.Handle, 5) }) }
 [Windows.Forms.Application]::Run($form)
