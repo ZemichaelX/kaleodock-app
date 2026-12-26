@@ -2015,7 +2015,8 @@
 }
 
 /* Nothing playing: the words step back, the buttons are disabled. */
-.kd-np[data-quiet] .kd-np-title {
+.kd-np[data-quiet] .kd-np-title,
+.kd-np[data-changing] .kd-np-title {
   color: var(--kd-ink-secondary);
 }
 

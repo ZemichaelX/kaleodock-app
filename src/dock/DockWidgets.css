@@ -56,7 +56,8 @@ button.dock-w:hover {
 .dock-w-icon,
 .dock-w-unit,
 .dock-w-label,
-.dock-w-artist {
+.dock-w-artist,
+.dock-w-track[data-changing] .dock-w-title {
   color: var(--kd-ink-secondary);
 }
 

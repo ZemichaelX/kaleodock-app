@@ -18,6 +18,8 @@ const track: NowPlayingView = {
   positionMs: 71_000,
   durationMs: 214_000,
   sampledMs: now,
+  song: 1,
+  changing: false,
 };
 const sound: SoundView = { volume: 80, muted: false, headphones: false };
 
@@ -206,6 +208,25 @@ describe("Now playing widget", () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(getByText("1:14")).toBeTruthy();
+  });
+});
+
+describe("a song on its way", () => {
+  const widget = (view: Partial<NowPlayingView>) =>
+    render(
+      <NowPlayingWidget size="M" core={fakeCore()} playing={{ ...track, ...view }} now={now} />,
+    ).container;
+
+  it("shows the app's icon while the cover isn't there", () => {
+    const container = widget({ art: null, appIcon: "data:image/png;base64,AA" });
+    const art = container.querySelector(".kd-np-art img");
+    expect(art?.getAttribute("src")).toBe("data:image/png;base64,AA");
+    expect(widget({ art: null, appIcon: null }).querySelector(".kd-np-art img")).toBeNull();
+  });
+
+  it("shows at once that Next was taken", () => {
+    expect(widget({}).querySelector("[data-changing]")).toBeNull();
+    expect(widget({ changing: true }).querySelector("[data-changing]")).toBeTruthy();
   });
 });
 
