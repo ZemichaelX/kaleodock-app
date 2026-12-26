@@ -4,13 +4,15 @@
 # part is full of words in that colour, as an editor's or a chat's is. For
 # the dock over a dark or a light window (dock-over-windows.ps1) and the
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
-# size but at that place, in screen pixels. Runs in its own process so it
-# keeps painting; stopped by the caller.
+# size but at that place, in screen pixels. With -NoMinimize it has no
+# minimise button, as a dialog hasn't. Runs in its own process so it keeps
+# painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
     [string]$Title = 'Kaleo CI window',
-    [string]$Box = ''
+    [string]$Box = '',
+    [switch]$NoMinimize
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -23,6 +25,7 @@ $form = New-Object Windows.Forms.Form
 $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 $form.ShowInTaskbar = $true
+$form.MinimizeBox = -not $NoMinimize
 $form.StartPosition = 'Manual'
 if ($Box) {
     $at = $Box -split ',' | ForEach-Object { [int]$_ }

@@ -1394,6 +1394,7 @@ impl DockController {
                 self.place();
                 self.fullscreen_ask("Explorer restarted");
                 crate::tray_icons::rebind();
+                kaleo_core::win::desktop_layer::explorer_started();
             }
             ShellEvent::Resumed => {
                 self.taskbar_call("hide the taskbar after sleep", |taskbar| {
