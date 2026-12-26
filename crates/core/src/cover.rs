@@ -87,13 +87,52 @@ pub fn shell_word_counts(shell: bool, screens: u32, another_filled: bool) -> boo
 /// "busy" sees it ([`shell_says_fullscreen`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Filler {
-    /// Clear, and clicks go through it (`WS_EX_TRANSPARENT`): an overlay,
-    /// as a recorder, NVIDIA or Discord keeps over the whole screen for as
-    /// long as it runs.
-    pub overlay: bool,
+    /// Which screen it fills, by its place in the list of screens.
+    pub screen: usize,
+    /// The process it belongs to.
+    pub app: u32,
+    /// Something may be seen through it, whether clicks go through it or
+    /// not: an overlay, as a recorder, NVIDIA or Discord keeps over the
+    /// whole screen for as long as it runs, or the picker of a screenshot.
+    pub clear: bool,
     /// Maximised as an ordinary window is ([`ordinary_filler`]): no
     /// full-screen app.
     pub ordinary_maximised: bool,
+}
+
+/// What is in front, as the rule for "busy" sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Front {
+    /// Windows' own desktop.
+    Desktop,
+    /// An ordinary window (solid, not topmost) of the process `app`, on
+    /// `screen`.
+    Window { screen: usize, app: u32 },
+    /// Anything else: nothing, one of Windows' panes, Kaleo's own, a
+    /// topmost or a clear window. It says nothing about full screen.
+    Other,
+}
+
+/// `WS_EX_TRANSPARENT`, `WS_EX_TOOLWINDOW`, `WS_EX_LAYERED` and
+/// `WS_EX_NOREDIRECTIONBITMAP`.
+const CLICKS_GO_THROUGH: u32 = 0x20;
+const TOOL_WINDOW: u32 = 0x80;
+const LAYERED: u32 = 0x0008_0000;
+const OWN_SURFACE: u32 = 0x0020_0000;
+
+/// Whether something may be seen through a window with the extended style
+/// `ex`, so it is no app that has the screen. `alpha` is the one a layered
+/// window is blended with, `None` when it has none for all of it.
+///
+/// Clicks go through it, it is blended with what is under it, or it is a
+/// tool window drawn on a surface Windows cannot vouch for, as overlays
+/// are. An app's own window on such a surface is solid (a film in a
+/// browser's full screen), and so is a layered one at full opacity.
+#[must_use]
+pub const fn clear_window(ex: u32, alpha: Option<u8>) -> bool {
+    ex & CLICKS_GO_THROUGH != 0
+        || (ex & LAYERED != 0 && !matches!(alpha, Some(u8::MAX)))
+        || (ex & TOOL_WINDOW != 0 && ex & OWN_SURFACE != 0)
 }
 
 /// Whether a window that fills a screen is an ordinary maximised one for
@@ -113,40 +152,58 @@ pub fn ordinary_filler(maximised: bool, style: u32, store_frame: bool, to_the_ed
 }
 
 /// Whether Windows' word `state` says an app has the screen, given the
-/// windows that fill a screen now.
+/// windows that fill a screen now (top of the z-order first), what is in
+/// front, and how many screens there are.
 ///
 /// A Direct3D full screen and a presentation always count. "Busy" is what
-/// Windows also says of a clear, click-through window over the whole
-/// screen, which is no app at all: with such an overlay running the Island
-/// went, the Scenes' keys were let go and a hidden dock did not come back,
-/// on and off every few seconds, with nothing on the screen but the
-/// desktop (KD-333). And Windows says it of an ordinary maximised window
-/// once the dock hides by itself and keeps no room: the window then fills
-/// the whole screen, and the dock stepped back under it and stayed there
-/// (KD-405, the owner's PC). So busy alone does not count while overlays or
-/// ordinary maximised windows fill a screen and nothing else does. With
-/// anything else filling one (a game under the overlay, a full-screen app
-/// behind a small window of its own, KD-274), or no window that the look
-/// can name, Windows may be speaking of that, and busy counts.
+/// Windows also says of much that is no full-screen app. Each of these took
+/// the Island and the dock away, or left the hidden dock's strip under the
+/// window in front:
+///
+/// - a clear window over the whole screen, clicks through it or not: a
+///   recorder's or NVIDIA's (KD-333), Snipping Tool's as it picks or
+///   records (KD-405);
+/// - an ordinary maximised window, once the dock keeps no room for itself;
+/// - the bare desktop in front, with nothing filling the screen (KD-405).
+///
+/// So busy counts only for a solid window that fills a screen and isn't an
+/// ordinary maximised one: a game, F11, a film. It has to be the first
+/// solid one there, and it doesn't count while an ordinary window of
+/// another program is in front on that screen: the person works in that
+/// one. A small window of the full-screen app's own changes nothing
+/// (KD-274).
+///
+/// With nothing filling a screen busy counts only on a PC with several
+/// screens, where the look may have missed what Windows means, and never
+/// with the desktop in front.
 #[must_use]
-pub fn shell_says_fullscreen(state: ShellState, fillers: impl IntoIterator<Item = Filler>) -> bool {
+pub fn shell_says_fullscreen(
+    state: ShellState,
+    fillers: &[Filler],
+    front: Front,
+    screens: u32,
+) -> bool {
     if state != ShellState::Busy {
         return state.fullscreen();
     }
-    let (mut no_app, mut app) = (false, false);
-    for filler in fillers {
-        if filler.overlay || filler.ordinary_maximised {
-            no_app = true;
-        } else {
-            app = true;
-        }
+    if front == Front::Desktop && (screens <= 1 || fillers.is_empty()) {
+        return false;
     }
-    app || !no_app
+    if fillers.is_empty() {
+        return screens > 1;
+    }
+    let solid = || fillers.iter().filter(|filler| !filler.clear);
+    solid().any(|filler| {
+        let first = solid().find(|other| other.screen == filler.screen) == Some(filler);
+        let works_in_another = matches!(front, Front::Window { screen, app }
+            if screen == filler.screen && app != filler.app);
+        first && !filler.ordinary_maximised && !works_in_another
+    })
 }
 
 /// Whether the dock guards for an app that starts under an overlay: a
-/// clear, click-through window fills a screen, and no app has the screen
-/// by Windows' word.
+/// clear window fills a screen, and no app has the screen by Windows' word
+/// (`fullscreen`, [`shell_says_fullscreen`]).
 ///
 /// Windows tells the dock of a full-screen app by the top window at the
 /// screen. With an overlay over it Windows said nothing of a borderless
@@ -155,9 +212,8 @@ pub fn shell_says_fullscreen(state: ShellState, fillers: impl IntoIterator<Item 
 /// even "busy", so the guard goes by the overlay, whatever Windows says
 /// of it: "busy" discounted for it (KD-333), or nothing at all.
 #[must_use]
-pub fn guards_under_overlay(state: ShellState, fillers: &[Filler]) -> bool {
-    fillers.iter().any(|filler| filler.overlay)
-        && !shell_says_fullscreen(state, fillers.iter().copied())
+pub fn guards_under_overlay(fullscreen: bool, fillers: &[Filler]) -> bool {
+    !fullscreen && fillers.iter().any(|filler| filler.clear)
 }
 
 /// Whether an app has the whole of `monitor`: the top window that reaches
@@ -689,81 +745,176 @@ mod tests {
     }
 
     const OVERLAY: Filler = Filler {
-        overlay: true,
+        screen: 0,
+        app: 1,
+        clear: true,
         ordinary_maximised: false,
     };
     const GAME: Filler = Filler {
-        overlay: false,
-        ordinary_maximised: false,
+        app: 2,
+        clear: false,
+        ..OVERLAY
     };
     const MAXIMISED: Filler = Filler {
-        overlay: false,
+        app: 3,
+        clear: false,
         ordinary_maximised: true,
+        ..OVERLAY
     };
 
-    #[test]
-    fn busy_alone_does_not_count_while_only_an_overlay_fills_the_screen() {
-        // KD-333: a recorder's or NVIDIA's clear, click-through window over
-        // the whole screen, and nothing else but the desktop.
-        assert!(!shell_says_fullscreen(ShellState::Busy, [OVERLAY]));
-        // An ordinary maximised window under it is no full-screen app.
-        assert!(!shell_says_fullscreen(
-            ShellState::Busy,
-            [OVERLAY, MAXIMISED]
-        ));
-        // Two overlays are still only overlays.
-        assert!(!shell_says_fullscreen(ShellState::Busy, [OVERLAY, OVERLAY]));
+    /// One screen, and nothing in front that says anything.
+    fn busy(fillers: &[Filler]) -> bool {
+        shell_says_fullscreen(ShellState::Busy, fillers, Front::Other, 1)
+    }
+
+    /// `filler`'s window in front, on its screen.
+    const fn front(filler: Filler) -> Front {
+        Front::Window {
+            screen: filler.screen,
+            app: filler.app,
+        }
     }
 
     #[test]
-    fn busy_counts_as_before_without_an_overlay_or_with_something_else_filling_the_screen() {
-        // No window fills the screen that the look can name: Windows' word
-        // is the only one there is (KD-274).
+    fn busy_alone_does_not_count_while_only_a_clear_window_fills_the_screen() {
+        // KD-333: a recorder's or NVIDIA's window over the whole screen,
+        // and nothing else but the desktop.
+        assert!(!busy(&[OVERLAY]));
+        // An ordinary maximised window under it is no full-screen app.
+        assert!(!busy(&[OVERLAY, MAXIMISED]));
+        // Two overlays are still only overlays.
+        assert!(!busy(&[OVERLAY, OVERLAY]));
+        // On a PC with several screens too.
+        assert!(!shell_says_fullscreen(
+            ShellState::Busy,
+            &[OVERLAY],
+            Front::Other,
+            2
+        ));
+    }
+
+    #[test]
+    fn busy_counts_for_a_solid_window_that_is_not_an_ordinary_maximised_one() {
+        assert!(busy(&[GAME]));
+        assert!(busy(&[OVERLAY, GAME]));
+        // A game over a maximised window.
+        assert!(busy(&[GAME, MAXIMISED]));
+        // Its own small window in front leaves it the screen (KD-274).
         assert!(shell_says_fullscreen(
             ShellState::Busy,
-            Vec::<Filler>::new()
+            &[GAME],
+            front(GAME),
+            1
         ));
-        // A game, with or without the overlay over it.
-        assert!(shell_says_fullscreen(ShellState::Busy, [GAME]));
-        assert!(shell_says_fullscreen(ShellState::Busy, [OVERLAY, GAME]));
-        // A game over a maximised window.
-        assert!(shell_says_fullscreen(ShellState::Busy, [GAME, MAXIMISED]));
+    }
+
+    /// KD-405, the owner's PC, twice on one morning: the desktop in front,
+    /// nothing filling the screen, and the Island went.
+    #[test]
+    fn busy_alone_does_not_count_with_nothing_filling_the_only_screen() {
+        assert!(!busy(&[]));
+        assert!(!shell_says_fullscreen(
+            ShellState::Busy,
+            &[],
+            Front::Desktop,
+            1
+        ));
+        // With the desktop raised over the windows (Win+D).
+        assert!(!shell_says_fullscreen(
+            ShellState::Busy,
+            &[GAME],
+            Front::Desktop,
+            1
+        ));
+    }
+
+    #[test]
+    fn on_several_screens_busy_counts_with_nothing_found_but_not_for_the_desktop() {
+        let says =
+            |fillers: &[Filler], front| shell_says_fullscreen(ShellState::Busy, fillers, front, 2);
+        assert!(says(&[], Front::Other), "KD-274");
+        assert!(!says(&[], Front::Desktop));
+        // The desktop clicked on one screen, a film on the other.
+        assert!(says(&[GAME], Front::Desktop));
+    }
+
+    /// The hidden dock's strip is never left under the window the person
+    /// works in.
+    #[test]
+    fn busy_does_not_count_while_another_program_is_in_front_of_the_game() {
+        assert!(!busy(&[MAXIMISED, GAME]), "maximised over the game");
+        let says =
+            |front, screens| shell_says_fullscreen(ShellState::Busy, &[GAME], front, screens);
+        assert!(!says(front(MAXIMISED), 1), "a small one over the game");
+        // On another screen it doesn't lie in front of the game: a window
+        // from there may hang over the edge (KD-274).
+        let elsewhere = Front::Window { screen: 1, app: 3 };
+        assert!(says(elsewhere, 2));
+        let there = Filler {
+            screen: 1,
+            ..MAXIMISED
+        };
+        assert!(shell_says_fullscreen(
+            ShellState::Busy,
+            &[there, GAME],
+            front(there),
+            2
+        ));
+    }
+
+    #[test]
+    fn a_direct3d_full_screen_and_a_presentation_count_whatever_fills_the_screen() {
+        for state in [ShellState::Direct3d, ShellState::Presentation] {
+            for front in [Front::Other, Front::Desktop, front(MAXIMISED)] {
+                for fillers in [&[][..], &[OVERLAY], &[MAXIMISED]] {
+                    assert!(
+                        shell_says_fullscreen(state, fillers, front, 1),
+                        "{state:?} {front:?} {fillers:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_other_answer_of_windows_says_no_full_screen_whatever_fills_the_screen() {
+        for state in ShellState::ALL {
+            if state.fullscreen() {
+                continue;
+            }
+            for fillers in [&[][..], &[GAME], &[OVERLAY]] {
+                assert!(
+                    !shell_says_fullscreen(state, fillers, Front::Other, 2),
+                    "{state:?}"
+                );
+            }
+        }
     }
 
     /// KD-405, the owner's PC: the dock hides by itself, so it keeps no
-    /// room and a maximised window fills the screen. Windows said busy for
-    /// two minutes, and the dock came in under the window three times.
+    /// room and a maximised window fills the screen.
     #[test]
     fn busy_alone_does_not_count_while_only_a_maximised_window_fills_the_screen() {
-        assert!(!shell_says_fullscreen(ShellState::Busy, [MAXIMISED]));
+        assert!(!busy(&[MAXIMISED]));
+        assert!(!busy(&[MAXIMISED, MAXIMISED]));
         assert!(!shell_says_fullscreen(
             ShellState::Busy,
-            [MAXIMISED, MAXIMISED]
+            &[MAXIMISED],
+            front(MAXIMISED),
+            1
         ));
         // An app that draws its own title bar, as the one there does.
         let own_title_bar = Filler {
-            overlay: false,
             ordinary_maximised: ordinary_filler(true, 0x9000_0000 | RESIZE_FRAME, false, false),
+            ..MAXIMISED
         };
-        assert!(!shell_says_fullscreen(ShellState::Busy, [own_title_bar]));
+        assert!(!busy(&[own_title_bar]));
         // F11 in a browser takes the title bar and the resize frame off.
         let f11 = Filler {
-            overlay: false,
             ordinary_maximised: ordinary_filler(true, 0x9000_0000, false, true),
+            ..MAXIMISED
         };
-        assert!(shell_says_fullscreen(ShellState::Busy, [f11]));
-    }
-
-    /// No overlay: a maximised window alone is nothing to guard under.
-    #[test]
-    fn a_maximised_window_without_an_overlay_is_not_guarded_under() {
-        for state in ShellState::ALL {
-            assert!(!guards_under_overlay(state, &[MAXIMISED]), "{state:?}");
-        }
-        assert!(guards_under_overlay(
-            ShellState::Busy,
-            &[OVERLAY, MAXIMISED]
-        ));
+        assert!(busy(&[f11]));
     }
 
     #[test]
@@ -776,28 +927,6 @@ mod tests {
         assert!(ordinary(false, true));
         assert!(ordinary(false, false));
         assert!(!ordinary_filler(false, WS_OVERLAPPEDWINDOW, false, true));
-    }
-
-    #[test]
-    fn a_direct3d_full_screen_and_a_presentation_count_whatever_fills_the_screen() {
-        for state in [ShellState::Direct3d, ShellState::Presentation] {
-            assert!(shell_says_fullscreen(state, [OVERLAY]), "{state:?}");
-            assert!(
-                shell_says_fullscreen(state, Vec::<Filler>::new()),
-                "{state:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_other_answer_of_windows_says_no_full_screen_whatever_fills_the_screen() {
-        for state in ShellState::ALL {
-            if state.fullscreen() {
-                continue;
-            }
-            assert!(!shell_says_fullscreen(state, [GAME]), "{state:?}");
-            assert!(!shell_says_fullscreen(state, [OVERLAY]), "{state:?}");
-        }
     }
 
     #[test]
@@ -1219,45 +1348,83 @@ mod tests {
         }
     }
 
+    /// `WS_EX_TOPMOST`.
+    const TOPMOST: u32 = 0x8;
+
+    /// KD-346 with another window: a recorder's, which is half clear and
+    /// takes the clicks. A borderless game that starts under it brings no
+    /// notice from Windows, so the dock has to be looking.
+    #[test]
+    fn the_dock_guards_under_a_clear_window_that_takes_clicks() {
+        let recorder = |alpha| Filler {
+            clear: clear_window(TOPMOST | LAYERED, alpha),
+            ..OVERLAY
+        };
+        for alpha in [None, Some(0), Some(128)] {
+            for state in [ShellState::Busy, ShellState::AcceptsNotifications] {
+                let fillers = [recorder(alpha)];
+                let fullscreen = shell_says_fullscreen(state, &fillers, Front::Other, 1);
+                assert!(!fullscreen, "{state:?} {alpha:?}");
+                assert!(
+                    guards_under_overlay(fullscreen, &fillers),
+                    "{state:?} {alpha:?}"
+                );
+            }
+            // The game under it is what "busy" is about then.
+            assert!(busy(&[recorder(alpha), GAME]), "{alpha:?}");
+        }
+    }
+
+    #[test]
+    fn a_film_in_a_browsers_full_screen_counts() {
+        let film = Filler {
+            clear: clear_window(OWN_SURFACE, None),
+            ..GAME
+        };
+        assert!(busy(&[film]));
+        // The same surface in an overlay's tool window is no app.
+        assert!(clear_window(OWN_SURFACE | TOOL_WINDOW, None));
+        assert!(clear_window(OWN_SURFACE | CLICKS_GO_THROUGH, None));
+    }
+
+    #[test]
+    fn a_game_with_a_layered_window_at_full_opacity_counts() {
+        let game = |alpha| Filler {
+            clear: clear_window(TOPMOST | LAYERED, alpha),
+            ..GAME
+        };
+        assert!(busy(&[game(Some(u8::MAX))]));
+        assert!(!busy(&[game(Some(254))]));
+    }
+
     /// The guard goes by the overlay: with one over a screen and no app
     /// there by Windows' word, whatever that word is. A game under it
     /// makes "busy" count again, and Direct3D always counts: then an app
     /// has the screen and there is nothing to guard for.
     #[test]
     fn the_dock_guards_while_an_overlay_fills_a_screen_and_no_app_has_it() {
-        let overlay = Filler {
-            overlay: true,
-            ordinary_maximised: false,
-        };
-        let game = Filler {
-            overlay: false,
-            ordinary_maximised: false,
-        };
-        let editor = Filler {
-            overlay: false,
-            ordinary_maximised: true,
+        let guards = |state, fillers: &[Filler]| {
+            let fullscreen = shell_says_fullscreen(state, fillers, Front::Other, 1);
+            guards_under_overlay(fullscreen, fillers)
         };
         for state in [
             ShellState::Busy,
             ShellState::QuietTime,
             ShellState::AcceptsNotifications,
         ] {
-            assert!(guards_under_overlay(state, &[overlay]), "{state:?}");
-            assert!(guards_under_overlay(state, &[overlay, editor]), "{state:?}");
-            assert!(!guards_under_overlay(state, &[]), "{state:?}");
-            assert!(!guards_under_overlay(state, &[game]), "{state:?}");
-            assert!(!guards_under_overlay(state, &[editor]), "{state:?}");
+            assert!(guards(state, &[OVERLAY]), "{state:?}");
+            assert!(guards(state, &[OVERLAY, MAXIMISED]), "{state:?}");
+            assert!(!guards(state, &[]), "{state:?}");
+            assert!(!guards(state, &[GAME]), "{state:?}");
+            assert!(!guards(state, &[MAXIMISED]), "{state:?}");
         }
         // Windows speaks of the game: an app has the screen.
-        assert!(!guards_under_overlay(ShellState::Busy, &[overlay, game]));
-        assert!(!guards_under_overlay(ShellState::Direct3d, &[overlay]));
-        assert!(!guards_under_overlay(ShellState::Presentation, &[overlay]));
+        assert!(!guards(ShellState::Busy, &[OVERLAY, GAME]));
+        assert!(!guards(ShellState::Direct3d, &[OVERLAY]));
+        assert!(!guards(ShellState::Presentation, &[OVERLAY]));
         // Windows says nothing of the game under the overlay: the dock's
         // own look finds it, and the guard is what has it look.
-        assert!(guards_under_overlay(
-            ShellState::AcceptsNotifications,
-            &[overlay, game]
-        ));
+        assert!(guards(ShellState::AcceptsNotifications, &[OVERLAY, GAME]));
     }
 
     /// KD-346: with a clear overlay over the screen the dock guards from

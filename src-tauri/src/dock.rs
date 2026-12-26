@@ -1216,6 +1216,11 @@ impl DockController {
         self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() }, seen.overlay);
         if self.fullscreen {
             self.step_back();
+        } else if seen.overlay && self.autohide.hidden() {
+            // A clear window that takes clicks (a picker, a recorder) came
+            // over the hidden dock's strip: the edge would stay dead for as
+            // long as it is there (KD-405). Once for each such window.
+            self.keep_on_top("a clear window came over the hidden dock");
         }
     }
 
@@ -1260,7 +1265,13 @@ impl DockController {
                 warn!(
                     "dock: Windows said a full-screen app opened, but none has the screen; the dock stays on top"
                 );
-                self.keep_on_top("no app has the screen");
+                if overlay && !self.autohide.hidden() {
+                    // Not over a picker: what it picks from is the screen
+                    // as it is, the dock too.
+                    self.look_on_top("a clear window is over the screen");
+                } else {
+                    self.keep_on_top("no app has the screen");
+                }
             }
             FullscreenStep::Nothing => {}
         }
@@ -2230,6 +2241,11 @@ impl DockController {
             }
             self.apply_reach();
             info!("dock: hidden");
+            if self.fullscreen_watch.hears_windows() {
+                // A clear window may be over the screen: its strip is left
+                // on top of it, or the edge is dead (KD-405).
+                self.keep_on_top("the dock is hidden");
+            }
         } else {
             if self.edge_change == Some(EdgeChange::Arriving) {
                 self.edge_change = None;
