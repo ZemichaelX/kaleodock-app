@@ -1148,7 +1148,8 @@ function Test-BlackBlur {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     # What an earlier start found out about the blur (KD-351).
     $found = Join-Path $script:DataDir 'blur.json'
-    Remove-Item $found -ErrorAction SilentlyContinue
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
+    Remove-Item $found, $doubt -ErrorAction SilentlyContinue
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
     $env:KALEO_CONTROL_SAMPLE = New-ControlSample 'on' 'on' 90 $false $false
@@ -1304,7 +1305,7 @@ function Test-BlackBlur {
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Move-Pointer 0 0
         Stop-Dock $bench $run.Process
-        Remove-Item $found -ErrorAction SilentlyContinue
+        Remove-Item $found, $doubt -ErrorAction SilentlyContinue
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }
@@ -1324,9 +1325,10 @@ function Test-BlackBlurWindows {
     if ($script:blurCheck -like 'blur*') { Write-NotJudged "$script:prefix this machine draws the blur, so none is black"; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $found = Join-Path $script:DataDir 'blur.json'
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
     $licenseFile = Join-Path $script:DataDir 'license.json'
     $black = 'popups: blur stays black so popups are solid'
-    Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+    Remove-Item $found, $doubt, $licenseFile -ErrorAction SilentlyContinue
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     $backdrop = $null
     $exe = $bench
@@ -1403,7 +1405,105 @@ function Test-BlackBlurWindows {
         if ($backdrop) { Stop-Backdrop $backdrop }
         Move-Pointer 0 0
         if ($process) { Stop-Dock $exe $process }
-        Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+        Remove-Item $found, $doubt, $licenseFile -ErrorAction SilentlyContinue
+        Restore-Blur
+    }
+}
+
+# KD-398: Kaleo's Alt+Tab as the first popup of a start on such a PC. Its
+# glass over black was dark titles on near-black, and only a menu, a panel or
+# a tooltip ever looked. Over a white window, in Light (as Auto picks it) and
+# in Dark: it has to turn solid while it is open, soon after it shows, and be
+# solid from its first frame in the next start, before anything else was
+# opened. Where a machine draws the blur, it has to stay glass.
+function Test-BlackBlurSwitcher {
+    Write-Host "== The blur is black: Kaleo's Alt+Tab as the first popup (KD-398)"
+    Set-DisplayScale 100
+    $script:prefix = '100-black-blur-switcher'
+    if (-not $BenchDir) { Write-NotJudged "$script:prefix no bench build given"; return }
+    $real = $script:blurCheck -like 'blur*'
+    if ($real) { Write-NotJudged "$script:prefix this machine draws the blur, so none is black; only that Alt+Tab stays glass is looked at" }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $found = Join-Path $script:DataDir 'blur.json'
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
+    $solidNow = 'popups: blur is black behind Alt\+Tab so it turns solid'
+    $backdrop = $null
+    $run = $null
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    try {
+        $settings = $was | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            $script:prefix = "100-$tone-black-blur-switcher"
+            Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+            Set-Tone $tone
+            Set-KaleoTone $(if ($tone -eq 'dark') { 'dark' } else { 'auto' })
+            $at = Get-LogLength
+            $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+            $backdrop = Start-Backdrop '#FFFFFF'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            try {
+                Open-Switcher 'the first popup'
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                if ($real) {
+                    Start-Sleep -Milliseconds 1500
+                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix a real blur is not taken for a black one"
+                    Assert (-not (Test-Path $doubt)) "$script:prefix and nothing is written down"
+                } else {
+                    Wait-Until -TimeoutMs 3000 -What 'Alt+Tab finding its blur black' -Condition { (Read-LogSince $at) -match $solidNow } | Out-Null
+                    Write-Host "  found $($clock.ElapsedMilliseconds) ms after it showed"
+                    Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix it was found by Alt+Tab alone"
+                    Start-Sleep -Milliseconds 400
+                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, still open"
+                }
+                Save-Popup (Get-SwitcherHwnd) 'a-first'
+            } finally { Close-Switcher }
+            Stop-Dock $bench $run.Process
+            $run = $null
+            if (-not $real) {
+                # The next start, and nothing opened before it either.
+                Assert (Test-Path $doubt) "$script:prefix the doubt is written down"
+                Assert (-not (Test-Path $found)) "$script:prefix but not that the blur stays black: no new glass was tried"
+                $at = Get-LogLength
+                $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+                Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                try {
+                    Open-Switcher 'the first popup of the next start'
+                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, as it shows,"
+                    Start-Sleep -Milliseconds 400
+                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix it was solid from the start"
+                    Save-Popup (Get-SwitcherHwnd) 'b-next-start'
+                } finally { Close-Switcher }
+
+                # A menu still looks: here a new glass doesn't help.
+                $empty = Get-DockEmptyPoint
+                [void](Open-ContextMenu $empty.X $empty.Y)
+                Wait-Until -TimeoutMs 10000 -What 'a menu judging the blur' -Condition { (Read-LogSince $at) -match 'popups: blur stays black so popups are solid' } | Out-Null
+                Assert $true "$script:prefix a menu is still glass and finds out whether a new glass helps"
+                Send-Keys ([byte[]](0x1B))
+                Move-Pointer 0 0
+                Stop-Dock $bench $run.Process
+                $run = $null
+            }
+            Stop-Backdrop $backdrop
+            $backdrop = $null
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|Alt\+Tab|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
+        Move-Pointer 0 0
+        if ($run) { Stop-Dock $bench $run.Process }
+        Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }
 }
@@ -5264,6 +5364,7 @@ try {
     Save-Looks
     Test-BlackBlur
     Test-BlackBlurWindows
+    Test-BlackBlurSwitcher
     Save-Looks
     Test-IslandTone
     Save-Looks

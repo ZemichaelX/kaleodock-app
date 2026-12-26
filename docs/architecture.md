@@ -1052,7 +1052,14 @@ it, which the solid fill would cover anyway.
   own. Each looks at it as the popups do (`popup_blur`), and one black blur
   found anywhere holds for all: the popups and these two turn solid, since
   their glass over black is a dull grey (KD-371). It is written down for the
-  next start. The dock has no blur and keeps its glass. `Solid` says both to
+  next start. Kaleo's Alt+Tab may be the first popup of all and is gone
+  before that look is done, so it is looked at right after it shows too, on
+  the glass beside the windows' pictures (KD-398). Black twice, 50 ms apart:
+  it turns solid at once and a doubt is written down (`blur-doubt`). While
+  there is one, Alt+Tab and the previews are solid from their first frame. It
+  ends when a menu, a panel or a tooltip is seen to have a real blur; if that
+  took a new glass, the next start begins with it again. The dock has no blur
+  and keeps its glass. `Solid` says both to
   the pages: `everywhere`, and `windows` for these two.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
