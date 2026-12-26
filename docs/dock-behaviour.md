@@ -422,7 +422,12 @@ Notes, row by row:
   off by default. Off, the hook never touches Alt+Tab. On, Alt held and
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one
-  chosen. Tab moves on, Shift+Tab and the arrows move back and forth,
+  chosen. Most recent is by when each was last in front, not by what lies
+  on what: an always-on-top window lies over the one in use (KD-407).
+  Windows not in front since the dock started come after those, the higher
+  one first and always-on-top ones after the rest, and minimised windows
+  come last (`alt_tab::Place`). Tab moves on, Shift+Tab and the arrows
+  move back and forth,
   typing filters ("No windows match" when nothing does), with what the
   keys type on the keyboard that is on, so ü, ж and Space too, and with
   the English letters on them as well (a Russian keyboard finds
@@ -436,7 +441,8 @@ Notes, row by row:
   sends Windows a Tab and Windows' own switcher opens instead. Alt's
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
-  `alt-tab-off` and `alt-tab-on`.
+  `alt-tab-off`, `alt-tab-on` and `alt-tab-always-on-top`, which has
+  Windows' own Alt+Tab take the same steps first.
 - In each box of the switcher Windows draws the window's live picture, whole
   and never enlarged, as in the dock's previews. A minimised window has no
   picture: its box holds the app's icon at 40 px. The pictures are asked for

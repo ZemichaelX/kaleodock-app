@@ -343,7 +343,7 @@ fn looks(hwnd: HWND) -> Looks {
     }
 }
 
-fn is_topmost(hwnd: HWND) -> bool {
+pub(crate) fn is_topmost(hwnd: HWND) -> bool {
     ex_style(hwnd) & WS_EX_TOPMOST.0 != 0
 }
 
