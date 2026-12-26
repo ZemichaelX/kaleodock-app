@@ -460,6 +460,25 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  What the app knows of the Island's place now ([`IslandWay`]), for the
+	 *  page as it starts.
+	 */
+	islandWay: (options?: InvokeOptions) => __TAURI_INVOKE<IslandWay_Serialize>("island_way", undefined, options),
+	/**
+	 *  The Island's page has something lasting that is live (a song, a timer,
+	 *  an event, Do Not Disturb), shown or not, or nothing any more. Only
+	 *  while it has is anyone watching for windows under the Island (KD-419).
+	 */
+	islandWaits: (waits: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_waits", { waits }, options),
+	/**
+	 *  The Island's page asks to be told when `at_ms` (ms since 1970) has
+	 *  come, in place of any moment asked for before; `None`: no moment any
+	 *  more. The app keeps the time, not the page: a hidden page's own timers
+	 *  are woken as rarely as once a minute, and a timer's last 10 s would
+	 *  come late or not at all (KD-419).
+	 */
+	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
+	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
 	 */
@@ -1214,6 +1233,8 @@ export const events = {
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
+	islandTurn: makeEvent<IslandTurn, IslandTurn>("island-turn"),
+	islandWay: makeEvent<IslandWay_Serialize, IslandWay_Deserialize>("island-way"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
@@ -3390,6 +3411,12 @@ export type IconWindow = "dock" | "hidden";
 export type IslandButton = "left" | "right" | "middle";
 
 /**
+ *  Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+ *  the pages.
+ */
+export type IslandChoice = "automatic" | "always" | "off";
+
+/**
  *  What the pointer did on the Island's surface. The Island's window
  *  never takes the pointer: a sensor shaped like the surface does, and
  *  the page is told what happened there and acts on it.
@@ -3504,6 +3531,50 @@ export type IslandStartTimer_Serialize = {
 	minutes: number,
 	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
 	focusWidget: number | null,
+};
+
+/**
+ *  The moment the Island's page asked to be told of has come
+ *  (`island_wake_at`): it looks again which of its states show.
+ */
+export type IslandTurn = null;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay = IslandWay_Serialize | IslandWay_Deserialize;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Deserialize = {
+	mode: IslandChoice,
+	covered?: boolean | null,
+	called: boolean,
+};
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Serialize = {
+	mode: IslandChoice,
+	covered: boolean | null,
+	called: boolean,
 };
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
@@ -5791,7 +5862,7 @@ export type SearchWindowHit = {
 export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ island: IslandChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -5841,6 +5912,8 @@ export type SettingsView = {
 	 */
 	dark: boolean,
 	hide: HideChoice,
+	/**  "Island": whether it lies over windows (KD-419). */
+	island: IslandChoice,
 	/**  "Position": the screen edge the dock is on. */
 	edge: DockEdge,
 	size: DockSizeName,

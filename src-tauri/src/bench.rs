@@ -207,6 +207,11 @@ pub const ISLAND_TIMER_CUE: &str = "Local\\KaleoBench.IslandTimer";
 /// How long that timer is: longer than any CI job, so it never ends in
 /// one.
 const ISLAND_TIMER_MINUTES: u32 = 180;
+/// The other named event `island-timer-cue` waits on: start the Island's
+/// own timer for one minute, so that its end comes within a CI job (the
+/// Island under a window comes back 10 s before it, KD-419).
+pub const ISLAND_SHORT_TIMER_CUE: &str = "Local\\KaleoBench.IslandShortTimer";
+const ISLAND_SHORT_TIMER_MINUTES: u32 = 1;
 /// The named events `saver-cue` waits on: energy saver on, or off.
 pub const SAVER_ON: &str = "Local\\KaleoBench.Saver.On";
 pub const SAVER_OFF: &str = "Local\\KaleoBench.Saver.Off";
@@ -649,8 +654,10 @@ fn start_quiet_cues() {
 /// by the call a Scene with a timer makes.
 fn start_island_timer_cue(app: &AppHandle) {
     use kaleo_core::win::instance::{NamedEvent, wait_any};
-    let cue = match NamedEvent::create(ISLAND_TIMER_CUE) {
-        Ok(cue) => cue,
+    let cues = NamedEvent::create(ISLAND_TIMER_CUE)
+        .and_then(|long| Ok((long, NamedEvent::create(ISLAND_SHORT_TIMER_CUE)?)));
+    let (cue, short) = match cues {
+        Ok(cues) => cues,
         Err(err) => {
             warn!(%err, "bench: no Island timer cue");
             return;
@@ -661,9 +668,14 @@ fn start_island_timer_cue(app: &AppHandle) {
         .name("bench-island-timer".into())
         .spawn(move || {
             info!("bench: waiting for Island timer cues");
-            while wait_any(&[&cue]).is_some() {
-                info!("bench: the Island's timer is asked for");
-                crate::island::start_timer(&app, ISLAND_TIMER_MINUTES, None);
+            while let Some(which) = wait_any(&[&cue, &short]) {
+                let minutes = if which == 0 {
+                    ISLAND_TIMER_MINUTES
+                } else {
+                    ISLAND_SHORT_TIMER_MINUTES
+                };
+                info!(minutes, "bench: the Island's timer is asked for");
+                crate::island::start_timer(&app, minutes, None);
             }
         });
     if let Err(err) = started {

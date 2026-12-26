@@ -9,6 +9,8 @@ import type { CalendarRowCore } from "../widgets/online/CalendarRow";
 import type { FreeOutcome, LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always" | "inTheWay";
+/** Whether the Island lies over windows: it steps aside, stays, or never shows. */
+export type IslandChoice = "automatic" | "always" | "off";
 /** The screen edge the dock is on. */
 export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
@@ -21,6 +23,8 @@ export interface SettingsView {
   /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
   dark: boolean;
   hide: HideChoice;
+  /** "Island". */
+  island: IslandChoice;
   /** "Position". */
   edge: EdgeChoice;
   size: SizeChoice;
@@ -47,6 +51,7 @@ export interface SettingsView {
 /** One setting and its new value. */
 export type SettingChange =
   | { hide: HideChoice }
+  | { island: IslandChoice }
   | { edge: EdgeChoice }
   | { size: SizeChoice }
   | { reserve: boolean }

@@ -2,12 +2,15 @@
 # button on the taskbar, so Windows and the dock take it for an app's
 # window (backdrop.ps1's has neither, on purpose). With -Ink, its lowest
 # part is full of words in that colour, as an editor's or a chat's is. For
-# the dock over a dark or a light window (dock-over-windows.ps1). Runs in
-# its own process so it keeps painting; stopped by the caller.
+# the dock over a dark or a light window (dock-over-windows.ps1) and the
+# Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
+# size but at that place, in screen pixels. Runs in its own process so it
+# keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
-    [string]$Title = 'Kaleo CI window'
+    [string]$Title = 'Kaleo CI window',
+    [string]$Box = ''
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -21,8 +24,13 @@ $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 $form.ShowInTaskbar = $true
 $form.StartPosition = 'Manual'
-$form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$form.WindowState = 'Maximized'
+if ($Box) {
+    $at = $Box -split ',' | ForEach-Object { [int]$_ }
+    $form.Bounds = New-Object Drawing.Rectangle $at[0], $at[1], $at[2], $at[3]
+} else {
+    $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $form.WindowState = 'Maximized'
+}
 if ($Ink) {
     # Two columns, the right one half a line lower: whichever rows of the
     # screen a check reads, a line of words crosses them, never only the

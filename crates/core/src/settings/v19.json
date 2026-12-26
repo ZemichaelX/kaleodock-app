@@ -15,7 +15,8 @@
       "battery"
     ],
     "hide": "inTheWay",
-    "lastHide": "inTheWay"
+    "lastHide": "inTheWay",
+    "island": "always"
   },
   "apps": {
     "pinned": [

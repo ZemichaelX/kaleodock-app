@@ -39,6 +39,8 @@ mod icon_drag;
 #[cfg(windows)]
 mod island;
 #[cfg(windows)]
+mod island_aside;
+#[cfg(windows)]
 mod keep_awake;
 #[cfg(windows)]
 mod language;
