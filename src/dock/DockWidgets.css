@@ -56,9 +56,13 @@ button.dock-w:hover {
 .dock-w-icon,
 .dock-w-unit,
 .dock-w-label,
-.dock-w-artist,
-.dock-w-track[data-changing] .dock-w-title {
+.dock-w-artist {
   color: var(--kd-ink-secondary);
+}
+
+/* Next was pressed: the song that still stands there is on its way out. */
+.dock-w-track[data-changing] {
+  opacity: 0.5;
 }
 
 .dock-w-label,
