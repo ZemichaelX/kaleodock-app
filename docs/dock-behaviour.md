@@ -65,6 +65,12 @@ desktop.
 - Every click is logged with what was in front, what the dock decided and
   what Windows did ("apps: click" in the log).
 
+The dock stays on top of ordinary windows, as the taskbar does. Another
+program can take that place away, and Windows can say yes to the dock and
+leave it where it was, so the dock looks after each ask and asks again
+(KD-405). The log says each time that it had to, with no window's name in
+it. `scripts/ci/on-top.ps1` takes the place away and looks who is there.
+
 ## Start button
 
 | Input | Start closed | Start open |
