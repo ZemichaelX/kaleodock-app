@@ -1128,3 +1128,8 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - Tonight's run of the evening branch (claude/evening-1798-1798282946, 471c80a1 so far: 45e270eb and KD-418) starts with the songs check beside the full tier. Once it is green, that check stays in the full tier.
 - Asked: next stays on a6c0bf9f until the overnight run is green, since 45e270eb's own full run is red (KD-425).
 - KD-420 step 2, decided: a song that is known only from the title of Spotify's window also goes into the Recently played list (a file on the PC, only while that widget is out, never logged or sent). Limits: no cover there, and seldom one song twice under two spellings.
+
+**26 December, 14:25: the full run 51932711557, dock over windows (job 160579124866): red, by a fault of the check. KD-404 and KD-411 are NOT JUDGED on Windows.**
+- **KD-426, S3, before launch, lane 4.** 59 checks passed, 22 failed, 23 judged nothing. The test machine draws no blur, so the dock was solid from the start, as it should be there, and the check expected glass. Its measurement of the words behind also lay exactly in the gap between two lines of text. All 61 pictures are extracted, eight cases opened: a solid light dock with dark text, readable over dark and light windows. Asked for: glass without the blur, a stop at once if the dock isn't glass, a better place to measure, and one short solid case.
+- **Seen right:** the solid dock in every case, and with Hide on Never nothing is read. The read before the dock comes in took 8 to 33 ms, about 18 in the middle.
+- **A window in the way (same job): right.** Ten cases, 20 of 20 each, no crash, no stall over 250 ms.
