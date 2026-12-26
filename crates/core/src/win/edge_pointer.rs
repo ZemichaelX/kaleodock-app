@@ -9,7 +9,10 @@
 //! an event each time the pointer has moved, whoever's window it is on.
 //!
 //! One thread, made with the first hide and asleep from then on. It listens
-//! only while there is a strip to look at. Nothing polls.
+//! only while there is a strip to look at. It asks again by itself in one
+//! case: the pointer lies on the strip and another window has it there, or a
+//! button is held. When that window goes nothing need move, so no event
+//! comes. It ends with the pointer's next move off the strip.
 
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
@@ -23,15 +26,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, GA_ROOT, GetAncestor, GetMessageW, MSG,
-    OBJID_CURSOR, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP,
-    WM_QUIT, WindowFromPoint,
+    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, GA_ROOT, GetAncestor, GetMessageW, KillTimer,
+    MSG, OBJID_CURSOR, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WM_TIMER, WindowFromPoint,
 };
 use windows::core::{Error, Result};
 
 use super::popup;
 use crate::appbar::Rect;
 use crate::autohide::REVEAL_REST;
+
+/// How often it looks again while something else has the pointer on the
+/// strip.
+const AGAIN_MS: u32 = 250;
 
 /// Posted to the thread when there is another strip, or none.
 const LOOK: u32 = WM_APP + 0x47;
@@ -48,6 +55,8 @@ thread_local! {
     /// The strip listened for now, so a move elsewhere costs a comparison.
     static STRIP: Cell<Option<Rect>> = const { Cell::new(None) };
     static TOLD: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The timer that looks again, or 0.
+    static AGAIN: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The watch. Dropping it ends its thread.
@@ -93,13 +102,6 @@ impl EdgePointer {
         }
     }
 
-    /// The strip is on top again after another window lay over it: a
-    /// pointer that came meanwhile was not the dock's, and one that lies
-    /// still says nothing more.
-    pub fn look_again(&self) {
-        self.post(LOOK);
-    }
-
     fn post(&self, message: u32) {
         // SAFETY: plain values; an id of a thread that ended just fails.
         let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(0), LPARAM(0)) };
@@ -125,6 +127,8 @@ fn run(state: State, ready: &mpsc::Sender<u32>) {
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
         if msg.message == LOOK {
             take_up(&mut hook);
+        } else if msg.message == WM_TIMER {
+            look();
         } else {
             // SAFETY: `msg` came from GetMessageW. This is what delivers
             // the pointer's moves.
@@ -145,6 +149,7 @@ fn take_up(hook: &mut Option<HWINEVENTHOOK>) {
     TOLD.set(None);
     if strip.is_none() {
         unhook(hook);
+        look_again(false);
         return;
     }
     if hook.is_none() {
@@ -201,20 +206,39 @@ fn look() {
     let (x, y) = popup::pointer();
     if !strip.contains(x, y) {
         TOLD.set(None);
+        look_again(false);
         return;
     }
-    if TOLD.get().is_some_and(|told| told.elapsed() < REVEAL_REST) || pressed() {
+    if TOLD.get().is_some_and(|told| told.elapsed() < REVEAL_REST) {
         return;
     }
-    STATE.with_borrow(|state| {
-        let Some(state) = state.as_ref() else {
-            return;
-        };
-        if window_at(x, y) == state.dock {
-            TOLD.set(Some(Instant::now()));
-            (state.notify)();
-        }
-    });
+    let told = !pressed()
+        && STATE.with_borrow(|state| {
+            let Some(state) = state.as_ref() else {
+                return false;
+            };
+            let ours = window_at(x, y) == state.dock;
+            if ours {
+                TOLD.set(Some(Instant::now()));
+                (state.notify)();
+            }
+            ours
+        });
+    look_again(!told);
+}
+
+/// Looks again in [`AGAIN_MS`] and from then on, or no longer.
+fn look_again(on: bool) {
+    let timer = AGAIN.get();
+    if on && timer == 0 {
+        // SAFETY: a timer of this thread, without a window: its message
+        // comes to `run`.
+        AGAIN.set(unsafe { SetTimer(None, 0, AGAIN_MS, None) });
+    } else if !on && timer != 0 {
+        // SAFETY: the timer made above, on this thread.
+        let _ = unsafe { KillTimer(None, timer) };
+        AGAIN.set(0);
+    }
 }
 
 fn pressed() -> bool {

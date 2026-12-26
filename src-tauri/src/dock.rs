@@ -1671,9 +1671,6 @@ impl DockController {
                     refused = answer.err().map(|err| err.to_string()),
                     "dock: hidden, and its strip at the edge was under a window; it goes back on top"
                 );
-                if let Some(watch) = &self.edge_pointer {
-                    watch.look_again();
-                }
             }
             Mend::TakeBack => {
                 let answer = appbar.raise_anew(self.shadow_window());
