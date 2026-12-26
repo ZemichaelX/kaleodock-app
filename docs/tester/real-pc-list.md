@@ -71,7 +71,7 @@ Build A, a6c0bf9f. Launch blockers first. Nothing in it needs a restart of the P
 
 81, 11, 8 and 73 fit in one go of about eight minutes for the owner: lock and unlock three times, close and open the lid once, restart once.
 
-**Before that restart (KD-357):** Windows in Light, a dark photo as the wallpaper, "Start with Windows" on. Film the dock as it comes up after signing in. Right is: its text and icons are light from the first moment. In a6c0bf9f they may be dark for up to about a second, that is known and has a mend (#418). With #418 in the build, restart twice: the first start learns the colour, the second must be right at once.
+**Before that restart (KD-357):** Windows in Light, a dark photo as the wallpaper, "Start with Windows" on. Film the dock as it comes up after signing in. Right is: its text and icons are light from the first moment. In a6c0bf9f they may be dark for up to about a second, that is known and has a mend (#418). With #418 in the build, restart twice: the first start learns the colour, the second must be right at once. In the log the second start says "tone: the dock starts in the ink it picked last time" and never "kept ink corrected". It stays late once, by design, after an update, after the wallpaper or the screen changed, and with a slideshow or Windows Spotlight.
 
 ## 1. Install
 
