@@ -1171,3 +1171,6 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **26 December, 15:10: KD-417, e5f548b2, read, right, not named yet.** The three missing ways are tested (Unpin from dock, pressed again in the panel, End task with the panel open), the settings are version 19, the minus shows the pointer over it. Opening the setting straight from "Add to desktop" is not little work: KD-424, after launch. It is named once its code checks (160598006017) are green. NOT JUDGED on Windows: all of it, the script, the pictures and the film run tonight.
 - **The Spotify build is made:** artifact 17909303860, head 36bda0cb. Both safety jobs run.
+
+**26 December, 15:15: the full run, Island pointer (job 160579125300): green, log read.** Clicks, double-clicks, drags, finger and pen beside the Island reach the window behind at 100, 125, 150 and 175%, no row short. One stall of 504 ms, none over a second.
+- **KD-430, NOT JUDGED, lane 4:** the same over a window that runs as administrator. On the test machine nothing separates the two, so only a real PC can show it. It stood in the log of every run and on no list; now it is in line 33.
