@@ -1424,3 +1424,9 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - **To mend:** (1) the privacy page still says that the clocks show New York on a Saturday evening; (2) the hero's toast says "started at 21:23" beside the real time; (3) in "Try the dock here" the dock shows the real day and the Today card above it 5 December.
 - S4: "Alarm 07:00 tomorrow" on phones is wrong after midnight; the four promises don't start on one line.
 - NOT SEEN: Safari and Firefox, a real phone, a language other than English.
+
+**26 December, 19:16: KD-467, the orchestrator's own look at 03f8b231, four more points, with the Site Builder.** Clock, cards and titles are right.
+- The dock writes 7:15PM without a space, and the date touches the thin line on its right. The card has 7:15 PM and "Alarm 07:00" side by side.
+- New title: "It stays light on your PC". No wide empty box while there are no measured figures.
+- **My miss:** the first two stood in my own pictures and I passed them as right. For the second look: every time in one picture is written the same way, and the room on both sides of a text is compared, on the widest cases (12:58 PM, WED 30 DEC, also at 1366).
+- The privacy sentence is approved. The owner hasn't answered on the titles. CPU and start time are measured by the orchestrator with tonight's try build.
