@@ -39,6 +39,7 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 ### 26 December, 20:55: the second try build, 51978301638. STOPPED
 **KD-475, S1, found first by lane 3's Windows round (51985324134):** Kaleo hangs about a second after every start, on every machine whose part has ended, and stays hung. In the log that was read the watchdog put the taskbar back each time. Cause, read in the code by lane 3 and by me: `island/look.rs:299` from d3416193 asks for the glass's lock while it already holds it, at the Island's first look. Every PC would hang.
 - **Why nobody saw it before:** the mend was passed on its code and its drawings, and had never started on Windows. I passed it too. **New rule: no app code goes into a build for the owner before it has started once on real Windows, with the dock and the Island on screen.**
+- **The start check, the orchestrator's addition, before the taskbar jobs:** a desk with 100 and more icons, five starts, each answers for 60 seconds with a Scene change and a hover on the Island in between. Both taskbar jobs were green on this hanging build (39 and 40 cases), so green there says nothing about hanging. Lane 3 writes it; it has to be red on this build first.
 - Everything else in this round is NOT JUDGED: the widgets' patches, the Island over icons, the dock's patches, the text under the lowest icon name. Seen in the log: Kaleo now learns the icons' places (111 of them, after 0.1 s).
 
 ### 26 December, 19:43: the first try build, 51969551483. STOPPED
