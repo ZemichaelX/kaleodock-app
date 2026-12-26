@@ -121,6 +121,39 @@ fn settings_read_over_anything() {
     );
 }
 
+/// Clear, Prism and Frost are the same window ([`settings_read_over_anything`]):
+/// only Solid is another, page/raised, whatever is behind it (KD-449).
+#[test]
+fn settings_read_in_every_style() {
+    let css = include_str!("../../../../../../src/settings/settings.css");
+    assert!(
+        !css.contains("data-glass"),
+        "a style of its own is judged too"
+    );
+    let tokens = include_str!("../../../../../../src/styles/tokens.css");
+    let mut raised = tokens.split("--kd-page-raised: #").skip(1).map(|after| {
+        let whole = u32::from_str_radix(&after[..6], 16).unwrap_or_default();
+        let [_, colour @ ..] = whole.to_be_bytes();
+        colour.map(f64::from)
+    });
+    let (light, dark) = (raised.next(), raised.next());
+    for (ground, is_dark) in [(light, false), (dark, true)] {
+        let ground = ground.unwrap_or([128.0; 3]);
+        assert_eq!(ground[0] < 128.0, is_dark, "{ground:?}");
+        for scene in SCENES {
+            for text in in_scene(scene, of_popup("settings")) {
+                let pair = if is_dark { text.dark } else { text.light };
+                let least = contrast(pair, ground);
+                assert!(
+                    least >= text.needs(TEXT_CONTRAST),
+                    "{scene} dark={is_dark}, mark {}: {least}",
+                    text.mark
+                );
+            }
+        }
+    }
+}
+
 /// Nor can the license window's, and what is behind it was black on the
 /// owner's PC (KD-343).
 #[test]

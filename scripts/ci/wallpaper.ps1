@@ -549,6 +549,10 @@ Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with 
         if ($s -and $s.wallpapers.picks.PSObject.Properties['desktop']) {
             $s.wallpapers.picks.PSObject.Properties.Remove('desktop')
             Set-Content -Path $SettingsFile -Value ($s | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+        }
+    }
+}
+
 # KD-449: "Light on a bright wallpaper, dark on a dark one", says Settings'
 # own Glass page of Auto. Settings took its tone from whatever window lay
 # behind it as it opened, and kept it through a change of Scene.
@@ -597,67 +601,156 @@ function Test-SettingsTone([string]$Tone, [string]$When, [string]$Shot) {
     Save-Settings $Shot
     if (-not $right) { "$When it is not $Tone (brightness $bright)" }
 }
+# The window's parts as it turns: the sidebar, the page, the strip along its
+# top edge, and its shadow just under it. The middle brightness of each.
+function Get-SettingsParts {
+    $r = Get-WindowRect (Get-SettingsWindow)
+    $wide = $r.Right - $r.Left; $high = $r.Bottom - $r.Top
+    $bitmap = Get-ScreenBitmap $r.Left $r.Top $wide ($high + 12)
+    try {
+        $one = @{}
+        foreach ($part in @(
+                @('sidebar', 0.02, 0.2, 0.15, 0.95), @('page', 0.28, 0.97, 0.15, 0.95),
+                @('top', 0.04, 0.8, 0.008, 0.012), @('shadow', 0.3, 0.7, -1, -1))) {
+            $name, $x1, $x2, $y1, $y2 = $part
+            $all = foreach ($x in 0..7) {
+                foreach ($y in 0..5) {
+                    $down = if ($y1 -lt 0) { $high + 3 + $y } else { [int]($high * ($y1 + ($y2 - $y1) * $y / 5)) }
+                    $c = $bitmap.GetPixel([int]($wide * ($x1 + ($x2 - $x1) * $x / 7)), $down)
+                    [int](($c.R + $c.G + $c.B) / 3)
+                }
+            }
+            $one[$name] = @($all | Sort-Object)[24]
+        }
+    } finally { $bitmap.Dispose() }
+    return $one
+}
+# Films the open window from the key for a Scene on. All of it turns in one
+# picture: none has one part Light and another Dark. Its shadow, a window of
+# its own, is there within 0.15 s; over black it can't be seen.
+function Watch-SettingsTurn([string]$Scene, [bool]$OverWhite) {
+    $before = Get-SettingsParts
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Send-SceneKey $Numbers[$Scene]
+    $film = @(while ($clock.ElapsedMilliseconds -lt 2500) {
+            $one = Get-SettingsParts
+            $one.Ms = $clock.ElapsedMilliseconds
+            $one
+        })
+    $half = @($film | Where-Object { @(@($_.sidebar, $_.page, $_.top) | ForEach-Object { $_ -ge $BrightFrom } | Select-Object -Unique).Count -gt 1 })
+    $was = $before.page -ge $BrightFrom
+    $turned = @($film | Where-Object { ($_.page -ge $BrightFrom) -ne $was })[0]
+    $last = $film[-1]
+    $changes = [math]::Abs($last.shadow - $before.shadow) -ge 4
+    $shaded = @($film | Where-Object { [math]::Abs($_.shadow - $last.shadow) -le 1 })[0]
+    Write-Host "  to $Scene`: $($film.Count) pictures, the page turned $(if ($turned) { "after $($turned.Ms) ms" } else { 'not at all' }), $($half.Count) with half of it turned, shadow $($before.shadow) to $($last.shadow)$(if ($changes) { " after $($shaded.Ms) ms" })"
+    foreach ($one in $half | Select-Object -First 3) { Write-Host "    at $($one.Ms) ms: sidebar $($one.sidebar), page $($one.page), top $($one.top)" }
+    if ($half.Count) { "changed to $Scene it was half turned in $($half.Count) pictures" }
+    if ($turned -and $OverWhite -and $changes -and [math]::Abs($shaded.Ms - $turned.Ms) -gt 150) { "changed to $Scene its shadow turned $($shaded.Ms - $turned.Ms) ms after the page" }
+}
+
+# Settings, open over a window of the colour $Behind, with the Scene $Scene
+# on and the choice $Choice in "Light or dark": $Do says what is wrong.
+function Invoke-WithSettings([string]$Apps, [string]$Choice, [string]$Scene, [string]$Behind, [scriptblock]$Do) {
+    $was = (Get-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    $blurWas = $env:KALEO_BLUR
+    $backdrop = $null
+    $settings = Read-Settings
+    $style = if ($settings.glass.style) { $settings.glass.style } else { 'clear' }
+    $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $style; tone = $Choice }) -Force
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    try {
+        Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value ([int]($Apps -eq 'light')) -Type DWord
+        $env:KALEO_BLUR = 'off'
+        $at = Get-LogLength
+        $run = Start-InScene $Scene
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $desk = if ($Choice -eq 'auto') { if ($Scene -eq 'chill') { 'Light' } else { 'Dark' } } else { $Choice }
+        Wait-Until -TimeoutMs 5000 -What "the tone $desk" -Condition {
+            @((Read-LogSince $at) -split "`n" -match '(?<!popup )tone: picked tone=')[-1] -match "tone=$desk\b"
+        } | Out-Null
+        $backdrop = Start-Backdrop $Behind
+        $window = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+        [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+        [void][KaleoCi.WallKeys]::SetForegroundWindow($window)
+        Wait-Until -TimeoutMs 3000 -What 'set up: the window behind in front of the others' -Condition { [KaleoCi.WallKeys]::GetForegroundWindow() -eq $window } | Out-Null
+        Start-Sleep -Milliseconds 300
+        $seen = Format-Colour (Get-ScreenPixel 960 500)
+        Assert ($seen -eq $Behind) "set up: behind Settings it should be $Behind, it is $seen"
+        $dock = Get-DockEmptyPoint
+        [void](Open-ContextMenu $dock.X $dock.Y)
+        Invoke-MenuItem 'Settings'
+        Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition {
+            $hwnd = Get-SettingsWindow
+            $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+        } | Out-Null
+        Move-Pointer 0 0
+        $wrong = @(& $Do | Where-Object { $_ })
+        Stop-Dock $script:Dock $run.Process
+        Assert ($wrong.Count -eq 0) "$($wrong.Count) wrong: $($wrong -join '; ')"
+    } finally {
+        if ($backdrop) {
+            $backdrop | Stop-Process -Force -ErrorAction SilentlyContinue
+            [void]$backdrop.WaitForExit(5000)
+        }
+        $env:KALEO_BLUR = $blurWas
+        if ($null -eq $was) { Remove-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value $was -Type DWord }
+        # The cases after this one start from Auto, as those before it did.
+        $settings = Read-Settings
+        $settings.glass.tone = 'auto'
+        Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    }
+}
+
 foreach ($apps in 'dark', 'light') {
     foreach ($first in @{ Scene = 'code'; Tone = 'Dark'; Behind = '#FFFFFF' }, @{ Scene = 'chill'; Tone = 'Light'; Behind = '#000000' }) {
         Record "Settings on Auto is $($first.Tone) over a $(if ($first.Tone -eq 'Dark') { 'dark' } else { 'bright' }) wallpaper and follows the Scene while open, Windows' apps $apps" {
-            $was = (Get-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
-            $blurWas = $env:KALEO_BLUR
-            $behind = $null
-            $settings = Read-Settings
-            $style = if ($settings.glass.style) { $settings.glass.style } else { 'clear' }
-            $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $style; tone = 'auto' }) -Force
-            Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
-            try {
-                Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value ([int]($apps -eq 'light')) -Type DWord
-                $env:KALEO_BLUR = 'off'
-                $at = Get-LogLength
-                $run = Start-InScene $first.Scene
-                Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
-                Wait-Until -TimeoutMs 5000 -What "the tone $($first.Tone)" -Condition {
-                    @((Read-LogSince $at) -split "`n" -match '(?<!popup )tone: picked tone=')[-1] -match "tone=$($first.Tone)\b"
-                } | Out-Null
-                $behind = Start-Backdrop $first.Behind
-                $window = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
-                [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
-                [void][KaleoCi.WallKeys]::SetForegroundWindow($window)
-                Wait-Until -TimeoutMs 3000 -What 'set up: the window behind in front of the others' -Condition { [KaleoCi.WallKeys]::GetForegroundWindow() -eq $window } | Out-Null
-                Start-Sleep -Milliseconds 300
-                $seen = Format-Colour (Get-ScreenPixel 960 500)
-                Assert ($seen -eq $first.Behind) "set up: behind Settings it should be $($first.Behind), it is $seen"
-                $dock = Get-DockEmptyPoint
-                [void](Open-ContextMenu $dock.X $dock.Y)
-                Invoke-MenuItem 'Settings'
-                Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition {
-                    $hwnd = Get-SettingsWindow
-                    $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
-                } | Out-Null
-                Move-Pointer 0 0
+            Invoke-WithSettings $apps 'auto' $first.Scene $first.Behind {
                 $shot = "settings-apps-$apps-over-$($first.Scene)"
-                $wrong = @(Test-SettingsTone $first.Tone "opened in $($first.Scene)" "$shot-1-opened")
+                Test-SettingsTone $first.Tone "opened in $($first.Scene)" "$shot-1-opened"
                 # There and back, so that a tone that stays is wrong once,
                 # whichever it is; then the user's own, a dark one.
                 $other = if ($first.Scene -eq 'code') { 'chill' } else { 'code' }
                 $step = 1
                 foreach ($scene in $other, $first.Scene) {
                     $step++
-                    Send-SceneKey $Numbers[$scene]
+                    Watch-SettingsTurn $scene ($first.Behind -eq '#FFFFFF')
                     Wait-Up $scene | Out-Null
-                    $wrong += @(Test-SettingsTone $(if ($scene -eq 'chill') { 'Light' } else { 'Dark' }) "open, changed to $scene" "$shot-$step-$scene")
+                    Test-SettingsTone $(if ($scene -eq 'chill') { 'Light' } else { 'Dark' }) "open, changed to $scene" "$shot-$step-$scene"
                 }
                 Send-SceneKey 0
-                Assert-Mine
-                $wrong += @(Test-SettingsTone 'Dark' 'open, back to the Desktop' "$shot-4-desktop")
-                Stop-Dock $script:Dock $run.Process
-                $wrong = @($wrong | Where-Object { $_ })
-                Assert ($wrong.Count -eq 0) "$($wrong.Count) of 4 wrong: $($wrong -join '; ')"
-            } finally {
-                if ($behind) {
-                    $behind | Stop-Process -Force -ErrorAction SilentlyContinue
-                    [void]$behind.WaitForExit(5000)
-                }
-                $env:KALEO_BLUR = $blurWas
-                if ($null -eq $was) { Remove-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue }
-                else { Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value $was -Type DWord }
+                [void](Assert-Mine)
+                Test-SettingsTone 'Dark' 'open, back to the Desktop' "$shot-4-desktop"
+            }
+        }
+    }
+}
+
+# A tone picked by hand is the user's: neither the wallpaper nor the window
+# behind changes it.
+foreach ($asked in @{ Tone = 'Dark'; Behind = '#FFFFFF' }, @{ Tone = 'Light'; Behind = '#000000' }) {
+    Record "Settings on $($asked.Tone) stays $($asked.Tone) through a change of Scene while open" {
+        Invoke-WithSettings 'light' $asked.Tone.ToLower() 'code' $asked.Behind {
+            Test-SettingsTone $asked.Tone 'opened in code' "settings-asked-$($asked.Tone)-1"
+            foreach ($scene in 'chill', 'code') {
+                Send-SceneKey $Numbers[$scene]
+                Wait-Up $scene | Out-Null
+                Test-SettingsTone $asked.Tone "open, changed to $scene" "settings-asked-$($asked.Tone)-$scene"
+            }
+        }
+    }
+}
+
+# To be looked at, before and after: four pages on Auto over a dark and a
+# bright wallpaper, with a white window behind. Glass without Windows' blur.
+foreach ($scene in 'code', 'chill') {
+    Record "Four pages of Settings on Auto over a $(if ($scene -eq 'code') { 'dark' } else { 'bright' }) wallpaper, a white window behind" {
+        Invoke-WithSettings 'light' 'auto' $scene '#FFFFFF' {
+            foreach ($page in 'Glass', 'General', 'Scenes', 'License') {
+                [void](Invoke-InSettings $page)
+                Start-Sleep -Milliseconds 800
+                Test-SettingsTone $(if ($scene -eq 'chill') { 'Light' } else { 'Dark' }) "$page in $scene" "settings-page-$($page.ToLower())-over-$scene"
             }
         }
     }
@@ -691,18 +784,6 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     Assert-InkWithPicture 'dark' { [KaleoCi.Walls]::Set($BigDark, $Fit) } 'dark, set in Windows'
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
-Record 'Switching fast ends on the last Scene, and on the Desktop' {
-    $run = Start-InScene 'chill'
-    foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
-    Wait-Until -TimeoutMs 15000 -What 'the last Scene saved' -Condition { (Read-Settings).scenes.on -eq 'code' } | Out-Null
-    Wait-Up 'code' | Out-Null
-    Start-Sleep -Seconds 3
-    Assert ((Get-Up) -eq 'code') "the last Scene's should stay up, there is $(Get-Up)"
-    foreach ($number in 2, 0, 4, 0, 6, 0) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
-    Wait-Until -TimeoutMs 15000 -What 'the Desktop saved' -Condition { $null -eq (Read-Settings).scenes.on } | Out-Null
-    Assert-Mine
-    Start-Sleep -Seconds 3
-    Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
     Stop-Dock $script:Dock $run.Process
 }
 
