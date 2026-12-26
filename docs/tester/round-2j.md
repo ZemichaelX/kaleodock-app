@@ -1508,3 +1508,10 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - **KD-487:** 11 openings took 123 to 193 ms; one took 414 ms, a first one after a start. So first openings: 1 of 4 slow here, 5 of 5 in the filmed job. Limit 200.
 - NOT SEEN: how the panel reads over a page full of words. The pictures are taken while it fades in and the machine has no blur.
 - KD-486's cause, found by lane 3: for about 140 ms UI Automation still gives the menu's row the width of the panel before it (878 px for 298), so the check pressed 131 px beside the menu. The filmed job's log fits (keyboard lost, menu closed, no choice). Moves from lane 2 to lane 3.
+
+**26 December, 23:55: Glitch watcher on aae92bc8 (160784364239): red, this build clean.** 0 frames in all ten groups; panels up 81 to 145 ms after the press, a tall menu after a short one six times without a jump, corners clear.
+- **KD-490** (S4, the check, Lead): the red is "did not see KD-439 on 787ee74". That case never runs on 787ee74, its bench doesn't know the switch. Needs an exception there and one red run with the app's mend taken back. Until then KD-439 is NOT JUDGED on Windows (6 of 6 clean here, line on the real PC list stays).
+- **KD-488** (S3, before launch, lane 2, with KD-479), found by lane 2 in the pictures of 160784364030: an icon's name is showing, a dark window comes behind the dock: the name stays dark on dark glass and can't be read. Over a light window it reads, with the window's words running through. The look is picked once, just before the name shows.
+- **KD-489** (S3 if it is the app, lane 2): the menu key on Start opens no menu, 2 of 2 runs. App or check still open; [#488](https://github.com/ZemichaelX/kaleodock-app/pull/488) keeps the log for it. Until then NOT JUDGED.
+- KD-486 back to lane 2, whose [#488](https://github.com/ZemichaelX/kaleodock-app/pull/488) at e2016a47 mends it; read, right, except that the limit must be 200 and not 100.
+- KD-482 again: after Win+M the clock flashed at 49 ms (55 the run before).
