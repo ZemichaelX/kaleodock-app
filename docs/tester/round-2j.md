@@ -1462,3 +1462,7 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - KD-476 (S3, before launch): dragging a parked file off the File shelf asks the disk on the main thread and under a lock. If its share went away, the whole dock stands still until Windows gives up, up to about 21 s. Read by me too, not made on a PC.
 - KD-477 (S4, before launch): the dock is asked under the drag's lock in `drag_hold.rs`. No fault today, a hang if the hide rule ever moves the dock at once.
 - Not read through yet: the watchdog and `hang.rs` line by line, code that runs when things are dropped, callbacks kept in structs, about a dozen files only by script.
+
+**26 December, 21:20: the start check is proven.** Red on the build that hangs, and on the first try build (run 51987519203) all five starts answer: each window asked 60 to 63 times, never silent, longest answer 39 ms, all Scene changes and hovers done, taskbar back each time. Its only red there is KD-471, as expected.
+
+**KD-478 (S3, before launch), found by lane 3 in that check, pictures seen by me:** Kaleo starts while a light window full of words is there in full size, and the window's lines run through the dock's texts with nothing behind them. By the code the place behind the dock is read only when the dock slides, and the first show is no slide. So the night build should have it too, and a real PC as well. Seen once, in one start. Lane 2, tomorrow.
