@@ -40,7 +40,7 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 - Good: the glass stays at 30 at most, Auto looks as before, Dark over a light picture reads now, with a dark bar, dark wells and a dark clock face under it.
 - NOT PASSED: Light over a dark picture (Game, Night, Code, partly Stream). The small lines on the widgets stay grey on grey. Within 2 pixels of the letters 4.1 to 5.3:1 in the middle, 3.0 to 3.4 in the worst tenth. A number just over 4.5 was no pass here, the eye said no.
 - Tried in the drawn page: a glow 2.6 times the help's strength in Light reads well and shows no patch. A soft patch under every line looks like smoke in both tones, so not that one. Lane 4 has both.
-- KD-464, S4, lane 4, after tonight: in Focus one widget of six (Next event) is clearly milkier than the five beside it (30 against 0), in Light and Auto, because a brighter patch of the picture lies behind it.
+- KD-465, S4, lane 4, after tonight: in Focus one widget of six (Next event) is clearly milkier than the five beside it (30 against 0), in Light and Auto, because a brighter patch of the picture lies behind it.
 - What the mend could make worse: a glow round big digits, and all inks at full strength, so less difference between main and small text.
 - NOT SEEN: the Island's own help (comes with lane 4's merge), names behind the texts (KD-462, second part), a real graphics card.
 
