@@ -840,7 +840,7 @@ Three of four have ended, green, each about 5 h 30 min long by its own times. Th
 
 ### KD-357, how often: corrected
 
-"Once in 45 jobs" is wrong, and so is my word "rare". Lane 4 withdrew the count: the jobs print only the end of each log. Counted anew here from the 22 starts of this run whose logs hold both lines: in 16 the ink was right before the dock was drawn, in 2 it came 33 ms after, in **4 it came 398, 540, 591 and 888 ms after**. All 4 with Windows Light over a wallpaper that asks for dark, where the change can be seen. So about one start in five on the test machine. How often on a real PC isn't known: line 73.
+"Once in 45 jobs" is wrong, and so is my word "rare". Lane 4 withdrew the count: the jobs print only the end of each log. Counted anew here from the 22 starts of this run whose logs hold both lines: in 16 the ink was right before the dock was drawn, in 2 it came 33 ms after, in **4 it came 398, 540, 591 and 888 ms after**. All 4 with Windows Light over a wallpaper that asks for dark, where the change can be seen. So about one start in five on the test machine. **07:35:** the last job, 160302005618, adds one more, 751 ms after, by 1239 ms of pixel reading (found by lane 4, checked here): 5 of 23 starts, 398 to 888 ms late. How often on a real PC isn't known: line 73.
 
 - [#419](https://github.com/ZemichaelX/kaleodock-app/pull/419) (58420eb5) prints the count in every job and judges nothing. Read, right.
 - My advice on #418 changes with it: not in the morning's five, but one Design run of its own (57ad3d1f, it brings ten starts) and then the orchestrator's decision, not simply after launch.
