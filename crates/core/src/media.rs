@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub mod cover;
 pub mod follow;
+pub mod window;
 
 /// One track, as the app reports it. Two readings with the same track
 /// share their cover.
@@ -59,6 +60,31 @@ pub enum Word {
 
 /// Told each of them, on Windows' own threads.
 pub type Tell = Arc<dyn Fn(Word) + Send + Sync>;
+
+/// One of the players Windows has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Player {
+    pub playing: bool,
+    /// The one Windows calls current.
+    pub current: bool,
+}
+
+/// Which of the players is shown (KD-420): Windows' current one, unless it
+/// is paused and another plays. `last` is the one shown now: it stays when
+/// the music stops, so that Play goes to the player that was heard.
+#[must_use]
+pub fn shown(players: &[Player], last: Option<usize>) -> Option<usize> {
+    let last = last.filter(|at| *at < players.len());
+    let current = players.iter().position(|player| player.current);
+    let plays = |at: &usize| players[*at].playing;
+    current
+        .filter(plays)
+        .or_else(|| last.filter(plays))
+        .or_else(|| players.iter().position(|player| player.playing))
+        .or(last)
+        .or(current)
+        .or_else(|| (!players.is_empty()).then_some(0))
+}
 
 /// Milliseconds from a `WinRT` `TimeSpan` (100 ns ticks); none below 0.
 #[must_use]
@@ -170,6 +196,32 @@ mod tests {
         assert_eq!(source_label(""), "");
         assert!(is_spotify("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
         assert!(!is_spotify("Chrome"));
+    }
+
+    #[test]
+    fn the_player_that_plays_is_shown() {
+        let players = |playing: &[bool], current: Option<usize>| -> Vec<Player> {
+            let player = |(at, playing): (usize, &bool)| Player {
+                playing: *playing,
+                current: current == Some(at),
+            };
+            playing.iter().enumerate().map(player).collect()
+        };
+        assert_eq!(shown(&[], None), None);
+        // Windows' current one while it plays, whatever was shown.
+        assert_eq!(shown(&players(&[true, true], Some(1)), Some(0)), Some(1));
+        // It is paused and another plays.
+        assert_eq!(shown(&players(&[false, true], Some(0)), Some(0)), Some(1));
+        // Two others play: the one shown stays.
+        assert_eq!(
+            shown(&players(&[false, true, true], Some(0)), Some(2)),
+            Some(2)
+        );
+        // The music stops: Play goes to the one that was heard.
+        assert_eq!(shown(&players(&[false, false], Some(0)), Some(1)), Some(1));
+        // It was closed.
+        assert_eq!(shown(&players(&[false, false], Some(0)), None), Some(0));
+        assert_eq!(shown(&players(&[false], None), Some(4)), Some(0));
     }
 
     /// A stand-in player: its answer comes after `after`, or never.

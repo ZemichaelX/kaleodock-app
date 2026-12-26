@@ -1,5 +1,6 @@
 //! Windows' media session (`Windows.Media.Control`): what is playing in
-//! the app Windows calls current, its cover, and play, pause and skip. The
+//! the app Windows calls current, or in the one that plays where that one is
+//! paused, its cover, and play, pause and skip. The
 //! same source as the media card in Windows' own quick settings; no admin
 //! rights and nothing online.
 //!
@@ -38,7 +39,8 @@ use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 use crate::media::cover::LOOK;
 use crate::media::{
-    ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Tell, Track, Word, answered_within, span_ms,
+    ANSWER_WITHIN, Controls, Player, Playing, SILENT_FOR, Tell, Track, Word, answered_within,
+    shown, span_ms,
 };
 use crate::moments::{Press, Pressed, Stands, sends};
 use crate::outside;
@@ -98,31 +100,46 @@ pub struct Media {
     manager: Manager,
     tell: Tell,
     tokens: (i64, i64),
-    /// The current session and its three watches.
-    current: Mutex<Option<Watched>>,
+    /// The players watched, and which of them is shown.
+    players: Mutex<Players>,
     /// The player that gave no answer, and when: not asked again until
     /// [`SILENT_FOR`] has gone by.
     silent: Mutex<Option<(String, Instant)>>,
 }
 
+#[derive(Default)]
+struct Players {
+    watched: Vec<Watched>,
+    shown: Option<Session>,
+}
+
+/// A player and its watches: of the one that is shown the song, play and
+/// pause, and the position; of the others only play and pause, to hear
+/// which one plays.
 struct Watched {
     session: Session,
-    tokens: [i64; 3],
+    shown: bool,
+    playback: i64,
+    song: Option<i64>,
+    position: Option<i64>,
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        let [media, playback, timeline] = self.tokens;
-        let _ = self.session.RemoveMediaPropertiesChanged(media);
-        let _ = self.session.RemovePlaybackInfoChanged(playback);
-        let _ = self.session.RemoveTimelinePropertiesChanged(timeline);
+        let _ = self.session.RemovePlaybackInfoChanged(self.playback);
+        if let Some(song) = self.song {
+            let _ = self.session.RemoveMediaPropertiesChanged(song);
+        }
+        if let Some(position) = self.position {
+            let _ = self.session.RemoveTimelinePropertiesChanged(position);
+        }
     }
 }
 
 impl Drop for Media {
     fn drop(&mut self) {
-        if let Ok(mut current) = self.current.lock() {
-            current.take();
+        if let Ok(mut players) = self.players.lock() {
+            players.watched.clear();
         }
         let _ = self.manager.RemoveCurrentSessionChanged(self.tokens.0);
         let _ = self.manager.RemoveSessionsChanged(self.tokens.1);
@@ -159,40 +176,67 @@ impl Media {
             manager,
             tell: Tell::clone(tell),
             tokens: (current, sessions),
-            current: Mutex::new(None),
+            players: Mutex::default(),
             silent: Mutex::new(None),
         };
         media.follow();
         Ok(media)
     }
 
-    /// Watches the session Windows calls current now, if it changed.
-    pub fn follow(&self) {
-        let now = self.manager.GetCurrentSession().ok();
-        let Ok(mut current) = self.current.lock() else {
-            return;
-        };
-        let same = match (&now, current.as_ref()) {
-            (Some(now), Some(watched)) => *now == watched.session,
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            return;
+    /// Watches the players Windows has now, and picks the one to show
+    /// ([`shown`]). Says whether that is another one than before.
+    pub fn follow(&self) -> bool {
+        let current = self.manager.GetCurrentSession().ok();
+        let mut sessions: Vec<Session> = self
+            .manager
+            .GetSessions()
+            .map(|sessions| sessions.into_iter().collect())
+            .unwrap_or_default();
+        if let Some(current) = &current
+            && !sessions.contains(current)
+        {
+            sessions.push(current.clone());
         }
-        *current = now.and_then(|session| self.watch(session));
+        let Ok(mut players) = self.players.lock() else {
+            return false;
+        };
+        let stands: Vec<Player> = sessions
+            .iter()
+            .map(|session| Player {
+                playing: plays(session),
+                current: current.as_ref() == Some(session),
+            })
+            .collect();
+        let last = players.shown.as_ref().and_then(|shown| {
+            // A new session of the same app takes the old one's place.
+            sessions
+                .iter()
+                .position(|session| session == shown)
+                .or_else(|| {
+                    let source = source_of(shown);
+                    sessions
+                        .iter()
+                        .position(|session| source_of(session) == source)
+                })
+        });
+        let at = shown(&stands, last);
+        let mut before = std::mem::take(&mut players.watched);
+        for (index, session) in sessions.iter().enumerate() {
+            let shown = Some(index) == at;
+            let watched = before
+                .iter()
+                .position(|old| old.session == *session && old.shown == shown)
+                .map(|old| before.swap_remove(old))
+                .or_else(|| self.watch(session.clone(), shown));
+            players.watched.extend(watched);
+        }
+        let now = at.map(|at| sessions.swap_remove(at));
+        let another = now != players.shown;
+        players.shown = now;
+        another
     }
 
-    fn watch(&self, session: Session) -> Option<Watched> {
-        let changed = Tell::clone(&self.tell);
-        let media = session
-            .MediaPropertiesChanged(
-                &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
-                    changed(Word::Song);
-                    Ok(())
-                }),
-            )
-            .ok()?;
+    fn watch(&self, session: Session, shown: bool) -> Option<Watched> {
         let changed = Tell::clone(&self.tell);
         let playback = session
             .PlaybackInfoChanged(
@@ -202,8 +246,29 @@ impl Media {
                 }),
             )
             .ok()?;
+        let mut watched = Watched {
+            session,
+            shown,
+            playback,
+            song: None,
+            position: None,
+        };
+        if !shown {
+            return Some(watched);
+        }
         let changed = Tell::clone(&self.tell);
-        let timeline = session
+        watched.song = watched
+            .session
+            .MediaPropertiesChanged(
+                &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
+                    changed(Word::Song);
+                    Ok(())
+                }),
+            )
+            .ok();
+        let changed = Tell::clone(&self.tell);
+        watched.position = watched
+            .session
             .TimelinePropertiesChanged(&TypedEventHandler::<
                 Session,
                 TimelinePropertiesChangedEventArgs,
@@ -211,29 +276,20 @@ impl Media {
                 changed(Word::Position);
                 Ok(())
             }))
-            .ok()?;
-        Some(Watched {
-            session,
-            tokens: [media, playback, timeline],
-        })
+            .ok();
+        Some(watched)
     }
 
+    /// The player that is shown.
     fn session(&self) -> Option<Session> {
-        self.current
-            .lock()
-            .ok()?
-            .as_ref()
-            .map(|watched| watched.session.clone())
+        self.players.lock().ok()?.shown.clone()
     }
 
     /// What the player says about its song. A player that gives no answer
     /// is left alone for [`SILENT_FOR`], so that each of its reports
     /// doesn't cost another wait: its song is missing meanwhile.
     fn properties(&self, session: &Session) -> Option<Properties> {
-        let source = session
-            .SourceAppUserModelId()
-            .map(|text| text.to_string())
-            .unwrap_or_default();
+        let source = source_of(session);
         let mut silent = self.silent.lock().ok()?;
         if let Some((player, since)) = silent.as_ref()
             && *player == source
@@ -278,11 +334,28 @@ impl Media {
             .unwrap_or(0)
     }
 
+    /// Moves the song that is shown to `ms`. False where the player doesn't
+    /// take it.
+    pub fn seek(&self, ms: u64) -> bool {
+        let ticks = i64::try_from(ms.saturating_mul(10_000)).unwrap_or(i64::MAX);
+        self.session().is_some_and(|session| {
+            within(session.TryChangePlaybackPositionAsync(ticks))
+                .got()
+                .unwrap_or(false)
+        })
+    }
+
     /// The same watches on a manager Windows gives anew, for when what this
     /// one says looks stale (KD-420). A player that gave no answer stays
     /// left alone.
     pub fn anew(&self) -> Result<Self> {
         let media = Self::new(&self.tell)?;
+        // The one shown stays the one shown, where nothing plays now.
+        let last = self.session();
+        if let Ok(mut players) = media.players.lock() {
+            players.shown = last;
+        }
+        media.follow();
         if let (Ok(mut to), Ok(from)) = (media.silent.lock(), self.silent.lock()) {
             to.clone_from(&from);
         }
@@ -352,6 +425,21 @@ impl Media {
         };
         !matches!(within(sent), Answer::Got(false) | Answer::Failed(_))
     }
+}
+
+/// The player's id with Windows.
+fn source_of(session: &Session) -> String {
+    session
+        .SourceAppUserModelId()
+        .map(|text| text.to_string())
+        .unwrap_or_default()
+}
+
+fn plays(session: &Session) -> bool {
+    session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .is_ok_and(|status| status == Status::Playing)
 }
 
 /// What a player says of its song.

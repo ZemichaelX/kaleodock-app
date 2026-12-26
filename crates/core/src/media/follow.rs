@@ -57,6 +57,8 @@ pub enum Why {
     Jumped,
     /// By its own length the song has been over for a while.
     Over,
+    /// The player's window says another song.
+    Window,
 }
 
 impl Why {
@@ -67,6 +69,7 @@ impl Why {
             Self::Pressed => "the song is the same after a press",
             Self::Jumped => "the position jumped and the song is the same",
             Self::Over => "the song should have ended",
+            Self::Window => "the player's window says another song",
         }
     }
 }
@@ -177,6 +180,32 @@ impl Follow {
     pub fn pressed(&mut self, back: bool, now: Instant) {
         self.press = Some(Press { at: now, back });
         self.begin(&AFTER_A_PRESS, now);
+    }
+
+    /// The player's window names another song than Windows: as good as
+    /// Windows' own word, which may never come.
+    pub fn window(&mut self, now: Instant) {
+        self.begin(&AFTER_A_WORD, now);
+    }
+
+    /// The window and Windows have differed for long enough.
+    pub fn doubt(&mut self) {
+        self.stale.get_or_insert(Why::Window);
+    }
+
+    /// They agree again.
+    pub fn agree(&mut self) {
+        if self.stale == Some(Why::Window) {
+            self.stale = None;
+        }
+    }
+
+    /// Another song is shown by the window's words: that answers a press.
+    /// Returns how long it took.
+    pub fn answered(&mut self, now: Instant) -> Option<Duration> {
+        self.press
+            .take()
+            .map(|press| now.saturating_duration_since(press.at))
     }
 
     /// The player didn't take that press.
@@ -719,6 +748,22 @@ mod tests {
         let pc = pc.run(100_000);
         assert!(!pc.follow.changing());
         assert!(pc.anew.is_empty(), "{:?}", pc.anew);
+    }
+
+    #[test]
+    fn a_doubt_about_the_window_goes_when_the_two_agree() {
+        let begin = Instant::now();
+        let mut follow = Follow::default();
+        follow.doubt();
+        assert_eq!(follow.todo(begin), Some(Do::Anew(Why::Window)));
+        follow.agree();
+        assert_eq!(follow.todo(begin), None);
+        // Asked a moment ago: it waits its 20 s.
+        follow.asked_anew(begin);
+        follow.doubt();
+        assert_eq!(follow.todo(begin + ms(19_000)), None);
+        assert_eq!(follow.due(begin), Some(begin + ANEW_EVERY));
+        assert_eq!(follow.todo(begin + ms(20_000)), Some(Do::Anew(Why::Window)));
     }
 
     #[test]
