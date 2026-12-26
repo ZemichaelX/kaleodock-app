@@ -139,7 +139,7 @@ pub fn read_ahead(path: &Path) {
     let fine = monitor
         .filter(|_| wants_fine())
         .map(|monitor| wallpaper::FineFor::on(monitor, Fit::Fill));
-    wallpaper::read_ahead(path, fine);
+    wallpaper::read_ahead(path, fine, crate::glass::FURTHER);
 }
 
 /// The glass judges texts over the picture itself (Clear, Prism): the

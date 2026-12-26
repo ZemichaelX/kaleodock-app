@@ -789,6 +789,9 @@ pub enum Back {
 pub struct Keeper<W> {
     walls: W,
     dir: PathBuf,
+    /// Hears that a picture is up, before that is written down, and that a
+    /// change failed: another may be up by then.
+    up: fn(),
 }
 
 /// Where the app keeps the journal. The uninstaller deletes the folder, but
@@ -806,7 +809,19 @@ pub fn owes(dir: &Path) -> bool {
 
 impl<W: Walls> Keeper<W> {
     pub const fn new(walls: W, dir: PathBuf) -> Self {
-        Self { walls, dir }
+        Self {
+            walls,
+            dir,
+            up: || {},
+        }
+    }
+
+    /// The same, and `up` hears each time that Windows shows a new picture
+    /// on every screen, before that is written down. It hears once more when
+    /// the change fails after all: what is up is to be looked at again.
+    #[must_use]
+    pub fn telling(self, up: fn()) -> Self {
+        Self { up, ..self }
     }
 
     /// Whether there may be something to put back. Asks Windows nothing.
@@ -984,11 +999,12 @@ impl<W: Walls> Keeper<W> {
         note(&mut next.ours, file, MOST);
         note(&mut next.shown, file, MOST_SHOWN);
         self.keep(&next)?;
-        let up = match self.fill(file) {
+        let up = match self.fill(file, now) {
             Ok(up) => up,
             Err(err) => {
                 // Half a change is still Kaleo's.
                 let _ = self.put_back();
+                (self.up)();
                 return Err(err);
             }
         };
@@ -1008,10 +1024,20 @@ impl<W: Walls> Keeper<W> {
     }
 
     /// Fills every screen with `file`, and looks that Windows did.
-    fn fill(&self, file: &str) -> io::Result<Background> {
+    fn fill(&self, file: &str, now: &Background) -> io::Result<Background> {
         self.walls.show(None, file)?;
-        step("fill", || self.walls.set_position(FILL))?;
-        let up = step("looked_again", || self.walls.read())?;
+        // Windows draws the desktop once more for this, also when nothing
+        // is new (KD-444).
+        let place = || step("fill", || self.walls.set_position(FILL));
+        if now.position != FILL {
+            place()?;
+        }
+        (self.up)();
+        let mut up = step("looked_again", || self.walls.read())?;
+        if up.position != FILL {
+            place()?;
+            up = self.walls.read()?;
+        }
         if up.all_show(file) {
             Ok(up)
         } else {
@@ -1087,7 +1113,7 @@ impl<W: Walls> Keeper<W> {
                 self.keep(&journal)?;
             }
             journal => {
-                let up = self.fill(file)?;
+                let up = self.fill(file, &now).inspect_err(|_| (self.up)())?;
                 // For the desktop is for every screen: one that is away gets
                 // it when it is back, if a Scene's is on it.
                 let waiting = journal.and_then(|mut journal| {
@@ -1205,7 +1231,9 @@ impl<W: Walls> Keeper<W> {
     }
 
     fn restore(&self, owed: &Background, now: &Background) -> io::Result<()> {
-        step("fill", || self.walls.set_position(owed.position))?;
+        if now.position != owed.position {
+            step("fill", || self.walls.set_position(owed.position))?;
+        }
         if let Some(slides) = owed.slides_there() {
             return self.walls.start_slides(slides);
         }

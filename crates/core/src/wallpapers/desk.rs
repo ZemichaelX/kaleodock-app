@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use taskbar_guard::atomic;
 
+use super::copies::{self, Copies, Size};
 use super::fetch::{self, Failure, Web};
 use super::folder::{Every, Pictures, Turn, Turning};
 use super::library::{File, Library, Shape, Wallpaper};
@@ -15,6 +16,8 @@ use super::{Pick, Scene, Shown, WallpaperSettings};
 
 /// The folder's turn, in the downloads' folder.
 const TURN: &str = "turn.json";
+/// The copies in the size of the screens, in a folder of their own there.
+const COPIES: &str = "sized";
 
 /// How soon a folder that is gone is looked for again: after a minute, then
 /// twice as long each time, up to [`LONGEST_MS`]. A NAS is often there a
@@ -47,6 +50,9 @@ pub struct Desk {
     turn: Turn,
     /// The main screen's, as it is now: it changes with the screens.
     pub shape: Shape,
+    /// The sizes of all the screens, as they are now.
+    pub screens: Vec<Size>,
+    pub copies: Copies,
 }
 
 impl Desk {
@@ -67,11 +73,13 @@ impl Desk {
             library,
             picks: Picks::new(settings),
             installed,
+            copies: Copies::open(downloaded.join(COPIES)),
             downloaded,
             contents: Contents::Unread,
             missed: 0,
             turn,
             shape: Shape::default(),
+            screens: Vec::new(),
         }
     }
 
@@ -110,9 +118,51 @@ impl Desk {
         shown.or_else(|| self.file(self.library.own(scene)?))
     }
 
+    /// What Windows gets for `scene`: [`Self::up`], and of a library
+    /// wallpaper its copy in the size of the screens once there is one.
+    #[must_use]
+    pub fn for_windows(&self, scene: Scene) -> Option<PathBuf> {
+        let up = self.up(scene)?;
+        let sized = |one: &Wallpaper| {
+            let (file, path) = self.found(one)?;
+            (path == up).then(|| self.copies.of(file, &path, &self.screens))?
+        };
+        let sized = self.library.all().iter().find_map(sized);
+        Some(sized.unwrap_or(up))
+    }
+
+    fn found(&self, one: &Wallpaper) -> Option<(&File, PathBuf)> {
+        // The list is borrowed from `one`, which is the library's own.
+        let one = self.library.find(&one.id)?;
+        one.found(&self.installed, &self.downloaded, self.shape)
+    }
+
+    /// The next copy to be made: of what the Scenes show first, then of
+    /// everything else on this PC, so a pick in Settings has one too.
+    #[must_use]
+    pub fn next_copy(&self) -> Option<copies::Job> {
+        let shown = |scene| match self.settings().shown(&self.library, scene) {
+            Some(Shown::Library(one)) => Some(one),
+            _ => self.library.own(scene),
+        };
+        let first = Scene::ALL.into_iter().filter_map(shown);
+        first.chain(self.library.all()).find_map(|one| {
+            let (file, path) = self.found(one)?;
+            self.copies.job(file, &path, &self.screens)
+        })
+    }
+
+    /// The copy to be made of one wallpaper, if it is on this PC without.
+    #[must_use]
+    pub fn copy_of(&self, id: &str) -> Option<copies::Job> {
+        let (file, path) = self.found(self.library.find(id)?)?;
+        self.copies.job(file, &path, &self.screens)
+    }
+
     /// The downloads that [`Self::up`] may answer with for `scene`: each is
     /// checked before one is set, away from the desk, as that reads them
-    /// whole. Never a file of the user's, nor one the installer brought.
+    /// whole. Not again one that is still as it was when it was found right.
+    /// Never a file of the user's, nor one the installer brought.
     #[must_use]
     pub fn downloads(&self, scene: Scene) -> Vec<Download> {
         let picked = match self.settings().shown(&self.library, scene) {
@@ -131,7 +181,19 @@ impl Desk {
                 path: self.downloaded.join(&file.file),
             })
             .filter(|download| download.path.is_file())
+            .filter(|download| !self.copies.is_right(&download.file, &download.path))
             .collect()
+    }
+
+    /// A download came and was read in full on its way.
+    pub fn landed(&mut self, job: &Job) {
+        self.copies
+            .was_right(&job.file, &job.dir.join(&job.file.file));
+    }
+
+    /// A download was read in full, and is what the list says.
+    pub fn was_right(&mut self, one: &Download) {
+        self.copies.was_right(&one.file, &one.path);
     }
 
     /// The picture that is up in the user's folder.
@@ -383,6 +445,57 @@ mod tests {
         }
     }
 
+    /// Every picture is 5120 pixels wide.
+    struct Codecs;
+
+    impl copies::Shrink for Codecs {
+        fn size(&mut self, _: &Path) -> io::Result<Size> {
+            Ok((5120, 2880))
+        }
+        fn shrink(&mut self, from: &Path, to: &Path, _: Size) -> io::Result<()> {
+            fs::copy(from, to).map(|_| ())
+        }
+    }
+
+    /// Windows gets the file until its copy is there, then the copy; the
+    /// Scenes' come first. A picture of the user's folder stays itself.
+    #[test]
+    fn each_wallpaper_on_this_pc_gets_a_copy_in_the_size_of_the_screens() {
+        let mut bench = Bench::new();
+        let desk = &mut bench.desk;
+        assert_eq!(desk.for_windows(Scene::Focus), desk.up(Scene::Focus));
+        assert_eq!(desk.for_windows(Scene::Desktop), None);
+        // No screen known: the files are read in full, and no copy made.
+        desk.screens = vec![(1920, 1080)];
+        let mut made = 0;
+        while let Some(job) = desk.next_copy() {
+            desk.copies.ended(job.run(&mut Codecs)).unwrap();
+            made += 1;
+        }
+        let on_pc = desk.library.all().iter();
+        assert_eq!(made, on_pc.filter(|one| desk.file(one).is_some()).count());
+        for scene in Scene::SCENES {
+            let (file, copy) = (desk.up(scene).unwrap(), desk.for_windows(scene).unwrap());
+            assert_ne!(copy, file);
+            assert!(copy.is_file());
+            assert!(desk.library.own(scene).unwrap().is_named(&copy));
+        }
+        // Another main screen: the files again, until there are new copies.
+        desk.screens = vec![(3840, 2160)];
+        assert_eq!(desk.for_windows(Scene::Focus), desk.up(Scene::Focus));
+
+        let mine = bench.mine();
+        bench.desk.choose_folder(Scene::Focus, mine);
+        bench.read(0);
+        bench.desk.screens = vec![(1920, 1080)];
+        assert!(bench.up(Scene::Focus).starts_with('a'));
+        assert_eq!(
+            bench.desk.for_windows(Scene::Focus),
+            bench.desk.up(Scene::Focus)
+        );
+        assert!(bench.desk.next_copy().is_none());
+    }
+
     /// Hands out `0`, in place of the internet.
     struct Hands(Vec<u8>);
 
@@ -541,6 +654,31 @@ mod tests {
         assert_eq!(bench.up(Scene::Focus), ultrawide);
         assert!(!bench.desk.again(Scene::Focus));
         assert!(bench.desk.next_job().is_none());
+    }
+
+    /// Read in full once: as it comes, or before it is first set. Not at
+    /// each change (KD-444), but again once it was changed.
+    #[test]
+    fn a_download_is_read_in_full_once() {
+        let (mut bench, path) = downloaded(&[7; 100]);
+        assert_eq!(bench.desk.downloads(Scene::Focus).len(), 1);
+        let one = bench.desk.library.find(AWAY).unwrap();
+        let job = Job {
+            id: AWAY.into(),
+            file: one.file(Shape::Ultrawide).clone(),
+            dir: bench.dir.path().join("wallpapers"),
+        };
+        bench.desk.landed(&job);
+        assert!(bench.desk.downloads(Scene::Focus).is_empty());
+        // As a run finds it that knows nothing of it yet.
+        bench.desk.copies = Copies::open(bench.dir.path().join("none"));
+        let found = bench.desk.downloads(Scene::Focus);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].check().unwrap());
+        bench.desk.was_right(&found[0]);
+        assert!(bench.desk.downloads(Scene::Focus).is_empty());
+        fs::write(&path, [8; 101]).unwrap();
+        assert_eq!(checked(&bench.desk, Scene::Focus), [false]);
     }
 
     fn checked(desk: &Desk, scene: Scene) -> Vec<bool> {

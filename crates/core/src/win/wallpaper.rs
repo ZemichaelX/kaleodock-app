@@ -8,15 +8,20 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use windows::Win32::Foundation::{GENERIC_READ, RECT};
+use windows::Win32::Foundation::{E_POINTER, GENERIC_READ, GENERIC_WRITE, RECT};
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode,
-    IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
-    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand, WICRect,
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
+    GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode, IWICBitmapFrameEncode, IWICColorContext,
+    IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+    WICBitmapInterpolationModeFant, WICBitmapInterpolationModeHighQualityCubic,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand, WICJpegYCrCbSubsampling444,
+    WICRect,
 };
+use windows::Win32::System::Com::StructuredStorage::{IPropertyBag2, PROPBAG2};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
     DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper,
     IDesktopWallpaper,
@@ -24,7 +29,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use tracing::{debug, info, warn};
 
@@ -32,6 +37,7 @@ use super::monitor::{self, from_win};
 use crate::appbar::Rect;
 use crate::glass::fine_size;
 use crate::tone::{Fit, Linear, Placement, average, coverage, with_background};
+use crate::wallpapers::copies::{Shrink, Size};
 
 /// The longer side of the picture as read. The dock's strip is a few
 /// percent of the screen's height, so this still gives it several rows.
@@ -431,6 +437,116 @@ impl Decoded {
     }
 }
 
+/// Windows' codecs, for the copies in the size of the screens
+/// (`crate::wallpapers::copies`). The caller's thread has COM initialised.
+#[derive(Debug, Clone, Copy)]
+pub struct Codecs;
+
+impl Shrink for Codecs {
+    fn size(&mut self, from: &Path) -> std::io::Result<Size> {
+        let picture = Decoded::open(from)?;
+        Ok((picture.width, picture.height))
+    }
+
+    fn shrink(&mut self, from: &Path, to: &Path, size: Size) -> std::io::Result<()> {
+        Ok(Decoded::open(from)?.save(to, size)?)
+    }
+}
+
+/// A copy's quality as a JPEG. Windows makes its own of it once more.
+const COPY_QUALITY: f32 = 0.96;
+
+impl Decoded {
+    /// Writes the picture as a JPEG of `size`, line by line: neither one is
+    /// held as a whole. Its colour profile goes with it, so it looks the same.
+    fn save(&self, to: &Path, size: Size) -> windows::core::Result<()> {
+        // SAFETY: a fresh scaler from our factory, fed our live frame.
+        let scaler = unsafe { self.factory.CreateBitmapScaler() }?;
+        // SAFETY: as above.
+        unsafe {
+            scaler.Initialize(
+                &self.frame,
+                size.0.max(1),
+                size.1.max(1),
+                WICBitmapInterpolationModeHighQualityCubic,
+            )
+        }?;
+        let name = HSTRING::from(to.as_os_str());
+        // SAFETY: a fresh stream from our factory.
+        let file = unsafe { self.factory.CreateStream() }?;
+        // SAFETY: `name` is a NUL-terminated path that outlives the call.
+        unsafe { file.InitializeFromFilename(PCWSTR(name.as_ptr()), GENERIC_WRITE.0) }?;
+        let jpeg = GUID_ContainerFormatJpeg;
+        // SAFETY: `jpeg` outlives the call, and no vendor is asked for.
+        let encoder = unsafe {
+            self.factory
+                .CreateEncoder(&raw const jpeg, std::ptr::null())
+        }?;
+        // SAFETY: the live stream, which the encoder keeps for itself.
+        unsafe { encoder.Initialize(&file, WICBitmapEncoderNoCache) }?;
+        let (mut frame, mut options) = (None, None);
+        // SAFETY: both point at locals that outlive the call.
+        unsafe { encoder.CreateNewFrame(&raw mut frame, &raw mut options) }?;
+        let frame = frame.ok_or_else(|| windows::core::Error::from(E_POINTER))?;
+        if let Some(options) = &options {
+            set(options, w!("ImageQuality"), &VARIANT::from(COPY_QUALITY))?;
+            // Every pixel keeps its own colour: thin edges stay sharp.
+            let whole = u8::try_from(WICJpegYCrCbSubsampling444.0).unwrap_or_default();
+            set(options, w!("JpegYCrCbSubsampling"), &VARIANT::from(whole))?;
+        }
+        // SAFETY: a live frame, and the options that came with it.
+        unsafe { frame.Initialize(options.as_ref()) }?;
+        // SAFETY: a plain setter on the live frame.
+        unsafe { frame.SetSize(size.0.max(1), size.1.max(1)) }?;
+        let mut format = GUID_WICPixelFormat24bppBGR;
+        // SAFETY: points at a local that outlives the call.
+        unsafe { frame.SetPixelFormat(&raw mut format) }?;
+        self.give_profiles(&frame);
+        // SAFETY: the live scaler; no rectangle means all of it. The frame
+        // converts what isn't in its format.
+        unsafe { frame.WriteSource(&scaler, std::ptr::null()) }?;
+        // SAFETY: everything the frame needs was given above.
+        unsafe { frame.Commit() }?;
+        // SAFETY: its one frame is committed.
+        unsafe { encoder.Commit() }
+    }
+
+    /// Gives `to` the picture's colour profiles. One without has none to
+    /// give, and one that can't be read is left out.
+    fn give_profiles(&self, to: &IWICBitmapFrameEncode) {
+        let mut count = 0;
+        // SAFETY: no array asks for the count alone.
+        let asked = unsafe { self.frame.GetColorContexts(&mut [], &raw mut count) };
+        if asked.is_err() || count == 0 {
+            return;
+        }
+        let mut profiles: Vec<Option<IWICColorContext>> = (0..count)
+            // SAFETY: a fresh one from our factory.
+            .map(|_| unsafe { self.factory.CreateColorContext() }.ok())
+            .collect();
+        if profiles.iter().any(Option::is_none) {
+            return;
+        }
+        // SAFETY: as many live ones as the picture said it has.
+        let got = unsafe { self.frame.GetColorContexts(&mut profiles, &raw mut count) };
+        // SAFETY: the same, filled by the call above.
+        let given = got.and_then(|()| unsafe { to.SetColorContexts(&profiles) });
+        if let Err(err) = given {
+            debug!(%err, "wallpaper: a copy without the picture's colour profile");
+        }
+    }
+}
+
+/// Sets one of an encoder's options.
+fn set(options: &IPropertyBag2, name: PCWSTR, value: &VARIANT) -> windows::core::Result<()> {
+    let option = PROPBAG2 {
+        pstrName: PWSTR(name.as_ptr().cast_mut()),
+        ..Default::default()
+    };
+    // SAFETY: one name, a static that Windows only reads, and its value.
+    unsafe { options.Write(1, &raw const option, value) }
+}
+
 /// The read size: the longer side at most `READ_SIDE`, each side at least 1.
 fn shrunk(width: u32, height: u32) -> (u32, u32) {
     let long = width.max(height).max(1);
@@ -449,8 +565,28 @@ fn shrunk(width: u32, height: u32) -> (u32, u32) {
 struct Ahead {
     path: PathBuf,
     fine: Option<FineFor>,
+    further: Further,
     /// The read once it is done, with the file's date as it was read.
     read: Option<Result<Read, ()>>,
+}
+
+/// What was read ahead, for whoever works more out of it on that thread.
+#[derive(Debug)]
+pub struct ReadAhead<'a> {
+    pub path: &'a Path,
+    pub modified: Option<SystemTime>,
+    pub picture: &'a Picture,
+    /// Its fine copy, and what that was made for.
+    pub fine: Option<(&'a Fine, FineFor)>,
+}
+
+/// Who works more out of what was read ahead.
+#[derive(Clone, Copy, Debug)]
+pub struct Further {
+    /// On the thread that read it, before the ink has it.
+    pub then: fn(&ReadAhead<'_>),
+    /// The change is over: what is still kept of it was not used.
+    pub over: fn(),
 }
 
 struct Read {
@@ -481,10 +617,11 @@ fn ahead() -> std::sync::MutexGuard<'static, Option<Ahead>> {
 /// is not read again then (KD-422). The ink still changes only once
 /// Windows names the picture. A later call takes its place; only the newest
 /// is read. Returns at once.
-pub fn read_ahead(path: &Path, fine: Option<FineFor>) {
+pub fn read_ahead(path: &Path, fine: Option<FineFor>, further: Further) {
     *ahead() = Some(Ahead {
         path: path.to_owned(),
         fine,
+        further,
         read: None,
     });
     let mut asked = AHEAD_ASKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -515,6 +652,7 @@ pub fn read_ahead(path: &Path, fine: Option<FineFor>) {
 /// Waits for asks: reads the newest, then keeps it at most `AHEAD_KEEP`.
 fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
     let mut keeping = false;
+    let mut over: Option<fn()> = None;
     loop {
         let asked = if keeping {
             asks.recv_timeout(AHEAD_KEEP)
@@ -525,7 +663,7 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
             Ok(()) => {
                 // Several asks at once: the slot has the newest.
                 while asks.try_recv().is_ok() {}
-                read_the_one_ahead();
+                over = read_the_one_ahead().or(over);
                 keeping = true;
             }
             Err(RecvTimeoutError::Timeout) => {
@@ -534,6 +672,12 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
                     debug!("wallpaper: a read ahead was not used, let go");
                     *slot = None;
                 }
+                drop(slot);
+                // What was worked out from it goes too, also when only the
+                // read was used (KD-444).
+                if let Some(over) = over.take() {
+                    over();
+                }
                 keeping = false;
             }
             Err(RecvTimeoutError::Disconnected) => return,
@@ -541,14 +685,12 @@ fn read_ahead_thread(asks: &mpsc::Receiver<()>) {
     }
 }
 
-fn read_the_one_ahead() {
-    let Some((path, fine)) = ahead()
+/// Reads it, and says how to let go of what was worked out from it.
+fn read_the_one_ahead() -> Option<fn()> {
+    let (path, fine, further) = ahead()
         .as_ref()
         .filter(|ahead| ahead.read.is_none())
-        .map(|ahead| (ahead.path.clone(), ahead.fine))
-    else {
-        return;
-    };
+        .map(|ahead| (ahead.path.clone(), ahead.fine, ahead.further))?;
     let began = Instant::now();
     let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
     let read = read_once(&path, fine)
@@ -558,6 +700,14 @@ fn read_the_one_ahead() {
             modified,
         })
         .map_err(|err| debug!(%err, "wallpaper: the picture could not be read ahead"));
+    if let Ok(read) = &read {
+        (further.then)(&ReadAhead {
+            path: &path,
+            modified,
+            picture: &read.picture,
+            fine: read.fine.as_ref().zip(fine),
+        });
+    }
     debug!(
         ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
         fine = read.as_ref().is_ok_and(|read| read.fine.is_some()),
@@ -572,6 +722,7 @@ fn read_the_one_ahead() {
         now.read = Some(read);
         AHEAD_DONE.notify_all();
     }
+    Some(further.over)
 }
 
 /// The read ahead of the picture Windows shows, where it is the same file
@@ -743,8 +894,38 @@ impl Sampler {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::box_shrink;
+    use super::*;
+
+    /// Windows' own codecs: the copy has the size it was asked for and the
+    /// picture's colours, in every corner and in the middle.
+    #[test]
+    fn a_copy_is_the_same_picture_in_another_size() {
+        // SAFETY: this thread's first COM call.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/wallpapers/test/chill-01-test-1-1920x1080.jpg");
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("copy.jpg");
+        assert_eq!(Codecs.size(&from).unwrap(), (1920, 1080));
+        Codecs.shrink(&from, &to, (1366, 769)).unwrap();
+        assert_eq!(Codecs.size(&to).unwrap(), (1366, 769));
+        let small = |path: &Path| {
+            let picture = Decoded::open(path).unwrap();
+            picture.part((16, 9), whole((16, 9))).unwrap()
+        };
+        let (before, after) = (small(&from), small(&to));
+        assert_eq!(before.len(), after.len());
+        for (at, (one, other)) in before.iter().zip(&after).enumerate() {
+            assert!(one.abs_diff(*other) <= 4, "byte {at}: {one} and {other}");
+        }
+        // Over an earlier one, and never a picture of what is none.
+        Codecs.shrink(&from, &to, (640, 360)).unwrap();
+        assert_eq!(Codecs.size(&to).unwrap(), (640, 360));
+        std::fs::write(&to, "no picture").unwrap();
+        Codecs.size(&to).unwrap_err();
+    }
 
     fn flat(width: u32, height: u32, pixel: [u8; 4]) -> Vec<u8> {
         (0..width * height).flat_map(|_| pixel).collect()
