@@ -8,7 +8,7 @@ Prototype for the launch rule "text must be readable on every background". The r
 | Dark Island closed over icons, artist | 1.7 | | red |
 | App menu, "Pin to dock" over "notes 70" | 7.9 | 1.9 | red |
 | App menu, "Close all 2 windows" over a folder | not measured | 1.7 | |
-| Widget texts over icons, with their cover (8) | 14.5 or more | 1.1 or less | green |
+| Widget texts over icons, with their cover (8) | 14.5 or more | 1.1 or less (6 of the 8 have a name or icon behind them) | green |
 | Widget texts over the empty desktop (7) | 15.3 or more | | green |
 
 - **Worst contrast** (`measure.py`): the text's ink against the pixels right beside its letters, in the worst stretch one line height wide. Limit 4.5, for icons and large text 3.
