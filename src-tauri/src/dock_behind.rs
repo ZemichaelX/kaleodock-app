@@ -59,6 +59,7 @@ pub fn slides(app: &AppHandle, hidden: bool, over: bool) -> bool {
         stop();
         return false;
     }
+    crate::desktop_names::ask(app);
     let toned = AWAY.swap(false, Ordering::SeqCst) && read(app);
     watch(app);
     toned
@@ -66,6 +67,7 @@ pub fn slides(app: &AppHandle, hidden: bool, over: bool) -> bool {
 
 /// Hide was set to Never or away from it, without a slide.
 pub fn mode(app: &AppHandle, over: bool) -> bool {
+    crate::desktop_names::dock_over(app, over);
     !over && on_wallpaper(app)
 }
 

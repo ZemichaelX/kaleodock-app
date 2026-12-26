@@ -1,0 +1,393 @@
+# KD-441 (docs/island-hover.md, "Tone"): the Island keeps its look while it
+# is open, and takes a new one with a new wallpaper.
+#
+# On the owner's PC, over the bare desktop with a dark Scene, it opened dark
+# and turned into a nearly solid light card a moment after it was open: the
+# strip it could still read, under its lower edge, ran through the names of
+# the desktop's icons. And after a change of Scene it kept the look of the
+# Scene before. With the test build's own timer in the Island:
+#
+# 1. A dark wallpaper with icons under the Island. The pointer opens it ten
+#    times: no look told is Light, the open card is dark on the screen, and
+#    the glass stays clear: 30 percent at most closed, 60 open (KD-443).
+# 2. The Scene changes ten times between a pale and a dark picture, with
+#    nothing else moved: each time the Island's look follows.
+# 3. A dark window under it, then a light one over that while the Island is
+#    open: it stays Dark with the glass that reads over anything and lets no
+#    words through (KD-446), and turns Light once it has closed.
+#
+# On a build without the change (a6c0bf9f) all three fail.
+#
+# A case that can't be judged here says NOT JUDGED, never ok; the last line
+# counts them.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'island-look')
+)
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+public static class Icons {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string name, string title);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr hwnd, int index, int value);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    // The list of icons on the desktop: under Progman, or under one of the
+    // WorkerW windows once Windows has drawn a wallpaper's fade.
+    public static IntPtr List() {
+        foreach (var name in new[] { "Progman", "WorkerW" }) {
+            var top = IntPtr.Zero;
+            while ((top = FindWindowExW(IntPtr.Zero, top, name, null)) != IntPtr.Zero) {
+                var view = FindWindowExW(top, IntPtr.Zero, "SHELLDLL_DefView", null);
+                if (view == IntPtr.Zero) continue;
+                var list = FindWindowExW(view, IntPtr.Zero, "SysListView32", null);
+                if (list != IntPtr.Zero) return list;
+            }
+        }
+        return IntPtr.Zero;
+    }
+    public static int Count(IntPtr list) { return (int)SendMessageW(list, 0x1004, IntPtr.Zero, IntPtr.Zero); }
+    // Neither arranged by themselves nor to a grid. Gives the style there was.
+    public static int LetLie(IntPtr list) {
+        int was = GetWindowLongW(list, -16);
+        SetWindowLongW(list, -16, was & ~0x0100);
+        SendMessageW(list, 0x1036, (IntPtr)0x80000, IntPtr.Zero);
+        return was;
+    }
+    public static void Restore(IntPtr list, int style) { SetWindowLongW(list, -16, style); }
+    public static void Move(IntPtr list, int item, int x, int y) {
+        SendMessageW(list, 0x100F, (IntPtr)item, (IntPtr)((y << 16) | (x & 0xFFFF)));
+    }
+}
+}
+'@
+
+$script:passed = 0
+$script:failures = [System.Collections.Generic.List[string]]::new()
+$script:notJudged = [System.Collections.Generic.List[string]]::new()
+function Assert([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "  ok   $What"; $script:passed++ } else { Write-Host "  FAIL $What"; $script:failures.Add($What) }
+}
+function Write-NotJudged([string]$What) {
+    Write-Host "  NOT JUDGED: $What"
+    $script:notJudged.Add($What)
+}
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$width = [KaleoCi.Native]::GetSystemMetrics(0)
+$middle = [int]($width / 2)
+$scale = Get-DisplayScale
+# The place the Island opens to, and a little around it.
+function Save-Place([string]$Name) {
+    $bitmap = Get-ScreenBitmap ($middle - [int](240 * $scale)) 0 ([int](480 * $scale)) ([int](460 * $scale))
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+}
+function Write-Shots {
+    Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | ForEach-Object {
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+        $size = 12000
+        $count = [Math]::Ceiling($data.Length / $size)
+        for ($i = 0; $i -lt $count; $i++) {
+            Write-Host "KALEO_SHOT island-look-$($_.BaseName) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+        }
+    }
+}
+# How light each block of 16 px in a box of the screen is, 0 to 255.
+function Get-Blocks([int]$Left, [int]$Top, [int]$Wide, [int]$High) {
+    $across = [math]::Max(1, [int]($Wide / 16)); $down = [math]::Max(1, [int]($High / 16))
+    $bitmap = Get-ScreenBitmap $Left $Top $Wide $High
+    for ($y = 0; $y -lt $down; $y++) {
+        for ($x = 0; $x -lt $across; $x++) {
+            $sum = 0.0
+            foreach ($i in 2, 6, 10, 14) {
+                foreach ($j in 2, 6, 10, 14) {
+                    $c = $bitmap.GetPixel([math]::Min($Wide - 1, $x * 16 + $i), [math]::Min($High - 1, $y * 16 + $j))
+                    $sum += 0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B
+                }
+            }
+            $sum / 16
+        }
+    }
+    $bitmap.Dispose()
+}
+
+function Send-Cue([string]$Name) {
+    $script:cue = $null
+    Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+        try { $script:cue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+    } | Out-Null
+    try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
+}
+function Send-SceneKey([int]$Number) {
+    $key = [byte](0x30 + $Number)
+    [KaleoCi.Icons]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Icons]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 30
+    [KaleoCi.Icons]::keybd_event($key, 0, 2, [UIntPtr]::Zero)
+    [KaleoCi.Icons]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+}
+
+# The looks the Island was told since $Offset, in order.
+function Get-Looks([long]$Offset) {
+    @([regex]::Matches([string](Read-LogSince $Offset), 'island: look dark=(true|false) guard=(\d+)') | ForEach-Object {
+            [pscustomobject]@{ Dark = $_.Groups[1].Value -eq 'true'; Guard = [int]$_.Groups[2].Value }
+        })
+}
+function Format-Looks($Looks) {
+    if (-not @($Looks).Count) { return 'none' }
+    return (@($Looks) | ForEach-Object { "$(if ($_.Dark) { 'Dark' } else { 'Light' }) $($_.Guard)" }) -join ', '
+}
+# The surface at rest that was logged last since $Offset, or $null.
+function Get-Surface([long]$Offset) {
+    $found = [regex]::Matches([string](Read-LogSince $Offset), 'island: surface spans=\[(.*?)\] top=(-?\d+) bottom=(-?\d+)')
+    if (-not $found.Count) { return $null }
+    $one = $found[$found.Count - 1]
+    $ends = [regex]::Matches($one.Groups[1].Value, '-?\d+') | ForEach-Object { [int]$_.Value } | Measure-Object -Minimum -Maximum
+    return [pscustomobject]@{ Left = [int]$ends.Minimum; Right = [int]$ends.Maximum; Top = [int]$one.Groups[2].Value; Bottom = [int]$one.Groups[3].Value }
+}
+function Test-Open($Surface) { $null -ne $Surface -and $Surface.Bottom - $Surface.Top -gt 46 * $scale }
+# The pointer goes to the pill and rests; gives the open surface or $null.
+function Open-Island([long]$Offset) {
+    Send-PointerTo ($middle - 30) ($script:pill.Top + [int](60 * $scale))
+    Start-Sleep -Milliseconds 40
+    Send-PointerTo $middle ($script:pill.Top + [int](22 * $scale))
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.ElapsedMilliseconds -lt 4000) {
+        $surface = Get-Surface $Offset
+        if (Test-Open $surface) { return $surface }
+        Start-Sleep -Milliseconds 25
+    }
+    return $null
+}
+function Close-Island([long]$Offset) {
+    Send-PointerTo 100 300
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.ElapsedMilliseconds -lt 5000) {
+        $surface = Get-Surface $Offset
+        if ($null -ne $surface -and -not (Test-Open $surface)) { return $true }
+        Start-Sleep -Milliseconds 25
+    }
+    return $false
+}
+# How light the open card is on the screen: the middle one of its blocks,
+# clear of its edge.
+function Get-CardLight($Surface) {
+    $edge = [int](12 * $scale)
+    $blocks = @(Get-Blocks ($Surface.Left + $edge) ($Surface.Top + $edge) ($Surface.Right - $Surface.Left - 2 * $edge) ($Surface.Bottom - $Surface.Top - 2 * $edge) | Sort-Object)
+    return [int]$blocks[[int]($blocks.Count / 2)]
+}
+function Open-Window([string]$Color, [string]$Title) {
+    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Color, '-Title', "`"$Title`""
+    Wait-Until -TimeoutMs 20000 -What "the window '$Title'" -Condition {
+        [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero
+    } | Out-Null
+    return $window
+}
+
+$dock = try { Find-InstalledDock } catch { Install-Dock $Installer }
+$bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+$settingsFile = Join-Path $script:DataDir 'settings.json'
+$wasSettings = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw } else { $null }
+$wasWallpaper = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+$desktop = [Environment]::GetFolderPath('Desktop')
+# The made-up Scene pictures, beside the test build: there it looks for them.
+$library = Join-Path $BenchDir 'wallpapers'
+$hadLibrary = Test-Path $library
+$pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test' | Resolve-Path
+$scenes = @(@{ Name = 'chill'; Key = 4; Dark = $false }, @{ Name = 'code'; Key = 6; Dark = $true })
+$made = @()
+$run = $null
+$windows = [System.Collections.Generic.List[object]]::new()
+$list = [IntPtr]::Zero
+$style = 0
+try {
+    if ($null -eq $wasSettings) {
+        # A first start writes the settings.
+        $run = Start-Dock $dock
+        Wait-Until -What 'settings.json' -Condition { Test-Path $settingsFile } | Out-Null
+        Stop-Dock $dock $run.Process
+        $run = $null
+        $wasSettings = Get-Content $settingsFile -Raw
+    }
+    if (-not $hadLibrary) {
+        New-Item -ItemType Directory -Force -Path $library | Out-Null
+        Copy-Item (Join-Path $pictures '*.jpg'), (Join-Path $pictures 'library.json') $library -Force
+    }
+    # As dark a red as the owner's Scene has there, in one colour.
+    $paper = Join-Path $OutDir 'dark.jpg'
+    $bitmap = [Drawing.Bitmap]::new(1920, 1080)
+    $drawing = [Drawing.Graphics]::FromImage($bitmap)
+    $drawing.Clear([Drawing.ColorTranslator]::FromHtml('#2A1216'))
+    $drawing.Dispose()
+    $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+    [KaleoCi.Walls]::Set($paper, 3)
+
+    Write-Host '== The desktop: icons with names where the Island opens'
+    $made = 1..28 | ForEach-Object {
+        $file = Join-Path $desktop "Kaleo look note $_.txt"
+        Set-Content -Path $file -Value 'A file for the Island check.'
+        $file
+    }
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Send-PointerTo 100 300
+    $icons = $false
+    try {
+        Wait-Until -TimeoutMs 15000 -What 'the icons on the desktop' -Condition {
+            $script:list = [KaleoCi.Icons]::List()
+            $script:list -ne [IntPtr]::Zero -and [KaleoCi.Icons]::Count($script:list) -ge 28
+        } | Out-Null
+        $list = $script:list
+        $style = [KaleoCi.Icons]::LetLie($list)
+        # Four columns, each a quarter of a row lower than the one before:
+        # whichever strip across the place is read, icons cross it.
+        $row = [int](92 * $scale)
+        for ($i = 0; $i -lt 28; $i++) {
+            $column = $i % 4
+            $x = $middle + [int]((-190 + 98 * $column) * $scale)
+            $y = [int](14 * $scale) + [math]::Floor($i / 4) * $row + [int]($column * $row / 4)
+            [KaleoCi.Icons]::Move($list, $i, $x, $y)
+        }
+        Start-Sleep -Seconds 2
+        $light = @(Get-Blocks ($middle - [int](200 * $scale)) ([int](16 * $scale)) ([int](400 * $scale)) ([int](424 * $scale)) | Where-Object { $_ -gt 170 }).Count
+        Save-Place '0-the-desktop'
+        Write-Host "  $light light blocks of 16 px where the Island opens"
+        $icons = $light -ge 8
+    } catch { Write-Host "  $($_.Exception.Message)" }
+
+    $started = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,island-timer-cue'
+    Start-Sleep -Seconds 3
+    Send-Cue 'KaleoBench.IslandTimer'
+    Wait-Until -TimeoutMs 15000 -What 'the Island at rest' -Condition { $null -ne (Get-Surface $started) } | Out-Null
+    Start-Sleep -Milliseconds 1500
+    $script:pill = Get-Surface $started
+    Save-Place '1-closed'
+
+    Write-Host '== 1. A dark wallpaper with icons under the Island, opened ten times'
+    if (-not $icons) {
+        Write-NotJudged 'KD-441, lane 4, the next run of this job: the Island opened over icons on a dark wallpaper: Windows did not put them there'
+    } else {
+        $opened = 0; $turned = [System.Collections.Generic.List[string]]::new()
+        $plates = [System.Collections.Generic.List[string]]::new(); $cards = @()
+        $before = @(Get-Looks $started)[-1]
+        Assert ($null -ne $before -and $before.Dark) "closed over them it is Dark ($(Format-Looks $before))"
+        Assert ($null -ne $before -and $before.Guard -le 30) "closed on the desktop it stays clear, 30 percent at most ($(Format-Looks $before))"
+        for ($round = 1; $round -le 10; $round++) {
+            $at = Get-LogLength
+            $surface = Open-Island $at
+            if ($null -eq $surface) { continue }
+            $opened++
+            # The owner saw it turn a moment after it was fully open.
+            Start-Sleep -Milliseconds 1300
+            $looks = @(Get-Looks $at)
+            if (@($looks | Where-Object { -not $_.Dark }).Count) { $turned.Add("$round ($(Format-Looks $looks))") }
+            if (@($looks | Where-Object { $_.Guard -gt 60 }).Count) { $plates.Add("$round ($(Format-Looks $looks))") }
+            $cards += Get-CardLight $surface
+            if ($round -in 1, 10) { Save-Place "1-open-$round" }
+            Write-Host "  opening $round`: looks told: $(Format-Looks $looks); the card on the screen: $($cards[-1])"
+            if (-not (Close-Island $at)) { Write-Host '  it did not close within 5 s' }
+            Start-Sleep -Milliseconds 700
+        }
+        Assert ($opened -eq 10) "the pointer opened it $opened times of 10"
+        Assert ($turned.Count -eq 0) "no opening told a Light look (those that did: $($turned -join '; '))"
+        Assert ($plates.Count -eq 0) "open on the desktop it is no plate, 60 percent at most (openings above: $($plates -join '; '))"
+        $lightest = ($cards | Measure-Object -Maximum).Maximum
+        Assert ($cards.Count -gt 0 -and $lightest -lt 110) "on the screen the open card is dark every time (the lightest: $lightest of 255)"
+    }
+
+    Write-Host '== 2. The Scene changes ten times, with nothing else moved'
+    if ($hadLibrary) { Write-Host "  the test build has pictures of its own in $library" }
+    $followed = 0; $changed = 0
+    for ($round = 1; $round -le 10; $round++) {
+        $scene = $scenes[($round - 1) % 2]
+        $at = Get-LogLength
+        Send-SceneKey $scene.Key
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $up = $null
+        while ($watch.ElapsedMilliseconds -lt 15000) {
+            $file = [KaleoCi.Walls]::File()
+            if ($file -and (Split-Path $file -Leaf) -like "$($scene.Name)-*") { $up = $watch.ElapsedMilliseconds; break }
+            Start-Sleep -Milliseconds 20
+        }
+        if ($null -eq $up) { Write-Host "  change $round`: Windows never showed $($scene.Name)'s picture"; continue }
+        $changed++
+        $told = $null
+        while ($watch.ElapsedMilliseconds -lt $up + 4000) {
+            $looks = @(Get-Looks $at)
+            if ($looks.Count -and $looks[-1].Dark -eq $scene.Dark) { $told = $watch.ElapsedMilliseconds; break }
+            Start-Sleep -Milliseconds 20
+        }
+        # And it stays: read again once the picture stands still.
+        Start-Sleep -Milliseconds 2600
+        $looks = @(Get-Looks $at)
+        $right = $null -ne $told -and $looks[-1].Dark -eq $scene.Dark
+        if ($right) { $followed++ }
+        Write-Host "  change $round to $($scene.Name): up after $up ms, the Island's look after $(if ($null -eq $told) { '(not in 4 s)' } else { "$told ms" }): $(Format-Looks $looks)"
+        if ($round -le 2) { Save-Place "2-scene-$($scene.Name)" }
+    }
+    if ($changed -lt 10) { Assert $false "the check itself: Windows showed a Scene's picture $changed times of 10" }
+    Assert ($followed -eq $changed -and $changed -gt 0) "the Island's look followed the Scene $followed times of $changed"
+
+    Write-Host '== 3. Another window comes under it while it is open'
+    $windows.Add((Open-Window '#18181C' 'Kaleo CI dark window'))
+    Start-Sleep -Milliseconds 2000
+    $at = Get-LogLength
+    $surface = Open-Island $at
+    if ($null -eq $surface) {
+        Assert $false 'the pointer opened it over the dark window'
+    } else {
+        Start-Sleep -Milliseconds 600
+        $before = Get-CardLight $surface
+        $windows.Add((Open-Window '#F4F4F6' 'Kaleo CI light window'))
+        Start-Sleep -Milliseconds 2000
+        $looks = @(Get-Looks $at)
+        $after = Get-CardLight $surface
+        Save-Place '3-a-light-window-came-under'
+        $still = Get-Surface $at
+        if (-not (Test-Open $still)) {
+            Write-NotJudged 'KD-441, lane 4, the next run of this job: a window that comes under the open Island: it closed when the window came'
+        } else {
+            Assert (@($looks | Where-Object { -not $_.Dark }).Count -eq 0) "it kept its tone while it was open ($(Format-Looks $looks))"
+            Assert ($looks.Count -gt 0 -and $looks[-1].Guard -ge 80) "it took the glass that reads over anything ($(Format-Looks $looks))"
+            Assert ($after -lt 110) "on the screen the card is still dark ($before of 255 before the light window, $after with it)"
+        }
+        [void](Close-Island $at)
+        Start-Sleep -Milliseconds 1500
+        $looks = @(Get-Looks $at)
+        Assert ($looks.Count -gt 0 -and -not $looks[-1].Dark) "closed again over the light window it is Light ($(Format-Looks $looks))"
+        Save-Place '3-b-closed-over-it'
+    }
+    Stop-Dock $bench $run.Process
+    $run = $null
+
+    Write-NotJudged "KD-441, lane 4, real PC list: the owner's own Scenes and icons, opened and changed by hand, at 125% and with both looks"
+    Write-NotJudged 'KD-441, lane 4, real PC list: a toast that stands over the bare desktop while the Scene changes'
+} catch {
+    Assert $false "the check itself: $($_.Exception.Message)"
+} finally {
+    Get-Content $script:LogFile -Tail 80 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island: look|tone: |wallpapers: ' } | ForEach-Object { Write-Host "  log | $_" }
+    Send-PointerTo 100 300
+    foreach ($window in $windows) { if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue } }
+    if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $bench $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
+    if ($list -ne [IntPtr]::Zero) { [KaleoCi.Icons]::Restore($list, $style) }
+    $made | Where-Object { Test-Path $_ } | Remove-Item -Force -ErrorAction SilentlyContinue
+    if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
+    if ($wasWallpaper) { try { [KaleoCi.Walls]::Set($wasWallpaper, 3) } catch { Write-Host "  the wallpaper was not put back: $($_.Exception.Message)" } }
+    if (-not $hadLibrary -and (Test-Path $library)) { Remove-Item $library -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Shots
+}
+
+$line = "The Island's look: $($script:passed) check(s) passed, $($script:failures.Count) failed, $($script:notJudged.Count) judged nothing"
+Write-Host $line
+if ($script:notJudged.Count) { $script:notJudged | ForEach-Object { Write-Host "  judged nothing: $_" } }
+if ($env:GITHUB_STEP_SUMMARY) { "### $line" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+if ($script:failures.Count) { throw "$($script:failures.Count) failed:`n$($script:failures -join "`n")" }
