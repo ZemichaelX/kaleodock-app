@@ -19,6 +19,28 @@
 
 use crate::appbar::{Edge, Rect};
 
+/// Settings, Dock, "Island" (KD-419, docs/island-and-music.md): whether the
+/// Island lies over other apps' windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandMode {
+    /// It steps aside while a window is under it, and comes when something
+    /// calls it or the user brings it. The first choice, and what a
+    /// settings file without one means.
+    #[default]
+    Automatic,
+    /// On top of every window for as long as anything is live, as it was
+    /// before there was a choice.
+    Always,
+    /// Never shown. A timer that ends still has its toast.
+    Off,
+}
+
+impl IslandMode {
+    /// Every choice, in the order Settings lists them.
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Always, Self::Off];
+}
+
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
