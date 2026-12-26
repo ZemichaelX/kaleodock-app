@@ -122,7 +122,10 @@ function Get-ShownUuid {
     } | Out-Null
     return $script:uuid
 }
-function Test-StartsWithWindows { $null -ne (Get-Item $runKey -ErrorAction SilentlyContinue).GetValue('Kaleo Dock') }
+function Test-StartsWithWindows {
+    $key = Get-Item $runKey -ErrorAction SilentlyContinue # none: no entry
+    $null -ne $key -and $null -ne $key.GetValue('Kaleo Dock')
+}
 
 $node = Start-Process node -ArgumentList "`"$PSScriptRoot\license-api.mjs`" `"$folder`"" -PassThru -NoNewWindow
 $script:dock = $null

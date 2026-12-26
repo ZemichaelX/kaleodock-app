@@ -8,7 +8,8 @@
 //!   hidden dock keeps there: the dock comes back.
 //! - The pointer leaves the dock: [`HIDE_AFTER`] later it slides away,
 //!   unless the pointer is back on it or something holds it (a menu, the
-//!   previews, a drag). A hold checks again after the same wait.
+//!   previews, a drag, or one of them on its way: [`OnTheWay`]). A hold
+//!   checks again after the same wait.
 //! - At start the dock shows as usual and first hides [`FIRST_HIDE`] after
 //!   it has taken the taskbar's place.
 //!
@@ -22,6 +23,7 @@
 //! - The edge and the shortcut bring it in over the window, and it hides
 //!   again as above.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::appbar::{Edge, Rect};
@@ -29,8 +31,9 @@ use crate::settings::DockHide;
 
 /// How long the pointer rests at the edge before the dock comes back.
 pub const REVEAL_REST: Duration = Duration::from_millis(120);
-/// How long after the pointer leaves the dock it hides.
-pub const HIDE_AFTER: Duration = Duration::from_millis(800);
+/// How long after the pointer leaves the dock it hides (KD-414). A held
+/// dock looks again after the same wait.
+pub const HIDE_AFTER: Duration = Duration::from_millis(300);
 /// How long a window is in the way before the dock hides.
 pub const IN_THE_WAY_FOR: Duration = Duration::from_millis(120);
 /// How long after the last window left the dock's place it comes back.
@@ -90,6 +93,43 @@ pub enum Action {
     Reveal(Option<Timer>),
     /// Slide the dock out.
     Hide,
+}
+
+/// Something the user opened from the dock that isn't open yet: an app's
+/// menu waits for the app's windows and its jump list, together up to
+/// 650 ms. The pointer may be off the dock by then, and [`HIDE_AFTER`] is
+/// shorter: the dock is held from the click on.
+#[derive(Debug, Default)]
+pub struct OnTheWay(AtomicU32);
+
+impl OnTheWay {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// It is asked for; it has come, or won't, once the answer is dropped.
+    #[must_use]
+    pub fn begin(&'static self) -> Coming {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Coming(self)
+    }
+
+    /// Whether anything is on its way now.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+/// See [`OnTheWay::begin`].
+#[derive(Debug)]
+pub struct Coming(&'static OnTheWay);
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The auto-hide state of one dock.
@@ -518,6 +558,38 @@ mod tests {
         Ok(())
     }
 
+    /// KD-414: gone sooner, back as calmly as before.
+    #[test]
+    fn it_hides_300_ms_after_the_pointer_left_and_comes_back_after_800() {
+        assert_eq!(HIDE_AFTER, Duration::from_millis(300));
+        assert_eq!(RETURN_AFTER, Duration::from_millis(800));
+    }
+
+    /// The pointer leaves right after a right-click on an app whose menu
+    /// takes 650 ms: the dock waits for it.
+    #[test]
+    fn a_menu_on_its_way_holds_the_dock() -> TestResult {
+        static MENU: OnTheWay = OnTheWay::new();
+        let (mut dock, _) = arrived()?;
+        dock.step(Event::PointerEntered);
+        let clicked = MENU.begin();
+        let again = MENU.begin();
+        let mut timer = armed_hide(dock.step(Event::PointerLeft))?;
+        for _ in 0..2 {
+            timer = armed_hide(dock.step(Event::HideCheck {
+                token: timer.token,
+                over_dock: false,
+                held: MENU.any(),
+            }))?;
+        }
+        drop(clicked);
+        assert!(MENU.any(), "the second click's menu is still to come");
+        drop(again);
+        assert!(!MENU.any());
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        Ok(())
+    }
+
     #[test]
     fn coming_back_cancels_a_pending_hide() -> TestResult {
         let (mut dock, first) = arrived()?;
@@ -760,7 +832,8 @@ mod tests {
     }
 
     /// Figma, "Reveal": 120 ms at the edge or the Windows key, "in over the
-    /// window". "Hide": 800 ms after the pointer leaves.
+    /// window". "Hide" after the pointer leaves: 800 ms there, 300 ms since
+    /// KD-414, the owner's choice.
     #[test]
     fn in_the_way_the_edge_brings_it_in_over_the_window() -> TestResult {
         let mut dock = covered()?;

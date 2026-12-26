@@ -18,10 +18,13 @@
 //! Closing gives the keyboard back as a menu does: to the dock if it was
 //! opened from the keyboard, else to the window that had it.
 //!
-//! Its height follows what it shows (the network list is taller), so the
-//! UI lays it out and says how big it is (`drawn`); the window is placed
-//! and sized to that, still clipped to one clear pixel, and only then
-//! revealed. A later size (the list opened) moves and resizes it in place.
+//! Its height follows what it shows, so the UI lays it out and says how big
+//! it is (`drawn`). The window takes all the room beside the dock as it
+//! opens, clipped to one clear pixel, and never moves until it has closed
+//! (`PanelFrame`): the clip is set to the card in it, and only then is it
+//! revealed. A later size glides: the page draws its card growing or
+//! shrinking from its edge at the dock, inside a clip that holds both
+//! sizes, and the glass and the shadow keep step with it (KD-416).
 //!
 //! Nothing of a panel shows before the page has drawn that panel's own
 //! content (docs/windows.md, Panels). The page draws it invisible
@@ -43,7 +46,10 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
-use kaleo_core::flyout::{across, early_click, early_click_stands, place, room, start_aligned};
+use kaleo_core::flyout::{
+    PanelFrame, Unseen, across, around, early_click, early_click_stands, glide, place, room,
+    start_aligned,
+};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::AppHandle;
@@ -74,8 +80,8 @@ const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
 const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
 const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
 const FIRST_SEARCH_HEIGHT_DIP: f64 = 560.0;
-/// The list with nothing in it: its head, "All caught up" and its foot.
-const FIRST_NOTIFICATIONS_HEIGHT_DIP: f64 = 200.0;
+/// The page's own first height for it (src/notifications/BellPanel.tsx).
+const FIRST_NOTIFICATIONS_HEIGHT_DIP: f64 = 480.0;
 /// The flyout with nothing parked: its head, one line and its foot.
 const FIRST_SHELF_HEIGHT_DIP: f64 = 180.0;
 /// The list with two layouts: its head, two rows and its link.
@@ -96,15 +102,23 @@ const FADE_OUT: Duration = Duration::from_millis(120);
 const LEAVE_WITHIN: Duration = Duration::from_millis(300);
 /// How often the shadow's fade steps: about a frame.
 const FADE_STEP_MS: u32 = 16;
+/// The same for a card that glides: as often as Windows' timers go.
+const GLIDE_STEP_MS: u32 = 10;
+/// How long after the page's word a growing card's glass starts to follow.
+const GLASS_LAG: Duration = Duration::from_millis(32);
+/// The longest glide the page may ask for (ControlCenter.css
+/// `--panel-glide` is 240 ms).
+const GLIDE_MAX: Duration = Duration::from_millis(600);
 /// How long after the panel lost the keyboard a click on its own tile is
 /// still the click that closed it: the press took the keyboard, the click
 /// comes with the release. Windows' double-click time is about this.
 const CLOSING_CLICK: Duration = Duration::from_millis(500);
-/// Timer ids on the popups' window ("KDPC", "KDPR", "KDPL", "KDPF").
+/// Timer ids on the popups' window ("KDPC", "KDPR", "KDPL", "KDPF", "KDPG").
 const CLOSE_TIMER: usize = 0x4B44_5043;
 const REVEAL_TIMER: usize = 0x4B44_5052;
 const LEAVE_TIMER: usize = 0x4B44_504C;
 const FADE_TIMER: usize = 0x4B44_5046;
+const GLIDE_TIMER: usize = 0x4B44_5047;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what is open, for `current` to read from any thread.
@@ -152,10 +166,14 @@ struct Open {
     tile: Opener,
     /// What opened it on the screen (for search, the Start button).
     anchor: Rect,
+    /// Its window, still for as long as it is open.
+    frame: PanelFrame,
+    /// Its card on the screen now, also in the middle of a glide.
     rect: Rect,
     size_dip: (f64, f64),
     scale: f64,
-    look: GlassLook,
+    /// Its look, and what it waits for before it shows.
+    unseen: Unseen<GlassLook>,
     edge: Edge,
     keyboard: bool,
     /// It takes the keyboard when revealed; not while an icon is dragged.
@@ -168,6 +186,9 @@ struct Open {
     across_dip: f64,
     /// When the press that opened it was taken up.
     opened: Instant,
+    /// When that press reached the app: earlier, where another panel had
+    /// to fade out first.
+    clicked: Instant,
 }
 
 /// A click that opens a panel, kept while the one on screen fades out.
@@ -177,6 +198,7 @@ struct Request {
     anchor: PxRect,
     keyboard: bool,
     focus: bool,
+    at: Instant,
 }
 
 /// The shadow's fade: from `from` to `to` alpha over `length`.
@@ -206,6 +228,23 @@ impl Fade {
     }
 }
 
+/// The card on its way from one size to another.
+#[derive(Clone, Copy)]
+struct Glide {
+    started: Instant,
+    length: Duration,
+    from: Rect,
+    to: Rect,
+}
+
+impl Glide {
+    /// Where the card is now, and whether it has arrived.
+    fn now(&self) -> (Rect, bool) {
+        let part = self.started.elapsed().as_secs_f64() / self.length.as_secs_f64();
+        (glide(self.from, self.to, part), part >= 1.0)
+    }
+}
+
 struct Panels {
     hwnd: HWND,
     seq: u32,
@@ -217,8 +256,12 @@ struct Panels {
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
     painted: bool,
+    /// The look the last panel had: the next one is drawn in it while the
+    /// screen behind it is read.
+    last_look: Option<GlassLook>,
     shadow: SurfaceShadow,
     fade: Option<Fade>,
+    glide: Option<Glide>,
     /// The panel to open once the one on screen has faded out.
     next: Option<Request>,
 }
@@ -271,8 +314,10 @@ pub fn init(hwnd: HWND) {
                 ],
                 lost_keyboard: None,
                 painted: false,
+                last_look: None,
                 shadow: SurfaceShadow::default(),
                 fade: None,
+                glide: None,
                 next: None,
             });
         }
@@ -290,9 +335,8 @@ fn ready() -> bool {
 pub fn retone(look: GlassLook) {
     with_panels(|panels| {
         if let Some(open) = panels.open.as_mut()
-            && open.look != look
+            && open.unseen.take(look)
         {
-            open.look = look;
             panels.publish();
         }
     });
@@ -325,6 +369,7 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
         anchor,
         keyboard,
         focus,
+        at: Instant::now(),
     };
     if !ready() {
         // The popups' window comes a moment after the dock. A click
@@ -426,16 +471,25 @@ pub fn focus_hidden() {
     });
 }
 
-/// Hidden icons on the screen, in physical pixels, if it is open. Main
-/// thread.
+/// Hidden icons on the screen, in physical pixels, if it is open: its card.
+/// Main thread.
 pub fn hidden_rect() -> Option<Rect> {
+    hidden(|open| open.rect)
+}
+
+/// And its window, whose top left is its page's origin.
+pub fn hidden_window() -> Option<Rect> {
+    hidden(|open| open.frame.window)
+}
+
+fn hidden(of: impl Fn(&Open) -> Rect) -> Option<Rect> {
     let mut rect = None;
     with_panels(|panels| {
         rect = panels
             .open
             .as_ref()
             .filter(|open| open.kind == PanelKind::Hidden && open.revealed)
-            .map(|open| open.rect);
+            .map(of);
     });
     rect
 }
@@ -472,11 +526,16 @@ fn take_keyboard(hwnd: HWND, seq: u32, kind: PanelKind) {
     });
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP.
-pub fn drawn(seq: u32, width: f64, height: f64) {
+/// The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+/// `look`. For a size that changed while it shows, the page draws the way
+/// there over `glide` ms once this call returns, on
+/// `kaleo_core::flyout::glide`'s curve; 0: it is drawn at that size at once.
+pub fn drawn(seq: u32, width: f64, height: f64, glide: u32, look: GlassLook) {
+    let glide = Duration::from_millis(glide.into()).min(GLIDE_MAX);
     on_main(move |panels| {
         panels.painted = true;
-        panels.sized(seq, (width, height));
+        panels.drawn_in(seq, look);
+        panels.sized(seq, (width, height), glide);
     });
 }
 
@@ -602,6 +661,7 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
             .map(|open| open.seq)
         {
             warn!("panels: the UI did not draw the panel in time; shown as it is");
+            panels.give_up_reading();
             panels.reveal(seq);
         }
     });
@@ -632,15 +692,44 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
         if done {
             panels.fade = None;
             popup::stop_soon(hwnd, id);
-            let shown = panels
-                .open
-                .as_ref()
-                .is_some_and(|open| open.stage == PanelStage::Show);
-            if fade.to == u8::MAX && shown {
-                popups::blur(true);
+            if fade.to == u8::MAX {
+                panels.settle_blur();
             }
         }
     });
+}
+
+unsafe extern "system" fn glide_step(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    with_panels(|panels| {
+        let (Some(glide), Some(open)) = (panels.glide, panels.open.as_mut()) else {
+            popup::stop_soon(hwnd, id);
+            return;
+        };
+        let (rect, done) = glide.now();
+        if done {
+            popup::stop_soon(hwnd, id);
+            panels.glide = None;
+        }
+        if rect != open.rect || done {
+            open.rect = rect;
+            panels.follow(done);
+        }
+        if done {
+            panels.settle_blur();
+        }
+    });
+}
+
+/// Reads the screen at `rect`, behind panel `seq`, off this thread, while
+/// the page draws the panel: one after the other took a tenth of a second on
+/// a PC without a graphics card (KD-428). The panel's own window isn't in the
+/// way: it is hidden or clipped to one clear pixel until the panel is
+/// revealed, which waits for this.
+fn read_behind(seq: u32, rect: Rect, scale: f64) {
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let seen = crate::tone::read_behind(rect, scale, "panel");
+        on_main(move |panels| panels.toned(seq, rect, seen));
+    }));
 }
 
 /// The panel a tile opens: the clock its flyout, the chevron Hidden icons,
@@ -733,6 +822,7 @@ impl Panels {
             anchor,
             keyboard,
             focus,
+            at: clicked,
         } = request;
         let hid = self.hide().is_some();
         let Some(claimed) = popups::claim(Role::Panel) else {
@@ -764,19 +854,23 @@ impl Panels {
         if kind == PanelKind::Search {
             crate::search::opened(room_dip);
         }
-        let center = center_of(kind, tile_rect, size_dip, dock.scale);
-        let rect = place(
-            dock.edge,
-            dock.glass,
-            dock.monitor,
-            center,
-            size_dip,
-            dock.scale,
-        );
+        let at = |size_dip| {
+            place(
+                dock.edge,
+                dock.glass,
+                dock.monitor,
+                center_of(kind, tile_rect, size_dip, dock.scale),
+                size_dip,
+                dock.scale,
+            )
+        };
+        let rect = at(size_dip);
+        let frame = PanelFrame::new(dock.edge, at((size_dip.0, room_dip)), rect);
         if covered {
             popup::settle();
         }
-        let look = crate::tone::look_behind(rect, dock.scale, "panel");
+        let solid = crate::tone::solid_look();
+        let unseen = solid.map_or_else(|| Unseen::guessed(self.guess()), Unseen::known);
         self.seq = self.seq.wrapping_add(1);
         if kind == PanelKind::Control {
             crate::tray::watch_control(true);
@@ -786,10 +880,11 @@ impl Panels {
             kind,
             tile,
             anchor: tile_rect,
+            frame,
             rect,
             size_dip,
             scale: dock.scale,
-            look,
+            unseen,
             edge: dock.edge,
             keyboard,
             focus,
@@ -798,7 +893,11 @@ impl Panels {
             room_dip,
             across_dip,
             opened: Instant::now(),
+            clicked,
         });
+        if solid.is_none() {
+            read_behind(self.seq, rect, dock.scale);
+        }
         // The window is clipped to one clear pixel before the page is told
         // what to draw: whatever it drew before can't be seen.
         popup::veil(self.hwnd);
@@ -806,10 +905,87 @@ impl Panels {
         // Windows' blur behind can't fade: it comes on once the panel has
         // faded in, and goes as it starts to fade out.
         popups::blur(false);
-        if let Err(err) = popup::place(self.hwnd, rect) {
+        if let Err(err) = popup::place(self.hwnd, frame.window) {
             warn!(%err, "panels: could not place the panel");
         }
         popup::show(self.hwnd);
+        self.wait_for_page();
+        info!(
+            seq = self.seq,
+            ?kind,
+            ?tile,
+            keyboard,
+            focus,
+            "panels: opened"
+        );
+    }
+
+    /// The look the page draws a panel in before the screen behind it has
+    /// been read: the last panel's, most often the same.
+    fn guess(&self) -> GlassLook {
+        self.last_look.unwrap_or_else(|| GlassLook {
+            dark: crate::tone::current().is_dark(),
+            guard: 0,
+        })
+    }
+
+    /// The screen behind panel `seq`, at `rect`, was read. In another look
+    /// than the guess the page draws it once more before any of it shows.
+    fn toned(&mut self, seq: u32, rect: Rect, seen: crate::tone::Seen) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|open| open.seq == seq && open.unseen.is_guess())
+        else {
+            return;
+        };
+        // Solid since: nothing behind it counts any more.
+        let look =
+            crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "panel", seen));
+        self.last_look = Some(look);
+        if open.unseen.was_read(open.opened.elapsed(), look) {
+            debug!(seq, ?look, "panels: another look than the last one");
+            self.publish();
+        }
+        self.reveal_drawn(seq);
+    }
+
+    /// The panel shows now, and what is behind it is still being read:
+    /// guard, in Windows' own tone, reads on anything.
+    fn give_up_reading(&mut self) {
+        let Some((seq, rect, scale)) = self
+            .open
+            .as_ref()
+            .filter(|open| open.unseen.is_guess())
+            .map(|open| (open.seq, open.rect, open.scale))
+        else {
+            return;
+        };
+        warn!(seq, "panels: the screen behind it was not read in time");
+        self.toned(seq, rect, crate::tone::unread(scale, "panel"));
+    }
+
+    /// The page drew panel `seq` in `look`.
+    fn drawn_in(&mut self, seq: u32, look: GlassLook) {
+        if let Some(open) = self.open.as_mut().filter(|open| open.seq == seq) {
+            open.unseen.was_drawn(open.opened.elapsed(), look);
+        }
+    }
+
+    /// Reveals panel `seq` once what is behind it has been read and the
+    /// page has drawn it in the look that takes.
+    fn reveal_drawn(&mut self, seq: u32) {
+        let ready = self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.unseen.may_show());
+        if ready {
+            self.reveal(seq);
+        }
+    }
+
+    /// Reveals the panel as it is if the page doesn't draw it in time.
+    fn wait_for_page(&self) {
         let within = if self.painted {
             DRAWN_WITHIN
         } else {
@@ -825,14 +1001,6 @@ impl Panels {
                 Some(reveal_late),
             )
         };
-        info!(
-            seq = self.seq,
-            ?kind,
-            ?tile,
-            keyboard,
-            focus,
-            "panels: opened"
-        );
     }
 
     /// Tells every window what is open now, at which stage.
@@ -849,11 +1017,15 @@ impl Panels {
                 | Opener::Language => None,
             },
             keyboard: open.keyboard,
-            look: open.look,
+            look: open.unseen.look(),
             edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
             across: Some(whole_dip(open.across_dip)),
+            frame: Some(crate::ipc::PanelFrame {
+                height: open.frame.window.height().max(0).unsigned_abs(),
+                foot: open.frame.foot.max(0).unsigned_abs(),
+            }),
         }));
     }
 
@@ -870,12 +1042,10 @@ impl Panels {
         }
     }
 
-    /// The UI's size for `seq`: placed to it, then revealed (first time)
-    /// or moved in place (it changed while open).
-    fn sized(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some(dock) = crate::dock::geometry() else {
-            return;
-        };
+    /// The UI's size for `seq`: its card is placed to it, then revealed
+    /// (first time), or changes to it in its window over `glide` (it
+    /// changed while open).
+    fn sized(&mut self, seq: u32, size_dip: (f64, f64), glide: Duration) {
         let Some(kind) = self
             .open
             .as_ref()
@@ -896,32 +1066,118 @@ impl Panels {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        if size_dip != open.size_dip {
+        let size = (to_px(size_dip.0, open.scale), to_px(size_dip.1, open.scale));
+        if !open.revealed {
             open.size_dip = size_dip;
-            open.rect = place(
-                dock.edge,
-                dock.glass,
-                dock.monitor,
-                center_of(open.kind, open.anchor, size_dip, open.scale),
-                size_dip,
-                open.scale,
-            );
-            if let Err(err) = popup::place(self.hwnd, open.rect) {
-                warn!(%err, "panels: could not resize the panel");
-            }
-            if open.revealed {
-                popup::round(
-                    self.hwnd,
-                    open.rect.width(),
-                    open.rect.height(),
-                    to_px(RADIUS_DIP, open.scale),
+            if let Some(dock) = crate::dock::geometry() {
+                let placed = place(
+                    dock.edge,
+                    dock.glass,
+                    dock.monitor,
+                    center_of(open.kind, open.anchor, size_dip, open.scale),
+                    size_dip,
+                    open.scale,
                 );
-                self.shadow
-                    .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-                debug!(seq, ?size_dip, "panels: resized");
+                open.frame = PanelFrame::new(dock.edge, open.frame.window, placed);
             }
+            open.rect = open.frame.card(size);
+        } else if size_dip != open.size_dip {
+            open.size_dip = size_dip;
+            let to = open.frame.card(size);
+            let ms = popups::ms(glide);
+            debug!(seq, ?size_dip, glide = ms, "panels: resized");
+            self.go(to, glide);
         }
-        self.reveal(seq);
+        self.reveal_drawn(seq);
+    }
+
+    /// The card on screen goes to `to`, over `glide` or at once.
+    fn go(&mut self, to: Rect, glide: Duration) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        if glide.is_zero() {
+            popup::stop_soon(self.hwnd, GLIDE_TIMER);
+            self.glide = None;
+            open.rect = to;
+            self.follow(true);
+            self.settle_blur();
+            return;
+        }
+        // The page draws every size on the way itself, its rounded edge
+        // too: the clip holds the whole way from the start, so nothing the
+        // page has drawn is cut.
+        let way = open.frame.inside(around(open.rect, to));
+        popup::round_region(self.hwnd, way, to_px(RADIUS_DIP, open.scale));
+        if !popup::glass_follows(self.hwnd) {
+            // Windows 10's blur would fill that whole clip.
+            popups::blur(false);
+        }
+        // The page starts when this call has returned, and what it draws is
+        // on screen a frame or two later. The glass is never the taller of
+        // the two: bare glass past the card's edge shows, a strip of card
+        // whose blur comes a moment later doesn't.
+        let lag = if to.height() > open.rect.height() {
+            GLASS_LAG
+        } else {
+            Duration::ZERO
+        };
+        self.glide = Some(Glide {
+            started: Instant::now() + lag,
+            length: glide,
+            from: open.rect,
+            to,
+        });
+        // SAFETY: a timer on our own window; `glide_step` stops it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                Some(self.hwnd),
+                GLIDE_TIMER,
+                GLIDE_STEP_MS,
+                Some(glide_step),
+            )
+        };
+    }
+
+    /// The glass and the shadow go where the card is; at rest, the clip too.
+    fn follow(&mut self, rest: bool) {
+        let Some(open) = self.open.as_ref() else {
+            return;
+        };
+        let card = open.frame.inside(open.rect);
+        let radius = to_px(RADIUS_DIP, open.scale);
+        if rest {
+            popup::round_at(self.hwnd, card, radius);
+        } else {
+            popup::glass_at(self.hwnd, card, radius);
+        }
+        // As far as the panel's own fade has it.
+        let alpha = match (self.fade, open.stage) {
+            (Some(fade), _) => fade.now().0,
+            (None, PanelStage::Leave) => 0,
+            (None, _) => u8::MAX,
+        };
+        self.shadow.show_faded(
+            self.hwnd,
+            open.rect,
+            RADIUS_DIP,
+            open.scale,
+            open.unseen.look().dark,
+            alpha,
+        );
+    }
+
+    /// Windows' blur comes on once the panel has faded in and, where it
+    /// follows the clip, its card has come to rest.
+    fn settle_blur(&self) {
+        let shown = self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.stage == PanelStage::Show);
+        let gliding = self.glide.is_some() && !popup::glass_follows(self.hwnd);
+        if shown && self.fade.is_none() && !gliding {
+            popups::blur(true);
+        }
     }
 
     /// The page drew panel `seq` (still invisible): the window is clipped
@@ -937,14 +1193,23 @@ impl Panels {
         open.revealed = true;
         open.stage = PanelStage::Show;
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
-        popup::round(
+        popup::round_at(
             self.hwnd,
-            open.rect.width(),
-            open.rect.height(),
+            open.frame.inside(open.rect),
             to_px(RADIUS_DIP, open.scale),
         );
-        let (rect, scale, dark, focus) = (open.rect, open.scale, open.look.dark, open.focus);
-        let (kind, took) = (open.kind, open.opened.elapsed());
+        let (rect, scale, dark, focus) =
+            (open.rect, open.scale, open.unseen.look().dark, open.focus);
+        let kind = open.kind;
+        let (read, page, relooked) = open.unseen.parts();
+        let part = |part: Option<Duration>| part.map_or(-1, popups::whole_ms);
+        let times = (
+            popups::ms(open.clicked.elapsed()),
+            popups::ms(open.opened.saturating_duration_since(open.clicked)),
+            part(read),
+            part(page),
+            relooked,
+        );
         self.shadow
             .show_faded(self.hwnd, rect, RADIUS_DIP, scale, dark, 0);
         self.fade_shadow(FADE_IN, 255);
@@ -952,12 +1217,22 @@ impl Panels {
         if focus {
             take_keyboard(self.hwnd, seq, kind);
         }
-        // From the press to the panel on screen: a press must never look
-        // dead (the bell's list waits for Windows at most 300 ms).
+        // From the click to the panel on screen, `ms`: a press must never
+        // look dead, and nothing in a panel is waited for that takes long.
+        // Its parts (KD-428): `queued` until the panel was opened (another
+        // one fading out counts), and from there, side by side, `read` until
+        // the screen behind it was read and `page` until the page had drawn
+        // it; -1 is never. `relooked`: in another look than the guess, so the
+        // page was asked once more.
+        let (ms, queued, read, page, relooked) = times;
         info!(
             seq,
             ?kind,
-            ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
+            ms,
+            queued,
+            read,
+            page,
+            relooked,
             "panels: shown"
         );
     }
@@ -1024,7 +1299,9 @@ impl Panels {
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
         popup::stop_soon(self.hwnd, LEAVE_TIMER);
         popup::stop_soon(self.hwnd, FADE_TIMER);
+        popup::stop_soon(self.hwnd, GLIDE_TIMER);
         self.fade = None;
+        self.glide = None;
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);

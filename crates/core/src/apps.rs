@@ -109,6 +109,78 @@ pub fn known_aumid(exe: &Path, windows_dir: &Path) -> Option<&'static str> {
     (exe == explorer).then_some(EXPLORER_AUMID)
 }
 
+/// An app of the Start menu that is really a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Folder {
+    /// For the log.
+    pub name: &'static str,
+    /// What `explorer.exe` takes for another window of it, if anything.
+    pub with: Option<&'static str>,
+}
+
+/// The app `aumid` names, if it is really a folder: opened by its AUMID
+/// again, it only shows the window it has (KD-408), so another window is
+/// asked of `explorer.exe`. File Explorer takes nothing, so it opens where
+/// the user has it open, as Win+E does. Every other app opens another window
+/// itself when its AUMID is started again, or has only one (Settings).
+/// Seen on Windows 11's Explorer (build 26100) for the first two; the third
+/// is the same kind of folder.
+#[must_use]
+pub fn folder_app(aumid: &str) -> Option<Folder> {
+    const FOLDERS: [(&str, Folder); 3] = [
+        (
+            EXPLORER_AUMID,
+            Folder {
+                name: "File Explorer",
+                with: None,
+            },
+        ),
+        (
+            "Microsoft.Windows.ControlPanel",
+            Folder {
+                name: "Control Panel",
+                with: Some("/n,shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}"),
+            },
+        ),
+        (
+            "Microsoft.Windows.AdministrativeTools",
+            Folder {
+                name: "Windows Tools",
+                with: Some("/n,shell:::{D20EA4E1-3957-11D2-A40B-0C5020524153}"),
+            },
+        ),
+    ];
+    FOLDERS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(aumid))
+        .map(|&(_, folder)| folder)
+}
+
+/// The folder ([`folder_app`]) that an app started this way is, for another
+/// window of it. A pinned shortcut that opens something of its own keeps its
+/// way, also where it carries File Explorer's AUMID: one to another program
+/// or folder (Projects), or to `<Windows>\explorer.exe` with arguments
+/// (`has_arguments`, asked only for that one). Without arguments that is
+/// File Explorer itself, as is a shortcut that names no target.
+#[must_use]
+pub fn opens_folder(
+    launch: Option<&Launch>,
+    identity: &Identity,
+    windows_dir: &Path,
+    has_arguments: impl FnOnce(&Path) -> bool,
+) -> Option<Folder> {
+    let by_launch = match (launch, &identity.exe) {
+        (Some(Launch::Shortcut { path }), Some(target))
+            if known_aumid(target, windows_dir).is_none() || has_arguments(path) =>
+        {
+            return None;
+        }
+        (Some(Launch::AppsFolder { aumid }), _) => Some(aumid),
+        _ => None,
+    };
+    folder_app(identity.aumid.as_ref().or(by_launch)?)
+}
+
 /// Whether the dock shows a window that has no title, as the taskbar does:
 /// minimised, it couldn't be reached any other way. Not Windows' own: its
 /// panes over the desktop have none, and a folder always has one. Nor the
@@ -722,6 +794,91 @@ mod tests {
         assert!(!exe(r"C:\Users\A\AppData\Local\Figma\a\b\Figma.exe").belongs_to(&figma));
         // A program next to the launcher's folder, not in it.
         assert!(!exe(r"C:\Users\A\AppData\Local\FigmaX\Figma.exe").belongs_to(&figma));
+    }
+
+    #[test]
+    fn only_folders_need_explorer_for_another_window() {
+        // As Win+E: where the user has File Explorer open.
+        let explorer = folder_app(EXPLORER_AUMID);
+        assert_eq!(explorer.map(|folder| folder.with), Some(None));
+        assert_eq!(folder_app("microsoft.windows.explorer"), explorer);
+        for (id, name, place) in [
+            (
+                "ControlPanel",
+                "Control Panel",
+                "26EE0668-A00A-44D7-9371-BEB064C98683",
+            ),
+            (
+                "AdministrativeTools",
+                "Windows Tools",
+                "D20EA4E1-3957-11D2-A40B-0C5020524153",
+            ),
+        ] {
+            let with = format!("/n,shell:::{{{place}}}");
+            let folder = folder_app(&format!("Microsoft.Windows.{id}"));
+            assert_eq!(folder.map(|folder| folder.name), Some(name));
+            assert_eq!(folder.and_then(|folder| folder.with), Some(with.as_str()));
+        }
+        // Tried on Windows too: these open another window by their id
+        // (Settings has only one). This PC wasn't in that PC's list.
+        for app in [
+            "Microsoft.Windows.Computer",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\mspaint.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\win32calc.exe",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "MSEdge",
+            "",
+        ] {
+            assert_eq!(folder_app(app), None, "{app}");
+        }
+    }
+
+    #[test]
+    fn a_pinned_folder_of_the_users_own_keeps_its_way() {
+        let shortcut = Launch::Shortcut {
+            path: r"C:\Pins\Any.lnk".into(),
+        };
+        let own = |aumid: Option<&str>, target: Option<&str>| Identity {
+            aumid: aumid.map(str::to_owned),
+            exe: target.map(PathBuf::from),
+        };
+        let folder = |launch: &Launch, identity: &Identity, arguments: bool| {
+            let launch = Some(launch);
+            let windows = Path::new(r"C:\WINDOWS");
+            opens_folder(launch, identity, windows, |_| arguments).map(|folder| folder.name)
+        };
+        // Windows' own pin, the same from the Start menu's list, and its
+        // windows with nothing pinned.
+        let explorer = Some(EXPLORER_AUMID);
+        let listed = Launch::AppsFolder {
+            aumid: EXPLORER_AUMID.into(),
+        };
+        let program = Launch::Exe {
+            path: r"C:\Windows\explorer.exe".into(),
+        };
+        let windows = own(explorer, Some(r"C:\Windows\explorer.exe"));
+        for (launch, identity) in [
+            // Whatever its shortcut names on this version of Windows.
+            (&shortcut, &own(explorer, None)),
+            (&shortcut, &windows),
+            (&listed, &own(explorer, None)),
+            (&listed, &own(None, None)),
+            (&listed, &windows),
+            (&program, &windows),
+        ] {
+            assert_eq!(folder(launch, identity, false), Some("File Explorer"));
+        }
+        // To another folder or program, and to Explorer with a folder.
+        for aumid in [explorer, None] {
+            for target in [r"D:\Projects", r"C:\Tools\explorer.exe"] {
+                let to = own(aumid, Some(target));
+                assert_eq!(folder(&shortcut, &to, false), None, "{target}");
+            }
+            let to = own(aumid, Some(r"C:\Windows\explorer.exe"));
+            assert_eq!(folder(&shortcut, &to, true), None);
+        }
     }
 
     #[test]
