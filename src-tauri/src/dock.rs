@@ -1052,6 +1052,7 @@ impl DockController {
         crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
         crate::widgets::sight_changed(Change::Fullscreen(open));
         if open {
+            crate::panel::edit_put_away("a full-screen app opened");
             self.step_back();
             self.show_shadow();
         } else {
@@ -1429,6 +1430,7 @@ impl DockController {
             ShellEvent::Locked(locked) => {
                 if locked {
                     crate::keep_awake::locked();
+                    crate::panel::edit_put_away("the PC is locked");
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
                 crate::widgets::sight_changed(Change::Locked(locked));

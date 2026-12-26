@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-put"
+description = "Enables the edit_put command without any pre-configured scope."
+commands.allow = ["edit_put"]
+
+[[permission]]
+identifier = "deny-edit-put"
+description = "Denies the edit_put command without any pre-configured scope."
+commands.deny = ["edit_put"]

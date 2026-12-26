@@ -1,0 +1,240 @@
+{
+  "version": 19,
+  "taskbar": {
+    "mode": "full"
+  },
+  "dock": {
+    "edge": "left",
+    "size": "l",
+    "reserveSpace": false,
+    "clockSeconds": true,
+    "trayOrder": [
+      "clock",
+      "sound",
+      "wifi",
+      "battery"
+    ],
+    "hide": "inTheWay",
+    "lastHide": "inTheWay"
+  },
+  "apps": {
+    "pinned": [
+      {
+        "name": "File Explorer",
+        "identity": {
+          "aumid": "Microsoft.Windows.Explorer"
+        },
+        "launch": {
+          "kind": "appsFolder",
+          "aumid": "Microsoft.Windows.Explorer"
+        }
+      },
+      {
+        "name": "Notepad",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\notepad.exe"
+        },
+        "launch": {
+          "kind": "exe",
+          "path": "C:\\Windows\\System32\\notepad.exe"
+        }
+      },
+      {
+        "name": "Paint",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\mspaint.exe"
+        },
+        "launch": {
+          "kind": "shortcut",
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+        }
+      }
+    ],
+    "importedTaskbarPins": true
+  },
+  "trayIcons": {
+    "shown": [],
+    "hidden": []
+  },
+  "widgets": {
+    "items": [
+      {
+        "id": 5,
+        "kind": "cpu",
+        "size": "M",
+        "x": 1552,
+        "y": 24
+      },
+      {
+        "id": 6,
+        "kind": "clock",
+        "size": "M",
+        "x": 1552,
+        "y": 204
+      },
+      {
+        "id": 8,
+        "kind": "weather",
+        "size": "M",
+        "x": -1,
+        "y": -1
+      }
+    ],
+    "dock": [
+      5,
+      8,
+      6
+    ],
+    "waiting": [
+      8
+    ],
+    "above": 9
+  },
+  "takenOut": [
+    {
+      "id": 7,
+      "kind": "quickNote"
+    },
+    {
+      "id": 9,
+      "kind": "todos"
+    }
+  ],
+  "keepAwake": {
+    "minutes": 120,
+    "screenOn": false,
+    "pluggedOnly": true,
+    "stopOnLock": false
+  },
+  "shortcuts": {
+    "altTab": true
+  },
+  "updates": {
+    "check": false
+  },
+  "glass": {
+    "style": "frost",
+    "tone": "dark"
+  },
+  "scenes": {
+    "on": "stream",
+    "keys": true,
+    "games": false,
+    "back": {
+      "to": "focus"
+    },
+    "desktop": {
+      "pinned": [
+        {
+          "name": "File Explorer",
+          "identity": {
+            "aumid": "Microsoft.Windows.Explorer"
+          },
+          "launch": {
+            "kind": "appsFolder",
+            "aumid": "Microsoft.Windows.Explorer"
+          }
+        },
+        {
+          "name": "Notepad",
+          "identity": {
+            "exe": "C:\\Windows\\System32\\notepad.exe"
+          },
+          "launch": {
+            "kind": "exe",
+            "path": "C:\\Windows\\System32\\notepad.exe"
+          }
+        },
+        {
+          "name": "Paint",
+          "identity": {
+            "exe": "C:\\Windows\\System32\\mspaint.exe"
+          },
+          "launch": {
+            "kind": "shortcut",
+            "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+          }
+        }
+      ],
+      "widgets": {
+        "items": [
+          {
+            "id": 1,
+            "kind": "date",
+            "size": "M",
+            "x": 40,
+            "y": 40
+          },
+          {
+            "id": 2,
+            "kind": "analogClock",
+            "size": "S",
+            "x": 40,
+            "y": 260
+          }
+        ],
+        "dock": [
+          2
+        ]
+      }
+    },
+    "quietOff": true,
+    "scenes": {
+      "focus": {
+        "set": {
+          "pinned": [
+            {
+              "name": "File Explorer",
+              "identity": {
+                "aumid": "Microsoft.Windows.Explorer"
+              },
+              "launch": {
+                "kind": "appsFolder",
+                "aumid": "Microsoft.Windows.Explorer"
+              }
+            }
+          ],
+          "widgets": {
+            "items": [
+              {
+                "id": 3,
+                "kind": "focus",
+                "size": "M",
+                "x": 1552,
+                "y": 24
+              },
+              {
+                "id": 4,
+                "kind": "nextEvent",
+                "size": "M",
+                "x": 1552,
+                "y": 204
+              }
+            ],
+            "dock": [
+              3
+            ],
+            "above": 2
+          }
+        },
+        "quiet": true,
+        "when": {
+          "kind": "time",
+          "from": 540,
+          "to": 1020
+        }
+      }
+    }
+  },
+  "wallpapers": {
+    "picks": {
+      "focus": {
+        "library": "focus/reeds"
+      },
+      "night": "folder"
+    },
+    "folder": "C:\\Users\\Sam\\Pictures\\Walks",
+    "every": "hour",
+    "shuffle": true
+  }
+}

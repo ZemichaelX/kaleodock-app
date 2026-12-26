@@ -1056,6 +1056,35 @@ export const commands = {
 	 */
 	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
 	/**
+	 *  What the panel shows; `null` while it is closed. Main thread, where the
+	 *  widgets live, as all of these.
+	 */
+	editView: (options?: InvokeOptions) => __TAURI_INVOKE<EditView_Serialize | null>("edit_view", undefined, options),
+	/**
+	 *  A tile of the panel goes into the dock (`on`) or out of it. `to`: at
+	 *  that place among the dock's apps, or among its widgets; without one an
+	 *  app goes behind the last pinned one and a widget behind the last widget.
+	 */
+	editPut: (tile: EditTile, on: boolean, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_put", { tile, on, to }, options),
+	/**  The minus on an app or a widget in the dock. */
+	editTakeOut: (item: EditItem, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_take_out", { item }, options),
+	/**
+	 *  A drag of a widget's tile in the dock ended: it goes to place `to` among
+	 *  the tiles, or nothing moves.
+	 */
+	editMoveWidget: (id: number, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_move_widget", { id, to }, options),
+	/**  Undo: the last change to this dock since the panel opened is taken back. */
+	editUndo: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_undo", undefined, options),
+	/**
+	 *  A tile is dragged out of the panel, the pointer at `x`, `y` physical
+	 *  pixels in its window.
+	 */
+	editDrag: (tile: EditTile, x: number, y: number, step: EditDragStep, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_drag", { tile, x, y, step }, options),
+	/**  The keyboard goes on from the panel to the dock, or back. */
+	editKeys: (toDock: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_keys", { toDock }, options),
+	/**  Esc in the dock while it is edited: the panel closes. */
+	editClose: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_close", undefined, options),
+	/**
 	 *  The settings as they are saved; then the page follows
 	 *  [`SettingsChanged`]. `None` if the file can't be read now.
 	 */
@@ -1156,6 +1185,8 @@ export const events = {
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
+	editChanged: makeEvent<EditChanged, EditChanged>("edit-changed"),
+	editDragged: makeEvent<EditDragged_Serialize, EditDragged_Deserialize>("edit-dragged"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -2147,6 +2178,136 @@ export type DragPlace = {
  *  told, once as the file comes over it.
  */
 export type DropPlacesAsked = null;
+
+/**  An app that is in the dock or can be. */
+export type EditApp = {
+	/**  The same whether it is in the dock or not. */
+	id: string,
+	name: string,
+	/**
+	 *  The key of its icon: the dock's own, or one to ask for with
+	 *  `searchIcons`.
+	 */
+	icon: string,
+	/**  In the dock to stay. One that only runs isn't. */
+	pinned: boolean,
+};
+
+/**  What [`edit_view`] says is another now. */
+export type EditChanged = null;
+
+/**  How far a drag of a tile out of the panel is. */
+export type EditDragStep = "moved" | "dropped" | 
+/**  Esc, or Windows took the pointer: nothing changes. */
+"cancelled";
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged = EditDragged_Serialize | EditDragged_Deserialize;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Deserialize = EditOver_Deserialize | null;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Serialize = EditOver_Serialize | null;
+
+/**  Something in the dock with a minus. */
+export type EditItem = { type: "app"; key: string } | { type: "widget"; id: number };
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver = EditOver_Serialize | EditOver_Deserialize;
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Deserialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name?: string | null,
+	icon?: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key?: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Serialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name: string | null,
+	icon: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**  A tile of the panel. */
+export type EditTile = { type: "app"; id: string } | { type: "widget"; kind: WidgetKind };
+
+/**  What the panel shows. */
+export type EditView = EditView_Serialize | EditView_Deserialize;
+
+/**  What the panel shows. */
+export type EditView_Deserialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene?: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
+
+/**  What the panel shows. */
+export type EditView_Serialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {
@@ -4790,7 +4951,9 @@ export type PanelKind =
  *  The keyboard layouts (Figma "Language flyout" 462:27482), from the
  *  tray's language tile.
  */
-"language";
+"language" | 
+/**  Edit dock (KD-417), from the dock's own menu. */
+"edit";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -6067,6 +6230,12 @@ export type SwitcherView_Serialize = {
 	look: GlassLook,
 };
 
+/**  A widget that was only in the dock and was taken out of it. */
+export type TakenOutWidget = {
+	id: number,
+	kind: WidgetKind,
+};
+
 /**
  *  The PC's clock or its time zone was set: every page works its times out
  *  again.
@@ -6796,10 +6965,17 @@ export type WidgetsView_Deserialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.
@@ -6822,10 +6998,17 @@ export type WidgetsView_Serialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.

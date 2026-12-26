@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-take-out"
+description = "Enables the edit_take_out command without any pre-configured scope."
+commands.allow = ["edit_take_out"]
+
+[[permission]]
+identifier = "deny-edit-take-out"
+description = "Denies the edit_take_out command without any pre-configured scope."
+commands.deny = ["edit_take_out"]

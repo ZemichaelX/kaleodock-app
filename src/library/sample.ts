@@ -892,7 +892,7 @@ export function sampleDock(
         dock: [PREVIEW_ID],
         held: [],
         waiting: [],
-        away: [],
+        away: [], takenOut: [],
         forget: true,
       }),
     onWidgets: unheard,
