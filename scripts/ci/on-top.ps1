@@ -1,8 +1,16 @@
 # The dock keeps its place on top of the plain windows (KD-405), on real
-# Windows. On the owner's PC it lay under Paint while its log said that it
-# stays on top; what had taken its place away isn't known. So this check
-# takes it away itself, the way any program can (SetWindowPos with
-# HWND_NOTOPMOST), and looks at what Windows says is at the dock's place:
+# Windows. On the owner's PC it came in under a maximised window. With "Hide the dock automatically: Always" the
+# dock keeps no room, a maximised window fills the whole screen, Windows
+# calls that busy, and the dock stepped back as for a game and came in
+# under the window. The runner's Windows never says busy there, so the test
+# build gives that answer itself (shell=busy):
+#
+# - busy said over a maximised window that draws its own title bar, the
+#   dock hidden: it comes in at the screen's edge over that window;
+#
+# and the net under it: the check takes the dock's place away itself, the
+# way any program can (SetWindowPos with HWND_NOTOPMOST), and looks at what
+# Windows says is at the dock's place:
 #
 # - a plain window clicked over the dock;
 # - the same after a clear window over the whole screen came and went;
@@ -13,10 +21,11 @@
 #   says so once and rests, and a reveal still brings it in on top;
 # - an open menu stays over the dock as the dock takes its place back.
 #
-# -Expect caught runs the test build with the fault put back (on-top-once:
-# the dock asks once and never looks) and passes only if every case it
-# judged went red. A case this PC can't set up is NOT JUDGED, which is not
-# a pass: either run fails for it, and the last line names them.
+# -Expect caught runs the test build with the faults put back (on-top-once:
+# the dock asks once and never looks, and busy counts over a maximised
+# window) and passes only if every case it judged went red. A case this PC
+# can't set up is NOT JUDGED, which is not a pass: either run fails for it,
+# and the last line names them.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -36,6 +45,9 @@ public static class Order {
     public static bool TakePlace(IntPtr dock) { return SetWindowPos(dock, new IntPtr(-2), 0, 0, 0, 0, 0x13); }
     // GWL_EXSTYLE, WS_EX_TOPMOST.
     public static bool Topmost(IntPtr hwnd) { return (GetWindowLongW(hwnd, -20) & 0x8) != 0; }
+    // GWL_STYLE.
+    public static uint StyleOf(IntPtr hwnd) { return unchecked((uint)GetWindowLongW(hwnd, -16)); }
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
 }
 }
 '@
@@ -202,6 +214,45 @@ function Test-Reveal($Plain, $At) {
     Judge $case $At 'on top of it'
 }
 
+# The owner's case (KD-405). Starts the dock itself, with the window
+# already there, and leaves it running in $script:run.
+function Test-Busy([string]$Bench, [string]$Scenario, $At) {
+    $case = 'Windows says busy over a maximised window with its own title bar'
+    $pwsh = (Get-Process -Id $PID).Path
+    $app = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'frame'
+    try {
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the maximised window' -Condition {
+                $script:made = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI over all')
+                $script:made -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:made)
+            } | Out-Null
+        } catch { Skip $case "the maximised window did not come up: $_"; return }
+        $hwnd = $script:made
+        $from = Get-LogLength
+        $script:run = Start-Dock $Bench "$Scenario,shell=busy"
+        # Past start-up, the first hide and the looks for a full-screen app.
+        Start-Sleep -Seconds 5
+        $style = [KaleoCi.Order]::StyleOf($hwnd)
+        $box = Get-FrameBounds $hwnd
+        $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+        $whole = Get-WindowRect $hwnd
+        Write-Host ("  the window: style 0x{0:x8}, maximised {1}, seen at {2},{3}-{4},{5}, its box {6},{7}-{8},{9}, on {10} x {11}" -f $style, [KaleoCi.Order]::IsZoomed($hwnd), $box.Left, $box.Top, $box.Right, $box.Bottom, $whole.Left, $whole.Top, $whole.Right, $whole.Bottom, $w, $h)
+        # WS_THICKFRAME without all of WS_CAPTION, over the whole screen.
+        $staged = [KaleoCi.Order]::IsZoomed($hwnd) -and ($style -band 0x40000) -ne 0 -and ($style -band 0xC00000) -ne 0xC00000 -and
+            $box.Left -le 0 -and $box.Top -le 0 -and $box.Right -ge $w -and $box.Bottom -ge $h
+        if (-not $staged) { Skip $case 'this PC did not make the window as meant (the line above)'; return }
+        if (-not (Wait-Hidden $At)) { Skip $case 'the dock did not hide by itself'; return }
+        if ((Get-WindowAtPoint $At.X $At.Y) -ne $hwnd) { Skip $case "the maximised window is not at the dock's place"; return }
+        if (@(Get-Lines $from "Windows' word on full screen is given").Count -eq 0) { Skip $case 'the test build did not give the answer busy'; return }
+        Send-PointerTo $At.X ($h - 1)
+        Judge $case $At 'on top of it, and a click there reaches it'
+        foreach ($line in @(Get-Lines $from 'asked again whether an app has the whole screen') | Select-Object -Last 2) { Write-Host "  the dock's log: $("$line".Trim())" }
+    } finally {
+        if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+        Send-PointerTo 100 60
+    }
+}
+
 function Test-Fight($Plain, $At) {
     $case = 'its place taken again and again'
     if (-not (Wait-Hidden $At)) { Skip $case 'the dock did not hide by itself'; return }
@@ -260,7 +311,11 @@ try {
     Start-Sleep -Seconds 4
     Test-Reveal $plain $at
     if ($Expect -eq 'clean') { Test-Fight $plain $at }
-    if ($run.Process.HasExited) { $script:red.Add('the dock ended'); Say 'FAIL' 'the dock' 'it ended during the check' }
+    [void][KaleoCi.Native]::ShowWindow($plain.MainWindowHandle, 6)
+    Stop-Dock $bench $run.Process
+    $run = $null
+    Test-Busy $bench $scenario $at
+    if ($run -and $run.Process.HasExited) { $script:red.Add('the dock ended'); Say 'FAIL' 'the dock' 'it ended during the check' }
 } finally {
     Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log | $_" }
     if ($plain -and -not $plain.HasExited) { Stop-Process -Id $plain.Id -Force -ErrorAction SilentlyContinue }
