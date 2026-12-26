@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
-use crate::apps::{Identity, Launch, PinnedApp, folder_app};
+use crate::apps::{Identity, Launch, PinnedApp, opens_folder};
 use crate::outside;
 use crate::taskband::{is_packaged_aumid, packaged_aumids, pinned_id_lists};
 
@@ -459,15 +459,10 @@ pub fn launch(
     last
 }
 
-/// Opens another window of an app that is really a folder ([`folder_app`]).
+/// Opens another window of an app that is really a folder ([`opens_folder`]).
 /// `false`: it isn't one, or that didn't work.
 fn open_another_folder(launch: Option<&Launch>, identity: &Identity) -> bool {
-    let pinned = match launch {
-        Some(Launch::AppsFolder { aumid }) => Some(aumid),
-        _ => None,
-    };
-    let folder = identity.aumid.as_ref().or(pinned);
-    let Some(folder) = folder.and_then(|aumid| folder_app(aumid)) else {
+    let Some(folder) = opens_folder(launch, identity) else {
         return false;
     };
     let Some(windows) = windows_folder() else {

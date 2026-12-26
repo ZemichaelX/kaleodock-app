@@ -275,7 +275,8 @@ Notes, row by row:
   Tools are folders to Windows. Started again by their app id they only
   show the window they have, so another window of theirs is asked of
   `explorer.exe` (`apps::folder_app`, KD-408). File Explorer's opens
-  where the user has it open, as Win+E does. Settings has one window, as
+  where the user has it open, as Win+E does. A pinned shortcut to a folder
+  of the user's own opens that folder, as before. Settings has one window, as
   in Windows. Scenario `explorer-new-window`.
 - **A window that closes as the click lands**: if the app showed windows
   when it was clicked and has none by the time the click is handled, the
