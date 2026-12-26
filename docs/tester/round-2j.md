@@ -1255,3 +1255,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 - **KD-405, partly shown:** seven times Windows said busy for a clear window over the screen, the dock stayed on top each time, and the edge brought it 16 times. Not shown: F11 and the two films.
 - **KD-428, first real numbers, without its mend:** hidden icons 114, Wi-Fi 184, battery 73, notifications 145, 72, 68 ms. The first opening of each kind is the slow one.
 - **KD-404** (the dock over a dark window) isn't in this log; the owner's own look decides it.
+
+**26 December, 15:55: the evening branch stands at 438733a4, compared and built for Windows, right.** d4713421 plus KD-419 (77b9b009) and the settings check, nothing else. Lane 3's two pieces and the wallpaper text (KD-422) are still to come.
