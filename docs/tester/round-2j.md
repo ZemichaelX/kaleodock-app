@@ -1445,3 +1445,9 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - **KD-467:** my five points are mended on 9a2abae; the second look comes on the head that has the orchestrator's four as well.
 
 **26 December, 19:58: KD-471, the call is mended** (ca060502, [#476](https://github.com/ZemichaelX/kaleodock-app/pull/476), run 51978257483). On Windows Kaleo now finds all 11 icons at the first question, hears of a new one and of its going; the old code got no answer in the same job. **Not passed yet:** the pictures of the widgets and the dock come with the second try build, 51978301638. To look at there: a patch just under the lowest icon name, as a place reaches two lines further down than the name does.
+
+**26 December, 20:20: the Island on Windows, run 51976023189, on the first try build.** Pointer checks green. Stepping aside: 31 passed, 2 red, 4 not judged. Look: 11 passed, 2 not judged.
+- **Looks broken:** the open Island over the desktop, with Firefox's icon and name running through the timer. A real PC shows that too on that build. The mend (d3416193) is in the second build; the same place is looked at there.
+- The two reds are the check's own by the log: the song came while "opened just now" still stood. **So a song that starts is NOT JUDGED on Windows,** with or without the pointer resting there. Pause and play again is judged and right: the Island came back, stood 4.2 s and went once.
+- Win+D green, but the window there was really minimised, so #460's fault wasn't made. Not judged for that (line 105).
+- KD-473 can happen on a real PC, says lane 2; mend [#478](https://github.com/ZemichaelX/kaleodock-app/pull/478), to read tomorrow, not in the second build.
