@@ -1,0 +1,16 @@
+# Measuring text on every background: the first try
+
+Prototype for the launch rule "text must be readable on every background". The real one becomes a step of `scripts/ci/look-round.ps1`. Boxes were set by hand on pictures of run 51976130912 (JPEG from the log). No picture is in this repo: they show the real wallpapers.
+
+| Text | Worst contrast | What lies behind stands out | Wanted |
+|---|---|---|---|
+| Dark Island closed over icons, song | 1.4 | | red |
+| Dark Island closed over icons, artist | 1.7 | | red |
+| App menu, "Pin to dock" over "notes 70" | 7.9 | 1.9 | red |
+| App menu, "Close all 2 windows" over a folder | not measured | 1.7 | |
+| Widget texts over icons, with their cover (8) | 14.5 or more | 1.1 or less | green |
+| Widget texts over the empty desktop (7) | 15.3 or more | | green |
+
+- **Worst contrast** (`measure.py`): the text's ink against the pixels right beside its letters, in the worst stretch one line height wide. Limit 4.5, for icons and large text 3.
+- **What lies behind stands out** (`behind.py`): a second picture of the same place without Kaleo shows where names and icon edges are; in the first picture they are held against their own surroundings. A name in the other tone than the text has good contrast and still runs through the letters, so contrast alone passes "Pin to dock". Proposed limit 1.3, the app's own for a covered name (`NAME_COVER`).
+- **Glass over the bare desktop**: how far a spot has gone from the wallpaper's colour to the glass's. Light Clear widgets: 9 to 11 % on open glass, 100 % on the patches behind the texts. Limit 30 %.
