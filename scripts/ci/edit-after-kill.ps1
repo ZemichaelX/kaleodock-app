@@ -131,9 +131,14 @@ function Invoke-Press([string]$Name, [bool]$WaitsForPage) {
         $pressAt = Get-LogLength
         Send-Button $LeftDown
         Send-Button $LeftUp
-        while (-not (Test-PanelOpen) -and $pressed.ElapsedMilliseconds -lt 5000) { [Threading.Thread]::Sleep(1) }
-        $came = Test-PanelOpen
-        $took = $pressed.ElapsedMilliseconds
+        # One look can say "there" for a moment while the window is being got
+        # ready (run 52010264370: 0.1 s after the press, 0.3 s before the app
+        # showed the panel), so it counts once the app says it too.
+        $came = $false
+        while (-not $came -and $pressed.ElapsedMilliseconds -lt 5000) {
+            if (Test-PanelOpen) { $took = $pressed.ElapsedMilliseconds; $came = (Read-LogSince $pressAt) -match 'panels: shown.* kind=Edit\b' -and (Test-PanelOpen) }
+            [Threading.Thread]::Sleep(1)
+        }
         if (-not $came) { Save-Bitmap (Get-Screen) "$Name-5-s-after" }
         Start-Sleep -Milliseconds 300
     } finally { $seen = $watch.Stop() }
