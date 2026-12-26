@@ -71,6 +71,14 @@ on:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
         default: false
+      songs:
+        description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
+        type: boolean
+        default: false
+      look_round:
+        description: "Only this: the look round, pictures of every Scene in Light and Dark after each event, with a finished run's installer. That run's id"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -78,8 +86,8 @@ concurrency:
   # So has a run on Windows 10's kind of shell, and its facts-only run
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
-  # the installer from, and each of the other two that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}
+  # the installer from, and each of the others that run alone.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.look_round && format('-look-round-{0}', inputs.look_round) || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -109,7 +117,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -171,7 +179,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -212,6 +220,9 @@ jobs:
           # The license job's stand-in for the site: a test key, never the owner's.
           cargo build --release -p kaleo-core --example license_server --features signing
           Copy-Item target/release/examples/license_server.exe bench-build/license-server.exe
+          # A player that publishes songs as songs.ps1 tells it.
+          cargo build --release -p kaleo-core --example song_player --features player
+          Copy-Item target/release/examples/song_player.exe bench-build/song-player.exe
           New-Item -ItemType Directory -Force symbols/bench | Out-Null
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
@@ -280,7 +291,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -596,6 +607,52 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  songs:
+    # What the Island, the dock's tile and the desktop widget show is the
+    # song that plays, within 1 s and never an older one, whatever Windows'
+    # word about it does: late, missing, the session replaced, a second
+    # player (songs.ps1, KD-420). A player of our own publishes the songs;
+    # no sound. Only when asked for (`songs`), never by a push to `next`.
+    name: Songs (the one that plays is the one that is shown)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.songs && !inputs.design_only }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Publish songs, and read what the dock shows
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/songs.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/songs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: songs
+          path: |
+            ${{ runner.temp }}/songs/
+            !${{ runner.temp }}/songs/*.exe
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 300 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   clipboard:
     # Copied texts stay in memory: a marker is copied with the widget out,
     # then looked for in every file of the data folder (clipboard.ps1).
@@ -830,7 +887,7 @@ jobs:
     needs: windows
     if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
-    timeout-minutes: 85
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -860,7 +917,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/matrix-asked-stalls.txt"
 
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
@@ -881,11 +938,65 @@ jobs:
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
+      # KD-404's check first: it is the one the owner's next build waits on,
+      # and it leaves the settings as it found them for the 20-times cases.
+      - name: The dock over a dark and a light window (Hide on Always and When a window is in the way)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
       - name: Windows over the dock, off it, maximised and minimised
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  edit-dock:
+    # The film of docs/edit-dock-and-alt-tab.md: every step of Edit dock with
+    # the real mouse and keys, every frame judged, and its pictures in Dark
+    # and Light at 125% (edit-dock.ps1).
+    name: Edit dock (filmed, every frame judged)
+    needs: windows
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Open, add, drag, take out, undo, Done, restart
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/edit-dock.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-dock"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edit-dock
+          path: ${{ runner.temp }}/edit-dock/
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
@@ -984,6 +1095,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock that never looks whether it is on top (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build keeps its place on top of the plain windows (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1499,7 +1624,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1577,6 +1702,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100 -AskedStalls "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
+      - name: The Island steps aside for a window and comes when called (KD-419)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-aside.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/aside"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1796,6 +1927,23 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      # The same script's steps, with Enter for the owner's hands.
+      - name: The owner's memory check, step by step (memory.ps1 -Steps, shortened)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $out = "`n`n`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 -SweptFor 5 2>&1 | Out-String
+          Write-Host $out
+          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
+          if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }
+          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory step by step, as the owner used it (KD-406)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-steps.ps1 -Installer $installer
       - name: Memory with widgets waiting for room
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1894,6 +2042,66 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  # Start the workflow by hand with look_round = the id of a finished run:
+  # that very installer on a desk like a real one, a picture of the whole
+  # screen after each event in every Scene, in Light and Dark, and once
+  # beside Windows' own (scripts/ci/look-round.ps1). It judges nothing: KD
+  # Tester looks at the pictures. Red: a picture could not be taken.
+  look-round:
+    name: Look round (${{ matrix.name }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the player, from the run named in look_round.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "light 1", tone: light, scenes: "desktop,focus,game,stream" }
+          - { name: "light 2", tone: light, scenes: "chill,night,code,create" }
+          - { name: "dark 1", tone: dark, scenes: "desktop,focus,game,stream" }
+          - { name: "dark 2", tone: dark, scenes: "chill,night,code,create" }
+          - { name: "Auto, and the four glasses", tone: auto, scenes: "desktop,focus,game,stream,chill,night,code,create" }
+          - { name: "beside Windows", tone: light, scenes: beside }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: Take the pictures
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+          TONE: ${{ matrix.tone }}
+          SCENES: ${{ matrix.scenes }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          $round = @{ Installer = $installer; BenchDir = (Resolve-Path bench-build).Path; OutDir = "$env:RUNNER_TEMP/look-round" }
+          if ($env:SCENES -eq 'beside') { $round.Beside = $true } else { $round.Tone = $env:TONE; $round.Scenes = $env:SCENES }
+          ./scripts/ci/look-round.ps1 @round
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-round-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/look-round/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
 
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
