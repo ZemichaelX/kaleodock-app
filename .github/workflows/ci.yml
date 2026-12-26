@@ -1245,6 +1245,20 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
+      - name: The check sees the dock whose page misses a pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build comes out for every pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
