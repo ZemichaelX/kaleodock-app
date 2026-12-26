@@ -296,7 +296,10 @@ fn picked(kept: &Kept) {
 
 fn glass_look(kept: &Kept) -> IslandGlass {
     let look = kept.look();
-    let names = crate::glass::with_icons(|icons| kept.names(&by(), icons));
+    // Read before: `with_icons` holds the glass's lock, and `by` takes it
+    // too. Inside, the main thread waited on itself for good.
+    let by = by();
+    let names = crate::glass::with_icons(|icons| kept.names(&by, icons));
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
