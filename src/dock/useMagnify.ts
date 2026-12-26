@@ -46,6 +46,8 @@ interface Magnify {
 interface Motion {
   /** Pointer position along the list, in CSS px; null when it has left. */
   pointer: number | null;
+  /** The same pointer in the window, for `onRest`. */
+  at: { x: number; y: number } | null;
   /** Each slot's spring, by its `data-slot` key, so a slot added or
    * removed never takes over its neighbour's motion. */
   springs: Map<string, Spring>;
@@ -198,16 +200,19 @@ function advance(
  * React render per frame), and stops when every slot is at rest.
  * `vertical`: the dock is on the left or right edge. The list must be the
  * slots' offset parent (positioned). `raise`, when given, is told where
- * the magnified icons are on every frame.
+ * the magnified icons are on every frame. `onRest`, when given, is told
+ * once all of them rest under a pointer that is still here, and where it is.
  */
 export function useMagnify(
   list: RefObject<HTMLElement | null>,
   vertical: boolean,
   enabled: boolean,
   raise: Raise | null = null,
+  onRest: ((x: number, y: number) => void) | null = null,
 ): Magnify {
   const motion = useRef<Motion>({
     pointer: null,
+    at: null,
     springs: new Map(),
     frame: null,
     last: 0,
@@ -222,9 +227,12 @@ export function useMagnify(
     const state = motion.current;
     loop.current = (now) => {
       const element = list.current;
-      return element !== null && advance(state, element, vertical, now, enabled, raise);
+      if (element === null) return false;
+      const moving = advance(state, element, vertical, now, enabled, raise);
+      if (!moving && state.at && !state.drag) onRest?.(state.at.x, state.at.y);
+      return moving;
     };
-  }, [list, vertical, enabled, raise]);
+  }, [list, vertical, enabled, raise, onRest]);
 
   useEffect(() => {
     const state = motion.current;
@@ -253,6 +261,7 @@ export function useMagnify(
       if (!enabled || !element) return;
       const box = element.getBoundingClientRect();
       motion.current.pointer = vertical ? event.clientY - box.top : event.clientX - box.left;
+      motion.current.at = { x: event.clientX, y: event.clientY };
       run();
     },
     [enabled, list, run, vertical],
@@ -260,6 +269,7 @@ export function useMagnify(
 
   const onPointerLeave = useCallback(() => {
     motion.current.pointer = null;
+    motion.current.at = null;
     if (enabled) run();
   }, [enabled, run]);
 

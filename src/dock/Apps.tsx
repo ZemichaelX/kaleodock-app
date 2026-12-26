@@ -332,14 +332,28 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
     void core.reportMotion(reduced);
   }, [core, reduced]);
   const raise = useMemo(() => (onRaised ? { edge, report: onRaised } : null), [edge, onRaised]);
-  const magnify = useMagnify(list, vertical, !reduced, raise);
-  const { refresh, setDrag, carry, onPointerLeave: settle } = magnify;
   const preview = usePreviewTrigger(core);
+  const editing = useEditing();
+  // The icons slide back under a pointer that jumped to another one and
+  // rests. The browser says what the pointer is on only when it moves next,
+  // so its app is looked up once they are still (KD-451).
+  const onRest = useCallback(
+    (x: number, y: number) => {
+      if (editing || typeof document.elementFromPoint !== "function") return;
+      const button = document.elementFromPoint(x, y)?.closest("li[data-slot]")?.querySelector("button.app");
+      if (!button || button.matches(":hover") || !list.current?.contains(button)) return;
+      const key = button.closest<HTMLElement>("li[data-slot]")?.dataset.slot;
+      const app = apps.find((one) => one.key === key);
+      if (app) preview.enter(app, button);
+    },
+    [apps, editing, preview],
+  );
+  const magnify = useMagnify(list, vertical, !reduced, raise, onRest);
+  const { refresh, setDrag, carry, onPointerLeave: settle } = magnify;
   useFileHold(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
 
   // While the dock is edited nothing magnifies and nothing opens.
-  const editing = useEditing();
   const { dismiss } = preview;
   useEffect(() => {
     if (!editing) return;

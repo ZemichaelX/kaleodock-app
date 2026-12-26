@@ -863,6 +863,49 @@ describe("Apps drag to reorder", () => {
     }
   });
 
+  it("follows the icons that slide back under a resting pointer (KD-451)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const open = apps.map((app) => ({ ...app, windows: [{ id: app.key, title: app.name, minimized: false }] }));
+      const { core } = fakeCore(open);
+      const view = render(<Apps core={core} edge="bottom" />);
+      await settle();
+      layOut(view.container);
+      const on = (key: string) => {
+        const found = view.container.querySelector(`li[data-slot="${key}"] button.app`);
+        if (!found) throw new Error(`no ${key}`);
+        return found;
+      };
+      const list = screen.getByRole("list", { name: "Apps" });
+      fireEvent.pointerEnter(on("a"));
+      vi.advanceTimersByTime(PREVIEW_DWELL_MS);
+      expect(core.showPreview).toHaveBeenLastCalledWith("a", expect.anything());
+      // The jump lands on the grown B, so the browser says B; once the icons
+      // are still, C is what lies there, and no pointer event comes.
+      const found = vi.fn(() => on("c"));
+      Object.defineProperty(document, "elementFromPoint", { value: found, configurable: true });
+      fireEvent.pointerLeave(on("a"), { relatedTarget: on("b") });
+      fireEvent.pointerEnter(on("b"), { relatedTarget: on("a") });
+      fireEvent.pointerMove(list, { clientX: 155, clientY: 30 });
+      expect(core.showPreview).toHaveBeenLastCalledWith("b", expect.anything());
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(found).toHaveBeenCalledTimes(1);
+      expect(found).toHaveBeenCalledWith(155, 30);
+      expect(core.showPreview).toHaveBeenLastCalledWith("c", expect.anything());
+      // Off the dock nothing is looked up.
+      fireEvent.pointerLeave(list);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(found).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+      vi.useRealTimers();
+    }
+  });
+
   it("tells where the magnified icons reach while they grow, and nothing once they are back", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     try {
