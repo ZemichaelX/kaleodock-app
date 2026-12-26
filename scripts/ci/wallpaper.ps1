@@ -318,21 +318,6 @@ Record 'The tone follows the wallpaper to a bright Scene, a dark one and back to
     Stop-Dock $script:Dock $run.Process
 }
 
-Record 'Switching fast ends on the last Scene, and on the Desktop' {
-    $run = Start-InScene 'chill'
-    foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
-    Wait-Until -TimeoutMs 15000 -What 'the last Scene saved' -Condition { (Read-Settings).scenes.on -eq 'code' } | Out-Null
-    Wait-Up 'code' | Out-Null
-    Start-Sleep -Seconds 3
-    Assert ((Get-Up) -eq 'code') "the last Scene's should stay up, there is $(Get-Up)"
-    foreach ($number in 2, 0, 4, 0, 6, 0) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
-    Wait-Until -TimeoutMs 15000 -What 'the Desktop saved' -Condition { $null -eq (Read-Settings).scenes.on } | Out-Null
-    Assert-Mine
-    Start-Sleep -Seconds 3
-    Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
-    Stop-Dock $script:Dock $run.Process
-}
-
 # KD-422: the dock's text takes its ink with the picture. On the owner's PC
 # a 5120 x 2880 picture was up after 0.4 to 0.6 s and the dock's text took
 # its colour 1.7 to 2.3 s after the click: the file was read in full twice,
@@ -574,6 +559,33 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     Stop-Dock $script:Dock $run.Process
+}
+
+# Quick keys end on the last Scene's picture, and on the user's own, and
+# the dock's text on the picture that stays (KD-422: the picture is read on
+# a thread of its own, and a read of one passed over must not win). With
+# the big pictures, so each read takes as long as a photo's: Chill light,
+# Code dark, the user's own dark green.
+Record 'Switching fast ends on the last Scene, and on the Desktop' {
+    try {
+        Use-BigInLibrary
+        $run = Start-InScene 'chill'
+        foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
+        Wait-Until -TimeoutMs 15000 -What 'the last Scene saved' -Condition { (Read-Settings).scenes.on -eq 'code' } | Out-Null
+        Wait-Up 'code' | Out-Null
+        Start-Sleep -Seconds 3
+        Assert ((Get-Up) -eq 'code') "the last Scene's should stay up, there is $(Get-Up)"
+        $ink = Get-SettledInk
+        Assert ($ink -eq 'light') "after the quick keys the dock's text over Code's dark picture should be light, is $ink"
+        foreach ($number in 2, 0, 4, 0, 6, 0) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
+        Wait-Until -TimeoutMs 15000 -What 'the Desktop saved' -Condition { $null -eq (Read-Settings).scenes.on } | Out-Null
+        Assert-Mine
+        Start-Sleep -Seconds 3
+        Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
+        $ink = Get-SettledInk
+        Assert ($ink -eq 'light') "after the quick keys the dock's text over the user's own dark picture should be light, is $ink"
+        Stop-Dock $script:Dock $run.Process
+    } finally { Use-TestLibrary }
 }
 
 # Three wallpapers left the library before launch; test builds may have saved
