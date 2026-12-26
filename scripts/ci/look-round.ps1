@@ -124,10 +124,6 @@ public static class LookDesk {
         UIntPtr result;
         SendNumbers(icons, 0x1016, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
     }
-    public static void Close(IntPtr window) {
-        UIntPtr result;
-        SendNumbers(window, 0x0010, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
-    }
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
 }
@@ -786,16 +782,6 @@ try {
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
     # 105 leave the right third to the widgets, 165 fill it.
     New-DeskFiles $(if ($OverIcons) { 165 } else { 105 })
-    # The machine's own word about its paging file, in the middle of the
-    # screen. Closing it can bring up the settings it speaks of.
-    $until = [DateTime]::UtcNow.AddSeconds(8)
-    do {
-        foreach ($title in 'System Properties', 'Performance Options', 'Virtual Memory') {
-            $word = [KaleoCi.Native]::FindWindowW('#32770', $title)
-            if ($word -ne [IntPtr]::Zero) { [KaleoCi.LookDesk]::Close($word); Write-Host "  the machine's own '$title' is closed" }
-        }
-        Start-Sleep -Milliseconds 500
-    } while ([DateTime]::UtcNow -lt $until)
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
