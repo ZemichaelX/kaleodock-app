@@ -3,6 +3,7 @@ import { GLYPH_ICON, ShelfIcon } from "./ShelfIcon";
 import { countParts } from "./ShelfTile";
 import { shelfNote } from "./types";
 import type { ShelfActions, ShelfItem, ShelfView } from "./types";
+import "../notifications/button.css";
 import "./shelf.css";
 
 // The File shelf (Figma "File shelf" 930:41220): files parked for later.

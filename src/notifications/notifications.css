@@ -53,7 +53,6 @@
 .note-line,
 .note-banner,
 .note-link,
-.note-clear,
 .note-action,
 .note-toast-button {
   font-family: var(--kd-type-text-caption-family);
@@ -311,7 +310,6 @@
   text-decoration: underline;
 }
 
-.note-clear,
 .note-toast-button {
   margin: 0;
   padding: 8px 12px;
@@ -322,12 +320,12 @@
   cursor: default;
 }
 
-:is(.note-clear, .note-toast-button):hover,
+.note-toast-button:hover,
 .note-toast-button[data-hover] {
   background: var(--kd-fill-well-strong);
 }
 
-:is(.note-clear, .note-toast-button):active,
+.note-toast-button:active,
 .note-toast-button[data-press] {
   background: var(--kd-fill-track);
 }

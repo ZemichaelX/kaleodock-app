@@ -6,6 +6,7 @@ import { useFirstFocus, useFocusAfterRemoval } from "./focus";
 import { useHalfRow } from "./halfRow";
 import type { LastSize } from "./lastSize";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
+import "./button.css";
 import "./notifications.css";
 
 // The bell's list (Figma "Notification list" 463:27651): Windows'
