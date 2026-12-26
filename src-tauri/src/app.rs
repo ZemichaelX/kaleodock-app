@@ -346,7 +346,7 @@ pub fn run() -> ExitCode {
         &taskbar,
         settings.dock,
         settings.tray_icons,
-        settings.widgets,
+        (settings.widgets, settings.taken_out),
         watchdog,
         instance,
         signals,
@@ -770,7 +770,10 @@ fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
     tray_icons: kaleo_core::tray_places::TrayPlaces,
-    widgets: kaleo_core::widgets::WidgetLayout,
+    widgets: (
+        kaleo_core::widgets::WidgetLayout,
+        Vec<kaleo_core::widgets::TakenOut>,
+    ),
     watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
@@ -854,6 +857,7 @@ fn build_and_run(
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
             crate::search::attach(app.handle());
+            crate::edit::attach(app.handle());
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
@@ -864,7 +868,7 @@ fn build_and_run(
             crate::keep_awake::attach(app.handle());
             crate::now_playing::attach(app.handle());
             crate::local::sleep::recover();
-            crate::widgets::start(app.handle(), widgets);
+            crate::widgets::start(app.handle(), widgets.0, widgets.1);
             // Before the Island says whether it needs the calendar: on Off
             // it doesn't, not even once at the start (KD-433).
             crate::island_aside::set_mode(dock_settings.island);

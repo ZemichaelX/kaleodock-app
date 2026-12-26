@@ -616,6 +616,7 @@ fn show(settings: &Settings) {
     crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
     let widgets = crate::widgets::FromFile::new(settings);
     let scene = settings.scenes.on;
+    let pins = settings.apps.pinned.clone();
     // Takes a moment, on a thread of its own: it starts with the switch.
     crate::wallpapers::scene(scene.into());
     if let Some(app) = APP.get() {
@@ -624,6 +625,7 @@ fn show(settings: &Settings) {
             // First: the dock and the widgets look at it as they come.
             crate::glass::scene_on(scene);
             crate::widgets::show_scene(widgets);
+            crate::edit::scene_on(scene, &pins);
         });
         if let Err(err) = shown {
             warn!(%err, "scenes: the widgets stay as they were");

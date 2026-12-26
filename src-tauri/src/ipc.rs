@@ -1190,6 +1190,8 @@ pub enum PanelKind {
     /// The keyboard layouts (Figma "Language flyout" 462:27482), from the
     /// tray's language tile.
     Language,
+    /// Edit dock (KD-417), from the dock's own menu.
+    Edit,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1747,6 +1749,18 @@ pub struct SwitcherItem {
     /// Windows draws the window's live picture in the box left for it.
     /// Otherwise (it is minimised) the box holds the icon, large.
     pub picture: bool,
+    /// That box, in DIP, in the window's own shape.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A row of the switcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherRow {
+    /// Where its first window is among those the filter lets through.
+    pub from: u32,
+    pub windows: Vec<SwitcherItem>,
 }
 
 /// The box the switcher's UI left for the picture of window `id`, in DIP
@@ -1766,17 +1780,24 @@ pub struct SwitcherBox {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
-    /// How many rows of windows the screen has room for.
-    pub rows: u32,
     pub seq: u32,
-    /// The windows the filter lets through, most recent first.
-    pub windows: Vec<SwitcherItem>,
-    /// Where the selection is in `windows`.
+    /// The rows in view, of the windows the filter lets through, most recent
+    /// first (`kaleo_core::switcher_rows`).
+    pub rows: Vec<SwitcherRow>,
+    /// How many windows the filter lets through.
+    pub count: u32,
+    /// Where the selection is among them.
     pub selected: u32,
+    /// The pointer chose it: it moved, and no key has since.
+    pub pointed: bool,
     /// What was typed while Alt is held.
     pub filter: String,
     /// How many windows are open, filtered or not.
     pub total: u32,
+    /// The card's width, in DIP.
+    pub width: u32,
+    /// The pictures' height: one that is lower stands in the middle of it.
+    pub picture: u32,
     pub look: GlassLook,
 }
 
@@ -1793,6 +1814,41 @@ fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
     let _ = (seq, width, height, boxes);
+}
+
+/// The pointer moved on the switcher's card of window `id`, or pressed it
+/// (`down`). The core chooses it once the pointer has really moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn point_switcher(id: String, down: bool) {
+    #[cfg(windows)]
+    crate::switcher::point(&id, down);
+    #[cfg(not(windows))]
+    let _ = (id, down);
+}
+
+/// The switcher's card of window `id` was clicked: it comes forward.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn choose_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::press(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The close button on the switcher's card of window `id`. The switcher
+/// stays open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -2293,9 +2349,14 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
-    /// Widgets put away with the Desktop or another Scene: what they keep
-    /// stays, and those that ring or remind still do.
+    /// Widgets put away with the Desktop or another Scene, and those that
+    /// are only in the dock: what they keep stays, and those that ring or
+    /// remind still do.
     pub away: Vec<WaitingWidget>,
+    /// Widgets that were only in the dock and were taken out of it. They do
+    /// nothing, but what they keep stays: the next one of their kind has
+    /// their number again.
+    pub taken_out: Vec<TakenOutWidget>,
     /// What a widget that isn't here kept can go. `false` when the user may
     /// have widgets this run doesn't know of: their settings couldn't be read.
     pub forget: bool,
@@ -2303,12 +2364,13 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
-    /// Desktop or another Scene, each widget as the desk is. `all_known` is whether it is all the
+    /// Desktop or another Scene or just taken out of the dock, each widget as the desk is. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
         away: &[kaleo_core::widgets::PlacedWidget],
+        taken_out: &[kaleo_core::widgets::TakenOut],
         calendar: CalendarView,
         all_known: bool,
     ) -> Self {
@@ -2337,12 +2399,22 @@ impl WidgetsView {
                         .map(|item| item.id),
                 )
                 .collect(),
-            away: away
+            away: layout
+                .only_docked()
                 .iter()
-                .filter(|item| item.kind.offered())
+                .chain(away.iter().filter(|item| item.kind.offered()))
                 .map(unplaced)
                 .collect(),
             waiting: layout.waiting_items().iter().map(unplaced).collect(),
+            // Edit dock's Undo may have it back: until then it goes on.
+            taken_out: taken_out
+                .iter()
+                .filter(|one| !away.iter().any(|item| item.id == one.id))
+                .map(|one| TakenOutWidget {
+                    id: one.id,
+                    kind: one.kind.into(),
+                })
+                .collect(),
             forget: all_known,
         }
     }
@@ -2364,6 +2436,14 @@ pub struct WaitingWidget {
     pub id: u32,
     pub kind: WidgetKind,
     pub size: WidgetSize,
+}
+
+/// A widget that was only in the dock and was taken out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenOutWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
 }
 
 /// What became of a waiting widget the user asked to place.
@@ -4155,6 +4235,12 @@ pub struct NowPlayingView {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sampled_ms: f64,
+    /// Goes up with each other song: a new cover or other words for the
+    /// same song don't change it.
+    pub song: u32,
+    /// Next or Previous was pressed in Kaleo and the song hasn't changed
+    /// yet.
+    pub changing: bool,
 }
 
 /// Something changed in what is playing: `None` is nothing.
@@ -8289,6 +8375,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_icons,
         search_choose,
         switcher_drawn,
+        point_switcher,
+        choose_in_switcher,
+        close_in_switcher,
         open_tray_tile,
         open_bell,
         open_shelf,
@@ -8556,6 +8645,14 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
+        crate::edit::edit_view,
+        crate::edit::edit_put,
+        crate::edit::edit_take_out,
+        crate::edit::edit_move_widget::<tauri::Wry>,
+        crate::edit::edit_undo,
+        crate::edit::edit_drag,
+        crate::edit::edit_keys,
+        crate::edit::edit_close,
         settings_window::read_settings,
         settings_window::change_setting,
         settings_window::settings_drawn,
@@ -8616,6 +8713,8 @@ fn events() -> tauri_specta::Events {
         DragEscape,
         FlyoutChanged,
         IconDragged,
+        crate::edit::EditChanged,
+        crate::edit::EditDragged,
         FocusApps,
         IslandShown,
         IslandWay,
@@ -8692,6 +8791,7 @@ mod tests {
             WidgetsView::new(
                 &settings.widgets,
                 &settings.scenes.elsewhere(),
+                &settings.taken_out,
                 calendar.clone(),
                 outcome.unseen(settings) == 0,
             )
@@ -8732,7 +8832,9 @@ mod tests {
                 let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
                 assert_eq!(damaged, start == 0);
                 let known = outcome.unseen(&settings) == 0;
-                assert!(!WidgetsView::new(&settings.widgets, &[], calendar.clone(), known).forget);
+                assert!(
+                    !WidgetsView::new(&settings.widgets, &[], &[], calendar.clone(), known).forget
+                );
             }
         }
         Ok(())

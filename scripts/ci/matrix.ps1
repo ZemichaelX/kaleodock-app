@@ -453,6 +453,14 @@ function Wait-Stable([scriptblock]$Condition, [string]$What, [int]$TimeoutMs = 4
 
 function Expect([bool]$Condition, [string]$What) { if (-not $Condition) { throw $What } }
 
+# A case this machine can't say anything about. It is no pass: the last line
+# names it, with who judges it and where.
+$script:notJudged = [System.Collections.Generic.List[string]]::new()
+function Write-NotJudged([string]$What) {
+    Write-Host "  NOT JUDGED $What"
+    $script:notJudged.Add($What)
+}
+
 # --- Acting like a person --------------------------------------------------
 
 # Brings a window to the front the way Alt+Tab does, to set a scenario up.
@@ -1163,6 +1171,187 @@ $scenarios['alt-tab-on'] = @{
             } | Out-Null
         } finally { Key-Up 0x12 }
         Wait-Stable { Test-InFront $b } 'Esc leaves ProbeB in front' 2000 300
+    }
+    Cleanup = { Set-AltTab $false }
+}
+
+# KD-418: the mouse in the switcher, and Kaleo gone while it is open.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+public static class Menus {
+    [StructLayout(LayoutKind.Sequential)]
+    struct INFO { public int Size; public uint Flags; public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref INFO info);
+    // Whether the window's thread is in a menu, its title bar's own among them.
+    public static bool Open(IntPtr hwnd) {
+        INFO info = new INFO();
+        info.Size = Marshal.SizeOf(info);
+        return GetGUIThreadInfo(GetWindowThreadProcessId(hwnd, IntPtr.Zero), ref info) && (info.Flags & 0x14) != 0; // GUI_INMENUMODE, GUI_POPUPMENUMODE
+    }
+}
+public static class Frozen {
+    [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
+    [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
+}
+}
+'@
+
+function Test-SwitcherShown {
+    $hwnd = Get-Window 'Kaleo Dock switcher'
+    return $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+}
+
+# A card of the switcher, by its window's title, or the button of that name
+# on it: where its middle is. Nothing while there is none.
+function Get-InSwitcher([string]$Name, [string]$Type = 'ListItem') {
+    $hwnd = Get-Window 'Kaleo Dock switcher'
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $kind = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::$Type)
+    $found = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $kind) | Where-Object { $_.Current.Name -match "^$Name\b" } | Select-Object -First 1
+    if ($null -eq $found) { return $null }
+    $r = $found.Current.BoundingRectangle
+    if ($r.IsEmpty -or $r.Width -lt 1) { return $null }
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
+function Wait-InSwitcher([string]$Name, [string]$Type = 'ListItem') {
+    $script:inSwitcher = $null
+    Wait-Until -TimeoutMs 2000 -What "$Name in the switcher" -Condition {
+        $script:inSwitcher = Get-InSwitcher $Name $Type
+        $null -ne $script:inSwitcher
+    } | Out-Null
+    return $script:inSwitcher
+}
+
+$scenarios['alt-tab-mouse'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken; Set-AltTab $true; Move-Pointer 0 0 }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $a
+        Set-Front $b
+        if ($n -eq 1) {
+            # The control: an Alt pressed alone opens a menu here, or no run
+            # could tell that a masked one doesn't.
+            Press-Key 0x12
+            Start-Sleep -Milliseconds 200
+            $script:altOpensMenus = [KaleoCi.Menus]::Open($b)
+            if ($script:altOpensMenus) { Press-Key 0x1B; Start-Sleep -Milliseconds 100 }
+            else { Write-NotJudged "alt-tab-mouse: KD-418, lane 3, real PC list: that no menu opens when Alt is let go after a click. An Alt pressed alone opened none in ProbeB on this machine either" }
+        }
+
+        # Where the cards are, for a pointer that is there before them.
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
+            $onB = Wait-InSwitcher 'ProbeB 1'
+        } finally { Press-Key 0x1B; Key-Up 0x12 }
+        Wait-Stable { -not (Test-SwitcherShown) } 'Esc closes the switcher' 2000 100
+
+        # At rest under the card it chooses nothing; moved, it does.
+        Move-Pointer $onB.X $onB.Y
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
+            Start-Sleep -Milliseconds 300
+            Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a pointer at rest chose a card: $(Get-SwitcherChoice)"
+            Expect ($null -eq (Get-InSwitcher 'Close ProbeB 1' 'Button')) 'a pointer at rest has a close button'
+            Send-PointerTo ($onB.X + 12) ($onB.Y + 9)
+            Wait-Until -TimeoutMs 2000 -What 'the moved pointer choosing ProbeB' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
+
+            # A click, Alt still held.
+            Click-At (Wait-InSwitcher 'ProbeA 1')
+            Wait-Stable { (Test-InFront $a) -and -not (Test-SwitcherShown) } 'a click on ProbeA brings it forward and closes the switcher, Alt still held' 3000 200
+        } finally { Key-Up 0x12 }
+        Wait-Stable { (Test-InFront $a) -and -not [KaleoCi.Menus]::Open($a) } 'ProbeA stays in front and opens no menu when Alt is let go' 1500 400
+        Expect ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab chose with the mouse') 'the dock logged no choice with the mouse'
+        Move-Pointer 0 0
+
+        # The close button closes that window and nothing else.
+        Set-Front $a
+        Set-Front $b
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
+            $onA = Wait-InSwitcher 'ProbeA 1'
+            Move-Pointer $onA.X $onA.Y
+            Click-At (Wait-InSwitcher 'Close ProbeA 1' 'Button')
+            Wait-Stable { -not [KaleoCi.Matrix]::IsWindow($a) } 'the close button closes ProbeA' 3000 100
+            Wait-Until -TimeoutMs 2000 -What "ProbeA's card gone" -Condition { $null -eq (Get-InSwitcher 'ProbeA 1') } | Out-Null
+            Expect (Test-SwitcherShown) 'the switcher closed with the window'
+            Expect ($null -ne (Get-InSwitcher 'ProbeB 1')) "ProbeB's card went too"
+        } finally { Press-Key 0x1B; Key-Up 0x12 }
+        Wait-Stable { (Test-InFront $b) -and -not (Test-SwitcherShown) } 'ProbeB is in front after Esc' 2000 200
+        Move-Pointer 0 0
+        [void](Start-Probe 'ProbeA')
+    }
+    Cleanup = { Move-Pointer 0 0; Set-AltTab $false }
+}
+
+# Kaleo hangs (every other run) or is killed with its switcher open: Windows'
+# own Alt+Tab has to work then and there. A hang that ends must not bring a
+# window forward afterwards, nor leave the switcher standing.
+$script:askedStalls = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $work }) 'matrix-asked-stalls.txt'
+$scenarios['alt-tab-dead'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken; Set-AltTab $true }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $a
+        Set-Front $b
+        $hangs = $n % 2 -eq 1
+        $how = if ($hangs) { 'hung' } else { 'killed' }
+        $process = $script:run.Process
+        $since = Get-LogLength
+        $from = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        try {
+            try {
+                Open-Switcher $since
+                if ($hangs) { [void][KaleoCi.Frozen]::NtSuspendProcess($process.Handle) } else { Stop-Process -Id $process.Id -Force; [void]$process.WaitForExit(5000) }
+            } finally { Key-Up 0x12 }
+            # Windows waits for a hung hook before it goes on, key by key.
+            Start-Sleep -Milliseconds 1500
+            Wait-Stable { Test-InFront $b } "ProbeB stays in front, Kaleo $how with its switcher open" 3000 200
+            Key-Down 0x12
+            try {
+                Press-Key 0x09
+                Start-Sleep -Milliseconds 2000
+            } finally { Key-Up 0x12 }
+            Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo $how" 6000 300
+        } finally {
+            if ($hangs) {
+                [void][KaleoCi.Frozen]::NtResumeProcess($process.Handle)
+                # This stall was asked for (ui-stalls.ps1 -Asked); any other fails the job.
+                "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 3) the app frozen with its switcher open, by the scenario alt-tab-dead" | Add-Content $script:askedStalls
+            }
+        }
+        if ($hangs) {
+            Wait-Stable { (Test-InFront $a) -and -not (Test-SwitcherShown) } 'ProbeA stays in front and the switcher is gone once Kaleo answers again' 5000 1000
+            # And the next Alt+Tab is Kaleo's, at once.
+            $since = Get-LogLength
+            try {
+                Open-Switcher $since
+                Wait-Until -TimeoutMs 2000 -What 'the switcher choosing ProbeB after the hang' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
+            } finally { Key-Up 0x12 }
+            Wait-Stable { Test-InFront $b } "Kaleo's first Alt+Tab after the hang goes to ProbeB" 3000 200
+        } else {
+            # The watchdog puts the taskbar back; then the dock starts anew.
+            Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back after the kill" -Condition { (Test-TaskbarVisible) -and (Get-Watchers).Count -eq 0 } | Out-Null
+            $since = Get-LogLength
+            $env:KALEO_LOG = 'debug'
+            $script:run = Start-Dock $dock
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            Wait-Until -TimeoutMs 10000 -What 'every window made after a kill' -Condition { (Read-LogSince $since) -match 'tooltips ready' } | Out-Null
+            Wait-Until -TimeoutMs 10000 -What "Kaleo's Alt+Tab on after a kill" -Condition { (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab is on" } | Out-Null
+            foreach ($name in 'ProbeA', 'ProbeB') { [void](Wait-Button "^$name, ") }
+        }
     }
     Cleanup = { Set-AltTab $false }
 }
@@ -2568,4 +2757,6 @@ foreach ($label in $script:keyRates.Keys) {
     $rate = $script:keyRates[$label]
     Write-Host ("  Start opened ({0}) after {1,-16} {2} of {3}" -f $Control, $label, $rate.Opened, $rate.Sent)
 }
+if ($script:notJudged.Count) { Write-Host "::warning::Dock behaviour matrix: $($script:notJudged.Count) case(s) NOT JUDGED" }
+Write-Host "Dock behaviour matrix: $failed failed, $($script:notJudged.Count) case(s) judged nothing$(if ($script:notJudged.Count) { ": $($script:notJudged -join '; ')" })"
 if ($failed -gt 0) { throw "$failed scenario(s) did not pass $Runs out of $Runs" }

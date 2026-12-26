@@ -13,8 +13,15 @@
 //! top", a screen reader's panel) is that window's right: it is never a
 //! reason to ask. And a program that keeps taking the dock's place away
 //! isn't fought for ever: after [`OnTop::MAX`] times within
-//! [`OnTop::WINDOW`] the dock leaves it for [`OnTop::REST`]. A reveal sets
-//! the place all the same, since the user asked for the dock then.
+//! [`OnTop::WINDOW`] the dock leaves it for [`OnTop::REST`], and looks once
+//! more when that is over. A reveal sets the place all the same, since the
+//! user asked for the dock then.
+//!
+//! A hidden dock is only a strip at the screen's edge, and hears by it that
+//! the user wants the dock: under an ordinary window the edge is dead, and
+//! no reveal ever comes (KD-425). So it is never left there: while the dock
+//! rests its strip still goes back on top, at most once in
+//! [`OnTop::STRIP`].
 
 use std::time::{Duration, Instant};
 
@@ -66,15 +73,30 @@ impl Standing {
     }
 }
 
+/// Where the dock is as it looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dock {
+    Shown,
+    /// Away, or on its way out: only its strip at the edge is left.
+    Hidden,
+    /// It comes in now, as the user asked.
+    Called,
+}
+
 /// What the dock does about how it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mend {
-    /// It has its place, or it rests: nothing to do.
+    /// It has its place: nothing to do.
     Nothing,
     /// It takes its place again.
     TakeBack,
-    /// Its place was taken too often: it rests now. Said once.
-    Rest,
+    /// It rests, but it is hidden: its strip goes back on top.
+    Strip,
+    /// Its place was taken too often: it rests now. Said once. It looks
+    /// again after this long.
+    Rest(Duration),
+    /// It rests: it looks again after this long.
+    LookIn(Duration),
 }
 
 /// How often the dock has taken its place back lately.
@@ -83,6 +105,8 @@ pub struct OnTop {
     since: Option<Instant>,
     count: u32,
     resting_until: Option<Instant>,
+    /// When it last did something about it.
+    last: Option<Instant>,
 }
 
 impl OnTop {
@@ -90,12 +114,32 @@ impl OnTop {
     pub const MAX: u32 = 10;
     pub const WINDOW: Duration = Duration::from_secs(5);
     pub const REST: Duration = Duration::from_secs(30);
+    /// The strip of a hidden dock that rests goes back on top this often at
+    /// most.
+    pub const STRIP: Duration = Duration::from_secs(1);
 
-    pub fn look(&mut self, standing: Standing, now: Instant) -> Mend {
-        if standing.holds() || self.resting_until.is_some_and(|until| now < until) {
+    pub fn look(&mut self, standing: Standing, dock: Dock, now: Instant) -> Mend {
+        if standing.holds() {
             return Mend::Nothing;
         }
+        if let Some(until) = self.resting_until.filter(|until| now < *until) {
+            if dock == Dock::Called {
+                return Mend::TakeBack;
+            }
+            let strip = self.last.map_or(now, |last| last + Self::STRIP);
+            let due = if dock == Dock::Hidden {
+                strip.min(until)
+            } else {
+                until
+            };
+            if now < due {
+                return Mend::LookIn(due - now);
+            }
+            self.last = Some(now);
+            return Mend::Strip;
+        }
         self.resting_until = None;
+        self.last = Some(now);
         if self
             .since
             .is_none_or(|since| now.duration_since(since) > Self::WINDOW)
@@ -107,9 +151,14 @@ impl OnTop {
         if self.count > Self::MAX {
             *self = Self {
                 resting_until: Some(now + Self::REST),
+                last: Some(now),
                 ..Self::default()
             };
-            return Mend::Rest;
+            return Mend::Rest(if dock == Dock::Hidden {
+                Self::STRIP
+            } else {
+                Self::REST
+            });
         }
         Mend::TakeBack
     }
@@ -128,6 +177,86 @@ mod tests {
         topmost: false,
         under: 0,
     };
+    const HELD: Standing = Standing {
+        topmost: true,
+        under: 0,
+    };
+
+    /// A dock whose place was taken until it rests, and when that was.
+    fn resting(at: Dock) -> (OnTop, Instant) {
+        let mut dock = OnTop::default();
+        let now = Instant::now();
+        for _ in 0..OnTop::MAX {
+            assert_eq!(dock.look(LOST, at, now), Mend::TakeBack);
+        }
+        let again = if at == Dock::Hidden {
+            OnTop::STRIP
+        } else {
+            OnTop::REST
+        };
+        assert_eq!(dock.look(LOST, at, now), Mend::Rest(again));
+        (dock, now)
+    }
+
+    /// KD-425: a maximised window in front all the while, so nothing but the
+    /// dock's own look brings its strip back.
+    #[test]
+    fn the_strip_of_a_hidden_dock_that_rests_is_back_within_a_second() {
+        let (mut dock, start) = resting(Dock::Hidden);
+        let taken = start + Duration::from_millis(400);
+        let wait = Duration::from_millis(600);
+        assert_eq!(dock.look(LOST, Dock::Hidden, taken), Mend::LookIn(wait));
+        assert_eq!(dock.look(LOST, Dock::Hidden, taken + wait), Mend::Strip);
+        assert_eq!(dock.look(HELD, Dock::Hidden, taken + wait), Mend::Nothing);
+    }
+
+    /// Asking again for a place that Windows thinks the dock has doesn't
+    /// move it: a reveal takes it anew, whatever the rest says.
+    #[test]
+    fn a_reveal_takes_the_place_while_it_rests() {
+        for at in [Dock::Hidden, Dock::Shown] {
+            let (mut dock, start) = resting(at);
+            let soon = start + Duration::from_millis(100);
+            assert_eq!(dock.look(LOST, Dock::Called, soon), Mend::TakeBack);
+            assert_eq!(dock.look(HELD, Dock::Called, soon), Mend::Nothing);
+            // The rest from the fight goes on.
+            let left = Duration::from_millis(29_900);
+            assert_eq!(dock.look(LOST, Dock::Shown, soon), Mend::LookIn(left));
+        }
+    }
+
+    #[test]
+    fn it_goes_back_once_a_second_at_most() {
+        let (mut dock, start) = resting(Dock::Hidden);
+        let mut back = 0;
+        let mut now = start;
+        // Taken every 60 ms for as long as it rests.
+        loop {
+            now += Duration::from_millis(60);
+            if now >= start + OnTop::REST {
+                break;
+            }
+            let mend = dock.look(LOST, Dock::Hidden, now);
+            if mend == Mend::Strip {
+                back += 1;
+            } else {
+                let soon = matches!(mend, Mend::LookIn(wait) if wait <= OnTop::STRIP);
+                assert!(soon, "{mend:?}");
+            }
+        }
+        assert!((25..30).contains(&back), "{back}");
+    }
+
+    #[test]
+    fn one_on_screen_rests_and_looks_once_when_that_is_over() {
+        let (mut dock, start) = resting(Dock::Shown);
+        let later = start + Duration::from_secs(12);
+        let left = Duration::from_secs(18);
+        assert_eq!(dock.look(LOST, Dock::Shown, later), Mend::LookIn(left));
+        // It hides meanwhile: its strip isn't left under a window.
+        assert_eq!(dock.clone().look(LOST, Dock::Hidden, later), Mend::Strip);
+        assert_eq!(dock.look(LOST, Dock::Shown, later + left), Mend::TakeBack);
+    }
 
     #[test]
     fn a_plain_window_over_the_dock_is_seen() {
@@ -174,9 +303,15 @@ mod tests {
     fn a_lost_place_is_taken_back_and_a_held_one_left_alone() {
         let mut dock = OnTop::default();
         let now = Instant::now();
-        assert_eq!(dock.look(Standing::of(true, []), now), Mend::Nothing);
-        assert_eq!(dock.look(LOST, now), Mend::TakeBack);
-        assert_eq!(dock.look(Standing::of(true, [PLAIN]), now), Mend::TakeBack);
+        assert_eq!(
+            dock.look(Standing::of(true, []), Dock::Shown, now),
+            Mend::Nothing
+        );
+        assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack);
+        assert_eq!(
+            dock.look(Standing::of(true, [PLAIN]), Dock::Shown, now),
+            Mend::TakeBack
+        );
     }
 
     #[test]
@@ -185,15 +320,22 @@ mod tests {
         let start = Instant::now();
         for turn in 0..OnTop::MAX {
             let now = start + Duration::from_millis(100 * u64::from(turn));
-            assert_eq!(dock.look(LOST, now), Mend::TakeBack, "{turn}");
+            assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack, "{turn}");
         }
         let full = start + Duration::from_secs(1);
-        assert_eq!(dock.look(LOST, full), Mend::Rest);
+        assert_eq!(dock.look(LOST, Dock::Shown, full), Mend::Rest(OnTop::REST));
         // Said once; then quiet until the rest is over.
-        assert_eq!(dock.look(LOST, full), Mend::Nothing);
+        assert_eq!(
+            dock.look(LOST, Dock::Shown, full),
+            Mend::LookIn(OnTop::REST)
+        );
         let almost = full + Duration::from_millis(29_999);
-        assert_eq!(dock.look(LOST, almost), Mend::Nothing);
-        assert_eq!(dock.look(LOST, full + OnTop::REST), Mend::TakeBack);
+        let moment = Duration::from_millis(1);
+        assert_eq!(dock.look(LOST, Dock::Shown, almost), Mend::LookIn(moment));
+        assert_eq!(
+            dock.look(LOST, Dock::Shown, full + OnTop::REST),
+            Mend::TakeBack
+        );
     }
 
     #[test]
@@ -201,7 +343,7 @@ mod tests {
         let mut dock = OnTop::default();
         let mut now = Instant::now();
         for _ in 0..OnTop::MAX * 3 {
-            assert_eq!(dock.look(LOST, now), Mend::TakeBack);
+            assert_eq!(dock.look(LOST, Dock::Shown, now), Mend::TakeBack);
             now += Duration::from_secs(1);
         }
     }

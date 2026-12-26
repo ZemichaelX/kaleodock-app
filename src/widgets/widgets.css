@@ -2019,6 +2019,13 @@
   color: var(--kd-ink-secondary);
 }
 
+/* Next was pressed: the song that still stands there is on its way out. */
+.kd-np[data-changing] .kd-np-title,
+.kd-np[data-changing] .kd-w-label,
+.kd-np[data-changing] .kd-np-art {
+  opacity: 0.5;
+}
+
 /* Focus timer (Figma 63:948). S 63:445: the dial. M 63:459: the dial
    beside the round, rounds and buttons. L 63:486: tabs and rounds, the
    dial, then today's time and buttons. */

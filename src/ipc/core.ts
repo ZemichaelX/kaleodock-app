@@ -423,6 +423,12 @@ export interface SwitcherCore {
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
   /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
   switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
+  /** The pointer moved on the card of window `id`, or pressed it (`down`): the core chooses it once the pointer has really moved. */
+  pointSwitcher: (id: string, down: boolean) => Promise<void>;
+  /** The card of window `id` was clicked: it comes forward. */
+  chooseInSwitcher: (id: string) => Promise<void>;
+  /** The close button of window `id`: its card goes once it has closed. */
+  closeInSwitcher: (id: string) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -614,6 +620,9 @@ export const tauriSwitcherCore: SwitcherCore = {
       listener(event.payload);
     }),
   switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
+  pointSwitcher: (id, down) => commands.pointSwitcher(id, down),
+  chooseInSwitcher: (id) => commands.chooseInSwitcher(id),
+  closeInSwitcher: (id) => commands.closeInSwitcher(id),
 };
 
 export const tauriTray: TrayCore = {

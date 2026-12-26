@@ -191,6 +191,18 @@ export const commands = {
 	 */
 	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
 	/**
+	 *  The pointer moved on the switcher's card of window `id`, or pressed it
+	 *  (`down`). The core chooses it once the pointer has really moved.
+	 */
+	pointSwitcher: (id: string, down: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("point_switcher", { id, down }, options),
+	/**  The switcher's card of window `id` was clicked: it comes forward. */
+	chooseInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_in_switcher", { id }, options),
+	/**
+	 *  The close button on the switcher's card of window `id`. The switcher
+	 *  stays open.
+	 */
+	closeInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_in_switcher", { id }, options),
+	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
 	 *  its flyout; either closes if it is open from that tile.
@@ -1075,6 +1087,35 @@ export const commands = {
 	 */
 	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
 	/**
+	 *  What the panel shows; `null` while it is closed. Main thread, where the
+	 *  widgets live, as all of these.
+	 */
+	editView: (options?: InvokeOptions) => __TAURI_INVOKE<EditView_Serialize | null>("edit_view", undefined, options),
+	/**
+	 *  A tile of the panel goes into the dock (`on`) or out of it. `to`: at
+	 *  that place among the dock's apps, or among its widgets; without one an
+	 *  app goes behind the last pinned one and a widget behind the last widget.
+	 */
+	editPut: (tile: EditTile, on: boolean, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_put", { tile, on, to }, options),
+	/**  The minus on an app or a widget in the dock. */
+	editTakeOut: (item: EditItem, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_take_out", { item }, options),
+	/**
+	 *  A drag of a widget's tile in the dock ended: it goes to place `to` among
+	 *  the tiles, or nothing moves.
+	 */
+	editMoveWidget: (id: number, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_move_widget", { id, to }, options),
+	/**  Undo: the last change to this dock since the panel opened is taken back. */
+	editUndo: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_undo", undefined, options),
+	/**
+	 *  A tile is dragged out of the panel, the pointer at `x`, `y` physical
+	 *  pixels in its window.
+	 */
+	editDrag: (tile: EditTile, x: number, y: number, step: EditDragStep, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_drag", { tile, x, y, step }, options),
+	/**  The keyboard goes on from the panel to the dock, or back. */
+	editKeys: (toDock: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_keys", { toDock }, options),
+	/**  Esc in the dock while it is edited: the panel closes. */
+	editClose: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_close", undefined, options),
+	/**
 	 *  The settings as they are saved; then the page follows
 	 *  [`SettingsChanged`]. `None` if the file can't be read now.
 	 */
@@ -1175,6 +1216,8 @@ export const events = {
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
+	editChanged: makeEvent<EditChanged, EditChanged>("edit-changed"),
+	editDragged: makeEvent<EditDragged_Serialize, EditDragged_Deserialize>("edit-dragged"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -2168,6 +2211,136 @@ export type DragPlace = {
  *  told, once as the file comes over it.
  */
 export type DropPlacesAsked = null;
+
+/**  An app that is in the dock or can be. */
+export type EditApp = {
+	/**  The same whether it is in the dock or not. */
+	id: string,
+	name: string,
+	/**
+	 *  The key of its icon: the dock's own, or one to ask for with
+	 *  `searchIcons`.
+	 */
+	icon: string,
+	/**  In the dock to stay. One that only runs isn't. */
+	pinned: boolean,
+};
+
+/**  What [`edit_view`] says is another now. */
+export type EditChanged = null;
+
+/**  How far a drag of a tile out of the panel is. */
+export type EditDragStep = "moved" | "dropped" | 
+/**  Esc, or Windows took the pointer: nothing changes. */
+"cancelled";
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged = EditDragged_Serialize | EditDragged_Deserialize;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Deserialize = EditOver_Deserialize | null;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Serialize = EditOver_Serialize | null;
+
+/**  Something in the dock with a minus. */
+export type EditItem = { type: "app"; key: string } | { type: "widget"; id: number };
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver = EditOver_Serialize | EditOver_Deserialize;
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Deserialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name?: string | null,
+	icon?: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key?: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Serialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name: string | null,
+	icon: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**  A tile of the panel. */
+export type EditTile = { type: "app"; id: string } | { type: "widget"; kind: WidgetKind };
+
+/**  What the panel shows. */
+export type EditView = EditView_Serialize | EditView_Deserialize;
+
+/**  What the panel shows. */
+export type EditView_Deserialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene?: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
+
+/**  What the panel shows. */
+export type EditView_Serialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {
@@ -4536,6 +4709,16 @@ export type NowPlayingView_Deserialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  What is playing, from Windows' media session. */
@@ -4557,6 +4740,16 @@ export type NowPlayingView_Serialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
@@ -4861,7 +5054,9 @@ export type PanelKind =
  *  The keyboard layouts (Figma "Language flyout" 462:27482), from the
  *  tray's language tile.
  */
-"language";
+"language" | 
+/**  Edit dock (KD-417), from the dock's own menu. */
+"edit";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -6078,6 +6273,9 @@ export type SwitcherItem_Deserialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -6094,6 +6292,26 @@ export type SwitcherItem_Serialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow = SwitcherRow_Serialize | SwitcherRow_Deserialize;
+
+/**  A row of the switcher. */
+export type SwitcherRow_Deserialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Deserialize[],
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow_Serialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Serialize[],
 };
 
 /**
@@ -6107,17 +6325,26 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Deserialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Deserialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
 };
 
@@ -6126,18 +6353,33 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Serialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Serialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
+};
+
+/**  A widget that was only in the dock and was taken out of it. */
+export type TakenOutWidget = {
+	id: number,
+	kind: WidgetKind,
 };
 
 /**
@@ -6869,10 +7111,17 @@ export type WidgetsView_Deserialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.
@@ -6895,10 +7144,17 @@ export type WidgetsView_Serialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.

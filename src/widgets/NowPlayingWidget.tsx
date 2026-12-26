@@ -48,6 +48,7 @@ function useNow(on: boolean, fixed: number | undefined): number {
   return fixed ?? now;
 }
 
+/** The cover; the app's own icon while there is none. */
 function Art({ view, px }: { view: NowPlayingView | null; px: number }) {
   if (view?.art) {
     return (
@@ -59,7 +60,11 @@ function Art({ view, px }: { view: NowPlayingView | null; px: number }) {
       className="kd-np-art kd-np-art-none"
       style={{ width: px, height: px }}
     >
-      <Icon name="music" size={px >= 88 ? 24 : 20} />
+      {view?.appIcon ? (
+        <img src={view.appIcon} alt="" width={Math.min(40, px / 2)} height={Math.min(40, px / 2)} />
+      ) : (
+        <Icon name="music" size={px >= 88 ? 24 : 20} />
+      )}
     </span>
   );
 }
@@ -178,12 +183,14 @@ export function NowPlayingWidget({
   const title = view?.title ?? "Nothing playing";
   const artist = view ? view.artist : "Play music in any app";
   const quiet = view ? undefined : "";
+  // Next was pressed: the song that stands there is on its way out.
+  const changing = view?.changing ? "" : undefined;
   // With nothing to skip or pause, grey buttons are no help: one that opens a player is.
   const transport = view ? <Transport view={view} press={core.press} /> : <OpenApp core={core.apps} wanted="music" short={size === "S"} />;
 
   if (size === "S") {
     return (
-      <div className="kd-np kd-np-s" data-quiet={quiet}>
+      <div className="kd-np kd-np-s" data-quiet={quiet} data-changing={changing}>
         <span className="kd-np-top">
           <Art view={view} px={56} />
           {view ? (
@@ -225,7 +232,7 @@ export function NowPlayingWidget({
 
   if (size === "M") {
     return (
-      <div className="kd-np kd-np-m" data-quiet={quiet}>
+      <div className="kd-np kd-np-m" data-quiet={quiet} data-changing={changing}>
         <Art view={view} px={88} />
         <span className="kd-np-side">
           {heading}
@@ -238,7 +245,7 @@ export function NowPlayingWidget({
 
   const muted = sound?.muted ?? false;
   return (
-    <div className="kd-np kd-np-l" data-quiet={quiet}>
+    <div className="kd-np kd-np-l" data-quiet={quiet} data-changing={changing}>
       <Art view={view} px={120} />
       {heading}
       {view ? <Progress view={view} at={at} times /> : null}

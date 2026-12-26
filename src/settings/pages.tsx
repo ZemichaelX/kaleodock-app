@@ -245,7 +245,7 @@ export function KeyboardPage({ core, view }: PageProps) {
           title="Use Kaleo Dock’s Alt+Tab"
           text={
             view.altTab
-              ? "Alt+Tab opens the dock’s switcher."
+              ? "Hold Alt and press Tab to move on, Shift+Tab to go back. The arrows and the mouse work too. Type to filter, Esc to stay."
               : "Alt+Tab is Windows’ own."
           }
           on={view.altTab}

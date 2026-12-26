@@ -485,7 +485,7 @@ const PANELS = {
 type TrayPanel = PanelView & { kind: keyof typeof PANELS };
 
 function isTrayPanel(panel: PanelView | null): panel is TrayPanel {
-  return panel !== null && panel.kind !== "search";
+  return panel !== null && panel.kind !== "search" && panel.kind !== "edit";
 }
 
 /**
