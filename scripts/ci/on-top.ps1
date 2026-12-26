@@ -25,7 +25,12 @@
 #   screen's edge over that window;
 # and, for this build only:
 # - its place taken again and again: it takes it back at most ten times,
-#   says so once and rests, and a reveal still brings it in on top;
+#   says so once and rests. Hidden, its strip at the edge is back on top
+#   within two seconds all the same, once a second at most, and the pointer
+#   at the edge brings it in; also when its place is taken once more while
+#   it rests, and nothing else happens until the rest is over (KD-425);
+# - the same with the dock on screen: it rests, and has its place again
+#   when the 30 s are over, with nothing else happening;
 # - an open menu stays over the dock as the dock takes its place back.
 #
 # -Expect caught runs the test build with the faults put back (on-top-once:
@@ -111,11 +116,21 @@ $script:green = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
 $tookBack = 'it was not on top of the plain windows; it is again'
 $rests = "something keeps taking the dock's place on top"
+$stripBack = 'its strip at the edge was under a window'
 
+# Where the log stood at the last verdict: what a case that failed did is
+# printed with it.
+$script:caseFrom = 0
 function Say([string]$Word, [string]$Case, [string]$Why) {
     $line = "$Word | $Case | $Why"
     Write-Host "  $line"
     $script:rows.Add($line)
+    if ($Word -eq 'FAIL' -and $Expect -eq 'clean') {
+        $said = @((Read-LogSince $script:caseFrom) -split "`n" | Where-Object { $_.Trim() })
+        Write-Host "    the dock's log of this case, $($said.Count) lines$(if ($said.Count -gt 60) { ', the last 60' }):"
+        foreach ($one in $said | Select-Object -Last 60) { Write-Host "    log | $($one.Trim())" }
+    }
+    $script:caseFrom = Get-LogLength
 }
 function Pass([string]$Case, [string]$Why) { $script:green.Add($Case); Say 'PASS' $Case $Why }
 function Fail([string]$Case, [string]$Why) { $script:red.Add($Case); Say 'FAIL' $Case $Why }
@@ -394,8 +409,16 @@ function Test-Busy([string]$Bench, [string]$Scenario, $At) {
     elseif (-not (Send-IslandTimer)) { "the test build did not take the cue for the Island's timer" }
     if ($why) { foreach ($case in $desktop, $alone, $under, $tool, $after) { Skip $case $why }; return }
 
-    Send-Click 100 60
-    Start-Sleep -Milliseconds 800
+    # The runner keeps a terminal of its own open: every window is put away,
+    # and one that isn't says so in the line below.
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Milliseconds 1500
+    $left = [KaleoCi.Native]::GetForegroundWindow()
+    if ([KaleoCi.Order]::ClassOf($left) -notin 'Progman', 'WorkerW') {
+        if ((Get-WindowAtPoint 100 60) -eq $left) { [void][KaleoCi.Native]::ShowWindow($left, 6); Start-Sleep -Milliseconds 500 }
+        Send-Click 100 60
+        Start-Sleep -Milliseconds 800
+    }
     $front = [KaleoCi.Native]::GetForegroundWindow()
     if ([KaleoCi.Order]::ClassOf($front) -notin 'Progman', 'WorkerW') { Skip $desktop "the desktop is not in front: $([KaleoCi.Order]::Describe($front))" }
     elseif (-not (Wait-Hidden $At)) { Skip $desktop 'the dock did not hide by itself' }
@@ -446,32 +469,81 @@ function Write-Snipping {
     Start-Sleep -Seconds 1
 }
 
-function Test-Fight($Plain, $At) {
-    $case = 'its place taken again and again'
-    if (-not (Wait-Hidden $At)) { Skip $case 'the dock did not hide by itself'; return }
+# Takes the dock's place 40 times. $true once it has given in and rests;
+# $script:rested then runs since that.
+function Start-Fight([string]$Case) {
     # Past the five seconds the case before counts in.
     Start-Sleep -Seconds 6
     $from = Get-LogLength
     $dock = Get-Dock
     $refused = 0
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $script:rested = $null
     foreach ($turn in 1..40) {
         if (-not [KaleoCi.Order]::TakePlace($dock)) { $refused++ }
         Start-Sleep -Milliseconds 60
+        if (-not $script:rested -and @(Get-Lines $from $rests).Count) { $script:rested = [Diagnostics.Stopwatch]::StartNew() }
     }
-    Start-Sleep -Seconds 1
+    if (-not $script:rested) { $script:rested = [Diagnostics.Stopwatch]::StartNew() }
+    $took = [math]::Round($clock.ElapsedMilliseconds / 1000, 1)
     $back = @(Get-Lines $from $tookBack).Count
     $rest = @(Get-Lines $from $rests).Count
-    if ($refused -gt 0 -or $back -eq 0) { Skip $case "Windows refused $refused of 40, and the dock took its place back $back times: nothing to count"; return }
-    if ($back -gt 10 -or $rest -ne 1) { Fail $case "taken 40 times in 2.4 s, taken back $back times (at most 10), rested $rest time(s) (once)" }
-    elseif ([KaleoCi.Order]::Topmost($dock)) { Fail $case 'the dock says it rests and has its place all the same' }
-    else { Pass $case "taken 40 times in 2.4 s, taken back $back times, then it rests" }
+    $strip = @(Get-Lines $from $stripBack).Count
+    if ($refused -gt 0 -or $back -eq 0) { Skip $Case "Windows refused $refused of 40, and the dock took its place back $back times: nothing to count"; return $false }
+    $said = "taken 40 times in $took s, taken back $back times (at most 10), rested $rest time(s) (once), its strip put back $strip time(s) meanwhile"
+    if ($back -gt 10 -or $rest -ne 1 -or $strip -gt [math]::Ceiling($took)) { Fail $Case $said; return $false }
+    Pass $Case $said
+    return $true
+}
 
-    # It rests, so only the reveal itself can put it on top.
-    $case = 'a reveal while it rests'
-    if ([KaleoCi.Order]::Topmost($dock)) { Skip $case 'the dock does not rest'; return }
+# The dock hidden and a maximised window in front from here to the end, so
+# no change of the window in front tells the dock anything.
+function Test-Fight($Plain, $At) {
+    $case = 'its place taken again and again'
+    if (-not (Wait-Hidden $At)) { Skip $case 'the dock did not hide by itself'; return }
     if (-not (Click-Plain $Plain)) { Skip $case 'the maximised window did not come in front'; return }
-    Send-PointerTo $At.X ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+    Send-PointerTo 100 60
+    if (-not (Start-Fight $case)) { return }
+    $dock = Get-Dock
+    $edge = [KaleoCi.Native]::GetSystemMetrics(1) - 1
+
+    $case = 'its strip is back on top while it rests'
+    $script:dockNow = $dock
+    try { Wait-Until -TimeoutMs 2000 -What 'the strip on top' -Condition { [KaleoCi.Order]::Topmost($script:dockNow) } | Out-Null } catch { Write-Host "  $_" }
+    $finds = Get-WindowAtPoint $At.X $edge
+    if ($finds -eq $dock) { Pass $case "Windows finds it at the edge, $([math]::Round($script:rested.ElapsedMilliseconds / 1000, 1)) s after it gave in" }
+    else { Fail $case "2 s later Windows finds $([KaleoCi.Order]::Describe($finds)) at the edge" }
+
+    $case = 'a reveal while it rests'
+    if ($script:rested.Elapsed.TotalSeconds -gt 25) { Skip $case 'the rest was nearly over' }
+    else {
+        Send-PointerTo $At.X $edge
+        Judge $case $At 'on top of the maximised window'
+    }
+
+    $case = 'the edge after the rest, with nothing else happening'
+    if (-not (Wait-Hidden $At)) { Skip $case 'the dock did not hide by itself'; return }
+    if ($script:rested.Elapsed.TotalSeconds -gt 28) { Skip $case 'the rest was over before its place was taken once more'; return }
+    if (-not [KaleoCi.Order]::TakePlace($dock)) { Skip $case "Windows did not take the dock's place away"; return }
+    Start-Sleep -Seconds ([int][math]::Ceiling(33 - $script:rested.Elapsed.TotalSeconds))
+    if ([KaleoCi.Native]::GetForegroundWindow() -ne $Plain.MainWindowHandle) { Skip $case 'another window came in front meanwhile'; return }
+    Send-PointerTo $At.X $edge
     Judge $case $At 'on top of the maximised window'
+}
+
+# The same with the dock on screen all the time, a plain window over it.
+function Test-FightShown($Plain, $At) {
+    $case = 'its place taken again and again, on screen'
+    if (-not (Set-OverDock $Plain $At)) { Skip $case 'the plain window did not go over the dock'; return }
+    if (-not (Click-Plain $Plain)) { Skip $case 'the plain window did not come in front'; return }
+    if (-not (Start-Fight $case)) { return }
+    $dock = Get-Dock
+    $case = 'on screen it has its place again after the rest, with nothing else happening'
+    Start-Sleep -Seconds 2
+    if ([KaleoCi.Order]::Topmost($dock)) { Fail $case 'it says it rests and has its place all the same'; return }
+    Start-Sleep -Seconds ([int][math]::Ceiling(33 - $script:rested.Elapsed.TotalSeconds))
+    if ([KaleoCi.Native]::GetForegroundWindow() -ne $Plain.MainWindowHandle) { Skip $case 'another window came in front meanwhile'; return }
+    Judge $case $At 'on top of the plain window'
 }
 
 $null = Install-Dock $Installer
@@ -497,7 +569,7 @@ try {
         Start-Sleep -Seconds 4
     }
     Test-Overlay $plain $at
-    if ($Expect -eq 'clean') { Test-Menu $plain }
+    if ($Expect -eq 'clean') { Test-FightShown $plain $at; Test-Menu $plain }
     Stop-Dock $bench $run.Process
     Set-DockHide 'always'
     $run = Start-Dock $bench $scenario

@@ -271,6 +271,8 @@ struct DockController {
     fullscreen: bool,
     /// How often the dock took its place on top back lately (KD-405).
     on_top: OnTop,
+    /// When it looks again how it stands, if that is on its way (KD-425).
+    on_top_due: Option<Instant>,
     /// When the screen went off, if it is off (KD-224).
     display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
@@ -721,6 +723,7 @@ pub fn start(
         shadow_deferred: false,
         fullscreen: false,
         on_top: OnTop::default(),
+        on_top_due: None,
         display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
         fullscreen_looks_out: 0,
@@ -1598,7 +1601,8 @@ impl DockController {
     /// Reads how the dock stands among the windows, and has it take its
     /// place back if a plain window is over it or could be (KD-405): at
     /// most ten times in five seconds ([`OnTop`]), so a program that keeps
-    /// taking it isn't fought.
+    /// taking it isn't fought. The strip of a hidden one goes back all the
+    /// same, once a second at most: without it the edge is dead (KD-425).
     fn look_on_top(&mut self, why: &'static str) {
         if self.fullscreen || self.arrival == Arrival::Hidden || on_top_once() {
             return;
@@ -1607,13 +1611,28 @@ impl DockController {
             return;
         };
         let was = appbar.standing();
-        match self.on_top.look(was, Instant::now()) {
+        let hidden = self.autohide.hidden();
+        match self.on_top.look(was, hidden, Instant::now()) {
             Mend::Nothing => {}
-            Mend::Rest => warn!(
-                why,
-                rest_s = OnTop::REST.as_secs(),
-                "dock: something keeps taking the dock's place on top; leaving it for a while"
-            ),
+            Mend::LookIn(wait) => self.look_on_top_in(wait),
+            Mend::Rest(wait) => {
+                warn!(
+                    why,
+                    hidden,
+                    rest_s = OnTop::REST.as_secs(),
+                    "dock: something keeps taking the dock's place on top; leaving it for a while"
+                );
+                self.look_on_top_in(wait);
+            }
+            Mend::Strip => {
+                let answer = appbar.raise_anew(self.shadow_window());
+                debug!(
+                    why,
+                    holds = appbar.standing().holds(),
+                    refused = answer.err().map(|err| err.to_string()),
+                    "dock: hidden, and its strip at the edge was under a window; it goes back on top"
+                );
+            }
             Mend::TakeBack => {
                 let answer = appbar.raise_anew(self.shadow_window());
                 let now = appbar.standing();
@@ -1640,6 +1659,22 @@ impl DockController {
                 }
             }
         }
+    }
+
+    /// Has the dock look again in `wait` how it stands, unless a look is on
+    /// its way by then. Told as a shell event, which waits while the dock is
+    /// busy.
+    fn look_on_top_in(&mut self, wait: Duration) {
+        let now = Instant::now();
+        let due = now + wait;
+        if self.on_top_due.is_some_and(|at| now <= at && at <= due) {
+            return;
+        }
+        self.on_top_due = Some(due);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(wait).await;
+            shell_window::tell(ShellEvent::PlaceLost);
+        });
     }
 
     /// Puts the dock in its final place, ending any gap animation. Does
@@ -2271,6 +2306,8 @@ impl DockController {
                 // A clear window may be over the screen: its strip is left
                 // on top of it, or the edge is dead (KD-405).
                 self.keep_on_top("the dock is hidden");
+            } else {
+                self.look_on_top("the dock is hidden");
             }
         } else {
             if self.edge_change == Some(EdgeChange::Arriving) {
