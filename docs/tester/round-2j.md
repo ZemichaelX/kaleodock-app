@@ -1157,3 +1157,6 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **KD-428, S3, new, before launch, lane 3: panels come late.** 5 of 15 openings came 176 to 193 ms after the press on film (allowed: 100 and one frame of 50), none under 112. The app's own log, click to shown, six openings: 88 to 112 ms. 38 to 56 ms of it is the read of the screen for the panel's colours, the rest the page, one after the other. The test machine has no graphics card; a real PC is not measured yet.
 - **KD-429, S4, new, the check's fault, lane 3:** the glide can't be told from the light ground behind it, and the picture of the waiting rows is taken a second in, when the list is already there.
 - Pictures: 15 opened. The waiting rows are in none of them.
+
+**26 December, 14:45: KD-420 step 2, c7623b81, named for the evening branch.** Its code checks (160587142652) are green, the head is unchanged. Not run on Windows yet: that is tonight's songs check. Named so far for tonight: KD-418 (85f9b17e), KD-420 step 1 (f0d167a8) and step 2.
+- **Update job of the full run (160579125120): green, log read.** From an older build to this one with every setting kept, back again from one that doesn't start, a locked program file, a full disk. No crash.
