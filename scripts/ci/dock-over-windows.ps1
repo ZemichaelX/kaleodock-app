@@ -356,17 +356,20 @@ function Wait-Look([scriptblock]$Is, [int]$TimeoutMs = 3000) {
     Start-Sleep -Milliseconds 500
     return Get-LoggedLook
 }
-# KD-461: a light window full of dark words on a dark wallpaper, and Win+D,
-# there and back.
+# KD-461: a dark window full of light words on a light wallpaper, and Win+D,
+# there and back. Not the other way round: Windows Server writes its name and
+# build on the desktop in near white, right where the dock comes in. On a dark
+# wallpaper those words can be read, so a dock that comes back over them takes
+# more glass, as it should (run 51960852804: 67 %); on this one they can't.
 function Test-ShownDesktop([string]$Hide) {
     $case = "win-d-$Hide"
     Write-Host "== $case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
     $height = [KaleoCi.Native]::GetSystemMetrics(1)
-    $onWallpaper = { param($look) $look.Tone -eq 'Dark' -and ($look.Guard -eq '' -or [int]$look.Guard -le 30) }
+    $onWallpaper = { param($look) $look.Tone -eq 'Light' -and ($look.Guard -eq '' -or [int]$look.Guard -le 30) }
     $said = { param($look) "logged last: $($look.Tone), guard '$($look.Guard)'" }
     Send-PointerTo 100 60
-    $window = Open-ColourWindow $light $lightInk
+    $window = Open-ColourWindow $dark $darkInk
     try {
         Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
         if ($Hide -eq 'always') {
@@ -374,7 +377,7 @@ function Test-ShownDesktop([string]$Hide) {
             Wait-Until -TimeoutMs 8000 -What 'the dock at rest over the window' -Condition { Test-DockAtRest } | Out-Null
             $look = Wait-Look { param($look) $look.Guard -ne '' }
             Save-Band "$case-a-window"
-            Assert ($look.Tone -eq 'Light' -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$case`: over the light window the dock is Light with more glass ($(& $said $look))"
+            Assert ($look.Tone -eq 'Dark' -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$case`: over the dark window the dock is Dark with more glass ($(& $said $look))"
         } else { Save-Band "$case-a-window" }
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window')
         [KaleoCi.OverWindows]::ShowDesktop()
@@ -386,8 +389,8 @@ function Test-ShownDesktop([string]$Hide) {
         # A window Windows minimised says nothing of one under the desktop.
         Write-Host "  the window under the shown desktop: minimised $([KaleoCi.Native]::IsIconic($hwnd)), shown $([KaleoCi.Native]::IsWindowVisible($hwnd))"
         Assert (Test-DockAtRest) "$case`: with the desktop shown the dock is there"
-        Assert (& $onWallpaper $look) "$case`: with the desktop shown the dock is as on the wallpaper, Dark with 30 % more glass at most ($(& $said $look))"
-        Assert-InInk $case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Dark'
+        Assert (& $onWallpaper $look) "$case`: with the desktop shown the dock is as on the wallpaper, Light with 30 % more glass at most ($(& $said $look))"
+        Assert-InInk $case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Light'
         [KaleoCi.OverWindows]::ShowDesktop()
         if ($Hide -eq 'always') {
             $look = Wait-Look { param($look) $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
@@ -473,7 +476,7 @@ try {
     }
     Set-Transparency 1
     # Before the files below: their names under the dock would ask for glass.
-    Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     (New-Object -ComObject Shell.Application).MinimizeAll()
     foreach ($hide in 'always', 'inTheWay') {
         $run = Start-Styled 'clear' $hide
@@ -481,7 +484,6 @@ try {
         Stop-Dock $dock $run.Process
         $run = $null
     }
-    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Files on the desktop, so that icons with names stand on it; whether
     # one lies under the dock is Windows' own arrangement.
     $made = 1..14 | ForEach-Object {
