@@ -15,6 +15,7 @@
 //! cover           the cover of the song that is on
 //! at MS LENGTH    where the song is and how long it is, in ms
 //! play | pause
+//! changing N      it says it changes, as while it skips; still song N
 //! title N         the window's title says song N ("Artist - Title")
 //! title -         the window's title is the player's name
 //! next MS         from now on, Next publishes the next song MS later
@@ -193,6 +194,7 @@ mod player {
                 }
                 ("at", Some(at)) => self.at(at, number(2).unwrap_or(0))?,
                 ("play", _) => self.playing(MediaPlaybackStatus::Playing)?,
+                ("changing", _) => self.playing(MediaPlaybackStatus::Changing)?,
                 ("pause", _) => self.playing(MediaPlaybackStatus::Paused)?,
                 ("title", song) => self.title(song)?,
                 ("next", after) => {
@@ -337,14 +339,19 @@ mod player {
     /// whether a song was there to be shown at all.
     fn says() -> Result<String> {
         let manager = Manager::RequestAsync()?.join()?;
+        let current = manager
+            .GetCurrentSession()
+            .and_then(|session| session.SourceAppUserModelId())
+            .unwrap_or_default();
         let mut players = Vec::new();
         for session in manager.GetSessions()? {
             let title = session.TryGetMediaPropertiesAsync()?.join()?.Title()?;
             let plays = session.GetPlaybackInfo()?.PlaybackStatus()? == Status::Playing;
+            let source = session.SourceAppUserModelId()?;
             players.push(format!(
-                "[{title}] of {} {}",
-                session.SourceAppUserModelId()?,
-                if plays { "plays" } else { "stands" }
+                "[{title}] of {source} {}{}",
+                if plays { "plays" } else { "stands" },
+                if source == current { ", current" } else { "" }
             ));
         }
         Ok(players.join("; "))
