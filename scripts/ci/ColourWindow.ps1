@@ -32,14 +32,30 @@ if ($Box) {
     $form.WindowState = 'Maximized'
 }
 if ($Ink) {
-    $words = New-Object Windows.Forms.Label
-    $words.Dock = 'Bottom'
-    $words.Height = 220
-    $words.ForeColor = [Drawing.ColorTranslator]::FromHtml($Ink)
-    $words.BackColor = $form.BackColor
-    $words.Font = New-Object Drawing.Font 'Segoe UI', 10
+    # Two columns, the right one half a line lower: whichever rows of the
+    # screen a check reads, a line of words crosses them, never only the
+    # gap between two lines.
+    $columns = New-Object Windows.Forms.TableLayoutPanel
+    $columns.Dock = 'Bottom'
+    $columns.Height = 220
+    $columns.ColumnCount = 2
+    $columns.RowCount = 1
+    $columns.BackColor = $form.BackColor
+    [void]$columns.RowStyles.Add((New-Object Windows.Forms.RowStyle ([Windows.Forms.SizeType]::Percent), 100))
+    $font = New-Object Drawing.Font 'Segoe UI', 10
     $line = 'The quick brown fox jumps over the lazy dog, then reads the release notes twice and files what it found. '
-    $words.Text = ($line * 40)
-    $form.Controls.Add($words)
+    foreach ($column in 0, 1) {
+        [void]$columns.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle ([Windows.Forms.SizeType]::Percent), 50))
+        $words = New-Object Windows.Forms.Label
+        $words.Dock = 'Fill'
+        $words.Margin = New-Object Windows.Forms.Padding 0
+        $words.Padding = New-Object Windows.Forms.Padding 0, ($column * [int]($font.Height / 2)), 0, 0
+        $words.ForeColor = [Drawing.ColorTranslator]::FromHtml($Ink)
+        $words.BackColor = $form.BackColor
+        $words.Font = $font
+        $words.Text = ($line * 40)
+        $columns.Controls.Add($words, $column, 0)
+    }
+    $form.Controls.Add($columns)
 }
 [Windows.Forms.Application]::Run($form)
