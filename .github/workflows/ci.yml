@@ -79,6 +79,10 @@ on:
         description: "Only this: the look round, pictures of every Scene in Light and Dark after each event, with a finished run's installer. That run's id"
         type: string
         default: ""
+      look_round_only:
+        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it. Empty: the start check, then the pictures if the build stays up"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -2203,9 +2207,63 @@ jobs:
   # screen after each event in every Scene, in Light and Dark, and once
   # beside Windows' own (scripts/ci/look-round.ps1). It judges nothing: KD
   # Tester looks at the pictures. Red: a picture could not be taken.
+  #
+  # First of all the start check (KD-475), which does judge: five starts,
+  # each asked for 60 seconds whether Kaleo still answers. A build that hangs
+  # there isn't worth the seven machines behind it.
+  look-start:
+    name: Look round (start check)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only != 'pictures' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The installer and the player, from the run named in look_round.
+      actions: read
+    outputs:
+      answers: ${{ steps.starts.outputs.answers }}
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: Five starts, 60 seconds each
+        id: starts
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Starts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-round-start
+          path: ${{ runner.temp }}/look-round/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+
   look-round:
     name: Look round (${{ matrix.name }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' }}
+    needs: look-start
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.look_round != '' && (inputs.look_round_only == 'pictures' || (inputs.look_round_only == '' && needs.look-start.outputs.answers == 'yes')) }}
     runs-on: windows-2025
     timeout-minutes: 45
     permissions:

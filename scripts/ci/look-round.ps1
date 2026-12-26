@@ -37,6 +37,16 @@
 # window minimised. Each of $Scenes in Light and in Dark: the dock there, the
 # dock away with the Island closed, then hovered, then open.
 #
+# With -Starts, instead: the start check, which comes before all of the above
+# (KD-475: a build hung about a second after every start, with both taskbar
+# jobs green). Five starts on this desk, each asked from outside, once a
+# second for 60 seconds, whether the dock's, the Island's and the widgets'
+# windows answer, with a Scene change and two hovers on the Island in
+# between. This part does judge: a window that takes over a second, an "ui
+# stall" line, no "panels ready", a crash, a log that stops, a Quit that
+# fails or a taskbar that stays away is WRONG, and a Scene change or a hover
+# that didn't happen is NOT JUDGED, which is red too.
+#
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
 # and in the log as JPEG (KALEO_SHOT, base64 that begins with /9j/).
@@ -48,7 +58,8 @@ param(
     [string]$Scenes = 'desktop,focus,game,stream,chill,night,code,create',
     [ValidateSet('light', 'dark', 'auto')] [string]$Tone = 'light',
     [switch]$Beside,
-    [switch]$OverIcons
+    [switch]$OverIcons,
+    [switch]$Starts
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -127,6 +138,61 @@ public static class LookDesk {
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
 }
+// Asks one window of a program once a second whether it answers: WM_NULL,
+// which does nothing, with a second to come back. On a thread of its own, so
+// that no act of the script and no other window's silence holds it up.
+public class Asker {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string name, string title);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr SendNumbers(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    readonly string title;
+    readonly uint process;
+    readonly System.Diagnostics.Stopwatch since = System.Diagnostics.Stopwatch.StartNew();
+    readonly List<string> silent = new List<string>();
+    readonly System.Threading.Thread thread;
+    volatile bool stop;
+    volatile int asked, inRow, absent, longest;
+    public string Title { get { return title; } }
+    public int Asked { get { return asked; } }
+    public int Absent { get { return absent; } }
+    public int Longest { get { return longest; } }
+    public int InRow { get { return inRow; } }
+    public string[] Silent { get { lock (silent) return silent.ToArray(); } }
+    public Asker(string title, uint process) {
+        this.title = title;
+        this.process = process;
+        thread = new System.Threading.Thread(Run);
+        thread.IsBackground = true;
+        thread.Start();
+    }
+    public void Stop() { stop = true; thread.Join(3000); }
+    void Run() {
+        while (!stop) {
+            long began = since.ElapsedMilliseconds;
+            uint of = 0;
+            IntPtr hwnd = FindWindowW(null, title);
+            if (hwnd != IntPtr.Zero) GetWindowThreadProcessId(hwnd, out of);
+            if (hwnd == IntPtr.Zero || of != process) absent = absent + 1;
+            else {
+                UIntPtr result;
+                bool answered = SendNumbers(hwnd, 0, UIntPtr.Zero, IntPtr.Zero, 0, 1000, out result) != IntPtr.Zero;
+                int took = (int)(since.ElapsedMilliseconds - began);
+                // Gone while it was asked is no silence.
+                if (answered || IsWindow(hwnd)) {
+                    asked = asked + 1;
+                    if (took > longest) longest = took;
+                    inRow = answered ? 0 : inRow + 1;
+                    if (!answered) lock (silent) silent.Add((began / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s" + (IsHungAppWindow(hwnd) ? " (hung, says Windows)" : ""));
+                }
+            }
+            long rest = 1000 - (since.ElapsedMilliseconds - began);
+            if (rest > 0) System.Threading.Thread.Sleep((int)rest);
+        }
+    }
+}
 }
 '@
 
@@ -148,6 +214,12 @@ $wrong = [Collections.Generic.List[string]]::new()
 function Write-Wrong([string]$What) {
     Write-Host "::error::WRONG $What"
     $wrong.Add($What)
+}
+# Not a pass: red, with its name in the last line.
+$unjudged = [Collections.Generic.List[string]]::new()
+function Write-NotJudged([string]$What) {
+    Write-Host "::error::NOT JUDGED $What"
+    $unjudged.Add($What)
 }
 function Write-NotTaken([string]$Name, [string]$Why) {
     Write-Host "::error::NOT TAKEN $Name : $Why"
@@ -760,6 +832,186 @@ function Test-Ways {
         Write-Host '::endgroup::'
     }
 }
+# --- the start check
+
+$StartSeconds = 60
+# Silent for this many asks in a row: it hangs, and the rest of the start
+# would show nothing more.
+$HangsAfter = 8
+function Test-Hangs { @($script:askers | Where-Object { $_.InRow -ge $HangsAfter }).Count -gt 0 }
+function Assert-Alive {
+    if ($script:run.Process.HasExited) { throw "ENDED: the dock's process ended by itself" }
+    if (Test-Hangs) { throw 'HANGS: Kaleo no longer answers' }
+}
+# One thing done in a start. If it fails while Kaleo still answers, $Else says
+# what that means, and the start goes on.
+function Invoke-Act([scriptblock]$Do, [scriptblock]$Else) {
+    Assert-Alive
+    try { & $Do } catch {
+        $why = "$_"
+        # Long enough for a hang that began during the act to be known as one.
+        for ($i = 0; $i -lt 20 -and @($script:askers | Where-Object { $_.InRow -gt 0 }).Count; $i++) { Assert-Alive; Start-Sleep -Milliseconds 500 }
+        Assert-Alive
+        & $Else $why
+    }
+}
+function Wait-Second([int]$Second) {
+    while ($script:since.Elapsed.TotalSeconds -lt $Second) { Assert-Alive; Start-Sleep -Milliseconds 250 }
+}
+# Every fourth pixel of the dock's place, and the log line that says where
+# the Island's surface is.
+function Get-Sight {
+    $place = Get-DockGlassRect
+    if (-not $place) { throw 'the dock has no place on screen' }
+    $bitmap = Get-ScreenBitmap $place.Left $place.Top ($place.Right - $place.Left) ($place.Bottom - $place.Top)
+    try {
+        $seen = [Collections.Generic.List[int]]::new()
+        for ($y = 0; $y -lt $bitmap.Height; $y += 4) { for ($x = 0; $x -lt $bitmap.Width; $x += 4) { $seen.Add($bitmap.GetPixel($x, $y).ToArgb()) } }
+    } finally { $bitmap.Dispose() }
+    return [pscustomobject]@{ Place = "$($place.Left),$($place.Top),$($place.Right),$($place.Bottom)"; Pixels = $seen }
+}
+function Get-Changed($Before, $After) {
+    if ($Before.Place -ne $After.Place) { return 100 }
+    $other = 0
+    for ($i = 0; $i -lt $Before.Pixels.Count; $i++) { if ($Before.Pixels[$i] -ne $After.Pixels[$i]) { $other++ } }
+    return [int](100 * $other / [Math]::Max(1, $Before.Pixels.Count))
+}
+# The Island opens under a resting hand, is photographed, and closes again
+# once the hand is gone.
+function Test-Hover([string]$Name) {
+    Invoke-Act {
+        Hide-Dock
+        Open-IslandHover
+        Save-Picture "$script:state-$Name"
+        $since = Get-LogLength
+        Send-PointerAside
+        Wait-Until -TimeoutMs 8000 -What 'the Island to close again' -Condition {
+            $last = [regex]::Matches((Read-LogSince $since), 'island: surface spans=.* top=(-?\d+) bottom=(-?\d+)') | Select-Object -Last 1
+            $last -and [int]$last.Groups[2].Value - [int]$last.Groups[1].Value -le 60 * $script:scale
+        } | Out-Null
+        Write-Host "  $Name : the Island opened and closed again, $([int]$script:since.Elapsed.TotalSeconds) s after the start"
+    } { param($why) Write-NotJudged "$script:state, ${Name}: $why" }
+}
+# What Windows wrote down of Kaleo, or of its pages, crashing or hanging.
+function Get-Crashes([datetime]$Since) {
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $Since } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -in 'Application Error', 'Application Hang', 'Windows Error Reporting', '.NET Runtime' -and $_.Message -match 'kaleo|msedgewebview2' } |
+        ForEach-Object { "$($_.ProviderName) $($_.Id): $(("$($_.Message)" -split "`r?`n" | Select-Object -First 2) -join ' ')" })
+}
+function Stop-ByForce {
+    $script:run = $null
+    # Its watchdog may start it again, so until none is left.
+    foreach ($try in 1..6) {
+        $left = @(Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue)
+        if (-not $left.Count) { return }
+        $left | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 4
+    }
+    Write-Host '  a dock is still running'
+}
+function Test-Start($Plan) {
+    $script:state = "start-$($Plan.Name)"
+    $script:step = 0
+    $script:askers = @()
+    $script:since = $null
+    $faults = $wrong.Count + $unjudged.Count
+    $began = Get-Date
+    $hung = $false
+    Write-Host "::group::$script:state"
+    try {
+        if ($Plan.LateMusic -and $script:player -and -not $script:player.HasExited) { $script:player.Kill(); $script:player = $null }
+        if ($Plan.Bare) { foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) } } else { Set-Windows }
+        if ($Plan.Full) { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in full size' }
+        Send-PointerAside
+        Reset-Looks
+        $script:startedAt = $at = Get-LogLength
+        $script:run = Start-Dock $script:Dock
+        $script:since = [Diagnostics.Stopwatch]::StartNew()
+        $script:askers = @('Kaleo Dock', 'Kaleo Dock Island', 'Kaleo Dock widgets' | ForEach-Object { [KaleoCi.Asker]::new($_, [uint32]$script:run.Process.Id) })
+        Write-Host "  the dock is on screen after $($script:run.AppMs) ms"
+        if ($Plan.LateMusic) { Wait-Second 5; Start-Music }
+        Invoke-Act {
+            Wait-Until -TimeoutMs 20000 -What 'the line "panels ready"' -Condition { Assert-Alive; (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        } { param($why) Write-Wrong "$script:state, no panels: $why" }
+        $script:before = $null
+        Invoke-Act { Show-Dock; Set-Icons; $script:before = Get-Sight; Save-Picture "$script:state-dock" } { param($why) Write-Wrong "$script:state, the dock at the edge: $why" }
+        Invoke-Act {
+            $switch = Get-LogLength
+            Switch-Scene $Plan.To
+            $said = Read-LogSince $switch
+            if ($said -notmatch 'scenes: switched to=') { throw 'the log has no "scenes: switched to"' }
+            if ($said -notmatch "island: (surface on its way|look )|glass: the dock's look") { throw 'neither the dock nor the Island was drawn anew by the log' }
+            if (-not $script:before) { throw 'the dock was not seen before it' }
+            Show-Dock
+            $changed = Get-Changed $script:before (Get-Sight)
+            Save-Picture "$script:state-to-$($Plan.To)"
+            if ($changed -lt 2) { throw "the dock looks as before ($changed % of it changed)" }
+            Write-Host "  to $($Plan.To): $changed % of the dock's place changed, $([int]$script:since.Elapsed.TotalSeconds) s after the start"
+        } { param($why) Write-NotJudged "$script:state, the Scene change to $($Plan.To): $why" }
+        Test-Hover 'hover'
+        # The second one last: a log that stopped before the end has no line of it.
+        Wait-Second ($StartSeconds - 12)
+        $last = Get-LogLength
+        Test-Hover 'last-hover'
+        if ("$(Read-LogSince $last)".Trim().Length -eq 0) { Write-Wrong "$script:state, the log stopped: not one line in the last seconds" }
+        Wait-Second $StartSeconds
+    } catch {
+        $hung = "$_" -match '^(HANGS|ENDED)'
+        if ($script:run -or $hung) { Write-Wrong "$script:state $(if ($script:since) { "after $([int]$script:since.Elapsed.TotalSeconds) s" }), $_" } else { Write-Wrong "$script:state, it did not start: $_"; $hung = $true }
+        Get-Content $script:LogFile -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $("$_".Substring(0, [Math]::Min(260, "$_".Length)))" }
+        try { Save-Picture "$script:state-stopped" } catch { Write-Host "  no picture of it: $_" }
+    }
+    try {
+        foreach ($asker in $script:askers) {
+            $asker.Stop()
+            $silent = $asker.Silent
+            Write-Host "  $($asker.Title): asked $($asker.Asked) times, the longest answer $($asker.Longest) ms, silent $($silent.Count) times, not there $($asker.Absent) times"
+            if ($silent.Count) { Write-Wrong "$script:state, $($asker.Title) did not answer within a second $($silent.Count) times: $(($silent | Select-Object -First 6) -join ', ')" }
+            if (-not $hung -and $asker.Asked -lt $StartSeconds - 15) { Write-NotJudged "$script:state, $($asker.Title): asked only $($asker.Asked) times, its window was not there $($asker.Absent) times" }
+        }
+        # Before the dock's first show it is start time (ui-stalls.ps1).
+        $stalls = @([regex]::Matches((Read-LogSince $script:startedAt), 'ui stall: [^\r\n]+') | ForEach-Object Value | Where-Object { $_ -notmatch "before the dock's first show" })
+        if ($stalls.Count) { Write-Wrong "$script:state, $($stalls.Count) stall(s) in the log: $($stalls[0])" }
+        if (-not $hung) {
+            try { Stop-LookDock } catch { Write-Wrong "$script:state, Quit: $_"; $hung = $true }
+        }
+        if ($hung) { Stop-ByForce }
+        try { Wait-Until -TimeoutMs 10000 -What "Windows' taskbar" -Condition { Test-TaskbarVisible } | Out-Null }
+        catch { Write-Wrong "$script:state, the taskbar did not come back: $_" }
+        Start-Sleep -Seconds 1
+        foreach ($crash in (Get-Crashes $began)) { Write-Wrong "$script:state, $crash" }
+    } finally {
+        Close-Words
+        # A start that stays in its Scene hands it to the next one.
+        if (-not $Plan.Stay -or $hung) { Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline }
+        Write-Host '::endgroup::'
+    }
+    if ($hung) { $script:hangs++ }
+    $sound = $wrong.Count + $unjudged.Count -eq $faults
+    if ($sound) { $script:sound++ }
+    Write-Host "START $($Plan.Name): $(if ($sound) { "answered for $StartSeconds s, with a Scene change and two hovers" } elseif ($hung) { 'RED, it hangs, ended or did not quit' } else { 'RED' })"
+}
+function Test-Starts {
+    $script:hangs = 0
+    $script:sound = 0
+    $plans = @(
+        @{ Name = '1-island-from-the-first-second'; Tone = 'light'; To = 'focus' }
+        @{ Name = '2-music-after-five-seconds'; Tone = 'light'; To = 'chill'; LateMusic = $true }
+        @{ Name = '3-a-window-in-full-size'; Tone = 'light'; To = 'code'; Full = $true }
+        @{ Name = '4-bare-desktop-dark'; Tone = 'dark'; To = 'night'; Bare = $true; Stay = $true }
+        @{ Name = '5-starts-in-the-scene-it-quit-in'; Tone = ''; To = 'desktop' }
+    )
+    foreach ($plan in $plans) {
+        if ($plan.Tone) {
+            Set-StartSettings $plan.Tone
+            [KaleoCi.Walls]::Set($script:own[$plan.Tone], 4)
+        }
+        Test-Start $plan
+    }
+    Write-Host "START CHECK: $script:sound of $($plans.Count) starts are sound, $script:hangs hang, ended or did not quit."
+    # The pictures run behind it only on a build that stays up.
+    if (-not $script:hangs -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
+}
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
 function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
@@ -815,7 +1067,9 @@ try {
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($Beside) {
+    if ($Starts) {
+        Test-Starts
+    } elseif ($Beside) {
         foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }
         Set-StartSettings 'light'
         Test-Ways
@@ -858,5 +1112,5 @@ Write-Host ''
 Write-Host "NOT SEEN here, $($unseen.Count):"
 $unseen | ForEach-Object { Write-Host "  $_" }
 Add-Content -Path $sheet -Value (@('', 'NOT SEEN here:') + @($unseen | ForEach-Object { "  $_" })) -Encoding utf8NoBOM
-Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" })"
-if ($missing.Count -or $wrong.Count) { exit 1 }
+Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" }). NOT JUDGED: $($unjudged.Count)$(if ($unjudged.Count) { " ($($unjudged -join '; '))" })"
+if ($missing.Count -or $wrong.Count -or $unjudged.Count) { exit 1 }
