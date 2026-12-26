@@ -153,6 +153,11 @@ pub struct Scenario {
     /// full-screen app opened, and stays on top of it, so CI can check that
     /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
     pub fullscreen_ignored: bool,
+    /// Faults put back, both of KD-405: the dock asks for its place on top
+    /// once and never looks whether it has it, nor asks as it comes in; and
+    /// Windows' "busy" counts whatever is on the screen. So CI can
+    /// check that scripts/ci/on-top.ps1 goes red.
+    pub on_top_once: bool,
     /// `shell=<name>`: Windows' word on what the user is doing, given in
     /// place of its own (`kaleo_core::cover::ShellState::from_name`), so
     /// each answer can be tried: the runners always say quiet time.
@@ -167,6 +172,18 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `slow-notes=MS`: Windows' notifications are a long list made here and
+    /// answer this much later, as on the owner's PC (486 to 640 ms every
+    /// time, KD-416): the runners have none, and answer at once.
+    pub slow_notes: Option<std::time::Duration>,
+    /// `alt-tab-late=MS`: the UI thread stands still for this long when the
+    /// page has laid Kaleo's Alt+Tab out, so that Windows is given the keys
+    /// with the card ready to show (KD-439).
+    pub alt_tab_late: std::time::Duration,
+    /// `menu-late-size=MS`: a menu's window keeps the size of the popup
+    /// before for this long, as where `WebView2` hears of the new one late,
+    /// and the menu waits that much longer for its page (KD-438).
+    pub menu_late_size: std::time::Duration,
     /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
     /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
     /// on Windows 11 too (scripts/ci/windows-tray.ps1).
@@ -176,6 +193,10 @@ pub struct Scenario {
     /// neither of the two it knows. So CI can check that the "Windows
     /// taskbar" tile then comes by itself (scripts/ci/windows-tray.ps1).
     pub no_tray_found: bool,
+    /// `song-word-missing`: Windows' word that the song or its cover changed
+    /// is dropped, as if it never came, so CI can check that what plays is
+    /// shown all the same (scripts/ci/songs.ps1, KD-420).
+    pub song_word_missing: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -194,6 +215,11 @@ pub const ISLAND_TIMER_CUE: &str = "Local\\KaleoBench.IslandTimer";
 /// How long that timer is: longer than any CI job, so it never ends in
 /// one.
 const ISLAND_TIMER_MINUTES: u32 = 180;
+/// The other named event `island-timer-cue` waits on: start the Island's
+/// own timer for one minute, so that its end comes within a CI job (the
+/// Island under a window comes back 10 s before it, KD-419).
+pub const ISLAND_SHORT_TIMER_CUE: &str = "Local\\KaleoBench.IslandShortTimer";
+const ISLAND_SHORT_TIMER_MINUTES: u32 = 1;
 /// The named events `saver-cue` waits on: energy saver on, or off.
 pub const SAVER_ON: &str = "Local\\KaleoBench.Saver.On";
 pub const SAVER_OFF: &str = "Local\\KaleoBench.Saver.Off";
@@ -237,6 +263,15 @@ pub fn parse(spec: &str) -> Scenario {
             Some(("start-slow", ms)) => {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
+            Some(("slow-notes", ms)) => {
+                scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
+            }
+            Some(("alt-tab-late", ms)) => {
+                scenario.alt_tab_late = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
+            Some(("menu-late-size", ms)) => {
+                scenario.menu_late_size = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             Some(("shell", name)) => {
                 scenario.shell = kaleo_core::cover::ShellState::from_name(name);
@@ -274,9 +309,11 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "saver-cue" => scenario.saver_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
             None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
+            None if part == "on-top-once" => scenario.on_top_once = true,
             None if part == "glass-anyway" => scenario.glass_anyway = true,
             None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "no-tray-found" => scenario.no_tray_found = true,
+            None if part == "song-word-missing" => scenario.song_word_missing = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -353,9 +390,44 @@ pub fn no_tray_found() -> bool {
     scenario().no_tray_found
 }
 
+/// With `song-word-missing`: Windows' word about the song never comes.
+pub fn song_word_missing() -> bool {
+    scenario().song_word_missing
+}
+
 /// With `start-slow`: how much later the dock's web view is built.
 pub fn start_slow() -> std::time::Duration {
     scenario().start_slow
+}
+
+/// With `alt-tab-late`: holds the UI thread up, the switcher laid out.
+pub fn alt_tab_late() {
+    std::thread::sleep(scenario().alt_tab_late);
+}
+
+/// With `menu-late-size`: how long a menu's window has the wrong size.
+pub fn menu_late_size() -> std::time::Duration {
+    scenario().menu_late_size
+}
+
+/// With `slow-notes`: a long list in place of what Windows holds, after its
+/// wait. Call it off the UI thread, as Windows' own read is.
+pub fn slow_notes() -> Option<Vec<kaleo_core::notifications::WindowsNote>> {
+    let wait = scenario().slow_notes?;
+    std::thread::sleep(wait);
+    Some(
+        (0..24)
+            .map(|at| kaleo_core::notifications::WindowsNote {
+                id: 9000 + at,
+                app: format!("Fieldnote {}", at / 2 + 1),
+                app_id: String::new(),
+                title: format!("Message {}", at + 1),
+                body: "Pricing page copy is in.".to_owned(),
+                // All of them old, so no age changes while it is filmed.
+                at_ms: 1_700_000_000_000 - u64::from(at) * 60_000,
+            })
+            .collect(),
+    )
 }
 
 /// With `start-hang`: never returns, as a dock whose web view never comes.
@@ -404,6 +476,10 @@ pub fn fullscreen_ignored() -> bool {
     scenario().fullscreen_ignored
 }
 
+pub fn on_top_once() -> bool {
+    scenario().on_top_once
+}
+
 pub fn glass_anyway() -> bool {
     scenario().glass_anyway
 }
@@ -449,6 +525,10 @@ pub fn start(app: &AppHandle) {
             "bench: Windows' word on full screen is given"
         );
         kaleo_core::win::cover::answer_as(Some(state));
+    }
+    #[cfg(windows)]
+    if scenario.on_top_once {
+        kaleo_core::win::cover::busy_always(true);
     }
     for index in 0..scenario.extra_webviews {
         let built = crate::surfaces::build(
@@ -598,8 +678,10 @@ fn start_quiet_cues() {
 /// by the call a Scene with a timer makes.
 fn start_island_timer_cue(app: &AppHandle) {
     use kaleo_core::win::instance::{NamedEvent, wait_any};
-    let cue = match NamedEvent::create(ISLAND_TIMER_CUE) {
-        Ok(cue) => cue,
+    let cues = NamedEvent::create(ISLAND_TIMER_CUE)
+        .and_then(|long| Ok((long, NamedEvent::create(ISLAND_SHORT_TIMER_CUE)?)));
+    let (cue, short) = match cues {
+        Ok(cues) => cues,
         Err(err) => {
             warn!(%err, "bench: no Island timer cue");
             return;
@@ -610,9 +692,14 @@ fn start_island_timer_cue(app: &AppHandle) {
         .name("bench-island-timer".into())
         .spawn(move || {
             info!("bench: waiting for Island timer cues");
-            while wait_any(&[&cue]).is_some() {
-                info!("bench: the Island's timer is asked for");
-                crate::island::start_timer(&app, ISLAND_TIMER_MINUTES, None);
+            while let Some(which) = wait_any(&[&cue, &short]) {
+                let minutes = if which == 0 {
+                    ISLAND_TIMER_MINUTES
+                } else {
+                    ISLAND_SHORT_TIMER_MINUTES
+                };
+                info!(minutes, "bench: the Island's timer is asked for");
+                crate::island::start_timer(&app, minutes, None);
             }
         });
     if let Err(err) = started {
@@ -1317,7 +1404,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,menu-late-size=300,windows-tray,no-tray-found,song-word-missing,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1352,11 +1439,16 @@ mod tests {
                 saver_cue: true,
                 start_hang: true,
                 fullscreen_ignored: true,
+                on_top_once: true,
                 shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
+                slow_notes: Some(std::time::Duration::from_millis(600)),
+                alt_tab_late: std::time::Duration::from_millis(300),
+                menu_late_size: std::time::Duration::from_millis(300),
                 windows_tray: true,
                 no_tray_found: true,
+                song_word_missing: true,
             }
         );
         assert_eq!(

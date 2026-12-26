@@ -20,9 +20,10 @@
 
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::autohide::{Coming, OnTheWay};
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{
     APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk,
@@ -69,6 +70,8 @@ const LIBRARY: u32 = 16;
 const UPDATE: u32 = 17;
 const SHOW_DESKTOP: u32 = 18;
 const SCENES: u32 = 19;
+const EDIT: u32 = 20;
+const WIDGET_TO_DESKTOP: u32 = 21;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -112,6 +115,8 @@ struct Open {
     keyboard: bool,
     chosen: Option<Chosen>,
     revealed: bool,
+    /// When it was asked for, an app's once its jump list was read.
+    opened: Instant,
 }
 
 struct Menus {
@@ -189,6 +194,36 @@ pub fn init(hwnd: HWND) {
             );
         });
     }
+}
+
+/// The menus asked for and not open yet.
+static ON_THE_WAY: OnTheWay = OnTheWay::new();
+
+/// Holds the dock on screen until the menu asked for now is open, or won't
+/// come ([`OnTheWay`]).
+pub struct Asking(Option<Coming>);
+
+/// A menu is asked for that takes a moment: keep the answer until [`open`]
+/// has been called, or it is clear that no menu comes.
+#[must_use]
+pub fn asking() -> Asking {
+    Asking(Some(ON_THE_WAY.begin()))
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        let coming = self.0.take();
+        // After the menu itself, which opens on the main thread too: in
+        // between nothing would hold the dock.
+        if let Some(app) = APP.get() {
+            let _ = app.run_on_main_thread(move || drop(coming));
+        }
+    }
+}
+
+/// A menu is on its way.
+pub fn coming() -> bool {
+    ON_THE_WAY.any()
 }
 
 /// A menu is open. Main thread.
@@ -384,6 +419,13 @@ fn size_dip(owner: &Owner, sections: &[MenuSection], room: f64) -> (f64, f64) {
         WIDTH_DIP
     };
     (width, fitted_height_dip(&parts, room))
+}
+
+fn size_px(rect: Rect) -> (u32, u32) {
+    (
+        rect.width().max(0).unsigned_abs(),
+        rect.height().max(0).unsigned_abs(),
+    )
 }
 
 /// Where a menu's card goes, for the dock as it is now.
@@ -601,6 +643,7 @@ impl Menus {
         keyboard: bool,
         chosen: Chosen,
     ) {
+        let opened = Instant::now();
         self.away.forget();
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.
@@ -632,8 +675,11 @@ impl Menus {
             .into_iter()
             .filter(|section| !section.items.is_empty())
             .collect();
+        let (width, height) = size_px(rect);
         let view = MenuView {
             seq: self.seq,
+            width,
+            height,
             sections,
             apps: shown.apps,
             widgets: shown.widgets,
@@ -653,19 +699,17 @@ impl Menus {
             keyboard,
             chosen: Some(chosen),
             revealed: false,
+            opened,
         });
         popup::veil(self.hwnd);
+        #[cfg(feature = "bench")]
+        let rect = self.late_size(rect);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
         popup::show(self.hwnd);
         popups::blur(true);
-        let within = if self.painted {
-            DRAWN_WITHIN
-        } else {
-            FIRST_DRAWN_WITHIN
-        };
-        let wait = u32::try_from(within.as_millis()).unwrap_or(150);
+        let wait = u32::try_from(self.drawn_within().as_millis()).unwrap_or(150);
         // SAFETY: a timer on our own window; `reveal_late` stops it.
         unsafe {
             windows::Win32::UI::WindowsAndMessaging::SetTimer(
@@ -676,6 +720,51 @@ impl Menus {
             )
         };
         debug!(seq = self.seq, ?rect, keyboard, "menus: opened");
+    }
+
+    /// The longest the menu that opens now waits for the UI to paint it.
+    fn drawn_within(&self) -> Duration {
+        let within = if self.painted {
+            DRAWN_WITHIN
+        } else {
+            FIRST_DRAWN_WITHIN
+        };
+        #[cfg(feature = "bench")]
+        let within = within + crate::bench::menu_late_size();
+        within
+    }
+
+    /// With `menu-late-size`: the card's place in the size the window had
+    /// before, and its own size once that time is over (KD-438).
+    #[cfg(feature = "bench")]
+    fn late_size(&self, rect: Rect) -> Rect {
+        let late = crate::bench::menu_late_size();
+        if late.is_zero() {
+            return rect;
+        }
+        let seq = self.seq;
+        std::thread::spawn(move || {
+            std::thread::sleep(late);
+            on_main(move |menus| {
+                if let Some(open) = menus.open.as_ref().filter(|open| open.seq == seq) {
+                    let placed = popup::place(menus.hwnd, open.rect).is_ok();
+                    debug!(seq, placed, "menus: the window has its size (bench)");
+                }
+            });
+        });
+        let mut before = windows::Win32::Foundation::RECT::default();
+        // SAFETY: our own window, and a rectangle of our own to fill.
+        let read = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &raw mut before)
+        };
+        if read.is_err() {
+            return rect;
+        }
+        Rect {
+            right: rect.left + before.right - before.left,
+            bottom: rect.top + before.bottom - before.top,
+            ..rect
+        }
     }
 
     fn refresh_more(&mut self, owner: &Owner, rows: impl FnOnce() -> (Vec<MenuItem>, Shown)) {
@@ -715,6 +804,7 @@ impl Menus {
             rows = sections.iter().map(|part| part.items.len()).sum::<usize>(),
             "menus: changed"
         );
+        (view.width, view.height) = size_px(open.rect);
         view.sections = sections;
         view.apps = shown.apps;
         view.widgets = shown.widgets;
@@ -739,7 +829,10 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        debug!(seq, "menus: revealed");
+        // From being asked for to being on screen: what is behind it was
+        // read, and its page has drawn it in its own window.
+        let ms = popups::ms(open.opened.elapsed());
+        debug!(seq, ms, "menus: revealed");
         let Some(app) = APP.get() else {
             return;
         };
@@ -812,7 +905,7 @@ impl Menus {
 /// second the app that had the keyboard ended up over the Settings window
 /// just asked for. Whoever can't make the window gives it back.
 fn opens_a_window(owner: &Owner, choice: Option<u32>) -> bool {
-    *owner == Owner::Dock && matches!(choice, Some(LICENSE | LIBRARY | SCENES | SETTINGS))
+    *owner == Owner::Dock && matches!(choice, Some(EDIT | LICENSE | LIBRARY | SCENES | SETTINGS))
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
@@ -842,6 +935,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         Anchor::Pointer,
         keyboard,
         Box::new(move |chosen| match chosen {
+            Some(EDIT) => crate::panel::open_edit(keyboard),
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
             Some(SHOW_DESKTOP) => crate::apps::show_desktop(),
             Some(LICENSE) => crate::license::open(&handle),
@@ -870,6 +964,7 @@ fn dock_rows(update: Option<String>, hides: bool, alt_tab: bool, license: &str) 
     };
     let restart = update.map(|version| plain(UPDATE, &format!("Restart to update to {version}")));
     let rows = [
+        plain(EDIT, "Edit dock"),
         row(SHOW_DESKTOP, "Show desktop", MenuIcon::None, Some("Win+D")),
         checked(HIDE_DOCK, "Hide the dock automatically", hides),
         checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
@@ -954,6 +1049,13 @@ pub enum WidgetChoice {
     Remove,
 }
 
+/// What was picked in the menu of a widget's tile in the dock.
+#[derive(Clone, Copy)]
+pub enum DockWidgetChoice {
+    Desktop,
+    Unpin,
+}
+
 /// The dock row a widget's menu offers.
 #[derive(Clone, Copy)]
 pub enum DockRow {
@@ -1033,31 +1135,45 @@ pub fn open_widget_menu(
     );
 }
 
-/// A widget's tile in the dock: "Unpin from dock", beside the tile.
+/// The rows of a widget's tile in the dock. `only`: it isn't on the desktop,
+/// where a widget is set up (its city, its list).
+fn dock_widget_rows(only: bool) -> Vec<MenuItem> {
+    let show = only.then(|| MenuItem {
+        id: WIDGET_TO_DESKTOP,
+        label: "Add to desktop".into(),
+        icon: MenuIcon::Desktop,
+        hint: None,
+    });
+    let unpin = MenuItem {
+        id: UNPIN_WIDGET,
+        label: "Unpin from dock".into(),
+        icon: MenuIcon::PinOff,
+        hint: None,
+    };
+    show.into_iter().chain([unpin]).collect()
+}
+
+/// A widget's tile in the dock: its menu, beside the tile.
 pub fn open_dock_widget_menu(
     id: u32,
     anchor: PxRect,
     keyboard: bool,
-    unpin: impl FnOnce() + Send + 'static,
+    only: bool,
+    chosen: impl FnOnce(DockWidgetChoice) + Send + 'static,
 ) {
     open(
         Owner::Widget(id),
         vec![MenuSection {
             heading: None,
             scrolls: false,
-            items: vec![MenuItem {
-                id: UNPIN_WIDGET,
-                label: "Unpin from dock".into(),
-                icon: MenuIcon::PinOff,
-                hint: None,
-            }],
+            items: dock_widget_rows(only),
         }],
         Anchor::Slot(anchor),
         keyboard,
-        Box::new(move |picked| {
-            if picked == Some(UNPIN_WIDGET) {
-                unpin();
-            }
+        Box::new(move |picked| match picked {
+            Some(UNPIN_WIDGET) => chosen(DockWidgetChoice::Unpin),
+            Some(WIDGET_TO_DESKTOP) => chosen(DockWidgetChoice::Desktop),
+            _ => {}
         }),
     );
 }
@@ -1067,12 +1183,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_tile_whose_widget_isnt_on_the_desktop_can_bring_it_there() {
+        let names = |only| {
+            let rows = dock_widget_rows(only);
+            rows.into_iter().map(|row| row.label).collect::<Vec<_>>()
+        };
+        assert_eq!(names(false), ["Unpin from dock"]);
+        assert_eq!(names(true), ["Add to desktop", "Unpin from dock"]);
+    }
+
+    #[test]
     fn the_docks_menu_has_scenes_beside_widgets() {
         let names = |update: Option<&str>| {
             let rows = dock_rows(update.map(Into::into), true, false, "License");
             rows.into_iter().map(|row| row.label).collect::<Vec<_>>()
         };
         let rows = [
+            "Edit dock",
             "Show desktop",
             "Hide the dock automatically",
             "Use Kaleo Dock's Alt+Tab",

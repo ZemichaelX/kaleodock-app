@@ -1,21 +1,19 @@
-/* Kaleo's Alt+Tab (Figma "Alt+Tab switcher" 689:64838): the shared glass
-   (styles/glass.css), 944 px wide, radius 24, 16 px padding (14 at the
-   bottom), 14 px between the field, the cards and the hint. Cards are
-   216 px: 8 px padding round a 200 by 124 window picture, 12 px apart.
-   The chosen card is the accent tile with a 2 px accent rim. */
+/* Kaleo's Alt+Tab (Figma "Alt+Tab switcher" 689:64838, wider since KD-418):
+   the shared glass (styles/glass.css), radius 24, 16 px padding, 14 px
+   between the field, the rows and the note. The core lays the windows out
+   (crates/core/src/switcher_rows.rs, which has these sizes too): rows of
+   small cards, 12 px apart, centred, 8 px padding round a picture that has
+   its window's own shape. The chosen card is the accent tile with a 2 px
+   accent rim. */
 .switcher {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-sizing: border-box;
-  width: 944px;
-  /* The keys choose here and the mouse does nothing: no card lights up
-     under a pointer that happens to rest there. */
-  pointer-events: none;
   /* 1 px less inside the glass's rim. */
-  padding: 15px 15px 13px;
+  padding: 15px;
   border-radius: 24px;
+  cursor: default;
 }
 
 .switcher-field {
@@ -56,26 +54,32 @@
   white-space: nowrap;
 }
 
-/* On the pictures' left edge (KD-259): a card's rim and its padding
-   are 8px, and the line stood at 4. */
-.switcher-hint {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 8px;
+.switcher-note {
+  text-align: center;
 }
 
-.switcher-cards {
+.switcher-rows {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.switcher-row {
+  display: flex;
+  justify-content: center;
   gap: 12px;
 }
 
 .switcher-card {
   display: flex;
+  flex: none;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  width: 216px;
+  /* As wide as its picture, but never too narrow for a title. The title
+     takes what there is and asks for nothing. */
+  min-width: 148px;
   /* 8 px in Figma, whose rim is drawn inside: 2 of it is the rim here. */
   padding: 6px;
   border: 2px solid transparent;
@@ -90,19 +94,20 @@
 .switcher-card-head {
   display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 8px;
   height: 20px;
 }
 
 .switcher-icon {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 
 .switcher-title {
   flex: 1;
-  min-width: 0;
+  width: 0;
   overflow: hidden;
   color: var(--kd-ink-primary);
   font-family: var(--kd-type-text-label-family);
@@ -114,27 +119,67 @@
   text-overflow: ellipsis;
 }
 
-.switcher-card[aria-selected="true"] .switcher-title {
+.switcher-card[aria-selected="true"] :is(.switcher-title, .switcher-close) {
   color: var(--kd-accent-on-tile);
 }
 
-/* Windows draws the window's live picture over it, whole, so the box shows
-   beside a tall one. The line round it is an edge for a light window on a
-   light card. A window without a picture (it is minimised) has its app's
-   icon in it. */
+/* In the title's line, where Windows' picture can't cover it, and only for a
+   pointer that has moved onto the card. */
+.switcher-close {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-control);
+  background: none;
+  color: inherit;
+  cursor: default;
+}
+
+.switcher-card[data-pointed]:hover .switcher-close {
+  display: grid;
+}
+
+.switcher-close:hover {
+  background: color-mix(in srgb, currentcolor 18%, transparent);
+}
+
+.switcher-close:active {
+  background: color-mix(in srgb, currentcolor 30%, transparent);
+}
+
+/* Every picture's room is as high as the tallest: a lower one (a window that
+   is very wide, or small) stands in its middle. A narrow one starts where
+   its icon and title do. */
+.switcher-space {
+  display: grid;
+  align-items: center;
+  align-self: stretch;
+  justify-items: start;
+}
+
+/* A window without a picture (it is minimised) has its app's icon in a box.
+   The line round it is an edge for a light window on a light card. */
 .switcher-thumb {
   display: grid;
   place-items: center;
-  width: 200px;
-  height: 124px;
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--kd-raised);
   box-shadow: 0 0 0 1px var(--kd-line-divider);
 }
 
+/* Windows draws the window's live picture over it, whole and with square
+   corners, which it can't be told to round. */
+.switcher-thumb[data-picture] {
+  border-radius: 0;
+}
+
 .switcher-thumb-icon {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
 }
 
 .switcher-none {

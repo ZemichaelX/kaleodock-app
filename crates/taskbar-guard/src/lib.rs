@@ -19,6 +19,7 @@ pub mod paths;
 pub mod peek;
 pub mod quiet;
 pub mod settle;
+pub mod steps;
 pub mod wallpaper;
 #[cfg(windows)]
 pub mod windows;
