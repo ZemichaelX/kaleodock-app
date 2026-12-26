@@ -8,8 +8,13 @@
 #   - what is seen just outside the round is the wallpaper with the dock's
 #     shadow on it, no grey and nothing of the glass;
 #   - the shadow was drawn again, and how long all of it took.
+# Then Custom, by hand in Settings: its slider dragged fast from end to end,
+# held at both ends and at two places between. The bar follows it, the file
+# isn't written before the slider is let go, an arrow key moves it a pixel
+# and a double-click takes it back to Rounded.
+#
 # Then the choice after a restart, and a settings file from before there was
-# one, which gets Rounded.
+# one, which gets Rounded. Not here: a drag while music plays.
 #
 # A sheet for each glass and edge has the bar's two ends in all nine looks,
 # for the eye: they go to $OutDir and into the log as KALEO_SHOT lines.
@@ -24,6 +29,7 @@ param(
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace KaleoCi -Name CornerLook -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr wparam, string lparam, uint flags, uint timeout, out System.UIntPtr result);
 '@
 
@@ -32,6 +38,7 @@ $Radii = @{
     rounded = @{ s = 18; m = 24; l = 30 }
     pill = @{ s = 24; m = 31; l = 38 }
 }
+$Depths = @{ s = 48; m = 62; l = 76 }
 $Corners = 'slight', 'rounded', 'pill'
 $Sizes = 's', 'm', 'l'
 $AtOnceMs = 1000   # from the saved file to the new shape
@@ -57,7 +64,7 @@ function Set-Settings([scriptblock]$Change) {
     & $Change $now
     Set-Content -Path $settingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 }
-function Set-DockLook([string]$Size, [string]$Corner) {
+function Set-DockLook([string]$Size, $Corner) {
     Set-Settings {
         param($s)
         $s.dock | Add-Member -NotePropertyName size -NotePropertyValue $Size -Force
@@ -121,8 +128,10 @@ function Get-CornerPoints([string]$Edge, $Glass, $Band, [int]$Radius) {
 
 function Get-Radius([string]$Corner, [string]$Size, $Glass, [string]$Edge) {
     $deep = if ($Edge -in 'bottom', 'top') { $Glass.Bottom - $Glass.Top } else { $Glass.Right - $Glass.Left }
+    # Custom is a share of the bar's depth, in thousandths ('custom:290').
+    $dip = if ($Corner -match '^custom:(\d+)$') { [int]$Matches[1] * $Depths[$Size] / 1000 } else { $Radii[$Corner][$Size] }
     # As kaleo_core::appbar::to_px rounds: up.
-    $radius = [int][math]::Ceiling($Radii[$Corner][$Size] * (Get-DisplayScale))
+    $radius = [int][math]::Ceiling($dip * (Get-DisplayScale))
     return [math]::Min($radius, [int][math]::Floor($deep / 2))
 }
 
@@ -199,6 +208,127 @@ function Test-Look([string]$Glass, [string]$Edge, [string]$Size, [string]$Corner
     }
 }
 
+# An element of the Settings window, once it is there and at rest.
+function Wait-InSettings([string]$Name, $Type) {
+    $both = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)))
+    $before = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 8000) {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
+        $found = if ($hwnd -ne [IntPtr]::Zero) { [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $both) }
+        $rect = if ($found) { $found.Current.BoundingRectangle }
+        if ($null -ne $rect -and -not $rect.IsEmpty -and $rect -eq $before) { return $found }
+        $before = $rect
+        Start-Sleep -Milliseconds 150
+    }
+    throw "Settings has no '$Name' to use"
+}
+function Send-Click($Element) {
+    $r = $Element.Current.BoundingRectangle
+    Move-Pointer ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Waits for the bar to have the corners the slider says; the slider's value.
+function Assert-Follows($Slider, [string]$What) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $share = [int]$Slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).Current.Value
+        $wrong = Get-Wrong 'bottom' 'm' "custom:$share"
+        if ($wrong.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 40
+    } while ($sw.ElapsedMilliseconds -lt $AtOnceMs)
+    Assert ($wrong.Count -eq 0) "${What}: the bar doesn't follow the slider at ${share}: $($wrong -join ', ')"
+    return $share
+}
+function Get-SavedCorners { (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.corners }
+
+function Test-Custom {
+    Set-Settings { param($s) $s.glass.style = 'clear' }
+    Set-DockEdge 'bottom'
+    Set-DockLook 'm' 'rounded'
+    Start-Sleep -Seconds 1
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem 'Settings'
+    $page = @([Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::RadioButton, [Windows.Automation.ControlType]::Slider)
+    Send-Click (Wait-InSettings 'Dock' $page[0])
+    Send-Click (Wait-InSettings 'Custom' $page[1])
+    $slider = Wait-InSettings 'How round the corners are' $page[2]
+    $share = Assert-Follows $slider 'Custom, just chosen'
+    Assert ($share -eq 387) "Custom begins at Rounded, where the bar was ($share)"
+
+    $r = $slider.Current.BoundingRectangle
+    $css = $r.Height / 24
+    $y = [int]($r.Y + $r.Height / 2)
+    $placeOf = { param([int]$Of) [int]($r.X + 9 * $css + ($r.Width - 18 * $css) * ($Of - 64) / 436) }
+    $from = Get-LogLength
+    $written = (Get-Item $settingsFile).LastWriteTimeUtc
+    Move-Pointer (& $placeOf 387) $y
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    # Three times there and back, each way in about a third of a second.
+    foreach ($way in 1..6) {
+        foreach ($step in 0..40) {
+            $part = if ($way % 2) { $step / 40 } else { 1 - $step / 40 }
+            Send-PointerTo (& $placeOf (64 + 436 * $part)) $y
+            Start-Sleep -Milliseconds 8
+        }
+    }
+    $seen = @()
+    foreach ($stop in 64, 130, 290, 500) {
+        Send-PointerTo (& $placeOf $stop) $y
+        Start-Sleep -Milliseconds 300
+        $share = Assert-Follows $slider "held at $stop"
+        $seen += $share
+        Assert ([math]::Abs($share - $stop) -le 8) "the slider held at $stop says $share"
+        Save-Look "corners-custom-$stop" "custom:$share"
+    }
+    Assert ((Get-Item $settingsFile).LastWriteTimeUtc -eq $written) 'the file was written while the slider was still held'
+    Assert ($seen[0] -eq 64 -and $seen[3] -eq 500) "the slider's ends are 64 and 500 ($($seen -join ', '))"
+    Send-PointerTo (& $placeOf 290) $y
+    Start-Sleep -Milliseconds 200
+    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 700
+    $share = Assert-Follows $slider 'let go'
+    Assert ((Get-SavedCorners).custom -eq $share) "let go at ${share}: the file has $(Get-SavedCorners | ConvertTo-Json -Compress)"
+    $drawn = [regex]::Matches((Read-LogSince $from), 'shadow drawn').Count
+    Assert ($drawn -ge 1) 'the shadow was drawn again at the end of the drag'
+    Assert-Clean 'bottom' 'm' "custom:$share" 'let go'
+
+    foreach ($flags in 0, 2) { [KaleoCi.CornerLook]::keybd_event(0x25, 0, ($flags -bor 1), [UIntPtr]::Zero) } # Left
+    Start-Sleep -Milliseconds 700
+    $next = Assert-Follows $slider 'the left arrow'
+    Assert ($next -lt $share -and $next -ge $share - 24) "the left arrow takes it a pixel down ($share to $next)"
+    Move-Pointer (& $placeOf 200) $y
+    foreach ($press in 1..2) {
+        [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+    }
+    Start-Sleep -Milliseconds 700
+    $share = Assert-Follows $slider 'a double-click'
+    Assert ($share -eq 387 -and (Get-SavedCorners).custom -eq 387) "a double-click takes it back to Rounded ($share)"
+}
+
+# The bar's two ends, side by side.
+function Save-Look([string]$Name, [string]$Corner) {
+    $picture = New-Object Drawing.Bitmap (2 * ($End + 8)), 180
+    $sheet = [Drawing.Graphics]::FromImage($picture)
+    $sheet.Clear([Drawing.ColorTranslator]::FromHtml('#F2EFE8'))
+    foreach ($first in $true, $false) {
+        $crop = Get-Crop 'bottom' $first
+        $sheet.DrawImage($crop, $(if ($first) { 0 } else { $End + 8 }), 20, $crop.Width, $crop.Height)
+        $crop.Dispose()
+    }
+    $sheet.DrawString($Corner, $script:font, [Drawing.Brushes]::Black, 0, 2)
+    $sheet.Dispose()
+    $picture.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $picture.Dispose()
+}
+
 function Write-Shots {
     Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | ForEach-Object {
         $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
@@ -245,8 +375,17 @@ try {
     }
     Write-Host "  slowest from the saved file to the new shape: $script:slowest ms (limit $AtOnceMs)"
 
+    Write-Host '== Custom, by hand in Settings'
+    Test-Custom
+
     Write-Host '== after a restart'
-    Set-DockEdge 'bottom'
+    Set-DockLook 'm' ([pscustomobject]@{ custom = 130 })
+    Start-Sleep -Seconds 1
+    Stop-Dock $bench $run.Process
+    $run = Start-Dock $bench $words
+    Start-Sleep -Seconds 3
+    $wrong = Get-Wrong 'bottom' 'm' 'custom:130'
+    Assert ($wrong.Count -eq 0) "Custom after a restart: $($wrong -join ', ')"
     Set-DockLook 'm' 'slight'
     Start-Sleep -Seconds 1
     Stop-Dock $bench $run.Process
@@ -268,6 +407,7 @@ try {
     Write-Host $_.ScriptStackTrace
     (Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'dock|shadow' } | Select-Object -Last 30 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 } finally {
+    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # never left held
     Stop-LeftDocks
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
@@ -275,8 +415,8 @@ try {
 }
 foreach ($line in $script:failures) { Write-Host "FAILED: $line" }
 $sheets = @(Get-ChildItem $OutDir -Filter 'corners-*.png').Count
-if ($sheets -lt 16) { Write-NotJudged "$(16 - $sheets) of 16 sheets weren't taken" }
+if ($sheets -lt 20) { Write-NotJudged "$(20 - $sheets) of 20 sheets weren't taken" }
 if ($script:failures.Count -or $script:notJudged.Count) {
     throw "$($script:failures.Count) of $script:judged check(s) failed; $($script:notJudged.Count) NOT JUDGED: $($script:notJudged -join '; ')"
 }
-Write-Host "The bar's corners: $script:judged checks passed, 16 sheets to look at; 0 NOT JUDGED"
+Write-Host "The bar's corners: $script:judged checks passed, 20 sheets to look at; 0 NOT JUDGED"

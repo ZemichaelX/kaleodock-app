@@ -657,7 +657,8 @@ jobs:
     # "Corners" in Settings, Dock: Slight, Rounded and Pill in every size, on
     # every edge, in every glass, set while the dock runs. The pointer's
     # parts and the shadow follow the round, nothing grey stands outside it,
-    # and there is a sheet of each for the eye (dock-corners.ps1, KD-464).
+    # and there is a sheet of each for the eye. Then Custom's slider, by
+    # hand in Settings (dock-corners.ps1, KD-464).
     # Only when asked for (`corners`), never by a push to `next`.
     name: The bar's corners (every size, edge and glass)
     needs: windows

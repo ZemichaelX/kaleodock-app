@@ -22,16 +22,31 @@ pub enum DockCorners {
     Rounded,
     /// Half the bar's depth: its ends are half circles.
     Pill,
+    /// Set with the slider: thousandths of the bar's depth, so it fits
+    /// every size. From [`LEAST_SHARE`] to [`MOST_SHARE`].
+    Custom(u16),
 }
 
+/// The slider's low end, almost square: 4 DIP at M.
+pub const LEAST_SHARE: u16 = 64;
+/// Its high end: Pill.
+pub const MOST_SHARE: u16 = 500;
+/// How round the tiles are (the thousandths of [`DockCorners::tiles`]) where
+/// they have the corners of Slight, and where they have their own.
+const TILES_SLIGHT: u16 = 1000;
+const TILES_OWN: u16 = 2000;
+
 impl DockCorners {
-    /// Every choice, in the order Settings lists them.
+    /// The choices with a name, in the order Settings lists them.
     pub const ALL: [Self; 3] = [Self::Slight, Self::Rounded, Self::Pill];
 
     /// The corners' radius in DIP, for a dock of `size`.
     #[must_use]
-    pub const fn radius_dip(self, size: DockSize) -> f64 {
+    pub fn radius_dip(self, size: DockSize) -> f64 {
         match (self, size) {
+            (Self::Custom(share), size) => {
+                f64::from(share.clamp(LEAST_SHARE, MOST_SHARE)) * size.height() / 1000.0
+            }
             (Self::Slight, DockSize::S) => 10.0,
             (Self::Slight, DockSize::M) => 12.0,
             (Self::Slight, DockSize::L) => 14.0,
@@ -49,6 +64,42 @@ impl DockCorners {
     #[must_use]
     pub fn radius_px(self, size: DockSize, scale: f64) -> i32 {
         to_px(self.radius_dip(size), scale).min(to_px(size.height(), scale) / 2)
+    }
+
+    /// Where the slider stands for it in a dock of `size`. A share gives
+    /// back the radius it was made of, to the pixel.
+    #[must_use]
+    pub fn share(self, size: DockSize) -> u16 {
+        if let Self::Custom(share) = self {
+            return share.clamp(LEAST_SHARE, MOST_SHARE);
+        }
+        // Half the depth at the most: 500.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let share = (self.radius_dip(size) * 1000.0 / size.height()).floor() as u16;
+        share.clamp(LEAST_SHARE, MOST_SHARE)
+    }
+
+    /// How round the tiles in the bar are: 0 at the slider's low end, 1000
+    /// as at Slight, 2000 their own corners, from Rounded up. In between
+    /// they follow the bar without a jump.
+    #[must_use]
+    pub fn tiles(self, size: DockSize) -> u16 {
+        let (share, slight, rounded) = (
+            self.share(size),
+            Self::Slight.share(size),
+            Self::Rounded.share(size),
+        );
+        let part = |at: u16, from: u16, to: u16| -> u16 {
+            let done = u32::from(at - from) * 1000 / u32::from(to - from);
+            u16::try_from(done).unwrap_or(1000)
+        };
+        if share >= rounded {
+            TILES_OWN
+        } else if share >= slight {
+            TILES_SLIGHT + part(share, slight, rounded)
+        } else {
+            part(share, LEAST_SHARE, slight)
+        }
     }
 }
 
@@ -148,6 +199,72 @@ mod tests {
                 assert_eq!(radius, deep / 2, "{size:?} at {scale}");
             }
         }
+    }
+
+    /// Custom at the place of a named choice is that choice, to the pixel,
+    /// at every scale; and it is one share for all three sizes.
+    #[test]
+    fn custom_is_a_share_of_the_bars_depth_and_meets_the_named_ones() {
+        for size in SIZES {
+            for named in DockCorners::ALL {
+                let custom = DockCorners::Custom(named.share(size));
+                for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+                    assert_eq!(
+                        custom.radius_px(size, scale),
+                        named.radius_px(size, scale),
+                        "{named:?}, {size:?} at {scale}"
+                    );
+                }
+                assert_eq!(custom.tiles(size), named.tiles(size), "{named:?}, {size:?}");
+            }
+        }
+        assert_eq!(
+            SIZES.map(|size| DockCorners::Custom(300).radius_px(size, 1.0)),
+            [15, 19, 23]
+        );
+        // Almost square at the low end; what a file says beyond the ends is
+        // the end.
+        assert_eq!(
+            DockCorners::Custom(LEAST_SHARE).radius_px(DockSize::M, 1.0),
+            4
+        );
+        assert_eq!(DockCorners::Custom(0).radius_px(DockSize::M, 1.0), 4);
+        assert_eq!(
+            DockCorners::Custom(u16::MAX).radius_px(DockSize::M, 1.0),
+            31
+        );
+        assert_eq!(DockCorners::Custom(u16::MAX).share(DockSize::M), MOST_SHARE);
+    }
+
+    #[test]
+    fn the_tiles_follow_the_bar_without_a_jump() {
+        for size in SIZES {
+            let tiles = |share| DockCorners::Custom(share).tiles(size);
+            assert_eq!(tiles(LEAST_SHARE), 0);
+            assert_eq!(DockCorners::Slight.tiles(size), 1000);
+            assert_eq!(DockCorners::Rounded.tiles(size), 2000);
+            assert_eq!(DockCorners::Pill.tiles(size), 2000);
+            for share in LEAST_SHARE..MOST_SHARE {
+                let step = tiles(share + 1).checked_sub(tiles(share));
+                // Less than a tenth of a pixel for a thousandth.
+                assert!(
+                    step.is_some_and(|step| step <= 10),
+                    "{size:?} {share}: {step:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn custom_is_saved_as_its_share() -> serde_json::Result<()> {
+        let saved = serde_json::to_string(&DockCorners::Custom(322))?;
+        assert_eq!(saved, r#"{"custom":322}"#);
+        assert_eq!(
+            serde_json::from_str::<DockCorners>(&saved)?,
+            DockCorners::Custom(322)
+        );
+        assert_eq!(serde_json::to_string(&DockCorners::Slight)?, r#""slight""#);
+        Ok(())
     }
 
     const GLASS: Rect = Rect {

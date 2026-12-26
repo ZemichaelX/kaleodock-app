@@ -15,7 +15,21 @@ export type IslandChoice = "automatic" | "always" | "off";
 export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
 /** How round the bar's corners are. */
-export type CornersChoice = "slight" | "rounded" | "pill";
+export type CornersChoice = NamedCorners | { custom: number };
+export type NamedCorners = "slight" | "rounded" | "pill";
+/**
+ * The slider that "Custom" opens. Everything but `depth` in thousandths of
+ * it: its two ends, where the named choices are, and where it stands.
+ */
+export interface CornerSlider {
+  /** The bar's depth, in DIP. */
+  depth: number;
+  least: number;
+  slight: number;
+  rounded: number;
+  pill: number;
+  now: number;
+}
 export type GlassChoice = "clear" | "prism" | "frost" | "solid";
 /** "windows" is Match Windows. */
 export type ToneChoice = "auto" | "light" | "dark" | "windows";
@@ -32,6 +46,8 @@ export interface SettingsView {
   size: SizeChoice;
   /** "Corners". */
   corners: CornersChoice;
+  /** What "Custom" opens, for the size the dock has. */
+  cornerSlider: CornerSlider;
   /** "Keep windows clear of the dock". */
   reserve: boolean;
   seconds: boolean;
@@ -59,6 +75,8 @@ export type SettingChange =
   | { edge: EdgeChoice }
   | { size: SizeChoice }
   | { corners: CornersChoice }
+  /** The slider is being dragged: the dock shows it and nothing is saved. */
+  | { tryCorners: number }
   | { reserve: boolean }
   | { seconds: boolean }
   | { altTab: boolean }

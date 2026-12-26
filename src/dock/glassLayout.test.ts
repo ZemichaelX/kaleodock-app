@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { DockPlacement } from "../ipc/core";
-import { cornerStyle, glassStyle, hiddenStyle, hiddenTransform, moveFrom, overreach } from "./glassLayout";
+import { cornerStyle, glassStyle, hiddenStyle, hiddenTransform, moveFrom, overreach, tileStyle } from "./glassLayout";
 
 const base: DockPlacement = {
   edge: "bottom",
   size: "m",
   reserve: true,
-  corners: "rounded",
+  tileRound: 2000,
   radiusPx: 24,
   glassPx: 62,
   gapPx: 8,
@@ -18,11 +18,22 @@ const base: DockPlacement = {
   changing: false,
 };
 
+describe("tileStyle", () => {
+  it("runs from almost square over Slight's 10 px to each tile's own corners", () => {
+    const at = (tileRound: number) => tileStyle({ ...base, tileRound });
+    expect(at(0)).toEqual({ "--dock-tile-corner": "4px", "--dock-tile-own": "0" });
+    expect(at(500)).toEqual({ "--dock-tile-corner": "7px", "--dock-tile-own": "0" });
+    expect(at(1000)).toEqual({ "--dock-tile-corner": "10px", "--dock-tile-own": "0" });
+    expect(at(1250)).toEqual({ "--dock-tile-corner": "10px", "--dock-tile-own": "0.25" });
+    expect(at(2000)).toEqual({ "--dock-tile-corner": "10px", "--dock-tile-own": "1" });
+  });
+});
+
 describe("cornerStyle", () => {
   it("is the core's own number at every scale, on each edge", () => {
     expect(cornerStyle(base, 1)).toEqual({ borderRadius: "24px" });
     expect(cornerStyle({ ...base, radiusPx: 30 }, 1.25)).toEqual({ borderRadius: "24px" });
-    expect(cornerStyle({ ...base, edge: "left", corners: "pill", radiusPx: 57 }, 1.5)).toEqual({ borderRadius: "38px" });
+    expect(cornerStyle({ ...base, edge: "left", radiusPx: 57 }, 1.5)).toEqual({ borderRadius: "38px" });
   });
 });
 

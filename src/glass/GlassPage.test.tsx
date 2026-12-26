@@ -10,6 +10,7 @@ const saved: SettingsView = {
   edge: "bottom",
   size: "m",
   corners: "rounded",
+  cornerSlider: { depth: 62, least: 64, slight: 193, rounded: 387, pill: 500, now: 387 },
   reserve: true,
   seconds: false,
   locale: "en-GB",

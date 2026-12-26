@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
+use kaleo_core::corners::DockCorners;
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
@@ -78,6 +79,11 @@ const AREA_SETTLE: Duration = Duration::from_millis(500);
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
 const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The shadow follows the slider of the bar's corners as long as drawing it
+/// takes less than this, half a frame at 60 Hz. On a slower PC it waits for
+/// the slider to be let go.
+const SHADOW_IN_A_DRAG: Duration = Duration::from_millis(8);
 
 /// Why the dock takes its place as it slides in: the user asked for it, so
 /// it does even while it rests ([`OnTop`]).
@@ -272,6 +278,10 @@ struct DockController {
     /// Set while the dock first appears: its shadow is drawn right after,
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
+    /// Corners shown and not saved: the slider in Settings is being dragged.
+    trying_corners: Option<DockCorners>,
+    /// How long the shadow took to draw the last time.
+    shadow_took: Duration,
     fullscreen: bool,
     /// How often the dock took its place on top back lately (KD-405).
     on_top: OnTop,
@@ -530,6 +540,32 @@ pub fn save_hide(app: &AppHandle, hide: DockHide) {
     });
 }
 
+/// Gives the bar these corners and saves them ("Corners" in Settings).
+/// Main thread only.
+pub fn save_corners(corners: DockCorners) {
+    with_dock(|dock| {
+        dock.settings.corners = corners;
+        dock.trying_corners = None;
+        dock.corners_changed();
+        info!(?corners, "dock: the corners changed");
+    });
+    crate::settings_write::change("dock: corners", move |settings| {
+        settings.dock.corners = corners;
+    });
+}
+
+/// Shows the bar with corners that aren't saved, while the slider in
+/// Settings is dragged; `None` goes back to the saved ones. Main thread
+/// only.
+pub fn try_corners(corners: Option<DockCorners>) {
+    with_dock(|dock| {
+        if dock.trying_corners != corners {
+            dock.trying_corners = corners;
+            dock.corners_changed();
+        }
+    });
+}
+
 /// Where the dock is now. Main thread only (the controller lives there).
 pub fn geometry() -> Option<Geometry> {
     let mut geometry = None;
@@ -725,6 +761,8 @@ pub fn start(
         move_count: 0,
         arrival: Arrival::Hidden,
         shadow_deferred: false,
+        trying_corners: None,
+        shadow_took: Duration::ZERO,
         fullscreen: false,
         on_top: OnTop::default(),
         on_top_due: None,
@@ -1807,6 +1845,7 @@ impl DockController {
             self.settings.island = settings.island;
         }
         if settings.corners != self.settings.corners {
+            info!(corners = ?settings.corners, "dock: the corners changed");
             self.settings.corners = settings.corners;
             self.corners_changed();
         }
@@ -1869,23 +1908,28 @@ impl DockController {
 
     /// The bar's corners were changed ("Corners" in Settings): the dock
     /// stays where it is, and all that has its shape gets the new one at
-    /// once. A dock on its way reads it when it lands.
+    /// once. A dock on its way reads it when it lands. While the slider is
+    /// dragged a shadow that takes long to draw waits for the end of it.
     fn corners_changed(&mut self) {
-        info!(corners = ?self.settings.corners, "dock: the corners changed");
         let Some(placed) = self.placed.filter(|_| self.moving.is_none()) else {
             return;
         };
         self.apply_reach();
-        self.redraw_shadow();
+        if self.trying_corners.is_none() || self.shadow_took < SHADOW_IN_A_DRAG {
+            self.redraw_shadow();
+        }
         self.publish(&placed, self.window_for(&placed), 0);
+    }
+
+    /// The bar's corners now: those being tried, else the saved ones.
+    fn corners(&self) -> DockCorners {
+        self.trying_corners.unwrap_or(self.settings.corners)
     }
 
     /// How round the glass's corners are on `placed`'s screen: the one
     /// number the page, the shadow and the parts that take the pointer read.
     fn radius_px(&self, placed: &Placed) -> i32 {
-        self.settings
-            .corners
-            .radius_px(self.settings.size, placed.scale)
+        self.corners().radius_px(self.settings.size, placed.scale)
     }
 
     /// Ends the gap animation `token` (or whichever is running): the window
@@ -2014,7 +2058,7 @@ impl DockController {
                 edge: self.edge.into(),
                 size: self.settings.size.into(),
                 reserve: placed.layout.reserve,
-                corners: self.settings.corners.into(),
+                tile_round: self.corners().tiles(self.settings.size).into(),
                 radius_px: px(self.radius_px(placed)),
                 glass_px: px(placed.layout.height),
                 gap_px: px(window.outer_offset(&placed.glass, self.edge)),
@@ -2077,11 +2121,18 @@ impl DockController {
             crate::tone::dock().is_dark(),
         );
         match shadow.update(spec, glass) {
-            Ok(Some(redraw)) => info!(
-                shadow_render_us = redraw.render_us,
-                shadow_bytes = redraw.bytes,
-                "shadow drawn"
-            ),
+            Ok(Some(redraw)) => {
+                self.shadow_took =
+                    Duration::from_micros(u64::try_from(redraw.render_us).unwrap_or(u64::MAX));
+                // One for each step of a drag, and only the last is news.
+                if self.trying_corners.is_none() {
+                    info!(
+                        shadow_render_us = redraw.render_us,
+                        shadow_bytes = redraw.bytes,
+                        "shadow drawn"
+                    );
+                }
+            }
             Ok(None) => {}
             Err(err) => warn!(%err, "shadow not drawn"),
         }

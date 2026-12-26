@@ -232,6 +232,11 @@
     box-shadow: 0 0 0 2px var(--hc-ground) !important;
   }
 
+  .kd-set-slider > input::-webkit-slider-thumb {
+    background: var(--hc-ink) !important;
+    box-shadow: 0 0 0 2px var(--hc-ground) !important;
+  }
+
   /* Off, over, or of another month: as Windows shows what is off. */
   .cf-grid td[data-outside] .cf-day,
   .kd-date-cell[data-outside],

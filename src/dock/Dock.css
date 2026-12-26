@@ -19,12 +19,6 @@
      (glassLayout.ts, cornerStyle), the same on every edge. */
 }
 
-/* "Corners" on Slight: the tiles in the bar go with it. They are pills at
-   Rounded and Pill, as each one's own rule has it. */
-.dock-band[data-corners="slight"] {
-  --dock-tile-corner: 10px;
-}
-
 /* On a side edge (Figma "Dock vertical" 475:28721) the dock's groups stack
    down the screen, 10 px in from both ends. */
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock {

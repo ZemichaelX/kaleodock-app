@@ -79,6 +79,8 @@ pub enum CornersChoice {
     Slight,
     Rounded,
     Pill,
+    /// Set with the slider: thousandths of the bar's depth.
+    Custom(u16),
 }
 
 impl From<DockCorners> for CornersChoice {
@@ -87,6 +89,7 @@ impl From<DockCorners> for CornersChoice {
             DockCorners::Slight => Self::Slight,
             DockCorners::Rounded => Self::Rounded,
             DockCorners::Pill => Self::Pill,
+            DockCorners::Custom(share) => Self::Custom(share),
         }
     }
 }
@@ -97,6 +100,7 @@ impl From<CornersChoice> for DockCorners {
             CornersChoice::Slight => Self::Slight,
             CornersChoice::Rounded => Self::Rounded,
             CornersChoice::Pill => Self::Pill,
+            CornersChoice::Custom(share) => Self::Custom(share),
         }
     }
 }
@@ -111,8 +115,9 @@ pub struct DockPlacement {
     pub size: DockSizeName,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
-    /// "Corners": the tiles in the bar go by it.
-    pub corners: CornersChoice,
+    /// How round the tiles in the bar are ("Corners"): 0 almost square,
+    /// 1000 as at Slight, 2000 their own corners.
+    pub tile_round: u32,
     /// How round the glass's corners are; its shadow and the parts of the
     /// window that take the pointer have the same.
     pub radius_px: u32,
@@ -150,7 +155,7 @@ impl Default for DockPlacement {
             edge: DockEdge::Bottom,
             size: DockSizeName::M,
             reserve: true,
-            corners: CornersChoice::Rounded,
+            tile_round: 2000,
             radius_px: 24,
             glass_px: 62,
             gap_px: 8,

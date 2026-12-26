@@ -346,6 +346,80 @@ html:not([data-surface="solid"]) .kd-set[data-tone="dark"] {
   opacity: 0;
 }
 
+/* Corners: the segments, and under them the slider that Custom opens. A
+   4 px track with an 18 px knob as in the Control Center, and a mark where
+   each of the three named choices is. */
+
+.kd-set-corners {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kd-set-slider {
+  --at: 0;
+
+  position: relative;
+  height: 24px;
+}
+
+.kd-set-slider::before,
+.kd-set-slider::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--kd-fill-track);
+}
+
+.kd-set-slider::after {
+  width: calc(9px + var(--at) * (100% - 18px));
+  background: var(--kd-accent-mark);
+}
+
+.kd-set-slider-mark {
+  position: absolute;
+  top: 17px;
+  left: calc(8px + var(--mark) * (100% - 18px));
+  width: 2px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-set-slider > input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  background: none;
+  appearance: none;
+}
+
+.kd-set-slider > input:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.kd-set-slider > input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow:
+    0 0 0 1px var(--kd-line-divider),
+    0 1px 3px color-mix(in srgb, var(--kd-ink-primary) 18%, transparent);
+  appearance: none;
+}
+
 /* Position: a 64 by 40 screen for each edge, the dock drawn on it */
 
 .kd-set-edges {
@@ -629,5 +703,9 @@ html:not([data-surface="solid"]) .kd-set[data-tone="dark"] {
   .kd-set-segments {
     flex: 0 1 auto;
     flex-wrap: wrap;
+  }
+
+  .kd-set-corners {
+    flex: 0 1 auto;
   }
 }

@@ -26,8 +26,8 @@ import {
   Rows,
   ToggleRow,
 } from "./controls";
+import { CornersRow } from "./Corners";
 import type {
-  CornersChoice,
   EdgeChoice,
   HideChoice,
   IslandChoice,
@@ -140,18 +140,6 @@ function sizeText({ size, edge }: SettingsView): string {
   return text[size];
 }
 
-const CORNERS: readonly { value: CornersChoice; label: string }[] = [
-  { value: "slight", label: "Slight" },
-  { value: "rounded", label: "Rounded" },
-  { value: "pill", label: "Pill" },
-];
-
-const CORNERS_TEXT: Record<CornersChoice, string> = {
-  slight: "Nearly square. The tiles in the dock go with it.",
-  rounded: "The default.",
-  pill: "The dock’s ends are half circles.",
-};
-
 /** What "Keep windows clear" does now; a dock that hides keeps no space. */
 function reserveText({ hide, reserve }: SettingsView): string {
   if (hide !== "never")
@@ -187,15 +175,7 @@ export function DockPage({ core, view }: PageProps) {
             core.change({ size });
           }}
         />
-        <ChoiceRow
-          title="Corners"
-          text={CORNERS_TEXT[view.corners]}
-          options={CORNERS}
-          value={view.corners}
-          onChange={(corners) => {
-            core.change({ corners });
-          }}
-        />
+        <CornersRow core={core} view={view} />
         <ChoiceRow
           title="Hide the dock"
           text={HIDE_TEXT[view.hide]}
