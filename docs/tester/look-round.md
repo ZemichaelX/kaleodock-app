@@ -34,7 +34,7 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 | the first try build, 51969551483, 26 December | | | **3:** KD-471, KD-472 and KD-473, lane 3's Windows round; stopped before anyone installed it |
 | the second try build, 51978301638, 26 December | | | **1:** KD-475, lane 3's Windows round; stopped before anyone installed it |
 | the night build, 51987494719, 1af4a437, 26 December | | | **4:** KD-478, KD-479 and KD-484, from the pictures; KD-480, from the full run, found by the orchestrator at the same time; stopped before anyone installed it |
-| the mended night build, 51997978748, aae92bc8, 26 December | | | **1:** KD-487, from the start check; not installed yet |
+| the mended night build, 51997978748, aae92bc8, 26 December | | | **3:** KD-487, from the start check; KD-488, from the pictures; KD-489, from the Edit dock check; not installed yet |
 
 ## Rounds
 
