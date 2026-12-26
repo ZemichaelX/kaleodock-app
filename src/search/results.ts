@@ -318,8 +318,10 @@ export function hintOf(item: Item | undefined): string {
     if (state.asks) return "This can’t be undone. Enter empties the bin.";
     return state.on ? undoOf(command).hint : DOES[command.key];
   }
+  // By name: "the last window you used" read as any app's, not the marked
+  // one's (KD-455).
   if (item.app.windows.length > 0)
-    return "Enter switches to the last window you used.";
+    return `Enter switches to ${linesOf(item).title}.`;
   return "Enter opens. Up and Down move. Tab moves to the actions.";
 }
 

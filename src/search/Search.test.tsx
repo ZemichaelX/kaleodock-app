@@ -236,7 +236,7 @@ describe("Start search", () => {
     ).toHaveLength(2);
     expect(runTogether(document.body)).toEqual([]);
     expect(
-      screen.getByText("Enter switches to the last window you used."),
+      screen.getByText(/^Enter switches to .+\.$/),
     ).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Run as administrator" }),
