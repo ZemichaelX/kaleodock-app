@@ -37,6 +37,8 @@ $surfaces = 'Island', 'tile', 'widget'
 $titles = @{ Island = 'Kaleo Dock Island'; tile = 'Kaleo Dock'; widget = 'Kaleo Dock widgets' }
 $soon = 1000
 $late = 5000
+# How long the Island says that an app was launched (LAUNCHED_MS).
+$launchSaidMs = 2500
 $verdicts = New-Verdicts
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
@@ -151,9 +153,10 @@ function Send-PointerAway { Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMet
 function Test-Case {
     param(
         [string]$Name, [object[]]$Does, [int]$Song, [int]$LimitMs = $soon, [string]$Counts = '^(song|logo|quit)( |$)',
-        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly
+        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly, [switch]$MayLaunch
     )
     Write-Host "::group::$Name"
+    $watchMs = $LimitMs + $(if ($MayLaunch) { $launchSaidMs } else { 0 })
     try {
         $logAt = Get-LogLength
         $from = Get-Now
@@ -188,7 +191,7 @@ function Test-Case {
             $did = @(Read-Players $from | Where-Object { $_.Words -match $Counts -or $_.Words -match '^cover' })
             if ($did.Count -and $did[-1].Words -match "^(song|logo|title) $Song$|^cover" -or $now -gt $length + 15000) {
                 $end = if ($did.Count) { $did[-1].At } else { $from }
-                if ((Get-Now) -gt $end + $LimitMs + 1500) { break }
+                if ((Get-Now) -gt $end + $watchMs + 1500) { break }
             }
         }
         $asked = Get-Now
@@ -198,19 +201,24 @@ function Test-Case {
         $lines | ForEach-Object { Write-Host "  $($_.At - $from) ms $($_.Player): $($_.Words)" }
         $log = Read-LogSince $logAt
         @($log -split "`n" | Where-Object { $_ -match 'now playing|bench: Windows' }) | ForEach-Object { Write-Host "    $($_.Trim())" }
+        $later = @{}
         foreach ($surface in $surfaces) {
             $was = $null
             $seen = foreach ($sample in $samples[$surface]) { if ($sample.Song -ne $was) { $was = $sample.Song; "$($sample.To - $from) ms: $was" } }
             Write-Host "  $surface showed $($seen -join ', ')"
-            if ($script:launchedAt[$surface] -ge $from) { Write-Host "  and said that an app was launched, last seen after $($script:launchedAt[$surface] - $from) ms" }
+            if ($script:launchedAt[$surface] -ge $from) {
+                Write-Host "  $surface said that an app was launched, last seen after $($script:launchedAt[$surface] - $from) ms"
+                if ($MayLaunch) { $later[$surface] = $launchSaidMs }
+            }
         }
         Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1)) | ForEach-Object {
             $_.Save((Join-Path $OutDir "$($Name -replace '[^\w]+', '-').png")); $_.Dispose()
         }
 
+        if ($MayLaunch -and -not $later.Count) { Write-Host '  No surface said that an app was launched' }
         $says = @($lines | Where-Object { $_.At -ge $asked -and $_.Words -match '^windows says' } | ForEach-Object Words)
         Add-CaseVerdicts -Verdicts $verdicts -Name $Name -Lines $lines -Log $log -Says $says -Surfaces $surfaces -Samples $samples -Colours $colours `
-            -Song $Song -LimitMs $LimitMs -Counts $Counts -WordDropped:$WordDropped -LogSays $LogSays -Beside $Beside -Cover:$Cover -WindowOnly:$WindowOnly
+            -Song $Song -LimitMs $LimitMs -Counts $Counts -WordDropped:$WordDropped -LogSays $LogSays -Beside $Beside -Cover:$Cover -WindowOnly:$WindowOnly -Later $later
     } catch {
         # As far as it came: a surface that has its verdict keeps it.
         $fault = "$_ (line $($_.InvocationInfo.ScriptLineNumber))"
@@ -261,13 +269,25 @@ try {
         At 0 { Send-Player $first 'open' }
         At $launched { Send-Player $first "at 0 $long", 'song 1' })
     # Nothing could be judged: the check itself doesn't work here, and the
-    # other 22 cases would only say so again.
+    # other cases would only say so again.
     if (-not ($verdicts['PASS'].Count + $verdicts['FAIL'].Count)) { throw "Songs: stopped after the first case, nothing was judged: $($verdicts['NOT JUDGED'] -join ' | ')" }
     Test-Case 'ten songs in 5 s' -Song 11 -Does @(
         At 0 { Send-Player $first @(2..11 | ForEach-Object { "in $(($_ - 2) * 500) at 0 $long"; "in $(($_ - 2) * 500) song $_" }) })
-    # Its new window is there before the old one goes. Closed first and then
-    # opened, the app has no window for an instant, and where the dock sees
-    # that the Island may rightly say "launched" (run 51987494719).
+    # Closed first and then opened, the app has no window for an instant.
+    # Where the dock sees that, the app counts as launched and the Island
+    # says so for 2.5 s before the song. In run 51987494719 the Island had no
+    # song for as long, and nobody could tell whether it was that (KD-481):
+    # "said that an app was launched" says it. Without that line it has the
+    # same 1 s as the others.
+    Test-Case 'the session closed and opened again 500 ms later' -Song 60 -MayLaunch -Does @(
+        At 0 { Send-Player $first 'close' }
+        At 500 { Send-Player $first 'open', "at 0 $long", 'song 60' })
+    foreach ($time in 1..5) {
+        $song = 60 + $time
+        Test-Case "the session closed and opened again at once, time $time" -Song $song -MayLaunch -Does @(
+            At 0 { Send-Player $first 'close', 'open', "at 0 $long", "song $song" })
+    }
+    # And with its new window there before the old one goes: no launch.
     Test-Case 'the session replaced by a new one of the same app' -Song 12 -Does @(
         At 0 { Send-Player $first 'anew', "at 0 $long", 'song 12' })
     Test-Case 'Next pressed on the Island' -Song 13 -Does @(
