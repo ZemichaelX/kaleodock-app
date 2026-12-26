@@ -71,6 +71,10 @@ on:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
         default: false
+      songs:
+        description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -212,6 +216,9 @@ jobs:
           # The license job's stand-in for the site: a test key, never the owner's.
           cargo build --release -p kaleo-core --example license_server --features signing
           Copy-Item target/release/examples/license_server.exe bench-build/license-server.exe
+          # A player that publishes songs as songs.ps1 tells it.
+          cargo build --release -p kaleo-core --example song_player --features player
+          Copy-Item target/release/examples/song_player.exe bench-build/song-player.exe
           New-Item -ItemType Directory -Force symbols/bench | Out-Null
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
@@ -591,6 +598,52 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  songs:
+    # What the Island, the dock's tile and the desktop widget show is the
+    # song that plays, within 1 s and never an older one, whatever Windows'
+    # word about it does: late, missing, the session replaced, a second
+    # player (songs.ps1, KD-420). A player of our own publishes the songs;
+    # no sound.
+    name: Songs (the one that plays is the one that is shown)
+    needs: windows
+    if: ${{ (inputs.songs || !inputs.build_only) && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Publish songs, and read what the dock shows
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/songs.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/songs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: songs
+          path: |
+            ${{ runner.temp }}/songs/
+            !${{ runner.temp }}/songs/*.exe
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 300 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh

@@ -39,6 +39,24 @@ pub struct Playing {
     pub sampled_ms: i64,
 }
 
+/// What Windows says changed, for the reading that follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Word {
+    /// Another player is the one Windows calls current.
+    Current,
+    /// A player came or went.
+    Players,
+    /// The song or its cover.
+    Song,
+    /// Play, pause or the buttons.
+    Playback,
+    /// Where the song is.
+    Position,
+}
+
+/// Told each of them, on Windows' own threads.
+pub type Tell = Arc<dyn Fn(Word) + Send + Sync>;
+
 /// Milliseconds from a `WinRT` `TimeSpan` (100 ns ticks); none below 0.
 #[must_use]
 pub fn span_ms(ticks: i64) -> u64 {

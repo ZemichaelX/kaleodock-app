@@ -4,7 +4,7 @@
 //! rights and nothing online.
 //!
 //! Windows calls back on its own threads; the callbacks only call their
-//! [`Wake`], and the owner reads again on its thread. Dropped: no more
+//! [`Tell`], and the owner reads again on its thread. Dropped: no more
 //! callbacks.
 //!
 //! Every question waits [`ANSWER_WITHIN`] at most ([`within`], KD-217). A
@@ -30,11 +30,12 @@ use windows::Win32::Foundation::ERROR_TIMEOUT;
 use windows::core::{Error, Result, RuntimeType};
 use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
-use crate::media::{ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Track, answered_within, span_ms};
+use crate::media::{
+    ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Tell, Track, Word, answered_within, span_ms,
+};
 use crate::moments::{Press, Pressed, Stands, sends};
 use crate::outside;
 use crate::recycle_bin::unix_ms;
-use crate::tray::Wake;
 
 /// The largest cover read, in bytes; a bigger one is left out.
 const MOST_ART: u64 = 4 * 1024 * 1024;
@@ -85,7 +86,7 @@ fn within<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Answer
 /// The media sessions, watched.
 pub struct Media {
     manager: Manager,
-    wake: Wake,
+    tell: Tell,
     tokens: (i64, i64),
     /// The current session and its three watches.
     current: Mutex<Option<Watched>>,
@@ -122,31 +123,31 @@ impl Media {
     /// Starts watching. Blocks while Windows answers (a few milliseconds,
     /// [`ANSWER_WITHIN`] at most): call it on the owner's thread, which
     /// needs COM.
-    pub fn new(wake: &Wake) -> Result<Self> {
+    pub fn new(tell: &Tell) -> Result<Self> {
         let manager = match within(Manager::RequestAsync()) {
             Answer::Got(manager) => manager,
             Answer::Failed(err) => return Err(err),
             Answer::None => return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult())),
         };
-        let changed = Wake::clone(wake);
+        let changed = Tell::clone(tell);
         let current = manager.CurrentSessionChanged(&TypedEventHandler::<
             Manager,
             CurrentSessionChangedEventArgs,
         >::new(move |_, _| {
-            changed();
+            changed(Word::Current);
             Ok(())
         }))?;
-        let changed = Wake::clone(wake);
+        let changed = Tell::clone(tell);
         let sessions = manager.SessionsChanged(&TypedEventHandler::<
             Manager,
             SessionsChangedEventArgs,
         >::new(move |_, _| {
-            changed();
+            changed(Word::Players);
             Ok(())
         }))?;
         let media = Self {
             manager,
-            wake: Wake::clone(wake),
+            tell: Tell::clone(tell),
             tokens: (current, sessions),
             current: Mutex::new(None),
             silent: Mutex::new(None),
@@ -173,31 +174,31 @@ impl Media {
     }
 
     fn watch(&self, session: Session) -> Option<Watched> {
-        let changed = Wake::clone(&self.wake);
+        let changed = Tell::clone(&self.tell);
         let media = session
             .MediaPropertiesChanged(
                 &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
-                    changed();
+                    changed(Word::Song);
                     Ok(())
                 }),
             )
             .ok()?;
-        let changed = Wake::clone(&self.wake);
+        let changed = Tell::clone(&self.tell);
         let playback = session
             .PlaybackInfoChanged(
                 &TypedEventHandler::<Session, PlaybackInfoChangedEventArgs>::new(move |_, _| {
-                    changed();
+                    changed(Word::Playback);
                     Ok(())
                 }),
             )
             .ok()?;
-        let changed = Wake::clone(&self.wake);
+        let changed = Tell::clone(&self.tell);
         let timeline = session
             .TimelinePropertiesChanged(&TypedEventHandler::<
                 Session,
                 TimelinePropertiesChangedEventArgs,
             >::new(move |_, _| {
-                changed();
+                changed(Word::Position);
                 Ok(())
             }))
             .ok()?;

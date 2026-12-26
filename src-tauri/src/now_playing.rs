@@ -14,7 +14,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryR
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use kaleo_core::media::{Playing, Track, ask_again_after, asks_again, source_label};
+#[cfg(feature = "bench")]
+use kaleo_core::media::Word;
+use kaleo_core::media::{Playing, Tell, Track, ask_again_after, asks_again, source_label};
 use kaleo_core::moments::{Heard, Press, Pressed};
 use kaleo_core::win::apps::shell;
 use kaleo_core::win::media::Media;
@@ -133,7 +135,14 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     // SAFETY: plain call, once, on this thread's start; WinRT's waits want
     // a multithreaded apartment.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let wake: kaleo_core::tray::Wake = Arc::new(move || {
+    let wake: Tell = Arc::new(move |word| {
+        #[cfg(feature = "bench")]
+        if word == Word::Song && crate::bench::song_word_missing() {
+            info!("bench: Windows' word about the song is dropped");
+            return;
+        }
+        #[cfg(not(feature = "bench"))]
+        let _ = word;
         let _ = wake.send(Command::Wake);
     });
     let start = || {
