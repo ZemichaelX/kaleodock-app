@@ -122,6 +122,16 @@ impl Room {
             visible,
         }
     }
+
+    /// The most room the card takes for these `windows`, whatever is typed:
+    /// what is behind that is what its texts have to be read on.
+    #[must_use]
+    pub fn most(self, windows: &[Size]) -> (f64, f64) {
+        let picture = self.picture(windows);
+        let opened = self.rows(windows, picture, false, 0.0);
+        let typed = self.rows(windows, picture, true, opened.width);
+        (typed.width, typed.height.max(opened.height))
+    }
 }
 
 impl Rows {
@@ -226,6 +236,8 @@ fn card_height(rows: usize, picture: f64, extra: f64) -> f64 {
 }
 
 #[cfg(test)]
+// Whole DIP throughout, and a row's windows are a range.
+#[allow(clippy::float_cmp, clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
 
@@ -298,6 +310,8 @@ mod tests {
                         "{width} {windows}"
                     );
                     assert!(card.visible >= 1 && card.visible <= 3);
+                    let most = room.most(&wide(windows));
+                    assert!(card.width <= most.0 && card.height <= most.1);
                 }
             }
         }

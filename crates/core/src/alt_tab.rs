@@ -213,6 +213,16 @@ impl AltKeys {
         true
     }
 
+    /// A window in the switcher was pressed with the mouse: it closed while
+    /// Alt may still be down. As after Esc, Alt's release is masked, or it
+    /// would open the menu of the window that came forward, and a Tab opens
+    /// the switcher again.
+    pub fn pressed(&mut self) {
+        if self.is_open() {
+            self.phase = Phase::Shut;
+        }
+    }
+
     /// Whether the switcher is open.
     #[must_use]
     pub fn is_open(self) -> bool {
@@ -509,6 +519,29 @@ impl SwitchList {
         };
     }
 
+    /// The pointer moved onto window `id`: it is chosen. `false`: it is not
+    /// shown (any more), or was chosen already.
+    pub fn point(&mut self, id: &str) -> bool {
+        let Some(at) = self.shown().iter().position(|window| window.id == id) else {
+            return false;
+        };
+        std::mem::replace(&mut self.selected, at) != at
+    }
+
+    /// Window `id` closed: it goes, and the selection stays on its window,
+    /// or on the next one if it was that window's. `false`: there is none.
+    pub fn close(&mut self, id: &str) -> bool {
+        let before = self.shown().iter().position(|window| window.id == id);
+        let count = self.all.len();
+        self.all.retain(|window| window.id != id);
+        if before.is_some_and(|at| at < self.selected) {
+            self.selected -= 1;
+        }
+        let shown = self.shown().len();
+        self.selected = self.selected.min(shown.saturating_sub(1));
+        self.all.len() < count
+    }
+
     /// A character typed: the filter narrows and the selection goes to
     /// the first match.
     pub fn type_char(&mut self, typed: Typed) {
@@ -677,6 +710,28 @@ mod tests {
         assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
         assert!(keys.needs_mask());
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::MaskThenPass);
+    }
+
+    #[test]
+    fn a_press_closes_it_and_the_release_is_masked() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        keys.pressed();
+        assert!(!keys.is_open());
+        assert!(keys.needs_mask());
+        // The Tab that opened it was let go of or not: never Windows' own.
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
+        // Again while Alt is still held.
+        assert_eq!(
+            down(&mut keys, VK_TAB),
+            AltVerdict::Take(SwitchKey::Open { back: false })
+        );
+        keys.pressed();
+        up(&mut keys, VK_TAB);
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::MaskThenPass);
+        // Nothing open: a press says nothing.
+        keys.pressed();
+        assert_eq!(keys, AltKeys::default());
     }
 
     #[test]
@@ -953,6 +1008,35 @@ mod tests {
             assert_eq!(rows_that_fit(height, false), plain, "{height}");
             assert_eq!(rows_that_fit(height, true), filtering, "{height}");
         }
+    }
+
+    #[test]
+    fn the_pointer_chooses_what_is_shown() {
+        let mut list = SwitchList::new(three(), None, false);
+        let first = ids(&list)[0].to_owned();
+        assert!(list.point(&first));
+        assert_eq!(list.selected_at(), 0);
+        assert!(!list.point(&first));
+        assert!(!list.point("gone"));
+        assert_eq!(list.selected_at(), 0);
+    }
+
+    #[test]
+    fn a_closed_window_goes_and_the_selection_stays() {
+        let open = SwitchList::new(three(), None, false);
+        let id = |at: usize| ids(&open)[at].to_owned();
+        // Before the chosen one, the chosen one, and the last.
+        let mut list = open.clone();
+        assert!(list.close(&id(0)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(1)));
+        let mut list = open.clone();
+        assert!(list.close(&id(1)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(2)));
+        assert!(list.close(&id(2)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(0)));
+        assert!(!list.close(&id(2)));
+        assert!(list.close(&id(0)));
+        assert_eq!(list.selected(), None);
     }
 
     #[test]
