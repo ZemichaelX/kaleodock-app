@@ -997,3 +997,5 @@ Each finding held against the code of a6c0bf9f:
 - **KD-416, S2, new, before launch:** the notification panel opens small, with Kaleo's own notes, then jumps to the long list, and for one frame the small card stands at the top of the new place. 5 of 5 openings in the owner's video, by the orchestrator's count. Seen in the code by me: `LIST_WITHIN_MS` is 300 and Windows took 486 to 640 ms there, and `sized()` in panel.rs moves the window before the page has drawn again. Lane 3.
 - Asked of lane 2 beside that: the guard for a game that starts under a clear window (KD-346) has to hold for a recorder's window too.
 - The run starts when both are in and read. The long memory jobs stay out.
+
+**26 December, 11:59:** the landing branch at 7b572040 is read: all eleven mends in their last versions, three merge conflicts resolved right, KD-404's check first in its job. 1,697 Rust tests and 4,077 page tests green at the Lead's, nothing on Windows. It waits for KD-405's rest and KD-416.
