@@ -702,17 +702,14 @@ impl Menus {
             opened,
         });
         popup::veil(self.hwnd);
+        #[cfg(feature = "bench")]
+        let rect = self.late_size(rect);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
         popup::show(self.hwnd);
         popups::blur(true);
-        let within = if self.painted {
-            DRAWN_WITHIN
-        } else {
-            FIRST_DRAWN_WITHIN
-        };
-        let wait = u32::try_from(within.as_millis()).unwrap_or(150);
+        let wait = u32::try_from(self.drawn_within().as_millis()).unwrap_or(150);
         // SAFETY: a timer on our own window; `reveal_late` stops it.
         unsafe {
             windows::Win32::UI::WindowsAndMessaging::SetTimer(
@@ -723,6 +720,51 @@ impl Menus {
             )
         };
         debug!(seq = self.seq, ?rect, keyboard, "menus: opened");
+    }
+
+    /// The longest the menu that opens now waits for the UI to paint it.
+    fn drawn_within(&self) -> Duration {
+        let within = if self.painted {
+            DRAWN_WITHIN
+        } else {
+            FIRST_DRAWN_WITHIN
+        };
+        #[cfg(feature = "bench")]
+        let within = within + crate::bench::menu_late_size();
+        within
+    }
+
+    /// With `menu-late-size`: the card's place in the size the window had
+    /// before, and its own size once that time is over (KD-438).
+    #[cfg(feature = "bench")]
+    fn late_size(&self, rect: Rect) -> Rect {
+        let late = crate::bench::menu_late_size();
+        if late.is_zero() {
+            return rect;
+        }
+        let seq = self.seq;
+        std::thread::spawn(move || {
+            std::thread::sleep(late);
+            on_main(move |menus| {
+                if let Some(open) = menus.open.as_ref().filter(|open| open.seq == seq) {
+                    let placed = popup::place(menus.hwnd, open.rect).is_ok();
+                    debug!(seq, placed, "menus: the window has its size (bench)");
+                }
+            });
+        });
+        let mut before = windows::Win32::Foundation::RECT::default();
+        // SAFETY: our own window, and a rectangle of our own to fill.
+        let read = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &raw mut before)
+        };
+        if read.is_err() {
+            return rect;
+        }
+        Rect {
+            right: rect.left + before.right - before.left,
+            bottom: rect.top + before.bottom - before.top,
+            ..rect
+        }
     }
 
     fn refresh_more(&mut self, owner: &Owner, rows: impl FnOnce() -> (Vec<MenuItem>, Shown)) {

@@ -487,9 +487,11 @@ function Test-MenuCorners([string]$Scenario) {
 # drawn in one window, and a page that hasn't its new size yet has the rows
 # somewhere else. File Explorer's menu opens after the clock's, and every
 # frame of it has to be between what was there before and what it ends as:
-# a row that stands anywhere else for a frame leaves that range.
-function Watch-MenuAfterMenu([int]$N) {
-    $scenario = "a tall menu after a short one, $N"
+# a row that stands anywhere else for a frame leaves that range. With -Late
+# the window has its size 300 ms late (menu-late-size): by itself the wrong
+# menu is there for less than two pictures of the film, if at all.
+function Watch-MenuAfterMenu([int]$N, [switch]$Late) {
+    $scenario = "a tall menu after a short one$(if ($Late) { ', its size late' }), $N"
     $clock = Get-SteadyButton '^\d{1,2}:\d{2}, '
     $icon = Get-SteadyButton '^File Explorer'
     Send-Click $clock.X $clock.Y $true
@@ -540,6 +542,7 @@ function Watch-MenuAfterMenu([int]$N) {
             if ($off -gt $worst) { $worst = $off; $worstAt = $i }
         }
         $log = Read-LogSince $at
+        if ($Late -and $log -notmatch 'menus: the window has its size \(bench\).*placed=true|placed=true.*menus: the window has its size \(bench\)') { throw "NOT JUDGED: $scenario`: the window was not held at its old size" }
         $took = [regex]::Match($log, '(?m)menus: revealed\b.*\bms=(\d+)').Groups[1].Value
         if ($log -match 'menus: revealed before the UI answered') { Found 'menu late' $scenario 'its page did not say it was drawn in time' $rec $shots $first $crop }
         if ($wrong) { Found 'menu jump' $scenario "its rows stand elsewhere in $wrong frames, worst $(($shots[$worstAt].At - $shots[$first].At).ToString('0')) ms after its first (off by $($worst.ToString('0')) of 255)" $rec $shots $worstAt $crop }
@@ -1744,6 +1747,19 @@ try {
                 try { Watch-LateSwitcher $n $apps[$pair[0]].MainWindowHandle $apps[$pair[1]].MainWindowHandle } catch { Stopped "Alt+Tab too late, $n" $_ }
             }
         } catch { Stopped 'Alt+Tab too late' $_ }
+
+        # 12. A menu whose window has its size late (KD-438).
+        try {
+            Note ''
+            Note "### $Name, a menu whose window has its size late"
+            Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+            if ($script:settingsBefore) {
+                Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $script:settingsBefore -Encoding utf8NoBOM -NoNewline
+            }
+            $run = Start-Watched ',menu-late-size=300'
+            Test-MenuCorners 'corners, menu, its size late'
+            for ($n = 1; $n -le 4; $n++) { Watch-MenuAfterMenu $n -Late }
+        } catch { Stopped 'a tall menu after a short one, its size late' $_ }
     }
     }
 } catch {
