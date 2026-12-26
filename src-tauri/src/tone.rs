@@ -13,23 +13,35 @@
 //! and so do the widgets, all together, or their glass gets thicker
 //! (`crate::glass`).
 //!
+//! A run's first read of the wallpaper takes about a second, so the pick is
+//! kept from one start to the next (`kaleo_core::tone_kept`, KD-357): where
+//! Windows still shows what the ink was picked for, the dock starts in it,
+//! and the first look confirms or corrects it.
+//!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
-//! before it shows: `look_behind` reads the screen where it will be, cell
-//! by cell, and `kaleo_core::glass::popup_look` chooses its tone and, where
-//! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
-//! its root (`data-tone`, `data-guarded`), over the default above.
+//! before it shows: `look_behind` (for a panel `read_behind`, beside its
+//! page's drawing) reads the screen where it will be, cell by cell, and
+//! `kaleo_core::glass::popup_look` chooses its tone and, where its texts
+//! can't be read otherwise, how much glass/guard. Its UI sets it on its root
+//! (`data-tone`, `data-guarded`), over the default above.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{PopupLook, desk_look, popup_look};
-use kaleo_core::tone::Tone;
+use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::tone::{Fit, Linear, Reason, Tone};
+use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
-use kaleo_core::win::{screen, theme, wallpaper::Sampler};
+use kaleo_core::win::monitor::{self, primary_monitor};
+use kaleo_core::win::{
+    screen, theme,
+    wallpaper::{self, Sampler, Shown},
+};
 use tauri::{AppHandle, Manager, Theme, WebviewWindow};
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -54,10 +66,32 @@ struct Worker {
 
 static WORKER: OnceLock<Mutex<Worker>> = OnceLock::new();
 
-/// 0 until the first pick, then 1 for Light and 2 for Dark.
+/// 0 until the first pick or a kept one, then 1 for Light and 2 for Dark.
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
-/// Starts the thread. It reads nothing until the dock is first placed.
+/// The dock's own ink as kept from the last run, until this run's first
+/// look has settled it: 0 for none, 1 for Light and 2 for Dark.
+static DOCK_STARTS: AtomicU8 = AtomicU8::new(0);
+
+/// How long the tone thread waits for the main thread to settle the dock's
+/// look, to write it down. Past it the pick is written at the next look.
+const SETTLE_WAIT: Duration = Duration::from_secs(1);
+
+fn code(tone: Tone) -> u8 {
+    if tone.is_dark() { 2 } else { 1 }
+}
+
+fn coded(code: u8) -> Option<Tone> {
+    match code {
+        1 => Some(Tone::Light),
+        2 => Some(Tone::Dark),
+        _ => None,
+    }
+}
+
+/// Starts the thread. It reads the kept pick, and the wallpaper ahead
+/// where no kept ink is likely to hold; after that it reads nothing until
+/// the dock is placed.
 pub fn start(app: &AppHandle) {
     let (sender, requests) = channel();
     let app = app.clone();
@@ -80,13 +114,63 @@ pub fn placed(monitor: Rect, area: Rect) {
 /// Windows changed a setting (a wallpaper, the app theme): looks again
 /// where the dock already is.
 pub fn settings_changed() {
+    mark(Change::Windows);
     send(None);
 }
 
 /// Kaleo has changed the wallpaper: a Scene's is up, or the user's own is
 /// back.
 pub fn wallpaper_changed() {
+    mark(Change::Kaleo);
     send(None);
+}
+
+/// Kaleo is about to give Windows the picture in `path`: it is read now,
+/// beside Windows putting it up, for the dock's monitor, so the ink is
+/// worked out the moment Windows names it (KD-422). Kaleo's own pictures
+/// fill the screen. Returns at once.
+pub fn read_ahead(path: &Path) {
+    let monitor = WORKER
+        .get()
+        .and_then(|worker| worker.lock().ok()?.last)
+        .map(|request| request.monitor)
+        .or_else(|| primary_monitor().map(|(screen, _)| screen));
+    let fine = monitor
+        .filter(|_| wants_fine())
+        .map(|monitor| wallpaper::FineFor::on(monitor, Fit::Fill));
+    wallpaper::read_ahead(path, fine);
+}
+
+/// The glass judges texts over the picture itself (Clear, Prism): the
+/// picture is read for that too, in the same read.
+fn wants_fine() -> bool {
+    matches!(
+        crate::glass::settings().style,
+        GlassStyle::Clear | GlassStyle::Prism
+    )
+}
+
+/// Who changed the wallpaper, for the log: a new picture's steps are said
+/// once, with how long each took (KD-422).
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    /// Windows said so: one the user picked in Windows, or a slideshow's.
+    Windows,
+    /// Kaleo set it and Windows named it: a Scene's, or the desktop's.
+    Kaleo,
+}
+
+/// The last change asked for, and when, until the tone thread takes it.
+static CHANGED: Mutex<Option<(Change, Instant)>> = Mutex::new(None);
+
+fn mark(change: Change) {
+    if let Ok(mut changed) = CHANGED.lock() {
+        *changed = Some((change, Instant::now()));
+    }
+}
+
+fn ms(took: Duration) -> u64 {
+    u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
 }
 
 fn send(request: Option<Request>) {
@@ -108,26 +192,294 @@ fn send(request: Option<Request>) {
     let _ = worker.sender.send(request);
 }
 
+fn auto() -> bool {
+    crate::glass::settings().tone == ToneChoice::Auto
+}
+
+fn sides(rect: Rect) -> [i32; 4] {
+    [rect.left, rect.top, rect.right, rect.bottom]
+}
+
+/// Everything a pick depends on but the picture's pixels, as it is now
+/// (`kaleo_core::tone_kept`). The wallpaper is named by a hash of its
+/// path.
+fn picked_for(shown: &Shown, screen: Rect, apps_dark: bool) -> PickedFor {
+    let modified = shown
+        .modified
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .and_then(|since| u64::try_from(since.as_millis()).ok());
+    PickedFor {
+        app: format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            crate::settings_window::commit()
+        ),
+        wallpaper: shown.path.as_deref().map(tone_kept::path_hash),
+        modified,
+        fit: format!("{:?}", shown.fit),
+        background: shown.background,
+        screen: sides(screen),
+        apps_dark,
+        glass: format!("{:?}", crate::glass::settings().style),
+        scene: crate::glass::scene().to_owned(),
+        solid: crate::solid::wanted(),
+    }
+}
+
+/// One look's pick.
+#[derive(Clone, Copy)]
+struct Pick {
+    tone: Tone,
+    reason: Reason,
+    apps_dark: bool,
+}
+
+/// The pick as the file holds it, and what this run started in
+/// (`kaleo_core::tone_kept`). The tone thread's own: the file is read and
+/// written here, never on the main thread.
+struct KeptInk {
+    dir: PathBuf,
+    kept: Option<Kept>,
+    /// The inks this run started in, until its first look ends.
+    started: Option<Inks>,
+    looked: bool,
+}
+
+impl KeptInk {
+    fn read() -> Self {
+        let dir = taskbar_guard::paths::data_dir();
+        let kept = tone_kept::read(&dir);
+        Self {
+            dir,
+            kept,
+            started: None,
+            looked: false,
+        }
+    }
+
+    /// The screen the last run's dock was on, if it is still there.
+    fn screen(&self) -> Option<Rect> {
+        let [left, top, right, bottom] = self.kept.as_ref()?.picked_for.screen;
+        let screen = Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        monitor::all().contains(&screen).then_some(screen)
+    }
+
+    /// Whether the kept ink will likely hold when the dock is placed: asked
+    /// as the thread starts, when the Scene is not known yet. Then nothing
+    /// is read ahead, so the dock's first ask is answered at once.
+    fn likely(&self) -> bool {
+        let (Some(kept), Some(screen)) = (self.kept.as_ref(), self.screen()) else {
+            return false;
+        };
+        let Ok(shown) = wallpaper::shown_on(screen) else {
+            return false;
+        };
+        let mut now = picked_for(&shown, screen, theme::apps_use_dark());
+        now.scene.clone_from(&kept.picked_for.scene);
+        tone_kept::inks(Some(kept), &now, auto()).is_some()
+    }
+
+    /// The dock asks for its first look: where Windows shows what the kept
+    /// ink was picked for, the dock starts in it, before the picture is
+    /// read. Asking Windows takes a few milliseconds. `true` on a run's
+    /// first look.
+    fn first_look(&mut self, app: &AppHandle, request: Request) -> bool {
+        if std::mem::replace(&mut self.looked, true) {
+            return false;
+        }
+        let inks = self.kept.as_ref().and_then(|kept| {
+            let shown = wallpaper::shown_on(request.monitor).ok()?;
+            let now = picked_for(&shown, request.monitor, theme::apps_use_dark());
+            tone_kept::inks(Some(kept), &now, auto())
+        });
+        let Some(inks) = inks else {
+            return true;
+        };
+        // What the windows have until now: Windows' app theme.
+        let before = dock();
+        CURRENT.store(code(inks.desk), Ordering::SeqCst);
+        DOCK_STARTS.store(code(inks.dock), Ordering::SeqCst);
+        self.started = Some(inks);
+        info!(
+            dock = ?inks.dock,
+            desk = ?inks.desk,
+            "tone: the dock starts in the ink it picked last time"
+        );
+        if inks.desk != before || inks.dock != before {
+            let handle = app.clone();
+            let redraw = inks.dock != before;
+            let handed = Instant::now();
+            let _ = app.run_on_main_thread(move || start_in(&handle, redraw, handed));
+        }
+        true
+    }
+
+    /// A look has ended. The first one confirms the inks the run started
+    /// in, or corrects them; and the pick is written down for the next
+    /// start when it, or what it was made for, is not what the file holds.
+    /// `settled` gives the dock's own ink once the main thread has settled
+    /// it.
+    fn looked(
+        &mut self,
+        screen: Rect,
+        sampler: &Sampler,
+        pick: Pick,
+        settled: Option<Receiver<Tone>>,
+    ) {
+        let started = self.started.take();
+        // A wallpaper that could not be read follows Windows' app theme,
+        // as it always did, and is no pick to keep.
+        let keeps = auto() && pick.reason != Reason::UnreadFollowsWindows;
+        let dock = settled
+            .filter(|_| keeps || started.is_some())
+            .and_then(|settled| settled.recv_timeout(SETTLE_WAIT).ok())
+            .or_else(crate::glass::dock_on_wallpaper);
+        if let Some(was) = started {
+            let now = Inks {
+                desk: pick.tone,
+                dock: dock.unwrap_or(pick.tone),
+            };
+            if was != now {
+                info!(
+                    was = ?was.dock,
+                    now = ?now.dock,
+                    desk_was = ?was.desk,
+                    desk_now = ?now.desk,
+                    reason = ?pick.reason,
+                    "tone: kept ink corrected"
+                );
+            }
+        }
+        let (true, Some(dock), Some((shown, _))) = (keeps, dock, sampler.last()) else {
+            return;
+        };
+        let picked = Kept {
+            picked_for: picked_for(shown, screen, pick.apps_dark),
+            dark: pick.tone.is_dark(),
+            dock_dark: dock.is_dark(),
+            reason: format!("{:?}", pick.reason),
+        };
+        if tone_kept::changed(self.kept.as_ref(), &picked) {
+            if let Err(err) = tone_kept::keep(&self.dir, &picked) {
+                debug!(%err, "tone: the pick could not be written down");
+            }
+            self.kept = Some(picked);
+        }
+    }
+}
+
+/// The windows take the inks the run starts in. Main thread. The dock's
+/// look is settled by the first look, as always. `handed` is when the tone
+/// thread handed the inks out: the main thread is making windows then, and
+/// the log says how long this waited for it.
+fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
+    let windows = app.webview_windows();
+    for window in windows.values() {
+        give(window, window_tone(window.label()));
+    }
+    if redraw {
+        crate::dock::tone_changed();
+    }
+    let ms = u64::try_from(handed.elapsed().as_millis()).unwrap_or(u64::MAX);
+    info!(
+        ms,
+        windows = windows.len(),
+        "tone: the windows took the kept ink"
+    );
+}
+
+/// The main thread applies a look (`apply`), and says the dock's own ink
+/// once it is settled.
+/// `timed`: a new wallpaper's wake-up, and the log says when its windows
+/// were told.
+fn settle(app: &AppHandle, tone: Option<Tone>, timed: Option<Instant>) -> Option<Receiver<Tone>> {
+    let (told, settled) = channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        apply(&handle, tone);
+        if let Some(at) = timed {
+            info!(
+                since_ms = ms(at.elapsed()),
+                "tone: the windows were told of the new wallpaper"
+            );
+        }
+        // From here on the dock has a look of its own.
+        DOCK_STARTS.store(0, Ordering::SeqCst);
+        // On the wallpaper: over a window the dock may have that window's
+        // ink, which is not the one to start in next time (KD-404).
+        let _ = told.send(crate::glass::dock_on_wallpaper().unwrap_or_else(dock));
+    })
+    .ok()?;
+    Some(settled)
+}
+
 fn run(app: &AppHandle, requests: &Receiver<Request>) {
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut sampler = Sampler::default();
+    sampler.fine = wants_fine();
+    let mut ink = KeptInk::read();
+    // A run's first read of a picture's pixels is the slow one (KD-357).
+    // Where no kept ink is likely to hold it is under way before the dock
+    // is placed: the same work, a little earlier.
+    if !ink.likely()
+        && let Some(screen) = ink
+            .screen()
+            .or_else(|| primary_monitor().map(|(screen, _)| screen))
+    {
+        let began = Instant::now();
+        let _ = sampler.behind(screen, screen);
+        let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        debug!(
+            ms,
+            "tone: the wallpaper was read ahead of the dock's first look"
+        );
+    }
     while let Ok(mut request) = requests.recv() {
         // A burst of requests (a broadcast storm, a drag across monitors):
         // only the latest matters.
         while let Ok(newer) = requests.try_recv() {
             request = newer;
         }
+        let first = ink.first_look(app, request);
+        let changed = CHANGED.lock().ok().and_then(|mut changed| changed.take());
+        let asked = Instant::now();
+        let reads = sampler.reads();
+        sampler.fine = wants_fine();
         let behind = sampler.behind(request.monitor, request.area);
+        let read = asked.elapsed();
         let apps_dark = theme::apps_use_dark();
         let look = desk_look(crate::glass::settings(), behind, apps_dark);
         let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
         let Request { monitor, area } = request;
         let again = crate::glass::looked(app, &sampler, monitor, area, tone, apps_dark);
-        let code = if tone.is_dark() { 2 } else { 1 };
-        let toned = CURRENT.swap(code, Ordering::SeqCst) != code;
-        if toned {
+        // The fine copy is the glass's, while it makes the desk; never kept.
+        sampler.forget_fine();
+        let toned = CURRENT.swap(code(tone), Ordering::SeqCst) != code(tone);
+        // A new picture: each step's time, once (KD-422). `waited_ms` is
+        // from the wake-up to this thread's turn.
+        let timed = changed
+            .filter(|_| sampler.reads() != reads)
+            .map(|(by, at)| {
+                info!(
+                    by = ?by,
+                    waited_ms = ms(asked.saturating_duration_since(at)),
+                    read_ms = ms(read),
+                    worked_ms = ms(asked.elapsed().saturating_sub(read)),
+                    ?tone,
+                    "tone: a new wallpaper, step by step"
+                );
+                at
+            });
+        // A run's first pick is always said, also where the dock started
+        // in that very ink.
+        if toned || first {
             info!(
                 ?tone,
                 ?reason,
@@ -139,10 +491,18 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         } else {
             debug!(?tone, ?reason, ?contrast, "tone: unchanged");
         }
-        if toned || again {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || apply(&handle, toned.then_some(tone)));
-        }
+        // A run's first look gives every window its tone, changed or not:
+        // one that was being made while the kept ink was handed out was
+        // not among the app's windows yet.
+        let settled = (toned || again || first)
+            .then(|| settle(app, (toned || first).then_some(tone), timed))
+            .flatten();
+        let pick = Pick {
+            tone,
+            reason,
+            apps_dark,
+        };
+        ink.looked(monitor, &sampler, pick, settled);
     }
 }
 
@@ -170,23 +530,32 @@ fn give(window: &WebviewWindow, tone: Tone) {
 /// (`None`: the ones it had). Its page and its shadow take its tone. Main
 /// thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
+    if settle_dock_in_place(app, docked) {
+        crate::dock::tone_changed();
+    }
+}
+
+/// [`settle_dock`] for the dock's controller itself, which can't be asked
+/// from within its own work: `true` where its tone changed, and it draws
+/// its shadow again. Main thread.
+pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
     let toned = crate::glass::settle_dock(app, docked);
     // Other apps' tray icons are judged against the dock's glass as it is
     // now: a new wallpaper, style or guard can change that without the
     // tone changing.
     crate::tray_icons::look_changed();
-    if !toned {
-        return;
-    }
-    if let Some(window) = app.get_webview_window(crate::dock::LABEL) {
+    if toned && let Some(window) = app.get_webview_window(crate::dock::LABEL) {
         give(&window, dock());
     }
-    crate::dock::tone_changed();
+    toned
 }
 
-/// The dock's own tone.
+/// The dock's own tone: the one it was looked at in, before that the one
+/// kept from the last run, or the desk's.
 pub fn dock() -> Tone {
-    crate::glass::dock_tone().unwrap_or_else(current)
+    crate::glass::dock_tone()
+        .or_else(|| coded(DOCK_STARTS.load(Ordering::SeqCst)))
+        .unwrap_or_else(current)
 }
 
 fn theme_for(tone: Tone) -> Theme {
@@ -197,28 +566,48 @@ fn theme_for(tone: Tone) -> Theme {
     }
 }
 
-/// The desk's tone now: the picked one, or Windows' app theme before the first
-/// pick or if the thread could not start.
+/// The desk's tone now: the picked one, or the one kept from the last run;
+/// Windows' app theme before either or if the thread could not start.
 pub fn current() -> Tone {
-    match CURRENT.load(Ordering::SeqCst) {
-        1 => Tone::Light,
-        2 => Tone::Dark,
-        _ => {
-            let apps_dark = theme::apps_use_dark();
-            let asked = crate::glass::settings().tone.asked(apps_dark);
-            asked.unwrap_or(Tone::from_dark(apps_dark))
-        }
-    }
+    coded(CURRENT.load(Ordering::SeqCst)).unwrap_or_else(|| {
+        let apps_dark = theme::apps_use_dark();
+        let asked = crate::glass::settings().tone.asked(apps_dark);
+        asked.unwrap_or(Tone::from_dark(apps_dark))
+    })
 }
 
 /// The theme the window `label` starts with, if it is made later (the
 /// previews, a menu, the dock's page after it was lost).
 pub fn window_theme(label: &str) -> Theme {
-    theme_for(if label == crate::dock::LABEL {
+    theme_for(window_tone(label))
+}
+
+/// A window is built, with the theme `took` (`window_theme`, asked before
+/// its making). The making runs other main-thread tasks while it waits,
+/// and the window is among the app's windows only once it is made: a tone
+/// handed out in between passed it by. It takes its tone once more. Main
+/// thread, right after the making.
+pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) {
+    let now = window_theme(window.label());
+    if took == Some(now) {
+        return;
+    }
+    info!(
+        label = window.label(),
+        ?now,
+        "tone: a window made while the tone changed takes it now"
+    );
+    if let Err(err) = window.set_theme(Some(now)) {
+        warn!(%err, label = window.label(), "tone: a window kept its old tone");
+    }
+}
+
+fn window_tone(label: &str) -> Tone {
+    if label == crate::dock::LABEL {
         dock()
     } else {
         current()
-    })
+    }
 }
 
 /// A cell's side at `scale`, in pixels.
@@ -232,17 +621,46 @@ pub fn cell(scale: f64) -> u32 {
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
 /// with guard. Where Windows' blur stays black, the popups that have it are
 /// solid as well (`popup_blur`). `what` is the popup's name: its own texts are the ones that
-/// have to be read there.
+/// have to be read there. Main thread, which stands still for the reading:
+/// two or three frames on a PC without a graphics card. A popup whose page
+/// has to draw meanwhile reads elsewhere (`read_behind`, then `take`).
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
-    if crate::solid::wanted() {
-        return GlassLook {
-            dark: current().is_dark(),
-            guard: 0,
-        };
-    }
+    solid_look().unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what)))
+}
+
+/// The look of every popup while the surfaces are solid: nothing behind it
+/// has to be read.
+pub fn solid_look() -> Option<GlassLook> {
+    crate::solid::wanted().then(|| GlassLook {
+        dark: current().is_dark(),
+        guard: 0,
+    })
+}
+
+/// What a popup's place on the screen was read as, and the look picked for
+/// it there.
+pub struct Seen {
+    cell: u32,
+    cells: Vec<Linear>,
+    look: GlassLook,
+}
+
+/// Nothing could be read: Windows' app theme with guard, which reads on
+/// anything.
+pub fn unread(scale: f64, what: &'static str) -> Seen {
+    pick(cell(scale), Vec::new(), what, Instant::now())
+}
+
+/// Reads the screen for the popup `what` at `rect`. Any thread; `take` has
+/// the rest.
+pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
     let started = Instant::now();
     let cell = cell(scale);
     let cells = screen::cells_in(rect, cell);
+    pick(cell, cells, what, started)
+}
+
+fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();
     let PopupLook { look, worst } =
@@ -262,6 +680,13 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
     };
+    Seen { cell, cells, look }
+}
+
+/// The popup `what` at `rect` takes the look that was `seen` for it. Main
+/// thread.
+pub fn take(rect: Rect, what: &'static str, seen: Seen) -> GlassLook {
+    let Seen { cell, cells, look } = seen;
     let look = crate::popup_blur::look(what, look);
     crate::popup_blur::behind(what, rect, cell, cells, look);
     look

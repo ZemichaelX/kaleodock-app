@@ -51,6 +51,7 @@ fn tell(app: &AppHandle, zone: bool) {
     super::quiet_until::time_set();
     crate::scenes::time_set();
     crate::moments::woke();
+    crate::island_aside::look_again();
     if zone {
         crate::calendar::zone_changed();
     }

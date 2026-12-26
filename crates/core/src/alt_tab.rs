@@ -8,12 +8,16 @@
 //! Windows must always have Alt+Tab: a switcher that the dock's UI doesn't
 //! answer within [`ANSWER_WITHIN`] stops taking keys, so the next Tab goes
 //! to Windows' own switcher; turned off, or the hook removed, every key
-//! passes.
+//! passes. Showing the switcher and giving the keys to Windows are on two
+//! threads: [`Answer`] lets one of them win.
 
+use std::cmp::Reverse;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::search::fold;
 use crate::shortcuts::Held;
+use crate::switcher_rows::Rows;
 
 /// Alt+Tab released sooner than this, before the switcher shows, switches
 /// straight to the previous window without showing anything.
@@ -50,10 +54,14 @@ const VK_OEM_102: u32 = 0xE2;
 /// Which way the selection moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Tab, Right or Down: the next window, round to the first.
+    /// Tab or Right: the next window, round to the first.
     Next,
-    /// Shift+Tab, Left or Up: the one before, round to the last.
+    /// Shift+Tab or Left: the one before, round to the last.
     Back,
+    /// The nearest window in the row above, round to the last row.
+    Up,
+    /// The nearest window in the row below, round to the first row.
+    Down,
 }
 
 /// A key that types something, as the switcher's filter has it.
@@ -99,6 +107,88 @@ pub enum AltVerdict {
     TakeMaskThenPass(SwitchKey),
     /// Alt's release after the switcher was cancelled: mask, then pass.
     MaskThenPass,
+    /// Alt was let go without the hook hearing of it (Kaleo hung, and
+    /// Windows went on without it): the switcher closes, choosing nothing,
+    /// and this key is Windows'.
+    LetGo,
+}
+
+/// Alt let go, or Enter, brings the chosen window forward only if Kaleo gets
+/// to it within this time. After a hang the user is long somewhere else.
+pub const CHOOSE_WITHIN: Duration = Duration::from_secs(1);
+
+/// Who has the Alt+Tab opened last, the dock's switcher or Windows' own:
+/// whoever is first, and never both. The UI thread asks before the card is on
+/// the screen ([`Self::show`]) and the hook before the keys go to Windows
+/// ([`Self::give_up`]). Before, a card that was laid out as the time ran out
+/// flashed up over Windows' own switcher (KD-439).
+///
+/// Each opening has a number, so what the UI thread still does for the one
+/// before says nothing about this one.
+#[derive(Debug)]
+pub struct Answer(AtomicU32);
+
+impl Answer {
+    const WAITING: u32 = 0;
+    const SHOWN: u32 = 1;
+    const GIVEN_UP: u32 = 2;
+    const STATE: u32 = 3;
+
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(AtomicU32::new(Self::GIVEN_UP))
+    }
+
+    /// Alt+Tab was pressed: the next opening waits for its switcher. On the
+    /// hook's thread only.
+    pub fn wait(&self) {
+        let next = self.opening().wrapping_add(1) << 2;
+        self.0.store(next | Self::WAITING, Ordering::SeqCst);
+    }
+
+    /// The number of the opening last.
+    #[must_use]
+    pub fn opening(&self) -> u32 {
+        self.0.load(Ordering::SeqCst) >> 2
+    }
+
+    /// Whether its switcher may show, or does already. Once this says yes the
+    /// keys stay with the dock until Alt is released.
+    #[must_use]
+    pub fn show(&self, opening: u32) -> bool {
+        self.settle(opening, Self::SHOWN)
+    }
+
+    /// The switcher of the opening last may not show any more: it wasn't there
+    /// in time, or Alt was let go. `false`: it shows.
+    pub fn give_up(&self) -> bool {
+        self.settle(self.opening(), Self::GIVEN_UP)
+    }
+
+    /// Whether the dock's switcher shows, for the opening last.
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
+        self.0.load(Ordering::SeqCst) & Self::STATE == Self::SHOWN
+    }
+
+    /// `opening` ends up as `to`, unless it was settled the other way or
+    /// another one came since.
+    fn settle(&self, opening: u32, to: u32) -> bool {
+        let opening = opening << 2;
+        let done = self.0.compare_exchange(
+            opening | Self::WAITING,
+            opening | to,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+        done.is_ok() || done == Err(opening | to)
+    }
+}
+
+impl Default for Answer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Where the switcher is, while Alt is held.
@@ -127,9 +217,9 @@ pub struct AltKeys {
 
 impl AltKeys {
     /// One key event at `now`: virtual key `vk`, `up` for a release.
-    /// `held` reads the keys Windows has down, asked only for a Tab;
-    /// `letter` what the key types on the user's keyboard, asked only while
-    /// the switcher is open.
+    /// `held` reads the keys Windows has down, asked only for a Tab, an Alt
+    /// that repeats, and while the switcher is open; `letter` what the key
+    /// types on the user's keyboard, asked only while the switcher is open.
     pub fn key(
         &mut self,
         vk: u32,
@@ -139,14 +229,9 @@ impl AltKeys {
         letter: impl FnOnce() -> Option<char>,
     ) -> AltVerdict {
         if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) {
-            return self.alt_key(vk != VK_RMENU, up);
+            return self.alt_key(vk != VK_RMENU, up, held);
         }
-        if let Phase::Open {
-            at,
-            answered: false,
-        } = self.phase
-            && now.saturating_duration_since(at) >= ANSWER_WITHIN
-        {
+        if self.is_overdue(now) {
             // The UI never showed the switcher: Windows has the keys, and
             // this Tab opens its own.
             self.phase = Phase::HandedOn;
@@ -171,11 +256,16 @@ impl AltKeys {
         if !self.is_open() {
             return self.closed_key(vk, now, held);
         }
+        let held = held();
+        if !held.alt {
+            *self = Self::default();
+            return AltVerdict::LetGo;
+        }
         let Some(bit) = bit else {
             return AltVerdict::Pass;
         };
         self.taken |= bit;
-        let Some(key) = open_key(vk, held, letter) else {
+        let Some(key) = open_key(vk, held.shift, letter) else {
             // An accent that waits for its letter: the filter does without,
             // and the app behind never sees it.
             return AltVerdict::Swallow;
@@ -184,6 +274,14 @@ impl AltKeys {
             self.phase = Phase::Shut;
         }
         AltVerdict::Take(key)
+    }
+
+    /// Whether the switcher opened [`ANSWER_WITHIN`] ago and nobody said yet
+    /// that it shows: the next key goes to Windows ([`Self::key`]).
+    #[must_use]
+    pub fn is_overdue(self, now: Instant) -> bool {
+        matches!(self.phase, Phase::Open { at, answered: false }
+            if now.saturating_duration_since(at) >= ANSWER_WITHIN)
     }
 
     /// The dock's UI is showing the switcher: from now on it has the keys
@@ -211,6 +309,16 @@ impl AltKeys {
         self.used = false;
         self.taken = 0;
         true
+    }
+
+    /// A window in the switcher was pressed with the mouse: it closed while
+    /// Alt may still be down. As after Esc, Alt's release is masked, or it
+    /// would open the menu of the window that came forward, and a Tab opens
+    /// the switcher again.
+    pub fn pressed(&mut self) {
+        if self.is_open() {
+            self.phase = Phase::Shut;
+        }
     }
 
     /// Whether the switcher is open.
@@ -258,9 +366,13 @@ impl AltKeys {
         AltVerdict::Take(SwitchKey::Open { back: held.shift })
     }
 
-    fn alt_key(&mut self, left: bool, up: bool) -> AltVerdict {
+    fn alt_key(&mut self, left: bool, up: bool, held: impl FnOnce() -> Held) -> AltVerdict {
         if !up {
-            if !self.alt_down() {
+            // Down already, or so it seems: a held Alt repeats, and Windows
+            // has it down. If not, its release was never heard.
+            let unheard = self.alt_down() && !held().alt;
+            let was_open = unheard && self.is_open();
+            if unheard || !self.alt_down() {
                 *self = Self::default();
             }
             if left {
@@ -268,7 +380,11 @@ impl AltKeys {
             } else {
                 self.right = true;
             }
-            return AltVerdict::Pass;
+            return if was_open {
+                AltVerdict::LetGo
+            } else {
+                AltVerdict::Pass
+            };
         }
         if left {
             self.left = false;
@@ -317,15 +433,13 @@ const fn types(vk: u32) -> bool {
 }
 
 /// What `vk` does while the switcher is open.
-fn open_key(
-    vk: u32,
-    held: impl FnOnce() -> Held,
-    letter: impl FnOnce() -> Option<char>,
-) -> Option<SwitchKey> {
+fn open_key(vk: u32, shift: bool, letter: impl FnOnce() -> Option<char>) -> Option<SwitchKey> {
     let key = match vk {
-        VK_TAB => SwitchKey::Move(if held().shift { Step::Back } else { Step::Next }),
-        VK_RIGHT | VK_DOWN => SwitchKey::Move(Step::Next),
-        VK_LEFT | VK_UP => SwitchKey::Move(Step::Back),
+        VK_TAB => SwitchKey::Move(if shift { Step::Back } else { Step::Next }),
+        VK_RIGHT => SwitchKey::Move(Step::Next),
+        VK_LEFT => SwitchKey::Move(Step::Back),
+        VK_UP => SwitchKey::Move(Step::Up),
+        VK_DOWN => SwitchKey::Move(Step::Down),
         VK_ESCAPE => SwitchKey::Cancel,
         VK_RETURN => SwitchKey::Choose,
         VK_BACK => SwitchKey::Erase,
@@ -348,6 +462,40 @@ pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
     !shown && released.saturating_duration_since(opened) < QUICK_SWITCH
 }
 
+/// Where a window goes in the switcher, first to last: by last use, as in
+/// Windows' own. To sort the windows by it, front first, so those with the
+/// same place keep Windows' order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    /// In front at some time since the dock started: by when, the last one 0.
+    /// Not by what lies on what: an always-on-top window is over the one in
+    /// use, so the second from the top was the one in use itself, or another
+    /// always-on-top one, at every Alt+Tab (KD-407). Nor by whether it is
+    /// minimised: the one minimised a moment ago stood last of all (KD-440).
+    Used(usize),
+    /// Open and not in front since then: what lies higher was used later.
+    Unused,
+    /// The same, and always on top, which says nothing about its last use.
+    UnusedOnTop,
+    /// Minimised, and not in front since then either. Windows puts a window
+    /// that is minimised under all others, so the lowest one was in use last.
+    UnusedMinimized(Reverse<usize>),
+}
+
+impl Place {
+    /// `used`: how many windows were in front since this one was, if it was.
+    /// `over`: how many windows lie over it.
+    #[must_use]
+    pub fn of(minimized: bool, used: Option<usize>, on_top: bool, over: usize) -> Self {
+        match used {
+            Some(since) => Self::Used(since),
+            None if minimized => Self::UnusedMinimized(Reverse(over)),
+            None if on_top => Self::UnusedOnTop,
+            None => Self::Unused,
+        }
+    }
+}
+
 /// A window in the switcher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitchWindow {
@@ -365,52 +513,17 @@ pub struct SwitchList {
     keys: String,
     /// Into [`Self::shown`].
     selected: usize,
-}
-
-/// The card's sizes in DIP (src/switcher/Switcher.css, Figma 689:64838):
-/// its width, what is in a row and the height of one, the room between rows,
-/// what is over and under them (the padding, the help line and its gap), and
-/// what the field adds while filtering. [`MARGIN`] is left free over and
-/// under the card.
-const CARD_WIDTH: f64 = 944.0;
-const IN_A_ROW: usize = 4;
-const ROW_HEIGHT: f64 = 168.0;
-const ROW_GAP: f64 = 12.0;
-const AROUND: f64 = 15.0 + 14.0 + 16.0 + 13.0;
-const FIELD: f64 = 40.0 + 14.0;
-const MARGIN: f64 = 12.0;
-
-/// The height of the card with `rows` rows, in DIP.
-fn card_height(rows: u32, filtering: bool) -> f64 {
-    let field = if filtering { FIELD } else { 0.0 };
-    AROUND + field + f64::from(rows) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
-}
-
-/// How many whole rows of windows a screen with `height` DIP of room can
-/// show, at least one. The page shows those round the chosen window.
-#[must_use]
-pub fn rows_that_fit(height: f64, filtering: bool) -> u32 {
-    let room = height - 2.0 * MARGIN - card_height(0, filtering);
-    // Within 1..=99 after the clamp.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rows = (room / (ROW_HEIGHT + ROW_GAP)).clamp(1.0, 99.0) as u32;
-    rows
-}
-
-/// The most room the switcher takes for `windows` windows on a screen with
-/// `height` DIP of room, in DIP, whatever is typed: what is behind that is
-/// what its texts have to be read on.
-#[must_use]
-pub fn most_room(windows: usize, height: f64) -> (f64, f64) {
-    let rows = u32::try_from(windows.div_ceil(IN_A_ROW).max(1)).unwrap_or(u32::MAX);
-    let tall = |filtering| card_height(rows.min(rows_that_fit(height, filtering)), filtering);
-    (CARD_WIDTH, tall(false).max(tall(true)))
+    /// The window it was opened from: typing chooses it only if nothing else
+    /// matches.
+    from: Option<String>,
+    /// The window it opened on: chosen again once the filter is empty.
+    opened: Option<String>,
 }
 
 impl SwitchList {
-    /// The windows in z-order (front first) with `foreground` moved to the
-    /// top, and the selection on the second one, as Windows has it; on the
-    /// last one when `back` (Alt+Shift+Tab).
+    /// The windows by their [`Place`] with `foreground` moved to the top,
+    /// and the selection on the second one, as Windows has it; on the last
+    /// one when `back` (Alt+Shift+Tab).
     #[must_use]
     pub fn new(mut windows: Vec<SwitchWindow>, foreground: Option<&str>, back: bool) -> Self {
         if let Some(at) = foreground.and_then(|id| windows.iter().position(|w| w.id == id)) {
@@ -422,11 +535,15 @@ impl SwitchList {
         } else {
             usize::from(windows.len() > 1)
         };
+        let id = |at: usize| windows.get(at).map(|window| window.id.clone());
+        let (from, opened) = (id(0), id(selected));
         Self {
             all: windows,
             filter: String::new(),
             keys: String::new(),
             selected,
+            from,
+            opened,
         }
     }
 
@@ -467,8 +584,9 @@ impl SwitchList {
         &self.filter
     }
 
-    /// Moves the selection, round the ends.
-    pub fn step(&mut self, step: Step) {
+    /// Moves the selection, round the ends; `rows` is how the windows of
+    /// [`Self::shown`] are laid out.
+    pub fn step(&mut self, step: Step, rows: &Rows) {
         let count = self.shown().len();
         if count == 0 {
             return;
@@ -476,7 +594,32 @@ impl SwitchList {
         self.selected = match step {
             Step::Next => (self.selected + 1) % count,
             Step::Back => (self.selected + count - 1) % count,
+            Step::Up | Step::Down => rows.beside(self.selected, step == Step::Up).min(count - 1),
         };
+    }
+
+    /// The pointer is on window `id`: it is chosen. `false`: it is not shown
+    /// (any more).
+    pub fn point(&mut self, id: &str) -> bool {
+        let Some(at) = self.shown().iter().position(|window| window.id == id) else {
+            return false;
+        };
+        self.selected = at;
+        true
+    }
+
+    /// Window `id` closed: it goes, and the selection stays on its window,
+    /// or on the next one if it was that window's. `false`: there is none.
+    pub fn close(&mut self, id: &str) -> bool {
+        let before = self.shown().iter().position(|window| window.id == id);
+        let count = self.all.len();
+        self.all.retain(|window| window.id != id);
+        if before.is_some_and(|at| at < self.selected) {
+            self.selected -= 1;
+        }
+        let shown = self.shown().len();
+        self.selected = self.selected.min(shown.saturating_sub(1));
+        self.all.len() < count
     }
 
     /// A character typed: the filter narrows and the selection goes to
@@ -484,22 +627,38 @@ impl SwitchList {
     pub fn type_char(&mut self, typed: Typed) {
         self.filter.push(typed.letter);
         self.keys.push(typed.key.unwrap_or(typed.letter));
-        self.selected = 0;
+        self.choose_match();
+    }
+
+    /// After the filter changed: the first window it lets through that isn't
+    /// the one the switcher was opened from, or that one if it is the only
+    /// one. With no filter, the window the switcher opened on.
+    fn choose_match(&mut self) {
+        let shown = self.shown();
+        self.selected = if self.filter.is_empty() {
+            let opened = shown
+                .iter()
+                .position(|w| Some(&w.id) == self.opened.as_ref());
+            opened.unwrap_or(usize::from(shown.len() > 1))
+        } else {
+            let other = shown.iter().position(|w| Some(&w.id) != self.from.as_ref());
+            other.unwrap_or(0)
+        };
     }
 
     /// Backspace: the filter widens and the selection goes to the first.
     pub fn erase(&mut self) {
         self.keys.pop();
         if self.filter.pop().is_some() {
-            self.selected = 0;
+            self.choose_match();
         }
     }
 
     /// Acts on a key the hook took, other than opening, cancelling or
     /// choosing.
-    pub fn apply(&mut self, key: SwitchKey) {
+    pub fn apply(&mut self, key: SwitchKey, rows: &Rows) {
         match key {
-            SwitchKey::Move(step) => self.step(step),
+            SwitchKey::Move(step) => self.step(step, rows),
             SwitchKey::Type(typed) => self.type_char(typed),
             SwitchKey::Erase => self.erase(),
             SwitchKey::Open { .. } | SwitchKey::Cancel | SwitchKey::Choose => {}
@@ -510,6 +669,7 @@ impl SwitchList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::switcher_rows::Room;
 
     const ALT: Held = Held {
         win: false,
@@ -580,15 +740,50 @@ mod tests {
         );
     }
 
+    /// Kaleo hung while the switcher was open and Windows let Alt's release
+    /// by: what is typed afterwards belongs to the window in front.
+    #[test]
+    fn an_alt_let_go_unheard_closes_the_switcher() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        keys.answered();
+        let without = Held { alt: false, ..ALT };
+        let verdict = keys.key(0x43, false, Instant::now(), || without, || None);
+        assert_eq!(verdict, AltVerdict::LetGo);
+        assert_eq!(keys, AltKeys::default());
+        assert_eq!(down(&mut keys, 0x44), AltVerdict::Pass);
+    }
+
+    /// As above, and Alt+Tab is the next thing pressed: it opens the
+    /// switcher anew. An Alt that is held only repeats.
+    #[test]
+    fn alt_tab_opens_again_after_an_alt_let_go_unheard() {
+        for alt in [VK_LMENU, VK_RMENU] {
+            let mut keys = AltKeys::default();
+            opened(&mut keys);
+            keys.answered();
+            up(&mut keys, VK_TAB);
+            assert_eq!(down(&mut keys, alt), AltVerdict::Pass, "a repeat");
+            assert!(keys.is_open());
+            let without = Held { alt: false, ..ALT };
+            let verdict = keys.key(alt, false, Instant::now(), || without, || None);
+            assert_eq!(verdict, AltVerdict::LetGo);
+            let again = AltVerdict::Take(SwitchKey::Open { back: false });
+            assert_eq!(down(&mut keys, VK_TAB), again);
+            let chosen = AltVerdict::TakeMaskThenPass(SwitchKey::Choose);
+            assert_eq!(up(&mut keys, alt), chosen);
+        }
+    }
+
     #[test]
     fn arrows_letters_and_backspace_while_open() {
         let mut keys = AltKeys::default();
         opened(&mut keys);
         let cases = [
             (VK_RIGHT, SwitchKey::Move(Step::Next)),
-            (VK_DOWN, SwitchKey::Move(Step::Next)),
+            (VK_DOWN, SwitchKey::Move(Step::Down)),
             (VK_LEFT, SwitchKey::Move(Step::Back)),
-            (VK_UP, SwitchKey::Move(Step::Back)),
+            (VK_UP, SwitchKey::Move(Step::Up)),
             (0x43, typed('c')),
             (0x37, typed('7')),
             (VK_BACK, SwitchKey::Erase),
@@ -647,6 +842,28 @@ mod tests {
         assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
         assert!(keys.needs_mask());
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::MaskThenPass);
+    }
+
+    #[test]
+    fn a_press_closes_it_and_the_release_is_masked() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        keys.pressed();
+        assert!(!keys.is_open());
+        assert!(keys.needs_mask());
+        // The Tab that opened it was let go of or not: never Windows' own.
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
+        // Again while Alt is still held.
+        assert_eq!(
+            down(&mut keys, VK_TAB),
+            AltVerdict::Take(SwitchKey::Open { back: false })
+        );
+        keys.pressed();
+        up(&mut keys, VK_TAB);
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::MaskThenPass);
+        // Nothing open: a press says nothing.
+        keys.pressed();
+        assert_eq!(keys, AltKeys::default());
     }
 
     #[test]
@@ -710,6 +927,70 @@ mod tests {
         );
         // Windows' switcher is up: Alt's release goes to it as it is.
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    /// KD-439: the card was laid out as the time ran out, and flashed up over
+    /// Windows' own switcher.
+    #[test]
+    fn a_switcher_that_windows_was_faster_than_never_shows() {
+        let answer = Answer::new();
+        answer.wait();
+        assert!(answer.give_up());
+        assert!(!answer.show(answer.opening()));
+        assert!(!answer.is_shown());
+        // The other way round Windows isn't given the keys, however late.
+        answer.wait();
+        assert!(answer.show(answer.opening()));
+        assert!(!answer.give_up());
+        assert!(answer.is_shown());
+        assert!(answer.show(answer.opening()), "drawn again while it shows");
+    }
+
+    #[test]
+    fn what_is_left_of_one_alt_tab_shows_nothing_of_the_next() {
+        let answer = Answer::new();
+        assert!(!answer.show(answer.opening()), "nothing was pressed yet");
+        answer.wait();
+        let first = answer.opening();
+        assert!(answer.give_up());
+        answer.wait();
+        assert!(!answer.show(first));
+        assert!(!answer.is_shown());
+        assert!(answer.show(answer.opening()));
+    }
+
+    #[test]
+    fn showing_and_giving_up_at_once_has_one_winner() {
+        let answer = Answer::new();
+        for _ in 0..2_000 {
+            answer.wait();
+            let opening = answer.opening();
+            let start = std::sync::Barrier::new(2);
+            let (shown, given) = std::thread::scope(|scope| {
+                let show = scope.spawn(|| {
+                    start.wait();
+                    answer.show(opening)
+                });
+                start.wait();
+                let given = answer.give_up();
+                (show.join().ok(), given)
+            });
+            assert_eq!(shown, Some(!given));
+            assert_eq!(answer.is_shown(), !given);
+        }
+    }
+
+    #[test]
+    fn a_switcher_is_overdue_once_its_time_ran_out_and_nobody_answered() {
+        let mut keys = AltKeys::default();
+        let start = Instant::now();
+        assert!(!keys.is_overdue(start));
+        down(&mut keys, VK_LMENU);
+        keys.key(VK_TAB, false, start, || ALT, || None);
+        assert!(!keys.is_overdue(start));
+        assert!(keys.is_overdue(start + ANSWER_WITHIN));
+        keys.answered();
+        assert!(!keys.is_overdue(start + ANSWER_WITHIN));
     }
 
     #[test]
@@ -787,6 +1068,11 @@ mod tests {
         ]
     }
 
+    /// In one row.
+    fn rows() -> Rows {
+        Rows::default()
+    }
+
     fn ids(list: &SwitchList) -> Vec<&str> {
         list.shown().iter().map(|w| w.id.as_str()).collect()
     }
@@ -803,30 +1089,90 @@ mod tests {
         assert_eq!(SwitchList::new(Vec::new(), None, false).selected(), None);
     }
 
+    /// The windows as (id, minimised, always on top), front first, in the
+    /// switcher's order. `used`: the ids by last use.
+    fn placed(windows: &[(&'static str, bool, bool)], used: &[&'static str]) -> Vec<&'static str> {
+        let mut windows: Vec<_> = windows.iter().enumerate().collect();
+        windows.sort_by_key(|&(over, &(id, minimized, on_top))| {
+            let used = used.iter().position(|w| *w == id);
+            Place::of(minimized, used, on_top, over)
+        });
+        windows.into_iter().map(|(_, &(id, ..))| id).collect()
+    }
+
+    #[test]
+    fn an_always_on_top_window_is_where_it_was_used_last() {
+        let windows = [
+            ("top", false, true),
+            ("b", false, false),
+            ("a", false, false),
+            ("c", false, false),
+        ];
+        // b in front, a before it, the always-on-top one long ago.
+        let order = placed(&windows, &["b", "a", "c", "top"]);
+        assert_eq!(order, ["b", "a", "c", "top"]);
+        // Used just now, it is the one before.
+        assert_eq!(placed(&windows, &["b", "top", "a", "c"])[1], "top");
+        // Right after the dock's start only the one in front is known.
+        assert_eq!(placed(&windows, &["b"]), ["b", "a", "c", "top"]);
+        assert_eq!(placed(&windows, &[]), ["b", "a", "c", "top"]);
+    }
+
+    /// KD-440: ten of the owner's thirteen windows were minimised, and the
+    /// browser they had just put away was the last card.
+    #[test]
+    fn a_minimised_window_is_where_it_was_used_last() {
+        let windows = [
+            ("a", false, false),
+            ("b", false, false),
+            ("m1", true, false),
+            ("m2", true, false),
+            ("browser", true, false),
+        ];
+        let order = placed(&windows, &["a", "browser", "m1", "b", "m2"]);
+        assert_eq!(order, ["a", "browser", "m1", "b", "m2"]);
+        // Every one of them minimised, too.
+        let away = windows.map(|(id, ..)| (id, true, false));
+        assert_eq!(placed(&away, &["b", "a", "browser", "m2", "m1"])[1], "a");
+    }
+
+    #[test]
+    fn minimised_windows_nobody_used_are_last_the_lowest_first() {
+        let windows = [
+            ("top", true, true),
+            ("a", false, false),
+            ("new", false, false),
+            ("m1", true, false),
+            ("m2", true, false),
+        ];
+        let order = placed(&windows, &["m1", "a"]);
+        assert_eq!(order, ["m1", "a", "new", "m2", "top"]);
+    }
+
     #[test]
     fn steps_go_round_the_ends() {
         let mut list = SwitchList::new(three(), None, false);
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected_at(), 2);
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected_at(), 0);
-        list.step(Step::Back);
+        list.step(Step::Back, &rows());
         assert_eq!(list.selected_at(), 2);
     }
 
     #[test]
     fn typing_filters_by_title_or_app() {
         let mut list = SwitchList::new(three(), None, false);
-        list.apply(typed('n'));
-        list.apply(typed('o'));
+        list.apply(typed('n'), &rows());
+        list.apply(typed('o'), &rows());
         assert_eq!(list.filter(), "no");
         assert_eq!(ids(&list), ["2"]);
         assert_eq!(list.selected_at(), 0);
-        list.apply(SwitchKey::Erase);
+        list.apply(SwitchKey::Erase, &rows());
         assert_eq!(ids(&list), ["1", "2"]);
-        list.apply(SwitchKey::Erase);
-        list.apply(typed('x'));
-        list.apply(typed('c'));
+        list.apply(SwitchKey::Erase, &rows());
+        list.apply(typed('x'), &rows());
+        list.apply(typed('c'), &rows());
         assert_eq!(ids(&list), ["3"]);
     }
 
@@ -843,7 +1189,7 @@ mod tests {
         let find = |keys: &[(char, Option<char>)]| {
             let mut list = SwitchList::new(windows.clone(), None, false);
             for &(letter, key) in keys {
-                list.apply(SwitchKey::Type(Typed { letter, key }));
+                list.apply(SwitchKey::Type(Typed { letter, key }), &rows());
             }
             ids(&list).join(" ")
         };
@@ -864,32 +1210,94 @@ mod tests {
 
     /// The card as the page draws it, with the field over its rows.
     #[test]
-    fn what_is_behind_is_read_as_far_as_the_card_can_reach() {
-        for (windows, height) in [(0, 280.0), (1, 280.0), (4, 280.0), (5, 460.0), (17, 1000.0)] {
-            assert_eq!(most_room(windows, 1300.0), (944.0, height), "{windows}");
+    fn up_and_down_go_between_the_rows() {
+        let mut list = SwitchList::new(three(), None, false);
+        // Two over one.
+        let room = Room {
+            width: 720.0,
+            height: 900.0,
+        };
+        let rows = room.rows(&[Some((1600.0, 1000.0)); 3], 168.0, false, 0.0);
+        assert_eq!(rows.rows.len(), 2);
+        for (step, at) in [
+            (Step::Down, 2),
+            (Step::Up, 0),
+            (Step::Up, 2),
+            (Step::Back, 1),
+            (Step::Down, 2),
+        ] {
+            list.step(step, &rows);
+            assert_eq!(list.selected_at(), at, "{step:?}");
         }
-        // Three rows without the field are taller than two with it.
-        assert_eq!(most_room(40, 640.0), (944.0, 586.0));
+        // In one row they stay.
+        list.step(Step::Up, &Rows::default());
+        assert_eq!(list.selected_at(), 2);
     }
 
-    /// A 1080p screen at 150% without the dock's room, a small one, a tall
-    /// one, and one without room.
     #[test]
-    fn as_many_whole_rows_as_the_screen_has_room_for() {
-        for (height, plain, filtering) in
-            [(640.0, 3, 2), (536.0, 2, 2), (1000.0, 5, 4), (0.0, 1, 1)]
-        {
-            assert_eq!(rows_that_fit(height, false), plain, "{height}");
-            assert_eq!(rows_that_fit(height, true), filtering, "{height}");
+    fn the_pointer_chooses_what_is_shown() {
+        let mut list = SwitchList::new(three(), None, false);
+        let first = ids(&list)[0].to_owned();
+        assert!(list.point(&first));
+        assert_eq!(list.selected_at(), 0);
+        assert!(!list.point("gone"));
+        assert_eq!(list.selected_at(), 0);
+    }
+
+    #[test]
+    fn a_closed_window_goes_and_the_selection_stays() {
+        let open = SwitchList::new(three(), None, false);
+        let id = |at: usize| ids(&open)[at].to_owned();
+        // Before the chosen one, the chosen one, and the last.
+        let mut list = open.clone();
+        assert!(list.close(&id(0)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(1)));
+        let mut list = open.clone();
+        assert!(list.close(&id(1)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(2)));
+        assert!(list.close(&id(2)));
+        assert_eq!(list.selected().map(|w| w.id.clone()), Some(id(0)));
+        assert!(!list.close(&id(2)));
+        assert!(list.close(&id(0)));
+        assert_eq!(list.selected(), None);
+    }
+
+    /// The window you come from is the last one you look for.
+    #[test]
+    fn typing_chooses_another_window_than_the_one_you_come_from() {
+        let mut list = SwitchList::new(three(), None, false);
+        let chosen = |list: &SwitchList| list.selected().map(|w| w.id.clone());
+        // "n" is in Inbox, where you are, and in Notes.txt.
+        list.apply(typed('n'), &rows());
+        assert_eq!(ids(&list), ["1", "2"]);
+        assert_eq!(chosen(&list).as_deref(), Some("2"));
+        // Only Inbox has "nb".
+        list.apply(typed('b'), &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("1"));
+        list.apply(SwitchKey::Erase, &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("2"));
+        // Without a filter, the window it opened on.
+        for back in [false, true] {
+            let mut list = SwitchList::new(three(), None, back);
+            let opened = chosen(&list);
+            list.apply(typed('n'), &rows());
+            list.apply(SwitchKey::Erase, &rows());
+            assert_eq!(chosen(&list), opened, "{back}");
         }
+        // Once that one is closed, as if opened now.
+        let mut list = SwitchList::new(three(), None, false);
+        list.close("2");
+        list.apply(typed('n'), &rows());
+        list.apply(SwitchKey::Erase, &rows());
+        assert_eq!(chosen(&list).as_deref(), Some("3"));
     }
 
     #[test]
     fn no_match_chooses_nothing() {
         let mut list = SwitchList::new(three(), None, false);
-        list.apply(typed('q'));
+        list.apply(typed('q'), &rows());
         assert!(list.shown().is_empty());
-        list.step(Step::Next);
+        list.step(Step::Next, &rows());
         assert_eq!(list.selected(), None);
         list.erase();
         assert_eq!(list.shown().len(), 3);

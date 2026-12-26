@@ -52,11 +52,14 @@ export interface Drag {
   announcement: string;
 }
 
+/** The slot of an app dragged in from Edit dock's panel (useIncoming.ts). */
+export const INCOMING_SLOT = "incoming";
+
 /** The dock's own slots: no app, so nothing to drag, nor a place to drop one. */
-const OWN = new Set(["start", "search", "more"]);
+const OWN = new Set(["start", "search", "more", INCOMING_SLOT]);
 
 /** The app slots at rest, along the dock. */
-function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
+export function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
   return [...list.querySelectorAll<HTMLElement>("li[data-slot]")]
     .filter((slot) => !OWN.has(slot.dataset.slot ?? ""))
     .map((slot) => ({
@@ -75,7 +78,7 @@ function overDock(list: HTMLElement, event: { clientX: number; clientY: number }
 }
 
 /** Where each app slot is drawn now (transforms included), along the dock. */
-function drawnAt(list: HTMLElement, vertical: boolean): Map<string, number> {
+export function drawnAt(list: HTMLElement, vertical: boolean): Map<string, number> {
   const box = list.getBoundingClientRect();
   const drawn = new Map<string, number>();
   for (const slot of list.querySelectorAll<HTMLElement>("li[data-slot]")) {
