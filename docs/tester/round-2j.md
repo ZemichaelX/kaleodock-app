@@ -1075,3 +1075,17 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **13:48: KD-418 read, abafe01f (draft pull request 437), one small hole sent back.** Code, checks and page read whole; 16 page tests, 74 core tests and the type check pass here. Right: typing, the resting pointer, a click while Alt is held, the close button, the steps between rows. The hole, shown with a test: after a hang in which Alt's release was missed, the card goes, but the next Alt+Tab does nothing. Added by the lane and kept: a choice that Kaleo gets to over a second late is dropped, and Alt is looked at twice a second while the card is open. The time with 19 windows (250 ms), the mouse and a hung or killed Kaleo are judged on Windows overnight.
 - **KD-422:** the Lead starts now on a branch of their own; by 19:00, else its own head the next morning.
+
+**26 December, 13:55: KD-420 step 1's second commit, f0d167a8: read, right.** The second of two quick presses is no longer lost; ten quick presses with a late last song come out right too (made-up player). The Lead starts the Spotify build when its Checks job is green.
+
+**KD-418, 85f9b17e: read, right.** The first Alt+Tab after a hang opens Kaleo's again. Goes to the Lead when its Checks job is green.
+
+**KD-419, lane 4's first whole head 4b02208c (draft pull request 438): read, four faults sent back.** Lane 4: yes to 19:00, the check with the recorder at risk, word on that by 16:00.
+1. Called again while it is still fading, the Island comes back cut off at the top and stays so until it closes. Page test: 0 to 150 ms into its going it rests 44 px too high; at 400 ms it is right.
+2. By the code: with a window's edge just beside it, a wide Island can come and go without end.
+3. As its page starts it can show over a window for a moment (page test).
+4. By the code: a window that goes in the first moment of the watch can be missed.
+- Decided: a pointer that happens to lie where the Island comes does not hold it until it has moved by 4 px, as in Alt+Tab. The other checks may run with the Island on Always; idle CPU and memory are measured on Automatic.
+- Still to come in it: the quick press at the top edge, times kept by the app, lane 5's song number, the row in Settings.
+
+**Full run 51932711557: the Windows build is green (13:50). Installer: artifact 17906929001, kaleo-dock-installer.** The owner gets it once both taskbar safety jobs are green.
