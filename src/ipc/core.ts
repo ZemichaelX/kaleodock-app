@@ -1640,6 +1640,14 @@ export const tauriSettingsCore: SettingsCore = {
   quit: () => {
     send(commands.quitFromSettings());
   },
+  calendar: {
+    read: tauriWidgetsCore.agenda.read,
+    listen: tauriWidgetsCore.agenda.listen,
+    remove: () => {
+      send(commands.removeCalendar());
+    },
+  },
+  nextEvent: tauriNextEventRowCore,
   writeFeedback: () => commands.writeFeedback(),
   copyAddress: () => {
     send(commands.copySupportAddress());
