@@ -93,6 +93,13 @@ impl EdgePointer {
         }
     }
 
+    /// The strip is on top again after another window lay over it: a
+    /// pointer that came meanwhile was not the dock's, and one that lies
+    /// still says nothing more.
+    pub fn look_again(&self) {
+        self.post(LOOK);
+    }
+
     fn post(&self, message: u32) {
         // SAFETY: plain values; an id of a thread that ended just fails.
         let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(0), LPARAM(0)) };

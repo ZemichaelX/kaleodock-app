@@ -5,7 +5,12 @@
 #
 # - thrown to the edge: one jump, then still, again and again, from while
 #   the dock slides out to 1.5 s after it has gone. It comes out each time.
-#   How often the page had missed it is said, not judged;
+#   How often the page had missed it is said, not judged, by how long
+#   after the dock had gone the pointer came;
+# - with -Starts, only this: the same after the first hide of a new start,
+#   that many times. The page missed 3 of 128 first ones on the test
+#   machines and none of about 1,490 later ones. It needs nothing of the
+#   mend's, so it runs on a build without it too: -BenchDir is that build's;
 # - the page misses it every time (the test build, edge-unheard): the dock
 #   comes out all the same, stays while the pointer rests there, and hides
 #   again after it;
@@ -21,7 +26,8 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
-    [ValidateSet('clean', 'caught')] [string]$Expect = 'clean'
+    [ValidateSet('clean', 'caught')] [string]$Expect = 'clean',
+    [int]$Starts = 0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -71,6 +77,59 @@ function Write-Said([long]$From) {
     foreach ($line in @((Read-LogSince $From) -split "`n" | Where-Object { $_.Trim() }) | Select-Object -Last 30) { Write-Host "    log | $($line.Trim())" }
 }
 
+# How the throws went, by how long after the dock had gone the pointer came.
+$script:throws = [ordered]@{}
+function Add-Throw([string]$When, [bool]$Out, [bool]$Unsaid) {
+    if (-not $script:throws.Contains($When)) { $script:throws[$When] = [pscustomobject]@{ All = 0; Lost = 0; Unsaid = 0 } }
+    $one = $script:throws[$When]
+    $one.All++
+    if (-not $Out) { $one.Lost++ }
+    if ($Unsaid) { $one.Unsaid++ }
+}
+function Get-When([int]$Wait) { if ($Wait -lt 0) { 'sliding out' } else { "$Wait ms after it had gone" } }
+function Write-Throws {
+    foreach ($when in $script:throws.Keys) {
+        $one = $script:throws[$when]
+        $line = "$($one.All) throws, $($one.Lost) without the dock, $($one.Unsaid) the page had missed and Windows told"
+        Write-Host "  $when`: $line"
+        $script:rows.Add("SAID | $when | $line")
+    }
+}
+
+# The first hide after each of $Starts starts.
+function Test-FirstHide($At, [int]$Edge) {
+    $case = 'thrown to the edge after the first hide of a start'
+    $lost = [System.Collections.Generic.List[string]]::new()
+    $unsaid = 0
+    foreach ($round in 1..$Starts) {
+        $wait = @(0, 100, 300, 600, 1500)[$round % 5]
+        # On the dock as it starts, so its page has had the pointer once, and
+        # then gone from it: how it was in each of the three.
+        Send-PointerTo $At.X $At.Y
+        $script:run = Start-Dock $bench 'renderer-limit'
+        Start-Sleep -Seconds 4
+        if (-not (Wait-Gone $At)) { Skip $case "the dock did not hide by itself (start $round)"; return }
+        if ($wait) { Start-Sleep -Milliseconds $wait }
+        $from = Get-LogLength
+        Send-PointerTo ($At.X - 60 + 10 * ($round % 13)) $Edge
+        $ms = Wait-Out $At
+        $said = [string](Read-LogSince $from)
+        $told = $said.Contains($missed)
+        Add-Throw (Get-When $wait) ($ms -ge 0) $told
+        if ($told) { $unsaid++ }
+        if ($ms -lt 0) {
+            $lost.Add("start $round, $(Get-When $wait)")
+            Write-Host "    not out after 3 s: $($lost[-1])"
+            Write-Said $from
+        }
+        Stop-Dock $bench $script:run.Process
+        $script:run = $null
+    }
+    Write-Throws
+    $said = "out $($Starts - $lost.Count) of $Starts times; the page had missed the pointer $unsaid time(s), and Windows told"
+    if ($lost.Count) { Fail $case "$said; not out: $($lost -join '; ')" } else { Pass $case $said }
+}
+
 function Test-Thrown($At, [int]$Edge) {
     $case = 'thrown to the edge, then still'
     $all = Get-LogLength
@@ -85,8 +144,9 @@ function Test-Thrown($At, [int]$Edge) {
             # A new place along the edge each time.
             Send-PointerTo ($At.X - 60 + 10 * $round) $Edge
             $ms = Wait-Out $At
+            Add-Throw (Get-When $wait) ($ms -ge 0) ([string](Read-LogSince $from)).Contains($missed)
             if ($ms -lt 0) {
-                $lost.Add("round $round, $(if ($wait -lt 0) { 'sliding out' } else { "$wait ms after it had gone" })")
+                $lost.Add("round $round, $(Get-When $wait)")
                 Write-Host "    not out after 3 s: $($lost[-1])"
                 Write-Said $from
                 # A nudge, so the next round begins with it out.
@@ -96,6 +156,7 @@ function Test-Thrown($At, [int]$Edge) {
         }
     }
     $unsaid = @((Read-LogSince $all) -split "`n" | Where-Object { $_.Contains($missed) }).Count
+    Write-Throws
     $worst = ($took | Measure-Object -Maximum).Maximum
     $said = "out $($took.Count) of $($took.Count + $lost.Count) times, the slowest after $worst ms; the page had missed the pointer $unsaid time(s)"
     if ($lost.Count) { Fail $case "$said; not out: $($lost -join '; ')" } else { Pass $case $said }
@@ -198,7 +259,8 @@ try {
     $run = $null
     Set-DockHide 'always'
 
-    if ($Expect -eq 'clean') {
+    if ($Starts) { Test-FirstHide $at $edge }
+    elseif ($Expect -eq 'clean') {
         $run = Start-Dock $bench 'renderer-limit'
         Start-Sleep -Seconds 4
         Test-Thrown $at $edge
@@ -210,10 +272,12 @@ try {
         Write-Cost $at $run.Process 'with only the page'
         Stop-Dock $bench $run.Process
     }
-    $run = Start-Dock $bench ('renderer-limit,edge-unheard' + $(if ($Expect -eq 'caught') { ',edge-page-only' }))
-    Start-Sleep -Seconds 4
-    Test-Unheard $at $edge
-    if ($run.Process.HasExited) { Fail 'the dock' 'it ended during the check' }
+    if (-not $Starts) {
+        $run = Start-Dock $bench ('renderer-limit,edge-unheard' + $(if ($Expect -eq 'caught') { ',edge-page-only' }))
+        Start-Sleep -Seconds 4
+        Test-Unheard $at $edge
+        if ($run.Process.HasExited) { Fail 'the dock' 'it ended during the check' }
+    }
 } finally {
     if ($run -and -not $run.Process.HasExited) { Stop-Dock $bench $run.Process }
     try { Set-DockHide 'never' } catch { Write-Host "  the dock's hide setting was not put back: $_" }
