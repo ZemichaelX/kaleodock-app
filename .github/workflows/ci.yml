@@ -1801,7 +1801,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          $out = "`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 2>&1 | Out-String
+          $out = "`n`n`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 -SweptFor 5 2>&1 | Out-String
           Write-Host $out
           $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
           if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }

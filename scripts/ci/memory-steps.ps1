@@ -10,7 +10,10 @@
 # back to the desktop). The last part changes the Scenes by key alone, the
 # pointer never on the dock: the web views go to their Low memory target
 # 10 s after the pointer leaves the dock (src-tauri/src/memory.rs), so
-# without a pointer nothing sends them there again.
+# without a pointer nothing sends them there again. So each time the dock
+# was left alone, the pointer then goes over it once and away: what falls
+# only there was waiting for a pointer, and what stays is held for another
+# reason.
 #
 # Red when Task Manager's Memory reaches the budget in any reading
 # (docs/decisions.md, "Memory budget"), and NOT JUDGED, which is red too,
@@ -24,6 +27,9 @@ param(
     [int]$Rounds = 3,
     # Seconds the dock is left alone before its reading.
     [int]$AloneFor = 60,
+    # Seconds after the pointer has left the dock: more than the 10 s after
+    # which the web views go to Low.
+    [int]$SweptFor = 20,
     [double]$BudgetMB = 150,
     [int]$Width = 1920,
     [int]$Height = 1080
@@ -66,6 +72,17 @@ function Find-Middle([string]$Pattern) {
     if ($null -eq $found) { throw "no '$Pattern' in the dock" }
     $r = $found.Current.BoundingRectangle
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+# The dock left alone and read, then the pointer on it once and away, and
+# read again. Onto the empty glass, so no preview or label opens.
+function Read-Alone([string]$After) {
+    Start-Sleep -Seconds $AloneFor
+    Read-Step "$After, left alone $AloneFor s"
+    Move-Pointer $points.Empty.X $points.Empty.Y
+    Start-Sleep -Seconds 1
+    Move-Pointer 0 0
+    Start-Sleep -Seconds $SweptFor
+    Read-Step "$After, $SweptFor s after the pointer was on the dock"
 }
 function Test-Shown([string]$Title) {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
@@ -121,8 +138,7 @@ function Use-Round([string]$Round) {
     Move-Pointer 0 0
     Start-Sleep -Seconds 1
     Invoke-Step "$Round, after four Scene changes" { Use-Scenes }
-    Start-Sleep -Seconds $AloneFor
-    Read-Step "$Round, left alone $AloneFor s"
+    Read-Alone $Round
 }
 
 $null = Install-Dock $Installer
@@ -150,8 +166,7 @@ try {
     foreach ($round in 1..$Rounds) { Use-Round "Round $round" }
     # The same Scene changes, and no pointer on the dock before or after.
     Invoke-Step 'By key alone, after four Scene changes' { Use-Scenes }
-    Start-Sleep -Seconds $AloneFor
-    Read-Step "By key alone, left alone $AloneFor s"
+    Read-Alone 'By key alone'
 } finally {
     Move-Pointer 0 0
     if ($null -ne $run -and -not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
@@ -173,6 +188,11 @@ $grew = if ($alone.Count -gt 1) {
     }
     $steps -join '; '
 } else { 'not known, fewer than two rounds were read' }
+$keyAlone = @($samples | Where-Object { $_.When -match '^By key alone, left alone' }) | Select-Object -First 1
+$keySwept = @($samples | Where-Object { $_.When -match '^By key alone, \d+ s after' }) | Select-Object -First 1
+$waited = if ($keyAlone -and $keySwept) {
+    "$($keyAlone.PrivateWsMB) MB left alone, $($keySwept.PrivateWsMB) MB after the pointer was on the dock: $([math]::Round($keyAlone.PrivateWsMB - $keySwept.PrivateWsMB, 1)) MB waited for a pointer"
+} else { 'not known, it was not read' }
 @"
 ### Memory step by step (KD-406)
 
@@ -183,6 +203,8 @@ Screen $($screen.Width) x $($screen.Height). Memory is Task Manager's Memory (bu
 $($rows -join "`n")
 
 Left alone, from one round to the next: $grew.
+
+Scene changes by key alone: $waited.
 
 "@ | Tee-Object -Variable summary | Out-File -Append $env:GITHUB_STEP_SUMMARY
 Write-Host $summary

@@ -490,7 +490,8 @@ process far more than this VM's software renderer does. So, from step 3:
   Windows PowerShell 5.1.
 - **Which step costs what** (KD-406): `memory.ps1 -Steps` says what to
   click, reads every process after it and again once the dock was left
-  alone, twice, and prints one line starting `KALEO-MEMORY-STEPS v1`.
+  alone, and after the pointer was on the dock once, twice over, and
+  prints one line starting `KALEO-MEMORY-STEPS v1`.
   `scripts/ci/memory-steps.ps1` does the same steps by itself in the
   Performance job, three rounds and once by key alone.
 - **CI catches growth at Normal.** The perf job also measures with the trim

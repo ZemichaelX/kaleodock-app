@@ -12,7 +12,9 @@
 #
 # With -Steps it reads memory step by step instead: it says what to click,
 # reads every process after it, and again once the dock was left alone for
-# a minute, twice over. About 5 minutes. It ends with one line, too.
+# a minute, and once more after the pointer has been on the dock and away
+# (Kaleo Dock gives memory back 10 s after that), twice over. About 6
+# minutes. It ends with one line, too.
 #
 #   powershell -ExecutionPolicy Bypass -File .\memory.ps1 -Steps
 #
@@ -28,6 +30,8 @@ param(
     [switch]$Steps,
     # Seconds the dock is left alone before its reading, with -Steps.
     [int]$AloneFor = 60,
+    # Seconds after the pointer has left the dock, with -Steps.
+    [int]$SweptFor = 20,
     # The dock to measure. By default the installed one.
     [string]$Exe = ''
 )
@@ -160,10 +164,16 @@ if ($Steps) {
         Write-Host '  2. Click Search on the dock, type note, press Esc.'
         Write-Host '  3. Rest the pointer on the app with two windows until its pictures show. Move away.'
         Write-Host '  4. Press Alt+4, Alt+6, Alt+2, Alt+0, with about 3 seconds after each.'
+        Write-Host '     Alt+0 turns the Scene off, and your own wallpaper comes back.'
+        Write-Host '     Keep the pointer off the dock from here on.'
         [void](Read-Host 'Done? Press Enter')
         $readings += Read-Step "used $round"
-        Wait-For (Get-Date).AddSeconds($AloneFor) 'Next reading' 'Leave the dock alone.'
+        Wait-For (Get-Date).AddSeconds($AloneFor) 'Next reading' 'Leave the dock alone, the pointer too.'
         $readings += Read-Step "alone $round"
+        Write-Host 'Move the pointer over the dock once and take it away. Then come back here, without crossing the dock:'
+        [void](Read-Host 'Done? Press Enter')
+        Wait-For (Get-Date).AddSeconds($SweptFor) 'Next reading' 'Keep the pointer off the dock.'
+        $readings += Read-Step "swept $round"
     }
     $gpu = (@(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join ' + ')
     $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
