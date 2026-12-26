@@ -34,6 +34,21 @@ pub fn cells_in(rect: Rect, cell: u32) -> Vec<Linear> {
     }
 }
 
+/// The screen in `rect` as it is, pixel by pixel: top-down BGRA with its
+/// width and height. `None` if it could not be read. For a place nothing of
+/// the reader's own is on: a dock that lies over windows reads what is
+/// behind it while its glass is away (KD-404).
+#[must_use]
+pub fn pixels_in(rect: Rect) -> Option<(Vec<u8>, u32, u32)> {
+    let width = u32::try_from(rect.width())
+        .ok()
+        .filter(|width| *width > 0)?;
+    let height = u32::try_from(rect.height())
+        .ok()
+        .filter(|height| *height > 0)?;
+    Some((read(rect, width, height)?, width, height))
+}
+
 /// Top-down BGRA pixels of the screen in `rect`.
 fn read(rect: Rect, width: u32, height: u32) -> Option<Vec<u8>> {
     let len = usize::try_from(u64::from(width) * u64::from(height) * 4).ok()?;

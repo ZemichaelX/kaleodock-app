@@ -11,6 +11,7 @@
     "allow-save-widget",
     "allow-saved-widgets",
     "allow-page-fault",
+    "allow-page-used",
     "allow-click-app",
     "allow-click-tray-icon",
     "allow-dock-pressed",
