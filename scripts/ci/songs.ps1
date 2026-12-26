@@ -37,9 +37,7 @@ $surfaces = 'Island', 'tile', 'widget'
 $titles = @{ Island = 'Kaleo Dock Island'; tile = 'Kaleo Dock'; widget = 'Kaleo Dock widgets' }
 $soon = 1000
 $late = 5000
-$passed = [Collections.Generic.List[string]]::new()
-$failures = [Collections.Generic.List[string]]::new()
-$unjudged = [Collections.Generic.List[string]]::new()
+$verdicts = New-Verdicts
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 # The song a surface shows: its number, 0 for none, -1 where the surface
@@ -164,8 +162,6 @@ function Test-Case {
         $todo = [Collections.Generic.Queue[object]]::new()
         $Does | Sort-Object { $_.At } | ForEach-Object { $todo.Enqueue($_) }
         $length = [int]($Does | Measure-Object -Property At -Maximum).Maximum
-        $asked = $false
-        $until = $null
         while ($true) {
             $now = (Get-Now) - $from
             while ($todo.Count -and $todo.Peek().At -le $now) { & $todo.Dequeue().Do }
@@ -191,8 +187,9 @@ function Test-Case {
                 if ((Get-Now) -gt $end + $LimitMs + 1500) { break }
             }
         }
-        foreach ($player in $script:players) { if (-not $player.Process.HasExited) { Send-Player $player 'windows'; $asked = $true } }
-        if ($asked) { Start-Sleep -Milliseconds 500 }
+        $asked = Get-Now
+        foreach ($player in $script:players) { if (-not $player.Process.HasExited) { Send-Player $player 'windows' } }
+        Start-Sleep -Milliseconds 500
         $lines = Read-Players $from
         $lines | ForEach-Object { Write-Host "  $($_.At - $from) ms $($_.Player): $($_.Words)" }
         $log = Read-LogSince $logAt
@@ -206,37 +203,16 @@ function Test-Case {
             $_.Save((Join-Path $OutDir "$($Name -replace '[^\w]+', '-').png")); $_.Dispose()
         }
 
-        # What the case rests on. Without it nothing was tried.
-        $why = ''
-        $events = @($lines | Where-Object { $_.Words -match $Counts } | ForEach-Object {
-                [pscustomobject]@{ At = $_.At; Song = $(if ($_.Words -match ' (\d+)$') { [int]$Matches[1] } else { 0 }) }
-            })
-        $says = @($lines | Where-Object { $_.Words -match '^windows says' } | ForEach-Object Words)
-        if ($lines | Where-Object { $_.Words -match '^(failed|unknown)' }) { $why = 'the player could not do what it was told' }
-        elseif (-not $events.Count -or $events[-1].Song -ne $Song) { $why = "the player never came to song $Song" }
-        elseif (-not $WindowOnly -and -not ($says -match "\[Kaleo song $Song\] of \S+ plays")) { $why = "Windows itself did not have song $Song playing" }
-        elseif ($Beside -and -not ($says -match [regex]::Escape($Beside))) { $why = "Windows itself did not have $Beside" }
-        elseif ($Beside -and -not ($says -match "\[Kaleo song $Song\] of \S+ plays, current")) { $why = "song $Song is not of the player Windows calls current" }
-        elseif ($WordDropped -and $log -notmatch "bench: Windows' word about the song is dropped") { $why = 'no word of Windows was dropped, so none was missing' }
-        foreach ($surface in $surfaces) {
-            $what = "$Name, $surface"
-            if ($why) { $unjudged.Add($what); Write-Host "NOT JUDGED $what`: $why"; continue }
-            $verdict = Test-Songs $events $samples[$surface].ToArray() $LimitMs
-            if ($verdict.Verdict -eq 'PASS' -and $Cover) {
-                $came = @($lines | Where-Object { $_.Words -match '^cover' })
-                $verdict = if ($came.Count) { Test-Cover $came[-1].At $colours[$surface].ToArray() ($LimitMs + 500) $verdict.Why }
-                else { [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = 'the cover was never given' } }
-            }
-            if ($verdict.Verdict -eq 'PASS' -and $LogSays -and $log -notmatch $LogSays) {
-                $verdict = [pscustomobject]@{ Verdict = 'FAIL'; Why = "the dock's log has no line '$LogSays'" }
-            }
-            $list = switch ($verdict.Verdict) { 'PASS' { $passed } 'FAIL' { $failures } default { $unjudged } }
-            $list.Add($(if ($verdict.Verdict -eq 'PASS') { $what } else { "$what`: $($verdict.Why)" }))
-            Write-Host "$(if ($verdict.Verdict -eq 'FAIL') { '::error::' })$($verdict.Verdict) $what`: $($verdict.Why)"
-        }
+        $says = @($lines | Where-Object { $_.At -ge $asked -and $_.Words -match '^windows says' } | ForEach-Object Words)
+        Add-CaseVerdicts -Verdicts $verdicts -Name $Name -Lines $lines -Log $log -Says $says -Surfaces $surfaces -Samples $samples -Colours $colours `
+            -Song $Song -LimitMs $LimitMs -Counts $Counts -WordDropped:$WordDropped -LogSays $LogSays -Beside $Beside -Cover:$Cover -WindowOnly:$WindowOnly
     } catch {
-        foreach ($surface in $surfaces) { $unjudged.Add("$Name, $surface`: $_") }
-        Write-Host "::error::NOT JUDGED $Name`: $_"
+        # As far as it came: a surface that has its verdict keeps it.
+        $fault = "$_ (line $($_.InvocationInfo.ScriptLineNumber))"
+        Write-Host "::error::NOT JUDGED $Name`: $fault"
+        foreach ($surface in $surfaces) {
+            if (-not ($verdicts.Values | ForEach-Object { $_ } | Where-Object { $_ -eq "$Name, $surface" -or $_.StartsWith("$Name, $surface`: ") })) { $verdicts['NOT JUDGED'].Add("$Name, $surface`: $fault") }
+        }
     } finally { Write-Host '::endgroup::' }
 }
 # What a step of a case does, at its time.
@@ -269,12 +245,16 @@ $settings | Add-Member -Force -NotePropertyName widgets -NotePropertyValue ([psc
 Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 
 $long = 200000
+$launched = 3500
 try {
     # Every word of Windows comes.
     Start-Watched 'renderer-limit'
     $first = Start-Player 'song-player'
+    # A player that opens is an app launched, and the Island says so for
+    # 2.5 s before anything else. Its first song comes after that.
     Test-Case 'the first song' -Song 1 -Does @(
-        At 0 { Send-Player $first 'open', "at 0 $long", 'song 1' })
+        At 0 { Send-Player $first 'open' }
+        At $launched { Send-Player $first "at 0 $long", 'song 1' })
     Test-Case 'ten songs in 5 s' -Song 11 -Does @(
         At 0 { Send-Player $first @(2..11 | ForEach-Object { "in $(($_ - 2) * 500) at 0 $long"; "in $(($_ - 2) * 500) song $_" }) })
     Test-Case 'the session replaced by a new one of the same app' -Song 12 -Does @(
@@ -304,25 +284,31 @@ try {
     # Both play, the first one is Windows' current one, and it says that it
     # changes for 300 ms at each skip, as a real player does. The other's
     # song must not take its place meanwhile.
+    # Windows keeps its current player as long as that one plays: the first
+    # plays already, the second only joins.
     Send-Player $second 'play'
     Start-Sleep -Milliseconds 1500
-    Send-Player $first 'pause'
-    Start-Sleep -Milliseconds 1500
-    Send-Player $first 'play'
-    Start-Sleep -Milliseconds 2500
+    $since = Get-Now
+    Send-Player $second 'windows'
+    Start-Sleep -Milliseconds 500
+    Read-Players $since | ForEach-Object { Write-Host "Before the skips: $($_.Words)" }
     Test-Case 'skips while another player plays beside it' -Song 53 -Beside '[Kaleo song 17] of second-player.exe plays' -Counts '^(song|changing|quit)( |$)' -Does @(
         At 0 { Send-Player $first "at 0 $long", 'song 50' }
+        # What Windows says while the first changes, and after it.
+        At 2500 { Send-Player $second @(0..2 | ForEach-Object { "in $($_ * 1500 + 150) windows"; "in $($_ * 1500 + 700) windows" }) }
         At 2500 { Send-Player $first @(51..53 | ForEach-Object { $on = ($_ - 51) * 1500; "in $on changing $($_ - 1)"; "in $($on + 300) at 0 $long"; "in $($on + 300) song $_"; "in $($on + 300) play" }) })
     Test-Case 'the players closed and one opened again' -Song 19 -Does @(
         At 0 { Send-Player $second 'quit'; Send-Player $first 'quit' }
-        At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open', "at 0 $long", 'song 19' })
+        At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open' }
+        At (3000 + $launched) { Send-Player $script:again "at 0 $long", 'song 19' })
     Send-Player $script:again 'quit'
     # Named so that Kaleo takes it for Spotify: its logo and its window.
     # Song 20 is an even one after an odd one: its cover's colour must not
     # stand there from the song before.
     $spotify = Start-Player 'spotify-stand-in'
     Test-Case "Spotify's logo first, the cover 1 s later" -Song 20 -Cover -Does @(
-        At 0 { Send-Player $spotify 'open', "at 0 $long", 'title 20', 'logo 20', 'in 1000 cover' })
+        At 0 { Send-Player $spotify 'open' }
+        At $launched { Send-Player $spotify "at 0 $long", 'title 20', 'logo 20', 'in 1000 cover' })
     # The window has the new song, Windows still the old one for 8 s.
     Test-Case "Spotify's window is ahead of what Windows says" -Song 21 -LimitMs $late -Counts '^(song|title|quit)( |$)' -WindowOnly -Does @(
         At 0 { Send-Player $spotify 'title 21' })
@@ -339,9 +325,12 @@ try {
 
     # Windows' word about the song never comes.
     Start-Watched 'renderer-limit,song-word-missing'
+    # The song comes 1.5 s after its player, so that Kaleo hears the player
+    # by then and there is a word to miss.
     $first = Start-Player 'song-player'
     Test-Case 'the first song, its word missing' -Song 30 -LimitMs $late -WordDropped -Does @(
-        At 0 { Send-Player $first 'open', "at 0 $long", 'song 30' })
+        At 0 { Send-Player $first 'open', "at 0 $long" }
+        At 1500 { Send-Player $first 'song 30' })
     $song = 30
     foreach ($behind in 100, 500, 2000) {
         $song++
@@ -360,7 +349,8 @@ try {
     Send-Player $first 'quit'
     $spotify = Start-Player 'spotify-stand-in'
     Test-Case "Spotify's first song, its word missing" -Song 40 -LimitMs $late -WordDropped -Does @(
-        At 0 { Send-Player $spotify 'open', "at 0 $long", 'title 40', 'song 40' })
+        At 0 { Send-Player $spotify 'open', "at 0 $long" }
+        At 1500 { Send-Player $spotify 'title 40', 'song 40' })
     Test-Case "the word missing, Spotify's window has the song" -Song 41 -LimitMs $late -WordDropped -Does @(
         At 5000 { Send-Player $spotify 'title 41', 'song 41' })
     Stop-Players
@@ -371,9 +361,10 @@ try {
 }
 
 Start-Process -FilePath (Join-Path (Split-Path $installed) 'uninstall.exe') -ArgumentList '/S' -Wait
-foreach ($line in $failures) { Write-Host "  FAIL $line" }
-foreach ($line in $unjudged) { Write-Host "  NOT JUDGED $line" }
-$summary = "Songs: $($passed.Count) passed, $($failures.Count) failed, $($unjudged.Count) NOT JUDGED"
+foreach ($line in $verdicts['FAIL']) { Write-Host "  FAIL $line" }
+foreach ($line in $verdicts['NOT JUDGED']) { Write-Host "  NOT JUDGED $line" }
+$summary = "Songs: $($verdicts['PASS'].Count) passed, $($verdicts['FAIL'].Count) failed, $($verdicts['NOT JUDGED'].Count) NOT JUDGED"
 Write-Host $summary
-if ($failures.Count -or $unjudged.Count) { throw "$summary`: $((@($failures) + @($unjudged)) -join ' | ')" }
-if ($passed.Count -ne 69) { throw "$summary`: 69 were to be judged, so some never ran" }
+$bad = @($verdicts['FAIL']) + @($verdicts['NOT JUDGED'])
+if ($bad.Count) { throw "$summary`: $($bad -join ' | ')" }
+if ($verdicts['PASS'].Count -ne 69) { throw "$summary`: 69 were to be judged, so some never ran" }
