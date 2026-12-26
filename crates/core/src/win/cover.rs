@@ -37,7 +37,7 @@ use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
 use crate::cover::{
     Cover, Filler, Front, Looks, Seen, ShellState, app_has_screen, clear_window,
-    guards_under_overlay, hides, ordinary_filler, ordinary_maximised, seen_through,
+    guards_under_overlay, hides, ordinary_filler, ordinary_maximised, ordinary_size, seen_through,
     shell_says_fullscreen, shell_word_counts,
 };
 
@@ -486,7 +486,7 @@ pub fn fillers_for_the_log() -> String {
                 (apps::is_store_frame(hwnd), " store"),
                 (is_topmost(hwnd), " topmost"),
                 (filler.clear, " clear"),
-                (filler.ordinary_maximised, " ordinary"),
+                (filler.ordinary, " ordinary"),
             ];
             let facts: String = facts
                 .iter()
@@ -546,12 +546,13 @@ fn filler(hwnd: HWND, screen: usize) -> Filler {
         screen,
         app: apps::window_pid(hwnd),
         clear: is_clear(hwnd),
-        ordinary_maximised: ordinary_filler(
-            is_maximised(hwnd),
-            style(hwnd),
-            apps::is_store_frame(hwnd),
-            ends_at_the_edges(hwnd),
-        ),
+        ordinary: is_ordinary_size(hwnd)
+            || ordinary_filler(
+                is_maximised(hwnd),
+                style(hwnd),
+                apps::is_store_frame(hwnd),
+                ends_at_the_edges(hwnd),
+            ),
     }
 }
 
@@ -559,6 +560,13 @@ fn filler(hwnd: HWND, screen: usize) -> Filler {
 /// over the edges, as a maximised window's does.
 fn ends_at_the_edges(hwnd: HWND) -> bool {
     window_rect(hwnd).is_some_and(|window| monitor::bounds_for(hwnd) == Some(window))
+}
+
+/// Whether `hwnd` is only as big as its screen ([`ordinary_size`]).
+fn is_ordinary_size(hwnd: HWND) -> bool {
+    window_rect(hwnd).is_some_and(|window| {
+        monitor::bounds_for(hwnd).is_some_and(|screen| ordinary_size(style(hwnd), window, screen))
+    })
 }
 
 /// Whether the dock has stepped back for a full-screen app.
@@ -708,7 +716,8 @@ fn app_fills(monitor: Rect) -> bool {
             Some(Seen {
                 frame: frame_bounds(hwnd)?,
                 topmost: is_topmost(hwnd),
-                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+                ordinary: ordinary_maximised(is_maximised(hwnd), style(hwnd))
+                    || is_ordinary_size(hwnd),
                 clear: is_clear(hwnd),
             })
         });

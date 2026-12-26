@@ -48,9 +48,10 @@ pub struct Seen {
     /// Over every window that isn't (a video in its own small window, an
     /// overlay, a game that keeps itself in front).
     pub topmost: bool,
-    /// Maximised as an ordinary window is ([`ordinary_maximised`]): it
-    /// fills the whole screen only while the dock keeps no room for itself.
-    pub ordinary_maximised: bool,
+    /// Maximised as an ordinary window is ([`ordinary_maximised`]), or as
+    /// big as the screen without that ([`ordinary_size`]): it fills the
+    /// whole screen only while the dock keeps no room for itself.
+    pub ordinary: bool,
     /// Something may be seen through it ([`seen_through`], less what
     /// can't tell: a browser drawing on its own surface is solid).
     pub clear: bool,
@@ -68,7 +69,30 @@ const RESIZE_FRAME: u32 = 0x0004_0000;
 /// ([`Fullscreen::any`]).
 #[must_use]
 pub fn ordinary_maximised(maximised: bool, style: u32) -> bool {
-    maximised && (style & TITLE_BAR == TITLE_BAR || style & RESIZE_FRAME != 0)
+    maximised && has_a_frame(style)
+}
+
+const fn has_a_frame(style: u32) -> bool {
+    style & TITLE_BAR == TITLE_BAR || style & RESIZE_FRAME != 0
+}
+
+/// Whether a window that covers `screen` and isn't maximised is an ordinary
+/// one all the same, only as big as the screen: Snipping Tool with a video,
+/// while the dock keeps no room (KD-469). `window` is its box with the
+/// resize border, which can't be seen and hangs over the screen's sides and
+/// its lower edge then, with the title bar still on the screen.
+///
+/// An app in full screen makes its box the screen's own, also where it
+/// keeps the style of a window (a Store app's film may). An old game in a
+/// "borderless" mode may push its title bar off the screen instead. Both
+/// have the screen.
+#[must_use]
+pub fn ordinary_size(style: u32, window: Rect, screen: Rect) -> bool {
+    has_a_frame(style)
+        && window.top >= screen.top
+        && window.left < screen.left
+        && window.right > screen.right
+        && window.bottom > screen.bottom
 }
 
 /// Whether Windows' own word that a full-screen app is in front counts for
@@ -95,9 +119,9 @@ pub struct Filler {
     /// not: an overlay, as a recorder, NVIDIA or Discord keeps over the
     /// whole screen for as long as it runs, or the picker of a screenshot.
     pub clear: bool,
-    /// Maximised as an ordinary window is ([`ordinary_filler`]): no
-    /// full-screen app.
-    pub ordinary_maximised: bool,
+    /// Maximised as an ordinary window is ([`ordinary_filler`]), or as big
+    /// as the screen without that ([`ordinary_size`]): no full-screen app.
+    pub ordinary: bool,
 }
 
 /// What is in front, as the rule for "busy" sees it.
@@ -161,7 +185,8 @@ pub fn ordinary_filler(maximised: bool, style: u32, store_frame: bool, to_the_ed
 /// - a clear window over the whole screen, clicks through it or not: a
 ///   recorder's or NVIDIA's (KD-333), Snipping Tool's as it picks or
 ///   records (KD-405);
-/// - an ordinary maximised window, once the dock keeps no room for itself;
+/// - an ordinary window, maximised or as big as the screen, once the dock
+///   keeps no room for itself;
 /// - the bare desktop in front, with nothing filling the screen (KD-405).
 ///
 /// So busy counts only for a solid window that fills a screen and isn't an
@@ -195,7 +220,7 @@ pub fn shell_says_fullscreen(
         let first = solid().find(|other| other.screen == filler.screen) == Some(filler);
         let works_in_another = matches!(front, Front::Window { screen, app }
             if screen == filler.screen && app != filler.app);
-        first && !filler.ordinary_maximised && !works_in_another
+        first && !filler.ordinary && !works_in_another
     })
 }
 
@@ -226,7 +251,7 @@ pub fn app_has_screen(windows: impl IntoIterator<Item = Seen>, monitor: Rect) ->
         }
         let fills = hides(seen.frame, monitor);
         if fills && !seen.clear {
-            return !seen.ordinary_maximised;
+            return !seen.ordinary;
         }
         if !seen.topmost && !seen.clear {
             return false;
@@ -737,7 +762,7 @@ mod tests {
         Seen {
             frame,
             topmost: false,
-            ordinary_maximised: false,
+            ordinary: false,
             clear: false,
         }
     }
@@ -746,7 +771,7 @@ mod tests {
         screen: 0,
         app: 1,
         clear: true,
-        ordinary_maximised: false,
+        ordinary: false,
     };
     const GAME: Filler = Filler {
         app: 2,
@@ -756,7 +781,7 @@ mod tests {
     const MAXIMISED: Filler = Filler {
         app: 3,
         clear: false,
-        ordinary_maximised: true,
+        ordinary: true,
         ..OVERLAY
     };
 
@@ -903,13 +928,13 @@ mod tests {
         ));
         // An app that draws its own title bar, as the one there does.
         let own_title_bar = Filler {
-            ordinary_maximised: ordinary_filler(true, 0x9000_0000 | RESIZE_FRAME, false, false),
+            ordinary: ordinary_filler(true, 0x9000_0000 | RESIZE_FRAME, false, false),
             ..MAXIMISED
         };
         assert!(!busy(&[own_title_bar]));
         // F11 in a browser takes the title bar and the resize frame off.
         let f11 = Filler {
-            ordinary_maximised: ordinary_filler(true, 0x9000_0000, false, true),
+            ordinary: ordinary_filler(true, 0x9000_0000, false, true),
             ..MAXIMISED
         };
         assert!(busy(&[f11]));
@@ -956,7 +981,7 @@ mod tests {
         // While the dock keeps no room, a maximised browser fills the
         // monitor too: the dock stays with it.
         let maximised = Seen {
-            ordinary_maximised: true,
+            ordinary: true,
             ..seen(SCREEN)
         };
         assert!(!app_has_screen([maximised], SCREEN));
@@ -976,10 +1001,52 @@ mod tests {
         assert!(!ordinary_maximised(true, WS_POPUP | WS_VISIBLE));
         assert!(!ordinary_maximised(false, own_title_bar));
         let discord = Seen {
-            ordinary_maximised: ordinary_maximised(true, own_title_bar),
+            ordinary: ordinary_maximised(true, own_title_bar),
             ..seen(SCREEN)
         };
         assert!(!app_has_screen([discord], SCREEN));
+    }
+
+    /// KD-469, the owner's PC: Snipping Tool with a video was as big as the
+    /// screen without being maximised. Under a clear overlay the dock took
+    /// it for a full-screen app and couldn't be brought out.
+    #[test]
+    fn a_window_as_big_as_the_screen_is_an_ordinary_one() {
+        const SNIPPING_TOOL: u32 = 0x14CF_0000;
+        // Its resize border, 7 px at 100 %, hangs over; nobody sees it.
+        let over = rect(-7, 0, 1927, 1087);
+        assert!(ordinary_size(SNIPPING_TOOL, over, SCREEN));
+        let video = Seen {
+            ordinary: ordinary_size(SNIPPING_TOOL, over, SCREEN),
+            ..seen(SCREEN)
+        };
+        let overlay = Seen {
+            topmost: true,
+            clear: true,
+            ..seen(SCREEN)
+        };
+        assert!(!app_has_screen([overlay, video], SCREEN));
+        // Windows says "busy" for the overlay's sake.
+        let filler = Filler {
+            ordinary: video.ordinary,
+            ..GAME
+        };
+        assert!(!busy(&[OVERLAY, filler]));
+        // On a second screen, left of the first.
+        let left = rect(-1920, 0, 0, 1080);
+        assert!(ordinary_size(SNIPPING_TOOL, rect(-1927, 0, 7, 1087), left));
+    }
+
+    /// The same style on an app that does have the screen.
+    #[test]
+    fn a_full_screen_app_that_keeps_its_windows_style_has_the_screen() {
+        const FRAMED: u32 = 0x14CF_0000;
+        // A Store app's film: its box is the screen's.
+        assert!(!ordinary_size(FRAMED, SCREEN, SCREEN));
+        // A game with its title bar pushed above the screen.
+        assert!(!ordinary_size(FRAMED, rect(-8, -31, 1928, 1088), SCREEN));
+        // Borderless, a little over the edges.
+        assert!(!ordinary_size(0x9400_0000, rect(-7, 0, 1927, 1087), SCREEN));
     }
 
     #[test]
