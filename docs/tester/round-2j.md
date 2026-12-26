@@ -827,3 +827,4 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 ### The morning's batch, tried as one, 26 December, 04:25
 
 #413 27feaa21, #414 233866e7, #415 b370d976, #416 d5a3f670, #417 05c36b28 and #418 b4191e33 on 33dcbd6a: no conflict, compiles for Windows, 4073 page tests, 1366 core and guard tests, type check and workflow test pass. Only #414 has been judged on Windows. My advice: #413 to #417 in the morning, #418 after launch. The orchestrator decides.
+- **KD-389, S4, Lead, NOT JUDGED: does Windows' taskbar flash under the dock at the start?** The log of matrix job 160302005165 has Windows showing it again five times in 30 ms right after the dock hid it, and three times in about 100 ms at another moment; the dock hid it each time. By lane 5 the First start job's 40 to 47 pictures a second never show it back in 7 starts. That can miss a flash of a few ms. Line 80 of the real PC list.
