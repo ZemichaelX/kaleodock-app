@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
-use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
+use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, Guard, LookOut};
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
@@ -281,6 +281,8 @@ struct DockController {
     display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
     fullscreen_watch: FullscreenWatch,
+    /// Why it guards, as the last look had it.
+    fullscreen_guard: Guard,
     /// Looks posted and not yet heard: at most one at a time.
     fullscreen_looks_out: u8,
     /// The dock page is loading again after a page process recycle: the
@@ -730,6 +732,7 @@ pub fn start(
         on_top_due: None,
         display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
+        fullscreen_guard: Guard::No,
         fullscreen_looks_out: 0,
         reloading: false,
         hide_sent: None,
@@ -1099,7 +1102,7 @@ impl DockController {
             window = seen.window,
             "dock: Windows said a full-screen app opened; its own word and the dock's look"
         );
-        self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() }, seen.overlay);
+        self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() }, seen.guard);
     }
 
     /// Windows said the full-screen app closed. A window that still fills
@@ -1117,7 +1120,7 @@ impl DockController {
                 "dock: Windows said the full-screen app closed, but an app still fills the screen"
             );
         }
-        self.fullscreen_step(FullscreenHeard::Closed { filled }, seen.overlay);
+        self.fullscreen_step(FullscreenHeard::Closed { filled }, seen.guard);
     }
 
     /// Looks whether an app has the screen, at a change of the window in
@@ -1130,8 +1133,24 @@ impl DockController {
     /// is looked at once it is back, so the last look is never older than
     /// the last change. The answer comes to [`Self::fullscreen_looked`],
     /// by way of [`fullscreen_look_back`].
+    ///
+    /// With the app under the shown desktop the dock is over the place it
+    /// comes back to, so its windows are looked at here and now, which asks
+    /// Explorer nothing: it is busy putting the desktop back (KD-463).
     fn fullscreen_look(&mut self) {
         if self.fullscreen_watch == FullscreenWatch::Off {
+            return;
+        }
+        if self.fullscreen_guard == Guard::UnderDesktop
+            && self.fullscreen_monitor().is_some_and(cover::app_fills)
+        {
+            // One that is out began before the app was back.
+            LOOK_OUT.set(LOOK_OUT.get().overtaken());
+            self.fullscreen_found(Fullscreen {
+                shell: false,
+                window: true,
+                guard: Guard::No,
+            });
             return;
         }
         let (out, send) = LOOK_OUT.get().wanted();
@@ -1172,10 +1191,10 @@ impl DockController {
                 window = seen.window,
                 "dock: a full-screen app, seen a moment after Windows' notice"
             );
-        } else if !seen.any() && self.fullscreen {
+        } else if !seen.any() && self.fullscreen && seen.guard != Guard::UnderDesktop {
             info!("dock: the full-screen app is gone, with no word from Windows; the dock is back");
         }
-        self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() }, seen.overlay);
+        self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() }, seen.guard);
     }
 
     /// Asks again whether an app has the screen, whatever Windows said
@@ -1221,10 +1240,10 @@ impl DockController {
                 "dock: asked again whether an app has the whole screen"
             );
         }
-        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() }, seen.overlay);
+        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() }, seen.guard);
         if self.fullscreen {
             self.step_back();
-        } else if seen.overlay && self.autohide.hidden() {
+        } else if seen.guard == Guard::Overlay && self.autohide.hidden() {
             // A clear window that takes clicks (a picker, a recorder) came
             // over the hidden dock's strip: the edge would stay dead for as
             // long as it is there (KD-405). Once for each such window.
@@ -1232,18 +1251,28 @@ impl DockController {
         }
     }
 
-    /// `overlay`: a clear overlay fills a screen and no app has it by
-    /// Windows' word. The watch then guards where it would rest
-    /// (`FullscreenWatch::step_under`, KD-346).
-    fn fullscreen_step(&mut self, heard: FullscreenHeard, overlay: bool) {
+    /// `guard`: a clear overlay fills a screen and no app has it by
+    /// Windows' word, or that app is under the shown desktop. The watch
+    /// then guards where it would rest (`FullscreenWatch::step_under`,
+    /// KD-346, KD-463).
+    fn fullscreen_step(&mut self, heard: FullscreenHeard, guard: Guard) {
+        let overlay = guard == Guard::Overlay;
         let (watch, step) = self
             .fullscreen_watch
-            .step_under(heard, self.fullscreen, overlay);
+            .step_under(heard, self.fullscreen, guard);
+        let under = guard == Guard::UnderDesktop;
+        if under != (self.fullscreen_guard == Guard::UnderDesktop) {
+            info!(
+                under,
+                "dock: the full-screen app went under the shown desktop, or that is over; under it the dock is back, and it steps aside when the app is back"
+            );
+        }
+        self.fullscreen_guard = guard;
         if !matches!(heard, FullscreenHeard::Looked { .. }) {
             LOOK_OUT.set(LOOK_OUT.get().overtaken());
         }
         let guards = watch == FullscreenWatch::GuardingOverlay;
-        if guards != (self.fullscreen_watch == FullscreenWatch::GuardingOverlay) {
+        if !under && guards != (self.fullscreen_watch == FullscreenWatch::GuardingOverlay) {
             // The watch's new state and what was heard say why the guard
             // ended: the overlay went (Off), an app took the screen
             // (Watching), or Windows sent a notice of its own (Waiting).
@@ -1394,6 +1423,7 @@ impl DockController {
                 self.place();
                 self.fullscreen_ask("Explorer restarted");
                 crate::tray_icons::rebind();
+                kaleo_core::win::desktop_layer::explorer_started();
             }
             ShellEvent::Resumed => {
                 self.taskbar_call("hide the taskbar after sleep", |taskbar| {

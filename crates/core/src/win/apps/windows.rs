@@ -25,6 +25,7 @@ use windows::core::{BOOL, PWSTR, s, w};
 
 use crate::apps::{Identity, known_aumid, shows_untitled};
 use crate::outside;
+use crate::win::desktop_layer::windows_over_desktop;
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
@@ -143,9 +144,11 @@ pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
 /// Of [`seen_windows`], those that can be in the dock's way: not the ones
 /// the pointer goes through. NVIDIA's overlay, Discord's and recorders keep
 /// such a window over the whole screen, clear, for as long as they run.
-/// Nor Windows' own panes ([`is_shell_pane`]).
+/// Nor Windows' own panes ([`is_shell_pane`]). Nor any under the desktop, as
+/// Win+D has them (KD-461).
 pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
-    let mut windows = seen_windows(own_pid);
+    let mut windows = windows_over_desktop();
+    windows.retain(|hwnd| is_seen(*hwnd, own_pid));
     windows.retain(|hwnd| {
         // SAFETY: plain query on a window handle; a stale handle reads 0.
         let ex = unsafe { GetWindowLongPtrW(*hwnd, GWL_EXSTYLE) };

@@ -235,6 +235,34 @@ pub fn app_has_screen(windows: impl IntoIterator<Item = Seen>, monitor: Rect) ->
     false
 }
 
+/// Whether the app that had one of `screens` is under the desktop now:
+/// "Show desktop" (Win+D) lifts the desktop over every window and leaves
+/// them where they are (KD-463). `over` and `under` the desktop, the top
+/// window first. An app over it that has a screen counts as ever.
+#[must_use]
+pub fn app_is_under_the_desktop(over: &[Seen], under: &[Seen], screens: &[Rect]) -> bool {
+    let has_one = |windows: &[Seen]| {
+        screens
+            .iter()
+            .any(|screen| app_has_screen(windows.iter().copied(), *screen))
+    };
+    has_one(under) && !has_one(over)
+}
+
+/// Why the dock guards while no app has the screen: one may take it with
+/// no word from Windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Guard {
+    /// It needn't.
+    #[default]
+    No,
+    /// A clear overlay fills a screen ([`guards_under_overlay`], KD-346).
+    Overlay,
+    /// The app that has it is under the shown desktop
+    /// ([`app_is_under_the_desktop`]) and comes back as it was.
+    UnderDesktop,
+}
+
 /// What the dock looks for after Windows says a full-screen app opened.
 /// Windows' own answer (`SHQueryUserNotificationState`) may come late or
 /// never: on the CI runner it never did (KD-211).
@@ -258,8 +286,9 @@ pub enum FullscreenWatch {
     /// (KD-211, round 2B). No timer: only windows that change wake it.
     Guarding,
     /// Guarding because a clear overlay fills a screen: Windows sends no
-    /// notice for a game that starts under it (KD-346). Ends when the
-    /// overlay goes.
+    /// notice for a game that starts under it (KD-346). Or because the
+    /// full-screen app is under the shown desktop (KD-463). Ends when the
+    /// overlay, or that app, goes ([`Guard`]).
     GuardingOverlay,
 }
 
@@ -416,7 +445,8 @@ impl FullscreenWatch {
     }
 
     /// [`Self::step`], with whether a clear overlay fills a screen and no
-    /// app has it by Windows' word (`overlay`, [`guards_under_overlay`]).
+    /// app has it by Windows' word, or that app is under the desktop
+    /// (`guard`).
     /// While that holds the watch never rests at Off: it guards
     /// ([`Self::GuardingOverlay`]).
     ///
@@ -433,17 +463,22 @@ impl FullscreenWatch {
     /// A guard that Windows' own open notice began ([`Self::Guarding`])
     /// is left as it is: it ends with Windows' closing notice, overlay or
     /// not.
+    ///
+    /// With the app under the desktop the watch doesn't wait either: a
+    /// waiting one hears no window, and the app's return would be seen a
+    /// quarter of a second late, with the dock over it (KD-463).
     #[must_use]
     pub fn step_under(
         self,
         heard: FullscreenHeard,
         back: bool,
-        overlay: bool,
+        guard: Guard,
     ) -> (Self, FullscreenStep) {
         let (next, step) = self.step(heard, back);
-        let next = match (next, overlay) {
-            (Self::Off, true) => Self::GuardingOverlay,
-            (Self::GuardingOverlay, false) => Self::Off,
+        let next = match (next, guard) {
+            (Self::Off, Guard::Overlay | Guard::UnderDesktop)
+            | (Self::Waiting(_), Guard::UnderDesktop) => Self::GuardingOverlay,
+            (Self::GuardingOverlay, Guard::No) => Self::Off,
             _ => next,
         };
         (next, step)
@@ -1448,14 +1483,16 @@ mod tests {
     #[test]
     fn a_dock_that_starts_under_an_overlay_guards() {
         use FullscreenHeard::Asked;
-        let (watch, step) = FullscreenWatch::Off.step_under(Asked { seen: false }, false, true);
+        let (watch, step) =
+            FullscreenWatch::Off.step_under(Asked { seen: false }, false, Guard::Overlay);
         assert_eq!(
             (watch, step),
             (FullscreenWatch::GuardingOverlay, FullscreenStep::Nothing)
         );
         assert!(watch.hears_windows());
         // Without an overlay nothing changes: it rests.
-        let (watch, step) = FullscreenWatch::Off.step_under(Asked { seen: false }, false, false);
+        let (watch, step) =
+            FullscreenWatch::Off.step_under(Asked { seen: false }, false, Guard::No);
         assert_eq!(
             (watch, step),
             (FullscreenWatch::Off, FullscreenStep::Nothing)
@@ -1470,23 +1507,23 @@ mod tests {
     fn under_an_overlay_every_game_is_seen_and_the_dock_guards_again_after_each() {
         use FullscreenHeard::{Asked, Closed, Looked};
         let mut watch = FullscreenWatch::Off
-            .step_under(Asked { seen: false }, false, true)
+            .step_under(Asked { seen: false }, false, Guard::Overlay)
             .0;
         for gone in [Looked { seen: false }, Closed { filled: false }] {
             // A look with nothing there changes nothing.
             assert_eq!(
-                watch.step_under(Looked { seen: false }, false, true),
+                watch.step_under(Looked { seen: false }, false, Guard::Overlay),
                 (watch, FullscreenStep::Nothing)
             );
             // The game comes in front.
-            let (there, step) = watch.step_under(Looked { seen: true }, false, false);
+            let (there, step) = watch.step_under(Looked { seen: true }, false, Guard::No);
             assert_eq!(there, FullscreenWatch::Watching);
             assert_eq!(
                 step,
                 FullscreenStep::SetAndLookIn(true, FULLSCREEN_WATCH_MS)
             );
             // It goes, the overlay stays.
-            let (after, step) = there.step_under(gone, true, true);
+            let (after, step) = there.step_under(gone, true, Guard::Overlay);
             assert_eq!(step, FullscreenStep::Set(false), "{gone:?}");
             assert!(after.hears_windows(), "{gone:?} leaves {after:?}");
             watch = after;
@@ -1510,13 +1547,13 @@ mod tests {
             (FullscreenWatch::Off, false, FullscreenStep::Nothing),
         ] {
             assert_eq!(
-                from.step_under(Closed { filled: false }, back, true),
+                from.step_under(Closed { filled: false }, back, Guard::Overlay),
                 (FullscreenWatch::GuardingOverlay, step),
                 "{from:?} back={back}"
             );
             // Without the overlay it rests, as it always did.
             assert_eq!(
-                from.step_under(Closed { filled: false }, back, false),
+                from.step_under(Closed { filled: false }, back, Guard::No),
                 (FullscreenWatch::Off, step),
                 "{from:?} back={back}"
             );
@@ -1531,15 +1568,78 @@ mod tests {
         use FullscreenHeard::{Asked, Looked};
         for heard in [Looked { seen: false }, Asked { seen: false }] {
             assert_eq!(
-                FullscreenWatch::GuardingOverlay.step_under(heard, false, false),
+                FullscreenWatch::GuardingOverlay.step_under(heard, false, Guard::No),
                 (FullscreenWatch::Off, FullscreenStep::Nothing)
             );
             assert_eq!(
-                FullscreenWatch::Guarding.step_under(heard, false, false),
+                FullscreenWatch::Guarding.step_under(heard, false, Guard::No),
                 (FullscreenWatch::Guarding, FullscreenStep::Nothing)
             );
         }
         assert!(!FullscreenWatch::Off.hears_windows());
+    }
+
+    /// KD-463: Win+D over a game. The dock comes back, whoever says so
+    /// first, and hears every window from then on, so it steps aside at
+    /// once when the game is back; as often as the user does it.
+    #[test]
+    fn with_a_game_under_the_desktop_the_dock_is_back_and_waits_for_its_return() {
+        use FullscreenHeard::{Closed, Looked, Opened};
+        for gone in [Looked { seen: false }, Closed { filled: false }] {
+            let mut watch = FullscreenWatch::Watching;
+            for _ in 0..3 {
+                let (shown, step) = watch.step_under(gone, true, Guard::UnderDesktop);
+                assert_eq!(step, FullscreenStep::Set(false), "{gone:?}");
+                assert!(shown.hears_windows(), "{gone:?} leaves {shown:?}");
+                // Windows' notice may come before the game is up again: it
+                // looks once more by the clock, and hears it all the same.
+                let (early, step) =
+                    shown.step_under(Opened { seen: false }, false, Guard::UnderDesktop);
+                assert_eq!(step, FullscreenStep::LookIn(FULLSCREEN_RETRY_MS));
+                assert!(early.hears_windows(), "{early:?}");
+                let (there, step) = early.step_under(Looked { seen: true }, false, Guard::No);
+                assert_eq!(
+                    step,
+                    FullscreenStep::SetAndLookIn(true, FULLSCREEN_WATCH_MS)
+                );
+                watch = there;
+            }
+        }
+    }
+
+    /// The game ends under the desktop: nothing is left to guard for.
+    #[test]
+    fn the_guard_for_a_game_under_the_desktop_ends_with_the_game() {
+        use FullscreenHeard::Looked;
+        assert_eq!(
+            FullscreenWatch::GuardingOverlay.step_under(Looked { seen: false }, false, Guard::No),
+            (FullscreenWatch::Off, FullscreenStep::Nothing)
+        );
+    }
+
+    #[test]
+    fn only_a_full_screen_app_counts_as_one_under_the_desktop() {
+        let small = seen(rect(100, 100, 900, 700));
+        let maximised = Seen {
+            ordinary_maximised: true,
+            ..seen(SCREEN)
+        };
+        let clear = Seen {
+            clear: true,
+            ..seen(SCREEN)
+        };
+        let screens = [rect(1920, 0, 3840, 1080), SCREEN];
+        let under = |over: &[Seen], under: &[Seen]| app_is_under_the_desktop(over, under, &screens);
+        assert!(under(&[], &[seen(SCREEN)]));
+        // An overlay that stays over the desktop hides nothing.
+        assert!(under(&[clear], &[seen(SCREEN), small]));
+        assert!(!under(&[], &[]));
+        assert!(!under(&[], &[small]));
+        assert!(!under(&[], &[maximised, seen(SCREEN)]));
+        // One that keeps itself over the desktop has the screen still.
+        assert!(!under(&[seen(SCREEN)], &[seen(SCREEN)]));
+        // The desktop is where it always is: nothing is under it.
+        assert!(!under(&[seen(SCREEN)], &[]));
     }
 
     /// With no overlay `step_under` is `step`, whatever is heard.
@@ -1567,7 +1667,7 @@ mod tests {
             for one in heard {
                 for back in [false, true] {
                     assert_eq!(
-                        watch.step_under(one, back, false),
+                        watch.step_under(one, back, Guard::No),
                         watch.step(one, back),
                         "{watch:?} {one:?} back={back}"
                     );

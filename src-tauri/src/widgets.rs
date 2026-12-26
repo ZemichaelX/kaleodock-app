@@ -1,6 +1,6 @@
 //! Desktop widgets (step 7): one window over the primary screen's work area,
-//! kept at the bottom of the window order, so widgets sit on the desktop
-//! under every app. It exists only while a widget is out: with none, there
+//! kept right on the desktop and under every app, also when Win+D lifts the
+//! desktop over the apps. It exists only while a widget is out: with none, there
 //! is no window and nothing to pay for.
 //!
 //! The window is clipped to the widgets (and the room for their shadows),
@@ -959,7 +959,7 @@ fn create(app: &AppHandle) {
             return;
         }
     };
-    if let Err(err) = desktop_layer::keep_at_bottom(hwnd) {
+    if let Err(err) = desktop_layer::keep_on_desktop(hwnd, sight_moved) {
         warn!(%err, "widgets: the window may rise over apps");
     }
     if let Err(err) = desktop_layer::place(hwnd, area) {
@@ -1061,6 +1061,16 @@ pub fn sight_changed(change: Change) {
         }
     });
     rest();
+}
+
+/// The widgets went up with the desktop, or down again (Win+D): what covers
+/// them is looked at anew.
+fn sight_moved() {
+    with(|state| {
+        if let Some(cover) = &state.cover {
+            cover.look();
+        }
+    });
 }
 
 /// Tells the page whether it can be seen, if that changed. Only the host
