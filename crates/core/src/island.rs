@@ -17,7 +17,42 @@
 //! This file is the rule for the sensor's shape, with no Windows in it,
 //! so it is tested on any OS. `src-tauri/src/island.rs` applies it.
 
+pub mod look;
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
 use crate::appbar::{Edge, Rect};
+
+/// Settings, Dock, "Island" (KD-419, docs/island-and-music.md): whether the
+/// Island lies over other apps' windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandMode {
+    /// It steps aside while a window is under it, and comes when something
+    /// calls it or the user brings it. The first choice, and what a
+    /// settings file without one means.
+    #[default]
+    Automatic,
+    /// On top of every window for as long as anything is live, as it was
+    /// before there was a choice.
+    Always,
+    /// Never shown. A timer that ends still has its toast.
+    Off,
+}
+
+impl IslandMode {
+    /// Every choice, in the order Settings lists them.
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::Always, Self::Off];
+
+    /// Whether the Island needs the user's calendar read, with "Next event
+    /// on the Island" on or off. On Automatic also while it is away: the
+    /// event may bring it. Never on Off: nothing would show it.
+    #[must_use]
+    pub const fn needs_calendar(self, next_event: bool) -> bool {
+        next_event && !matches!(self, Self::Off)
+    }
+}
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +355,156 @@ impl Beside {
         let (from, to) = self.span();
         from + (to - from - width_px) / 2
     }
+
+    /// Where a window is under the Island (KD-419): the compact Island's
+    /// place and [`UNDER_DIP`] around it, in physical pixels. `width`: how
+    /// wide the compact Island is, in DIP ([`kept_width`]); without one,
+    /// [`COMPACT_WIDTH_DIP`]. It stands round the Island's middle, a split's
+    /// two pills together as well.
+    #[must_use]
+    pub fn under(&self, width: Option<f64>) -> Rect {
+        let (from, to) = self.span();
+        let middle = from + (to - from) / 2;
+        let half = px(width.unwrap_or(COMPACT_WIDTH_DIP) / 2.0, self.scale);
+        let around = px(UNDER_DIP, self.scale);
+        let top = self.pill_top();
+        Rect {
+            left: middle - half - around,
+            top: top - around,
+            right: middle + half + around,
+            bottom: top + px(COMPACT_HEIGHT_DIP, self.scale) + around,
+        }
+    }
+
+    /// The strip at the screen's top edge where a resting pointer brings an
+    /// Island that has stepped aside: [`EDGE_PX`] high, [`EDGE_WIDTH_DIP`]
+    /// wide, above the Island's middle. None with the dock on the top edge:
+    /// that edge is the dock's, and the Island comes with the dock.
+    #[must_use]
+    pub fn edge_strip(&self) -> Option<Rect> {
+        if self.edge == Edge::Top {
+            return None;
+        }
+        let (from, to) = self.span();
+        let middle = from + (to - from) / 2;
+        let half = px(EDGE_WIDTH_DIP, self.scale) / 2;
+        Some(Rect {
+            left: middle - half,
+            top: self.monitor.top,
+            right: middle + half,
+            bottom: self.monitor.top + EDGE_PX,
+        })
+    }
+}
+
+/// The compact Island: 44 high (src/island/shape.ts `COMPACT`), and about
+/// this wide where the page has not said how wide it is.
+pub const COMPACT_HEIGHT_DIP: f64 = 44.0;
+pub const COMPACT_WIDTH_DIP: f64 = 240.0;
+/// How far round the compact Island a window counts as under it.
+pub const UNDER_DIP: f64 = 8.0;
+/// The top edge's strip: its width in DIP and its height in pixels, as the
+/// dock's own strip (`autohide::STRIP_PX`).
+pub const EDGE_WIDTH_DIP: f64 = 200.0;
+pub const EDGE_PX: i32 = 2;
+/// How long the pointer rests on the strip before the Island comes.
+pub const EDGE_REST_MS: u64 = 250;
+
+/// What the thread that keeps the time for the Island's page hears.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wait {
+    /// Wait for this moment (ms since 1970) in place of any before;
+    /// `None`: for none any more.
+    For(Option<f64>),
+    /// The PC slept or its clock was set: a wait does not count the time
+    /// asleep, so the clock is read again now.
+    Look,
+}
+
+/// The longest it waits before it reads the clock again.
+const LONGEST_WAIT: Duration = Duration::from_hours(6);
+
+/// Keeps the time for the Island's page, on a thread of its own, until
+/// `heard` closes: `come` is called once when the moment waited for has
+/// come by the PC's clock (`now_ms`), and at a [`Wait::Look`] while one is
+/// waited for, so that the page reads its clock again too. While nothing is
+/// waited for it only sleeps.
+pub fn keep_time(heard: &Receiver<Wait>, now_ms: impl Fn() -> f64, mut come: impl FnMut()) {
+    let mut until: Option<f64> = None;
+    loop {
+        let news = match until {
+            None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(at) => {
+                // At least a moment: a wait may end a hair early.
+                let left = (at - now_ms()).clamp(1.0, LONGEST_WAIT.as_secs_f64() * 1000.0);
+                heard.recv_timeout(Duration::from_secs_f64(left / 1000.0))
+            }
+        };
+        let looked = match news {
+            Ok(Wait::For(at)) => {
+                until = at.filter(|at| at.is_finite());
+                false
+            }
+            Ok(Wait::Look) => until.is_some(),
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let due = until.is_some_and(|at| now_ms() >= at);
+        if due {
+            until = None;
+        }
+        if due || looked {
+            come();
+        }
+    }
+}
+
+/// How wide the compact Island is, in DIP, from where its surface last
+/// rested (`spans` from side to side, `rows` top and bottom, physical
+/// pixels): only a surface of the compact height counts, one pill or the
+/// two of a split. A taller one (the hover level, the panel) says nothing
+/// of how wide the Island is when it comes back, and neither does none.
+#[must_use]
+pub fn compact_width(spans: &[(i32, i32)], rows: (i32, i32), scale: f64) -> Option<f64> {
+    let compact = px(COMPACT_HEIGHT_DIP, scale);
+    let height = rows.1 - rows.0;
+    if spans.is_empty() || height <= 0 || (height - compact).abs() > 2 || scale <= 0.0 {
+        return None;
+    }
+    let left = spans.iter().map(|span| span.0).min()?;
+    let right = spans.iter().map(|span| span.1).max()?;
+    Some(f64::from(right - left) / scale)
+}
+
+/// The width a window is looked for under ([`Beside::under`]), from the one
+/// `kept` so far and the one the Island rests in `now`.
+///
+/// It never gets narrower while a window is under it. The Island that has
+/// stepped aside has no width at all, and the one called for a few seconds
+/// shows less than it would uncovered. Were its place to shrink with it, a
+/// window that reaches only the wider one would be no longer under it, it
+/// would come back at its full width, be covered, go, and so on without
+/// end (KD Tester, 26 December).
+#[must_use]
+pub fn kept_width(kept: Option<f64>, now: Option<f64>, covered: bool) -> Option<f64> {
+    match (kept, now) {
+        (Some(kept), Some(now)) if covered => Some(kept.max(now)),
+        (kept, now) => now.or(kept),
+    }
+}
+
+/// How far the pointer has to move, in DIP, before it is on an Island that
+/// came to where it already was.
+pub const CAME_UNDER_DIP: f64 = 4.0;
+
+/// Whether the pointer, which was at `from` when the Island came, has moved
+/// since, now that it is `at` (physical pixels). A hand that rests on a
+/// browser's tab must neither hold an Island that comes there for a few
+/// seconds nor open it.
+#[must_use]
+pub fn has_moved(from: (i32, i32), at: (i32, i32), scale: f64) -> bool {
+    let across = f64::from(at.0 - from.0).hypot(f64::from(at.1 - from.1));
+    across >= CAME_UNDER_DIP * scale
 }
 
 /// The widest the Island's surface gets: the panel (Figma 729:74138).
@@ -558,6 +743,144 @@ mod tests {
             top(screen, at(20, 500, 120, 580), Edge::Left, screen, 1.0),
             16
         );
+    }
+
+    /// KD-419: a window is under the Island where it meets the compact
+    /// pill and 8 around it, on the Island's own screen.
+    #[test]
+    fn a_window_is_under_the_island_within_eight_of_the_compact_pill() {
+        let screen = at(0, 0, 1920, 1080);
+        let bottom = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
+        );
+        // No surface has rested yet: 240 wide round the middle, 16 down.
+        assert_eq!(bottom.under(None), at(840 - 8, 16 - 8, 1080 + 8, 60 + 8));
+        // As wide as the pill last was.
+        assert_eq!(bottom.under(Some(120.0)), at(892, 8, 1028, 68));
+        // At 150% everything is half as large again.
+        let scaled = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.5,
+        );
+        assert_eq!(
+            scaled.under(None),
+            at(780 - 12, 24 - 12, 1140 + 12, 90 + 12)
+        );
+        // With the dock on the left it is centred on what the dock leaves.
+        let left = beside(
+            at(84, 0, 1920, 1080),
+            at(8, 300, 76, 780),
+            Edge::Left,
+            screen,
+            1.0,
+        );
+        let under = left.under(None);
+        assert_eq!(
+            i32::midpoint(under.left, under.right),
+            i32::midpoint(76, 1920)
+        );
+    }
+
+    #[test]
+    fn only_a_compact_surface_says_how_wide_the_island_is() {
+        assert_eq!(compact_width(&[(900, 1020)], (16, 60), 1.0), Some(120.0));
+        // A split: both pills and the gap.
+        assert_eq!(
+            compact_width(&[(820, 940), (952, 1100)], (16, 60), 1.0),
+            Some(280.0)
+        );
+        assert_eq!(compact_width(&[(900, 1080)], (24, 90), 1.5), Some(120.0));
+        // The hover level and the panel are taller; gone, it has none.
+        assert_eq!(compact_width(&[(770, 1150)], (16, 124), 1.0), None);
+        assert_eq!(compact_width(&[], (0, 0), 1.0), None);
+    }
+
+    /// KD Tester's second fault: a split 400 wide, a window that reaches
+    /// 20 px into it. Going away must not make the window count for nothing.
+    #[test]
+    fn a_window_at_the_edge_of_a_wide_island_makes_it_step_aside_once() {
+        let screen = at(0, 0, 1920, 1080);
+        let beside = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
+        );
+        let window = at(0, 0, 780, 600);
+        let covers = |width| beside.under(width).intersection(&window).is_some();
+
+        let wide = kept_width(None, Some(400.0), false);
+        assert!(covers(wide), "it reaches the split");
+        assert!(!covers(None), "and not an Island of the usual width");
+        // It has gone: no width. Then it is called, as one pill of 150.
+        let mut kept = wide;
+        for now in [None, Some(150.0), None, Some(150.0), None] {
+            kept = kept_width(kept, now, covers(kept));
+            assert!(covers(kept), "{now:?}: still under it");
+        }
+        // The window has gone: then it is as wide as it is.
+        assert_eq!(kept_width(kept, Some(150.0), false), Some(150.0));
+        assert_eq!(kept_width(kept, None, false), Some(400.0));
+        // A wider one counts at once, covered or not.
+        assert_eq!(kept_width(Some(150.0), Some(300.0), true), Some(300.0));
+    }
+
+    #[test]
+    fn a_pointer_the_island_came_to_is_on_it_only_once_it_has_moved() {
+        assert!(!has_moved((960, 20), (960, 20), 1.0));
+        assert!(!has_moved((960, 20), (962, 22), 1.0));
+        assert!(has_moved((960, 20), (964, 20), 1.0));
+        assert!(has_moved((960, 20), (957, 17), 1.0));
+        // 4 DIP at 150% is 6 px.
+        assert!(!has_moved((960, 20), (965, 20), 1.5));
+        assert!(has_moved((960, 20), (966, 20), 1.5));
+    }
+
+    #[test]
+    fn the_top_edge_s_strip_is_above_the_island_and_gone_with_a_dock_on_top() {
+        let screen = at(0, 0, 1920, 1080);
+        let bottom = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.0,
+        );
+        assert_eq!(bottom.edge_strip(), Some(at(860, 0, 1060, 2)));
+        let scaled = beside(
+            at(0, 0, 1920, 1010),
+            at(600, 1018, 1320, 1072),
+            Edge::Bottom,
+            screen,
+            1.25,
+        );
+        assert_eq!(scaled.edge_strip(), Some(at(835, 0, 1085, 2)));
+        let top = beside(
+            at(0, 70, 1920, 1080),
+            at(600, 8, 1320, 62),
+            Edge::Top,
+            screen,
+            1.0,
+        );
+        assert_eq!(top.edge_strip(), None);
+        // On a second screen it is at that screen's own top.
+        let second = at(1920, -200, 3840, 880);
+        let there = beside(
+            at(1920, -200, 3840, 810),
+            at(2520, 818, 3240, 872),
+            Edge::Bottom,
+            second,
+            1.0,
+        );
+        assert_eq!(there.edge_strip(), Some(at(2780, -200, 2980, -198)));
     }
 
     #[test]
@@ -976,5 +1299,114 @@ mod tests {
         assert_eq!(look_again_after_ms(30), 1_000);
         assert_eq!(look_again_after_ms(31), 5_000);
         assert_eq!(look_again_after_ms(u32::MAX), 5_000);
+    }
+
+    /// A clock the test sets (whole ms), and a keeper on it: what it was
+    /// told and when it told the page.
+    struct Kept {
+        clock: std::sync::Arc<std::sync::atomic::AtomicU32>,
+        say: std::sync::mpsc::Sender<Wait>,
+        told: Receiver<f64>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl Kept {
+        fn at(start: u32) -> Self {
+            let clock = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(start));
+            let (say, heard) = std::sync::mpsc::channel();
+            let (tell, told) = std::sync::mpsc::channel();
+            let read = clock.clone();
+            let thread = std::thread::spawn(move || {
+                let now = || f64::from(read.load(std::sync::atomic::Ordering::SeqCst));
+                keep_time(&heard, now, || assert!(tell.send(now()).is_ok()));
+            });
+            Self {
+                clock,
+                say,
+                told,
+                thread,
+            }
+        }
+        fn say(&self, word: Wait) {
+            assert!(self.say.send(word).is_ok());
+        }
+        fn set(&self, now: u32) {
+            self.clock.store(now, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn told(&self) -> Option<f64> {
+            self.told.recv_timeout(Duration::from_secs(5)).ok()
+        }
+        /// Closes it, and gives what it still told: the thread ends by
+        /// itself, whatever it waited for.
+        fn close(self) -> Vec<f64> {
+            drop(self.say);
+            assert!(self.thread.join().is_ok());
+            self.told.try_iter().collect()
+        }
+    }
+
+    const HOUR: u32 = 3_600_000;
+
+    #[test]
+    fn an_island_that_is_off_or_shows_no_event_reads_no_calendar() {
+        assert!(IslandMode::Automatic.needs_calendar(true));
+        assert!(IslandMode::Always.needs_calendar(true));
+        assert!(!IslandMode::Off.needs_calendar(true));
+        for mode in IslandMode::ALL {
+            assert!(!mode.needs_calendar(false), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_moment_that_has_come_is_told_once() {
+        let kept = Kept::at(1000);
+        kept.say(Wait::For(Some(900.0)));
+        assert_eq!(kept.told(), Some(1000.0));
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn a_newer_ask_takes_the_place_of_the_one_before() {
+        let kept = Kept::at(0);
+        // Ten songs in a row, each with the evening's event after it.
+        for _ in 0..10 {
+            kept.say(Wait::For(Some(f64::from(5 * HOUR))));
+        }
+        // One that has come already: told once, and with it all ten are
+        // heard. Nothing of them is left when their moment comes.
+        kept.say(Wait::For(Some(0.0)));
+        assert_eq!(kept.told(), Some(0.0));
+        kept.set(6 * HOUR);
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn a_moment_further_off_than_one_wait_is_still_waited_for() {
+        let kept = Kept::at(0);
+        kept.say(Wait::For(Some(f64::from(20 * HOUR))));
+        // Longer than its longest wait, and not there yet: a look says so,
+        // and the page does not have to ask again.
+        kept.set(7 * HOUR);
+        kept.say(Wait::Look);
+        assert_eq!(kept.told(), Some(f64::from(7 * HOUR)));
+        kept.set(20 * HOUR);
+        kept.say(Wait::Look);
+        assert_eq!(kept.told(), Some(f64::from(20 * HOUR)));
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn it_goes_by_the_clock_not_by_how_long_it_waited() {
+        let kept = Kept::at(0);
+        // The wait of 30 ms ends with the clock still before the moment.
+        kept.say(Wait::For(Some(30.0)));
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(kept.told.try_recv().is_err());
+        kept.set(31);
+        assert_eq!(kept.told(), Some(31.0));
+        assert!(kept.close().is_empty());
     }
 }

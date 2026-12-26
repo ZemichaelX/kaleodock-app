@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FreeOutcome, LicenseView } from "../ipc/bindings";
+import type { AgendaView, FreeOutcome, LicenseView } from "../ipc/bindings";
 import type { ScenesView } from "../scenes/core";
 import { sampleWallpapers } from "../wallpapers/sample";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
@@ -9,6 +9,7 @@ import { SettingsWindow } from "./SettingsWindow";
 const saved: SettingsView = {
   dark: false,
   hide: "never",
+  island: "automatic",
   edge: "bottom",
   size: "m",
   reserve: true,
@@ -64,6 +65,15 @@ const noUpdates: UpdateView = {
   refusal: null,
 };
 
+const linked: AgendaView = {
+  connected: true,
+  linkLeft: null,
+  name: "Fieldnote",
+  updatedMs: 0,
+  failed: false,
+  events: [],
+};
+
 function fakeCore(
   view = saved,
   license = trial,
@@ -72,7 +82,11 @@ function fakeCore(
 ) {
   const heard: { tell?: (view: SettingsView) => void } = {};
   // What the core tells later of the license and of an update.
-  const later: { license?: (view: LicenseView) => void; update?: (view: UpdateView) => void } = {};
+  const later: {
+    license?: (view: LicenseView) => void;
+    update?: (view: UpdateView) => void;
+    calendar?: (view: AgendaView | null) => void;
+  } = {};
   const core = {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn((next: (view: SettingsView) => void) => {
@@ -89,6 +103,19 @@ function fakeCore(
     quit: vi.fn(),
     writeFeedback: vi.fn(() => Promise.resolve(true)),
     copyAddress: vi.fn(),
+    calendar: {
+      read: vi.fn<SettingsCore["calendar"]["read"]>(() => Promise.resolve(linked)),
+      listen: vi.fn((next: (view: AgendaView | null) => void) => {
+        later.calendar = next;
+        return Promise.resolve(() => undefined);
+      }),
+      remove: vi.fn(),
+    },
+    nextEvent: {
+      read: vi.fn(() => Promise.resolve(true)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      set: vi.fn(),
+    },
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -150,6 +177,7 @@ function fakeCore(
     heard,
     licensed: (view: LicenseView) => later.license?.(view),
     updated: (view: UpdateView) => later.update?.(view),
+    calendar: (view: AgendaView | null) => later.calendar?.(view),
   };
 }
 
@@ -185,7 +213,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
-        away: [],
+        away: [], takenOut: [],
         forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
@@ -311,7 +339,8 @@ describe("Settings window", () => {
   it("sets the size and when the dock hides", async () => {
     const { core } = await open("Dock");
     fireEvent.click(screen.getByRole("radio", { name: "L" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Always" }));
+    const hide = screen.getByRole("radiogroup", { name: "Hide the dock" });
+    fireEvent.click(within(hide).getByRole("radio", { name: "Always" }));
     fireEvent.click(
       screen.getByRole("switch", { name: "Keep windows clear of the dock" }),
     );
@@ -357,6 +386,22 @@ describe("Settings window", () => {
     });
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Left" }).checked).toBe(true);
     expect(screen.getByText("Every widget becomes a small tile. Panels open toward the screen.")).toBeTruthy();
+  });
+
+  it("sets whether the Island lies over windows, and says what each choice does", async () => {
+    const { core, heard } = await open("Dock");
+    const island = screen.getByRole("radiogroup", { name: "Island" });
+    const choices = within(island).getAllByRole<HTMLInputElement>("radio");
+    expect(choices.map((choice) => choice.labels?.[0]?.textContent)).toEqual(["Automatic", "Always", "Off"]);
+    expect(choices.map((choice) => choice.checked)).toEqual([true, false, false]);
+    expect(screen.getByText(/steps aside while a window is under it/)).toBeTruthy();
+    fireEvent.click(within(island).getByRole("radio", { name: "Always" }));
+    fireEvent.click(within(island).getByRole("radio", { name: "Off" }));
+    expect(core.change.mock.calls).toEqual([[{ island: "always" }], [{ island: "off" }]]);
+    act(() => {
+      heard.tell?.({ ...saved, island: "off" });
+    });
+    expect(screen.getByText("The Island never shows. A timer that ends still tells you.")).toBeTruthy();
   });
 
   it("hides the dock when a window is in the way", async () => {
@@ -422,6 +467,28 @@ describe("Settings window", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(core.minimise).toHaveBeenCalledTimes(1);
     expect(core.close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Settings > General, the calendar", () => {
+  it("removes the link, and says when there is none", async () => {
+    const { core, calendar } = await open("General");
+    fireEvent.click(screen.getByRole("button", { name: "Remove calendar" }));
+    expect(core.calendar.remove).toHaveBeenCalledOnce();
+    act(() => calendar({ ...linked, connected: false, name: null }));
+    expect(screen.queryByRole("button", { name: "Remove calendar" })).toBeNull();
+    expect(screen.getByText(/^No calendar\./)).toBeTruthy();
+  });
+
+  it("switches the next event on the Island, right under it", async () => {
+    const { core } = await open("General");
+    const row = screen.getByText("Next event on the Island");
+    const after = screen.getByText("Calendar").compareDocumentPosition(row);
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const toggle = screen.getByRole("switch", { name: "Next event on the Island" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(core.nextEvent.set).toHaveBeenCalledWith(false);
   });
 });
 

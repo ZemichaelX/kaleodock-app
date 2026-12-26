@@ -291,6 +291,9 @@ pub fn list(read: bool) -> Listed {
             (Access::Allowed, Some(listener)) => listener.read(),
             _ => Vec::new(),
         };
+        #[cfg(feature = "bench")]
+        let (access, theirs) =
+            crate::bench::slow_notes().map_or((access, theirs), |notes| (Access::Allowed, notes));
         let widget_out = WIDGET_OUT.load(Ordering::SeqCst);
         let ended = open_list().finish(began, access, theirs, widget_out);
         match ended {
@@ -594,8 +597,8 @@ fn open(page: &'static str) {
     reason = "focus and keys: for the dock's shortcut, which the lead's shortcut.rs calls (docs/notifications.md)"
 )]
 pub use window::{
-    LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, look_drawn, pointer_input,
-    text_size_changed,
+    LABEL as TOAST, area_changed, desk_changed, focus, fullscreen, hit, keys, leave, look_drawn,
+    pointer_input, text_size_changed,
 };
 
 /// The toast's window.
@@ -1142,6 +1145,26 @@ mod window {
             }
         });
         refresh();
+    }
+
+    /// The wallpaper is another one: Windows says nothing of that to who
+    /// watches its windows, and a toast that stands over the bare desktop
+    /// would keep the look of the one before (KD-441). Read once the new
+    /// one stands still on the screen. Main thread.
+    pub fn desk_changed() {
+        const PICTURE_UP: std::time::Duration = std::time::Duration::from_secs(2);
+        let app = with(|state| state.app.clone().filter(|_| state.shown)).flatten();
+        let Some(app) = app else {
+            return;
+        };
+        std::thread::spawn(move || {
+            std::thread::sleep(PICTURE_UP);
+            let _ = app.run_on_main_thread(|| {
+                if with(|state| state.shown) == Some(true) {
+                    look_again(true);
+                }
+            });
+        });
     }
 
     /// Follows the window under the toast while it shows: when that one
