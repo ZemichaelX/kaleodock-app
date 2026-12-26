@@ -1796,6 +1796,23 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      # The same script's steps, with Enter for the owner's hands.
+      - name: The owner's memory check, step by step (memory.ps1 -Steps, shortened)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $out = "`n`n`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 -SweptFor 5 2>&1 | Out-String
+          Write-Host $out
+          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
+          if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }
+          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory step by step, as the owner used it (KD-406)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-steps.ps1 -Installer $installer
       - name: Memory with widgets waiting for room
         if: ${{ !cancelled() }}
         shell: pwsh

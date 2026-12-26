@@ -488,6 +488,12 @@ process far more than this VM's software renderer does. So, from step 3:
   memory at 45 s and 10 min by process, and prints one line starting
   `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
   Windows PowerShell 5.1.
+- **Which step costs what** (KD-406): `memory.ps1 -Steps` says what to
+  click, reads every process after it and again once the dock was left
+  alone, and after the pointer was on the dock once, twice over, and
+  prints one line starting `KALEO-MEMORY-STEPS v1`.
+  `scripts/ci/memory-steps.ps1` does the same steps by itself in the
+  Performance job, three rounds and once by key alone.
 - **CI catches growth at Normal.** The perf job also measures with the trim
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
   the memory at 45 s and the commit after use (the middle reading from 75 to
