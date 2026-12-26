@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keepLastSize, lastSize, type LastSize } from "./lastSize";
 import { NotificationList } from "./NotificationList";
 import type { ListActions } from "./NotificationList";
 import type { ItemKey, Listed, ListView } from "./types";
@@ -36,25 +37,43 @@ export interface NotificationsListCore {
   openAccess: () => void;
 }
 
+/** What the list was last drawn at (lastSize.ts). */
+const LAST = "notifications";
+
+/**
+ * How tall the list opens before it was ever drawn, in CSS px: a head, a
+ * few rows and a foot. The core's own first guess is the same
+ * (src-tauri/src/panel.rs, FIRST_NOTIFICATIONS_HEIGHT_DIP).
+ */
+export const FIRST_HEIGHT = 480;
+
+/**
+ * How long the list waits for Windows before it goes on without it. A slow
+ * answer takes a second at most; past this Windows isn't answering, and the
+ * list shows Kaleo's own instead of rows that never fill in.
+ */
+export const WITHOUT_WINDOWS_MS = 5000;
+
 /**
  * The list in the bell's panel. It is made when the panel opens and taken
  * away when it closes: that is how it knows.
+ *
+ * It opens once, at the size it had last, with its heading, the switch and
+ * quiet rows where the notifications will be; they come in where they stand
+ * when Windows has answered (KD-416). Never Kaleo's own first and Windows'
+ * after.
  */
-/**
- * The longest the list waits for Windows before it shows: a press on the
- * bell must never look dead. Past it the list shows Kaleo's own and fills
- * in once, when Windows answers.
- */
-export const LIST_WITHIN_MS = 300;
-
 export function BellPanel({
   core,
   view: fixed,
+  quiet = false,
   inPanel = false,
   takeFocus = false,
 }: {
   core: NotificationsListCore;
   view?: ListView;
+  /** Do Not Disturb is on, as the tray has it: the list's switch before its first answer. */
+  quiet?: boolean;
   /** Drawn inside the tray's panel (the popups' window), which is the dialog. */
   inPanel?: boolean;
   /** Opened from the keyboard and on screen: the list's first control takes the focus when it is there. */
@@ -67,6 +86,10 @@ export function BellPanel({
   const open = useRef(false);
   // The count of the answer shown (`Listed.made`).
   const shown = useRef(0);
+  // Whether an answer without Windows' part may be shown.
+  const without = useRef(false);
+  // Read once, as the list opens.
+  const [last] = useState(() => lastSize(LAST));
   const view = fixed ?? read;
 
   const ask = useCallback(
@@ -82,6 +105,8 @@ export function BellPanel({
         // read's answer comes after the quick ones asked while Windows
         // was still answering, and it is the newer.
         if (next.made <= shown.current) return;
+        // Windows hasn't answered yet: Kaleo's own come with the rest.
+        if (next.access === null && !without.current) return;
         shown.current = next.made;
         setRead(next);
       });
@@ -93,14 +118,14 @@ export function BellPanel({
     if (fixed) return undefined;
     open.current = true;
     shown.current = 0;
+    without.current = false;
     // The list opened: the one moment Windows is read unasked.
     ask(true);
-    // Windows usually answers well inside this, and the list then shows
-    // whole. If it has not, the list shows with Kaleo's own (the core
-    // reads nothing for this ask) and grows once when the answer comes.
+    // The core reads nothing for this ask.
     const slow = window.setTimeout(() => {
+      without.current = true;
       if (shown.current === 0) ask(false);
-    }, LIST_WITHIN_MS);
+    }, WITHOUT_WINDOWS_MS);
     let gone = false;
     let stop: (() => void) | undefined;
     void core
@@ -132,7 +157,9 @@ export function BellPanel({
     [ask],
   );
 
-  if (view === null) return null;
+  const drawn = useCallback((size: LastSize) => {
+    keepLastSize(LAST, size);
+  }, []);
 
   const actions: ListActions = {
     setQuiet: core.setQuiet,
@@ -140,7 +167,7 @@ export function BellPanel({
       then(core.dismiss([key]));
     },
     dismissGroup: ({ app, source }) => {
-      const group = view.groups.find((one) => one.app === app && one.source === source);
+      const group = view?.groups.find((one) => one.app === app && one.source === source);
       if (group) then(core.dismiss(group.items.map((item) => item.key)));
     },
     clearAll: () => {
@@ -149,7 +176,16 @@ export function BellPanel({
     openSettings: core.openSettings,
     openAccess: core.openAccess,
   };
-  return <NotificationList view={view} actions={actions} inPanel={inPanel} takeFocus={takeFocus} />;
+  return (
+    <NotificationList
+      view={view ?? { access: null, quiet, groups: [] }}
+      waiting={view === null ? (last ?? { height: FIRST_HEIGHT, count: 1 }) : undefined}
+      onDrawn={fixed ? undefined : drawn}
+      actions={actions}
+      inPanel={inPanel}
+      takeFocus={takeFocus}
+    />
+  );
 }
 
 // For the popups' window, which loads the list only when the bell opens it.

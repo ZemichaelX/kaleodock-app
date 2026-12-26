@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { badgeText, BellIcon, bellLabel } from "./BellIcon";
-import { BellPanel, LIST_WITHIN_MS, useBell, type BellCore, type NotificationsListCore } from "./BellPanel";
+import { BellPanel, FIRST_HEIGHT, WITHOUT_WINDOWS_MS, useBell, type BellCore, type NotificationsListCore } from "./BellPanel";
+import { forgetLastSizes, keepLastSize } from "./lastSize";
 import type { Bell, Listed, ListView } from "./types";
 
 const VIEW: ListView = {
@@ -57,6 +58,7 @@ const settle = () => act(() => Promise.resolve());
 
 afterEach(() => {
   vi.useRealTimers();
+  forgetLastSizes();
 });
 
 describe("the bell's icon", () => {
@@ -190,8 +192,8 @@ describe("the bell's list, when Windows is read", () => {
     expect(core.read.mock.calls).toEqual([[true], [true]]);
   });
 
-  it("while Windows is still answering it shows Kaleo's own, never that access is off, and keeps the first read's answer", async () => {
-    // KD-045. The first read is slow; one of Kaleo's own arrives meanwhile.
+  it("while Windows is still answering it never shows Kaleo's own first, nor that access is off, and keeps the first read's answer", async () => {
+    // KD-045, KD-416. The first read is slow; one of Kaleo's own arrives meanwhile.
     const { core, change } = listCore();
     let windowsAnswers: ((view: Listed) => void) | undefined;
     core.read.mockImplementationOnce(() => new Promise<Listed>((done) => (windowsAnswers = done)));
@@ -203,7 +205,7 @@ describe("the bell's list, when Windows is read", () => {
     act(change);
     await settle();
     expect(core.read.mock.calls).toEqual([[true], [false]]);
-    expect(screen.getByText("Timer done")).toBeTruthy();
+    expect(screen.queryByText("Timer done")).toBeNull();
     expect(screen.queryByText("Windows notifications show here once access is on.")).toBeNull();
     expect(screen.queryByText("All caught up")).toBeNull();
     // Windows answers: the first ask's answer is the newer one, and is kept.
@@ -285,12 +287,55 @@ describe("the bell's list, when Windows is read", () => {
     await settle();
     expect(screen.getByText("Maya in #launch")).toBeTruthy();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(LIST_WITHIN_MS * 4);
+      await vi.advanceTimersByTimeAsync(WITHOUT_WINDOWS_MS * 4);
     });
     expect(core.read.mock.calls).toEqual([[true]]);
   });
 
-  it("never looks dead: past the wait it shows Kaleo's own, and fills in once when Windows answers", async () => {
+  it("opens at once at the size it had last, with quiet rows, and what comes stands in its place (KD-416)", async () => {
+    keepLastSize("notifications", { height: 612, count: 9 });
+    const { core } = listCore();
+    let windowsAnswers: ((view: Listed) => void) | undefined;
+    core.read.mockImplementationOnce(() => new Promise<Listed>((done) => (windowsAnswers = done)));
+    const { container } = render(<BellPanel core={core} quiet />);
+    // Before any answer: the heading, the switch as the tray has it, the foot.
+    const list = screen.getByRole("dialog", { name: "Notifications" });
+    expect(list.style.height).toBe("612px");
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("switch"));
+    expect(core.setQuiet).toHaveBeenCalledWith(false);
+    const rows = container.querySelector(".note-waiting");
+    expect(rows?.getAttribute("aria-hidden")).toBe("true");
+    expect(rows?.textContent).toBe("");
+    // Nothing can be cleared that hasn't been seen.
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(core.clearAll).not.toHaveBeenCalled();
+    await act(async () => {
+      windowsAnswers?.({ ...VIEW, made: 1 });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBe(list);
+    expect(list.style.height).toBe("");
+    expect(list.hasAttribute("aria-busy")).toBe(false);
+    expect(container.querySelector(".note-waiting")).toBeNull();
+    expect(screen.getByText("Maya in #launch")).toBeTruthy();
+    expect(core.read.mock.calls).toEqual([[true]]);
+  });
+
+  it("opens at a sensible height the first time, and without a foot where there was nothing last", () => {
+    const { core } = listCore();
+    core.read.mockImplementation(() => new Promise<Listed>(() => undefined));
+    const first = render(<BellPanel core={core} />);
+    expect(screen.getByRole("dialog").style.height).toBe(`${String(FIRST_HEIGHT)}px`);
+    first.unmount();
+    keepLastSize("notifications", { height: 196, count: 0 });
+    render(<BellPanel core={core} />);
+    expect(screen.getByRole("dialog").style.height).toBe("196px");
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  });
+
+  it("goes on with Kaleo's own when Windows doesn't answer at all, and still takes a late answer", async () => {
     vi.useFakeTimers();
     const { core } = listCore();
     let windowsAnswers: ((view: Listed) => void) | undefined;
@@ -298,20 +343,18 @@ describe("the bell's list, when Windows is read", () => {
     core.read.mockImplementationOnce(() =>
       Promise.resolve({ made: 1, access: null, quiet: false, groups: VIEW.groups.slice(1) }),
     );
-    const { container } = render(<BellPanel core={core} />);
+    render(<BellPanel core={core} />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(LIST_WITHIN_MS - 1);
+      await vi.advanceTimersByTimeAsync(WITHOUT_WINDOWS_MS - 1);
     });
-    // Still inside the wait: nothing yet, and Windows was asked once.
-    expect(container.firstChild).toBeNull();
     expect(core.read.mock.calls).toEqual([[true]]);
+    expect(screen.queryByText("Timer done")).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     // Asked without a read: Kaleo's own, and no word on access.
     expect(core.read.mock.calls).toEqual([[true], [false]]);
     expect(screen.getByText("Timer done")).toBeTruthy();
-    expect(screen.queryByText("Maya in #launch")).toBeNull();
     expect(screen.queryByText("Windows notifications show here once access is on.")).toBeNull();
     await act(async () => {
       windowsAnswers?.({ ...VIEW, made: 2 });
@@ -328,25 +371,46 @@ describe("the bell's list, when Windows is read", () => {
     const { unmount } = render(<BellPanel core={core} />);
     unmount();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(LIST_WITHIN_MS * 2);
+      await vi.advanceTimersByTimeAsync(WITHOUT_WINDOWS_MS * 2);
     });
     expect(core.read.mock.calls).toEqual([[true]]);
   });
 
-  it("opened from the keyboard, the focus lands when the list is really there, not before", async () => {
-    // KD-086. Windows is slow; the panel is on screen and has asked for the focus.
+  it("closed before Windows answers and opened again, the first opening's answer changes nothing (KD-416)", async () => {
+    const { core } = listCore();
+    const answers: ((view: Listed) => void)[] = [];
+    core.read.mockImplementation(() => new Promise<Listed>((done) => answers.push(done)));
+    const first = render(<BellPanel core={core} />);
+    first.unmount();
+    render(<BellPanel core={core} />);
+    await act(async () => {
+      answers[0]?.({ made: 9, access: "allowed", quiet: false, groups: [] });
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("All caught up")).toBeNull();
+    expect(screen.getByRole("dialog").getAttribute("aria-busy")).toBe("true");
+    await act(async () => {
+      answers[1]?.({ ...VIEW, made: 10 });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Maya in #launch")).toBeTruthy();
+    expect(core.read.mock.calls).toEqual([[true], [true]]);
+  });
+
+  it("opened from the keyboard, the switch has the focus at once and keeps it when the list comes", async () => {
+    // KD-086, KD-416.
     const { core } = listCore();
     let windowsAnswers: ((view: Listed) => void) | undefined;
     core.read.mockImplementationOnce(() => new Promise<Listed>((done) => (windowsAnswers = done)));
-    const { container } = render(<BellPanel core={core} takeFocus />);
+    render(<BellPanel core={core} takeFocus />);
     await settle();
-    expect(container.firstChild).toBeNull();
-    expect(document.activeElement).toBe(document.body);
+    const control = screen.getByRole("switch");
+    expect(document.activeElement).toBe(control);
     await act(async () => {
       windowsAnswers?.({ ...VIEW, made: 1 });
       await Promise.resolve();
     });
-    expect(document.activeElement).toBe(screen.getByRole("switch"));
+    expect(document.activeElement).toBe(control);
   });
 
   it("opened from the keyboard before the panel is on screen, the focus waits for the panel", async () => {
@@ -356,12 +420,5 @@ describe("the bell's list, when Windows is read", () => {
     expect(document.activeElement).toBe(document.body);
     rerender(<BellPanel core={core} takeFocus />);
     expect(document.activeElement).toBe(screen.getByRole("switch"));
-  });
-
-  it("draws nothing before the first answer", () => {
-    const { core } = listCore();
-    core.read.mockImplementationOnce(() => new Promise<Listed>(() => undefined));
-    const { container } = render(<BellPanel core={core} />);
-    expect(container.firstChild).toBeNull();
   });
 });
