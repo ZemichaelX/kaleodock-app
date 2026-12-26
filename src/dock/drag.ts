@@ -36,6 +36,25 @@ export function gaps(slots: readonly Slot[], dragged: string, to: number, pitch:
   return shifts;
 }
 
+/**
+ * Where a widget's tile lands with its near end at `start`. They are not
+ * equally long, so it takes a neighbour's place once its own end is past
+ * that one's middle: a long tile reaches the end of the row as well.
+ */
+export function dropAmong(slots: readonly Slot[], dragged: string, start: number): number {
+  const from = slots.findIndex((slot) => slot.key === dragged);
+  const own = slots[from];
+  if (!own) return -1;
+  const behind = slots.slice(from + 1).filter((slot) => centre(slot) < start + own.size).length;
+  const before = slots.slice(0, from).filter((slot) => centre(slot) > start).length;
+  return from + (behind > 0 ? behind : -before);
+}
+
+/** The place for a tile that comes in from the panel, the pointer at `at`: behind those whose middle it is past. */
+export function landing(slots: readonly Slot[], at: number): number {
+  return slots.filter((slot) => centre(slot) < at).length;
+}
+
 /** The dragged icon's centre, kept between the first and last apps' places. */
 export function clampCentre(slots: readonly Slot[], at: number): number {
   const first = slots[0];

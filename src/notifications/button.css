@@ -1,0 +1,32 @@
+/* The secondary button (Figma "Button" 59:44): 32 tall, in a well. "Clear
+   all" is the same button in the File shelf and in Notifications (KD-243). */
+.note-clear,
+.shelf-button {
+  flex: none;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well-strong);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f42e;
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+:is(.note-clear, .shelf-button):enabled:hover {
+  filter: brightness(1.12);
+}
+
+:is(.note-clear, .shelf-button):enabled:active {
+  filter: brightness(0.88);
+}

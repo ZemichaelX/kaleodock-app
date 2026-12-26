@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 /** The app menu as Figma draws it: Recent, then the app, then Close. */
 const appMenu: MenuView = {
   seq: 7,
+  // jsdom's window.
+  width: 1024,
+  height: 768,
   keyboard: false,
   look: { dark: false, guard: 0 },
   apps: [],
@@ -175,6 +178,34 @@ describe("Menu", () => {
       vi.advanceTimersToNextFrame();
     });
     expect(core.menuDrawn).toHaveBeenCalledWith(appMenu.seq);
+  });
+
+  it("waits for its own window, where the last menu's was shorter (KD-438)", async () => {
+    const [width, height] = [window.innerWidth, window.innerHeight];
+    const frames = () => {
+      act(() => {
+        for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+      });
+    };
+    const size = (wide: number, high: number) => {
+      Object.assign(window, { innerWidth: wide, innerHeight: high });
+      fireEvent(window, new Event("resize"));
+    };
+    try {
+      const { core } = await mounted({ ...appMenu, width: 280, height: 348 });
+      frames();
+      size(280, 121);
+      frames();
+      size(256, 348);
+      frames();
+      expect(core.menuDrawn).not.toHaveBeenCalled();
+      size(280, 348);
+      expect(core.menuDrawn).not.toHaveBeenCalled();
+      frames();
+      expect(core.menuDrawn).toHaveBeenCalledExactlyOnceWith(appMenu.seq);
+    } finally {
+      Object.assign(window, { innerWidth: width, innerHeight: height });
+    }
   });
 
   it("answers with the row chosen, and Esc answers nothing", async () => {

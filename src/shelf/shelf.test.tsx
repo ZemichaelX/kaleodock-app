@@ -144,6 +144,29 @@ describe("the File shelf flyout", () => {
     expect(flyout.getByText("fifth.txt")).toBeTruthy();
     expect(flyout.getByText("4 files here, 1 missing")).toBeTruthy();
     expect(flyout.getByText("Moved or deleted")).toBeTruthy();
+    expect(flyout.queryByText("5 files")).toBeNull();
+  });
+
+  it("says how many files there are once, in the foot, as L does (KD-243)", () => {
+    const view = { ...FULL, items: FULL.items.filter((item) => !item.missing), count: "4 files", summary: "4 files here" };
+    render(<ShelfFlyout view={view} actions={actions()} />);
+    expect(screen.getByText(view.total)).toBeTruthy();
+    expect(screen.queryByText("4 files")).toBeNull();
+    expect(screen.queryByText("4 files here")).toBeNull();
+  });
+
+  it("each file starts where the head does: nothing stands before its picture (KD-243)", () => {
+    render(<ShelfFlyout view={FULL} actions={actions()} />);
+    const row = screen.getByTitle("Lease draft.pdf");
+    expect(row.firstElementChild?.className).toContain("shelf-thumb");
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    expect(css).toContain("margin: 0 -4px;");
+  });
+
+  it("Clear all is one button here and in Notifications (KD-243)", () => {
+    expect(readFileSync("src/notifications/button.css", "utf8")).toContain(".note-clear,\n.shelf-button {");
+    expect(readFileSync("src/shelf/shelf.css", "utf8")).not.toContain(".shelf-button {");
+    expect(readFileSync("src/notifications/notifications.css", "utf8")).not.toContain(".note-clear {");
   });
 
   it("each row removes its own link, by the icon or by Remove on a missing one", () => {

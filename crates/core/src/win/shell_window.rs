@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::appbar::{Notify, notify};
+use super::cover;
 
 /// Message the shell sends AppBar notifications with.
 pub const APPBAR_CALLBACK: u32 = WM_APP + 0x4B;
@@ -110,6 +111,11 @@ pub enum ShellEvent {
     /// its answer was lost: the dock looks once more (KD-353). As every
     /// event here it is tried again each turn until the dock is free.
     FullscreenLookAgain,
+    /// The dock isn't on top of the plain windows any more, and it didn't
+    /// step back for a full-screen app: it takes its place again (KD-405).
+    /// Told as Windows moves the dock in its order, and at a change of the
+    /// window in front ([`look_on_top`]).
+    PlaceLost,
 }
 
 impl ShellEvent {
@@ -138,6 +144,7 @@ impl ShellEvent {
             Self::FullscreenStirred => 21,
             Self::FullscreenAsk => 22,
             Self::FullscreenLookAgain => 23,
+            Self::PlaceLost => 24,
         }
     }
 
@@ -166,6 +173,7 @@ impl ShellEvent {
             21 => Self::FullscreenStirred,
             22 => Self::FullscreenAsk,
             23 => Self::FullscreenLookAgain,
+            24 => Self::PlaceLost,
             _ => return None,
         })
     }
@@ -222,6 +230,29 @@ pub fn tell(event: ShellEvent) {
     if hwnd != 0 {
         post(HWND(hwnd as *mut _), event);
     }
+}
+
+/// Tells the dock if it lost its place on top ([`ShellEvent::PlaceLost`]).
+/// For the window tracker, at a change of the window in front: that is
+/// when a plain window comes over a dock that isn't topmost. A hidden dock
+/// is asked about too: its reveal must not come in under a window.
+pub fn look_on_top() {
+    let hwnd = ATTACHED.load(Ordering::SeqCst);
+    if hwnd == 0 || cover::dock_is_back() {
+        return;
+    }
+    let dock = HWND(hwnd as *mut _);
+    if !super::on_top::standing(dock).holds() {
+        post(dock, ShellEvent::PlaceLost);
+    }
+}
+
+/// Whether a window change took the dock out of the topmost windows while
+/// it isn't back for a full-screen app.
+fn place_lost(hwnd: HWND, pos: Option<&WINDOWPOS>) -> bool {
+    pos.is_some_and(|pos| pos.flags & SWP_NOZORDER == SET_WINDOW_POS_FLAGS(0))
+        && !cover::dock_is_back()
+        && !cover::is_topmost(hwnd)
 }
 
 /// Whether `hwnd` is one of Windows' own taskbars (the main one or another
@@ -415,9 +446,15 @@ unsafe extern "system" fn subclass_proc(
             drop(unsafe { Box::from_raw(handler.cast_mut()) });
         }
         WM_ACTIVATE => notify(hwnd, Notify::Activated),
-        // SAFETY: for WM_WINDOWPOSCHANGED, `lparam` points to the WINDOWPOS.
-        WM_WINDOWPOSCHANGED if moved(unsafe { (lparam.0 as *const WINDOWPOS).as_ref() }) => {
-            notify(hwnd, Notify::WindowPosChanged);
+        WM_WINDOWPOSCHANGED => {
+            // SAFETY: for this message, `lparam` points to the WINDOWPOS.
+            let pos = unsafe { (lparam.0 as *const WINDOWPOS).as_ref() };
+            if moved(pos) {
+                notify(hwnd, Notify::WindowPosChanged);
+            }
+            if place_lost(hwnd, pos) {
+                post(hwnd, ShellEvent::PlaceLost);
+            }
         }
         WM_ENDSESSION if wparam.0 != 0 => {
             // SAFETY: `handler` lives until WM_NCDESTROY, which comes later.
@@ -474,6 +511,7 @@ mod tests {
             ShellEvent::FullscreenStirred,
             ShellEvent::FullscreenAsk,
             ShellEvent::FullscreenLookAgain,
+            ShellEvent::PlaceLost,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

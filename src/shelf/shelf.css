@@ -251,42 +251,6 @@
   min-width: 0;
 }
 
-/* The secondary button (59:44): 32 tall, in a well. */
-.shelf-button {
-  flex: none;
-  box-sizing: border-box;
-  height: 32px;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--kd-radius-control);
-  background: var(--kd-fill-well-strong);
-  box-shadow:
-    inset 0 -1px 0 #0000001a,
-    inset 0 1px 0 #fbf9f42e;
-  font-family: var(--kd-type-text-title-family);
-  font-weight: var(--kd-type-text-title-weight);
-  font-size: var(--kd-type-text-title-size);
-  line-height: var(--kd-type-text-title-line);
-  letter-spacing: var(--kd-type-text-title-tracking);
-  color: var(--kd-ink-primary);
-  white-space: nowrap;
-  cursor: default;
-}
-
-.shelf-button:hover {
-  filter: brightness(1.12);
-}
-
-.shelf-button:active {
-  filter: brightness(0.88);
-}
-
-.shelf-button:disabled {
-  opacity: 0.4;
-  filter: none;
-}
-
 /* The dock tile (930:41289): three 16 px thumbnails, each 4 right and 2
    up from the one behind. */
 .shelf-stack-dock {
@@ -381,7 +345,9 @@
   gap: 4px;
   min-height: 0;
   max-height: 284px;
-  margin: 0;
+  /* A row's own 4 px lie outside, so the files and their buttons
+     line up with the head and the foot. */
+  margin: 0 -4px;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -396,7 +362,7 @@
   gap: 8px;
   box-sizing: border-box;
   min-height: 44px;
-  padding: 6px 8px 6px 4px;
+  padding: 6px 4px;
   border-radius: 10px;
 }
 

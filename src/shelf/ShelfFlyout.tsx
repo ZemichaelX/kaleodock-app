@@ -6,6 +6,7 @@ import { dragOut, ShelfNote, Thumb } from "./FileShelf";
 import { ShelfIcon } from "./ShelfIcon";
 import { shelfNote } from "./types";
 import type { ShelfActions, ShelfView } from "./types";
+import "../notifications/button.css";
 import "./shelf.css";
 
 // The File shelf's flyout (Figma "File shelf flyout" 932:41930), opened by
@@ -67,7 +68,8 @@ export function ShelfFlyout({
       <div className="shelf-flyout-head">
         <ShelfIcon name="tray-add" size={20} />
         <h2 className="shelf-name">File shelf</h2>
-        <span className="shelf-label">{view.count}</span>
+        {/* With files the foot says how many. */}
+        {empty ? <span className="shelf-label">{view.count}</span> : null}
       </div>
       <hr className="shelf-divider" />
       {empty ? (
@@ -87,14 +89,16 @@ export function ShelfFlyout({
                 onDragStart={carry}
                 title={item.name}
               >
-                <span className="shelf-grip" aria-hidden="true">
-                  {carry ? <ShelfIcon name="grip-vertical" /> : null}
-                </span>
                 <Thumb item={item} />
                 <span className="shelf-words">
                   <span className="shelf-name">{item.name}</span>
                   <span className="shelf-detail">{item.detail}</span>
                 </span>
+                {carry ? (
+                  <span className="shelf-grip" aria-hidden="true">
+                    <ShelfIcon name="grip-vertical" />
+                  </span>
+                ) : null}
                 {item.missing ? (
                   <button
                     type="button"
@@ -130,7 +134,7 @@ export function ShelfFlyout({
         <>
           <hr className="shelf-divider" />
           <div className="shelf-foot">
-            <span className="shelf-label shelf-total">{view.summary}</span>
+            <span className="shelf-label shelf-total">{view.items.some((item) => item.missing) ? view.summary : view.total || view.summary}</span>
             <button type="button" className="shelf-button" onClick={actions.clearAll}>
               Clear all
             </button>

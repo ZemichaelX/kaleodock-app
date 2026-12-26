@@ -348,7 +348,8 @@ pub struct ShelfView {
     pub count: String,
     /// "24.9 MB in 4 files" (L's foot): what is there, not what is missing.
     pub total: String,
-    /// "3 files here, 1 missing" (the flyout's foot), or "4 files here".
+    /// "3 files here, 1 missing" (the flyout's foot where one is missing;
+    /// otherwise it has `total`), or "4 files here".
     pub summary: String,
     /// The shelf's own file could be neither read nor set aside, so
     /// nothing is saved while the dock runs: what is parked now is gone

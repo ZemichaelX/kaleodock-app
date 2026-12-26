@@ -108,6 +108,7 @@ The same two rules as the bell's list (docs/notifications.md), since both sit in
 - Only full paths are parked: a drive or a share. No relative paths, no `shell:` names, no device paths.
 - The shelf holds 100 links.
 - A folder can be parked. It says "Folder" and where it is.
+- The flyout says how many files there are once, in its foot, in L's words ("24.9 MB in 4 files", or "3 files here, 1 missing"). The files start where the head does, and the grip that shows while the pointer is on a row stands on the right, before the remove button. "Clear all" is the button Notifications has (`src/notifications/button.css`). Figma has the count twice and the grip in front, which left 28 empty pixels (KD-243).
 - M shows the size under each name; a missing file says "Moved or deleted" there.
 - Empty, every size says "Drop files here" (S beside its three outlines), the dock tile says "Drop files", and the flyout says how files get here. None says "0 files": a count nobody can act on. "Clear all" comes with the first file; an empty L and an empty flyout have no button, and the empty flyout has no foot.
 - Removing a link never touches the file.

@@ -27,6 +27,7 @@ import {
   tauriSwitcherCore,
   tauriSolid,
   tauriTray,
+  tauriUsed,
   tauriWidgetsCore,
   tauriZone,
 } from "./ipc/core";
@@ -35,14 +36,18 @@ import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
+import { Edit } from "./edit/Edit";
+import { tauriDockEditCore, tauriEditPanelCore } from "./edit/core";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
+import { tellUsed } from "./used";
 import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
 import "./styles/wells.css";
+import "./styles/legible.css";
 import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so
@@ -63,9 +68,6 @@ document.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
 
-// Enter in the middle of a Japanese word takes the word, and nothing else.
-keepComposing(window);
-
 const query = new URLSearchParams(window.location.search);
 // The measurement build loads index.html?probe to time hover (see Dock).
 const probe = query.has("probe");
@@ -85,6 +87,14 @@ const license = query.get("view") === "license";
 // The Settings window, made when it is opened
 // (src-tauri/src/settings_window.rs).
 const settings = query.get("view") === "settings";
+
+// Memory goes back 10 s after the last use. A popup or a toast in use is on
+// screen, which the core sees by itself. Before anything else that listens
+// for keys: a key of an unfinished word is a use too.
+if (!popups && !toast) tellUsed(window, tauriUsed, { pointer: widgets || island || license || settings });
+
+// Enter in the middle of a Japanese word takes the word, and nothing else.
+keepComposing(window);
 
 // The measurement build's storms (src/bench/storm.ts).
 startStorm(query.get("storm"), (event, take) => listen(event, take), () => tauriCore.getPlacement());
@@ -126,13 +136,16 @@ function surface() {
         <PageGuard what="search">
           <Search core={tauriSearchCore} />
         </PageGuard>
+        <PageGuard what="edit dock">
+          <Edit core={tauriEditPanelCore} />
+        </PageGuard>
         <PageGuard what="switcher">
           <SwitcherPopup core={tauriSwitcherCore} />
         </PageGuard>
       </>
     );
   }
-  return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
+  return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} edit={tauriDockEditCore} />;
 }
 
 sendFaults(tauriFault);

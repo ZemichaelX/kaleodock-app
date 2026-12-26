@@ -35,3 +35,21 @@ test("the 5.5-hour runs are only in jobs that start with long_memory", () => {
     assert.match(when, /&& inputs\.long_memory \}\}$/, id);
   }
 });
+
+test("every job on a Windows desktop first closes Windows' own messages on the desk", () => {
+  // The build jobs, the file compare and Explorer's tray facts look at no desktop.
+  const without = new Set(["windows", "license-sandbox", "suspend-compare", "windows11-tray-facts"]);
+  const desktop = jobs.filter(({ id, lines }) => !without.has(id) && lines.some((line) => /^ {4}runs-on: windows/.test(line)));
+  assert.ok(desktop.length > 25, `${desktop.length} jobs`);
+  for (const { id, lines } of desktop) {
+    // A job that takes another job's steps (steps: *name) gets the step there.
+    if (lines.some((line) => /^ {4}steps: \*/.test(line))) continue;
+    const checkout = lines.findIndex((line) => line === "      - uses: actions/checkout@v4");
+    const step = lines.findIndex((line) => line === "      - name: Nothing of Windows' own on the desk");
+    assert.ok(checkout >= 0 && step > checkout, `${id}: the step right after the checkout`);
+    assert.ok(
+      lines.slice(checkout + 1, step).every((line) => line.startsWith("        ") || line.startsWith("      #")),
+      `${id}: nothing between the checkout and the step`,
+    );
+  }
+});
