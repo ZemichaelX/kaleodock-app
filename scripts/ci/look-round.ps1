@@ -32,6 +32,11 @@
 # has no icons. Last, the wallpaper changed in four ways, and for each a line
 # that says whether Kaleo read it again, and after how long (KD-460).
 #
+# With -OverIcons, instead: a desktop full of files up to its right edge, so
+# that widgets, dock and Island all lie on icons and their names, with every
+# window minimised. Each of $Scenes in Light and in Dark: the dock there, the
+# dock away with the Island closed, then hovered, then open.
+#
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
 # and in the log as JPEG (KALEO_SHOT, base64 that begins with /9j/).
@@ -42,7 +47,8 @@ param(
     # Which states: the Scenes by name and "desktop", with commas between.
     [string]$Scenes = 'desktop,focus,game,stream,chill,night,code,create',
     [ValidateSet('light', 'dark', 'auto')] [string]$Tone = 'light',
-    [switch]$Beside
+    [switch]$Beside,
+    [switch]$OverIcons
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -233,9 +239,10 @@ function Test-DockAtRest {
     $shadow = Get-ShadowWindow
     -not (Test-DockAway) -and $shadow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($shadow)
 }
-# Right of the desktop's files: resting on one brings up its tip.
+# At the screen's right edge, past the desktop's files: resting on one
+# brings up its tip.
 function Hide-Dock {
-    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.8)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
+    Send-PointerTo ([KaleoCi.Native]::GetSystemMetrics(0) - 3) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.55))
     Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
     Start-Sleep -Milliseconds 500
 }
@@ -338,9 +345,9 @@ function Set-Icons {
     [KaleoCi.LookDesk]::Arrange($icons)
     Start-Sleep -Seconds 2
 }
-function New-DeskFiles {
+function New-DeskFiles([int]$Count) {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
-    foreach ($n in 1..105) {
+    foreach ($n in 1..$Count) {
         $path = Join-Path ([Environment]::GetFolderPath('Desktop')) "$($names[$n % $names.Count]) $n"
         if ($n % 5) { Set-Content -Path "$path.txt" -Value 'A file for the look round.' } else { New-Item -ItemType Directory -Force -Path $path | Out-Null }
     }
@@ -583,6 +590,31 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
     }
 }
 
+# A Scene with all of Kaleo on the desktop's icons and names.
+function Test-OverIcons([string]$Scene, [string]$Tone) {
+    $script:state = "over-icons-$Scene-$Tone"
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    try {
+        Start-State $Scene
+        Step 'dock-and-widgets' {
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Show-Dock
+            Set-Icons
+        }
+        Step 'island-closed' { Hide-Dock; Start-Sleep -Seconds 1 }
+        Step 'island-hovered' { $at = Get-IslandPoint; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+        Step 'island-open' { Open-Island }
+        Send-Escape
+    } catch {
+        Write-NotTaken "$script:state after $script:taken pictures in all" "$_"
+        Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $_" }
+    } finally {
+        Reset-Dock
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+        Write-Host '::endgroup::'
+    }
+}
 # Alt+Tab held, one step on, and let go again without switching.
 function Step-AltTab([string]$Name) {
     Step $Name {
@@ -740,7 +772,8 @@ try {
     Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
     Stop-Dock $script:Dock $first.Process
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
-    New-DeskFiles
+    # 105 leave the right third to the widgets, 165 fill it.
+    New-DeskFiles $(if ($OverIcons) { 165 } else { 105 })
     # The machine's own word about its paging file, in the middle of the
     # screen. Closing it can bring up the settings it speaks of.
     $until = [DateTime]::UtcNow.AddSeconds(8)
@@ -758,6 +791,12 @@ try {
         foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }
         Set-StartSettings 'light'
         Test-Ways
+    } elseif ($OverIcons) {
+        foreach ($one in 'light', 'dark') {
+            Set-StartSettings $one
+            $script:paper = $one
+            foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) { Test-OverIcons $scene $one }
+        }
     } else {
         Set-StartSettings $Tone
         foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) {

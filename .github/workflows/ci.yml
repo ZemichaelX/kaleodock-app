@@ -2067,6 +2067,7 @@ jobs:
           - { name: "dark 2", tone: dark, scenes: "chill,night,code,create" }
           - { name: "Auto, and the four glasses", tone: auto, scenes: "desktop,focus,game,stream,chill,night,code,create" }
           - { name: "beside Windows", tone: light, scenes: beside }
+          - { name: "all of it over icons", tone: icons, scenes: "desktop,focus,chill,night,code" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -2091,7 +2092,7 @@ jobs:
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           $round = @{ Installer = $installer; BenchDir = (Resolve-Path bench-build).Path; OutDir = "$env:RUNNER_TEMP/look-round" }
-          if ($env:SCENES -eq 'beside') { $round.Beside = $true } else { $round.Tone = $env:TONE; $round.Scenes = $env:SCENES }
+          if ($env:SCENES -eq 'beside') { $round.Beside = $true } elseif ($env:TONE -eq 'icons') { $round.OverIcons = $true; $round.Scenes = $env:SCENES } else { $round.Tone = $env:TONE; $round.Scenes = $env:SCENES }
           ./scripts/ci/look-round.ps1 @round
       - uses: actions/upload-artifact@v4
         if: always()
