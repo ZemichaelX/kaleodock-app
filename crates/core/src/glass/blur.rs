@@ -124,6 +124,20 @@ pub fn within(
     before: &[Linear],
     now: &[Linear],
 ) -> Vec<(Linear, Linear)> {
+    beside(area, cell, card, &[], before, now)
+}
+
+/// As [`within`], without the cells any of `pictures` lies over: other
+/// windows' pictures on the card say nothing about its glass (KD-398).
+#[must_use]
+pub fn beside(
+    area: Rect,
+    cell: i32,
+    card: Rect,
+    pictures: &[Rect],
+    before: &[Linear],
+    now: &[Linear],
+) -> Vec<(Linear, Linear)> {
     if cell <= 0 || before.len() != now.len() {
         return Vec::new();
     }
@@ -138,6 +152,12 @@ pub fn within(
             && top >= card.top
             && left + cell <= card.right
             && top + cell <= card.bottom
+            && !pictures.iter().any(|picture| {
+                left < picture.right
+                    && left + cell > picture.left
+                    && top < picture.bottom
+                    && top + cell > picture.top
+            })
     };
     boxes
         .zip(before.iter().zip(now))
@@ -222,6 +242,65 @@ mod tests {
     fn painted(fill: [u8; 4], under: [u8; 3]) -> Linear {
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         cell(over(fill, under.map(f64::from)).map(|c| c.round() as u8))
+    }
+
+    /// Kaleo's Alt+Tab with four windows at 100%, cards and all: what is
+    /// behind it, its glass now, and the windows' pictures.
+    fn switcher(behind: [u8; 3], glass: Linear, picture: [u8; 3]) -> Vec<(Linear, Linear)> {
+        let area = rect(0, 0, 944, 288);
+        let card = rect(0, 24, 944, 249);
+        let pictures: Vec<Rect> = (0..4)
+            .map(|at| rect(24 + 228 * at, 76, 224 + 228 * at, 200))
+            .collect();
+        let (mut before, mut now) = (Vec::new(), Vec::new());
+        for top in (0..288).step_by(16) {
+            for left in (0..944).step_by(16) {
+                let on = |spot: &Rect| {
+                    left + 16 > spot.left
+                        && left < spot.right
+                        && top + 16 > spot.top
+                        && top < spot.bottom
+                };
+                before.push(cell(behind));
+                now.push(if pictures.iter().any(on) {
+                    cell(picture)
+                } else {
+                    glass
+                });
+            }
+        }
+        beside(area, 16, card, &pictures, &before, &now)
+    }
+
+    /// What the switcher shows of other windows never decides, a dark
+    /// terminal on a real blur or a bright page on a black one (KD-398).
+    #[test]
+    fn the_switchers_glass_is_judged_beside_its_pictures() {
+        for dark in [false, true] {
+            let guard = if dark { 71 } else { 0 };
+            let fill = popup_fill(GlassStyle::Clear, dark, guard);
+            let behind = [250; 3];
+            let on_black = painted(fill, [0; 3]);
+            let real = painted(fill, behind);
+            for picture in [[0; 3], on_black.to_rgb(), [250; 3]] {
+                assert_eq!(
+                    judge(fill, &switcher(behind, on_black, picture)),
+                    Blur::Black
+                );
+                assert_eq!(judge(fill, &switcher(behind, real, picture)), Blur::Real);
+            }
+        }
+    }
+
+    /// Looked at before Windows has drawn it, the page behind is still
+    /// there: that is never taken for a black blur.
+    #[test]
+    fn a_card_that_isnt_drawn_yet_is_not_black() {
+        let fill = popup_fill(GlassStyle::Clear, false, 0);
+        for behind in [[250; 3], [90; 3], [0; 3]] {
+            let seen = switcher(behind, cell(behind), behind);
+            assert_ne!(judge(fill, &seen), Blur::Black, "{behind:?}");
+        }
     }
 
     /// `bare` cells of `now` and the rest text or tiles.

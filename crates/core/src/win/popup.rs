@@ -2,6 +2,7 @@
 //! taking focus or showing in Alt+Tab: the window previews and the menus.
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -68,10 +69,27 @@ pub fn place(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
     }
 }
 
+static ON_CHANGE: OnceLock<fn()> = OnceLock::new();
+
+/// `told` is called each time [`show`] or [`hide`] brought a window on or
+/// off the screen, from inside that call: it may only take note. Set once.
+pub fn on_change(told: fn()) {
+    let _ = ON_CHANGE.set(told);
+}
+
+fn changed() {
+    if let Some(told) = ON_CHANGE.get() {
+        told();
+    }
+}
+
 /// Shows `hwnd` without taking focus from the app in front.
 pub fn show(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) }.as_bool();
+    if !was_shown {
+        changed();
+    }
 }
 
 /// Whether `hwnd` is shown, behind its [`veil`] or not.
@@ -85,7 +103,7 @@ pub fn is_shown(hwnd: HWND) -> bool {
 /// it shows one: not while hidden, behind the [`veil`] or without a clip.
 #[must_use]
 pub fn card(hwnd: HWND) -> Option<Rect> {
-    let (width, height, _) = super::backdrop::card(hwnd)?;
+    let (card, _) = super::backdrop::card(hwnd)?;
     if !is_shown(hwnd) {
         return None;
     }
@@ -93,16 +111,19 @@ pub fn card(hwnd: HWND) -> Option<Rect> {
     // SAFETY: `at` is a valid out-pointer; Windows checks the handle.
     unsafe { GetWindowRect(hwnd, &raw mut at) }.ok()?;
     Some(Rect {
-        left: at.left,
-        top: at.top,
-        right: at.left + width,
-        bottom: at.top + height,
+        left: at.left + card.left,
+        top: at.top + card.top,
+        right: at.left + card.right,
+        bottom: at.top + card.bottom,
     })
 }
 
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_HIDE) }.as_bool();
+    if was_shown {
+        changed();
+    }
 }
 
 /// Waits for the desktop to be composed once more, so a window just hidden
@@ -231,12 +252,52 @@ unsafe extern "system" fn deactivate_proc(
 /// ([`blur_behind`]) and its content stop at the card's rounded edge. Call
 /// it again after a resize.
 pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
+    let card = Rect {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    };
+    round_at(hwnd, card, radius);
+}
+
+/// As [`round`], for a card that is only a part of its window: `card` in
+/// the window's own pixels.
+pub fn round_at(hwnd: HWND, card: Rect, radius: i32) {
+    round_region(hwnd, card, radius);
+    // Windows' glass ignores the region: it gets the same shape itself.
+    glass_at(hwnd, card, radius);
+}
+
+/// The window's half of [`round_at`]: what it shows and what takes the
+/// pointer, with the glass left as it is.
+pub fn round_region(hwnd: HWND, card: Rect, radius: i32) {
     let diameter = 2 * radius.max(0);
     // SAFETY: plain values; the region is handed to the window below.
-    let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) };
+    let region = unsafe {
+        CreateRoundRectRgn(
+            card.left,
+            card.top,
+            card.right + 1,
+            card.bottom + 1,
+            diameter,
+            diameter,
+        )
+    };
     set_region(hwnd, region);
-    // Windows' glass ignores the region: it gets the same shape itself.
-    super::backdrop::shape(hwnd, Some((width, height, radius)));
+}
+
+/// The glass's half of [`round_at`]: where the blur behind `hwnd` shows,
+/// for a card that glides to another size inside a region that holds both.
+pub fn glass_at(hwnd: HWND, card: Rect, radius: i32) {
+    super::backdrop::shape(hwnd, Some((card, radius)));
+}
+
+/// Whether the blur behind `hwnd` follows [`glass_at`]. Windows 10's
+/// follows the window's region.
+#[must_use]
+pub fn glass_follows(hwnd: HWND) -> bool {
+    super::backdrop::has(hwnd)
 }
 
 /// Takes the clip off `hwnd` (ours): the whole window shows, and what its
