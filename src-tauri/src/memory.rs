@@ -24,6 +24,9 @@
 //! web views at Low back at Normal, so the next Low is a change for WebView2
 //! and not the level it already has.
 //!
+//! What stands in memory a moment after Low, and what has come back by the
+//! next use, goes to the log ([`crate::at_low`]).
+//!
 //! Nothing polls. One wait runs from the last use. If something is still in
 //! use when it ends ([`Held`]), its end is a use of its own and starts the
 //! next wait; only a mouse button held down, which has no such end, is
@@ -112,8 +115,12 @@ pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
         state.generation.fetch_add(1, Ordering::SeqCst);
         let was_low = state.low.swap(false, Ordering::SeqCst);
         state.entered_from_low.store(was_low, Ordering::SeqCst);
-        if was_low && let Some(dock) = app.get_webview_window(crate::DOCK_LABEL) {
-            set_target(&dock, false);
+        if was_low {
+            #[cfg(windows)]
+            crate::at_low::over();
+            if let Some(dock) = app.get_webview_window(crate::DOCK_LABEL) {
+                set_target(&dock, false);
+            }
         }
         return;
     }
@@ -179,6 +186,8 @@ fn wake<R: Runtime>(app: &AppHandle<R>) {
     if !dock && !others {
         return;
     }
+    #[cfg(windows)]
+    crate::at_low::over();
     for (label, window) in app.webview_windows() {
         let low = if label == crate::DOCK_LABEL {
             dock
@@ -245,6 +254,8 @@ fn go_low<R: Runtime>(app: &AppHandle<R>) {
     // Read by scripts/ci/memory-steps.ps1.
     if low {
         tracing::info!("web views: to Low memory, nothing in use");
+        #[cfg(windows)]
+        crate::at_low::begun(app);
     }
 }
 

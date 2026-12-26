@@ -494,6 +494,24 @@ process far more than this VM's software renderer does. So, from step 3:
   prints one line starting `KALEO-MEMORY-STEPS v1`.
   `scripts/ci/memory-steps.ps1` does the same steps by itself in the
   Performance job, three rounds and once by key alone.
+- **Does it rise again at rest** (KD-406): `memory.ps1 -Rest` leaves the
+  running dock alone for 30 minutes and prints one line a minute: every
+  process with its memory, what it has reserved, its processor time and the
+  pages that came in, and which parts of Kaleo wrote to the log. It
+  changes nothing in the dock and doesn't restart it. The job
+  `memory-rest` runs the same file three times on a finished run's
+  installer: with no widgets, with 21, and with a Focus timer paused.
+- **The app says it too, in its log.** 5 s after the web views went to Low
+  it writes what every process holds, and once more at the next use, with
+  how long it was left alone and how much came back (`src-tauri/src/at_low.rs`). No
+  timer runs between the two.
+- **The figure at 45 s is the least there ever is.** About 19 MB of the
+  130 MB reserved: Low has just emptied the web views, and the pages,
+  graphics and storage processes read 0. The same dock kept from going Low
+  holds 90 to 93 MB. With 7 widgets out on a small screen it went from 53
+  to 71 MB between 45 and 120 s with nobody near it; without widgets it
+  stays at 29 to 33 MB for 5.5 hours. Where it stops with widgets out is
+  not known yet. So 19 MB is never the figure to quote.
 - **CI catches growth at Normal.** The perf job also measures with the trim
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
   the memory at 45 s and the commit after use (the middle reading from 75 to

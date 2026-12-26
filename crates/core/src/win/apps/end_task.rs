@@ -3,19 +3,14 @@
 //! ended at once, as Task Manager's End task does for an app that isn't an
 //! administrator's. Which processes may go is `kaleo_core::end_task`.
 
-use std::collections::HashMap;
-
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, HWND};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::core::{PCWSTR, w};
 
 use super::windows::app_pid;
 use crate::end_task::{Keep, may_end, still_parent};
-use crate::win::processes::created;
+use crate::win::processes::{created, listed};
 
 /// Whether the user turned End task on for the taskbar. Read only, each
 /// time a menu opens: Windows 11 keeps it in `TaskbarDeveloperSettings`;
@@ -68,7 +63,7 @@ pub fn end(windows: &[HWND], own_pid: u32) -> Ended {
     let mut pids: Vec<u32> = windows.iter().map(|&hwnd| app_pid(hwnd)).collect();
     pids.sort_unstable();
     pids.dedup();
-    let processes = processes();
+    let processes = listed();
     let mut ended = Ended {
         found: pids.len(),
         ..Ended::default()
@@ -105,34 +100,6 @@ impl Drop for Owned {
         // SAFETY: the handle is ours and closed only here.
         let _ = unsafe { CloseHandle(self.0) };
     }
-}
-
-/// Every process now: its parent and program file name, by id.
-fn processes() -> HashMap<u32, (u32, String)> {
-    let mut out = HashMap::new();
-    // SAFETY: plain call; the handle is closed by `Owned`.
-    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-        return out;
-    };
-    let snapshot = Owned(snapshot);
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
-        ..Default::default()
-    };
-    // SAFETY: `entry` is a valid, sized entry that outlives the call.
-    let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
-    while more {
-        let end = entry
-            .szExeFile
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(entry.szExeFile.len());
-        let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
-        out.insert(entry.th32ProcessID, (entry.th32ParentProcessID, exe));
-        // SAFETY: as above.
-        more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
-    }
-    out
 }
 
 /// Ends one process. False when Windows doesn't allow it (an

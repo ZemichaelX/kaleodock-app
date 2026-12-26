@@ -59,6 +59,10 @@ on:
         description: "Only this: try a finished run's installer on a PC without WebView2, offline and online. That run's id"
         type: string
         default: ""
+      memory_rest:
+        description: "Only this: is memory level while nobody touches the PC, about 1 hour 50 minutes with a finished run's installer. That run's id"
+        type: string
+        default: ""
       update_only:
         description: "Only this: the whole update from an older build, about 90 minutes"
         type: boolean
@@ -83,7 +87,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.memory_rest && '-memory-rest' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -113,7 +117,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.memory_rest && !inputs.update_only }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -175,7 +179,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.memory_rest && !inputs.update_only }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -287,7 +291,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.memory_rest && !inputs.update_only }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -1332,6 +1336,46 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  memory-rest:
+    # The dock used for a moment and then left alone for half an hour,
+    # three times, read each minute by the owner's own memory.ps1 -Rest
+    # (KD-406). It takes a finished run's installer and builds nothing.
+    name: Memory at rest (run ${{ inputs.memory_rest }}, 3 times 30 min)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.memory_rest != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # The installer, from the run named in memory_rest.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.memory_rest }}
+          github-token: ${{ github.token }}
+      - name: Use it, leave it alone, read it each minute
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-rest.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/memory-rest"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-rest
+          path: ${{ runner.temp }}/memory-rest/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+
   memory-soak-long:
     # The long runs, as long as a hosted runner allows (a job may run 6
     # hours): 5.5 hours left alone and 5.5 hours in use, read every 15
@@ -1745,7 +1789,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.memory_rest && !inputs.update_only }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -2083,6 +2127,15 @@ jobs:
           Write-Host $out
           $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
           if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }
+      # And its half hour at rest, two minutes of it, on the dock that runs.
+      - name: The owner's memory check at rest (memory.ps1 -Rest, shortened)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Rest -NoQuestions -RestFor 2 -StartAfter 20 2>&1 | Out-String
+          Write-Host $out
+          $lines = $out -split "`r?`n"
+          if (-not ($lines -like 'KALEO-MEMORY-REST v1 |*')) { throw 'memory.ps1 -Rest printed no KALEO-MEMORY-REST line' }
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
       - name: Memory step by step, as the owner used it (KD-406)

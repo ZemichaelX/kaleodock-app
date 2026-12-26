@@ -7,6 +7,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::ProcessStatus::{
     K32EnumProcesses, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
 };
@@ -15,6 +18,8 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::core::PWSTR;
+
+use crate::own_memory::{Holds, Role, ours};
 
 /// One process at a look.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +123,58 @@ pub(crate) fn created(pid: u32) -> Option<u64> {
         .map(|(created, _)| created)
 }
 
+/// Every process now: its parent and program file name, by id.
+pub(crate) fn listed() -> HashMap<u32, (u32, String)> {
+    let mut out = HashMap::new();
+    // SAFETY: plain call; the handle is closed by `Process`.
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return out;
+    };
+    let snapshot = Process(snapshot);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `entry` is a valid, sized entry that outlives the call.
+    let mut more = unsafe { Process32FirstW(snapshot.0, &raw mut entry) }.is_ok();
+    while more {
+        let end = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
+        out.insert(entry.th32ProcessID, (entry.th32ParentProcessID, exe));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot.0, &raw mut entry) }.is_ok();
+    }
+    out
+}
+
+/// Kaleo's own processes now, each with when it started and its role, none
+/// for one of `WebView2`'s. One look at every
+/// process's name, so not for the main thread.
+#[must_use]
+pub fn own() -> Vec<(u32, u64, Option<Role>)> {
+    ours(std::process::id(), &listed(), created)
+        .into_iter()
+        .filter_map(|(pid, role)| Some((pid, created(pid)?, role)))
+        .collect()
+}
+
+/// What the process `pid` that started at `started` holds; none if it has
+/// ended, its number given to another or not, or can't be read.
+#[must_use]
+pub fn holds(pid: u32, started: u64) -> Option<Holds> {
+    let process = open(pid)?;
+    times(&process).filter(|&(created, _)| created == started)?;
+    let counters = counters(&process)?;
+    Some(Holds {
+        memory: u64::try_from(counters.PrivateWorkingSetSize).ok()?,
+        reserved: u64::try_from(counters.PrivateUsage).ok()?,
+    })
+}
+
 /// When the process started, and its processor time so far.
 fn times(process: &Process) -> Option<(u64, u64)> {
     let (mut created, mut exited, mut kernel, mut user) = (
@@ -144,6 +201,11 @@ fn times(process: &Process) -> Option<(u64, u64)> {
 
 /// The memory only this process holds, in bytes.
 fn private_bytes(process: &Process) -> Option<u64> {
+    u64::try_from(counters(process)?.PrivateWorkingSetSize).ok()
+}
+
+/// Windows' counts of a process's memory.
+fn counters(process: &Process) -> Option<PROCESS_MEMORY_COUNTERS_EX2> {
     let mut counters = PROCESS_MEMORY_COUNTERS_EX2 {
         cb: u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>()).ok()?,
         ..Default::default()
@@ -157,10 +219,7 @@ fn private_bytes(process: &Process) -> Option<u64> {
             counters.cb,
         )
     };
-    if !read.as_bool() {
-        return None;
-    }
-    u64::try_from(counters.PrivateWorkingSetSize).ok()
+    read.as_bool().then_some(counters)
 }
 
 /// The program a process runs.
@@ -202,6 +261,17 @@ mod tests {
         assert_eq!(second.exe, first.exe);
         assert_eq!(second.bytes, None);
         assert!(second.time >= first.time);
+    }
+
+    #[test]
+    fn what_this_process_holds_is_read_and_one_that_ended_is_not() {
+        let me = std::process::id();
+        let mine = own().into_iter().find(|&(pid, ..)| pid == me).unwrap();
+        assert_eq!(mine.2, Some(Role::Dock));
+        let read = holds(mine.0, mine.1).unwrap();
+        assert!(read.memory > 0 && read.reserved > 0);
+        // As if the number had belonged to a process that started earlier.
+        assert_eq!(holds(me, mine.1 - 1), None);
     }
 
     #[test]

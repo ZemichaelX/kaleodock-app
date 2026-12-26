@@ -20,7 +20,9 @@ use std::time::Instant;
 use kaleo_core::page_crash::{Act, Answer, Reports, Whose, act};
 use tauri::{Manager, Runtime, WebviewWindow};
 use tracing::{debug, error, info, warn};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment8;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2Environment8,
+};
 
 /// The page processes held, and what the recycle ended.
 struct Tracker {
@@ -279,19 +281,31 @@ fn source(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -
     Some(webview2_com::take_pwstr(uri))
 }
 
-/// The environment's page processes now. UI thread.
-pub fn renderer_pids(environment: &ICoreWebView2Environment8) -> Option<Vec<u32>> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER,
-    };
+/// The environment a web view belongs to. UI thread.
+pub fn environment_of(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+) -> Option<ICoreWebView2Environment8> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    use windows::core::Interface;
 
+    // SAFETY: a COM call on the live controller, on the UI thread.
+    let core = unsafe { controller.CoreWebView2() }.ok()?;
+    // SAFETY: as above, on the web view we just obtained.
+    let environment = unsafe { core.cast::<ICoreWebView2_2>().ok()?.Environment() }.ok()?;
+    environment.cast().ok()
+}
+
+/// The environment's processes now, each with its kind. UI thread.
+pub fn process_kinds(
+    environment: &ICoreWebView2Environment8,
+) -> Option<Vec<(u32, COREWEBVIEW2_PROCESS_KIND)>> {
     // SAFETY: a COM call on the live environment, on the UI thread.
     let infos = unsafe { environment.GetProcessInfos() }.ok()?;
     let mut count = 0;
     // SAFETY: on the collection WebView2 just returned; the out pointer is
     // a local.
     unsafe { infos.Count(&raw mut count) }.ok()?;
-    let mut pids = Vec::new();
+    let mut kinds = Vec::new();
     for index in 0..count {
         let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
         // SAFETY: as above, on an item of that collection.
@@ -300,11 +314,21 @@ pub fn renderer_pids(environment: &ICoreWebView2Environment8) -> Option<Vec<u32>
         unsafe { process.ProcessId(&raw mut pid) }.ok()?;
         // SAFETY: as above; the out pointer is a local.
         unsafe { process.Kind(&raw mut kind) }.ok()?;
-        if kind == COREWEBVIEW2_PROCESS_KIND_RENDERER {
-            pids.push(u32::try_from(pid).ok()?);
-        }
+        kinds.push((u32::try_from(pid).ok()?, kind));
     }
-    Some(pids)
+    Some(kinds)
+}
+
+/// The environment's page processes now. UI thread.
+pub fn renderer_pids(environment: &ICoreWebView2Environment8) -> Option<Vec<u32>> {
+    let kinds = process_kinds(environment)?;
+    Some(
+        kinds
+            .into_iter()
+            .filter(|&(_, kind)| kind == COREWEBVIEW2_PROCESS_KIND_RENDERER)
+            .map(|(pid, _)| pid)
+            .collect(),
+    )
 }
 
 /// Takes a handle on every page process not held yet. UI thread.

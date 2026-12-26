@@ -21,6 +21,8 @@ const DOCK_LABEL: &str = "dock";
 mod app;
 #[cfg(windows)]
 mod apps;
+#[cfg(windows)]
+mod at_low;
 #[cfg(all(windows, feature = "bench"))]
 mod bench;
 #[cfg(windows)]

@@ -52,6 +52,7 @@ pub mod on_top;
 pub mod one_read;
 pub mod online;
 pub mod outside;
+pub mod own_memory;
 pub mod page_crash;
 pub mod page_scale;
 pub mod patient;

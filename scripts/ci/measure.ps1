@@ -23,6 +23,7 @@ param(
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\widgets21.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
 function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0, [switch]$Maximised) {
@@ -151,7 +152,7 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
     $row = $null
     try {
         Start-Sleep -Seconds 45
-        $samples = @(Get-MemorySample "$($Prefix)Idle after start-up" $run.Process.Id $clock.Elapsed.TotalSeconds)
+        $samples = @(Get-MemorySample "$($Prefix)45 s after start$(if ($Bench -notmatch 'memory-normal') { ', just emptied' })" $run.Process.Id $clock.Elapsed.TotalSeconds)
         if ($RowUntil) { $row = Start-MemoryRow $samples[0].Breakdown $clock $RowUntil }
         # Used: the pointer rests on each slot along the dock, then a menu.
         $win = Get-DockWindowRect
@@ -312,19 +313,12 @@ $all = @(
     }
 )
 
-# Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
-# L, and Week number at S and M (its L costs nothing more and leaves room
-# for CPU L), Battery at M (the runner has none, so it reads and says
-# so), Keep awake, Recycle Bin, Now playing, Focus timer and Weather at M
-# (Weather reads MET Norway for the city the PC's time zone is named after;
-# the runner's own, UTC, names none and would ask nobody) and Stopwatch at S, 21 in all, from a saved
-# layout, with Focus timer, Now playing, Weather and CPU pinned to the dock
-# too. Once in view, where the clock
-# ticks every second and Memory, CPU and Battery read every two, and once
-# under a maximised window, where the page is hidden and nothing on the
-# desktop should tick (the dock's CPU tile still reads, as it can still be
-# seen). The whole tree stays under the budget and under 1%
-# idle CPU either way.
+# Desktop widgets (step 7): the 21 of widgets21.ps1, from a saved layout.
+# Once in view, where the clock ticks every second and Memory, CPU and
+# Battery read every two, and once under a maximised window, where the page
+# is hidden and nothing on the desktop should tick (the dock's CPU tile
+# still reads, as it can still be seen). The whole tree stays under the
+# budget and under 1% idle CPU either way.
 $widgetsFile = Join-Path $script:DataDir 'settings.json'
 $widgetsWere = Get-Content $widgetsFile -Raw
 $zoneWas = "$(tzutil /g)".Trim()
@@ -332,40 +326,18 @@ try {
     tzutil /s 'Eastern Standard Time'
     if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
     $settings = $widgetsWere | ConvertFrom-Json
-    $layout = [pscustomobject]@{
-        items = @(
-            [pscustomobject]@{ id = 1; kind = 'date'; size = 'S'; x = 24; y = 24 }
-            [pscustomobject]@{ id = 2; kind = 'date'; size = 'M'; x = 204; y = 24 }
-            [pscustomobject]@{ id = 3; kind = 'date'; size = 'L'; x = 564; y = 24 }
-            [pscustomobject]@{ id = 4; kind = 'analogClock'; size = 'S'; x = 24; y = 384 }
-            [pscustomobject]@{ id = 5; kind = 'analogClock'; size = 'M'; x = 204; y = 384 }
-            [pscustomobject]@{ id = 6; kind = 'analogClock'; size = 'L'; x = 924; y = 24 }
-            [pscustomobject]@{ id = 7; kind = 'weekNumber'; size = 'S'; x = 564; y = 384 }
-            [pscustomobject]@{ id = 8; kind = 'weekNumber'; size = 'M'; x = 744; y = 384 }
-            [pscustomobject]@{ id = 9; kind = 'cpu'; size = 'L'; x = 1104; y = 384 }
-            [pscustomobject]@{ id = 10; kind = 'memory'; size = 'S'; x = 1284; y = 24 }
-            [pscustomobject]@{ id = 11; kind = 'memory'; size = 'M'; x = 1464; y = 24 }
-            [pscustomobject]@{ id = 12; kind = 'memory'; size = 'L'; x = 1464; y = 384 }
-            [pscustomobject]@{ id = 13; kind = 'cpu'; size = 'S'; x = 1284; y = 204 }
-            [pscustomobject]@{ id = 14; kind = 'cpu'; size = 'M'; x = 24; y = 744 }
-            [pscustomobject]@{ id = 15; kind = 'battery'; size = 'M'; x = 384; y = 744 }
-            [pscustomobject]@{ id = 16; kind = 'keepAwake'; size = 'M'; x = 744; y = 744 }
-            [pscustomobject]@{ id = 17; kind = 'recycleBin'; size = 'M'; x = 1104; y = 744 }
-            [pscustomobject]@{ id = 18; kind = 'nowPlaying'; size = 'M'; x = 24; y = 564 }
-            [pscustomobject]@{ id = 19; kind = 'focus'; size = 'M'; x = 384; y = 564 }
-            [pscustomobject]@{ id = 20; kind = 'stopwatch'; size = 'S'; x = 744; y = 564 }
-            [pscustomobject]@{ id = 21; kind = 'weather'; size = 'M'; x = 1464; y = 744 }
-        )
-        # Four of them pinned to the dock as well: their tiles read on
-        # their own, also while a maximised window hides the desktop.
-        dock = @(19, 18, 21, 14)
-    }
+    $layout = Get-Widgets21
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
+    # A widget that waits for room isn't drawn, so a small screen makes
+    # these rows too kind: said beside them.
+    $screen = Get-DisplayResolution
+    $desk = "screen $($screen.Width) x $($screen.Height), $(Get-WaitingWidgets) of the 21 waiting for room"
+    Write-Host "KALEO_DESK $desk"
     # One that can't be read is red at the end, after everything else has been
     # measured: in run 51821602055 it took hover and the ten minutes with it.
     $notJudged = @()
@@ -382,6 +354,24 @@ try {
         } catch {
             $notJudged += "$_"
             Write-Host "NOT JUDGED $($case.Label): $_"
+        }
+    }
+    # Ten minutes on, nobody near it: what the pages do by themselves has
+    # brought back some of what Low emptied (KD-406).
+    if (-not $Landing) {
+        $label = '21 widgets on the desktop, 10 minutes after start, never used'
+        try {
+            $run = Start-Dock $dock
+            try {
+                Start-Sleep -Seconds 600
+                $inUseMemory += Get-MemorySample $label $run.Process.Id 600
+            } finally {
+                Stop-Dock $dock $run.Process
+                Start-Sleep -Seconds 2
+            }
+        } catch {
+            $notJudged += "${label}: $_"
+            Write-Host "NOT JUDGED ${label}: $_"
         }
     }
     # What the 21 cost while in view, split. Not held to the budget: these
@@ -666,6 +656,8 @@ $summary = @"
 
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
+Read about 45 s after the start, when the web views have just gone to Low and Windows has taken back what they let go: the least the app ever shows, not what it holds in use or ten minutes on (the memory table below). Not a figure to quote.
+The rows with 21 widgets: $desk.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
 Wakes = context switches of every thread of every process over the same $SampleSeconds s, a second; cycles = the CPU cycles they used. Both are exact, where Windows charges CPU time in 15.6 ms ticks, so a row's Idle CPU % moves in steps of $([math]::Round(1.56 / ($SampleSeconds * [Environment]::ProcessorCount), 3)).
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
@@ -722,7 +714,7 @@ $summary += @"
 
 ### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
 
-Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so here two readings are held against scripts/ci/memory-baseline.json to catch growth: the memory at 45 s and the commit after use, the middle reading from 75 to 105 s in the row below.
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Just emptied" is right after the web views went to Low: the least there ever is. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so here two readings are held against scripts/ci/memory-baseline.json to catch growth: the memory at 45 s and the commit after use, the middle reading from 75 to 105 s in the row below.
 
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
