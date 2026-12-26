@@ -1,0 +1,338 @@
+/* Edit dock (KD-417): a panel of the shared glass (styles/glass.css) with
+   the panels' way on and off the screen (control/ControlCenter.css `.cc`),
+   720 px wide and as tall as whole rows of tiles make it, 460 at most. Its
+   top two rows stay; the tiles scroll. */
+.cc.cc-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 16 px in from the outer edge: 1 less inside the glass's rim. */
+  padding: 15px;
+  border-radius: 24px;
+}
+
+.edit-head,
+.edit-find {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.edit-head {
+  gap: 8px;
+  height: 32px;
+}
+
+.edit-head > h1 {
+  margin: 0;
+  font-family: var(--kd-type-display-s-family);
+  font-size: var(--kd-type-display-s-size);
+  font-weight: var(--kd-type-display-s-weight);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+.edit-place {
+  flex: 1;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
+  /* On the title's own baseline. */
+  line-height: var(--kd-type-display-s-line);
+  padding-top: 2px;
+}
+
+.cc.cc-edit .edit-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: 10px;
+  background-color: var(--kd-fill-well-strong);
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+}
+
+.cc.cc-edit .edit-undo {
+  width: 32px;
+}
+
+.cc.cc-edit .edit-undo[aria-disabled] {
+  background-color: transparent;
+  color: var(--kd-ink-tertiary);
+  opacity: 0.55;
+}
+
+.cc.cc-edit .edit-done {
+  padding: 0 16px;
+  background-color: var(--kd-action-fill);
+  color: var(--kd-action-on);
+}
+
+.edit-find {
+  gap: 12px;
+  height: 40px;
+}
+
+.edit-search {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.edit-search:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -1px;
+}
+
+.edit-search > input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) / var(--kd-type-text-body-line)
+    var(--kd-type-text-body-family);
+}
+
+.edit-search > input::placeholder {
+  color: var(--kd-ink-secondary);
+  opacity: 1;
+}
+
+.edit-segments {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 2px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.edit-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: 9px;
+  color: var(--kd-ink-secondary);
+}
+
+.edit-segment:has(:checked) {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.edit-segment:not(:has(:checked)):hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.edit-segment > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.edit-segment:has(:focus-visible),
+.cc-edit .edit-button:focus-visible,
+.cc-edit .edit-tile:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* The tiles: rows of seven, 80 tall and 4 apart. The list is as tall as
+   whole rows make it and stops on a row, so none is cut. Its bar is More
+   apps' (menu/Menu.css): 3 px, no track, in the panel's own padding. */
+.edit-list {
+  --edit-row: 80px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin: 0 -11px 0 -4px;
+  padding: 0 8px 0 4px;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scroll-snap-type: y proximity;
+}
+
+.edit-list::-webkit-scrollbar {
+  width: 3px;
+}
+
+.edit-list::-webkit-scrollbar-track {
+  background: none;
+}
+
+.edit-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--kd-ink-tertiary);
+}
+
+/* Hits under two names don't end on a whole row: where there are more, the
+   last one fades out in place of being cut. */
+.edit-list[data-more] {
+  mask: linear-gradient(#000 calc(100% - 40px), transparent) no-repeat;
+}
+
+.edit-group > h2 {
+  margin: 0;
+  padding: 0 4px 4px;
+  color: var(--kd-ink-secondary);
+  font: inherit;
+  scroll-snap-align: start;
+}
+
+.edit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 4px;
+}
+
+.cc.cc-edit .edit-tile {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: var(--edit-row);
+  padding: 3px 4px 0;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background-color: transparent;
+  scroll-snap-align: start;
+}
+
+.cc.cc-edit .edit-tile:hover {
+  background-color: var(--kd-fill-well);
+}
+
+/* The icon stands in 44 px. In the dock: a thin ring around it, and a dot
+   on the ring's corner. Not in it: a plus there under the pointer. */
+.edit-art {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+}
+
+.edit-tile[data-in] > .edit-art {
+  border-color: var(--kd-accent-mark);
+}
+
+.edit-dot,
+.edit-plus {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.edit-dot {
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  background: var(--kd-accent-mark);
+}
+
+.edit-plus {
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  background: var(--kd-action-fill);
+  color: var(--kd-action-on);
+  opacity: 0;
+}
+
+.edit-tile:is(:hover, :focus-visible) .edit-plus {
+  opacity: 1;
+}
+
+.edit-icon,
+.edit-well {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.edit-icon {
+  object-fit: contain;
+}
+
+.edit-icon-blank,
+.edit-well {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kd-fill-well);
+}
+
+.edit-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-wrap: balance;
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.edit-none {
+  margin: auto;
+  color: var(--kd-ink-secondary);
+}
+
+/* What is dragged, by the pointer for as long as that is over the panel. */
+.edit-ghost {
+  position: absolute;
+  z-index: 1;
+  margin: -22px 0 0 -22px;
+  padding: 6px;
+  pointer-events: none;
+}
+
+/* Read by Narrator after a change; never seen. */
+.edit-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

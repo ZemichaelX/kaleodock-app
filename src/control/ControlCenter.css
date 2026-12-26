@@ -28,6 +28,8 @@
      shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
   --panel-in: var(--kd-dur-island-new-content-in);
   --panel-out: var(--kd-dur-island-old-content-out);
+  /* A card that changes size while it shows (panelSize.ts). */
+  --panel-glide: var(--kd-dur-dock-placement-change);
   /* It starts 8 px toward the dock, whichever edge that is on. */
   --panel-from-x: 0px;
   --panel-from-y: 8px;
@@ -75,6 +77,16 @@
   width: 296px;
   padding: 0;
   border-radius: 20px;
+}
+
+/* Still invisible, and its look may change before it shows (KD-428): at
+   once, or its colours would still be on their way as it fades in. Start
+   search too, which is no .cc. */
+[data-stage="prepare"],
+[data-stage="prepare"] *,
+[data-stage="prepare"] *::before,
+[data-stage="prepare"] *::after {
+  transition: none !important;
 }
 
 .cc[data-stage="show"] {
@@ -423,6 +435,7 @@
   /* Still a fade, never a pop; no movement. */
   .cc,
   .cc[data-stage] {
+    --panel-glide: 0ms;
     transform: none;
   }
 

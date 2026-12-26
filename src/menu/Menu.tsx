@@ -86,6 +86,12 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   return true;
 }
 
+/** The page has the window this menu is drawn in, not the last popup's. */
+function hasWindow({ width, height }: MenuView): boolean {
+  const scale = window.devicePixelRatio || 1;
+  return Math.abs(window.innerWidth - width / scale) <= 1 && Math.abs(window.innerHeight - height / scale) <= 1;
+}
+
 interface MenuProps {
   core: MenuCore;
 }
@@ -121,17 +127,26 @@ export function Menu({ core }: MenuProps) {
     else element.focus({ preventScroll: true });
   }, [menu]);
 
+  // Painted, and in its own window: in the shorter one of the menu before,
+  // the files give way and the rows below them stand elsewhere (KD-438). If
+  // the window's size never comes, the core reveals the menu as it is.
   useEffect(() => {
     if (!menu) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        void core.menuDrawn(menu.seq);
+    let frame = 0;
+    const report = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          // Else `resize` asks again.
+          if (hasWindow(menu)) void core.menuDrawn(menu.seq);
+        });
       });
-    });
+    };
+    report();
+    window.addEventListener("resize", report);
     return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
+      window.removeEventListener("resize", report);
+      cancelAnimationFrame(frame);
     };
   }, [core, menu]);
 
