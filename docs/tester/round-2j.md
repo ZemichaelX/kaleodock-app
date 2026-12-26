@@ -1121,3 +1121,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - **NOT JUDGED:** Windows says "busy" with the bare desktop in front. The test machine's own terminal lay there. Lane 2 mends the check.
 - Snipping Tool opened no window there, so it stays on the real PC list (KD-405).
 - Green and read for reds only: popup corners, Windows taskbar tile (one case NOT JUDGED: Esc with a menu of the taskbar open), first start, Do Not Disturb.
+
+**26 December, 14:11: site, KD-423's mend 218f442d read, right.** Icons and single lines that the window's edge cuts to under half are left out of that frame and counted; one never judged is red. The bell with too light an ink on purpose is still caught. It was pushed before my word to wait had arrived; the Site Builder is asked to cancel that run until the Spotify run has its machines. Not passed until a whole run is green.
