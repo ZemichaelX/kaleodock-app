@@ -62,19 +62,30 @@ pub enum Word {
 pub type Tell = Arc<dyn Fn(Word) + Send + Sync>;
 
 /// One of the players Windows has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Player {
     pub playing: bool,
+    /// It says neither: it opens or changes, as while it skips.
+    pub between: bool,
     /// The one Windows calls current.
     pub current: bool,
 }
 
+/// The player shown may say it opens or changes for this long before
+/// another one that plays takes its place.
+pub const BETWEEN: Duration = Duration::from_secs(2);
+
 /// Which of the players is shown (KD-420): Windows' current one, unless it
 /// is paused and another plays. `last` is the one shown now: it stays when
-/// the music stops, so that Play goes to the player that was heard.
+/// the music stops, so that Play goes to the player that was heard. It
+/// also stays while it is between two songs, as long as `patient`: a video
+/// that plays beside it must not take its place for a moment at each skip.
 #[must_use]
-pub fn shown(players: &[Player], last: Option<usize>) -> Option<usize> {
+pub fn shown(players: &[Player], last: Option<usize>, patient: bool) -> Option<usize> {
     let last = last.filter(|at| *at < players.len());
+    if patient && last.is_some_and(|at| players[at].between) {
+        return last;
+    }
     let current = players.iter().position(|player| player.current);
     let plays = |at: &usize| players[*at].playing;
     current
@@ -203,25 +214,63 @@ mod tests {
         let players = |playing: &[bool], current: Option<usize>| -> Vec<Player> {
             let player = |(at, playing): (usize, &bool)| Player {
                 playing: *playing,
+                between: false,
                 current: current == Some(at),
             };
             playing.iter().enumerate().map(player).collect()
         };
-        assert_eq!(shown(&[], None), None);
+        assert_eq!(shown(&[], None, true), None);
         // Windows' current one while it plays, whatever was shown.
-        assert_eq!(shown(&players(&[true, true], Some(1)), Some(0)), Some(1));
+        assert_eq!(
+            shown(&players(&[true, true], Some(1)), Some(0), true),
+            Some(1)
+        );
         // It is paused and another plays.
-        assert_eq!(shown(&players(&[false, true], Some(0)), Some(0)), Some(1));
+        assert_eq!(
+            shown(&players(&[false, true], Some(0)), Some(0), true),
+            Some(1)
+        );
         // Two others play: the one shown stays.
         assert_eq!(
-            shown(&players(&[false, true, true], Some(0)), Some(2)),
+            shown(&players(&[false, true, true], Some(0)), Some(2), true),
             Some(2)
         );
         // The music stops: Play goes to the one that was heard.
-        assert_eq!(shown(&players(&[false, false], Some(0)), Some(1)), Some(1));
+        assert_eq!(
+            shown(&players(&[false, false], Some(0)), Some(1), true),
+            Some(1)
+        );
         // It was closed.
-        assert_eq!(shown(&players(&[false, false], Some(0)), None), Some(0));
-        assert_eq!(shown(&players(&[false], None), Some(4)), Some(0));
+        assert_eq!(
+            shown(&players(&[false, false], Some(0)), None, true),
+            Some(0)
+        );
+        assert_eq!(shown(&players(&[false], None), Some(4), true), Some(0));
+    }
+
+    #[test]
+    fn a_player_between_two_songs_keeps_its_place() {
+        let plays = Player {
+            playing: true,
+            ..Player::default()
+        };
+        let between = Player {
+            between: true,
+            ..Player::default()
+        };
+        let current = |player: Player| Player {
+            current: true,
+            ..player
+        };
+        // Spotify skips while a video plays, whichever of the two Windows
+        // calls current meanwhile.
+        assert_eq!(shown(&[current(between), plays], Some(0), true), Some(0));
+        assert_eq!(shown(&[between, current(plays)], Some(0), true), Some(0));
+        // It stays between: the one that plays after all.
+        assert_eq!(shown(&[current(between), plays], Some(0), false), Some(1));
+        // Only the one shown has that right.
+        assert_eq!(shown(&[plays, current(between)], Some(0), true), Some(0));
+        assert_eq!(shown(&[plays, current(between)], None, true), Some(0));
     }
 
     /// A stand-in player: its answer comes after `after`, or never.

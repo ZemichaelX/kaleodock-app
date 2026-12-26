@@ -234,15 +234,17 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
         // Without the media session, a clock for the next timed try; with
         // it, one for the next reading that follows a word, a press or a
         // song's end. Otherwise nothing but Windows' own word.
-        let wait = if media.is_none() {
-            ask_again_after(asked).map(|after| after.saturating_sub(last.elapsed()))
-        } else {
+        let mut players_due = None;
+        let wait = if let Some(media) = &media {
             let now = Instant::now();
-            [reader.follow.due(now), reader.window.due()]
+            players_due = media.again(now);
+            [reader.follow.due(now), reader.window.due(), players_due]
                 .into_iter()
                 .flatten()
                 .min()
                 .map(|at| at.saturating_duration_since(now))
+        } else {
+            ask_again_after(asked).map(|after| after.saturating_sub(last.elapsed()))
         };
         let command = match wait {
             Some(wait) => match commands.recv_timeout(wait) {
@@ -269,6 +271,12 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
             if media.is_some() {
                 reader.refresh(media.as_ref(), true, "at the start");
             }
+        }
+        if players_due.is_some_and(|at| at <= Instant::now())
+            && let Some(media) = &media
+            && look_at_the_players(media)
+        {
+            reader.refresh(Some(media), true, "from another player");
         }
         let Some(command) = command else {
             continue;
@@ -313,6 +321,18 @@ impl Words {
     const fn only_the_position(&self) -> bool {
         self.song + self.playback + self.current + self.players == 0
     }
+}
+
+/// Which player is shown now. Says whether that is another one.
+fn look_at_the_players(media: &Media) -> bool {
+    let another = media.follow();
+    if another {
+        info!(
+            players = media.players(),
+            "now playing: another player is shown"
+        );
+    }
+    another
 }
 
 /// Windows is asked for its players anew, and the watches are set again.
@@ -409,12 +429,8 @@ impl Reader {
         }
         if let Some(media) = media
             && !words.only_the_position()
-            && media.follow()
         {
-            info!(
-                players = media.players(),
-                "now playing: another player is shown"
-            );
+            look_at_the_players(media);
         }
         if words.only_the_position() {
             // Some players say it every second: no cover for it, and no

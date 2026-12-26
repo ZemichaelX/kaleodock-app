@@ -39,8 +39,8 @@ use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 use crate::media::cover::LOOK;
 use crate::media::{
-    ANSWER_WITHIN, Controls, Player, Playing, SILENT_FOR, Tell, Track, Word, answered_within,
-    shown, span_ms,
+    ANSWER_WITHIN, BETWEEN, Controls, Player, Playing, SILENT_FOR, Tell, Track, Word,
+    answered_within, shown, span_ms,
 };
 use crate::moments::{Press, Pressed, Stands, sends};
 use crate::outside;
@@ -111,6 +111,8 @@ pub struct Media {
 struct Players {
     watched: Vec<Watched>,
     shown: Option<Session>,
+    /// Since when the one shown says it opens or changes.
+    between: Option<Instant>,
 }
 
 /// A player and its watches: of the one that is shown the song, play and
@@ -202,9 +204,13 @@ impl Media {
         };
         let stands: Vec<Player> = sessions
             .iter()
-            .map(|session| Player {
-                playing: plays(session),
-                current: current.as_ref() == Some(session),
+            .map(|session| {
+                let status = status_of(session);
+                Player {
+                    playing: status == Some(Status::Playing),
+                    between: matches!(status, Some(Status::Changing | Status::Opened)),
+                    current: current.as_ref() == Some(session),
+                }
             })
             .collect();
         let last = players.shown.as_ref().and_then(|shown| {
@@ -219,7 +225,15 @@ impl Media {
                         .position(|session| source_of(session) == source)
                 })
         });
-        let at = shown(&stands, last);
+        let now = Instant::now();
+        players.between = last
+            .filter(|at| stands[*at].between)
+            .map(|_| players.between.unwrap_or(now));
+        let patient = players.between.is_some_and(|since| now < since + BETWEEN);
+        let at = shown(&stands, last, patient);
+        if at != last {
+            players.between = None;
+        }
         let mut before = std::mem::take(&mut players.watched);
         for (index, session) in sessions.iter().enumerate() {
             let shown = Some(index) == at;
@@ -234,6 +248,15 @@ impl Media {
         let another = now != players.shown;
         players.shown = now;
         another
+    }
+
+    /// When the players have to be looked at again without a word from
+    /// Windows: the one shown says for too long that it opens or changes.
+    /// `None` for no need, and once that was done.
+    #[must_use]
+    pub fn again(&self, now: Instant) -> Option<Instant> {
+        let since = self.players.lock().ok()?.between?;
+        Some(since + BETWEEN).filter(|at| *at > now)
     }
 
     fn watch(&self, session: Session, shown: bool) -> Option<Watched> {
@@ -435,11 +458,11 @@ fn source_of(session: &Session) -> String {
         .unwrap_or_default()
 }
 
-fn plays(session: &Session) -> bool {
+fn status_of(session: &Session) -> Option<Status> {
     session
         .GetPlaybackInfo()
         .and_then(|info| info.PlaybackStatus())
-        .is_ok_and(|status| status == Status::Playing)
+        .ok()
 }
 
 /// What a player says of its song.
