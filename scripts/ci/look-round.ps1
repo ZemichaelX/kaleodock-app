@@ -15,9 +15,9 @@
 # (Windows' own mode set to the same). In each: the start; the dock away and
 # back three times; a light window full of words opened, then a dark one;
 # both closed; Win+D (KD-447: the widgets stay); every window minimised; the
-# wallpaper changed as Windows' Settings does it (in the Desktop
-# first as another program may); the dock away and back; the next Scene and
-# back; the Island hovered, opened, closed.
+# wallpaper changed (KD-460); the dock away and back; the next Scene and
+# back; the Island hovered, opened, closed, and its second pill too where a
+# Scene gives it two.
 #
 # On Auto, which most buyers have, a state is the start, the first time the
 # dock comes back, an app's menu, its previews and the calendar opened from
@@ -29,7 +29,8 @@
 # against, then the same desk and the same Alt+Tab, once as Windows has them
 # and once as Kaleo does, and one picture with the widgets put on icons.
 # Everywhere else they stand top right, where new ones go and the desktop
-# has no icons.
+# has no icons. Last, the wallpaper changed in four ways, and for each a line
+# that says whether Kaleo read it again, and after how long (KD-460).
 #
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
@@ -490,13 +491,21 @@ function Start-State([string]$Scene) {
     }
     Start-LookDock
 }
-function Get-IslandPoint {
+function Get-IslandPoint([switch]$Second) {
     $island = Get-Island
     if ($island -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($island)) { throw 'the Island is not on screen' }
     $rect = Get-WindowRect $island
-    # Left of the middle: with two things on, the Island is two pills and its
+    # Beside the middle: with two things on, the Island is two pills and its
     # middle is the gap between them.
-    return @([int](($rect.Left + $rect.Right) / 2 - 50 * $script:scale), [int]($rect.Top + 20 * $script:scale))
+    $aside = if ($Second) { 50 } else { -50 }
+    return @([int](($rect.Left + $rect.Right) / 2 + $aside * $script:scale), [int]($rect.Top + 20 * $script:scale))
+}
+function Open-Island([switch]$Second) {
+    $since = Get-LogLength
+    $at = Get-IslandPoint -Second:$Second
+    Send-Click $at[0] $at[1]
+    Wait-Until -TimeoutMs 5000 -What "the Island's panel" -Condition { (Read-LogSince $since) -match 'island: panel opened' } | Out-Null
+    Start-Sleep -Milliseconds 1200
 }
 function Send-Escape { [KaleoCi.LookDesk]::Key(0x1B, $false); [KaleoCi.LookDesk]::Key(0x1B, $true); Start-Sleep -Milliseconds 700 }
 function Send-WinD { foreach ($one in @(0x5B, $false), @(0x44, $false), @(0x44, $true), @(0x5B, $true)) { [KaleoCi.LookDesk]::Key($one[0], $one[1]) } }
@@ -558,33 +567,20 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Show-Dock
         }
         # The dock stays on screen while its wallpaper changes under it.
-        $to = $script:own[$Other[$script:paper]]
-        if ($Scene -eq 'desktop') {
-            Step 'wallpaper-changed-by-a-program' {
-                $since = Get-LogLength
-                [KaleoCi.Walls]::Set($to, 4)
-                Start-Sleep -Seconds 4
-                Write-Host "  the dock looked again by itself: $([bool]((Read-LogSince $since) -match 'tone: (a new wallpaper|picked|unchanged)'))"
-            }
-        }
-        Step 'wallpaper-changed' {
-            $since = Get-LogLength
-            if (-not [KaleoCi.LookDesk]::Wallpaper($to)) { throw 'Windows did not take the wallpaper' }
-            Start-Sleep -Seconds 4
-            Write-Host "  the dock looked again: $([bool]((Read-LogSince $since) -match 'tone: (a new wallpaper|picked|unchanged)'))"
-        }
+        Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$script:paper]], 4); Start-Sleep -Seconds 4 }
         Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
         $names = @($Numbers.Keys)
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
         Step "to-$next" { Switch-Scene $next; Show-Dock }
         Step "back-to-$Scene" { Switch-Scene $Scene; Show-Dock }
         Step 'island-hovered' { Hide-Dock; $at = Get-IslandPoint; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
-        Step 'island-open' {
-            $since = Get-LogLength
-            $at = Get-IslandPoint
-            Send-Click $at[0] $at[1]
-            Wait-Until -TimeoutMs 5000 -What "the Island's panel" -Condition { (Read-LogSince $since) -match 'island: panel opened' } | Out-Null
-            Start-Sleep -Milliseconds 1200
+        Step 'island-open' { Open-Island }
+        if ($Scene -in 'desktop', 'focus', 'code', 'create') {
+            Send-Escape
+            Hide-Dock
+            Start-Sleep -Milliseconds 1500
+            Step 'island-second-hovered' { $at = Get-IslandPoint -Second; Send-PointerTo $at[0] $at[1]; Start-Sleep -Milliseconds 1500 }
+            Step 'island-second-open' { Open-Island -Second }
         }
         Step 'island-closed' {
             [KaleoCi.LookDesk]::Key(0x1B, $false)
@@ -655,6 +651,63 @@ function Test-Beside([string]$Tone) {
         Write-Host '::endgroup::'
     }
 }
+# The wallpaper changed in the ways a user or another program has, each with
+# the dock on screen: did Kaleo read it again, and after how long (KD-460)?
+# Judged by the dock's own log, never by the picture.
+function Test-Ways {
+    $script:state = 'wallpaper-ways'
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    $read = 'tone: (a new wallpaper|picked|unchanged)'
+    $slides = Join-Path $desk 'slides'
+    New-Item -ItemType Directory -Force -Path $slides | Out-Null
+    foreach ($one in 'light', 'dark') { Copy-Item $script:own[$one] $slides -Force }
+    $ways = [ordered]@{
+        'nothing changed' = { }
+        'a program (IDesktopWallpaper)' = { [KaleoCi.Walls]::Set($script:own.dark, 4) }
+        "Explorer's Set as desktop background" = {
+            $shell = New-Object -ComObject Shell.Application
+            $shell.Namespace((Split-Path $script:own.light)).ParseName((Split-Path $script:own.light -Leaf)).InvokeVerb('setdesktopwallpaper')
+        }
+        'SystemParametersInfo, told to every window' = { if (-not [KaleoCi.LookDesk]::Wallpaper($script:own.dark)) { throw 'Windows did not take it' } }
+        # Windows refuses it for a moment after the slideshow began.
+        "a slideshow's next picture" = {
+            foreach ($try in 1..20) {
+                try { [KaleoCi.Walls]::NextSlide(); return } catch { if ($try -eq 20) { throw }; Start-Sleep -Milliseconds 250 }
+            }
+        }
+    }
+    try {
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        Start-LookDock
+        Show-Dock
+        Start-Sleep -Seconds 5
+        foreach ($way in $ways.Keys) {
+            $script:said = "$way : not tried to its end"
+            try {
+                if ($way -match 'slideshow') { [KaleoCi.Walls]::SetSlides($slides); Start-Sleep -Seconds 8 }
+                $before = [KaleoCi.Walls]::File()
+                $since = Get-LogLength
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                & $ways[$way]
+                $after = $null
+                while ($watch.ElapsedMilliseconds -lt 15000) {
+                    if ((Read-LogSince $since) -match $read) { $after = $watch.ElapsedMilliseconds; break }
+                    Start-Sleep -Milliseconds 50
+                }
+                $new = [KaleoCi.Walls]::File() -ne $before
+                $script:said = "$way : Windows has another picture: $new. Kaleo read it again: $(if ($null -ne $after) { "yes, after $after ms" } else { 'NO, not within 15 s' })"
+            } catch { $script:said = "$way : $_" }
+            Write-Host "WAY $script:said"
+            Add-Content -Path $sheet -Value "WAY $script:said" -Encoding utf8NoBOM
+            if ($way -ne 'nothing changed') { Step ($way -replace '[^A-Za-z]+', '-').Trim('-').ToLowerInvariant() { Start-Sleep -Milliseconds 500 } }
+            Start-Sleep -Seconds 2
+        }
+    } catch { Write-NotTaken $script:state "$_" } finally {
+        Reset-Dock
+        Write-Host '::endgroup::'
+    }
+}
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
 function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
@@ -713,6 +766,8 @@ try {
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
     if ($Beside) {
         foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }
+        Set-StartSettings 'light'
+        Test-Ways
     } else {
         Set-StartSettings $Tone
         foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) {
