@@ -1394,35 +1394,26 @@ function Write-Desk([string]$When) {
 
 # Alt held, Tab, 2 s, Alt let go: Windows' own Alt+Tab. What was in front
 # just before Alt went up is its switcher, if it opened.
+# Tab a hand's 100 ms after Alt: with 1 ms Windows itself misses 6 of 10
+# after an Alt pressed alone, with Kaleo never installed; with 100 ms none of
+# 20, and none of 20 with Kaleo killed (KD-493).
 function Invoke-WindowsAltTab {
     Key-Down 0x12
     try {
-        Press-Key 0x09
+        Start-Sleep -Milliseconds 100
+        Key-Down 0x09
+        Start-Sleep -Milliseconds 60
+        Key-Up 0x09
         Start-Sleep -Milliseconds 2000
         $script:heldFront = Describe (Get-Front)
     } finally { Key-Up 0x12 }
 }
 
-# On a miss: how the desk stands, the keys Windows had, and a second try.
+# On a miss: how the desk stands, and the keys Windows had.
 function Write-Missed {
+    Write-Host "    in front while Alt was held: $script:heldFront"
     Write-Desk 'after the miss'
     if ($script:watchKeys) { [KaleoCi.PassedKeys]::Take() | Select-Object -Last 20 | ForEach-Object { Write-Host "    keys | $_" } }
-}
-# Which of Windows' own Alt+Tabs brings $To forward: 1, 2, or 0 for neither.
-# After an Alt pressed alone Windows often misses the first by itself, with
-# Kaleo never installed (6 of 10, KD-493), and never the second.
-$script:altTabs = @{}
-function Get-WindowsAltTabThatWorks([string]$Id, [int]$Run, $To) {
-    if (-not $script:altTabs[$Id]) { $script:altTabs[$Id] = @(0, 0, 0) }
-    $right = 0
-    foreach ($try in 1, 2) {
-        Invoke-WindowsAltTab
-        try { Wait-Stable { Test-InFront $To } "Windows' own Alt+Tab" 6000 300; $right = $try; break }
-        catch { Write-Host "    run $Run`: Alt+Tab number $try missed; in front while held: $script:heldFront, afterwards $(Describe (Get-Front))" }
-    }
-    $script:altTabs[$Id][$right]++
-    Write-Host "    run $Run`: $(if ($right) { "right on Windows' $(if ($right -eq 1) { 'first' } else { 'second' }) Alt+Tab" } else { 'both missed' })"
-    return $right
 }
 
 # After a dock that ended by itself or was killed: the watchdog puts the
@@ -1469,13 +1460,9 @@ $scenarios['alt-tab-dead'] = @{
             # Windows waits for a hung hook before it goes on, key by key.
             Start-Sleep -Milliseconds 1500
             Wait-Stable { Test-InFront $b } "ProbeB stays in front, Kaleo $how with its switcher open" 3000 200
-            if ($hangs) {
-                Invoke-WindowsAltTab
-                Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo hung" 6000 300
-            } elseif (-not (Get-WindowsAltTabThatWorks 'alt-tab-dead' $n $a)) {
-                Write-Missed
-                throw "neither the first nor the second of Windows' own Alt+Tabs goes to ProbeA with Kaleo killed"
-            }
+            Invoke-WindowsAltTab
+            try { Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA with Kaleo $how" 6000 300 }
+            catch { Write-Missed; throw }
         } finally {
             if ($hangs) {
                 [void][KaleoCi.Frozen]::NtResumeProcess($process.Handle)
@@ -1517,7 +1504,9 @@ if ($Control -eq 'no-dock') {
             Key-Up 0x12
             Start-Sleep -Milliseconds 1500
             Wait-Stable { Test-InFront $b } 'ProbeB stays in front after an Alt pressed alone' 3000 200
-            [void](Get-WindowsAltTabThatWorks 'alt-tab-bare' $n $a)
+            Invoke-WindowsAltTab
+            try { Wait-Stable { Test-InFront $a } "Windows' own Alt+Tab goes to ProbeA" 6000 300; $script:bareRight++ }
+            catch { Write-Host "    run $n`: missed, no Kaleo here"; Write-Missed }
         }
     }
 }
@@ -2946,6 +2935,7 @@ if ($wanted.Count -eq 0) { throw 'no scenario to run' }
 Write-Host "$($wanted.Count) scenarios: $($wanted -join ', ')"
 $results = [ordered]@{}
 $script:hungNote = @{ 'acted' = 0; 'windows-ignored' = 0 }
+$script:bareRight = 0
 $failed = 0
 
 function Test-DockRuns { $null -ne (Get-DockHwnd) -and -not $script:run.Process.HasExited }
@@ -3024,7 +3014,7 @@ function Invoke-Scenario([string]$Id) {
     if ($script:run -and $faults.Count) { $script:resetFirst = $true }
     $results[$Id] = "$passes/$Runs$(if ($faults.Count) { " FAILED: $($faults -join ', ')" })"
     if ($Id -eq 'hung-app') { $results[$Id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
-    if ($script:altTabs[$Id]) { $results[$Id] += " (right on Windows' first Alt+Tab $($script:altTabs[$Id][1]) times, only on the second $($script:altTabs[$Id][2]), on neither $($script:altTabs[$Id][0]))" }
+    if ($Id -eq 'alt-tab-bare') { $results[$Id] += " (Windows' own Alt+Tab right $($script:bareRight) times)" }
     Write-Host "  $Id`: $($results[$Id])"
     if ($passes -ne $Runs -or $faults.Count) { $script:failed++ }
 }
