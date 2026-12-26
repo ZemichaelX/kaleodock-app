@@ -45,6 +45,44 @@ impl Cells {
     }
 }
 
+/// What is known of where the icons are.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Known {
+    /// Not answered yet, so nothing is covered: a cover that comes with the
+    /// answer is one change, one that goes with it would be a flash.
+    #[default]
+    Asked,
+    /// Windows has never said, and an icon may be anywhere.
+    Silent,
+    /// Where they are, or were when Windows last said.
+    At(Vec<Rect>),
+}
+
+impl Known {
+    /// Windows said where they are, or gave no answer (`None`): the last
+    /// places stand then. `true` if that is news.
+    pub fn hear(&mut self, icons: Option<Vec<Rect>>) -> bool {
+        let next = match (icons, &*self) {
+            (Some(icons), _) => Self::At(icons),
+            (None, Self::At(_)) => return false,
+            (None, _) => Self::Silent,
+        };
+        let news = *self != next;
+        *self = next;
+        news
+    }
+
+    /// For [`behind`].
+    #[must_use]
+    pub fn places(&self) -> Option<&[Rect]> {
+        match self {
+            Self::Asked => Some(&[]),
+            Self::Silent => None,
+            Self::At(icons) => Some(icons),
+        }
+    }
+}
+
 /// Whether one of `icons` lies behind one of `texts`. `None`: Windows didn't
 /// say where they are, so one may.
 #[must_use]
@@ -98,7 +136,25 @@ mod tests {
     }
 
     #[test]
-    fn what_windows_does_not_say_may_be_there() {
-        assert!(behind(None, &[rect(0, 0, 1, 1)]));
+    fn what_windows_never_said_may_be_there() {
+        let text = [rect(0, 0, 1, 1)];
+        let mut known = Known::default();
+        assert!(!behind(known.places(), &text), "asked, and nothing yet");
+        assert!(known.hear(None));
+        assert!(behind(known.places(), &text));
+        assert!(!known.hear(None), "still silent is no news");
+    }
+
+    #[test]
+    fn a_silent_explorer_leaves_the_last_places() {
+        let (left, right) = (rect(0, 0, 10, 10), rect(90, 0, 100, 10));
+        let mut known = Known::default();
+        assert!(known.hear(Some(vec![left])));
+        assert!(!known.hear(None), "no answer changes nothing");
+        assert!(behind(known.places(), &[left]));
+        assert!(!behind(known.places(), &[right]), "and covers nothing more");
+        assert!(!known.hear(Some(vec![left])));
+        assert!(known.hear(Some(vec![])), "hidden is an answer");
+        assert!(!behind(known.places(), &[left]));
     }
 }

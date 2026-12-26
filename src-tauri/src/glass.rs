@@ -182,6 +182,7 @@ mod win {
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
+    use kaleo_core::glass::names::Known;
     use kaleo_core::glass::{
         Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
         Surface, TextLook, ToneChoice, Well, fine_size, frost, together,
@@ -238,9 +239,8 @@ mod win {
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
         widgets: Looks<Vec<InTone>>,
-        /// Where the desktop's icons are; `None` until Windows has said, and
-        /// where it doesn't (KD-462).
-        icons: Option<Vec<Rect>>,
+        /// Where the desktop's icons are, as far as Windows has said (KD-462).
+        icons: Known,
         /// One of their names lies behind the dock's texts, and behind those
         /// of so many widgets.
         dock_backed: bool,
@@ -271,7 +271,7 @@ mod win {
         dock_plain: None,
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
-        icons: None,
+        icons: Known::Asked,
         dock_backed: false,
         widgets_backed: 0,
         thicker: Vec::new(),
@@ -477,7 +477,7 @@ mod win {
                     behind => Some(desk.dock_look(behind, &dock, pictured)),
                 };
                 state.dock_backed = crate::desktop_names::may_be_behind_dock()
-                    && desk.over_names(&state.behind, &dock, pictured, state.icons.as_deref());
+                    && desk.over_names(&state.behind, &dock, pictured, state.icons.places());
             }
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
@@ -575,7 +575,7 @@ mod win {
             });
             let looks = together(&each);
             let pictured = state.picture.is_some();
-            let icons = state.icons.as_deref();
+            let icons = state.icons.places();
             let backed: Vec<bool> = placed
                 .iter()
                 .map(|widget| desk.over_names(&Behind::Wallpaper, widget, pictured, icons))
@@ -613,11 +613,7 @@ mod win {
     /// Windows said where the desktop's icons are, or didn't (`None`).
     /// `true` if that is news.
     pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
-        with(|state| {
-            let news = state.icons != icons;
-            state.icons = icons;
-            news
-        })
+        with(|state| state.icons.hear(icons))
     }
 
     /// Whether the dock covers a name, and how many widgets do.

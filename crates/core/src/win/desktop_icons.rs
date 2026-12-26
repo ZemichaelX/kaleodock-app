@@ -43,8 +43,9 @@ use super::monitor;
 use crate::appbar::Rect;
 use crate::glass::names::Cells;
 
-/// How long an answer is waited for, on this thread alone.
-const LIMIT: Duration = Duration::from_secs(2);
+/// How long an answer is waited for, on this thread alone. Until the first
+/// one, or this, nothing is covered.
+const LIMIT: Duration = Duration::from_secs(1);
 /// A dragged or new icon tells of itself several times; they are one change.
 const SETTLE_MS: u32 = 250;
 /// Without an answer it is asked again after this, so many times.

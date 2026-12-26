@@ -52,8 +52,19 @@ pub fn ask(app: &AppHandle) {
         icons.ask();
         return;
     }
-    let app = app.clone();
-    *icons = Icons::start(Box::new(move |said| heard(&app, said)));
+    let told = app.clone();
+    *icons = Icons::start(Box::new(move |said| heard(&told, said)));
+    if icons.is_none() {
+        // Nobody will answer. Not under the lock: the glass may ask again.
+        drop(icons);
+        heard(
+            app,
+            Said {
+                icons: None,
+                took: std::time::Duration::ZERO,
+            },
+        );
+    }
 }
 
 /// On the watch's own thread.
