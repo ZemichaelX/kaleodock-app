@@ -1430,3 +1430,10 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - New title: "It stays light on your PC". No wide empty box while there are no measured figures.
 - **My miss:** the first two stood in my own pictures and I passed them as right. For the second look: every time in one picture is written the same way, and the room on both sides of a text is compared, on the widest cases (12:58 PM, WED 30 DEC, also at 1366).
 - The privacy sentence is approved. The owner hasn't answered on the titles. CPU and start time are measured by the orchestrator with tonight's try build.
+
+**26 December, 19:32.**
+- **KD-470:** passed in the look round (look-round.md), read, built for Windows without a warning. On the evening branch tonight once its own Checks are green.
+- **KD-469:** a mend is up ([#474](https://github.com/ZemichaelX/kaleodock-app/pull/474)), for tomorrow. It waits for the whole log line from the owner's PC.
+- **KD-454:** [#473](https://github.com/ZemichaelX/kaleodock-app/pull/473), read tomorrow. **KD-448:** [#471](https://github.com/ZemichaelX/kaleodock-app/pull/471), read and drawn tomorrow; Settings goes by the wallpaper's tone (KD-449).
+- **KD-468:** a mend is up too, tomorrow.
+- **The two Island runs of the afternoon (51960916912, 51960852804):** they show the same faults of the check as 51957914611, and a crash of the check itself. None of it counts for or against the app; all four are mended, and the run on the try build judges anew.

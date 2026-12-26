@@ -35,6 +35,13 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 19:32: KD-470's mend, [#472](https://github.com/ZemichaelX/kaleodock-app/pull/472) at 089d466e. PASSED here, NOT JUDGED on Windows
+A window that opens behind the dock while it shows now gives it the look of a reveal: Dark over a dark window, Light over a light one. The milky bar is gone.
+- **How it was judged:** the dock was drawn in its old look over a new window, the mend read that picture as it would read the screen, and the answer was held against a reveal and drawn again. 8 Scenes; Clear, Prism and Frost; windows full of words, flat, with a status bar, with a photo, with few words, and behind half the dock.
+- **Result:** the right tone in 128 of 128. The same amount of glass in 115. In 13 it differs (dark photos get more, five others less); looked at each kind, every text reads.
+- **What it could make worse:** about 0.3 s in the old look over the new window. A single word behind the very middle of the dock isn't found until the next reveal.
+- **NOT SEEN:** the real screen, the pointer on an icon while the window comes, a film behind the dock. The overnight run has four cases on Windows (comes-dark and comes-light, flat and with words), with the pointer on an icon.
+
 ### 26 December, 18:55: an End for the Island's timer (KD-450), lane 4's 426339b2. One change first
 
 28 pictures over desktop icons: hover card and panel, timer alone and beside music, four Scenes in Light and Dark. It fits everywhere and reads.
