@@ -18,6 +18,8 @@
 #              another;
 #   tiles      in the dark tone with the tray down to its glyphs (as on the
 #              owner's PC), each tile opened with the pointer left on it;
+#   menus      File Explorer's tall menu right after the clock's short one,
+#              six times (KD-438): its rows where they end in every frame;
 #   left edge  the dock on the left, 20 crossings of its side;
 #   opening    the notifications panel opened six times while Windows'
 #              answer takes 600 ms and is long, then the Control Center,
@@ -476,6 +478,74 @@ function Test-MenuCorners([string]$Scenario) {
     Test-SurfaceCorners $menu $Scenario
     Send-Keys @(0x1B)
     Start-Sleep -Milliseconds 400
+}
+
+# A tall menu right after a short one, from the screen (KD-438): both are
+# drawn in one window, and a page that hasn't its new size yet has the rows
+# somewhere else. File Explorer's menu opens after the clock's, and every
+# frame of it has to be between what was there before and what it ends as:
+# a row that stands anywhere else for a frame leaves that range.
+function Watch-MenuAfterMenu([int]$N) {
+    $scenario = "a tall menu after a short one, $N"
+    $clock = Get-SteadyButton '^\d{1,2}:\d{2}, '
+    $icon = Get-SteadyButton '^File Explorer'
+    Send-Click $clock.X $clock.Y $true
+    $short = Get-WindowRect (Wait-Shown 'Kaleo Dock menu')
+    Start-Sleep -Milliseconds 500
+    Send-Keys @(0x1B)
+    # Away from the icon: resting on it, its caption would be on the film.
+    Move-Pointer 5 5
+    Start-Sleep -Milliseconds 700
+    $at = Get-LogLength
+    $rec = New-Recorder 0 0 $screenW $screenH 200
+    try {
+        $rec.Start()
+        Start-Sleep -Milliseconds 100
+        Send-Click $icon.X $icon.Y $true
+        $grabbed = $rec.Shots.Count
+        Start-Sleep -Milliseconds 1200
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        $last = $shots.Count - 1
+        $end = Get-PanelBox $shots[$last]
+        if (-not $grabbed -or $last -le $grabbed -or $null -eq $end) { throw "NOT JUDGED: $scenario`: no menu on the film, or no frame from before the press" }
+        if ($end[3] - $end[1] -lt 1.5 * ($short.Bottom - $short.Top)) { throw "NOT JUDGED: $scenario`: $($end[3] - $end[1]) px after $($short.Bottom - $short.Top), not much taller" }
+        $first = $grabbed
+        while ($first -lt $last) {
+            $box = Get-PanelBox $shots[$first]
+            if ($box -and $box[3] - $box[1] -gt 2) { break }
+            $first++
+        }
+        $seen = @($shots[$first..$last] | Where-Object { $_.At - $shots[$first].At -lt 300 }).Count
+        if ($seen -lt 5) { throw "NOT JUDGED: $scenario`: $seen frames of the menu's first 300 ms" }
+        # Inside its rim.
+        $rim = [int](8 * $script:scale)
+        $w = [int][Math]::Floor(($end[2] - $end[0] - 2 * $rim) / $block) * $block
+        $h = [int][Math]::Floor(($end[3] - $end[1] - 2 * $rim) / $block) * $block
+        $look = { param($shot) , [KaleoCi.Watch]::Blocks($shot.Pixels, $rec.Width, $end[0] + $rim - $rec.X, $end[1] + $rim - $rec.Y, $w, $h, $block) }
+        $ground = & $look $shots[$grabbed - 1]
+        $settled = & $look $shots[$last]
+        $crop = @(($end[0] - 20), ($end[1] - 20), ($end[2] + 20), ($end[3] + 20))
+        $worst = 0.0; $wrong = 0; $worstAt = $first
+        for ($i = $first; $i -lt $last; $i++) {
+            $now = & $look $shots[$i]
+            $off = 0.0
+            for ($k = 0; $k -lt $now.Length; $k++) {
+                $off = [Math]::Max($off, [Math]::Max([Math]::Min($ground[$k], $settled[$k]) - $now[$k], $now[$k] - [Math]::Max($ground[$k], $settled[$k])))
+            }
+            if ($off -gt 24) { $wrong++ }
+            if ($off -gt $worst) { $worst = $off; $worstAt = $i }
+        }
+        $log = Read-LogSince $at
+        $took = [regex]::Match($log, '(?m)menus: revealed\b.*\bms=(\d+)').Groups[1].Value
+        if ($log -match 'menus: revealed before the UI answered') { Found 'menu late' $scenario 'its page did not say it was drawn in time' $rec $shots $first $crop }
+        if ($wrong) { Found 'menu jump' $scenario "its rows stand elsewhere in $wrong frames, worst $(($shots[$worstAt].At - $shots[$first].At).ToString('0')) ms after its first (off by $($worst.ToString('0')) of 255)" $rec $shots $worstAt $crop }
+        Note "- $scenario`: $($end[3] - $end[1]) px after $($short.Bottom - $short.Top), $($last - $first + 1) frames at $($rec.Rate().ToString('0')) fps, drawn off by at most $($worst.ToString('0')), on the screen $(if ($took) { "$took ms after it was asked for by the app's log" } else { "after a time this build doesn't log" })"
+        if ($N -eq 1) { Write-Crop $rec $shots[$last] $crop[0] $crop[1] $crop[2] $crop[3] 'menu-after-menu' }
+    } finally { $rec.Dispose() }
+    Send-Keys @(0x1B)
+    Move-Pointer 5 5
+    Start-Sleep -Milliseconds 500
 }
 
 function Set-AppTone([string]$Tone) {
@@ -1443,6 +1513,9 @@ try {
         $script:band = Get-DockWindowRect
         Test-Corners 'corners, dock'
         Test-MenuCorners 'corners, menu'
+        if ($Expect -eq 'clean') {
+            try { for ($n = 1; $n -le 6; $n++) { Watch-MenuAfterMenu $n } } catch { Stopped 'a tall menu after a short one' $_ }
+        }
         # Only an older build's run, where the corners are not judged
         # (-Expect caught), may go on without the cues; this build's never.
         if ($Expect -eq 'caught' -and -not (Test-CueOffered 'KaleoBench.Toast')) {
@@ -1628,6 +1701,7 @@ $groups = [ordered]@{
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
+    'a menu whose rows stand elsewhere at first (KD-438)' = { $_.Kind -like 'menu*' }
     '6. the dock on the wrong edge while it moves' = { $_.Kind -eq 'edge change' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
@@ -1663,7 +1737,8 @@ if ($Expect -eq 'caught') {
     $corners = '5. pale bar at the top corners (KD-007)'
     # 787ee74 knows no edge but the bottom.
     $edges = '6. the dock on the wrong edge while it moves'
-    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $edges -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
+    $menus = 'a menu whose rows stand elsewhere at first (KD-438)'
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $menus -and $_ -ne $edges -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
         exit 1

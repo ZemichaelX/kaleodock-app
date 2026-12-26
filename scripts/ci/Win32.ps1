@@ -427,6 +427,7 @@ function Wait-Menu([long]$Since = -1) {
         }
         throw
     }
+    $script:menuShown = [Diagnostics.Stopwatch]::StartNew()
     $script:menuWindow = Get-MenuWindow
     $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
     return $script:menuItems
@@ -438,44 +439,76 @@ function Open-ContextMenu([int]$X, [int]$Y) {
     return Wait-Menu $since
 }
 
-# Clicks a row of the open menu by name, with the mouse, where the menu
-# shows it: the pointer moves onto the row first, as a hand does. Waits for
-# the menu to close.
-function Invoke-MenuItem([string]$Name) {
-    $row = $script:menuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-    if ($null -eq $row) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
-    # UI Automation can give a just-made menu window's rows where the window
-    # was before it moved into place. Click a row only once UI Automation
-    # puts it inside the menu window as Windows places it.
+# What an app's menu answers for its own rows (src-tauri/src/apps.rs), and a
+# widget's for the two they share (menu.rs). An app's files and tasks answer
+# 100 and up.
+$menuChoices = @{ 'New window' = @(1); 'Pin to dock' = @(2, 10); 'Unpin from dock' = @(3, 11); 'Close window' = @(4); 'End task' = @(8) }
+
+function Get-MenuRow([string]$Name) { Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1 }
+
+# Where a row of the open menu is, once UI Automation puts it inside the
+# menu window as Windows places it and at the same place in two looks. It
+# can give the place in the window as it was for the menu before (KD-437).
+function Wait-MenuRow([string]$Name) {
     $win = Get-WindowRect $script:menuWindow
-    $first = $row.Current.BoundingRectangle
-    $script:menuRow = $row
-    try {
-        Wait-Until -TimeoutMs 2000 -What "menu item '$Name' inside the menu" -Condition {
-            $script:menuRow = Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-            if ($null -eq $script:menuRow) { return $false }
-            $b = $script:menuRow.Current.BoundingRectangle
-            -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
-        } | Out-Null
-    } catch {
-        throw "menu item '$Name' is at $($first) by UI Automation, outside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+    $before = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 2000) {
+        $row = Get-MenuRow $Name
+        $b = if ($row) { $row.Current.BoundingRectangle }
+        $inside = $null -ne $b -and -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
+        if ($inside -and $b -eq $before) { return $b }
+        if ($null -ne $before -and $b -ne $before) { Write-Host "  note: menu item '$Name' was at $before by UI Automation, $($script:menuShown.ElapsedMilliseconds) ms after the menu was there at $b (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
+        $before = $b
+        Start-Sleep -Milliseconds 100
     }
-    $r = $script:menuRow.Current.BoundingRectangle
-    if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
-    $x = [int]($r.X + $r.Width / 2)
-    $y = [int]($r.Y + $r.Height / 2)
-    # Off the screen, the pointer would stop at its edge and click another
-    # row there, without a word (the update path's first run did).
+    throw "menu item '$Name' is at $before by UI Automation, not at rest inside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+}
+
+# Clicks a row of the open menu by name, with the mouse, where the menu
+# shows it: the pointer moves onto the row first, as a hand does. The page
+# gives the keyboard to the row the pointer is on, by what it has drawn and
+# not by UI Automation's places: the click waits for the right one to have
+# it. Waits for the menu to close, and for the app to say it was that row.
+function Invoke-MenuItem([string]$Name) {
+    if ($script:menuItems -notcontains $Name) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
     $left = [KaleoCi.Native]::GetSystemMetrics(76); $top = [KaleoCi.Native]::GetSystemMetrics(77)
-    if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
-        throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+    $on = $null
+    for ($try = 1; $try -le 3; $try++) {
+        $r = Wait-MenuRow $Name
+        $x = [int]($r.X + $r.Width / 2)
+        $y = [int]($r.Y + $r.Height / 2)
+        # Off the screen, the pointer would stop at its edge and click another
+        # row there, without a word (the update path's first run did).
+        if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
+            $win = Get-WindowRect $script:menuWindow
+            throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+        }
+        Move-Pointer $x $y
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 100
+            $on = Get-MenuRows | Where-Object { $_.Current.HasKeyboardFocus } | Select-Object -First 1 | ForEach-Object { $_.Current.Name }
+        } while ($on -ne $Name -and $sw.ElapsedMilliseconds -lt 1000)
+        # No row at all: the menu hasn't the keyboard, and the page can't say.
+        if ($on -eq $Name -or $null -eq $on) { break }
+        Write-Host "  note: UI Automation puts menu item '$Name' at $r, but the page has '$on' there, $($script:menuShown.ElapsedMilliseconds) ms after the menu was there"
     }
-    Move-Pointer $x $y
-    Start-Sleep -Milliseconds 150
+    if ($null -eq $on) { Write-Host "  note: no row of the menu has the keyboard with the pointer on '$Name'; clicked by UI Automation's place alone" }
+    elseif ($on -ne $Name) { throw "the pointer is where UI Automation puts menu item '$Name', and the page has '$on' there" }
+    $since = if (Get-Command Get-LogLength -ErrorAction SilentlyContinue) { Get-LogLength } else { -1 }
     Send-Click $x $y
     Wait-Until -TimeoutMs 3000 -What "the menu closes after '$Name'" -Condition {
         -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
     } | Out-Null
+    if ($since -ge 0 -and $menuChoices.ContainsKey($Name)) {
+        Wait-Until -TimeoutMs 2000 -What "the app's word on which row of the menu was chosen" -Condition {
+            $script:menuChoice = [regex]::Match((Read-LogSince $since), 'menus: closed choice=(\d+)')
+            $script:menuChoice.Success
+        } | Out-Null
+        $choice = [int]$script:menuChoice.Groups[1].Value
+        if ($choice -notin $menuChoices[$Name]) { throw "the click on menu item '$Name' at $x, $y chose another row: $choice, not $($menuChoices[$Name] -join ' or ')" }
+    }
     Move-Pointer 0 0
 }
 
