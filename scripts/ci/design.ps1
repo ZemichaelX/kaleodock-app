@@ -803,8 +803,8 @@ static class App {
     & $csc /nologo /target:winexe "/out:$(Join-Path $work "$name.exe")" /r:System.Windows.Forms.dll $source | Out-Host
 }
 
-# A window in one colour, for the pictures in Kaleo's Alt+Tab, minimised if
-# asked; its icon is all magenta.
+# A window in one colour, for the pictures in Kaleo's Alt+Tab: 640 x 400, of
+# another size ("300x620") or minimised ("min"); its icon is all magenta.
 $swatchIcon = Join-Path $work 'Swatch.ico'
 $bitmap = New-Object Drawing.Bitmap 256, 256
 $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -823,10 +823,13 @@ using System; using System.Drawing; using System.Reflection; using System.Window
 [assembly: AssemblyProduct("Swatch")]
 static class App {
     [STAThread] static void Main(string[] args) {
+        string how = args.Length > 2 ? args[2] : "640x400";
+        bool min = how == "min";
+        string[] size = (min ? "640x400" : how).Split('x');
         Application.Run(new Form {
-            Text = args[0], BackColor = ColorTranslator.FromHtml(args[1]), Width = 640, Height = 400,
+            Text = args[0], BackColor = ColorTranslator.FromHtml(args[1]), Width = int.Parse(size[0]), Height = int.Parse(size[1]),
             StartPosition = FormStartPosition.Manual, Left = 40, Top = 40,
-            WindowState = args.Length > 2 ? FormWindowState.Minimized : FormWindowState.Normal
+            WindowState = min ? FormWindowState.Minimized : FormWindowState.Normal
         });
     }
 }
@@ -1148,7 +1151,8 @@ function Test-BlackBlur {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     # What an earlier start found out about the blur (KD-351).
     $found = Join-Path $script:DataDir 'blur.json'
-    Remove-Item $found -ErrorAction SilentlyContinue
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
+    Remove-Item $found, $doubt -ErrorAction SilentlyContinue
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
     $env:KALEO_CONTROL_SAMPLE = New-ControlSample 'on' 'on' 90 $false $false
@@ -1304,7 +1308,7 @@ function Test-BlackBlur {
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Move-Pointer 0 0
         Stop-Dock $bench $run.Process
-        Remove-Item $found -ErrorAction SilentlyContinue
+        Remove-Item $found, $doubt -ErrorAction SilentlyContinue
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }
@@ -1324,9 +1328,10 @@ function Test-BlackBlurWindows {
     if ($script:blurCheck -like 'blur*') { Write-NotJudged "$script:prefix this machine draws the blur, so none is black"; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $found = Join-Path $script:DataDir 'blur.json'
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
     $licenseFile = Join-Path $script:DataDir 'license.json'
     $black = 'popups: blur stays black so popups are solid'
-    Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+    Remove-Item $found, $doubt, $licenseFile -ErrorAction SilentlyContinue
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     $backdrop = $null
     $exe = $bench
@@ -1403,7 +1408,105 @@ function Test-BlackBlurWindows {
         if ($backdrop) { Stop-Backdrop $backdrop }
         Move-Pointer 0 0
         if ($process) { Stop-Dock $exe $process }
-        Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+        Remove-Item $found, $doubt, $licenseFile -ErrorAction SilentlyContinue
+        Restore-Blur
+    }
+}
+
+# KD-398: Kaleo's Alt+Tab as the first popup of a start on such a PC. Its
+# glass over black was dark titles on near-black, and only a menu, a panel or
+# a tooltip ever looked. Over a white window, in Light (as Auto picks it) and
+# in Dark: it has to turn solid while it is open, soon after it shows, and be
+# solid from its first frame in the next start, before anything else was
+# opened. Where a machine draws the blur, it has to stay glass.
+function Test-BlackBlurSwitcher {
+    Write-Host "== The blur is black: Kaleo's Alt+Tab as the first popup (KD-398)"
+    Set-DisplayScale 100
+    $script:prefix = '100-black-blur-switcher'
+    if (-not $BenchDir) { Write-NotJudged "$script:prefix no bench build given"; return }
+    $real = $script:blurCheck -like 'blur*'
+    if ($real) { Write-NotJudged "$script:prefix this machine draws the blur, so none is black; only that Alt+Tab stays glass is looked at" }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $found = Join-Path $script:DataDir 'blur.json'
+    $doubt = Join-Path $script:DataDir 'blur-doubt'
+    $solidNow = 'popups: blur is black behind Alt\+Tab so it turns solid'
+    $backdrop = $null
+    $run = $null
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    try {
+        $settings = $was | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            $script:prefix = "100-$tone-black-blur-switcher"
+            Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+            Set-Tone $tone
+            Set-KaleoTone $(if ($tone -eq 'dark') { 'dark' } else { 'auto' })
+            $at = Get-LogLength
+            $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+            $backdrop = Start-Backdrop '#FFFFFF'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            try {
+                Open-Switcher 'the first popup'
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                if ($real) {
+                    Start-Sleep -Milliseconds 1500
+                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix a real blur is not taken for a black one"
+                    Assert (-not (Test-Path $doubt)) "$script:prefix and nothing is written down"
+                } else {
+                    Wait-Until -TimeoutMs 3000 -What 'Alt+Tab finding its blur black' -Condition { (Read-LogSince $at) -match $solidNow } | Out-Null
+                    Write-Host "  found $($clock.ElapsedMilliseconds) ms after it showed"
+                    Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix it was found by Alt+Tab alone"
+                    Start-Sleep -Milliseconds 400
+                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, still open"
+                }
+                Save-Popup (Get-SwitcherHwnd) 'a-first'
+            } finally { Close-Switcher }
+            Stop-Dock $bench $run.Process
+            $run = $null
+            if (-not $real) {
+                # The next start, and nothing opened before it either.
+                Assert (Test-Path $doubt) "$script:prefix the doubt is written down"
+                Assert (-not (Test-Path $found)) "$script:prefix but not that the blur stays black: no new glass was tried"
+                $at = Get-LogLength
+                $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+                Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                try {
+                    Open-Switcher 'the first popup of the next start'
+                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, as it shows,"
+                    Start-Sleep -Milliseconds 400
+                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix it was solid from the start"
+                    Save-Popup (Get-SwitcherHwnd) 'b-next-start'
+                } finally { Close-Switcher }
+
+                # A menu still looks: here a new glass doesn't help.
+                $empty = Get-DockEmptyPoint
+                [void](Open-ContextMenu $empty.X $empty.Y)
+                Wait-Until -TimeoutMs 10000 -What 'a menu judging the blur' -Condition { (Read-LogSince $at) -match 'popups: blur stays black so popups are solid' } | Out-Null
+                Assert $true "$script:prefix a menu is still glass and finds out whether a new glass helps"
+                Send-Keys ([byte[]](0x1B))
+                Move-Pointer 0 0
+                Stop-Dock $bench $run.Process
+                $run = $null
+            }
+            Stop-Backdrop $backdrop
+            $backdrop = $null
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|Alt\+Tab|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
+        Move-Pointer 0 0
+        if ($run) { Stop-Dock $bench $run.Process }
+        Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }
 }
@@ -2156,6 +2259,241 @@ function Test-FirstTone {
         }
     }
     Set-DisplayScale 100
+}
+
+# What a small widget's card at ($Left, $Top) shows inside its rim: the
+# middle and the brightest of its pixels. Over the plain dark wallpaper a
+# card in the dark tone is dark with light text, one in the light tone is
+# light, and one that is not drawn yet is the wallpaper. So for glass and
+# for solid cards alike.
+function Get-CardInk([int]$Left, [int]$Top) {
+    $side = 132
+    $bitmap = Get-ScreenBitmap ($Left + 12) ($Top + 12) $side $side
+    $all = for ($y = 0; $y -lt $side; $y += 2) { for ($x = 0; $x -lt $side; $x += 2) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
+    $bitmap.Dispose()
+    $sorted = @($all | Sort-Object)
+    $mid = $sorted[[int]($sorted.Count / 2)]
+    $top = $sorted[$sorted.Count - 1]
+    $ink = if ($mid -ge 100) { 'Light' } elseif ($top -gt 150) { 'Dark' } else { 'not drawn' }
+    return "$ink (middle $mid, brightest $top)"
+}
+
+# One start of the test build with its full tray: the brightness of the
+# dock's glass at each look from the moment the dock is seen and for $Ms,
+# then, once the dock has picked its tone, the ink of the two widgets on
+# the desktop, and what the dock logged. The dock is closed again.
+# The dock is shown over Windows' taskbar, which goes only once the dock
+# has drawn. Until then the taskbar is seen through the clear glass, and a
+# look at the glass measures the taskbar: in this case's first run
+# (51903775679) the first looks of two starts read 170 where the dock's own
+# text was right from the first picture (KD-401). So a look counts only
+# once Windows says its taskbar is off the screen, before and after the
+# look, and not the first such look either: the screen may hold the
+# taskbar a frame longer. The looks before are printed and judge nothing.
+function Watch-StartLooks([string]$Bench, [string]$Shot, [int]$Ms = 5000) {
+    # Only the last line's object leaves this function.
+    Move-Pointer 0 0 | Out-Null
+    $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+    $at = Get-LogLength
+    $run = Start-Dock $Bench 'renderer-limit'
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+    $looks = [System.Collections.Generic.List[object]]::new()
+    $cards = @()
+    try {
+        # When Windows' taskbar was first seen off the screen; -1 until then.
+        $gone = -1
+        $first = $true
+        while ($first -or $watch.ElapsedMilliseconds -lt $Ms) {
+            $at_ms = if ($first) { 0 } else { $watch.ElapsedMilliseconds }
+            $bar = Test-TaskbarVisible
+            $bright = Get-GlassBrightness 1.0
+            $bar = (Test-TaskbarVisible) -or $bar
+            $settled = $gone -ge 0 -and -not $bar
+            if (-not $bar -and $gone -lt 0) { $gone = $at_ms }
+            if ($null -ne $bright) { $looks.Add(@{ Ms = $at_ms; Bright = $bright; Counts = $settled }) }
+            if ($first) {
+                # Every start's first picture: a start that fails has one.
+                Save-Dock "$Shot-a-first" | Out-Null
+                $first = $false
+            } else {
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        Wait-Until -TimeoutMs 10000 -What 'the tone picked' -Condition { ([string](Read-LogSince $at)).Contains('tone: picked') } | Out-Null
+        # This dock's own widgets window: the one before may still be going
+        # (KD-319). It covers the work area; a widget's place is from its
+        # top-left.
+        $mine = [uint32]$run.Process.Id
+        Wait-Until -TimeoutMs 15000 -What 'the widgets window' -Condition {
+            $script:keptInkWidgets = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+            if ($script:keptInkWidgets -eq [IntPtr]::Zero) { return $false }
+            $owner = [uint32]0
+            [void][KaleoCi.Design]::GetWindowThreadProcessId($script:keptInkWidgets, [ref]$owner)
+            $owner -eq $mine -and [KaleoCi.Native]::IsWindowVisible($script:keptInkWidgets)
+        } | Out-Null
+        Start-Sleep -Milliseconds 400
+        $area = Get-WindowRect $script:keptInkWidgets
+        $cards = @((Get-CardInk ($area.Left + 24) ($area.Top + 24)), (Get-CardInk ($area.Left + 204) ($area.Top + 24)))
+        # These two of the long starts only: the rest say it in a line.
+        if ($Ms -ge 5000) {
+            Save-Region $area.Left $area.Top ($area.Left + 384) ($area.Top + 204) "$script:prefix-$Shot-b-widgets" | Out-Null
+            Save-Dock "$Shot-c-at-the-end" | Out-Null
+        }
+    } finally {
+        Stop-Dock $Bench $run.Process | Out-Null
+    }
+    $log = [string](Read-LogSince $at)
+    @($log -split "`n" | Where-Object { $_ -match "tone: |glass: the dock's look|drawn_on_screen" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $tones = [regex]::Matches($log, "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark)")
+    $tone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
+    # A change of ink moves the glass by 100 of 255 and more; nothing else
+    # in these seconds moves it by 30, once Windows' taskbar is gone.
+    $counted = @($looks | Where-Object { $_.Counts })
+    $before = @($looks | Where-Object { -not $_.Counts })
+    $other = @()
+    if ($counted.Count) {
+        $last = $counted[$counted.Count - 1].Bright
+        $other = @($counted | Where-Object { [Math]::Abs($_.Bright - $last) -gt 30 })
+    }
+    $seen = "$($counted.Count) looks with Windows' taskbar gone, brightness $(if ($counted.Count) { "$([int]$counted[0].Bright) at first ($($counted[0].Ms) ms) and $([int]$counted[$counted.Count - 1].Bright) at the end" } else { 'never read' })"
+    if ($other.Count) { $seen += ", $($other.Count) in another ink until $($other[$other.Count - 1].Ms) ms" }
+    if ($before.Count) { $seen += "; $($before.Count) look(s) before that, taskbar still there or only just gone, not judged: $((($before | ForEach-Object { "$([int]$_.Bright) at $($_.Ms) ms" }) -join ', '))" }
+    $seen += "; the widgets: $($cards -join ', ')"
+    return [pscustomobject]@{
+        Looks = $counted.Count
+        Other = $other.Count
+        Seen = $seen
+        Tone = $tone
+        Cards = $cards
+        Started = $log.IndexOf('tone: the dock starts in the ink it picked last time')
+        Drawn = $log.IndexOf('step="drawn_on_screen"')
+        Corrected = $log.Contains('tone: kept ink corrected')
+    }
+}
+
+# The widgets of one start are in the dark tone: a light one fails, one
+# that was not drawn is not judged.
+function Assert-CardsDark($Start, [string]$What) {
+    $light = @($Start.Cards | Where-Object { $_ -like 'Light*' })
+    $missing = @($Start.Cards | Where-Object { $_ -like 'not drawn*' })
+    if ($light.Count -eq 0 -and ($missing.Count -or $Start.Cards.Count -lt 2)) {
+        Write-NotJudged "$script:prefix $What the widgets are in the dock's ink: $($Start.Cards.Count - $missing.Count) of 2 drawn ($($Start.Cards -join ', '))"
+    } else {
+        Assert ($light.Count -eq 0) "$script:prefix $What the widgets are in the dock's ink ($($Start.Cards -join ', '))"
+    }
+}
+
+# KD-357: the dock starts in the ink it picked last time. Until its first
+# look at the wallpaper ended the dock had the ink of Windows' app theme,
+# for about a second where that is not the wallpaper's (run 51843048295:
+# drawn at 749 ms, the wallpaper's ink at 1637 ms). Test-FirstTone can't see
+# it: there Windows' theme is the wallpaper's tone. Here it is the other
+# one, the plain dark wallpaper with Windows' apps in light mode, and two
+# widgets are on the desktop.
+# The first start has no tone.json and writes one; what it showed is
+# printed and not judged, that start is as it always was. From the second
+# start's first picture on the glass must not change, the log must say the
+# dock started in the kept ink before it was drawn, and never that the ink
+# was corrected. The widgets must be in that ink too: their window is
+# being made at the moment the kept ink is handed out, and one that
+# missed it would stay in Windows' theme. That is a matter of timing, so
+# eight more such starts follow. Then, with the dock closed each time:
+# another wallpaper, and a broken file. Neither may be used, and each
+# start writes a good file.
+function Test-KeptInk {
+    $script:prefix = '100-kept-ink'
+    if (-not $BenchDir) { Write-NotJudged "$script:prefix the dock starts in the ink it picked last time: no bench build given"; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $kept = Join-Path $script:DataDir 'tone.json'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $wasWallpaper = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+    $wasLight = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    Write-Host "== The dock starts in the ink it picked last time (KD-357)"
+    Set-DisplayScale 100
+    $settings = $was | ConvertFrom-Json
+    $items = @(
+        [pscustomobject]@{ id = 1; kind = 'date'; size = 'S'; x = 24; y = 24 }
+        [pscustomobject]@{ id = 2; kind = 'cpu'; size = 'S'; x = 204; y = 24 }
+    )
+    $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = $items }) -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    $dark = New-Wallpaper 'dark' -Plain
+    Set-Wallpaper $dark
+    Set-AppTheme 'light'
+    Remove-Item $kept -ErrorAction SilentlyContinue
+    # The runner's terminal is over the top-left, where the widgets are.
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Milliseconds 800
+    try {
+        $first = Watch-StartLooks $bench 'first-start' | Select-Object -Last 1
+        Write-Host "  first start, nothing kept: $($first.Seen)"
+        Assert ($first.Started -lt 0) "$script:prefix a start with no tone.json starts as it always did"
+        Assert ($first.Tone -eq 'Dark') "$script:prefix the first start ends Dark over the dark wallpaper (logged: $($first.Tone))"
+        Assert-CardsDark $first 'at the first start'
+        Assert (Test-Path $kept) "$script:prefix the first start writes tone.json"
+        if (-not (Test-Path $kept)) { return }
+        $text = Get-Content $kept -Raw
+        Write-Host "  tone.json: $($text -replace '\s+', ' ')"
+        $names = @(@('wallpaper-plain', '.bmp', ':\', $env:USERNAME) | Where-Object { $_ -and $text.Contains($_) })
+        Assert ($names.Count -eq 0) "$script:prefix tone.json names no folder and no picture ($($names -join ', '))"
+
+        $second = Watch-StartLooks $bench 'second-start' | Select-Object -Last 1
+        Write-Host "  second start: $($second.Seen)"
+        Assert ($second.Started -ge 0 -and $second.Drawn -ge 0 -and $second.Started -lt $second.Drawn) "$script:prefix the second start takes the kept ink before the dock is drawn"
+        Assert (-not $second.Corrected) "$script:prefix the second start's first look confirms the kept ink"
+        Assert ($second.Tone -eq 'Dark') "$script:prefix the second start ends Dark (logged: $($second.Tone))"
+        if ($second.Looks -lt 10) {
+            Write-NotJudged "$script:prefix the second start's glass keeps one ink once Windows' taskbar is gone: seen $($second.Looks) time(s) in 5 s ($($second.Seen))"
+        } else {
+            Assert ($second.Other -eq 0) "$script:prefix the second start's glass keeps one ink once Windows' taskbar is gone ($($second.Seen))"
+        }
+        Assert-CardsDark $second 'at the second start'
+        # Every start here is warm: the dock has started dozens of times on
+        # this machine, and a runner can't be restarted inside a job.
+        Write-NotJudged "$script:prefix KD-357, lane 4, real PC list: the kept ink on the first start after the machine came up. Every start here is warm; judged on a real PC by two restarts: the first start learns the ink, the second must be right at once"
+        # The pictures prove the mend only where the first start showed the
+        # change of ink it mends.
+        if ($first.Other -eq 0) {
+            Write-NotJudged "$script:prefix the change of ink at a first start was not seen on this machine (its first look ended before the dock was seen), so the second start's pictures alone show no difference"
+        }
+        foreach ($n in 3..10) {
+            $more = Watch-StartLooks $bench "start-$n" 1500 | Select-Object -Last 1
+            Write-Host "  start $n`: $($more.Seen)"
+            Assert ($more.Started -ge 0 -and $more.Started -lt $more.Drawn -and -not $more.Corrected) "$script:prefix start $n takes the kept ink before the dock is drawn, and its first look confirms it"
+            if ($more.Looks -lt 3) {
+                Write-NotJudged "$script:prefix start $n`'s glass keeps one ink once Windows' taskbar is gone: seen $($more.Looks) time(s) ($($more.Seen))"
+            } else {
+                Assert ($more.Other -eq 0) "$script:prefix start $n`'s glass keeps one ink once Windows' taskbar is gone ($($more.Seen))"
+            }
+            Assert-CardsDark $more "at start $n"
+        }
+
+        Set-Wallpaper (New-Wallpaper 'light' -Plain)
+        Set-AppTheme 'dark'
+        $third = Watch-StartLooks $bench 'another-wallpaper' 1500 | Select-Object -Last 1
+        Write-Host "  another wallpaper and theme: $($third.Seen)"
+        Assert ($third.Started -lt 0) "$script:prefix a pick for another wallpaper is not used"
+        Assert ($third.Tone -eq 'Light') "$script:prefix that start ends Light over the light wallpaper (logged: $($third.Tone))"
+        $rewritten = Get-Content $kept -Raw
+        Assert ($rewritten -ne $text -and $rewritten -cmatch '"dark":\s*false') "$script:prefix tone.json holds the new pick"
+
+        Set-Content -Path $kept -Value '{ "pickedFor": { "app"' -Encoding utf8NoBOM
+        $fourth = Watch-StartLooks $bench 'broken-file' 1500 | Select-Object -Last 1
+        Write-Host "  a tone.json cut off: $($fourth.Seen)"
+        Assert ($fourth.Started -lt 0) "$script:prefix a broken tone.json is not used"
+        Assert ($fourth.Tone -eq 'Light') "$script:prefix that start ends Light (logged: $($fourth.Tone))"
+        $mended = $null
+        try { $mended = Get-Content $kept -Raw | ConvertFrom-Json } catch { $mended = $null }
+        Assert ($null -ne $mended -and $mended.dark -eq $false) "$script:prefix that start writes a good tone.json again"
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
+        Set-AppTheme $(if ($wasLight -eq 0) { 'dark' } else { 'light' })
+    }
 }
 
 # The tiles in each state Figma draws (425:22901), from the bench build's
@@ -4022,8 +4360,9 @@ function Test-Search {
 # three Notepads), Filtering ("note" typed) and No match ("qwzx"). Each is
 # closed with Esc before Alt is let go, so nothing switches. Then over a
 # window all white and one all black (KD-344: in Dark over a light window its
-# titles were at 1.4:1), and what its boxes show (KD-345: nothing). Last, more windows than the
-# screen has room for.
+# titles were at 1.4:1), and what its boxes show (KD-345: nothing), each in
+# its window's own shape (KD-418). Last, 19 windows: as wide as the screen
+# allows, and shown before Windows gets the keys.
 function Get-SwitcherHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock switcher') }
 
 function Open-Switcher([string]$What) {
@@ -4055,7 +4394,7 @@ function Save-Switcher([string]$Name) {
     Save-Popup (Get-SwitcherHwnd) $Name
 }
 
-# KD-344: the switcher's titles and its help line at 4.5:1 over a window all
+# KD-344: the switcher's titles and its count ("3 of 9") at 4.5:1 over a window all
 # white and one all black, in the tone it picked for what is behind it: by
 # the dock's own word for its hardest text, and on the glass as drawn.
 function Test-SwitcherOver([string]$Kind, [string]$Colour) {
@@ -4074,9 +4413,9 @@ function Test-SwitcherOver([string]$Kind, [string]$Colour) {
                 Assert ($look.Worst -ge 4.5) "$script:prefix over $Kind`: its hardest text keeps $($look.Worst):1"
                 $r = Get-WindowRect (Get-SwitcherHwnd)
                 $middle = [int](($r.Top + $r.Bottom) / 2)
-                $points = @(@{ X = $r.Left + 6; Y = $middle }, @{ X = $r.Right - 7; Y = $middle }, @{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 6 }, @{ X = $r.Right - 60; Y = $r.Bottom - 20 })
+                $points = @(@{ X = $r.Left + 6; Y = $middle }, @{ X = $r.Right - 7; Y = $middle }, @{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 6 }, @{ X = $r.Right - 60; Y = $r.Bottom - 7 })
                 $seen = foreach ($p in $points) { Get-ScreenColour $p.X $p.Y }
-                foreach ($ink in @{ Name = 'titles'; Colour = $script:ink[$look.Tone] }, @{ Name = 'help line'; Colour = $script:secondInk[$look.Tone] }) {
+                foreach ($ink in @{ Name = 'titles'; Colour = $script:ink[$look.Tone] }, @{ Name = 'count'; Colour = $script:secondInk[$look.Tone] }) {
                     $least = ($seen | ForEach-Object { Get-Contrast $ink.Colour $_ } | Measure-Object -Minimum).Minimum
                     Assert ($least -ge 4.5) "$script:prefix over $Kind`: its $($ink.Name) in $($look.Tone) at $([math]::Round($least, 2)):1 or more on the glass as drawn ($(($seen | ForEach-Object { Format-Colour $_ }) -join ', '))"
                 }
@@ -4087,13 +4426,26 @@ function Test-SwitcherOver([string]$Kind, [string]$Colour) {
 }
 
 # The switcher's box of the window named `$Name`, on the screen: under its
-# title, 200 x 124 (Figma 689:64838). None while the filter leaves it out.
+# icon and title, as kaleo_core::switcher_rows has it. The card says how high
+# the pictures are, the window which shape its own has. A minimised window's
+# box is 16:10. None while the filter leaves it out.
 function Get-SwitcherBox([string]$Name, [double]$Scale) {
     $kind = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
     $card = $Uia::FromHandle((Get-SwitcherHwnd)).FindAll($Tree::Descendants, $kind) | Where-Object { $_.Current.Name -match "^$Name\b" } | Select-Object -First 1
     if (-not $card) { return $null }
     $r = $card.Current.BoundingRectangle
-    [pscustomobject]@{ X = [int]($r.X + 108 * $Scale); Y = [int]($r.Y + 98 * $Scale); Side = [int](90 * $Scale) }
+    $high = $r.Height / $Scale - 44
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Name)
+    $f = Get-FrameBounds $hwnd
+    $own = @((($f.Right - $f.Left) / $Scale), (($f.Bottom - $f.Top) / $Scale))
+    if ([KaleoCi.Native]::IsIconic($hwnd)) { $own = @((1.6 * $high), $high) }
+    $fit = (1.0, ($high / $own[1]), (2 * $high / $own[0]) | Measure-Object -Minimum).Minimum
+    $wide = $own[0] * $fit
+    [pscustomobject]@{
+        X = [int]($r.X + (8 + $wide / 2) * $Scale); Y = [int]($r.Y + (36 + $high / 2) * $Scale)
+        Width = [int]($wide * $Scale); Height = [int]($own[1] * $fit * $Scale); High = $high
+        Card = $r; Expected = [math]::Max(148, $wide + 16) * $Scale
+    }
 }
 
 function Test-Near([Drawing.Color]$Seen, [string]$Wanted) {
@@ -4110,18 +4462,28 @@ function Test-SwitcherPictures([double]$Scale) {
         $windows += Start-Process $exe -ArgumentList 'Red', '#C83232' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Blue', '#2850C8' -PassThru
         $windows += Start-Process $exe -ArgumentList 'Away', '#2E9E5B', 'min' -PassThru
-        [void](Wait-Button '^Swatch, 3 windows')
+        $windows += Start-Process $exe -ArgumentList 'Tall', '#C8A032', '300x620' -PassThru
+        $windows += Start-Process $exe -ArgumentList 'Wide', '#32A0A0', '780x260' -PassThru
+        [void](Wait-Button '^Swatch, 5 windows')
         Start-Sleep -Milliseconds 1500 # its icon
         try {
             Open-Switcher 'the pictures'
             Start-Sleep -Milliseconds 600
-            foreach ($w in @{ Name = 'Red'; Colour = '#C83232' }, @{ Name = 'Blue'; Colour = '#2850C8' }) {
+            foreach ($w in @{ Name = 'Red'; Colour = '#C83232' }, @{ Name = 'Blue'; Colour = '#2850C8' }, @{ Name = 'Tall'; Colour = '#C8A032' }, @{ Name = 'Wide'; Colour = '#32A0A0' }) {
                 $box = Get-SwitcherBox $w.Name $Scale
                 Assert ($null -ne $box) "$script:prefix pictures: a card for $($w.Name)"
                 if (-not $box) { continue }
-                foreach ($x in ($box.X - $box.Side / 2), $box.X, ($box.X + $box.Side / 2)) {
+                Assert ([math]::Abs($box.Card.Width - $box.Expected) -le 3) "$script:prefix pictures: $($w.Name)'s card has its window's shape ($([int]$box.Card.Width) wide, $([int]$box.Expected) expected with pictures $([int]$box.High) high)"
+                # Near its left and right edge, and past them: whole, at the
+                # left under its icon, and no wider than it is.
+                $half = [int]($box.Width / 2)
+                foreach ($x in ($box.X - $half + 6), $box.X, ($box.X + $half - 6)) {
                     $seen = Get-ScreenColour ([int]$x) $box.Y
                     Assert (Test-Near $seen $w.Colour) "$script:prefix pictures: $($w.Name)'s box shows its window, $($w.Colour) ($(Format-Colour $seen) at $([int]$x),$($box.Y))"
+                }
+                foreach ($x in ($box.X - $half - 5), ($box.X + $half + 5)) {
+                    $seen = Get-ScreenColour ([int]$x) $box.Y
+                    Assert (-not (Test-Near $seen $w.Colour)) "$script:prefix pictures: and nothing of $($w.Name) beside it ($(Format-Colour $seen) at $([int]$x),$($box.Y))"
                 }
             }
             $box = Get-SwitcherBox 'Away' $Scale
@@ -4132,7 +4494,7 @@ function Test-SwitcherPictures([double]$Scale) {
                     $seen = Get-ScreenColour $at[0] $at[1]
                     Assert (Test-Near $seen '#FF00FF') "$script:prefix pictures: the minimised window's box holds its icon, large ($(Format-Colour $seen) at $($at -join ','))"
                 }
-                $seen = Get-ScreenColour ($box.X - $box.Side) $box.Y
+                $seen = Get-ScreenColour ([int]($box.X - $box.Width * 0.4)) $box.Y
                 Assert (-not (Test-Near $seen '#FF00FF') -and -not (Test-Near $seen '#2E9E5B')) "$script:prefix pictures: and nothing beside it ($(Format-Colour $seen))"
             }
             Save-Popup (Get-SwitcherHwnd) 'e-pictures'
@@ -4145,7 +4507,7 @@ function Test-SwitcherPictures([double]$Scale) {
             if ($box) {
                 $seen = Get-ScreenColour $box.X $box.Y
                 Assert (Test-Near $seen '#2850C8') "$script:prefix pictures: Blue's picture is in its card's new place ($(Format-Colour $seen))"
-                $seen = Get-ScreenColour ($box.X + [int](228 * $Scale)) $box.Y
+                $seen = Get-ScreenColour ([int]($box.X + $box.Card.Width + 12 * $Scale)) $box.Y
                 Assert (-not (Test-Near $seen '#C83232') -and -not (Test-Near $seen '#2850C8')) "$script:prefix pictures: and no other is left beside it ($(Format-Colour $seen))"
             }
             Save-Popup (Get-SwitcherHwnd) 'f-pictures-filtered'
@@ -4153,23 +4515,28 @@ function Test-SwitcherPictures([double]$Scale) {
     } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
 
-# More windows than fit: the card stays on the screen, whole, and the
+# 19 windows, more than some screens have room for: shown in time (KD-358:
+# Windows gets the keys after 250 ms), the card on the screen, whole, and the
 # chosen window in it, with its picture.
 function Test-SwitcherMany([double]$Scale) {
     $exe = Join-Path $work 'Swatch.exe'
     $windows = @()
     try {
-        $windows = 1..18 | ForEach-Object { Start-Process $exe -ArgumentList "Many$_", '#2E9E5B' -PassThru }
-        [void](Wait-Button '^Swatch, 18 windows' 20000)
+        $windows = 1..19 | ForEach-Object { Start-Process $exe -ArgumentList "Many$_", '#2E9E5B' -PassThru }
+        [void](Wait-Button '^Swatch, 19 windows' 20000)
         try {
             $since = Get-LogLength
-            Open-Switcher 'more windows than fit'
+            Open-Switcher 'nineteen windows'
+            $shown = if ((Read-LogSince $since) -match 'Alt\+Tab shown.*? shown_ms=(\d+)') { [int]$Matches[1] }
+            Assert ($null -ne $shown -and $shown -lt 250) "$script:prefix many: on screen within the 250 ms ($shown ms)"
             1..15 | ForEach-Object { Send-Keys ([byte[]](0x09)); Start-Sleep -Milliseconds 60 }
             Start-Sleep -Milliseconds 600
             Assert (-not ((Read-LogSince $since) -match 'Alt\+Tab went to Windows')) "$script:prefix many: Kaleo's own switcher kept the keys"
             $hwnd = Get-SwitcherHwnd
             $r = Get-WindowRect $hwnd
             $area = Get-WorkArea
+            $limit = [math]::Min(1680, ($area.Right - $area.Left) / $Scale - 96) * $Scale
+            Assert ($r.Right - $r.Left -le $limit + 2) "$script:prefix many: and no wider than it may be ($($r.Right - $r.Left) of $([int]$limit))"
             Assert ($r.Top -gt $area.Top -and $r.Bottom -lt $area.Bottom) "$script:prefix many: the card is on the screen with room over and under it ($($r.Top) to $($r.Bottom) in $($area.Top) to $($area.Bottom))"
             $selected = New-Object Windows.Automation.PropertyCondition([Windows.Automation.SelectionItemPattern]::IsSelectedProperty, $true)
             $chosen = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $selected)
@@ -4177,7 +4544,7 @@ function Test-SwitcherMany([double]$Scale) {
             if ($chosen) {
                 $c = $chosen.Current.BoundingRectangle
                 Assert ($c.Top -ge $r.Top -and $c.Bottom -le $r.Bottom) "$script:prefix many: and in sight ($([int]$c.Top) to $([int]$c.Bottom))"
-                $seen = Get-ScreenColour ([int]($c.X + 108 * $Scale)) ([int]($c.Y + 98 * $Scale))
+                $seen = Get-ScreenColour ([int]($c.X + $c.Width / 2)) ([int]($c.Y + $c.Height / 2 + 14 * $Scale))
                 Assert (Test-Near $seen '#2E9E5B') "$script:prefix many: with its picture ($(Format-Colour $seen))"
             }
             Save-Popup $hwnd 'g-many'
@@ -5023,10 +5390,13 @@ try {
     Save-Looks
     Test-FirstTone
     Save-Looks
+    Test-KeptInk
+    Save-Looks
     Test-PopupTone
     Save-Looks
     Test-BlackBlur
     Test-BlackBlurWindows
+    Test-BlackBlurSwitcher
     Save-Looks
     Test-IslandTone
     Save-Looks

@@ -7,6 +7,12 @@
 //! Windows build and the graphics adapters with their drivers. While all of
 //! it is the same, the popups are solid from the first one on. Once any of it
 //! changed, the blur may have come right, and it is judged anew.
+//!
+//! Beside it a doubt (KD-398): the blur was black here once, if only until
+//! its glass was made anew. Then the popups that can't be judged before they
+//! are read, Kaleo's Alt+Tab and the previews, are solid from the start until
+//! another popup's blur is seen to be real. It outlives a new version of the
+//! app, and is gone once the blur is real without a new glass.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +20,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "blur.json";
+/// There and empty while there is a doubt.
+const DOUBT: &str = "blur-doubt";
 
 /// What a finding holds for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +83,34 @@ pub fn forget(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether the blur was black here once.
+#[must_use]
+pub fn doubted(dir: &Path) -> bool {
+    dir.join(DOUBT).exists()
+}
+
+/// The blur was black here.
+///
+/// # Errors
+/// The file can't be written: the next start doesn't know.
+pub fn doubt(dir: &Path) -> io::Result<()> {
+    if doubted(dir) {
+        return Ok(());
+    }
+    taskbar_guard::atomic::write(&dir.join(DOUBT), b"")
+}
+
+/// The blur is real here without a new glass.
+///
+/// # Errors
+/// The file is there and can't be deleted.
+pub fn trust(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_file(dir.join(DOUBT)) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +158,20 @@ mod tests {
         std::fs::write(file(dir.path()), "{")?;
         assert_eq!(kept(dir.path(), here), Kept::Outdated);
         Ok(())
+    }
+
+    #[test]
+    fn a_doubt_outlives_a_finding_that_no_longer_holds() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(!doubted(dir.path()));
+        doubt(dir.path())?;
+        doubt(dir.path())?;
+        keep(dir.path(), &here())?;
+        forget(dir.path())?;
+        assert!(doubted(dir.path()));
+        trust(dir.path())?;
+        assert!(!doubted(dir.path()));
+        trust(dir.path())
     }
 
     /// Asking for the driver costs a little: not on a PC with a real blur.

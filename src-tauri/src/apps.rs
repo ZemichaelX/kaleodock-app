@@ -92,6 +92,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
+                crate::switcher::apps_changed();
             }
         }),
         icons: Box::new(|icons| {
@@ -297,6 +298,8 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         return;
     };
     let key = key.to_owned();
+    // The dock stays while this waits.
+    let _asking = crate::menu::asking();
     let Some(Some(menu)) = service.ask(|reply| Command::Menu(key, reply), MENU_WAIT) else {
         return;
     };

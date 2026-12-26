@@ -51,6 +51,7 @@ import type {
   ControlView_Serialize as ControlView,
   PanelOpener,
   PageFit,
+  PanelFrame,
   PanelView,
   PxRect,
   RadioTile,
@@ -120,6 +121,7 @@ export type {
   ControlView,
   PanelOpener,
   PageFit,
+  PanelFrame,
   PanelView,
   PxRect,
   RadioTile,
@@ -348,8 +350,12 @@ export interface ControlCore extends IconCore {
   onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
   getControl: () => Promise<ControlView | null>;
   onControl: (listener: (control: ControlView | null) => void) => Promise<() => void>;
-  /** Panel `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
-  panelDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /**
+   * Panel `seq` is laid out at this size (CSS px): the core places and
+   * shows it. For a size that changed while it shows, `glide` is how many
+   * ms the page takes to get there; it starts once this has answered.
+   */
+  panelDrawn: (seq: number, width: number, height: number, glide: number) => Promise<void>;
   /** Esc: the panel closes. */
   closePanel: (seq: number) => Promise<void>;
   /** Panel `seq` has faded out (stage `leave`): its window can go. */
@@ -417,6 +423,12 @@ export interface SwitcherCore {
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
   /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
   switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
+  /** The pointer moved on the card of window `id`, or pressed it (`down`): the core chooses it once the pointer has really moved. */
+  pointSwitcher: (id: string, down: boolean) => Promise<void>;
+  /** The card of window `id` was clicked: it comes forward. */
+  chooseInSwitcher: (id: string) => Promise<void>;
+  /** The close button of window `id`: its card goes once it has closed. */
+  closeInSwitcher: (id: string) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -608,6 +620,9 @@ export const tauriSwitcherCore: SwitcherCore = {
       listener(event.payload);
     }),
   switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
+  pointSwitcher: (id, down) => commands.pointSwitcher(id, down),
+  chooseInSwitcher: (id) => commands.chooseInSwitcher(id),
+  closeInSwitcher: (id) => commands.closeInSwitcher(id),
 };
 
 export const tauriTray: TrayCore = {
@@ -781,7 +796,7 @@ export const tauriControlCore: ControlCore = {
     events.controlChanged.listen((event) => {
       listener(event.payload);
     }),
-  panelDrawn: (seq, width, height) => commands.panelDrawn(seq, width, height),
+  panelDrawn: (seq, width, height, glide) => commands.panelDrawn(seq, width, height, glide),
   closePanel: (seq) => commands.closePanel(seq),
   panelLeft: (seq) => commands.panelLeft(seq),
   setRadio: (radio, on) => commands.setRadio(radio, on),
@@ -798,6 +813,11 @@ export const tauriControlCore: ControlCore = {
 /** For the log: this part of a page couldn't be drawn. */
 export const tauriFault = (what: string, why: string): void => {
   void commands.pageFault(what, why);
+};
+
+/** The user is using this page (src/used.ts). */
+export const tauriUsed = (): void => {
+  void commands.pageUsed();
 };
 
 /** The core's copies of what widgets keep (src/widgets/local/saved.ts). */

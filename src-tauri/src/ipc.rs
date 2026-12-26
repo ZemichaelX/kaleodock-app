@@ -1170,6 +1170,21 @@ pub struct PanelView {
     pub room: Option<u32>,
     /// The most width it may take, in DIP, as `room` is for its height.
     pub across: Option<u32>,
+    /// The window it is drawn in. `None` is for a page drawn without one.
+    pub frame: Option<PanelFrame>,
+}
+
+/// The window an open panel is drawn in, in physical pixels. It takes the
+/// room beside the dock and stays still while the panel is open: only the
+/// card in it changes size, from its edge at the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelFrame {
+    /// The window's height.
+    pub height: u32,
+    /// How far the card's bottom edge stays above the window's, less where
+    /// the card needs that room itself.
+    pub foot: u32,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it
@@ -1325,15 +1340,17 @@ fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     }
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-/// placed and shown.
+/// The UI laid panel `seq` out at `width` x `height` DIP: its card is
+/// placed and shown. One that changed while it shows glides there over
+/// `glide` ms (0: at once), and the page starts to draw the glide when this
+/// has returned: the window has room for it by then.
 #[tauri::command]
 #[specta::specta]
-fn panel_drawn(seq: u32, width: f64, height: f64) {
+fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32) {
     #[cfg(windows)]
-    crate::panel::drawn(seq, width, height);
+    crate::panel::drawn(seq, width, height, glide);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, glide);
 }
 
 /// Panel `seq` faded out (`leave`): its window goes.
@@ -1685,6 +1702,18 @@ pub struct SwitcherItem {
     /// Windows draws the window's live picture in the box left for it.
     /// Otherwise (it is minimised) the box holds the icon, large.
     pub picture: bool,
+    /// That box, in DIP, in the window's own shape.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A row of the switcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherRow {
+    /// Where its first window is among those the filter lets through.
+    pub from: u32,
+    pub windows: Vec<SwitcherItem>,
 }
 
 /// The box the switcher's UI left for the picture of window `id`, in DIP
@@ -1704,17 +1733,24 @@ pub struct SwitcherBox {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
-    /// How many rows of windows the screen has room for.
-    pub rows: u32,
     pub seq: u32,
-    /// The windows the filter lets through, most recent first.
-    pub windows: Vec<SwitcherItem>,
-    /// Where the selection is in `windows`.
+    /// The rows in view, of the windows the filter lets through, most recent
+    /// first (`kaleo_core::switcher_rows`).
+    pub rows: Vec<SwitcherRow>,
+    /// How many windows the filter lets through.
+    pub count: u32,
+    /// Where the selection is among them.
     pub selected: u32,
+    /// The pointer chose it: it moved, and no key has since.
+    pub pointed: bool,
     /// What was typed while Alt is held.
     pub filter: String,
     /// How many windows are open, filtered or not.
     pub total: u32,
+    /// The card's width, in DIP.
+    pub width: u32,
+    /// The pictures' height: one that is lower stands in the middle of it.
+    pub picture: u32,
     pub look: GlassLook,
 }
 
@@ -1731,6 +1767,41 @@ fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
     let _ = (seq, width, height, boxes);
+}
+
+/// The pointer moved on the switcher's card of window `id`, or pressed it
+/// (`down`). The core chooses it once the pointer has really moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn point_switcher(id: String, down: bool) {
+    #[cfg(windows)]
+    crate::switcher::point(&id, down);
+    #[cfg(not(windows))]
+    let _ = (id, down);
+}
+
+/// The switcher's card of window `id` was clicked: it comes forward.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn choose_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::press(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The close button on the switcher's card of window `id`. The switcher
+/// stays open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_in_switcher(id: String) {
+    #[cfg(windows)]
+    crate::switcher::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -7893,6 +7964,15 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::dock::pointer(&app, active);
 }
 
+/// The user is using this page (`src/used.ts`): a key, a press, the wheel or
+/// the pointer moving over it. Memory goes back 10 s after the last use.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_used<R: Runtime>(app: AppHandle<R>) {
+    crate::memory::used(&app);
+}
+
 /// What the dock draws beyond its glass, into the room for magnified
 /// icons: the window shows and takes the pointer only there and on the
 /// glass, so a click in the clear room above the icons reaches the window
@@ -8170,6 +8250,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_icons,
         search_choose,
         switcher_drawn,
+        point_switcher,
+        choose_in_switcher,
+        close_in_switcher,
         open_tray_tile,
         open_bell,
         open_shelf,
@@ -8223,6 +8306,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_clear,
         shelf_drag,
         page_fault,
+        page_used::<tauri::Wry>,
         save_widget,
         saved_widgets,
         unsaved_widgets,

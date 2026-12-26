@@ -191,6 +191,18 @@ export const commands = {
 	 */
 	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
 	/**
+	 *  The pointer moved on the switcher's card of window `id`, or pressed it
+	 *  (`down`). The core chooses it once the pointer has really moved.
+	 */
+	pointSwitcher: (id: string, down: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("point_switcher", { id, down }, options),
+	/**  The switcher's card of window `id` was clicked: it comes forward. */
+	chooseInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_in_switcher", { id }, options),
+	/**
+	 *  The close button on the switcher's card of window `id`. The switcher
+	 *  stays open.
+	 */
+	closeInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_in_switcher", { id }, options),
+	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
 	 *  its flyout; either closes if it is open from that tile.
@@ -382,10 +394,12 @@ export const commands = {
 	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
-	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-	 *  placed and shown.
+	 *  The UI laid panel `seq` out at `width` x `height` DIP: its card is
+	 *  placed and shown. One that changed while it shows glides there over
+	 *  `glide` ms (0: at once), and the page starts to draw the glide when this
+	 *  has returned: the window has room for it by then.
 	 */
-	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide }, options),
 	/**  Panel `seq` faded out (`leave`): its window goes. */
 	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */
@@ -425,6 +439,11 @@ export const commands = {
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
 	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
 	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
+	/**
+	 *  The user is using this page (`src/used.ts`): a key, a press, the wheel or
+	 *  the pointer moving over it. Memory goes back 10 s after the last use.
+	 */
+	pageUsed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("page_used", undefined, options),
 	/**
 	 *  Keeps a copy of what a widget saved in the page's storage, which can't
 	 *  say when the disk is full. No value takes it away.
@@ -4750,6 +4769,21 @@ export type PanelChanged_Deserialize = PanelView_Deserialize | null;
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
 export type PanelChanged_Serialize = PanelView_Serialize | null;
 
+/**
+ *  The window an open panel is drawn in, in physical pixels. It takes the
+ *  room beside the dock and stays still while the panel is open: only the
+ *  card in it changes size, from its edge at the dock.
+ */
+export type PanelFrame = {
+	/**  The window's height. */
+	height: number,
+	/**
+	 *  How far the card's bottom edge stays above the window's, less where
+	 *  the card needs that room itself.
+	 */
+	foot: number,
+};
+
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
@@ -4830,6 +4864,8 @@ export type PanelView_Deserialize = {
 	room?: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across?: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame?: PanelFrame | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4857,6 +4893,8 @@ export type PanelView_Serialize = {
 	room: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame: PanelFrame | null,
 };
 
 /**  A moment on a chart. */
@@ -5979,6 +6017,9 @@ export type SwitcherItem_Deserialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -5995,6 +6036,26 @@ export type SwitcherItem_Serialize = {
 	 *  Otherwise (it is minimised) the box holds the icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow = SwitcherRow_Serialize | SwitcherRow_Deserialize;
+
+/**  A row of the switcher. */
+export type SwitcherRow_Deserialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Deserialize[],
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow_Serialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Serialize[],
 };
 
 /**
@@ -6008,17 +6069,26 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Deserialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Deserialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
 };
 
@@ -6027,17 +6097,26 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Serialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Serialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
 	look: GlassLook,
 };
 

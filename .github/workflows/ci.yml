@@ -830,7 +830,7 @@ jobs:
     needs: windows
     if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
-    timeout-minutes: 85
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -860,7 +860,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/matrix-asked-stalls.txt"
 
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
@@ -881,7 +881,16 @@ jobs:
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
+      # KD-404's check first: it is the one the owner's next build waits on,
+      # and it leaves the settings as it found them for the 20-times cases.
+      - name: The dock over a dark and a light window (Hide on Always and When a window is in the way)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
       - name: Windows over the dock, off it, maximised and minimised
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -984,6 +993,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock that never looks whether it is on top (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build keeps its place on top of the plain windows (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1796,6 +1819,23 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      # The same script's steps, with Enter for the owner's hands.
+      - name: The owner's memory check, step by step (memory.ps1 -Steps, shortened)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $out = "`n`n`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 -SweptFor 5 2>&1 | Out-String
+          Write-Host $out
+          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
+          if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }
+          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory step by step, as the owner used it (KD-406)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-steps.ps1 -Installer $installer
       - name: Memory with widgets waiting for room
         if: ${{ !cancelled() }}
         shell: pwsh

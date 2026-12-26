@@ -10,6 +10,16 @@ use windows::Win32::Graphics::Dwm::{
 
 use crate::appbar::Rect;
 use crate::win::monitor::to_win;
+use crate::win::peek_scene::{frame_bounds, window_rect};
+
+/// The size in pixels a window's thumbnail will have, from its own
+/// rectangle: for room to be left before one is asked for. `None` for a
+/// window that is closing.
+#[must_use]
+pub fn window_size(source: HWND) -> Option<(i32, i32)> {
+    let rect = frame_bounds(source).or_else(|| window_rect(source))?;
+    (rect.width() > 0 && rect.height() > 0).then(|| (rect.width(), rect.height()))
+}
 
 /// One window's thumbnail, shown in `destination` until dropped.
 #[derive(Debug)]
