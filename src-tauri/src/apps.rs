@@ -74,6 +74,11 @@ pub fn start(settings: &Settings, icon_px: u32) {
     let listener = Listener {
         apps: Box::new(|views| {
             let windows = views.iter().flat_map(|app| &app.windows);
+            crate::now_playing::windows_changed(
+                windows
+                    .clone()
+                    .map(|one| (&one.identity, one.title.as_str())),
+            );
             let windows: Vec<Identity> = windows.map(|one| one.identity.clone()).collect();
             let front = views.iter().find(|app| app.active);
             let front = front.map(|app| (app.key.clone(), app.name.clone()));

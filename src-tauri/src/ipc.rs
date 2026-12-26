@@ -4062,6 +4062,12 @@ pub struct NowPlayingView {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sampled_ms: f64,
+    /// Goes up with each other song: a new cover or other words for the
+    /// same song don't change it.
+    pub song: u32,
+    /// Next or Previous was pressed in Kaleo and the song hasn't changed
+    /// yet.
+    pub changing: bool,
 }
 
 /// Something changed in what is playing: `None` is nothing.
