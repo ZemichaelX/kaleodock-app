@@ -1104,3 +1104,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **26 December: the Spotify build's head is 36bda0cb** (try branch, f0d167a8 on top of the landing head; merge looked at, right). The Lead has the go for the run.
 - Open, not explained: the Lead's first local test run ended with 72 failed, the next two passed in full (1,709), and the output of the first is lost. The song's own tests don't depend on time (read). The first run had 1,736 tests, the others 1,709, so it wasn't the same build; probably KD-422's work was in it. If it comes back, the output is kept.
+
+**26 December, 14:02: the full run's first taskbar safety job is green and read** (160579124625, build 45e270eb): every case judged, no fault, one crash and that one caused on purpose. The second (next to TranslucentTB, 160579124633) still runs; the installer 17906929001 waits for it. The Spotify build's run is 51938321792 on 36bda0cb.
