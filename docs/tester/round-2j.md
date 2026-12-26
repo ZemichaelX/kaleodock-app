@@ -1016,3 +1016,5 @@ Each finding held against the code of a6c0bf9f:
 Site, pull request 53 at 42a8442d: **PASSED.** Every check is green and its log read, 0 failing measurements in all 40 contrast jobs, 306 of 306 wallpaper cases right. Not covered: tablets where text or cards lie over the sculpture (after launch). To do once it is live: a look at the live page.
 
 Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' browser pinned: KD-402) is read and right: three sentences, no other change a visitor sees. Its checks run; PASSED only after them. It stands on 53 and goes in after it.
+
+**26 December, 12:50: two new pieces before launch, in the build after this one.** KD-417 Edit dock (lane 2) and KD-418 Alt+Tab, wider and with the mouse (lane 3). Brief: docs/edit-dock-and-alt-tab.md on branch orchestrator/edit-dock-and-alt-tab (17efc1c8). Passed on to the Lead and both lanes. Pictures first, then the orchestrator's word, then the wiring. Goal: read and green on Windows by 28 December, 18:00; so finished heads by the evening of the 27th. For the owner's PC: lines 90 and 91. Next free number: KD-419.
