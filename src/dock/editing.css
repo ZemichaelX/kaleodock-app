@@ -51,6 +51,10 @@
   inset: 0 0 calc(var(--minus) - 24px) calc(var(--minus) - 24px);
 }
 
+.dock-minus:hover {
+  background: color-mix(in srgb, var(--kd-ink-primary) 80%, var(--kd-page-raised));
+}
+
 .dock-minus:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 1px;
