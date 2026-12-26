@@ -652,6 +652,7 @@ function Test-Progressive([string]$Path) {
 
 Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the screen' {
     try {
+        Hide-Windows
         Use-BigInLibrary
         $script:Films.Clear()
         # The cases before had time to make them.
@@ -686,6 +687,7 @@ Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the scree
 
 Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
     try {
+        Hide-Windows
         Use-BigInLibrary
         $script:Films.Clear()
         Set-SceneOn $null
@@ -826,7 +828,6 @@ function Save-Part([string]$File, [string]$Name) {
 }
 Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
     $screen = Get-DisplayResolution
-    $shell = New-Object -ComObject Shell.Application
     try {
         $answer = Set-DisplayResolution 1920 1200
         $now = Get-DisplayResolution
@@ -851,8 +852,7 @@ Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
         $small = Join-Path $Mine 'fine-copy.jpg'
         Copy-Item $copy[0].FullName $small -Force
         Stop-Dock $script:Dock $run.Process
-        $shell.MinimizeAll()
-        Start-Sleep -Seconds 1
+        Hide-Windows
         $one = Save-Part $fine 'wallpaper-the-file'
         $other = Save-Part $small 'wallpaper-its-copy'
         Write-Host ('  {0}: the mean step between neighbours is {1:N2} with the file, {2:N2} with the copy' -f $copy[0].Name, $one, $other)
@@ -861,7 +861,6 @@ Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
         if ($now.Width -ne 1920 -or $now.Height -ne 1200) { Skip-Case "the screen is $($now.Width) x $($now.Height), not 1920 x 1200" }
     } finally {
         [void](Set-DisplayResolution $screen.Width $screen.Height)
-        $shell.UndoMinimizeALL()
         [KaleoCi.Walls]::Set($Own, $Fit)
         Use-TestLibrary
     }
