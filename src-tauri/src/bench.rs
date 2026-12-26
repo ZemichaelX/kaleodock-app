@@ -172,6 +172,10 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `slow-notes=MS`: Windows' notifications are a long list made here and
+    /// answer this much later, as on the owner's PC (486 to 640 ms every
+    /// time, KD-416): the runners have none, and answer at once.
+    pub slow_notes: Option<std::time::Duration>,
     /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
     /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
     /// on Windows 11 too (scripts/ci/windows-tray.ps1).
@@ -241,6 +245,9 @@ pub fn parse(spec: &str) -> Scenario {
         match part.split_once('=') {
             Some(("start-slow", ms)) => {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
+            Some(("slow-notes", ms)) => {
+                scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
             }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             Some(("shell", name)) => {
@@ -362,6 +369,26 @@ pub fn no_tray_found() -> bool {
 /// With `start-slow`: how much later the dock's web view is built.
 pub fn start_slow() -> std::time::Duration {
     scenario().start_slow
+}
+
+/// With `slow-notes`: a long list in place of what Windows holds, after its
+/// wait. Call it off the UI thread, as Windows' own read is.
+pub fn slow_notes() -> Option<Vec<kaleo_core::notifications::WindowsNote>> {
+    let wait = scenario().slow_notes?;
+    std::thread::sleep(wait);
+    Some(
+        (0..24)
+            .map(|at| kaleo_core::notifications::WindowsNote {
+                id: 9000 + at,
+                app: format!("Fieldnote {}", at / 2 + 1),
+                app_id: String::new(),
+                title: format!("Message {}", at + 1),
+                body: "Pricing page copy is in.".to_owned(),
+                // All of them old, so no age changes while it is filmed.
+                at_ms: 1_700_000_000_000 - u64::from(at) * 60_000,
+            })
+            .collect(),
+    )
 }
 
 /// With `start-hang`: never returns, as a dock whose web view never comes.
@@ -1331,7 +1358,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,windows-tray,no-tray-found,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1370,6 +1397,7 @@ mod tests {
                 shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
+                slow_notes: Some(std::time::Duration::from_millis(600)),
                 windows_tray: true,
                 no_tray_found: true,
             }

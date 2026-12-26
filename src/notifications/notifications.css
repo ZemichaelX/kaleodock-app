@@ -76,6 +76,68 @@
   flex: none;
 }
 
+/* Until Windows has answered: quiet rows, laid out as real ones, over the
+   room the list has. They fade out toward the foot, cut at no row. */
+.note-list > .note-waiting {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 40%, transparent);
+}
+
+.note-waiting > .note-group {
+  flex: none;
+}
+
+/* A line of text to come: as tall as its letters, in its line's place. */
+.note-ghost {
+  display: block;
+  height: 8px;
+  margin: 4px 0;
+  border-radius: 4px;
+  background: var(--kd-fill-track);
+}
+
+.note-ghost[data-part="app"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.note-ghost[data-part="name"] {
+  width: 72px;
+}
+
+.note-ghost[data-part="title"] {
+  width: 45%;
+  margin: 6px 0;
+}
+
+.note-ghost[data-part="body"] {
+  width: 70%;
+}
+
+/* What comes after a wait comes in where it stands. */
+.note-list[data-waited] > :is(.note-groups, .note-empty, .note-access) {
+  animation: note-come var(--kd-dur-toast-out) var(--kd-ease-standard) both;
+}
+
+@keyframes note-come {
+  from {
+    opacity: 0;
+  }
+}
+
+/* While the panel glides to another size the foot stays at its bottom. */
+[data-gliding] > .note-list > .note-foot {
+  margin-top: auto;
+}
+
 /* The groups, newest first, 12 px apart as the list's other parts are.
    When they don't fit they scroll, the first whole at the top, with the
    bar of the More apps list (src/menu/Menu.css): 3 px, radius 2, the
@@ -441,6 +503,10 @@
   /* The line still tells the time left, in steps. */
   .note-toast-time > i {
     animation-timing-function: steps(6, end);
+  }
+
+  .note-list[data-waited] > :is(.note-groups, .note-empty, .note-access) {
+    animation: none;
   }
 }
 
