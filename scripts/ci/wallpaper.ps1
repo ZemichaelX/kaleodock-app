@@ -20,6 +20,7 @@ param(
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
 . "$PSScriptRoot\Toast.ps1"
+. "$PSScriptRoot\Memory.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name WallKeys -MemberDefinition @'
@@ -468,15 +469,15 @@ function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) 
 # The test library's Chill (light) and Code (dark), and the Desktop's two,
 # as the big pictures in every shape, with the list saying so: the dock
 # checks each file it sets.
-function Use-BigInLibrary {
+function Use-BigInLibrary([string]$Light = $BigLight) {
     $list = Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json -Depth 30
     $hash = @{}
-    foreach ($from in $BigLight, $BigDark) {
+    foreach ($from in $Light, $BigDark) {
         $hash[$from] = @{ Bytes = (Get-Item $from).Length; Sha = (Get-FileHash $from -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
-    foreach ($one in @(@{ Id = 'chill/test-1'; From = $BigLight }, @{ Id = 'chill/test-2'; From = $BigLight },
+    foreach ($one in @(@{ Id = 'chill/test-1'; From = $Light }, @{ Id = 'chill/test-2'; From = $Light },
             @{ Id = 'code/test-1'; From = $BigDark }, @{ Id = 'code/test-2'; From = $BigDark },
-            @{ Id = 'desktop/test-1'; From = $BigLight }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
+            @{ Id = 'desktop/test-1'; From = $Light }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
         $entry = $list.wallpapers | Where-Object { $_.id -eq $one.Id }
         Assert ($null -ne $entry) "the test library should have $($one.Id)"
         foreach ($shape in $entry.variants.PSObject.Properties) {
@@ -589,6 +590,45 @@ function Write-Worst([string]$What) {
     if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 }
 
+# What the minute costs in which they are made, once after a start: the
+# app's own memory and CPU each 100 ms, beside what all its processes hold
+# before. Said, not judged: the promise is about a dock that rests.
+function Watch-Copies([long]$At) {
+    $app = Get-Process kaleo-dock | Select-Object -First 1
+    $all = (Get-MemorySample 'before' $app.Id 0).PrivateWsMB
+    $app.Refresh()
+    $before = $app.WorkingSet64; $peak = $before; $busy = $app.TotalProcessorTime
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ((Read-LogSince $At) -notmatch $Ready) {
+        Assert ($clock.ElapsedMilliseconds -lt 90000) 'the copies should be there within 90 s'
+        for ($i = 0; $i -lt 5; $i++) {
+            Start-Sleep -Milliseconds 100
+            $app.Refresh()
+            if ($app.WorkingSet64 -gt $peak) { $peak = $app.WorkingSet64 }
+        }
+    }
+    $took = $clock.Elapsed.TotalSeconds
+    $app.Refresh()
+    $cpu = ($app.TotalProcessorTime - $busy).TotalSeconds
+    Start-Sleep -Seconds 12
+    $app.Refresh()
+    (Read-LogSince $At) -split "`n" | Where-Object { $_ -match $Ready } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $line = 'KD-444 while the copies are made, {0:N1} s: the app has {1:N0} MB before, {2:N0} MB at most, {3:N0} MB 12 s after; all processes hold {4:N0} MB before, so about {5:N0} MB at most; {6:N1} s of CPU, {7:N1} % of this machine' -f `
+        $took, ($before / 1MB), ($peak / 1MB), ($app.WorkingSet64 / 1MB), $all, ($all + ($peak - $before) / 1MB), $cpu, (100 * $cpu / $took / [Environment]::ProcessorCount)
+    Write-Host "  $line"
+    if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+}
+# A progressive JPEG is held whole while it is read, whatever size is wanted
+# of it; a baseline one comes in strips.
+function Test-Progressive([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    for ($at = 2; $at + 4 -lt $bytes.Length -and $bytes[$at] -eq 0xFF; $at += 2 + 256 * $bytes[$at + 2] + $bytes[$at + 3]) {
+        if ($bytes[$at + 1] -eq 0xC2) { return $true }
+        if ($bytes[$at + 1] -in 0xC0, 0xC1, 0xDA) { return $false }
+    }
+    return $false
+}
+
 Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the screen' {
     try {
         Use-BigInLibrary
@@ -597,8 +637,7 @@ Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the scree
         Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
         $at = Get-LogLength
         $run = Start-InScene 'chill'
-        Wait-Until -TimeoutMs 90000 -What 'the copies' -Condition { (Read-LogSince $at) -match $Ready } | Out-Null
-        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match $Ready } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Watch-Copies $at
         for ($i = 1; $i -le 5; $i++) {
             Assert-InkWithPicture 'dark' { Send-SceneKey $Numbers.code } "Code, dark, $i of 5"
             if ($i -eq 1) {
@@ -647,7 +686,13 @@ Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
             Assert-InkWithPicture 'dark' { Invoke-InSettings 'Desktop test 2' } "Desktop test 2, dark, $i of 5"
         }
         Write-Worst 'picks in Settings'
-        # A pick that came while Windows took the one before was lost.
+        # KD-445: a pick that came while Windows took the one before was lost.
+        function Assert-Patch([string]$Tone, [string]$When) {
+            $off = Get-ColourDistance (Get-ScreenPixel $PatchAt.X $PatchAt.Y) ([Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone]))
+            Write-Host "  $When`: the $Tone one is up if this is 24 or less: $off"
+            if ($off -gt 24) { $script:lost.Add("$When`: the $Tone one should be up, the patch is $off off it") }
+        }
+        $script:lost = [System.Collections.Generic.List[string]]::new()
         foreach ($pause in 0, 60, 150, 300) {
             foreach ($last in 'light', 'dark') {
                 $first, $second = if ($last -eq 'light') { 'Desktop test 2', 'Desktop test 1' } else { 'Desktop test 1', 'Desktop test 2' }
@@ -655,11 +700,27 @@ Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
                 Start-Sleep -Milliseconds $pause
                 Invoke-InSettings $second
                 Start-Sleep -Seconds 4
-                $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
-                $off = Get-ColourDistance $patch ([Drawing.ColorTranslator]::FromHtml($BigPatch[$last]))
-                Assert ($off -le 24) "after two quick picks, $pause ms apart, the $last one should be up, the patch is $off off it"
+                Assert-Patch $last "two picks, $pause ms apart"
             }
+            # The same with a Scene in between: it shows its own, and the
+            # last pick is there after it.
+            Invoke-InSettings 'Desktop test 2'
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey $Numbers.chill
+            Start-Sleep -Seconds 4
+            Assert-Patch 'light' "a pick, and Chill $pause ms after it"
+            Send-SceneKey 0
+            Start-Sleep -Seconds 4
+            Assert-Patch 'dark' "a pick, Chill $pause ms after it, then the desktop"
+            Invoke-InSettings 'Desktop test 1'
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey $Numbers.code
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey 0
+            Start-Sleep -Seconds 4
+            Assert-Patch 'light' "a pick, Code and the desktop, $pause ms apart"
         }
+        Assert ($script:lost.Count -eq 0) ($script:lost -join '; ')
         Stop-Dock $script:Dock $run.Process
     } finally {
         Use-TestLibrary
@@ -668,6 +729,120 @@ Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
             $s.wallpapers.picks.PSObject.Properties.Remove('desktop')
             Set-Content -Path $SettingsFile -Value ($s | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
         }
+    }
+}
+
+# The copy is as sharp as the file: the same fine picture given to Windows
+# as the file and as its copy, on a screen of 1920 x 1200 like the owner's,
+# one part of the desktop 1:1 in the log for each. Judged by how much its
+# neighbours differ, and looked at by a person. The installer's own Chill
+# where there is one, else a made-up one of thin lines and small words.
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+    public static class Fine {
+        // The mean step in brightness from a pixel to the next one across.
+        public static double Steps(Bitmap picture) {
+            var all = new Rectangle(0, 0, picture.Width, picture.Height);
+            BitmapData data = picture.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                var bytes = new byte[data.Stride * picture.Height];
+                Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                double sum = 0;
+                for (int y = 0; y < picture.Height; y++) for (int x = 1; x < picture.Width; x++) {
+                    int i = y * data.Stride + x * 4;
+                    sum += Math.Abs(Light(bytes, i) - Light(bytes, i - 4));
+                }
+                return sum / ((picture.Width - 1) * picture.Height);
+            } finally { picture.UnlockBits(data); }
+        }
+        static double Light(byte[] b, int i) { return b[i] * 0.114 + b[i + 1] * 0.587 + b[i + 2] * 0.299; }
+    }
+}
+'@
+function New-FinePicture([string]$Path) {
+    $bitmap = [Drawing.Bitmap]::new($BigWide, $BigHigh)
+    $drawing = [Drawing.Graphics]::FromImage($bitmap)
+    $drawing.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $drawing.Clear([Drawing.ColorTranslator]::FromHtml('#E4D9C6'))
+    $random = [Random]::new(7)
+    $ink = [Drawing.ColorTranslator]::FromHtml('#243B2F')
+    for ($i = 0; $i -lt 5000; $i++) {
+        $pen = [Drawing.Pen]::new($ink, [float](1 + 5 * $random.NextDouble()))
+        $x = $random.Next(0, $BigWide); $y = $random.Next(0, $BigHigh)
+        $drawing.DrawLine($pen, $x, $y, $x + $random.Next(-160, 160), $y + $random.Next(-220, 220))
+        $pen.Dispose()
+    }
+    $brush = [Drawing.SolidBrush]::new($ink)
+    foreach ($size in 24, 32, 44, 60) {
+        $font = [Drawing.Font]::new('Segoe UI', $size, [Drawing.GraphicsUnit]::Pixel)
+        for ($i = 0; $i -lt 80; $i++) { $drawing.DrawString('Morning light in the pines', $font, $brush, $random.Next(0, 4400), $random.Next(0, 2800)) }
+        $font.Dispose()
+    }
+    $brush.Dispose()
+    $drawing.Dispose()
+    $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+}
+function Save-Part([string]$File, [string]$Name) {
+    [KaleoCi.Walls]::Set($File, 4)
+    Wait-Until -TimeoutMs 15000 -What $Name -Condition { [KaleoCi.Walls]::File() -eq $File } | Out-Null
+    Start-Sleep -Seconds 3
+    $part = Get-ScreenBitmap 1100 300 480 300
+    try {
+        $path = Join-Path $OutDir "$Name.png"
+        $part.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $count = [Math]::Ceiling($data.Length / 12000)
+        for ($i = 0; $i -lt $count; $i++) {
+            Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+        }
+        return [KaleoCi.Fine]::Steps($part)
+    } finally { $part.Dispose() }
+}
+Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
+    $screen = Get-DisplayResolution
+    $shell = New-Object -ComObject Shell.Application
+    try {
+        $answer = Set-DisplayResolution 1920 1200
+        $now = Get-DisplayResolution
+        Write-Host "  the screen is $($now.Width) x $($now.Height), was $($screen.Width) x $($screen.Height), Windows answered $answer"
+        $fine = Join-Path $Mine 'fine.jpg'
+        if ($real) {
+            foreach ($one in Get-ChildItem $library -Filter '*-5120x2880.jpg') { Write-Host "  $($one.Name): progressive $(Test-Progressive $one.FullName)" }
+            Copy-Item $real[0].FullName $fine -Force
+        } else { New-FinePicture $fine }
+        Write-Host "  the picture is $(if ($real) { $real[0].Name } else { 'a made-up one' })"
+        Use-BigInLibrary $fine
+        Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-InScene 'chill'
+        Watch-Copies $at
+        Send-SceneKey 0
+        Assert-Mine
+        $copy = @(Get-ChildItem $Sized -Filter 'chill-01-test-1-*.jpg')
+        Assert ($copy.Count -eq 1) "Chill should have one copy, there are $($copy.Name -join ', ')"
+        # Windows keeps what is set in a file of its own: both are given to
+        # it from the same folder, with no dock and no window in the way.
+        $small = Join-Path $Mine 'fine-copy.jpg'
+        Copy-Item $copy[0].FullName $small -Force
+        Stop-Dock $script:Dock $run.Process
+        $shell.MinimizeAll()
+        Start-Sleep -Seconds 1
+        $one = Save-Part $fine 'wallpaper-the-file'
+        $other = Save-Part $small 'wallpaper-its-copy'
+        Write-Host ('  {0}: the mean step between neighbours is {1:N2} with the file, {2:N2} with the copy' -f $copy[0].Name, $one, $other)
+        Assert ($one -gt 2) 'the part should show the picture, it has hardly any detail'
+        Assert ($other -ge 0.9 * $one) 'the copy should be as sharp as the file'
+        if ($now.Width -ne 1920 -or $now.Height -ne 1200) { Skip-Case "the screen is $($now.Width) x $($now.Height), not 1920 x 1200" }
+    } finally {
+        [void](Set-DisplayResolution $screen.Width $screen.Height)
+        $shell.UndoMinimizeALL()
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Use-TestLibrary
     }
 }
 
