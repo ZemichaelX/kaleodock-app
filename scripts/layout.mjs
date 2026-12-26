@@ -38,6 +38,9 @@ const UNTITLED = {
   "waveform.M": "the song",
 };
 
+/** Whose number stands on the line its chart does, with the calm area above both (docs/widget-layout-rules.md, "Chart row"; Figma 171:1204, size M). */
+const ON_THE_CHART = new Set(["sun.M"]);
+
 /** Whose sign says how things stand: the weather itself, and what the sound comes from. */
 const SAYS = new Set(["weather", "WeatherWidget", "audioOutput", "OutputWidget"]);
 
@@ -73,6 +76,7 @@ export async function crooked(lines, chrome, url) {
           titles.get(kind).set(place, titles.get(kind).get(place) || titled);
         }
         for (const [rule, what] of faults) {
+          if (rule === "number" && ON_THE_CHART.has(`${kind}.${place}`)) continue;
           const name = kind ?? component ?? "a page";
           // One line for a look, however many buttons have it.
           const look = /^(?:hover|press)$/.test(rule) ? what.split(" (")[0] : null;

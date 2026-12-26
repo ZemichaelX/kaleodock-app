@@ -50,21 +50,25 @@ const SIZES: Readonly<Record<Exclude<Place, "dock">, WidgetSize>> = {
 
 /**
  * A widget as it looks out there, drawn by the widget itself with made-up
- * readings. Nothing in it can be pressed or focused, and Narrator skips it.
+ * readings, and the sun of the town it names. Nothing in it can be pressed or focused, and Narrator skips it.
  */
 export function Preview({
   widget,
   place,
   calendar,
+  searchCities,
   Face,
 }: {
   widget: LibraryWidget;
   place: Place;
   calendar: CalendarView;
+  searchCities: LibraryCore["searchCities"];
   Face: LibraryCore["Face"];
 }) {
   const { kind, name } = widget;
-  const dock = useMemo(() => sampleDock(kind, calendar), [kind, calendar]);
+  const local = useMemo(() => ({ ...sampleCore.local, searchCities }), [searchCities]);
+  const core = useMemo(() => ({ ...sampleCore, local }), [local]);
+  const dock = useMemo(() => ({ ...sampleDock(kind, calendar), local }), [kind, calendar, local]);
   useEffect(() => {
     void forgetPreview(kind);
     return () => {
@@ -94,7 +98,7 @@ export function Preview({
           <Face
             item={{ id: PREVIEW_ID, kind, size, x: 0, y: 0 }}
             calendar={calendar}
-            core={sampleCore}
+            core={core}
           />
         </Suspense>
       </OrName>

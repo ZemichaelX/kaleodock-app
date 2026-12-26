@@ -1704,6 +1704,7 @@ export const tauriSettingsCore: SettingsCore = {
       },
       alarm: tauriWidgetsCore.local.alarm,
     },
+    searchCities: tauriWidgetsCore.local.searchCities,
     // Loaded when the library first draws a preview, so no other page
     // carries every widget.
     Face: lazy(async () => ({ default: (await import("../widgets/Desktop")).Widget })),
