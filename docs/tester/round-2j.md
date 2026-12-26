@@ -848,3 +848,10 @@ Three of four have ended, green, each about 5 h 30 min long by its own times. Th
 - **KD-390, S4, lane 2, NOT JUDGED: does the first menu after a page restart work?** Lane 2 found that the round of 160302005529 with the two misses stands at a restart: the previews were asked for while the page restarted (02:10:16 to 02:10:20 UTC), the menu right after, which isn't explained. Of the recent runs only the two that use the dock during restarts missed anything (2 menus of 657 in 160133230009; 1 menu and 1 preview of 642 here). The shipped app restarts its page only with the screen dark or the dock covered and the PC untouched for 30 minutes (lane 2), so a buyer meets it at most right after unlocking. No check opened a menu there. Line 81 of the real PC list.
 - [#420](https://github.com/ZemichaelX/kaleodock-app/pull/420) (3fdccf5b, check scripts only) opens and closes the menu after each of ten restarts, and a missed round says when, why and how near a restart. Read, right, merges clean. Not run on Windows.
 - #420 is at 9f3da38a now and covers the moment of the miss too: five more restarts in the `lock` job, the menu opened 0, 300, 600, 1000 and 2000 ms after the page drew. A restart that didn't happen is red. Read, right, merges clean. Not run on Windows.
+
+## THE FULL RUN 51843048295 HAS ENDED, 26 December, 06:28
+
+On 33dcbd6a: **51 green, 2 red, 5 skipped.** Both reds are known and have a mend waiting: the dock's end-task case (KD-386, #416) and one line of the Design shots (KD-384, #413).
+
+- The last job, 5.5 hours at rest without restarts (160302005618), is green: 81.0 MB of Task Manager's Memory at most (limit 150), +5.7 MB of private bytes from minute 15 to 330 (limit +10), no crash, no stall. With restarts it was +1.5 MB, so the restart takes that growth away.
+- Green doesn't close what is NOT JUDGED: KD-337, 357 (line 73), 359, 360 (74), 366 (76), 369 (77), 373 (78), 375, 378 (15, 28, 77), 386 (79 until its mend has run), 389 (80), 390 (81).
