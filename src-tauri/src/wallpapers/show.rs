@@ -172,31 +172,47 @@ fn serve(from: &Receiver<Ask>) {
                     steps::took("saved", asked.saturating_duration_since(at));
                 }
                 steps::took("waited", began.saturating_duration_since(asked));
+                crate::tone::kaleo_changes_wallpaper(changes);
                 let trouble = answer(what);
+                crate::tone::kaleo_changes_wallpaper(false);
                 if changes {
+                    let windows_ms = ms(began.elapsed());
+                    let steps = steps::taken();
                     // From the ask to Windows naming what is up (KD-422).
-                    info!(
-                        what = kind,
-                        ms = ms(began.elapsed()),
-                        "wallpapers: Windows was asked and has answered"
-                    );
+                    // Nothing to say where it was asked for nothing: a Scene
+                    // in a build with no wallpapers.
+                    if asked_windows(&steps) {
+                        info!(
+                            what = kind,
+                            ms = windows_ms,
+                            "wallpapers: Windows was asked and has answered"
+                        );
+                    }
                     crate::tone::wallpaper_changed(Some(Took {
                         what: kind,
                         began: clicked.unwrap_or(asked),
-                        windows_ms: ms(began.elapsed()),
-                        steps: steps::taken(),
+                        windows_ms,
+                        steps,
                     }));
                 }
                 say(trouble);
             }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
+                crate::tone::kaleo_changes_wallpaper(true);
                 answer(Do::Screens);
+                crate::tone::kaleo_changes_wallpaper(false);
                 crate::tone::wallpaper_changed(None);
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Whether Windows was asked to show something among `steps`
+/// ([`steps::taken`]'s words): the wallpaper keeper's step for it is `set`.
+fn asked_windows(steps: &str) -> bool {
+    steps.split(' ').any(|step| step.starts_with("set="))
 }
 
 /// A screen came or went. One that is back gets its own picture, if a Scene

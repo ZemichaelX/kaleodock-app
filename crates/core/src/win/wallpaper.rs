@@ -640,6 +640,22 @@ impl Sampler {
         self.reads
     }
 
+    /// Whether Windows shows something else on `monitor` than what was last
+    /// read. Reads no picture. `false` where Windows doesn't say.
+    ///
+    /// A picture whose file is gone stays on the screen, but Windows names
+    /// it no longer, as if there were a colour alone: that is no other one.
+    #[must_use]
+    pub fn is_other(&self, monitor: Rect) -> bool {
+        let shown = shown_on(monitor);
+        let _ = steps_taken();
+        let (Ok(shown), Some((last, _))) = (shown, self.last.as_ref()) else {
+            return self.last.is_none();
+        };
+        let gone = |path: &Option<PathBuf>| path.as_deref().is_some_and(|path| !path.exists());
+        *last != shown && !gone(&shown.path) && !(shown.path.is_none() && gone(&last.path))
+    }
+
     /// The colour behind `area` on `monitor` (both physical pixels), in
     /// linear light. None when the wallpaper can't be read.
     pub fn behind(&mut self, monitor: Rect, area: Rect) -> Option<Linear> {

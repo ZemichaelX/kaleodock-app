@@ -292,9 +292,11 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
         }
     });
     let looks = crate::glass::widget_looks(surfaces.collect());
-    let drawn = |look: TextLook| WidgetLook {
+    let drawn = |(look, backed): (TextLook, bool)| WidgetLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
+        help: look.help,
+        backed,
     };
     looks.into_iter().map(|look| look.map(drawn)).collect()
 }

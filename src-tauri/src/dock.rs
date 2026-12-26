@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, Guard, LookOut};
+use kaleo_core::glass::beside::Shown;
+use kaleo_core::glass::made::Made;
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
@@ -594,6 +596,15 @@ pub fn pages_reloading() {
         dock.reloading = true;
         dock.show_shadow();
     });
+}
+
+/// The dock as it stands on the screen, its glass as `made`: what a
+/// read of the window behind it leaves out (`crate::dock_behind`). `None`
+/// while it moves or carries something. Main thread only.
+pub fn shown(made: Made) -> Option<(Shown, Rect)> {
+    let mut shown = None;
+    with_dock(|dock| shown = dock.shown(made));
+    shown
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -1760,6 +1771,7 @@ impl DockController {
         self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
+        crate::desktop_names::dock_over(&self.app, self.settings.hide != DockHide::Never);
         let beside = area_beside(placed.monitor, self.edge, placed.layout.reserved());
         // Before the taskbar is hidden Windows still counts its room, not
         // the dock's: the widgets go where they will be, as the dock does.
@@ -2249,6 +2261,27 @@ impl DockController {
         });
     }
 
+    fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
+        let placed = self.placed?;
+        let still = matches!(self.slide, Slide::Still) && !self.autohide.hidden();
+        if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
+            return None;
+        }
+        let window = self.window_for(&placed);
+        let raised = self.raised.icons.iter();
+        let shown = Shown {
+            glass: placed.glass,
+            edge: self.edge,
+            scale: placed.scale,
+            made,
+            raised: raised
+                .map(|icon| icon.offset(window.left, window.top))
+                .collect(),
+            open: self.hold().is_some(),
+        };
+        Some((shown, placed.monitor))
+    }
+
     /// What keeps the dock on screen now, if anything: something opened
     /// from it, a drag, a gap move, or the keyboard in it.
     fn hold(&self) -> Option<&'static str> {
@@ -2298,6 +2331,9 @@ impl DockController {
         } else {
             Slide::In(token)
         };
+        if !hidden {
+            crate::tone::dock_comes_in();
+        }
         if !hidden && !on_top_once() {
             // Its place may have gone while it was away: it must not come
             // in under a window (KD-405).
