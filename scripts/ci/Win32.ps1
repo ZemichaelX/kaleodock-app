@@ -18,6 +18,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
 [DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out RECT box);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
 [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
@@ -237,10 +238,27 @@ function Get-ScreenColumn([int]$X, [int]$Top, [int]$Bottom) {
     } finally { $bitmap.Dispose() }
 }
 
+# The panels' names. A panel's window takes the room beside the dock and
+# stays still while it is open; its card is a part of it (KD-416).
+$script:panelTitles = @('Kaleo Dock Control Center', 'Kaleo Dock clock', 'Kaleo Dock hidden icons', 'Kaleo Dock search',
+    'Kaleo Dock notifications', 'Kaleo Dock file shelf', 'Kaleo Dock keyboard')
+
+# Where a window is on the screen; for an open panel, where its card is:
+# the box of the rounded region it is clipped to.
 function Get-WindowRect([IntPtr]$Hwnd) {
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::GetWindowRect($Hwnd, [ref]$rect)
-    return $rect
+    $box = New-Object KaleoCi.Native+RECT
+    if ([KaleoCi.Native]::GetWindowRgnBox($Hwnd, [ref]$box) -ne 3) { return $rect }
+    $title = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Native]::GetWindowTextW($Hwnd, $title, 128)
+    if ($title.ToString() -notin $script:panelTitles) { return $rect }
+    $card = New-Object KaleoCi.Native+RECT
+    $card.Left = $rect.Left + $box.Left
+    $card.Top = $rect.Top + $box.Top
+    $card.Right = $rect.Left + $box.Right
+    $card.Bottom = $rect.Top + $box.Bottom
+    return $card
 }
 
 # The visible frame of a top-level window (without the invisible resize
@@ -473,8 +491,8 @@ function Get-PanelHwnd {
 }
 
 # The Control Center (or the panel in $Hwnd) is on screen and revealed:
-# visible, clipped to its rounded card (a complex region as big as the
-# window), not the one clear pixel it waits behind while the page lays it
+# visible, clipped to its rounded card (a complex region, whose box is
+# what Get-WindowRect gives for a panel), not the one clear pixel it waits behind while the page lays it
 # out.
 function Test-PanelShown([IntPtr]$Hwnd = (Get-PanelHwnd)) {
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
