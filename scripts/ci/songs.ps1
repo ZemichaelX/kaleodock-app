@@ -43,6 +43,7 @@ function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 # The song a surface shows: its number, 0 for none, -1 where the surface
 # can't be read. The Island's window is there and hidden while nothing
 # plays: that is no song.
+$script:launchedAt = @{}
 $named = [Windows.Automation.CacheRequest]::new()
 $named.Add($Uia::NameProperty)
 $named.TreeFilter = [Windows.Automation.Automation]::RawViewCondition
@@ -56,7 +57,10 @@ function Read-Song([string]$Surface) {
         if ($all.Count -lt 2) { return -1 }
         # The tile's own name is "title, artist"; the words in it follow.
         $numbers = @($all | ForEach-Object { if ($_.Cached.Name -match '^Kaleo song (\d+)$') { [int]$Matches[1] } } | Select-Object -Unique)
-        if (-not $numbers.Count) { return 0 }
+        if (-not $numbers.Count) {
+            if ($all | Where-Object { $_.Cached.Name -match ' launched$' }) { $script:launchedAt[$Surface] = Get-Now }
+            return 0
+        }
         # Two at once is a surface between two songs: the older one counts,
         # so a surface that stays between them is never called right.
         return ($numbers | Measure-Object -Minimum).Minimum
@@ -198,6 +202,7 @@ function Test-Case {
             $was = $null
             $seen = foreach ($sample in $samples[$surface]) { if ($sample.Song -ne $was) { $was = $sample.Song; "$($sample.To - $from) ms: $was" } }
             Write-Host "  $surface showed $($seen -join ', ')"
+            if ($script:launchedAt[$surface] -ge $from) { Write-Host "  and said that an app was launched, last seen after $($script:launchedAt[$surface] - $from) ms" }
         }
         Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1)) | ForEach-Object {
             $_.Save((Join-Path $OutDir "$($Name -replace '[^\w]+', '-').png")); $_.Dispose()
@@ -260,8 +265,11 @@ try {
     if (-not ($verdicts['PASS'].Count + $verdicts['FAIL'].Count)) { throw "Songs: stopped after the first case, nothing was judged: $($verdicts['NOT JUDGED'] -join ' | ')" }
     Test-Case 'ten songs in 5 s' -Song 11 -Does @(
         At 0 { Send-Player $first @(2..11 | ForEach-Object { "in $(($_ - 2) * 500) at 0 $long"; "in $(($_ - 2) * 500) song $_" }) })
+    # Its new window is there before the old one goes. Closed first and then
+    # opened, the app has no window for an instant, and where the dock sees
+    # that the Island may rightly say "launched" (run 51987494719).
     Test-Case 'the session replaced by a new one of the same app' -Song 12 -Does @(
-        At 0 { Send-Player $first 'close', 'open', "at 0 $long", 'song 12' })
+        At 0 { Send-Player $first 'anew', "at 0 $long", 'song 12' })
     Test-Case 'Next pressed on the Island' -Song 13 -Does @(
         At 0 { Send-Player $first 'next 300'; Send-PointerToIsland }
         At 1200 { Invoke-Next 'Island' }
