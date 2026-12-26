@@ -125,7 +125,7 @@ fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
     ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
 }
 
-fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
         return false;

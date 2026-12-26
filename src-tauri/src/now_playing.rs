@@ -4,6 +4,14 @@
 //! Windows says something changed (a track, play or pause, a seek, another
 //! app): no polling. The widget moves the progress bar between reports.
 //!
+//! One reading for a word is not enough (KD-420): the song can come after
+//! the word, the word can stay out, and what Windows handed out once can go
+//! stale. So each word about the song and each Next of ours is followed by
+//! a few more readings until the song is settled, and where the signs say
+//! that what we hold is old, Windows is asked for its players anew
+//! (`kaleo_core::media::follow`). The log says each of these, never with a
+//! title, an artist or a player's name.
+//!
 //! No question to Windows waits without a limit (`win::media`, KD-217), so
 //! one player that hangs costs its own song and nothing else. If Windows
 //! has no media session to give at start, it is asked again: after 5 s,
@@ -12,12 +20,14 @@
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kaleo_core::media::{Playing, Track, ask_again_after, asks_again, source_label};
+use kaleo_core::media::cover::{Covers, grey_logo, mark};
+use kaleo_core::media::follow::{Cover, Do, Follow, Why};
+use kaleo_core::media::{Playing, Tell, Track, Word, ask_again_after, asks_again, source_label};
 use kaleo_core::moments::{Heard, Press, Pressed};
 use kaleo_core::win::apps::shell;
-use kaleo_core::win::media::Media;
+use kaleo_core::win::media::{Media, Picture, small};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -28,17 +38,14 @@ use crate::ipc::{NowPlayingChanged, NowPlayingView};
 
 /// The app's icon beside the artist, made at twice its largest size (20).
 const ICON_PX: u32 = 40;
-/// Covers read for one track before giving up: apps often send the cover
-/// a moment after the title.
-const ART_TRIES: u8 = 3;
 /// How long a read waits for the thread's first reading.
 const FIRST_READ: Duration = Duration::from_secs(2);
 /// Reports closer together than this are read once.
 const SETTLE: Duration = Duration::from_millis(40);
 
 enum Command {
-    /// Windows said something changed.
-    Wake,
+    /// Windows said something changed, and when.
+    Wake(Word, Instant),
     Toggle,
     Next,
     Previous,
@@ -123,8 +130,13 @@ struct Reader {
     view: Option<NowPlayingView>,
     /// The current player, by its app's id, and whether it plays.
     heard: Heard,
-    /// The cover, for this track, and how many times it was tried.
-    art: Option<(Track, Option<String>, u8)>,
+    /// The song on: when to read it again, and when what we hold is stale.
+    follow: Follow,
+    covers: Covers,
+    /// The cover shown, as a `data:` URL.
+    art: Option<String>,
+    /// Which song it is since the start, for the log: a count, no name.
+    song: u32,
     /// Each source app's icon, read once.
     icons: Vec<(String, Option<String>)>,
 }
@@ -133,8 +145,8 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     // SAFETY: plain call, once, on this thread's start; WinRT's waits want
     // a multithreaded apartment.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let wake: kaleo_core::tray::Wake = Arc::new(move || {
-        let _ = wake.send(Command::Wake);
+    let wake: Tell = Arc::new(move |word| {
+        let _ = wake.send(Command::Wake(word, Instant::now()));
     });
     let start = || {
         Media::new(&wake)
@@ -148,15 +160,35 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     let mut asked = 1;
     let mut last = Instant::now();
     let mut reader = Reader::default();
-    reader.refresh(media.as_ref());
+    reader.refresh(media.as_ref(), true, "at the start");
     loop {
+        // One thing due at a time, so that a press or a word that came
+        // meanwhile isn't kept waiting.
+        if media.is_some()
+            && let Some(due) = reader.follow.todo(Instant::now())
+        {
+            if let Do::Anew(why) = due {
+                anew(&mut media, &mut reader, why);
+            }
+            let what = match due {
+                Do::Read if reader.follow.following() => "again",
+                Do::Read => "at the song's own end",
+                Do::Anew(_) => "from the players asked anew",
+            };
+            reader.refresh(media.as_ref(), true, what);
+        }
         // Without the media session, a clock for the next timed try; with
-        // it, or once those are used up, nothing but Windows' own word.
-        let wait = media
-            .is_none()
-            .then(|| ask_again_after(asked))
-            .flatten()
-            .map(|after| after.saturating_sub(last.elapsed()));
+        // it, one for the next reading that follows a word, a press or a
+        // song's end. Otherwise nothing but Windows' own word.
+        let wait = if media.is_none() {
+            ask_again_after(asked).map(|after| after.saturating_sub(last.elapsed()))
+        } else {
+            let now = Instant::now();
+            reader
+                .follow
+                .due(now)
+                .map(|at| at.saturating_duration_since(now))
+        };
         let command = match wait {
             Some(wait) => match commands.recv_timeout(wait) {
                 Ok(command) => Some(command),
@@ -170,7 +202,7 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
         };
         // A command other than Windows' own wake is someone wanting the
         // music.
-        let wanted = !matches!(command, None | Some(Command::Wake));
+        let wanted = !matches!(command, None | Some(Command::Wake(..)));
         if media.is_none() && asks_again(asked, last.elapsed(), wanted) {
             media = start();
             asked += 1;
@@ -180,29 +212,15 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
                 asked, "now playing: asked Windows for its media session again"
             );
             if media.is_some() {
-                reader.refresh(media.as_ref());
+                reader.refresh(media.as_ref(), true, "at the start");
             }
         }
         let Some(command) = command else {
             continue;
         };
         match command {
-            Command::Wake => {
-                // Apps report in bursts (title, cover, timeline): read once.
-                std::thread::sleep(SETTLE);
-                let mut later = Vec::new();
-                loop {
-                    match commands.try_recv() {
-                        Ok(Command::Wake) => {}
-                        Ok(other) => later.push(other),
-                        Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-                    }
-                }
-                if let Some(media) = &media {
-                    media.follow();
-                }
-                reader.refresh(media.as_ref());
-                for command in later {
+            Command::Wake(word, at) => {
+                for command in reader.woken(commands, media.as_ref(), word, at) {
                     reader.handle(command, media.as_ref());
                 }
             }
@@ -211,8 +229,80 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     }
 }
 
+/// What a reading is called in the log when only the position's word asked
+/// for it.
+const POSITION: &str = "after a word about the position";
+
+/// The words of one burst, by kind.
+#[derive(Debug, Default)]
+struct Words {
+    song: u32,
+    playback: u32,
+    position: u32,
+    current: u32,
+    players: u32,
+}
+
+impl Words {
+    const fn add(&mut self, word: Word) {
+        let count = match word {
+            Word::Song => &mut self.song,
+            Word::Playback => &mut self.playback,
+            Word::Position => &mut self.position,
+            Word::Current => &mut self.current,
+            Word::Players => &mut self.players,
+        };
+        *count += 1;
+    }
+
+    const fn only_the_position(&self) -> bool {
+        self.song + self.playback + self.current + self.players == 0
+    }
+}
+
+/// Windows is asked for its players anew, and the watches are set again.
+/// Where it gives none, the ones we have stay.
+fn anew(media: &mut Option<Media>, reader: &mut Reader, why: Why) {
+    let Some(held) = media else {
+        return;
+    };
+    let before = held.players();
+    let fresh = held.anew();
+    reader.follow.asked_anew(Instant::now());
+    match fresh {
+        Ok(fresh) => {
+            info!(
+                why = why.as_str(),
+                before,
+                players = fresh.players(),
+                "now playing: asked Windows for its players anew"
+            );
+            *media = Some(fresh);
+        }
+        Err(err) => warn!(
+            %err,
+            why = why.as_str(),
+            "now playing: asked Windows for its players anew and got none; the old ones stay"
+        ),
+    }
+}
+
+/// Now, as a player's reports count it: ms since 1970.
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// Milliseconds, for the log.
+fn ms(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
 impl Reader {
-    fn handle(&self, command: Command, media: Option<&Media>) {
+    fn handle(&mut self, command: Command, media: Option<&Media>) {
         match (command, media) {
             (Command::Read(reply), _) => {
                 let _ = reply.send(self.view.clone());
@@ -225,23 +315,126 @@ impl Reader {
                 let _ = reply.send(pressed);
             }
             (Command::Toggle, Some(media)) => media.toggle(),
-            (Command::Next, Some(media)) => media.next(),
-            (Command::Previous, Some(media)) => media.previous(),
+            (Command::Next, Some(media)) => self.skip(media, false),
+            (Command::Previous, Some(media)) => self.skip(media, true),
             _ => {}
         }
     }
 
-    /// Reads again and tells the widgets when anything changed.
-    fn refresh(&mut self, media: Option<&Media>) {
-        let now = media.and_then(Media::now);
-        let heard = now.as_ref().map_or_else(Heard::default, |playing| Heard {
-            source: playing.track.source.clone(),
-            playing: playing.playing,
-        });
-        let view = now.map(|playing| {
-            let art = self.art(media, &playing.track);
+    /// Windows said something at `at`: reads again. Returns the commands
+    /// that came meanwhile.
+    fn woken(
+        &mut self,
+        commands: &Receiver<Command>,
+        media: Option<&Media>,
+        word: Word,
+        at: Instant,
+    ) -> Vec<Command> {
+        // Apps report in bursts (title, cover, timeline): read once.
+        std::thread::sleep(SETTLE);
+        let mut words = Words::default();
+        words.add(word);
+        self.follow.word(word, at);
+        let mut later = Vec::new();
+        loop {
+            match commands.try_recv() {
+                Ok(Command::Wake(word, at)) => {
+                    words.add(word);
+                    self.follow.word(word, at);
+                }
+                Ok(other) => later.push(other),
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+        }
+        if let Some(media) = media {
+            media.follow();
+        }
+        if words.only_the_position() {
+            // Some players say it every second: no cover for it, and no
+            // line unless something came of it.
+            self.refresh(media, self.follow.following(), POSITION);
+        } else {
+            info!(
+                song = words.song,
+                playback = words.playback,
+                position = words.position,
+                current = words.current,
+                players = words.players,
+                "now playing: Windows' word"
+            );
+            self.refresh(media, true, "after a word");
+        }
+        later
+    }
+
+    /// Our own Next, or Previous (`back`).
+    fn skip(&mut self, media: &Media, back: bool) {
+        // Counted from the press: the song may change while the player's
+        // answer is waited for.
+        self.follow.pressed(back, Instant::now());
+        let taken = media.skip(back);
+        if !taken {
+            self.follow.refused();
+        }
+        info!(
+            back,
+            taken, "now playing: Next or Previous pressed in Kaleo"
+        );
+    }
+
+    /// Reads again and tells the widgets when anything changed. `what` says
+    /// in the log what asked for it.
+    fn refresh(&mut self, media: Option<&Media>, cover: bool, what: &str) {
+        let read = media.and_then(|media| media.read(cover));
+        let now = Instant::now();
+        let after = self.follow.since(now).map(ms);
+        let cover = match &read {
+            Some((playing, picture)) => {
+                let more = self.follow.more(&playing.track, now);
+                self.cover(&playing.track, picture.as_ref(), more)
+            }
+            None => Cover::None,
+        };
+        let playing = read.map(|(playing, _)| playing);
+        let came = self.follow.read(playing.as_ref(), now, now_ms());
+        if came.another {
+            self.song = self.song.wrapping_add(1);
+        }
+        if came.another || came.hold || what != POSITION {
+            info!(
+                after_ms = after,
+                song = self.song,
+                came = match (&playing, came.another, came.hold) {
+                    (_, _, true) => "none, looking once more",
+                    (None, ..) => "none",
+                    (_, true, _) => "another song",
+                    _ => "the same song",
+                },
+                playing = playing.as_ref().is_some_and(|playing| playing.playing),
+                cover = match cover {
+                    Cover::None => "none",
+                    Cover::Logo => "the player's logo",
+                    Cover::There => "there",
+                },
+                more = self.follow.following(),
+                "now playing: read {what}"
+            );
+        }
+        if let Some(press) = came.press {
+            info!(after_ms = ms(press), "now playing: the press was answered");
+        }
+        if came.hold {
+            return;
+        }
+        let heard = playing
+            .as_ref()
+            .map_or_else(Heard::default, |playing| Heard {
+                source: playing.track.source.clone(),
+                playing: playing.playing,
+            });
+        let view = playing.map(|playing| {
             let icon = self.icon(&playing.track.source);
-            view_of(&playing, art, icon)
+            view_of(&playing, self.art.clone(), icon)
         });
         if view == self.view && heard == self.heard {
             return;
@@ -269,23 +462,20 @@ impl Reader {
         }
     }
 
-    fn art(&mut self, media: Option<&Media>, track: &Track) -> Option<String> {
-        if let Some((known, art, tries)) = &mut self.art
-            && known == track
-        {
-            if art.is_none() && *tries < ART_TRIES {
-                *tries += 1;
-                *art = media
-                    .and_then(Media::art)
-                    .map(|(bytes, kind)| data_url(&kind, &bytes));
-            }
-            return art.clone();
+    /// The cover a reading brought: shown unless it is the player's logo.
+    fn cover(&mut self, track: &Track, picture: Option<&Picture>, more: bool) -> Cover {
+        let (cover, put) = self.covers.take(
+            track,
+            picture.map(|(bytes, _)| mark(bytes)),
+            || picture.is_some_and(|(bytes, _)| small(bytes).is_some_and(|it| grey_logo(&it))),
+            more,
+        );
+        match (cover, picture) {
+            (Cover::There, Some((bytes, kind))) if put => self.art = Some(data_url(kind, bytes)),
+            (Cover::There, _) => {}
+            (Cover::None | Cover::Logo, _) => self.art = None,
         }
-        let art = media
-            .and_then(Media::art)
-            .map(|(bytes, kind)| data_url(&kind, &bytes));
-        self.art = Some((track.clone(), art.clone(), 1));
-        art
+        cover
     }
 
     fn icon(&mut self, source: &str) -> Option<String> {
