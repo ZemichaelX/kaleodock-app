@@ -153,22 +153,32 @@ $Placed = @(
     [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 384; y = 24 }
     [pscustomobject]@{ id = 3; kind = 'cpu'; size = 'M'; x = 384; y = 204 }
     [pscustomobject]@{ id = 4; kind = 'date'; size = 'S'; x = 384; y = 384 }
+    [pscustomobject]@{ id = 5; kind = 'quickNote'; size = 'S'; x = 564; y = 384 }
 )
+$Seen = 'WWWWW'; $Under = 'aaaaa'
+$Named = 'the clock, Memory, CPU, Date and Quick note'
 $Spots = [int[]]@($Placed | ForEach-Object { $_.x + $Sizes[$_.size][0] / 2; $_.y + $Sizes[$_.size][1] / 2 })
 function Get-Look { [KaleoCi.OnDesktop]::Look($Spots, (Get-Widgets)) }
 
-# All four on the desktop within $TimeoutMs, and for 1 s after, drawn as on
+# Windows lifts the desktop to right under the windows that are always on
+# top. The widgets go between them, and must not become one of those.
+function Assert-NotTopmost([string]$What) {
+    $style = [KaleoCi.Native]::GetWindowLongW((Get-Widgets), -20)
+    Assert (($style -band 0x8) -eq 0) "$What`: the widgets' window should not be always on top (its extended style is 0x$('{0:x8}' -f $style))"
+}
+
+# All of them on the desktop within $TimeoutMs, and for 1 s after, drawn as on
 # the bare desktop but for what moves in them.
-function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000) {
+function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000, [switch]$Typing) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-Look) -ne 'WWWW' -and $clock.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 10 }
+    while ((Get-Look) -ne $Seen -and $clock.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 10 }
     $took = $clock.ElapsedMilliseconds
     $clock.Restart()
     while ($clock.ElapsedMilliseconds -lt 1000) {
         $look = Get-Look
-        if ($look -ne 'WWWW') {
+        if ($look -ne $Seen) {
             Save-Picture ($What -replace '\W+', '-')
-            throw "$What`: every widget should be on the desktop; at the clock, Memory, CPU and Date there is $look (W the widget, D the desktop, a a window)"
+            throw "$What`: every widget should be on the desktop; at $Named there is $look (W the widget, D the desktop, a a window)"
         }
         Start-Sleep -Milliseconds 20
     }
@@ -186,17 +196,19 @@ function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000) {
         } finally { $now.Dispose() }
     }
     $front = [KaleoCi.Native]::GetForegroundWindow()
-    Assert ($front -ne (Get-Widgets)) "$What`: the widgets should not take the keyboard"
-    Write-Host "  $What`: all four seen, after $took ms at most; in front: $([KaleoCi.OnDesktop]::Class($front))"
+    if (-not $Typing) { Assert ($front -ne (Get-Widgets)) "$What`: the widgets should not take the keyboard" }
+    Assert-NotTopmost $What
+    Write-Host "  $What`: all seen, after $took ms at most; in front: $([KaleoCi.OnDesktop]::Class($front))"
 }
-# The window in front is over all four again, and they are under it.
+# The window in front is over all of them again, and they are under it.
 function Assert-UnderWindows([string]$What) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-Look) -ne 'aaaa' -and $clock.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 10 }
+    while ((Get-Look) -ne $Under -and $clock.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 10 }
     Start-Sleep -Milliseconds 800
     $look = Get-Look
-    if ($look -ne 'aaaa') { Save-Picture ($What -replace '\W+', '-') }
-    Assert ($look -eq 'aaaa') "$What`: the windows should be over every widget again; there is $look (W the widget, D the desktop, a a window)"
+    if ($look -ne $Under) { Save-Picture ($What -replace '\W+', '-') }
+    Assert ($look -eq $Under) "$What`: the windows should be over every widget again; there is $look (W the widget, D the desktop, a a window)"
+    Assert-NotTopmost $What
 }
 # Films $Act from its start for 2.5 s. A widget seen after a window was back
 # over it lay over that window.
@@ -205,11 +217,11 @@ function Invoke-Filmed([string]$What, [scriptblock]$Act) {
     & $Act
     Start-Sleep -Milliseconds 2500
     $film = [KaleoCi.OnDesktop]::Stop()
-    Write-Host "  $What (ms:clock Memory CPU Date, $([KaleoCi.OnDesktop]::Looks) looks): $($film -join ' ')"
+    Write-Host "  $What (ms:clock Memory CPU Date note, $([KaleoCi.OnDesktop]::Looks) looks): $($film -join ' ')"
     return $film
 }
 function Assert-NoFlash([string]$What, [string[]]$Film) {
-    for ($spot = 0; $spot -lt 4; $spot++) {
+    for ($spot = 0; $spot -lt $Placed.Count; $spot++) {
         $back = $false
         foreach ($one in $Film) {
             $ms, $kinds = $one -split ':'
@@ -241,7 +253,7 @@ function Open-App([switch]$Maximised) {
     $app = Start-Process notepad -PassThru
     Wait-Until -What 'the app window' -Condition { $app.Refresh(); $app.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
     if ($Maximised) { [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 3) }
-    # Over all four, and not maximised.
+    # Over all of them, and not maximised.
     else { [void][KaleoCi.OnDesktop]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 10, 10, 780, 560, 0x40) }
     return $app
 }
@@ -282,7 +294,7 @@ try {
     Wait-Until -What 'the widgets window' -Condition { $w = Get-Widgets; $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w) } | Out-Null
     Start-Sleep -Seconds 5
 
-    Record 'The bare desktop has all four widgets' {
+    Record 'The bare desktop has all its widgets' {
         Assert-OnDesktop 'bare desktop'
         $script:bare = Get-Picture
         Save-Picture 'bare'
@@ -312,6 +324,50 @@ try {
         }
     }
 
+    # What a user does next: press a widget, and type in one. $free is the
+    # desktop beside the widgets, where both apps lie when they are up.
+    Record 'A click on a widget and a word typed in one leave the desktop shown, and Win+D brings the windows back' {
+        function Assert-DesktopStays([string]$What) {
+            $free = [KaleoCi.OnDesktop]::Class([KaleoCi.OnDesktop]::At(760, 500))
+            if ($free -notin 'Progman', 'WorkerW') { Save-Picture ($What -replace '\W+', '-') }
+            Assert ($free -in 'Progman', 'WorkerW') "$What`: the desktop should stay, there is a '$free' beside the widgets"
+        }
+        Restore-Apps
+        Assert-UnderWindows 'the apps, up'
+        Send-Keys $WinD
+        Assert-OnDesktop 'Win+D'
+        Send-Click $Spots[0] $Spots[1]
+        Start-Sleep -Milliseconds 700
+        Assert-OnDesktop 'after a click on the clock'
+        Assert-DesktopStays 'after a click on the clock'
+        Send-Keys $WinD
+        Assert-UnderWindows 'Win+D after the click on the clock'
+
+        Send-Keys $WinD
+        Assert-OnDesktop 'Win+D, before the note'
+        $edit = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+        Wait-Until -What 'the note to type in' -Condition {
+            $script:note = [Windows.Automation.AutomationElement]::FromHandle((Get-Widgets)).FindFirst([Windows.Automation.TreeScope]::Descendants, $edit)
+            $null -ne $script:note
+        } | Out-Null
+        $read = {
+            $value = $null
+            if ($script:note.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { $value.Current.Value }
+        }
+        $was = & $read
+        $r = $script:note.Current.BoundingRectangle
+        Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+        Start-Sleep -Milliseconds 700
+        foreach ($key in 0x44, 0x45, 0x53, 0x4B) { Send-Keys ([byte[]]@($key)); Start-Sleep -Milliseconds 60 }
+        Start-Sleep -Milliseconds 700
+        $typed = & $read
+        Save-Picture 'typed-in-a-note'
+        Assert ("$typed" -match 'desk') "the word typed should stand in the note; it was '$was' and is '$typed'"
+        Assert-OnDesktop 'after typing in the note' -Typing
+        Assert-DesktopStays 'after typing in the note'
+        Send-Keys $WinD
+        Assert-UnderWindows 'Win+D after typing in the note'
+    }
     Record 'The desktop''s own icons can be clicked beside the widgets' {
         Send-Keys $WinD
         Assert-OnDesktop 'Win+D'
@@ -322,18 +378,18 @@ try {
         Assert-OnDesktop 'after a click on the desktop'
     }
     Record 'A new window opens over the widgets while the desktop is shown' {
-        if ((Get-Look) -ne 'WWWW') { Send-Keys $WinD; Assert-OnDesktop 'Win+D' }
+        if ((Get-Look) -ne $Seen) { Send-Keys $WinD; Assert-OnDesktop 'Win+D' }
         $new = $null
         try {
             $new = Open-App
             Start-Sleep -Seconds 1
-            Assert-UnderWindows 'a new window'
+            Assert-UnderWindows 'a new window over the shown desktop'
         } finally { if ($new) { $new | Stop-Process -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 1 }
     }
     Restore-Apps
 
     Record 'A Scene and the desktop again, by key, while the desktop is shown' {
-        if ((Get-Look) -ne 'WWWW') { Send-Keys $WinD }
+        if ((Get-Look) -ne $Seen) { Send-Keys $WinD }
         Assert-OnDesktop 'Win+D'
         Send-Keys ([byte[]](0x12, 0x36))
         Start-Sleep -Seconds 4
