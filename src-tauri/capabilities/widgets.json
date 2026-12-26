@@ -11,6 +11,7 @@
     "allow-save-widget",
     "allow-unsaved-widgets",
     "allow-page-fault",
+    "allow-page-used",
     "allow-drag-widget",
     "allow-get-solid",
     "allow-page-zone",

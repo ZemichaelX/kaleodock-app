@@ -33,6 +33,7 @@ use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
 use kaleo_core::keep_awake::screen_on_is_a_wake;
+use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
@@ -77,6 +78,10 @@ const AREA_SETTLE: Duration = Duration::from_millis(500);
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
 const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Why the dock takes its place as it slides in: the user asked for it, so
+/// it does even while it rests ([`OnTop`]).
+const COMES_IN: &str = "the dock comes in";
 
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
@@ -226,10 +231,22 @@ fn note_shell_answers() {
                 info!(
                     after_ms,
                     state = cover::shell_state(),
+                    fills_the_screen = cover::fillers_for_the_log(),
                     "dock: Windows' own full-screen answer"
                 );
             }
         });
+}
+
+/// The fault put back, for CI (`on-top-once`): the dock asks for its place
+/// on top and never looks whether it has it, as before KD-405.
+#[cfg(feature = "bench")]
+fn on_top_once() -> bool {
+    crate::bench::on_top_once()
+}
+#[cfg(not(feature = "bench"))]
+const fn on_top_once() -> bool {
+    false
 }
 
 struct DockController {
@@ -256,6 +273,10 @@ struct DockController {
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
     fullscreen: bool,
+    /// How often the dock took its place on top back lately (KD-405).
+    on_top: OnTop,
+    /// When it looks again how it stands, if that is on its way (KD-425).
+    on_top_due: Option<Instant>,
     /// When the screen went off, if it is off (KD-224).
     display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
@@ -705,6 +726,8 @@ pub fn start(
         arrival: Arrival::Hidden,
         shadow_deferred: false,
         fullscreen: false,
+        on_top: OnTop::default(),
+        on_top_due: None,
         display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
         fullscreen_looks_out: 0,
@@ -1019,7 +1042,7 @@ impl DockController {
             open,
             "dock: a full-screen app opened or closed, and the test build takes no notice"
         );
-        self.keep_on_top();
+        self.keep_on_top("the test build takes no notice");
     }
 
     /// The dock steps back for a full-screen app (`open`) or comes back.
@@ -1035,10 +1058,22 @@ impl DockController {
         crate::notifications::fullscreen(open);
         crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
         crate::widgets::sight_changed(Change::Fullscreen(open));
-        if let Some(appbar) = &self.appbar {
-            appbar.set_topmost(!open);
+        if open {
+            crate::panel::edit_put_away("a full-screen app opened");
+            self.step_back();
+            self.show_shadow();
+        } else {
+            self.keep_on_top("the full-screen app is gone");
         }
-        self.show_shadow();
+    }
+
+    /// Under every other window: a full-screen app has the screen.
+    fn step_back(&self) {
+        if let Some(appbar) = &self.appbar
+            && let Err(err) = appbar.step_back()
+        {
+            warn!(%err, "dock: could not step back for a full-screen app");
+        }
     }
 
     /// Whether an app has the dock's monitor now, by Windows' word or the
@@ -1187,10 +1222,13 @@ impl DockController {
             );
         }
         self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() }, seen.overlay);
-        if self.fullscreen
-            && let Some(appbar) = &self.appbar
-        {
-            appbar.set_topmost(false);
+        if self.fullscreen {
+            self.step_back();
+        } else if seen.overlay && self.autohide.hidden() {
+            // A clear window that takes clicks (a picker, a recorder) came
+            // over the hidden dock's strip: the edge would stay dead for as
+            // long as it is there (KD-405). Once for each such window.
+            self.keep_on_top("a clear window came over the hidden dock");
         }
     }
 
@@ -1235,7 +1273,13 @@ impl DockController {
                 warn!(
                     "dock: Windows said a full-screen app opened, but none has the screen; the dock stays on top"
                 );
-                self.keep_on_top();
+                if overlay && !self.autohide.hidden() {
+                    // Not over a picker: what it picks from is the screen
+                    // as it is, the dock too.
+                    self.look_on_top("a clear window is over the screen");
+                } else {
+                    self.keep_on_top("no app has the screen");
+                }
             }
             FullscreenStep::Nothing => {}
         }
@@ -1270,6 +1314,7 @@ impl DockController {
         crate::keep_awake::check();
         crate::wallpapers::woke();
         crate::moments::woke();
+        crate::island_aside::look_again();
         crate::local::time_set::look(&self.app);
     }
 
@@ -1293,6 +1338,14 @@ impl DockController {
         }
     }
 
+    /// Windows brought its own taskbar to the front (Win+T, Win+B).
+    fn taskbar_in_front(&mut self) {
+        if !self.fullscreen {
+            info!("dock: Windows brought its own taskbar forward; the dock stays on top");
+            self.keep_on_top("Windows brought its taskbar forward");
+        }
+    }
+
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
@@ -1312,12 +1365,8 @@ impl DockController {
                 // A screen that is back gets its own wallpaper.
                 crate::wallpapers::screens_changed();
             }
-            ShellEvent::TaskbarInFront => {
-                if !self.fullscreen {
-                    info!("dock: Windows brought its own taskbar forward; the dock stays on top");
-                    self.keep_on_top();
-                }
-            }
+            ShellEvent::TaskbarInFront => self.taskbar_in_front(),
+            ShellEvent::PlaceLost => self.look_on_top("its place was taken"),
             #[cfg(all(windows, feature = "bench"))]
             ShellEvent::FullscreenApp(open) if crate::bench::fullscreen_ignored() => {
                 self.fullscreen_ignored(open);
@@ -1389,6 +1438,7 @@ impl DockController {
             ShellEvent::Locked(locked) => {
                 if locked {
                     crate::keep_awake::locked();
+                    crate::panel::edit_put_away("the PC is locked");
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
                 crate::widgets::sight_changed(Change::Locked(locked));
@@ -1443,10 +1493,21 @@ impl DockController {
                 mode: kaleo_core::HideMode::Full
             }
         );
-        self.rehide = None;
-        if hidden_full {
-            self.rehide = taskbar_guard::windows::primary_taskbar().and_then(RehideHook::install);
+        if !hidden_full {
+            self.rehide = None;
+            return;
         }
+        let taskbar = taskbar_guard::windows::primary_taskbar();
+        // Already watched: the hook stays on, so no show goes unheard while
+        // it is taken off and put on again (KD-399), and a hold or a fight's
+        // pause runs on. Explorer may show it again as it settles.
+        if self.rehide.is_some() && taskbar.is_some_and(rehide::watches) {
+            rehide::settling();
+            rehide::look();
+            return;
+        }
+        self.rehide = None;
+        self.rehide = taskbar.and_then(RehideHook::install);
     }
 
     /// The dock changes the screen's layout itself (its edge, its size or
@@ -1523,16 +1584,115 @@ impl DockController {
         })
     }
 
-    /// Puts the dock in its final place, ending any gap animation. Does
-    /// nothing visible when nothing changed: the shell answers every move
-    /// with a "position changed" that lands back here.
-    /// Puts the dock back at the top of the topmost windows.
-    fn keep_on_top(&self) {
-        if let Some(appbar) = &self.appbar {
-            appbar.set_topmost(true);
+    /// Puts the dock at the top of the topmost windows, an open menu or
+    /// panel of ours still over it, and looks whether it got there. Not
+    /// while an app has the whole screen.
+    fn keep_on_top(&mut self, why: &'static str) {
+        if self.fullscreen {
+            return;
+        }
+        let Some(appbar) = &self.appbar else {
+            return;
+        };
+        if let Err(err) = appbar.raise(self.shadow_window()) {
+            warn!(why, %err, "dock: Windows refused the dock its place on top");
+        }
+        self.show_shadow();
+        self.look_on_top(why);
+    }
+
+    fn shadow_window(&self) -> Option<HWND> {
+        self.shadow.as_ref().map(ShadowWindow::hwnd)
+    }
+
+    /// Reads how the dock stands among the windows, and has it take its
+    /// place back if a plain window is over it or could be (KD-405): at
+    /// most ten times in five seconds ([`OnTop`]), so a program that keeps
+    /// taking it isn't fought. The strip of a hidden one goes back all the
+    /// same, once a second at most: without it the edge is dead (KD-425).
+    fn look_on_top(&mut self, why: &'static str) {
+        if self.fullscreen || self.arrival == Arrival::Hidden || on_top_once() {
+            return;
+        }
+        let Some(appbar) = &self.appbar else {
+            return;
+        };
+        let was = appbar.standing();
+        let at = if why == COMES_IN {
+            Dock::Called
+        } else if self.autohide.hidden() {
+            Dock::Hidden
+        } else {
+            Dock::Shown
+        };
+        match self.on_top.look(was, at, Instant::now()) {
+            Mend::Nothing => {}
+            Mend::LookIn(wait) => self.look_on_top_in(wait),
+            Mend::Rest(wait) => {
+                warn!(
+                    why,
+                    ?at,
+                    rest_s = OnTop::REST.as_secs(),
+                    "dock: something keeps taking the dock's place on top; leaving it for a while"
+                );
+                self.look_on_top_in(wait);
+            }
+            Mend::Strip => {
+                let answer = appbar.raise_anew(self.shadow_window());
+                debug!(
+                    why,
+                    holds = appbar.standing().holds(),
+                    refused = answer.err().map(|err| err.to_string()),
+                    "dock: hidden, and its strip at the edge was under a window; it goes back on top"
+                );
+            }
+            Mend::TakeBack => {
+                let answer = appbar.raise_anew(self.shadow_window());
+                let now = appbar.standing();
+                self.show_shadow();
+                if now.holds() {
+                    info!(
+                        why,
+                        was_topmost = was.topmost,
+                        was_under = was.under,
+                        "dock: it was not on top of the plain windows; it is again"
+                    );
+                } else {
+                    // Windows' yes or no, and what came of it: a yes with
+                    // the dock still under a window is what nothing said.
+                    warn!(
+                        why,
+                        was_topmost = was.topmost,
+                        was_under = was.under,
+                        topmost = now.topmost,
+                        under = now.under,
+                        refused = answer.err().map(|err| err.to_string()),
+                        "dock: it is not on top of the plain windows, and asking again did not help"
+                    );
+                }
+            }
         }
     }
 
+    /// Has the dock look again in `wait` how it stands, unless a look is on
+    /// its way by then. Told as a shell event, which waits while the dock is
+    /// busy.
+    fn look_on_top_in(&mut self, wait: Duration) {
+        let now = Instant::now();
+        let due = now + wait;
+        if self.on_top_due.is_some_and(|at| now <= at && at <= due) {
+            return;
+        }
+        self.on_top_due = Some(due);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(wait).await;
+            shell_window::tell(ShellEvent::PlaceLost);
+        });
+    }
+
+    /// Puts the dock in its final place, ending any gap animation. Does
+    /// nothing visible when nothing changed: the shell answers every move
+    /// with a "position changed" that lands back here.
     fn place(&mut self) {
         self.place_by(Band::Ask);
     }
@@ -1588,6 +1748,8 @@ impl DockController {
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
+        // The Island's choice for windows under it (KD-419), as saved.
+        crate::island_aside::set_mode(self.settings.island);
         crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
@@ -1639,6 +1801,11 @@ impl DockController {
             crate::tray::set_order(settings.tray_order);
             self.settings.tray_order = settings.tray_order;
         }
+        if settings.island != self.settings.island {
+            // The Island's own: nothing of the dock moves for it.
+            crate::island_aside::set_mode(settings.island);
+            self.settings.island = settings.island;
+        }
         if settings == self.settings {
             return;
         }
@@ -1649,6 +1816,9 @@ impl DockController {
         let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
+        if crate::dock_behind::mode(&self.app, settings.hide != DockHide::Never) {
+            self.redraw_shadow();
+        }
         self.watch_in_the_way();
         if edge_changed {
             self.change_edge(settings.edge);
@@ -1786,12 +1956,21 @@ impl DockController {
         self.clipped = Some(hit);
     }
 
-    fn move_window(&self, rect: Rect) {
-        if let Some(appbar) = &self.appbar
-            && let Err(err) = appbar.move_window(rect)
-        {
+    /// Moves the dock to `rect`, on top of the other windows, or where it
+    /// is among them while an app has the whole screen.
+    fn move_window(&mut self, rect: Rect) {
+        let Some(appbar) = &self.appbar else {
+            return;
+        };
+        let moved = if self.fullscreen {
+            appbar.resize_window(rect)
+        } else {
+            appbar.move_window(rect)
+        };
+        if let Err(err) = moved {
             warn!(%err, "could not move the dock");
         }
+        self.look_on_top("the dock was placed");
     }
 
     /// Tells the UI where the glass is inside `window` and how far it just
@@ -2043,7 +2222,7 @@ impl DockController {
     /// What keeps the dock on screen now, if anything: something opened
     /// from it, a drag, a gap move, or the keyboard in it.
     fn hold(&self) -> Option<&'static str> {
-        if crate::menu::showing() {
+        if crate::menu::showing() || crate::menu::coming() {
             Some("menu")
         } else if crate::preview::showing() {
             Some("previews")
@@ -2074,6 +2253,13 @@ impl DockController {
     /// in. Out, the window keeps its clip until the glass is gone; in, it
     /// gets it back first, so the glass is seen as it comes.
     fn slide(&mut self, hidden: bool) {
+        // Before anything of the dock is back on the screen: a dock that
+        // lies over windows reads what is behind it there (KD-404).
+        let over = self.settings.hide != DockHide::Never;
+        let toned = crate::dock_behind::slides(&self.app, hidden, over);
+        // On the top edge the Island has no edge of its own: it comes
+        // with the dock, and goes with it (KD-419).
+        crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
         self.slide_count += 1;
         let token = self.slide_count;
         self.slide = if hidden {
@@ -2082,8 +2268,21 @@ impl DockController {
         } else {
             Slide::In(token)
         };
+        if !hidden {
+            crate::tone::dock_comes_in();
+        }
+        if !hidden && !on_top_once() {
+            // Its place may have gone while it was away: it must not come
+            // in under a window (KD-405).
+            self.keep_on_top(COMES_IN);
+        }
         self.apply_reach();
         self.show_shadow();
+        if toned {
+            // In its new tone for when it is back; it stays away while the
+            // glass slides.
+            self.redraw_shadow();
+        }
         if self.moving.is_none()
             && let Some(placed) = self.placed
         {
@@ -2125,7 +2324,17 @@ impl DockController {
                 return;
             }
             self.apply_reach();
+            // Its glass is past the edge: the screen there is what is
+            // behind it.
+            crate::dock_behind::away();
             info!("dock: hidden");
+            if self.fullscreen_watch.hears_windows() {
+                // A clear window may be over the screen: its strip is left
+                // on top of it, or the edge is dead (KD-405).
+                self.keep_on_top("the dock is hidden");
+            } else {
+                self.look_on_top("the dock is hidden");
+            }
         } else {
             if self.edge_change == Some(EdgeChange::Arriving) {
                 self.edge_change = None;
