@@ -1,25 +1,39 @@
-# KD-404: with "Hide the dock" on Always or on "When a window is in the
-# way" the dock keeps no room and comes in over whatever is there. Its ink
-# was picked from the wallpaper all the same: over a dark window on a light
-# wallpaper its clock and its tray stood in dark ink on dark (the owner's
-# PC, 26 December).
+# KD-404 and KD-411: with "Hide the dock" on Always or on "When a window is
+# in the way" the dock keeps no room and comes in over whatever is there.
+# Its ink was picked from the wallpaper all the same: over a dark window on
+# a light wallpaper its clock, its tray and its Now playing and Focus tiles
+# stood in dark ink on dark, and the app's words stood sharp through the
+# Clear glass (the owner's PC, 26 December). The orchestrator: "its text
+# reads and the words behind it don't".
 #
-# On a plain light wallpaper, for each of the two choices, a dark window
-# and then a light one are opened in full size, and the dock is brought in
-# at the screen's edge. For each of the four:
+# On a plain light wallpaper, with Now playing and Focus timer in the dock,
+# the dock is brought in at the screen's edge over:
 #
-# - the log says the dock read what is behind it before it came in, and
-#   the look it logs last is the one that reads there (Dark over the dark
-#   window, Light over the light one);
-# - on the screen, once the dock rests, its clock stands out from its
-#   glass in that ink: light figures over the dark window, dark ones over
-#   the light window. Without the mend the dock stays Light over the dark
-#   window: no log line, and no light figure.
+# - a dark window full of light words, and a light one full of dark words,
+#   in Clear, Prism and Frost with Hide on Always, and in Clear with Hide on
+#   "When a window is in the way";
+# - a flat dark window, in Clear (nothing to read behind: no more glass);
+# - the bare desktop with files on it, in Clear, Prism and Frost (the names
+#   of its icons).
 #
-# Pictures of the first moment (as the glass begins to come in, three in a
-# row) and of the dock at rest go to $OutDir and into the log (KALEO_SHOT).
-# Whether the ink is already right in the very first frames is seen in
-# those pictures and judged by no number here: that line says NOT JUDGED.
+# For each: the log says the dock read what is behind it before it came
+# in, and how long that took; the look it logs last has the tone that reads
+# there (Clear and Prism: Dark over the dark window, Light over the light
+# one; Frost draws the wallpaper's picture and stays in the wallpaper's
+# tone) and, over words, glass; on the screen, at rest, the clock, the Now
+# playing tile and the Focus tile each stand out from the glass in that
+# ink; and the words behind, measured in the glass's own top margin where
+# the dock draws nothing, are fainter than a mark has to be to be made out
+# (3:1), where they were strong before the dock came in.
+#
+# Without the mend the dock stays Light with no more glass over the dark
+# window: no log line, no light figure, and the words at full strength.
+#
+# Pictures: what is behind (the dock away), the first moment (three in a
+# row as the glass begins to come in) and the dock at rest, to $OutDir and
+# into the log (KALEO_SHOT). Whether the ink is already right in the very
+# first frames is seen in those pictures and judged by no number here:
+# that line says NOT JUDGED.
 #
 # Then Hide on Never, the dark window open: nothing is read at all.
 #
@@ -48,9 +62,27 @@ public static class OverWindows {
         if (GetWindowRgnBox(hwnd, out box) < 2) return 0;
         return Math.Min(box.Bottom - box.Top, box.Right - box.Left);
     }
+    static double Linear(int c) {
+        double v = c / 255.0;
+        return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+    }
+    // The contrast between the dark and the light of a picture's pixels:
+    // its 2nd and its 98th of a hundred, by luminance (WCAG).
+    public static double Contrast(System.Drawing.Bitmap picture) {
+        var all = new double[picture.Width * picture.Height];
+        if (all.Length == 0) return 1;
+        for (int y = 0; y < picture.Height; y++)
+            for (int x = 0; x < picture.Width; x++) {
+                var c = picture.GetPixel(x, y);
+                all[y * picture.Width + x] = 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+            }
+        Array.Sort(all);
+        double dark = all[(all.Length - 1) * 2 / 100], light = all[(all.Length - 1) * 98 / 100];
+        return (light + 0.05) / (dark + 0.05);
+    }
 }
 }
-'@
+'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives
 
 $script:passed = 0
 $script:failures = [System.Collections.Generic.List[string]]::new()
@@ -103,15 +135,16 @@ function Test-DockAtRest {
     $shadow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($shadow)
 }
 
-# The clock's place on the screen, by the name Narrator reads (it has the
-# time in it), or $null.
-function Get-ClockRect {
+# The place on the screen of the first thing in the dock whose name (what
+# Narrator reads) matches $Pattern and not $Not, or $null.
+function Get-NamedRect([string]$Pattern, [string]$Not = '^$') {
     $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock))
     $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     foreach ($element in $all) {
-        if ($element.Current.Name -match '\b\d{1,2}:\d{2}\b') {
+        $name = $element.Current.Name
+        if ($name -match $Pattern -and $name -notmatch $Not) {
             $r = $element.Current.BoundingRectangle
-            if ($r.Width -ge 20 -and $r.Height -ge 10) {
+            if ($r.Width -ge 16 -and $r.Height -ge 10) {
                 return [pscustomobject]@{ Left = [int]$r.Left; Top = [int]$r.Top; Right = [int]$r.Right; Bottom = [int]$r.Bottom }
             }
         }
@@ -131,37 +164,77 @@ function Get-Ink($Rect) {
     return [pscustomobject]@{ Glass = $glass; Lighter = $sorted[$sorted.Count - 1] - $glass; Darker = $glass - $sorted[0] }
 }
 
-function Set-Hide([string]$Mode) {
+# One of the dock's own texts, in the ink of $Tone on its glass.
+function Assert-InInk([string]$What, [string]$Part, $Rect, [string]$Tone) {
+    if ($null -eq $Rect) {
+        Write-NotJudged "$What`: KD-404, lane 4, the next run of this job: $Part on the screen: it was not found in the dock"
+        return
+    }
+    $ink = Get-Ink $Rect
+    $seen = "glass $($ink.Glass), its lightest pixel $($ink.Lighter) above and its darkest $($ink.Darker) below"
+    if ($Tone -eq 'Dark') {
+        Assert ($ink.Lighter -ge 90) "$What`: $Part is light on its glass ($seen)"
+    } else {
+        Assert ($ink.Darker -ge 90) "$What`: $Part is dark on its glass ($seen)"
+    }
+}
+
+# The glass's own top margin, where the dock draws nothing: rows 3 to 7
+# inside it, its rounded ends left out. What shows there is what is behind.
+function Get-MarginContrast($Glass) {
+    $inset = 24
+    $bitmap = Get-ScreenBitmap ($Glass.Left + $inset) ($Glass.Top + 3) ($Glass.Right - $Glass.Left - 2 * $inset) 5
+    try { return [math]::Round([KaleoCi.OverWindows]::Contrast($bitmap), 2) } finally { $bitmap.Dispose() }
+}
+
+function Edit-Settings([scriptblock]$Change) {
     $file = Join-Path $script:DataDir 'settings.json'
     $settings = Get-Content $file -Raw | ConvertFrom-Json
-    $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Mode -Force
+    & $Change $settings
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
-function Open-ColourWindow([string]$Colour) {
-    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour
+function Open-ColourWindow([string]$Colour, [string]$Ink) {
+    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
+    if ($Ink) { $arguments += '-Ink', $Ink }
+    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 20000 -What "the $Colour window" -Condition {
         [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window') -ne [IntPtr]::Zero
     } | Out-Null
     return $window
 }
 
-# One window behind the dock: the dock away, then brought in at the edge.
-function Test-Over([string]$Mode, [string]$Name, [string]$Colour, [string]$Tone) {
-    $what = "$Mode, a $Name window"
-    Write-Host "== Hide on $what"
+# The last look the dock logged since $script:lookAt: its tone and its
+# guard ('' where it has none).
+function Get-LoggedLook {
+    $looks = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))")
+    if (-not $looks.Count) { return [pscustomobject]@{ Tone = ''; Guard = '' } }
+    $last = $looks[$looks.Count - 1]
+    return [pscustomobject]@{ Tone = $last.Groups[1].Value; Guard = $last.Groups[3].Value }
+}
+
+# What is behind the dock in one case, and what the dock has to be there.
+# $Colour '' is the bare desktop. $Tone: the tone that reads there. $Words:
+# 'yes' (something to read behind: glass), 'no' (flat: none for that),
+# 'picture' (Frost draws the wallpaper: nothing shows through) or 'maybe'
+# (the desktop's icons: only said to be under the glass if the dock found
+# them).
+function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, [string]$Words) {
+    Write-Host "== $Case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
     $height = [KaleoCi.Native]::GetSystemMetrics(1)
-    [void][KaleoCi.Native]::SetCursorPos(100, 60)
-    $window = Open-ColourWindow $Colour
+    Send-PointerTo 100 60
+    $window = if ($Colour) { Open-ColourWindow $Colour $Ink } else { $null }
     try {
         try {
             Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
         } catch {
-            Assert $false "$what`: the dock goes away with the window in full size ($($_.Exception.Message))"
+            Assert $false "$Case`: the dock goes away ($($_.Exception.Message))"
             return
         }
         Start-Sleep -Milliseconds 700
+        Save-Band "$Case-a-behind"
+        $before = if ($script:glass) { Get-MarginContrast $script:glass } else { $null }
         $at = Get-LogLength
         # The pointer rests at the edge, moved there as real input: the
         # dock comes in.
@@ -169,49 +242,93 @@ function Test-Over([string]$Mode, [string]$Name, [string]$Colour, [string]$Tone)
         try {
             Wait-Until -TimeoutMs 8000 -What 'the dock coming in' -Condition { -not (Test-DockAway) } | Out-Null
         } catch {
-            Assert $false "$what`: the dock comes in when the pointer rests at the edge ($($_.Exception.Message))"
+            Assert $false "$Case`: the dock comes in when the pointer rests at the edge ($($_.Exception.Message))"
             return
         }
-        foreach ($n in 1..3) { Save-Band "$Mode-$Name-a-first-moment-$n" }
-        Write-NotJudged "$what`: KD-404, lane 4, real PC list: the ink in the very first frames of the slide. Shown in the pictures $Mode-$Name-a-first-moment-1 to 3, judged by no number here"
+        foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n" }
+        Write-NotJudged "$Case`: KD-404, lane 4, real PC list: the ink in the very first frames of the slide. Shown in the pictures $Case-b-first-moment-1 to 3, judged by no number here"
         try {
             Wait-Until -TimeoutMs 8000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
         } catch {
-            Assert $false "$what`: the dock comes to rest ($($_.Exception.Message))"
+            Assert $false "$Case`: the dock comes to rest ($($_.Exception.Message))"
             return
         }
         Start-Sleep -Milliseconds 400
-        Save-Band "$Mode-$Name-b-at-rest"
+        Save-Band "$Case-c-at-rest"
         $log = [string](Read-LogSince $at)
-        @($log -split "`n" | Where-Object { $_ -match "dock: read what is behind|glass: the dock's look|dock: revealed|another window is behind" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-        Assert ($log -match 'dock: read what is behind it before it comes in') "$what`: the dock read what is behind it before it came in"
-        $looks = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark)")
-        $logged = if ($looks.Count) { $looks[$looks.Count - 1].Groups[1].Value } else { '' }
-        Assert ($logged -eq $Tone) "$what`: the dock's look is $Tone (logged last: $logged)"
-        $clock = Get-ClockRect
-        if ($null -eq $clock) {
-            Write-NotJudged "$what`: the clock's figures on the screen: the clock was not found in the dock"
-        } else {
-            $ink = Get-Ink $clock
-            $seen = "glass $($ink.Glass), its lightest pixel $($ink.Lighter) above and its darkest $($ink.Darker) below"
-            if ($Tone -eq 'Dark') {
-                Assert ($ink.Lighter -ge 90) "$what`: the clock's figures are light on its glass ($seen)"
+        @($log -split "`n" | Where-Object { $_ -match "dock: read what is behind|glass: the dock's look|another window is behind" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
+        Assert $read.Success "$Case`: the dock read what is behind it before it came in"
+        if ($read.Success) {
+            $ms = [double]$read.Groups[1].Value
+            Assert ($ms -lt 100) "$Case`: the read held the dock's reveal for $ms ms (under 100; a stall is 250)"
+        }
+        $look = Get-LoggedLook
+        Assert ($look.Tone -eq $Tone) "$Case`: the dock's look is $Tone (logged last: $($look.Tone), guard '$($look.Guard)')"
+        switch ($Words) {
+            'yes' { Assert ($look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: with words behind it the dock has glass (guard '$($look.Guard)')" }
+            'no' { Assert ($look.Guard -eq '') "$Case`: with nothing to read behind it the dock has no more glass (guard '$($look.Guard)')" }
+        }
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
+        Assert-InInk $Case 'the Now playing tile' (Get-NamedRect '^Nothing playing') $Tone
+        Assert-InInk $Case 'the Focus tile' (Get-NamedRect ' left\. (Start|Pause)$') $Tone
+        # The words behind, in the glass's own top margin.
+        $glass = Get-DockGlassRect
+        if ($null -ne $glass) { $script:glass = $glass }
+        $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
+        if ($Words -eq 'maybe') {
+            if ($look.Guard -ne '') {
+                Assert ($null -ne $after -and $after -lt 3) "$Case`: the dock found something to read under it and took glass (guard $($look.Guard)); in its margin what is behind now has $after to 1"
             } else {
-                Assert ($ink.Darker -ge 90) "$what`: the clock's figures are dark on its glass ($seen)"
+                Write-NotJudged "$Case`: KD-411, lane 4, real PC list: the names of the desktop's icons through the dock. The dock took no glass, and nothing here says whether a name was under it: see $Case-a-behind and $Case-c-at-rest"
+            }
+        } elseif ($Words -in 'yes', 'picture') {
+            if ($null -eq $before -or $null -eq $after) {
+                Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: the glass was not found (before: '$before', after: '$after')"
+            } elseif ($before -lt 4.5) {
+                Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: before the dock came in they had only $before to 1 there, so no words crossed it"
+            } else {
+                Assert ($after -lt 3) "$Case`: the words behind had $before to 1 in the glass's margin and have $after to 1 through the dock (under 3)"
             }
         }
     } finally {
         Send-PointerTo 100 60
-        if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 1200
     }
 }
 
-$dock = try { Find-InstalledDock } catch { Install-Dock $Installer }
+# A dock in one glass style and one way of hiding, started fresh.
+function Start-Styled([string]$Style, [string]$Hide) {
+    Edit-Settings {
+        param($settings)
+        $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Hide -Force
+        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $Style; tone = 'auto' }) -Force
+    }
+    Send-PointerTo 100 60
+    $script:lookAt = Get-LogLength
+    $run = Start-Dock $script:dock
+    # Past start-up, whose first hide waits 1.5 s, and the first look.
+    Start-Sleep -Seconds 4
+    $glass = Get-DockGlassRect
+    if ($null -ne $glass) { $script:glass = $glass }
+    return $run
+}
+
+$script:dock = try { Find-InstalledDock } catch { Install-Dock $Installer }
+$dock = $script:dock
+$script:glass = $null
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $wasWallpaper = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
 $wasSettings = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw } else { $null }
+$desktop = [Environment]::GetFolderPath('Desktop')
+$made = @()
 $run = $null
+# The read's line is a debug one: the installed build writes those when
+# asked (logging.rs).
+$env:KALEO_LOG = 'debug'
+$dark = '#18181C'; $darkInk = '#ECECF0'
+$light = '#FAFAF8'; $lightInk = '#1C1C20'
 try {
     if ($null -eq $wasSettings) {
         # A first start writes the settings.
@@ -221,46 +338,68 @@ try {
         $run = $null
         $wasSettings = Get-Content $settingsFile -Raw
     }
+    # Now playing and the Focus timer in the dock, as on the owner's.
+    Edit-Settings {
+        param($settings)
+        $widgets = [pscustomobject]@{
+            items = @(
+                [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'focus'; size = 'S'; x = 204; y = 24 }
+            )
+            dock = @(1, 2)
+        }
+        $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $widgets -Force
+    }
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    # Files on the desktop, so that icons with names stand on it; whether
+    # one lies under the dock is Windows' own arrangement.
+    $made = 1..14 | ForEach-Object {
+        $file = Join-Path $desktop "Kaleo check note $_.txt"
+        Set-Content -Path $file -Value 'A file for the dock check.'
+        $file
+    }
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    foreach ($mode in 'always', 'inTheWay') {
-        Set-Hide $mode
-        [void][KaleoCi.Native]::SetCursorPos(100, 60)
-        $script:lookAt = Get-LogLength
-        $run = Start-Dock $dock
-        # Past start-up, whose first hide waits 1.5 s, and the first look.
-        Start-Sleep -Seconds 4
-        Test-Over $mode 'dark' '#18181C' 'Dark'
-        Test-Over $mode 'light' '#FAFAF8' 'Light'
+    foreach ($style in 'clear', 'prism', 'frost') {
+        $run = Start-Styled $style 'always'
+        # Frost draws the wallpaper's picture, whatever is behind it.
+        $over = if ($style -eq 'frost') { 'picture' } else { 'yes' }
+        $onDark = if ($style -eq 'frost') { 'Light' } else { 'Dark' }
+        Test-Over "always-$style-dark-words" $dark $darkInk $onDark $over
+        Test-Over "always-$style-light-words" $light $lightInk 'Light' $over
+        if ($style -eq 'clear') { Test-Over "always-$style-dark-flat" $dark '' 'Dark' 'no' }
+        Test-Over "always-$style-desktop" '' '' 'Light' 'maybe'
         Stop-Dock $dock $run.Process
         $run = $null
     }
+    $run = Start-Styled 'clear' 'inTheWay'
+    Test-Over 'inTheWay-clear-dark-words' $dark $darkInk 'Dark' 'yes'
+    Test-Over 'inTheWay-clear-light-words' $light $lightInk 'Light' 'yes'
+    Stop-Dock $dock $run.Process
+    $run = $null
     # Never: windows keep clear of the dock, and it is read on the
     # wallpaper as it always was.
-    Write-Host '== Hide on never, a dark window'
-    Set-Hide 'never'
+    Write-Host '== never, a dark window full of words'
     $at = Get-LogLength
-    $run = Start-Dock $dock
-    Start-Sleep -Seconds 4
-    $window = Open-ColourWindow '#18181C'
+    $run = Start-Styled 'clear' 'never'
+    $window = Open-ColourWindow $dark $darkInk
     try {
         Start-Sleep -Seconds 3
-        Save-Band 'never-dark-at-rest'
+        Save-Band 'never-clear-dark-words-at-rest'
         $log = [string](Read-LogSince $at)
         Assert (-not ($log -match 'dock: read what is behind|another window is behind')) 'never: the dock reads nothing behind it and watches nothing'
-        $looks = [regex]::Matches($log, "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark)")
-        $logged = if ($looks.Count) { $looks[$looks.Count - 1].Groups[1].Value } else { '' }
-        Assert ($logged -eq 'Light') "never: the dock is in the wallpaper's ink, Light (logged last: $logged)"
+        $look = Get-LoggedLook
+        Assert ($look.Tone -eq 'Light' -and $look.Guard -eq '') "never: the dock is as on the wallpaper, Light with no more glass (logged last: $($look.Tone), guard '$($look.Guard)')"
     } finally {
         if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
     }
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
     if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
     if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
-    Get-Process pwsh -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo CI window' } | Stop-Process -Force -ErrorAction SilentlyContinue
+    $made | Where-Object { Test-Path $_ } | Remove-Item -Force -ErrorAction SilentlyContinue
     Write-Shots
 }
 

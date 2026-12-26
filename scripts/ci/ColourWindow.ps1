@@ -1,10 +1,12 @@
 # An ordinary app window in one colour, in full size: it has a title and a
 # button on the taskbar, so Windows and the dock take it for an app's
-# window (backdrop.ps1's has neither, on purpose). For the dock over a dark
-# or a light window (dock-over-windows.ps1). Runs in its own process so it
-# keeps painting; stopped by the caller.
+# window (backdrop.ps1's has neither, on purpose). With -Ink, its lowest
+# part is full of words in that colour, as an editor's or a chat's is. For
+# the dock over a dark or a light window (dock-over-windows.ps1). Runs in
+# its own process so it keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
+    [string]$Ink = '',
     [string]$Title = 'Kaleo CI window'
 )
 # Physical pixels at every display scale, as backdrop.ps1.
@@ -21,4 +23,15 @@ $form.ShowInTaskbar = $true
 $form.StartPosition = 'Manual'
 $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $form.WindowState = 'Maximized'
+if ($Ink) {
+    $words = New-Object Windows.Forms.Label
+    $words.Dock = 'Bottom'
+    $words.Height = 220
+    $words.ForeColor = [Drawing.ColorTranslator]::FromHtml($Ink)
+    $words.BackColor = $form.BackColor
+    $words.Font = New-Object Drawing.Font 'Segoe UI', 10
+    $line = 'The quick brown fox jumps over the lazy dog, then reads the release notes twice and files what it found. '
+    $words.Text = ($line * 40)
+    $form.Controls.Add($words)
+}
 [Windows.Forms.Application]::Run($form)
