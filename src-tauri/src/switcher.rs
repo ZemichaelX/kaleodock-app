@@ -299,10 +299,11 @@ fn windows_now(scale: f64) -> (Vec<SwitchWindow>, HashMap<String, Kept>) {
     let mut kept = HashMap::new();
     let mut placed: Vec<(Place, SwitchWindow)> = top_level_windows()
         .into_iter()
-        .filter_map(|hwnd| {
+        .enumerate()
+        .filter_map(|(over, hwnd)| {
             let (window, icon, minimized) = known.remove(&hwnd.to_string())?;
             let since = used.get(&window.id).copied();
-            let place = Place::of(minimized, since, is_always_on_top(hwnd));
+            let place = Place::of(minimized, since, is_always_on_top(hwnd), over);
             let size = (!minimized)
                 .then(|| window_size(HWND(hwnd as _)))
                 .flatten()

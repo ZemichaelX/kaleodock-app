@@ -11,6 +11,7 @@
 //! passes. Showing the switcher and giving the keys to Windows are on two
 //! threads: [`Answer`] lets one of them win.
 
+use std::cmp::Reverse;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -461,32 +462,36 @@ pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
     !shown && released.saturating_duration_since(opened) < QUICK_SWITCH
 }
 
-/// Where a window goes in the switcher, first to last. To sort the windows
-/// by it, front first, so those with the same place keep Windows' order.
+/// Where a window goes in the switcher, first to last: by last use, as in
+/// Windows' own. To sort the windows by it, front first, so those with the
+/// same place keep Windows' order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Place {
-    /// Open and in front at some time since the dock started: by when, the
-    /// last one 0. Not by what lies on what: an always-on-top window is over
-    /// the one in use, so the second from the top was the one in use itself,
-    /// or another always-on-top one, at every Alt+Tab (KD-407).
+    /// In front at some time since the dock started: by when, the last one 0.
+    /// Not by what lies on what: an always-on-top window is over the one in
+    /// use, so the second from the top was the one in use itself, or another
+    /// always-on-top one, at every Alt+Tab (KD-407). Nor by whether it is
+    /// minimised: the one minimised a moment ago stood last of all (KD-440).
     Used(usize),
     /// Open and not in front since then: what lies higher was used later.
     Unused,
     /// The same, and always on top, which says nothing about its last use.
     UnusedOnTop,
-    /// Minimised: last, as Windows has it, the one minimised last at the end.
-    Minimized,
+    /// Minimised, and not in front since then either. Windows puts a window
+    /// that is minimised under all others, so the lowest one was in use last.
+    UnusedMinimized(Reverse<usize>),
 }
 
 impl Place {
     /// `used`: how many windows were in front since this one was, if it was.
+    /// `over`: how many windows lie over it.
     #[must_use]
-    pub fn of(minimized: bool, used: Option<usize>, on_top: bool) -> Self {
-        match (minimized, used) {
-            (true, _) => Self::Minimized,
-            (false, Some(since)) => Self::Used(since),
-            (false, None) if on_top => Self::UnusedOnTop,
-            (false, None) => Self::Unused,
+    pub fn of(minimized: bool, used: Option<usize>, on_top: bool, over: usize) -> Self {
+        match used {
+            Some(since) => Self::Used(since),
+            None if minimized => Self::UnusedMinimized(Reverse(over)),
+            None if on_top => Self::UnusedOnTop,
+            None => Self::Unused,
         }
     }
 }
@@ -1087,11 +1092,12 @@ mod tests {
     /// The windows as (id, minimised, always on top), front first, in the
     /// switcher's order. `used`: the ids by last use.
     fn placed(windows: &[(&'static str, bool, bool)], used: &[&'static str]) -> Vec<&'static str> {
-        let mut windows = windows.to_vec();
-        windows.sort_by_key(|&(id, minimized, on_top)| {
-            Place::of(minimized, used.iter().position(|w| *w == id), on_top)
+        let mut windows: Vec<_> = windows.iter().enumerate().collect();
+        windows.sort_by_key(|&(over, &(id, minimized, on_top))| {
+            let used = used.iter().position(|w| *w == id);
+            Place::of(minimized, used, on_top, over)
         });
-        windows.into_iter().map(|(id, ..)| id).collect()
+        windows.into_iter().map(|(_, &(id, ..))| id).collect()
     }
 
     #[test]
@@ -1112,8 +1118,26 @@ mod tests {
         assert_eq!(placed(&windows, &[]), ["b", "a", "c", "top"]);
     }
 
+    /// KD-440: ten of the owner's thirteen windows were minimised, and the
+    /// browser they had just put away was the last card.
     #[test]
-    fn minimised_windows_are_last_in_windows_order() {
+    fn a_minimised_window_is_where_it_was_used_last() {
+        let windows = [
+            ("a", false, false),
+            ("b", false, false),
+            ("m1", true, false),
+            ("m2", true, false),
+            ("browser", true, false),
+        ];
+        let order = placed(&windows, &["a", "browser", "m1", "b", "m2"]);
+        assert_eq!(order, ["a", "browser", "m1", "b", "m2"]);
+        // Every one of them minimised, too.
+        let away = windows.map(|(id, ..)| (id, true, false));
+        assert_eq!(placed(&away, &["b", "a", "browser", "m2", "m1"])[1], "a");
+    }
+
+    #[test]
+    fn minimised_windows_nobody_used_are_last_the_lowest_first() {
         let windows = [
             ("top", true, true),
             ("a", false, false),
@@ -1121,8 +1145,8 @@ mod tests {
             ("m1", true, false),
             ("m2", true, false),
         ];
-        let order = placed(&windows, &["m2", "a", "top", "m1"]);
-        assert_eq!(order, ["a", "new", "top", "m1", "m2"]);
+        let order = placed(&windows, &["m1", "a"]);
+        assert_eq!(order, ["m1", "a", "new", "m2", "top"]);
     }
 
     #[test]
