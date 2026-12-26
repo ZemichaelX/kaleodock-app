@@ -1,7 +1,7 @@
 # Rehearsal of launch day: the app
 
-As of 25 December 2026, on the third wave (`be772329`). Throwaway keys and made-up
-pictures. Nothing was published.
+As of 26 December 2026, on `a6c0bf9f`. Throwaway keys and made-up pictures. Nothing was
+published.
 
 ## Where it stands
 
