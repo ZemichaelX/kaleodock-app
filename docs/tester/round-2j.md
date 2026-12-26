@@ -1483,3 +1483,5 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - To measure: the Island's "Do not disturb, Waiting for Windows" while it waits, both lines faint.
 - NOT SEEN: blur of menus, panels, previews and Settings (no graphics card on the test machines), two screens, 1920 x 1200 (the machines gave 1920 x 1080, at 125 %).
 - **KD-480's mend f7161b1c read, right**; the evening branch gets it with the corrected sentence for the Settings check, 73ada6c0. Not yet run on Windows.
+- **Lane 3's measuring of the same pictures agrees:** over a window full of words the lines behind the dock's texts stand out up to 2.6 (limit 1.3), contrast alone passes there (KD-479); widgets after a wallpaper change 2.7 to 3.5 to 1; the dock's signs without a tile 2.2 to 2.8 to 1 where 3 is asked (both KD-484).
+- **KD-485 (S3, before launch, lane 4):** the Island's "Do not disturb, Waiting for Windows" tile stays see-through while it waits, icon names show through its text. How long a real PC waits is a line for the owner's PC.
