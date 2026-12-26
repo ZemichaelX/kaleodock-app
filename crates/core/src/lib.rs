@@ -66,6 +66,7 @@ pub mod shadow;
 pub mod shelf;
 pub mod shortcuts;
 pub mod starting;
+pub mod switcher_rows;
 pub mod taskband;
 pub mod taskbar;
 pub mod taskbar_hold;
