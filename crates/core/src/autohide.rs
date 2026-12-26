@@ -6,6 +6,9 @@
 //!
 //! - The pointer rests [`REVEAL_REST`] at the screen edge, on the strip the
 //!   hidden dock keeps there: the dock comes back.
+//!   The page says that it is there, and so does Windows itself
+//!   ([`Event::AtEdge`], `win::edge_pointer`): whoever says it first starts
+//!   the wait, and a word of the page's that never comes changes nothing.
 //! - The pointer leaves the dock: [`HIDE_AFTER`] later it slides away,
 //!   unless the pointer is back on it or something holds it (a menu, the
 //!   previews, a drag, or one of them on its way: [`OnTheWay`]). A hold
@@ -51,6 +54,9 @@ pub enum Event {
     Arrived,
     PointerEntered,
     PointerLeft,
+    /// Windows says that the pointer is on the hidden dock's strip. The
+    /// page says so too, or it has missed it (KD-473).
+    AtEdge,
     /// The reveal timer `token` fired; `at_edge`: the pointer is still on
     /// the dock's strip. It says nothing about the wait after a window has
     /// moved off, which ends the same with the pointer elsewhere.
@@ -192,14 +198,9 @@ impl AutoHide {
                 self.pointer_on = true;
                 // Back on the dock: a pending hide is off.
                 self.hide_armed = None;
-                if self.hidden {
-                    let timer = self.timer(REVEAL_REST);
-                    self.reveal_armed = Some(timer.token);
-                    Action::ArmReveal(timer)
-                } else {
-                    Action::None
-                }
+                self.arm_reveal()
             }
+            Event::AtEdge => self.arm_reveal(),
             Event::PointerLeft => {
                 self.pointer_on = false;
                 self.reveal_armed = None;
@@ -217,6 +218,14 @@ impl AutoHide {
                 }
                 if self.hidden && (clear || at_edge) {
                     self.shown();
+                    // The page hasn't said that the pointer is there, so it
+                    // may never say that it has gone: the hide check looks
+                    // for itself until it does.
+                    if !clear && !self.pointer_on {
+                        let timer = self.timer(HIDE_AFTER);
+                        self.hide_armed = Some(timer.token);
+                        return Action::Reveal(Some(timer));
+                    }
                     Action::Reveal(None)
                 } else {
                     Action::None
@@ -254,6 +263,16 @@ impl AutoHide {
             }
             Event::Overlap(over) => self.overlap(over),
         }
+    }
+
+    /// Arms the wait at the edge, unless it runs already.
+    fn arm_reveal(&mut self) -> Action {
+        if !self.hidden || self.reveal_armed.is_some() {
+            return Action::None;
+        }
+        let timer = self.timer(REVEAL_REST);
+        self.reveal_armed = Some(timer.token);
+        Action::ArmReveal(timer)
     }
 
     fn overlap(&mut self, over: bool) -> Action {
@@ -452,6 +471,112 @@ mod tests {
             }),
             Action::Hide
         );
+        Ok(())
+    }
+
+    /// A dock that has just gone past the edge.
+    fn away() -> Result<AutoHide, String> {
+        let (mut dock, first) = arrived()?;
+        let gone = dock.step(Event::HideCheck {
+            token: first.token,
+            over_dock: false,
+            held: false,
+        });
+        if gone == Action::Hide {
+            Ok(dock)
+        } else {
+            Err(format!("expected the dock to hide, got {gone:?}"))
+        }
+    }
+
+    /// KD-473: a pointer thrown to the edge that then lies still, and a page
+    /// that never says so. The dock comes out on Windows' word, stays while
+    /// the pointer is on it, and hides again after it.
+    #[test]
+    fn the_dock_comes_out_where_the_page_misses_the_pointer() -> TestResult {
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        assert_eq!(rest.after, REVEAL_REST);
+        // It moves along the edge meanwhile: the wait isn't begun again.
+        assert_eq!(dock.step(Event::AtEdge), Action::None);
+        let shown = dock.step(Event::RestCheck {
+            token: rest.token,
+            at_edge: true,
+        });
+        let Action::Reveal(Some(mut check)) = shown else {
+            return Err(format!("expected the dock out, got {shown:?}"));
+        };
+        assert_eq!(check.after, HIDE_AFTER);
+        for _ in 0..3 {
+            check = armed_hide(dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: true,
+                held: false,
+            }))?;
+        }
+        assert_eq!(
+            dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: false,
+                held: false,
+            }),
+            Action::Hide
+        );
+        Ok(())
+    }
+
+    /// Both say it, in either order: one wait, and once the page has, the
+    /// dock asks nothing more until the page says that the pointer has left.
+    #[test]
+    fn the_page_and_windows_start_one_wait() -> TestResult {
+        for (first, second) in [
+            (Event::AtEdge, Event::PointerEntered),
+            (Event::PointerEntered, Event::AtEdge),
+        ] {
+            let mut dock = away()?;
+            let rest = armed_reveal(dock.step(first))?;
+            assert_eq!(dock.step(second), Action::None);
+            assert_eq!(
+                dock.step(Event::RestCheck {
+                    token: rest.token,
+                    at_edge: true,
+                }),
+                Action::Reveal(None)
+            );
+            armed_hide(dock.step(Event::PointerLeft))?;
+        }
+        // The page is late: the checks end with its word.
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        let shown = dock.step(Event::RestCheck {
+            token: rest.token,
+            at_edge: true,
+        });
+        let Action::Reveal(Some(check)) = shown else {
+            return Err(format!("expected the dock out, got {shown:?}"));
+        };
+        assert_eq!(dock.step(Event::PointerEntered), Action::None);
+        assert!(!dock.hide_pending(check.token));
+        Ok(())
+    }
+
+    /// Windows' word on a dock that is out, or on a pointer that only
+    /// passes the edge, brings nothing.
+    #[test]
+    fn windows_word_alone_moves_nothing() -> TestResult {
+        let (mut dock, _) = arrived()?;
+        assert_eq!(dock.step(Event::AtEdge), Action::None);
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        assert_eq!(
+            dock.step(Event::RestCheck {
+                token: rest.token,
+                at_edge: false,
+            }),
+            Action::None
+        );
+        // Back at the edge, it waits anew.
+        armed_reveal(dock.step(Event::AtEdge))?;
         Ok(())
     }
 

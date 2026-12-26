@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
+use kaleo_core::glass::beside::Shown;
+use kaleo_core::glass::made::Made;
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
@@ -40,6 +42,7 @@ use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
 use kaleo_core::win::cover::{self, Fullscreen};
+use kaleo_core::win::edge_pointer::EdgePointer;
 use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::{self, RehideHook};
@@ -304,6 +307,9 @@ struct DockController {
     /// The watch for a window over the dock, while the choice is "When a
     /// window is in the way" and the dock has taken over.
     in_the_way: Option<InTheWay>,
+    /// Windows' own word on the pointer at the edge, from the first hide on
+    /// (KD-473).
+    edge_pointer: Option<EdgePointer>,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
@@ -486,7 +492,15 @@ pub fn pointer<R: Runtime>(app: &AppHandle<R>, on: bool) {
     } else {
         Event::PointerLeft
     };
-    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.auto_hide(event)));
+    let _ = app.run_on_main_thread(move || {
+        with_dock(|dock| {
+            #[cfg(feature = "bench")]
+            if on && dock.autohide.hidden() && crate::bench::edge_unheard() {
+                return;
+            }
+            dock.auto_hide(event);
+        });
+    });
 }
 
 /// The UI finished sliding the glass out (`hidden`) or back in.
@@ -592,6 +606,15 @@ pub fn pages_reloading() {
         dock.reloading = true;
         dock.show_shadow();
     });
+}
+
+/// The dock as it stands on the screen, its glass as `made`: what a
+/// read of the window behind it leaves out (`crate::dock_behind`). `None`
+/// while it moves or carries something. Main thread only.
+pub fn shown(made: Made) -> Option<(Shown, Rect)> {
+    let mut shown = None;
+    with_dock(|dock| shown = dock.shown(made));
+    shown
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -740,6 +763,7 @@ pub fn start(
         clipped: None,
         autohide: AutoHide::new(settings.hide),
         in_the_way: None,
+        edge_pointer: None,
         slide: Slide::Still,
         edge_change: None,
         slide_count: 0,
@@ -1052,6 +1076,7 @@ impl DockController {
         }
         info!(open, "dock: a full-screen app opened or closed");
         self.fullscreen = open;
+        self.watch_edge();
         cover::dock_stepped_back(open);
         crate::island::fullscreen(open);
         crate::scenes::fullscreen(open);
@@ -1394,6 +1419,7 @@ impl DockController {
                 self.place();
                 self.fullscreen_ask("Explorer restarted");
                 crate::tray_icons::rebind();
+                kaleo_core::win::desktop_layer::explorer_started();
             }
             ShellEvent::Resumed => {
                 self.taskbar_call("hide the taskbar after sleep", |taskbar| {
@@ -1645,6 +1671,9 @@ impl DockController {
                     refused = answer.err().map(|err| err.to_string()),
                     "dock: hidden, and its strip at the edge was under a window; it goes back on top"
                 );
+                if let Some(watch) = &self.edge_pointer {
+                    watch.look_again();
+                }
             }
             Mend::TakeBack => {
                 let answer = appbar.raise_anew(self.shadow_window());
@@ -1730,6 +1759,7 @@ impl DockController {
         self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
+        crate::desktop_names::dock_over(&self.app, self.settings.hide != DockHide::Never);
         let beside = area_beside(placed.monitor, self.edge, placed.layout.reserved());
         // Before the taskbar is hidden Windows still counts its room, not
         // the dock's: the widgets go where they will be, as the dock does.
@@ -1946,6 +1976,7 @@ impl DockController {
         };
         let hit = self.hit(&placed);
         if self.clipped.as_ref() == Some(&hit) {
+            self.watch_edge();
             return;
         }
         match &hit {
@@ -1954,6 +1985,36 @@ impl DockController {
             Clip::Veil => kaleo_core::win::popup::veil(self.hwnd),
         }
         self.clipped = Some(hit);
+        self.watch_edge();
+    }
+
+    /// Has Windows say when the pointer is on the strip of a hidden dock,
+    /// and nothing while the dock is out or an app has the whole screen.
+    fn watch_edge(&mut self) {
+        let away = self.autohide.hidden()
+            && self.edge_change.is_none()
+            && self.slide == Slide::Still
+            && !self.fullscreen;
+        let strip = self.placed.filter(|_| away).map(|placed| {
+            let window = self.window_for(&placed);
+            edge_strip(window.width(), window.height(), self.edge, STRIP_PX)
+                .offset(window.left, window.top)
+        });
+        #[cfg(feature = "bench")]
+        let strip = strip.filter(|_| !crate::bench::edge_page_only());
+        if strip.is_some() && self.edge_pointer.is_none() {
+            let app = self.app.clone();
+            let notify = move || {
+                let _ = app.run_on_main_thread(|| with_dock(|dock| dock.auto_hide(Event::AtEdge)));
+            };
+            match EdgePointer::start(self.hwnd, notify) {
+                Ok(watch) => self.edge_pointer = Some(watch),
+                Err(err) => warn!(%err, "dock: only the page says that the pointer is at the edge"),
+            }
+        }
+        if let Some(watch) = &self.edge_pointer {
+            watch.watch(strip);
+        }
     }
 
     /// Moves the dock to `rect`, on top of the other windows, or where it
@@ -2118,6 +2179,11 @@ impl DockController {
                     _ => "setting",
                 };
                 info!("dock: revealed ({why})");
+                if matches!(event, Event::RestCheck { .. }) && then.is_some() {
+                    // Its web view may sleep: awake for what comes next.
+                    info!("dock: Windows said that the pointer is at the edge, the page didn't");
+                    crate::memory::used(&self.app);
+                }
                 // A dock changing edge comes in on its own.
                 if self.edge_change.is_none() {
                     self.slide(false);
@@ -2219,6 +2285,27 @@ impl DockController {
         });
     }
 
+    fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
+        let placed = self.placed?;
+        let still = matches!(self.slide, Slide::Still) && !self.autohide.hidden();
+        if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
+            return None;
+        }
+        let window = self.window_for(&placed);
+        let raised = self.raised.icons.iter();
+        let shown = Shown {
+            glass: placed.glass,
+            edge: self.edge,
+            scale: placed.scale,
+            made,
+            raised: raised
+                .map(|icon| icon.offset(window.left, window.top))
+                .collect(),
+            open: self.hold().is_some(),
+        };
+        Some((shown, placed.monitor))
+    }
+
     /// What keeps the dock on screen now, if anything: something opened
     /// from it, a drag, a gap move, or the keyboard in it.
     fn hold(&self) -> Option<&'static str> {
@@ -2268,6 +2355,9 @@ impl DockController {
         } else {
             Slide::In(token)
         };
+        if !hidden {
+            crate::tone::dock_comes_in();
+        }
         if !hidden && !on_top_once() {
             // Its place may have gone while it was away: it must not come
             // in under a window (KD-405).

@@ -171,10 +171,19 @@ describe("Desktop widgets", () => {
     expect(light?.dataset).not.toHaveProperty("guarded");
     expect(guarded?.dataset).toMatchObject({ tone: "dark", guarded: "" });
     expect(guarded?.style.getPropertyValue("--kd-guard")).toBe("68%");
+    expect(guarded?.dataset).not.toHaveProperty("backed");
+    // Over a desktop icon's name its lines cover it, in full ink (KD-462).
+    act(() => {
+      fake.publish({ ...base, items: [{ ...date, look: { dark: true, guard: 0, backed: true } }] });
+    });
+    expect(screen.getByRole("group", { name: "Date widget" }).dataset).toMatchObject({ backed: "", help: "" });
+    // What draws its covers is there with it, and gone with it.
+    expect(document.querySelectorAll(".kd-covers")).toHaveLength(1);
     // Dropped where it reads, it is as the desk again.
     act(() => {
       fake.publish(base);
     });
+    expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
     const back = screen.getByRole("group", { name: "Date widget" });
     expect(back.dataset).not.toHaveProperty("tone");
   });

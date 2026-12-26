@@ -75,6 +75,11 @@ recorder's say, the hidden dock keeps its edge on top of it, so it still
 comes in there; a dock that is shown stays where it is, so a screenshot
 being picked isn't disturbed.
 
+A pointer that is thrown to the edge and then lies still brings the hidden
+dock out as well as one that moves along it: Windows says where the pointer
+is, and so does the dock's page, and either word is enough (KD-473). Not
+while a mouse button is held, as when a window is dragged past the edge.
+
 Another program can take the dock's place on top away, so the dock looks
 after each ask whether it has it, and asks again. The log says each time
 that it had to, with no window's name in it. `scripts/ci/on-top.ps1` takes
@@ -170,6 +175,18 @@ the clock, on every edge. Its button reaches to the glass's edge.
 
 - Windows does it (the shell's own toggle), so the strip and Win+D stay in
   step. Scenario `show-desktop`.
+- The desktop widgets stay, as they are part of the desktop. Windows lifts
+  the desktop over every window, and a window at the bottom is under it, so
+  the widgets' window goes up with the desktop and down again with it. It
+  only moves its own place in the order of windows, when Windows says that
+  the order changed or that another window came to the front
+  (`win/desktop_layer.rs`). It never takes the keyboard, and a window that
+  opens while the desktop is shown is over the widgets. The same for Win+D
+  and Win+M, and for a look at the desktop with Win+comma
+  (`scripts/ci/widgets-on-desktop.ps1`).
+- A window under the shown desktop is in nobody's way: a dock or an Island
+  that had stepped aside for it is back, in the tone the wallpaper asks for,
+  and steps aside again when the window is back.
 - Its name shows after the pointer rests on it.
 - Not built: Figma's peek (windows fade to outlines after 500 ms on the
   strip).

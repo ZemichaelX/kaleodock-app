@@ -80,9 +80,13 @@ on:
         type: string
         default: ""
       look_round_only:
-        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it, \"edit\" for Edit dock opened twelve times (one machine). Empty: the start check, then the pictures if the build stays up"
+        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it, \"edit\" for Edit dock opened twelve times (one machine), \"first-hide\" for the dock's first hide after 40 starts on each of two machines (KD-473). Empty: the start check, then the pictures if the build stays up"
         type: string
         default: ""
+      on_desktop:
+        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -991,7 +995,7 @@ jobs:
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
     needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1076,6 +1080,56 @@ jobs:
         with:
           name: edit-dock
           path: ${{ runner.temp }}/edit-dock/
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  widgets-on-desktop:
+    # KD-447: Win+D, the strip, the dock's menu and Win+M show the desktop
+    # with every widget on it, and the windows come back over them
+    # (widgets-on-desktop.ps1).
+    name: The widgets stay on the desktop when Windows shows it (Win+D)
+    needs: windows
+    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Show the desktop each way and go back, twice
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/widgets-on-desktop.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/widgets-on-desktop"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widgets-on-desktop
+          path: ${{ runner.temp }}/widgets-on-desktop/
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
@@ -1198,6 +1252,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock whose page misses a pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build comes out for every pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1797,7 +1865,7 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.build_only && !inputs.design_only && needs.island-scope.outputs.run == 'true' }}
+    if: ${{ !inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
@@ -1842,6 +1910,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-aside.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/aside"
+      - name: The Island keeps its look while it is open and takes a new Scene's (KD-441)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-look.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/look"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -2213,7 +2287,7 @@ jobs:
   # there isn't worth the seven machines behind it.
   look-start:
     name: Look round (start check)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only != 'pictures' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only != 'pictures' && inputs.look_round_only != 'first-hide' }}
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -2260,6 +2334,49 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+
+  # By hand, look_round_only=first-hide: the dock after its first hide of a
+  # fresh start, the pointer thrown to the edge (KD-473). In the look rounds
+  # it stayed away in 3 of 128. The run named in look_round may be one from
+  # before the mend: then it has to be red.
+  first-hide:
+    name: First hide after 40 starts (machine ${{ matrix.machine }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only == 'first-hide' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the test build, from the run named in look_round.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: 40 starts, the first hide of each
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+        run: |
+          Write-Host "The test build of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -Starts 40
 
   look-round:
     name: Look round (${{ matrix.name }})
