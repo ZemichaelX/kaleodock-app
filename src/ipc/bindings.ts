@@ -382,10 +382,12 @@ export const commands = {
 	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
-	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-	 *  placed and shown.
+	 *  The UI laid panel `seq` out at `width` x `height` DIP: its card is
+	 *  placed and shown. One that changed while it shows glides there over
+	 *  `glide` ms (0: at once), and the page starts to draw the glide when this
+	 *  has returned: the window has room for it by then.
 	 */
-	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide }, options),
 	/**  Panel `seq` faded out (`leave`): its window goes. */
 	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */
@@ -425,6 +427,11 @@ export const commands = {
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
 	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
 	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
+	/**
+	 *  The user is using this page (`src/used.ts`): a key, a press, the wheel or
+	 *  the pointer moving over it. Memory goes back 10 s after the last use.
+	 */
+	pageUsed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("page_used", undefined, options),
 	/**
 	 *  Keeps a copy of what a widget saved in the page's storage, which can't
 	 *  say when the disk is full. No value takes it away.
@@ -4458,6 +4465,16 @@ export type NowPlayingView_Deserialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  What is playing, from Windows' media session. */
@@ -4479,6 +4496,16 @@ export type NowPlayingView_Serialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
@@ -4750,6 +4777,21 @@ export type PanelChanged_Deserialize = PanelView_Deserialize | null;
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
 export type PanelChanged_Serialize = PanelView_Serialize | null;
 
+/**
+ *  The window an open panel is drawn in, in physical pixels. It takes the
+ *  room beside the dock and stays still while the panel is open: only the
+ *  card in it changes size, from its edge at the dock.
+ */
+export type PanelFrame = {
+	/**  The window's height. */
+	height: number,
+	/**
+	 *  How far the card's bottom edge stays above the window's, less where
+	 *  the card needs that room itself.
+	 */
+	foot: number,
+};
+
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
@@ -4830,6 +4872,8 @@ export type PanelView_Deserialize = {
 	room?: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across?: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame?: PanelFrame | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4857,6 +4901,8 @@ export type PanelView_Serialize = {
 	room: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame: PanelFrame | null,
 };
 
 /**  A moment on a chart. */

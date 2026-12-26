@@ -50,6 +50,8 @@ const track: NowPlayingView = {
   positionMs: 71_000,
   durationMs: 214_000,
   sampledMs: 0,
+  song: 1,
+  changing: false,
 };
 
 function weatherNow(): WeatherView {

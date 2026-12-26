@@ -74,6 +74,11 @@ pub fn start(settings: &Settings, icon_px: u32) {
     let listener = Listener {
         apps: Box::new(|views| {
             let windows = views.iter().flat_map(|app| &app.windows);
+            crate::now_playing::windows_changed(
+                windows
+                    .clone()
+                    .map(|one| (&one.identity, one.title.as_str())),
+            );
             let windows: Vec<Identity> = windows.map(|one| one.identity.clone()).collect();
             let front = views.iter().find(|app| app.active);
             let front = front.map(|app| (app.key.clone(), app.name.clone()));
@@ -297,6 +302,8 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         return;
     };
     let key = key.to_owned();
+    // The dock stays while this waits.
+    let _asking = crate::menu::asking();
     let Some(Some(menu)) = service.ask(|reply| Command::Menu(key, reply), MENU_WAIT) else {
         return;
     };

@@ -1170,6 +1170,21 @@ pub struct PanelView {
     pub room: Option<u32>,
     /// The most width it may take, in DIP, as `room` is for its height.
     pub across: Option<u32>,
+    /// The window it is drawn in. `None` is for a page drawn without one.
+    pub frame: Option<PanelFrame>,
+}
+
+/// The window an open panel is drawn in, in physical pixels. It takes the
+/// room beside the dock and stays still while the panel is open: only the
+/// card in it changes size, from its edge at the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelFrame {
+    /// The window's height.
+    pub height: u32,
+    /// How far the card's bottom edge stays above the window's, less where
+    /// the card needs that room itself.
+    pub foot: u32,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it
@@ -1325,15 +1340,17 @@ fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     }
 }
 
-/// The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-/// placed and shown.
+/// The UI laid panel `seq` out at `width` x `height` DIP: its card is
+/// placed and shown. One that changed while it shows glides there over
+/// `glide` ms (0: at once), and the page starts to draw the glide when this
+/// has returned: the window has room for it by then.
 #[tauri::command]
 #[specta::specta]
-fn panel_drawn(seq: u32, width: f64, height: f64) {
+fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32) {
     #[cfg(windows)]
-    crate::panel::drawn(seq, width, height);
+    crate::panel::drawn(seq, width, height, glide);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, glide);
 }
 
 /// Panel `seq` faded out (`leave`): its window goes.
@@ -4045,6 +4062,12 @@ pub struct NowPlayingView {
     pub position_ms: f64,
     pub duration_ms: f64,
     pub sampled_ms: f64,
+    /// Goes up with each other song: a new cover or other words for the
+    /// same song don't change it.
+    pub song: u32,
+    /// Next or Previous was pressed in Kaleo and the song hasn't changed
+    /// yet.
+    pub changing: bool,
 }
 
 /// Something changed in what is playing: `None` is nothing.
@@ -7893,6 +7916,15 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::dock::pointer(&app, active);
 }
 
+/// The user is using this page (`src/used.ts`): a key, a press, the wheel or
+/// the pointer moving over it. Memory goes back 10 s after the last use.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_used<R: Runtime>(app: AppHandle<R>) {
+    crate::memory::used(&app);
+}
+
 /// What the dock draws beyond its glass, into the room for magnified
 /// icons: the window shows and takes the pointer only there and on the
 /// glass, so a click in the clear room above the icons reaches the window
@@ -8223,6 +8255,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_clear,
         shelf_drag,
         page_fault,
+        page_used::<tauri::Wry>,
         save_widget,
         saved_widgets,
         unsaved_widgets,
