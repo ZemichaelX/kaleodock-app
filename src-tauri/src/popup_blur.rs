@@ -179,6 +179,19 @@ fn doubt() {
     }));
 }
 
+/// The blur is real: the next start needs no doubt.
+fn trust() {
+    drop(tauri::async_runtime::spawn_blocking(|| {
+        // Black again before this ran: that doubt stays.
+        if in_doubt() {
+            return;
+        }
+        if let Err(err) = black::trust(&taskbar_guard::paths::data_dir()) {
+            warn!(%err, "popups: the doubt about the blur stays for the next start");
+        }
+    }));
+}
+
 /// What the finding holds for.
 fn here() -> Here {
     Here {
@@ -480,10 +493,8 @@ fn judged(seq: u32, card: Rect, verdict: Blur) {
             if place == POPUPS {
                 DOUBT.store(false, Ordering::SeqCst);
                 // With a new glass, the next start begins black again.
-                if RENEWED.with_borrow(Vec::is_empty)
-                    && let Err(err) = black::trust(&taskbar_guard::paths::data_dir())
-                {
-                    warn!(%err, "popups: the doubt about the blur stays for the next start");
+                if RENEWED.with_borrow(Vec::is_empty) {
+                    trust();
                 }
             }
             if RENEWED.with_borrow(|done| done.contains(&place)) {
