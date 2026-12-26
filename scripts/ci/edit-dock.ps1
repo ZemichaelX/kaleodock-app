@@ -673,6 +673,94 @@ try {
     Stop-LeftDocks
     Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
 
+    # What the user wrote or set in a widget is there again: after Undo, and
+    # after Done, a restart and adding it once more.
+    Write-Host '== What a widget taken out of the dock keeps'
+    $keepers = [ordered]@{ quickNote = 'Quick note'; todos = 'To-dos'; timer = 'Timer'; alarm = 'Alarm' }
+    $widgetsFile = Join-Path (Split-Path $settingsFile) 'widgets.json'
+    function Get-Kept([string]$Key) { try { (Get-Content $widgetsFile -Raw | ConvertFrom-Json).$Key.value } catch { $null } }
+    function Assert-Kept([string]$When) {
+        foreach ($one in $script:content.GetEnumerator()) {
+            $now = Get-Kept $one.Key
+            $missing = @($one.Value.Words | Where-Object { -not $now -or -not $now.Contains($_) })
+            Assert ($missing.Count -eq 0) "${When}: $($one.Value.Name) has what was in it$(if ($missing) { " (not: $($missing -join ', '); it has '$now')" })"
+        }
+    }
+    function Get-TakenOut { @((Read-Settings).takenOut | Where-Object { $_ } | ForEach-Object { $_.kind }) }
+    function Wait-Docked([bool]$In, [string]$When) {
+        $script:wanted = $In
+        $right = $true
+        try {
+            Wait-Until -TimeoutMs 6000 -What $When -Condition {
+                $docked = @(Get-Docked); $gone = @(Get-TakenOut)
+                @($keepers.Keys | Where-Object { ($_ -in $docked) -eq $script:wanted -and ($_ -in $gone) -ne $script:wanted }).Count -eq 4
+            } | Out-Null
+        } catch { $right = $false }
+        Assert $right "$When$(if (-not $right) { ": the dock has $((Get-Docked) -join ', '); taken out are $((Get-TakenOut) -join ', ')" })"
+    }
+    function Add-Keepers {
+        Open-Edit 'to add the four'
+        Show-Shelf 'Widgets'
+        foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'not in the dock'); Start-Sleep -Milliseconds 300 }
+    }
+    function Remove-Keepers {
+        # The last tiles are behind "+3" in a full dock, so by the panel.
+        Show-Shelf 'Widgets'
+        foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'in the dock'); Start-Sleep -Milliseconds 300 }
+    }
+    function Get-Ids { $items = (Read-Settings).widgets.items; @($keepers.Keys | ForEach-Object { $kind = $_; ($items | Where-Object kind -eq $kind | Select-Object -Last 1).id }) -join ',' }
+    $run = Start-Dock $dock
+    Start-Sleep -Seconds 8
+    Add-Keepers
+    Wait-Docked $true 'the four are in the dock'
+    Click-Panel 'Done'
+    Start-Sleep -Seconds 2
+    $ids = Get-Ids
+    $timerId, $alarmId = ($ids -split ',')[2, 3]
+    Stop-Dock $dock $run.Process
+    # As if typed: the app's own copy of what the widgets keep, newer than theirs.
+    $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $script:content = [ordered]@{
+        'kd.notes.0' = @{ Name = 'Quick note'; Words = @('Call Sam'); Value = ConvertTo-Json @(@{ id = 1; text = 'Call Sam'; items = @(); edited = $at }) -Compress -Depth 5 }
+        'kd.todos.0' = @{ Name = 'To-dos'; Words = @('Water the plants'); Value = ConvertTo-Json @(@{ id = 1; text = 'Water the plants'; due = $null; doneAt = $null }) -Compress -Depth 5 }
+        "kd.timer.$timerId" = @{ Name = 'Timer'; Words = @('Pasta', "$at"); Value = ConvertTo-Json @(@{ id = 1; name = 'Pasta'; length = 7200000; since = $at; left = 7200000 }) -Compress -Depth 5 }
+        "kd.alarms.$alarmId" = @{ Name = 'Alarm'; Words = @('Up early', '"at":420', '"on":true'); Value = ConvertTo-Json @{ list = @(@{ id = 1; at = 420; days = @(0, 1, 2, 3, 4, 5, 6); name = 'Up early'; on = $true; once = $null }); stopped = 0; snoozed = $null } -Compress -Depth 5 }
+    }
+    $file = if (Test-Path $widgetsFile) { Get-Content $widgetsFile -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+    foreach ($one in $script:content.GetEnumerator()) { $file[$one.Key] = @{ at = $at; value = $one.Value.Value } }
+    Set-Content -Path $widgetsFile -Value ($file | ConvertTo-Json -Depth 6 -Compress) -Encoding utf8NoBOM
+    $run = Start-Dock $dock
+    Start-Sleep -Seconds 8
+    Assert-Kept 'before'
+    Open-Edit 'to take the four out'
+    Remove-Keepers
+    Wait-Docked $false 'the four are out of the dock, and noted'
+    foreach ($time in 1..4) { Send-Keys $CtrlZ; Start-Sleep -Milliseconds 400 }
+    Wait-Docked $true 'Undo has the four back'
+    Assert ((Get-Ids) -eq $ids) 'and they are the same ones'
+    Assert-Kept 'after Undo'
+    Remove-Keepers
+    Wait-Docked $false 'the four are out again'
+    Click-Panel 'Done'
+    Start-Sleep -Seconds 3
+    Assert-Kept 'after Done'
+    Stop-Dock $dock $run.Process
+    $run = Start-Dock $dock
+    Start-Sleep -Seconds 8
+    Assert-Kept 'after a restart'
+    Wait-Docked $false 'and the four are still out of the dock'
+    Add-Keepers
+    Wait-Docked $true 'added again they are in the dock'
+    Assert ((Get-Ids) -eq $ids) 'and they are the same ones once more'
+    Start-Sleep -Seconds 2
+    Assert-Kept 'added again'
+    Save-Picture 'kept-added-again'
+    Remove-Keepers
+    Wait-Docked $false 'out for the pictures'
+    Click-Panel 'Done'
+    Start-Sleep -Seconds 1
+    Stop-Dock $dock $run.Process
+
     # The orchestrator's eight pictures, Dark and Light. The sixth is on the
     # left edge, the last is every other edge and size.
     foreach ($tone in 'dark', 'light') {
