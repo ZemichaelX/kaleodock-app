@@ -32,9 +32,8 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer,
-    compact_width, due, has_moved, look_again_after_ms, meeting_link, on_screen, screen_taken,
-    spans,
+    Beside, Came, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer,
+    came_by, compact_width, due, look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -615,32 +614,17 @@ pub fn pointer_input(input: Input) {
     tell(&app, input);
 }
 
-/// What the pointer is to an Island that came to where it already was.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Came {
-    /// It has not moved since: it is not on the Island.
-    Still,
-    /// Its first word is a press, which is meant for what is seen there.
-    Pressed,
-    /// It moved, or was not there: as ever.
-    Moved,
-}
-
 /// A pointer that only lies where the Island came is not on it until it has
 /// moved by `CAME_UNDER_DIP`: it neither holds the Island nor opens it, and
 /// its wheel does not turn the volume. Else a hand resting on a browser's
-/// tab would keep the Island there for good.
+/// tab would keep the Island there for good. Once it has gone from there it
+/// has moved, and coming back to the same place is coming onto the Island.
 fn came_to_it(input: Input) -> Came {
     relay(|relay| {
         let Some((from, scale)) = relay.came_to else {
             return Came::Moved;
         };
-        let came = match input {
-            Input::Move { at, touch: false } if !has_moved(from, at, scale) => Came::Still,
-            Input::Leave | Input::Wheel { .. } => Came::Still,
-            Input::Press { .. } => Came::Pressed,
-            Input::Move { .. } | Input::Release { .. } => Came::Moved,
-        };
+        let came = came_by(input, from, scale, popup::pointer);
         if came != Came::Still {
             relay.came_to = None;
         }

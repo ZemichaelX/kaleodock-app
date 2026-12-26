@@ -507,6 +507,36 @@ pub fn has_moved(from: (i32, i32), at: (i32, i32), scale: f64) -> bool {
     across >= CAME_UNDER_DIP * scale
 }
 
+/// What the pointer is to an Island that came to where it already was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// It has not moved since: it is not on the Island.
+    Still,
+    /// Its first word is a press, which is meant for what is seen there.
+    Pressed,
+    /// It moved, or was not there: as ever.
+    Moved,
+}
+
+/// What `input` says of a pointer that was at `from` when the Island came.
+/// The surface can draw back from under one that lies still, and that is a
+/// leave as well: `here`, where the pointer is now, tells the two apart.
+#[must_use]
+pub fn came_by(
+    input: Input,
+    from: (i32, i32),
+    scale: f64,
+    here: impl FnOnce() -> (i32, i32),
+) -> Came {
+    match input {
+        Input::Move { at, touch: false } if !has_moved(from, at, scale) => Came::Still,
+        Input::Leave if has_moved(from, here(), scale) => Came::Moved,
+        Input::Leave | Input::Wheel { .. } => Came::Still,
+        Input::Press { .. } => Came::Pressed,
+        Input::Move { .. } | Input::Release { .. } => Came::Moved,
+    }
+}
+
 /// The widest the Island's surface gets: the panel (Figma 729:74138).
 pub const PANEL_WIDTH_DIP: f64 = 400.0;
 /// What the panel keeps from the dock and from the screen's edge.
@@ -842,6 +872,21 @@ mod tests {
         // 4 DIP at 150% is 6 px.
         assert!(!has_moved((960, 20), (965, 20), 1.5));
         assert!(has_moved((960, 20), (966, 20), 1.5));
+    }
+
+    #[test]
+    fn a_pointer_that_left_the_island_and_comes_back_to_the_same_place_is_on_it() {
+        let from = (960, 48);
+        let says = |input, here| came_by(input, from, 1.25, || here);
+        let moves = |at| Input::Move { at, touch: false };
+        assert_eq!(says(moves(from), from), Came::Still);
+        assert_eq!(says(moves((964, 48)), (964, 48)), Came::Still);
+        assert_eq!(says(moves((965, 48)), (965, 48)), Came::Moved);
+        // The surface drew back from under it: it still lies there.
+        assert_eq!(says(Input::Leave, from), Came::Still);
+        assert_eq!(says(Input::Leave, (962, 49)), Came::Still);
+        // It went away: from now on it comes as any other.
+        assert_eq!(says(Input::Leave, (960, 300)), Came::Moved);
     }
 
     #[test]
