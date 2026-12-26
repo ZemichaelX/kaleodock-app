@@ -107,6 +107,15 @@
   text-shadow: none;
 }
 
+/* The open Island's cards are no glass: their texts read as they are, and a
+   well in the card's own colour couldn't be seen on it. */
+[data-help][data-help] .island-card {
+  --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 12%);
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 15%);
+
+  text-shadow: none;
+}
+
 /* The name of a desktop icon lies behind a text (KD-462), or that isn't
    known: Windows draws it sharp behind the glass. Then what is right behind
    the text covers the name, whatever the picture. Every tile of the dock is
