@@ -120,7 +120,9 @@ fn serve(from: &Receiver<Do>) {
                 let changes = !matches!(what, Do::Check | Do::Back(_));
                 let kind = what.name();
                 let began = Instant::now();
+                crate::tone::kaleo_changes_wallpaper(changes);
                 let trouble = answer(what);
+                crate::tone::kaleo_changes_wallpaper(false);
                 if changes {
                     // From the ask to Windows naming what is up (KD-422).
                     info!(
@@ -134,7 +136,9 @@ fn serve(from: &Receiver<Do>) {
             }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
+                crate::tone::kaleo_changes_wallpaper(true);
                 answer(Do::Screens);
+                crate::tone::kaleo_changes_wallpaper(false);
                 crate::tone::wallpaper_changed();
             }
             Err(RecvTimeoutError::Disconnected) => return,

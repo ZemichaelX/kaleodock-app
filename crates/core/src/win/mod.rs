@@ -61,6 +61,7 @@ pub mod tray_icons;
 pub mod tray_notify;
 pub mod version;
 pub mod wallpaper;
+pub mod wallpaper_watch;
 pub mod watch;
 pub mod watchdog;
 pub mod wheel;

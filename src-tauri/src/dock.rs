@@ -2268,6 +2268,9 @@ impl DockController {
         } else {
             Slide::In(token)
         };
+        if !hidden {
+            crate::tone::dock_comes_in();
+        }
         if !hidden && !on_top_once() {
             // Its place may have gone while it was away: it must not come
             // in under a window (KD-405).
