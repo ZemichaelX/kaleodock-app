@@ -193,7 +193,11 @@ pub fn look() -> bool {
     if !unsafe { IsWindowVisible(target.taskbar) }.as_bool() {
         return false;
     }
-    tracing::info!("taskbar: it was up as the watch on it began; hiding it");
+    // Up here is either a show nobody heard (KD-399) or the dock's own hide,
+    // posted to Explorer and not yet taken: from here the two look the same.
+    tracing::info!(
+        "taskbar: still up as the watch on it began (a show not heard, or our own hide still on its way); hiding it"
+    );
     // SAFETY: posts a hide to the taskbar window; any handle is accepted.
     let _ = unsafe { ShowWindowAsync(target.taskbar, SW_HIDE) };
     true
