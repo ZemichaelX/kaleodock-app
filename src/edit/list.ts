@@ -9,33 +9,25 @@ export interface EditTile {
 }
 
 /**
- * The order the panel opens with, which it keeps: those in the dock first,
- * as they stand there, then the rest by name. `order` is the ids in it.
+ * The tiles whose name has every word of `query` in it. Those where each
+ * begins a word of the name come first; both parts keep the order given.
  */
-export function openingOrder(tiles: readonly EditTile[], dock: readonly string[]): string[] {
-  const at = (id: string) => {
-    const found = dock.indexOf(id);
-    return found < 0 ? dock.length : found;
-  };
-  return [...tiles]
-    .sort((a, b) => at(a.id) - at(b.id) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }))
-    .map((tile) => tile.id);
-}
-
-/** The tiles in the order the panel opened with; one that has come since goes last. */
-export function inOrder<Tile extends EditTile>(tiles: readonly Tile[], order: readonly string[]): Tile[] {
-  const at = (id: string) => {
-    const found = order.indexOf(id);
-    return found < 0 ? order.length : found;
-  };
-  return [...tiles].sort((a, b) => at(a.id) - at(b.id));
-}
-
-/** The tiles whose name has every word of `query` in it. */
 export function matching<Tile extends EditTile>(tiles: readonly Tile[], query: string): Tile[] {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  return tiles.filter((tile) => {
+  const typed = fold(query).split(/\s+/).filter(Boolean);
+  const begins: Tile[] = [];
+  const inside: Tile[] = [];
+  for (const tile of tiles) {
     const name = fold(tile.name);
-    return words.every((word) => name.includes(word));
-  });
+    if (!typed.every((word) => name.includes(word))) continue;
+    const words = name.split(/[^\p{L}\p{N}]+/u);
+    const starts = typed.every((word) => name.startsWith(word) || words.some((one) => one.startsWith(word)));
+    (starts ? begins : inside).push(tile);
+  }
+  return [...begins, ...inside];
+}
+
+/** `tiles` with those of `first` before the rest, as they stand there; the rest keep their order. */
+export function firstOf<Tile extends EditTile>(tiles: readonly Tile[], first: readonly string[]): [Tile[], Tile[]] {
+  const front = first.flatMap((id) => tiles.filter((tile) => tile.id === id));
+  return [front, tiles.filter((tile) => !first.includes(tile.id))];
 }

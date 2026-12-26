@@ -35,9 +35,9 @@
 .edit-place {
   flex: 1;
   color: var(--kd-ink-secondary);
-  font-family: var(--kd-type-text-title-family);
-  font-size: var(--kd-type-text-title-size);
-  font-weight: var(--kd-type-text-title-weight);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
   /* On the title's own baseline. */
   line-height: var(--kd-type-display-s-line);
   padding-top: 2px;
@@ -316,4 +316,23 @@
 .edit-none {
   margin: auto;
   color: var(--kd-ink-secondary);
+}
+
+/* What is dragged, by the pointer for as long as that is over the panel. */
+.edit-ghost {
+  position: absolute;
+  z-index: 1;
+  margin: -22px 0 0 -22px;
+  padding: 6px;
+  pointer-events: none;
+}
+
+/* Read by Narrator after a change; never seen. */
+.edit-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

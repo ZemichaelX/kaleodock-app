@@ -173,9 +173,19 @@ export function whereabouts({ out }: LibraryView): {
   };
 }
 
-export interface Section {
+export interface Section<Widget extends { kind: string } = LibraryWidget> {
   category: string;
-  widgets: LibraryWidget[];
+  widgets: Widget[];
+}
+
+/** Widgets under the library’s headings, in its order; a heading with none is left out. */
+export function underHeadings<Widget extends { kind: string }>(widgets: readonly Widget[]): Section<Widget>[] {
+  return [...CATEGORIES, REST]
+    .map((category) => ({
+      category,
+      widgets: widgets.filter(({ kind }) => categoryOf(kind) === category),
+    }))
+    .filter((section) => section.widgets.length > 0);
 }
 
 /**
@@ -195,10 +205,5 @@ export function sections(
       fold(`${name} ${noteOf(kind) ?? ""} ${categoryOf(kind)}`);
     return words.every((word) => text.includes(word));
   });
-  return [...CATEGORIES, REST]
-    .map((category) => ({
-      category,
-      widgets: found.filter(({ kind }) => categoryOf(kind) === category),
-    }))
-    .filter(({ widgets }) => widgets.length > 0);
+  return underHeadings(found);
 }
