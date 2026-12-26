@@ -428,7 +428,9 @@ function Get-SettledInk {
 
 # Films the picture's patch and the dock's ink from $Act on, for 6 s, and
 # judges: the picture comes up; the ink stays the old one until it is up;
-# and it is the new one, to stay, within 0.3 s of that.
+# and it is the new one, to stay, within 0.3 s of that. Both times go to
+# $script:Films.
+$script:Films = [System.Collections.Generic.List[object]]::new()
 function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) {
     $wanted = [Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone])
     $before = Get-SettledInk
@@ -459,6 +461,7 @@ function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) 
     $inked = if ($off.Count) { $off[$off.Count - 1].Ms } else { $up.Ms }
     $late = $inked - $up.Ms
     Write-Host "  $What`: the new ink to stay $late ms after the picture ($($film.Count) looks)"
+    $script:Films.Add([pscustomobject]@{ What = $What; Picture = $up.Ms; Ink = $late })
     Assert ($late -le 300) "$What`: the dock's text should take the new picture's ink within 300 ms of it, took $late ms"
 }
 
@@ -559,6 +562,113 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     Stop-Dock $script:Dock $run.Process
+}
+
+# KD-444: a wallpaper comes up at once. Each picture of the library has a
+# copy in the size of the screen by now, and Windows gets that one. Ten
+# Scenes by key and ten picks in Settings, light and dark in turn; the worst
+# of each counts, and goes in the summary. The goal, 0.3 s, is for the
+# owner's PC: this one is slower, so here it is said and not judged.
+$Sized = Join-Path $script:DataDir 'wallpapers\sized'
+$Ready = 'wallpapers: each has its copy in the size of the screens'
+function Get-UpFile { [KaleoCi.Walls]::File() }
+function Assert-Copy([string]$What) {
+    $file = Get-UpFile
+    $width = [KaleoCi.Native]::GetSystemMetrics(0); $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $image = [Drawing.Image]::FromFile($file)
+    try { $size = $image.Width, $image.Height } finally { $image.Dispose() }
+    Write-Host "  $What`: Windows has $($size -join ' x ') for a screen of $width x $height"
+    Assert ($size[0] -lt $BigWide) "$What`: Windows should have the copy, it has $($size -join ' x ')"
+    Assert ($size[0] -ge $width -and $size[1] -ge $height) "$What`: the copy should cover the screen, it is $($size -join ' x ')"
+}
+function Write-Worst([string]$What) {
+    $picture = ($script:Films | Measure-Object Picture -Maximum).Maximum
+    $ink = ($script:Films | Measure-Object Ink -Maximum).Maximum
+    $line = "KD-444 $What, $($script:Films.Count) changes: the picture after $(($script:Films | ForEach-Object Picture) -join ', ') ms (worst $picture), the ink $(($script:Films | ForEach-Object Ink) -join ', ') ms after it (worst $ink)"
+    Write-Host "  $line"
+    if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+}
+
+Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the screen' {
+    try {
+        Use-BigInLibrary
+        $script:Films.Clear()
+        # The cases before had time to make them.
+        Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-InScene 'chill'
+        Wait-Until -TimeoutMs 90000 -What 'the copies' -Condition { (Read-LogSince $at) -match $Ready } | Out-Null
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match $Ready } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        for ($i = 1; $i -le 5; $i++) {
+            Assert-InkWithPicture 'dark' { Send-SceneKey $Numbers.code } "Code, dark, $i of 5"
+            if ($i -eq 1) {
+                Assert-Copy 'Code'
+                Assert ((Split-Path (Get-UpFile)) -eq $Sized) "a Scene's should come from Kaleo's own folder"
+            }
+            Assert-InkWithPicture 'light' { Send-SceneKey $Numbers.chill } "Chill, light, $i of 5"
+        }
+        Write-Worst 'Scenes by key'
+        Send-SceneKey 0
+        Assert-Mine
+        Stop-Dock $script:Dock $run.Process
+        # The next start knows them, and makes none again.
+        $made = @(Get-ChildItem $Sized -Filter '*.jpg' | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" })
+        Assert ($made.Count -gt 0) 'there should be copies'
+        $at = Get-LogLength
+        $run = Start-SceneDock
+        Start-Sleep -Seconds 12
+        Assert ((Read-LogSince $at) -notmatch $Ready) 'nothing should be made again'
+        $now = @(Get-ChildItem $Sized -Filter '*.jpg' | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" })
+        Assert (($made -join '|') -eq ($now -join '|')) "the copies should be the same, were $($made -join ', '), are $($now -join ', ')"
+        Stop-Dock $script:Dock $run.Process
+    } finally { Use-TestLibrary }
+}
+
+Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
+    try {
+        Use-BigInLibrary
+        $script:Films.Clear()
+        Set-SceneOn $null
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Wait-Up $Own | Out-Null
+        $run = Start-SceneDock
+        # They are there from the case before, or are made by then.
+        Start-Sleep -Seconds 14
+        Select-FromDockMenu 'Settings'
+        Invoke-InSettings 'Wallpapers'
+        Invoke-InSettings 'Desktop test 2'
+        Start-Sleep -Seconds 4
+        for ($i = 1; $i -le 5; $i++) {
+            Assert-InkWithPicture 'light' { Invoke-InSettings 'Desktop test 1' } "Desktop test 1, light, $i of 5"
+            if ($i -eq 1) {
+                Assert-Copy 'the desktop''s'
+                Assert ((Split-Path (Get-UpFile)) -ne $Sized) 'the desktop''s should lie with the user''s pictures: it stays when Kaleo is removed'
+            }
+            Assert-InkWithPicture 'dark' { Invoke-InSettings 'Desktop test 2' } "Desktop test 2, dark, $i of 5"
+        }
+        Write-Worst 'picks in Settings'
+        # A pick that came while Windows took the one before was lost.
+        foreach ($pause in 0, 60, 150, 300) {
+            foreach ($last in 'light', 'dark') {
+                $first, $second = if ($last -eq 'light') { 'Desktop test 2', 'Desktop test 1' } else { 'Desktop test 1', 'Desktop test 2' }
+                Invoke-InSettings $first
+                Start-Sleep -Milliseconds $pause
+                Invoke-InSettings $second
+                Start-Sleep -Seconds 4
+                $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
+                $off = Get-ColourDistance $patch ([Drawing.ColorTranslator]::FromHtml($BigPatch[$last]))
+                Assert ($off -le 24) "after two quick picks, $pause ms apart, the $last one should be up, the patch is $off off it"
+            }
+        }
+        Stop-Dock $script:Dock $run.Process
+    } finally {
+        Use-TestLibrary
+        $s = Read-Settings
+        if ($s -and $s.wallpapers.picks.PSObject.Properties['desktop']) {
+            $s.wallpapers.picks.PSObject.Properties.Remove('desktop')
+            Set-Content -Path $SettingsFile -Value ($s | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+        }
+    }
 }
 
 # Quick keys end on the last Scene's picture, and on the user's own, and
