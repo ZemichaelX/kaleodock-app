@@ -1443,10 +1443,21 @@ impl DockController {
                 mode: kaleo_core::HideMode::Full
             }
         );
-        self.rehide = None;
-        if hidden_full {
-            self.rehide = taskbar_guard::windows::primary_taskbar().and_then(RehideHook::install);
+        if !hidden_full {
+            self.rehide = None;
+            return;
         }
+        let taskbar = taskbar_guard::windows::primary_taskbar();
+        // Already watched: the hook stays on, so no show goes unheard while
+        // it is taken off and put on again (KD-399), and a hold or a fight's
+        // pause runs on. Explorer may show it again as it settles.
+        if self.rehide.is_some() && taskbar.is_some_and(rehide::watches) {
+            rehide::settling();
+            rehide::look();
+            return;
+        }
+        self.rehide = None;
+        self.rehide = taskbar.and_then(RehideHook::install);
     }
 
     /// The dock changes the screen's layout itself (its edge, its size or
