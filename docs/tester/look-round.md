@@ -21,16 +21,23 @@ If something looks wrong, the build stops, and the report says so in its first l
 | **The Windows round** (lane 3 writes it, first run 27 December) | The real app through the same events, with a picture and the log's look after each | A real graphics card, a real blur, how smooth it is |
 | **The owner's PC** (on 26 December the orchestrator goes through it) | The rest | |
 
+**No blur, ever, on the dock and the widgets in Clear.** On the owner's graphics card names and wallpaper stand sharp behind them (the orchestrator, 26 December, 17:04); only menus, panels, previews and Settings blur. So since 17:08 the drawn round puts a sharp file name right behind every text of dock and widgets, in all eight states and in Auto, and measures two things: our text against what is behind it, and how far the name still stands out.
+
 ## The score
 
 A find counts for who saw it first on the screen or in a picture. Withdrawn finds don't count.
 
 | Build | Owner first | Orchestrator first | Tester first |
 |---|---|---|---|
-| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
+| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **11:** the orchestrator on the owner's PC, KD-447 to KD-456 and KD-462 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
 | the try build, 26 December | | | |
 
 ## Rounds
+
+### 26 December, 17:08: names right behind the texts, d6de5c73 + 03bef857. NOT PASSED, the build waits as before
+
+48 pictures, all opened. **KD-462, S2, lane 4, blocks the try build:** a desktop icon's name runs right through the song's title, the clock, the date and the widgets' text lines, in every Scene, in Light, in Dark and in Auto. The right tone doesn't help. Our text 1.6 to 8.4:1 against what is behind it, the name stands out by 1.6 to 12.8. Seen first by the orchestrator in the owner's video; the tester had it in the Windows pictures at 16:50, but took the missing blur for the test machine's fault. It wasn't.
+Wanted, from the orchestrator: a soft backing of its own for each tile whose text has a name or icon behind it, the same for all tiles of the bar, a soft one for clock and date too, on widgets under the text lines only; the bar between stays clear. Aim: our text about 4.5:1, the name no longer readable (about 1.3).
 
 ### 26 December, 17:00: the whole round on Windows, run 51956555218 (build 8ea77a95, older than the owner's). Trial of the round, 283 pictures
 
@@ -48,7 +55,7 @@ Every Scene in Light, Dark and Auto after each event, and the four glasses. Open
 
 - **KD-458, S3, new, lane 3, before launch:** a dialog that no window on the screen owns ("System Properties") is in Windows' Alt+Tab and not in ours. Once behind another window it can't be reached with it. Seen in both pictures.
 - **KD-459, S4, new, lane 3, only if tiny:** the Alt+Tab card covers the lower half of the Island and cuts its second line.
-- **Looks wrong, needs a real PC:** names of desktop icons run at full strength through the text of dock and widgets, and window text through the titles in Alt+Tab. The runner can't blur; a real graphics card should. Line 49 of the PC list, tonight on the owner's PC. That the widgets lie on the icons is the test's doing.
+- **Looks wrong, needs a real PC:** names of desktop icons run at full strength through the text of dock and widgets, and window text through the titles in Alt+Tab. The runner can't blur; a real graphics card doesn't either (17:04, see KD-462). Line 49 of the PC list, tonight on the owner's PC. That the widgets lie on the icons is the test's doing.
 - **Known:** minimised windows as icons (KD-440, #450); the machine gives 1920 x 1080 at 125 %, not 1200.
 
 ### 26 December, 16:55: the Island's piece, d6de5c73 + 03bef857 (KD-441, KD-446, KD-457). RIGHT in the pictures
