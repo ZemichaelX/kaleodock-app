@@ -19,16 +19,16 @@ If something looks wrong, the build stops, and the report says so in its first l
 |---|---|---|
 | **The drawn round** (about 3 minutes, any commit) | Our own dock, widgets and Island on real Scene wallpapers. What is behind them is read from the picture, the app's own rule picks the look after each event, and the picture is drawn with it. 264 desks and moments for Clear, as many for Frost, Prism and Solid | Whether Windows really sends the event, how long it takes, movement, the menus and panels, Alt+Tab, real icons, a graphics card |
 | **The Windows round** (lane 3 writes it, first run 27 December) | The real app through the same events, with a picture and the log's look after each | A real graphics card, a real blur, how smooth it is |
-| **The owner's PC** | The rest | |
+| **The owner's PC** (on 26 December the orchestrator goes through it) | The rest | |
 
 ## The score
 
 A find counts for who saw it first on the screen or in a picture. Withdrawn finds don't count.
 
-| Build | Owner first | Tester first |
-|---|---|---|
-| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **2:** KD-446, KD-447 (both rules are the same in that build) |
-| the try build, 26 December | | |
+| Build | Owner first | Orchestrator first | Tester first |
+|---|---|---|---|
+| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **2:** KD-446, KD-457 (both rules are the same in that build) |
+| the try build, 26 December | | | |
 
 ## Rounds
 
@@ -38,7 +38,7 @@ Drawn round, 100 pictures, seven sheets opened, before and after side by side.
 
 - **Clear is clear now.** On the desktop no dock, widget or closed Island is above 30 % (before: 178 of 192 docks), in all eight states, in Auto, Light and Dark. Names of desktop icons change nothing, three reveals are equal, over windows all is as before. In Auto every measured text has 7.7:1 or more.
 - **What stops it: a tone picked against the picture.** Light on Game, Stream, Night and Code, Dark on the Desktop, Focus, Chill and Create: the small texts have 1.6 to 3.9:1. The date in the dock, the song's artist, "Then free until 16:00" and "Saturday" nearly vanish. The brief's second part, the help at the text, has to come with it; lane 4 does it first now.
-- **KD-447, S3, new, lane 4, before launch:** the open Island on the desktop is nearly solid with a picked tone: 86 to 88 % in Light on dark pictures, 89 to 93 % in Dark on light ones. The brief lets it have more than 30, but the desktop must still be seen through it.
+- **KD-457, S3, new, lane 4, before launch:** the open Island on the desktop is nearly solid with a picked tone: 86 to 88 % in Light on dark pictures, 89 to 93 % in Dark on light ones. The brief lets it have more than 30, but the desktop must still be seen through it.
 - **Could make worse:** exactly the small texts above; and names of desktop icons now show through the dock's upper edge, close over the song's title.
 
 NOT SEEN: everything in the right column of the first table above.

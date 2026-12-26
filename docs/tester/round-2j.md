@@ -1317,5 +1317,23 @@ Also: the names turn the dock's tone in Auto (20 times in Clear, 38 in Prism). A
 
 **26 December, 16:40: [#449](https://github.com/ZemichaelX/kaleodock-app/pull/449) (KD-439's speed) is green and named, before the try build.** What it could make worse: for a moment Alt+Tab lays its cards out in the look it had last time; only a real PC shows whether that is ever seen. **KD-444's mend with KD-445, lane 2, [#451](https://github.com/ZemichaelX/kaleodock-app/pull/451), a36216d2: read whole, right, built for Windows, not run there.** Windows gets a copy in the size of the screens; the last pick stays. Four points sent back, none a blocker (memory and CPU while the copies are made, the look after a failed change, one picture kept too long, sharpness before and after). Not tonight: it handles the user's own wallpaper; first tomorrow, its own run may start behind the overnight run. The log line alone is [#452](https://github.com/ZemichaelX/kaleodock-app/pull/452), for the try build once its checks are green.
 
-**26 December, 16:50: the look round stops the owner's try build** (docs/tester/look-round.md). KD-443's first part ([#454](https://github.com/ZemichaelX/kaleodock-app/pull/454), d6de5c73) makes Clear clear, my rule tests are green, it builds for Windows with the evening branch. But with a tone picked against the picture the small texts nearly vanish; the help at the text comes first now, before KD-441 and KD-446. New **KD-447** (S3, lane 4: the open Island is nearly solid on the desktop). Meanwhile a build for the machines only, never for him: 87e38786 + #452 + #454, and lane 3's look round on Windows has its first trial.
+**26 December, 16:50: the look round stops the owner's try build** (docs/tester/look-round.md). KD-443's first part ([#454](https://github.com/ZemichaelX/kaleodock-app/pull/454), d6de5c73) makes Clear clear, my rule tests are green, it builds for Windows with the evening branch. But with a tone picked against the picture the small texts nearly vanish; the help at the text comes first now, before KD-441 and KD-446. New **KD-457** (S3, lane 4: the open Island is nearly solid on the desktop). Meanwhile a build for the machines only, never for him: 87e38786 + #452 + #454, and lane 3's look round on Windows has its first trial.
 **The red runs on the old code:** KD-422 (51949517774) and the songs (51949606261) prove nothing, both scripts were at fault, not the app: a terminal lay over the spot that was read, a wallpaper's button was pressed the wrong way, and the song check could write no verdict (69 NOT JUDGED). Both go once more with mended scripts; [#455](https://github.com/ZemichaelX/kaleodock-app/pull/455) is read and right. **[#450](https://github.com/ZemichaelX/kaleodock-app/pull/450)** (KD-440, pictures of minimised windows, 3e4a962a): read, right, green, built for Windows; could make worse: with many minimised windows Alt+Tab asks Windows for each picture before it opens, a few ms each; the case with 19 windows shows it tonight.
+
+**26 December, 16:55: the orchestrator went through 36bda0cb on the owner's PC.** Good: panels in 49 to 85 ms, Settings in Dark, Prism, Frost, Solid, all dock edges and sizes, Control Center, calendar, keyboard list. New, passed on:
+
+| Number | What | Lane | When |
+|---|---|---|---|
+| **KD-447, S2** | Win+D and our own Show desktop make all widgets vanish; seen twice | 2 | before launch; tonight's branch if read by 21:00 |
+| **KD-448, S3** | Three tones on one desk in Auto. Ruling, in place of the old one: what opens from the dock takes the dock's tone, what opens from the Island the Island's; if it can't be read, more glass, never the other tone. One desk, one tone | 4 | before launch, after KD-443 and KD-441 |
+| **KD-449, S3** | Settings stays Light in Auto over dark Scenes | 5 | before launch |
+| **KD-450, S3** | Focus' timer can't be ended and runs on in other Scenes | 4 | before launch if small |
+| KD-451, S4 | The preview keeps the old app when the pointer jumps to the next icon and rests | 3 | only if tiny |
+| KD-452, S4 | The widget library: real town and time, made-up sunset | 2 | only if tiny |
+| KD-453, S4 | Chrome's menu lists New window twice | 3 | only if tiny |
+| KD-454, S4 | Dock left or right and hidden: the Island isn't in the middle | 4 | only if tiny |
+| KD-455, S4 | Search marks the first pinned app as if chosen, its foot says otherwise | 3 | only if tiny |
+| KD-456, S4 | The Wallpapers page doesn't show at the top which one the Scene has when it comes from another group | 5 | only if tiny |
+
+KD-441 seen again: after four of seven Scene changes the Island had the old tone. KD-444 there: 0.75 to 1.1 s for the built-in pictures, 1.3 to 1.4 s for downloaded ones.
+**The try build no longer waits for the Windows round:** drawn round clean, both taskbar jobs green, then the run's number goes to the orchestrator, who installs it.
