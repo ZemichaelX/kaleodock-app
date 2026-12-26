@@ -1304,3 +1304,7 @@ Also: the names turn the dock's tone in Auto (20 times in Clear, 38 in Prism). A
 **The overnight run waits for KD-443 and KD-441, until 21:00 at the latest.** Before that a try build for the owner's PC with KD-443's first part.
 
 **The evening branch stands at c22cf836, compared, right:** plus KD-438 (6f355595, built for Windows) and the uninstall check (#447). **[#448](https://github.com/ZemichaelX/kaleodock-app/pull/448), lane 3, 2d672e3c:** KD-440's order and KD-439's flash, read, right, built for Windows; code checks running.
+
+**26 December, 16:12, KD-444's log line, lane 2, ecbab008, read, right, built for Windows.** One line per wallpaper change with the time of each step, from the click to the look. Not run on Windows yet. For the try build tonight if its code checks are green in time, so the owner's PC gives the real times. The mend itself comes tomorrow.
+
+**KD-445, S3, lane 2, new, found by lane 2 in the code, not seen on a screen yet.** A wallpaper picked for the desktop while the one before is still coming up is lost: Settings shows the second, the screen keeps the first. Goes into KD-444's mend, test red first.
