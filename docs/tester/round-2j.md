@@ -990,3 +990,10 @@ Each finding held against the code of a6c0bf9f:
 - What stays open of KD-404 after the run, on a real PC: the very first frames of the slide, and icon names where the dock took no glass. The words behind are left faint (about 2 to 1), not gone. After a start with "in the way", the dock is read on the wallpaper until it has been away once.
 - **KD-406, lane 5:** #428 at f5f9ce3b has a line that is red when memory isn't given back after Scene changes by key alone; #434 at 76c20cb7 holds it. Both read, right.
 - All eleven mends are named to the Lead. Nothing has run on Windows yet.
+
+**26 December, 11:54, the owner's second video. The full run is on hold.**
+
+- **KD-405 is not done with #430.** The orchestrator's cause was half right, and I passed #430 as right on that cause. The owner's log shows two more moments in which the dock stays away: while Snipping Tool picks or records, and with the bare desktop in front. #430 leaves both. Lane 2 goes on.
+- **KD-416, S2, new, before launch:** the notification panel opens small, with Kaleo's own notes, then jumps to the long list, and for one frame the small card stands at the top of the new place. 5 of 5 openings in the owner's video, by the orchestrator's count. Seen in the code by me: `LIST_WITHIN_MS` is 300 and Windows took 486 to 640 ms there, and `sized()` in panel.rs moves the window before the page has drawn again. Lane 3.
+- Asked of lane 2 beside that: the guard for a game that starts under a clear window (KD-346) has to hold for a recorder's window too.
+- The run starts when both are in and read. The long memory jobs stay out.
