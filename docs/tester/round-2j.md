@@ -983,3 +983,10 @@ Each finding held against the code of a6c0bf9f:
 **26 December, 11:30:** #424 at 364b611a (the doubt file is deleted off the main thread) read, right. #432 at a43b722c sent back: it takes for granted that Windows' own File Explorer pin has no target of its own. I found no proof; if it has one, "New window" on the usual pin would do nothing again. 16fe8df0 stays in the landing until then. The landing branch is claude/landing-after-pc-1798272911, at 284e3d0d with #418, #421, #425, #426, #429 and #432; #424, #428, #430, #433 and #434 are named to the Lead.
 
 **26 December, 11:36:** #432 at 2c4fce5f read, right (20 apps tests pass here, builds for Windows, not run there). It asks the shortcut for its arguments, so it works whichever way Windows made the usual File Explorer pin. It takes 16fe8df0's place in the landing. The orchestrator's go in advance (11:31): one full Windows run on the landing branch once KD-404 is in and read, the checks for KD-404, KD-405 and KD-414 first.
+
+**26 December, 11:45, the last heads for the landing:**
+
+- **KD-404, lane 4, [#431](https://github.com/ZemichaelX/kaleodock-app/pull/431) at a1b603da:** read, right, with my three points in. Frost stays read on its wallpaper picture; a new wallpaper while the dock shows is no longer read as the old one; where there are words behind the dock, a window's or the desktop's icon names, it takes the Island's stronger glass. 57 glass tests pass here, and it builds for Windows. Not run there. Lane 4 also found that over a dark app the dock could stay a light bar; mended with it.
+- What stays open of KD-404 after the run, on a real PC: the very first frames of the slide, and icon names where the dock took no glass. The words behind are left faint (about 2 to 1), not gone. After a start with "in the way", the dock is read on the wallpaper until it has been away once.
+- **KD-406, lane 5:** #428 at f5f9ce3b has a line that is red when memory isn't given back after Scene changes by key alone; #434 at 76c20cb7 holds it. Both read, right.
+- All eleven mends are named to the Lead. Nothing has run on Windows yet.
