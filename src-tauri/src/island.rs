@@ -255,8 +255,23 @@ pub fn start(app: &AppHandle) {
     }
     *choices_lock() = Some(Saved { kept, choices });
     // The calendar is read for the Island only while its Next event is
-    // on (and a link is set, which the reader knows).
-    crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
+    // on (and a link is set, which the reader knows), and not while the
+    // Island is off.
+    calendar_needed();
+}
+
+/// Tells the calendar whether the Island needs it: its Next event is on,
+/// and the Island is not off. Nothing before the choices are read.
+pub fn calendar_needed() {
+    let on = choices_lock()
+        .as_ref()
+        .map(|saved| saved.choices.next_event);
+    if let Some(on) = on {
+        crate::calendar::needed(
+            crate::calendar::For::Island,
+            on && !crate::island_aside::is_off(),
+        );
+    }
 }
 
 static TIMER: Mutex<WaitingTimer> = Mutex::new(WaitingTimer::new());
@@ -383,7 +398,7 @@ pub fn set_next_event(on: bool) -> bool {
         }
     }
     info!(next_event = on, "island: Next event switched");
-    crate::calendar::needed(crate::calendar::For::Island, on);
+    calendar_needed();
     true
 }
 

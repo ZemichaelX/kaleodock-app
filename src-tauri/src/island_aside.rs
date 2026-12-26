@@ -33,12 +33,13 @@
 //! threads of their own and only leave a word for this one.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor, kept_width};
+use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor, Wait, keep_time, kept_width};
 use kaleo_core::win::in_the_way::{self, InTheWay};
 use kaleo_core::win::sensor::PointerSensor;
 use tauri::AppHandle;
@@ -95,6 +96,8 @@ static EDGE: Mutex<Edge> = Mutex::new(Edge {
 });
 /// The pointer is on the strip, or was when it was last looked for.
 static ON_EDGE: AtomicBool = AtomicBool::new(false);
+/// The choice is Off, for those not on the main thread.
+static OFF: AtomicBool = AtomicBool::new(false);
 
 struct Edge {
     sensor: Option<PointerSensor>,
@@ -142,8 +145,15 @@ pub fn set_mode(mode: IslandMode) {
     let changed = with(|state| std::mem::replace(&mut state.mode, mode) != mode);
     if changed == Some(true) {
         info!(?mode, "island: the choice for windows under it");
+        OFF.store(mode == IslandMode::Off, Ordering::SeqCst);
+        crate::island::calendar_needed();
     }
     settle();
+}
+
+/// Whether the Island never shows, by the user's choice.
+pub fn is_off() -> bool {
+    OFF.load(Ordering::SeqCst)
 }
 
 /// The page has something lasting that is live (`true`), or nothing any
@@ -445,38 +455,50 @@ fn rest() {
     }
 }
 
-/// Which moment the page last asked for: an older wait that ends says
-/// nothing.
-static WAKE: AtomicU64 = AtomicU64::new(0);
-/// The longest one wait is. A moment further off is asked for again by
-/// the page, which looks at its clock at least this often anyway.
-const LONGEST_WAIT: Duration = Duration::from_hours(6);
+/// To the one thread that keeps the time for the page
+/// (`kaleo_core::island::keep_time`), made at the page's first ask and
+/// kept.
+static KEEPER: OnceLock<Sender<Wait>> = OnceLock::new();
 
 /// The page asks to be told when `at_ms` (ms since 1970) has come, in
-/// place of any moment before; `None`: none any more. One thread sleeps
-/// until then and tells; nothing runs while nothing is asked for. From
-/// any thread.
+/// place of any moment before; `None`: none any more. Nothing runs while
+/// nothing is asked for. From any thread.
 pub fn wake_at(at_ms: Option<f64>) {
-    let asked = WAKE.fetch_add(1, Ordering::SeqCst) + 1;
-    let Some(at_ms) = at_ms.filter(|at| at.is_finite()) else {
-        return;
-    };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
-    let wait = Duration::from_secs_f64((at_ms - now).max(0.0) / 1000.0).min(LONGEST_WAIT);
-    std::thread::spawn(move || {
-        std::thread::sleep(wait);
-        if WAKE.load(Ordering::SeqCst) != asked {
-            return;
+    let keeper = KEEPER.get_or_init(|| {
+        let (say, heard) = mpsc::channel();
+        let made = std::thread::Builder::new()
+            .name("island-time".into())
+            .spawn(move || keep_time(&heard, now_ms, tell_moment));
+        if let Err(err) = made {
+            warn!(%err, "island: nothing keeps the time for the page; its own timers may be a minute late");
         }
-        let app = APP.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some(app) = app
-            && let Err(err) = IslandTurn.emit_to(&app, crate::island::LABEL)
-        {
-            warn!(%err, "island: the page was not told its moment has come");
-        }
+        say
     });
+    let _ = keeper.send(Wait::For(at_ms));
+}
+
+/// The PC woke or its clock was set: the moment the page waits for may
+/// have come meanwhile, and a wait does not count the time asleep. Nothing
+/// where no moment is waited for. From any thread.
+pub fn look_again() {
+    if let Some(keeper) = KEEPER.get() {
+        let _ = keeper.send(Wait::Look);
+    }
+}
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
+fn tell_moment() {
+    let app = APP.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(app) = app
+        && let Err(err) = IslandTurn.emit_to(&app, crate::island::LABEL)
+    {
+        warn!(%err, "island: the page was not told its moment has come");
+    }
 }
 
 fn on_main(work: impl FnOnce() + Send + 'static) {

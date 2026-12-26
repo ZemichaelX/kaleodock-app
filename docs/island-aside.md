@@ -71,6 +71,11 @@ it turns round and stands whole.
   time** for it (`island_wake_at`, `IslandTurn`): a page hidden for five
   minutes may have its own timers woken only once a minute. A timer's end is
   one of those moments, so its toast is on time with the Island away or off.
+  One thread waits for the one moment asked for last, and goes by the PC's
+  clock: it tells the page when the moment has come, not when a wait ends.
+  Windows does not count the time asleep in a wait, so after the PC wakes,
+  or its clock is set, it looks at once and the page reads its clock again.
+- With the choice on Off the calendar is not read for the Island.
 - **A song** is another one when the core's count goes up
   (`NowPlayingView.song`, KD-420), never for other words or a later cover of
   the same one. Until that count is there it goes by title and artist.

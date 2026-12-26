@@ -17,6 +17,9 @@
 //! This file is the rule for the sensor's shape, with no Windows in it,
 //! so it is tested on any OS. `src-tauri/src/island.rs` applies it.
 
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
 use crate::appbar::{Edge, Rect};
 
 /// Settings, Dock, "Island" (KD-419, docs/island-and-music.md): whether the
@@ -396,6 +399,55 @@ pub const EDGE_WIDTH_DIP: f64 = 200.0;
 pub const EDGE_PX: i32 = 2;
 /// How long the pointer rests on the strip before the Island comes.
 pub const EDGE_REST_MS: u64 = 250;
+
+/// What the thread that keeps the time for the Island's page hears.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wait {
+    /// Wait for this moment (ms since 1970) in place of any before;
+    /// `None`: for none any more.
+    For(Option<f64>),
+    /// The PC slept or its clock was set: a wait does not count the time
+    /// asleep, so the clock is read again now.
+    Look,
+}
+
+/// The longest it waits before it reads the clock again.
+const LONGEST_WAIT: Duration = Duration::from_hours(6);
+
+/// Keeps the time for the Island's page, on a thread of its own, until
+/// `heard` closes: `come` is called once when the moment waited for has
+/// come by the PC's clock (`now_ms`), and at a [`Wait::Look`] while one is
+/// waited for, so that the page reads its clock again too. While nothing is
+/// waited for it only sleeps.
+pub fn keep_time(heard: &Receiver<Wait>, now_ms: impl Fn() -> f64, mut come: impl FnMut()) {
+    let mut until: Option<f64> = None;
+    loop {
+        let news = match until {
+            None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(at) => {
+                // At least a moment: a wait may end a hair early.
+                let left = (at - now_ms()).clamp(1.0, LONGEST_WAIT.as_secs_f64() * 1000.0);
+                heard.recv_timeout(Duration::from_secs_f64(left / 1000.0))
+            }
+        };
+        let looked = match news {
+            Ok(Wait::For(at)) => {
+                until = at.filter(|at| at.is_finite());
+                false
+            }
+            Ok(Wait::Look) => until.is_some(),
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let due = until.is_some_and(|at| now_ms() >= at);
+        if due {
+            until = None;
+        }
+        if due || looked {
+            come();
+        }
+    }
+}
 
 /// How wide the compact Island is, in DIP, from where its surface last
 /// rested (`spans` from side to side, `rows` top and bottom, physical
@@ -1237,5 +1289,104 @@ mod tests {
         assert_eq!(look_again_after_ms(30), 1_000);
         assert_eq!(look_again_after_ms(31), 5_000);
         assert_eq!(look_again_after_ms(u32::MAX), 5_000);
+    }
+
+    /// A clock the test sets (whole ms), and a keeper on it: what it was
+    /// told and when it told the page.
+    struct Kept {
+        clock: std::sync::Arc<std::sync::atomic::AtomicU32>,
+        say: std::sync::mpsc::Sender<Wait>,
+        told: Receiver<f64>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl Kept {
+        fn at(start: u32) -> Self {
+            let clock = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(start));
+            let (say, heard) = std::sync::mpsc::channel();
+            let (tell, told) = std::sync::mpsc::channel();
+            let read = clock.clone();
+            let thread = std::thread::spawn(move || {
+                let now = || f64::from(read.load(std::sync::atomic::Ordering::SeqCst));
+                keep_time(&heard, now, || assert!(tell.send(now()).is_ok()));
+            });
+            Self {
+                clock,
+                say,
+                told,
+                thread,
+            }
+        }
+        fn say(&self, word: Wait) {
+            assert!(self.say.send(word).is_ok());
+        }
+        fn set(&self, now: u32) {
+            self.clock.store(now, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn told(&self) -> Option<f64> {
+            self.told.recv_timeout(Duration::from_secs(5)).ok()
+        }
+        /// Closes it, and gives what it still told: the thread ends by
+        /// itself, whatever it waited for.
+        fn close(self) -> Vec<f64> {
+            drop(self.say);
+            assert!(self.thread.join().is_ok());
+            self.told.try_iter().collect()
+        }
+    }
+
+    const HOUR: u32 = 3_600_000;
+
+    #[test]
+    fn a_moment_that_has_come_is_told_once() {
+        let kept = Kept::at(1000);
+        kept.say(Wait::For(Some(900.0)));
+        assert_eq!(kept.told(), Some(1000.0));
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn a_newer_ask_takes_the_place_of_the_one_before() {
+        let kept = Kept::at(0);
+        // Ten songs in a row, each with the evening's event after it.
+        for _ in 0..10 {
+            kept.say(Wait::For(Some(f64::from(5 * HOUR))));
+        }
+        // One that has come already: told once, and with it all ten are
+        // heard. Nothing of them is left when their moment comes.
+        kept.say(Wait::For(Some(0.0)));
+        assert_eq!(kept.told(), Some(0.0));
+        kept.set(6 * HOUR);
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn a_moment_further_off_than_one_wait_is_still_waited_for() {
+        let kept = Kept::at(0);
+        kept.say(Wait::For(Some(f64::from(20 * HOUR))));
+        // Longer than its longest wait, and not there yet: a look says so,
+        // and the page does not have to ask again.
+        kept.set(7 * HOUR);
+        kept.say(Wait::Look);
+        assert_eq!(kept.told(), Some(f64::from(7 * HOUR)));
+        kept.set(20 * HOUR);
+        kept.say(Wait::Look);
+        assert_eq!(kept.told(), Some(f64::from(20 * HOUR)));
+        kept.say(Wait::Look);
+        assert!(kept.close().is_empty());
+    }
+
+    #[test]
+    fn it_goes_by_the_clock_not_by_how_long_it_waited() {
+        let kept = Kept::at(0);
+        // The wait of 30 ms ends with the clock still before the moment.
+        kept.say(Wait::For(Some(30.0)));
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(kept.told.try_recv().is_err());
+        kept.set(31);
+        assert_eq!(kept.told(), Some(31.0));
+        assert!(kept.close().is_empty());
     }
 }

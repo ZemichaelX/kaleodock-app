@@ -1306,6 +1306,7 @@ impl DockController {
         crate::keep_awake::check();
         crate::wallpapers::woke();
         crate::moments::woke();
+        crate::island_aside::look_again();
         crate::local::time_set::look(&self.app);
     }
 
