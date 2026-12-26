@@ -793,3 +793,181 @@ fn a_glyph_is_faint_on_a_list_of_its_own_tone() {
     }
     assert!(both.is_empty(), "faint on both tones: {both:?}");
 }
+
+/// What the screen shows at the dock's place, by its colour at each point
+/// across the dock (0 to 1).
+fn screen_at_the_dock(at: impl Fn(f64) -> [u8; 3]) -> Ground {
+    let (width, height) = (DOCK.width().unsigned_abs(), DOCK.height().unsigned_abs());
+    let bgra: Vec<u8> = (0..height)
+        .flat_map(|_| 0..width)
+        .flat_map(|x| {
+            let [red, green, blue] = at(f64::from(x) / f64::from(width));
+            [blue, green, red, 255]
+        })
+        .collect();
+    let pixels = Small {
+        bgra: &bgra,
+        width,
+        height,
+    };
+    Ground::seen(pixels, DOCK, 1.0)
+}
+
+const WINDOW: Under = (0x50, MONITOR);
+const DARK_WINDOW: [u8; 3] = [24, 24, 28];
+const LIGHT_WINDOW: [u8; 3] = [250, 250, 248];
+
+/// KD-404, the owner's PC: Hide on Always, a light wallpaper, a dark window
+/// in full size. The dock was read on the wallpaper and stood there in
+/// dark ink on the dark window. Read on what the screen shows at its
+/// place, it takes the ink that reads, with no more glass.
+#[test]
+fn a_dock_over_a_window_takes_the_ink_that_reads_there() {
+    let cases = [
+        ([255; 3], DARK_WINDOW, Tone::Light, Tone::Dark),
+        ([0; 3], LIGHT_WINDOW, Tone::Dark, Tone::Light),
+    ];
+    for (wallpaper_colour, window, on_wallpaper, over_window) in cases {
+        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+            let ground = wallpaper(|_, _| wallpaper_colour);
+            let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+            let seen = Behind::Seen(screen_at_the_dock(|_| window), Some(WINDOW));
+            for dock in docks() {
+                // As it was: the wallpaper's ink, whatever lies on it.
+                let plain = desk.look(&dock);
+                assert_eq!(plain.tone, on_wallpaper, "{style:?}");
+                let over = desk.behind_dock(&seen, DOCK);
+                let look = over.look(&dock);
+                assert_eq!(look.tone, over_window, "{style:?} {dock:?}");
+                assert!(
+                    faintest(&over, &dock, look) >= 1.0,
+                    "{style:?} {dock:?} {look:?}"
+                );
+                // And the wallpaper's ink would not have read there.
+                assert!(
+                    faintest(&over, &dock, plain) < 1.0,
+                    "{style:?} {dock:?}: the case shows nothing"
+                );
+            }
+        }
+    }
+}
+
+/// Its texts stand at its tray's end. Where a dark window and a light one
+/// meet under them, no ink reads on both as it is, so the dock gets the
+/// glass that does.
+#[test]
+fn a_dock_over_a_dark_and_a_light_window_gets_the_glass_that_reads() {
+    let ground = wallpaper(|_, _| [255; 3]);
+    let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+    let halves = screen_at_the_dock(|x| if x < 0.9 { DARK_WINDOW } else { LIGHT_WINDOW });
+    let over = desk.behind_dock(&Behind::Seen(halves, Some(WINDOW)), DOCK);
+    for dock in docks() {
+        let look = over.look(&dock);
+        assert!(look.guard.is_some(), "{dock:?} {look:?}");
+        assert!(faintest(&over, &dock, look) >= 1.0, "{dock:?}");
+    }
+}
+
+/// A tone the user chose stays over any window: only the glass changes.
+#[test]
+fn an_asked_tone_stays_over_a_window() {
+    let ground = wallpaper(|_, _| [255; 3]);
+    let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Light, "desktop");
+    let seen = Behind::Seen(screen_at_the_dock(|_| DARK_WINDOW), Some(WINDOW));
+    let over = desk.behind_dock(&seen, DOCK);
+    for dock in docks() {
+        let look = over.look(&dock);
+        assert_eq!(look.tone, Tone::Light);
+        assert!(look.guard.is_some(), "{dock:?}");
+        assert!(faintest(&over, &dock, look) >= 1.0, "{dock:?}");
+    }
+}
+
+/// A window that came under the dock while it shows can't be read through
+/// it: the dock gets the glass that reads over anything, as over a
+/// wallpaper that can't be read.
+#[test]
+fn a_dock_over_a_window_it_cannot_read_reads_over_anything() {
+    let ground = wallpaper(|_, _| [255; 3]);
+    let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+    let over = desk.behind_dock(&Behind::Unread(WINDOW), DOCK);
+    assert_eq!(over.ground, None);
+    for dock in docks() {
+        let look = over.look(&dock);
+        assert!(look.guard.is_some(), "{dock:?}");
+        for colour in [DARK_WINDOW, LIGHT_WINDOW, [128; 3]] {
+            let there = desk.behind_dock(
+                &Behind::Seen(screen_at_the_dock(|_| colour), Some(WINDOW)),
+                DOCK,
+            );
+            assert!(
+                faintest(&there, &dock, look) >= 1.0,
+                "{dock:?} over {colour:?}"
+            );
+        }
+    }
+}
+
+/// On the wallpaper, and with what was read for another place, the dock is
+/// read exactly as it always was.
+#[test]
+fn a_dock_that_windows_keep_clear_of_is_read_on_the_wallpaper() {
+    let ground = wallpaper(|_, _| [255; 3]);
+    let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+    assert_eq!(desk.behind_dock(&Behind::Wallpaper, DOCK), desk);
+    let elsewhere = Rect {
+        left: DOCK.left,
+        top: 20,
+        right: DOCK.right,
+        bottom: 20 + DOCK.height(),
+    };
+    let seen = Behind::Seen(screen_at_the_dock(|_| DARK_WINDOW), Some(WINDOW));
+    assert_eq!(desk.behind_dock(&seen, elsewhere), desk);
+}
+
+/// While the dock shows, Windows tells of every window that comes to the
+/// front. Only another window under the dock, or none any more, changes
+/// what it is read on.
+#[test]
+fn what_was_read_holds_until_another_window_is_under_the_dock() {
+    let other: Under = (0x60, MONITOR);
+    let moved: Under = (
+        WINDOW.0,
+        Rect {
+            left: 100,
+            ..MONITOR
+        },
+    );
+    let seen = || Behind::Seen(screen_at_the_dock(|_| DARK_WINDOW), Some(WINDOW));
+    let on_desktop = || Behind::Seen(screen_at_the_dock(|_| [255; 3]), None);
+    // The same window, where it was: a click elsewhere, a window in front
+    // that is not under the dock.
+    assert_eq!(seen().after_change(Some(WINDOW)), seen());
+    assert_eq!(on_desktop().after_change(None), on_desktop());
+    // Another window, or the same one moved or sized.
+    assert_eq!(seen().after_change(Some(other)), Behind::Unread(other));
+    assert_eq!(seen().after_change(Some(moved)), Behind::Unread(moved));
+    assert_eq!(
+        on_desktop().after_change(Some(other)),
+        Behind::Unread(other)
+    );
+    assert_eq!(
+        Behind::Wallpaper.after_change(Some(other)),
+        Behind::Unread(other)
+    );
+    // It stays unread while that window stays, also when the first one is
+    // back: what was read of it is gone.
+    assert_eq!(
+        Behind::Unread(other).after_change(Some(other)),
+        Behind::Unread(other)
+    );
+    assert_eq!(
+        Behind::Unread(other).after_change(Some(WINDOW)),
+        Behind::Unread(WINDOW)
+    );
+    // No window under it any more: the wallpaper.
+    assert_eq!(seen().after_change(None), Behind::Wallpaper);
+    assert_eq!(Behind::Unread(other).after_change(None), Behind::Wallpaper);
+    assert_eq!(Behind::Wallpaper.after_change(None), Behind::Wallpaper);
+}

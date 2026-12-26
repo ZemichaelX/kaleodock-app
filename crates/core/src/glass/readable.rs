@@ -527,6 +527,27 @@ impl Ground {
         }
     }
 
+    /// What the screen shows in `covers` (physical pixels), from its
+    /// `pixels`: what a dock that lies over windows is read on, in the
+    /// wallpaper's place (KD-404). It is looked at as finely as a wallpaper.
+    #[must_use]
+    pub fn seen(pixels: Small<'_>, covers: Rect, scale: f64) -> Self {
+        let placement = Placement {
+            width: pixels.width,
+            height: pixels.height,
+            fit: Fit::Stretch,
+            monitor: covers,
+            desktop: covers,
+        };
+        Self::new(Some(pixels), Some(pixels), &placement, [0; 3], scale)
+    }
+
+    /// The part of the screen it is of.
+    #[must_use]
+    pub fn covers(&self) -> Rect {
+        self.monitor
+    }
+
     /// What `line` stands on at each of [`SPOTS`], `blurred` in cells.
     fn behind_line(&self, line: Rect, blurred: bool) -> [[u8; 3]; SPOTS.len()] {
         let grid = match &self.fine {
@@ -670,6 +691,43 @@ pub struct Desk {
     pub scene: &'static str,
 }
 
+/// A window under a place on the screen: its handle and its frame. Two
+/// that are equal are taken for the same picture behind the place.
+pub type Under = (isize, Rect);
+
+/// What a dock that can lie over windows is read on (Hide on Always or In
+/// the way, KD-404). A dock that windows keep clear of is always on the
+/// wallpaper.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Behind {
+    /// The wallpaper.
+    Wallpaper,
+    /// The screen at the dock's place, read while the dock's glass was away,
+    /// and the window that was under the place then.
+    Seen(Ground, Option<Under>),
+    /// Another window has come under the dock since, and nothing can be read
+    /// through the dock: it could be anything.
+    Unread(Under),
+}
+
+impl Behind {
+    /// What the dock is read on once Windows says something changed behind
+    /// it while it shows, with `now` under its place. The same window in the
+    /// same place: nothing new, what was read still holds. Another window:
+    /// unread, until the dock is away again and the screen can be read. No
+    /// window any more: the wallpaper, where one was read; what was read
+    /// with none there holds (the desktop's icons are in it).
+    #[must_use]
+    pub fn after_change(self, now: Option<Under>) -> Self {
+        match (self, now) {
+            (Self::Seen(ground, was), now) if was == now => Self::Seen(ground, was),
+            (Self::Unread(was), Some(now)) if was == now => Self::Unread(was),
+            (_, Some(now)) => Self::Unread(now),
+            (_, None) => Self::Wallpaper,
+        }
+    }
+}
+
 /// A line's texts, and what they stand on at each of [`SPOTS`].
 struct Line {
     texts: Vec<Text>,
@@ -694,6 +752,21 @@ impl Desk {
             Shows::Widget(..) => tones(self.glass, self.tone),
         };
         self.with_reads(surface, |reads| look_that_reads(self.glass, &tones, reads))
+    }
+
+    /// This desk as the dock at `area` is read on it, with `behind` it. What
+    /// was read for another place tells nothing of this one: the wallpaper.
+    #[must_use]
+    pub fn behind_dock(&self, behind: &Behind, area: Rect) -> Self {
+        let ground = match behind {
+            Behind::Seen(ground, _) if ground.covers() == area => Some(ground.clone()),
+            Behind::Wallpaper | Behind::Seen(..) => return self.clone(),
+            Behind::Unread(_) => None,
+        };
+        Self {
+            ground,
+            ..self.clone()
+        }
     }
 
     /// The tone of a dock at `area`: the desk's, and the other one only where
