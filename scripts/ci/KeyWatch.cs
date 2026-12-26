@@ -30,6 +30,7 @@ namespace KaleoCi
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
         [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
@@ -66,6 +67,15 @@ namespace KaleoCi
         public static IntPtr Under() { return WindowFromPoint(Pointer()); }
         public static IntPtr Root(IntPtr hwnd) { return GetAncestor(hwnd, 2); }
 
+        // The part of the window that shows. 0 is either no clip or one that
+        // is being changed just then: a 0 that stays is a window without one.
+        static string Clip(IntPtr hwnd)
+        {
+            RECT box;
+            int kind = GetWindowRgnBox(hwnd, out box);
+            return ", clip " + kind + (kind > 1 ? " " + box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom : "");
+        }
+
         void Say(string what) { lock (lines) lines.Add(DateTime.UtcNow.ToString("HH:mm:ss.fff") + " " + what); }
 
         void Run()
@@ -92,7 +102,7 @@ namespace KaleoCi
                 {
                     RECT r;
                     GetWindowRect(menu, out r);
-                    var now = (IsWindowVisible(menu) ? "shown" : "hidden") + " at " + r.Left + "," + r.Top + "-" + r.Right + "," + r.Bottom;
+                    var now = (IsWindowVisible(menu) ? "shown" : "hidden") + " at " + r.Left + "," + r.Top + "-" + r.Right + "," + r.Bottom + Clip(menu);
                     if (now != place) { place = now; Say("popups' window 0x" + menu.ToInt64().ToString("X") + " " + now); }
                 }
                 bool nowDown = (GetAsyncKeyState(1) & 0x8000) != 0;

@@ -132,11 +132,19 @@ function Invoke-Press([string]$Name, [bool]$WaitsForPage) {
         Send-Button $LeftDown
         Send-Button $LeftUp
         # One look can say "there" for a moment while the window is being got
-        # ready (run 52010264370: 0.1 s after the press, 0.3 s before the app
-        # showed the panel), so it counts once the app says it too.
+        # ready (run 52010264370, KD-494). So it counts once it stays there
+        # for 50 ms, about three frames; every time it came and went before
+        # is written down with its place, as the first look is.
         $came = $false
+        $took = 0
+        $since = -1
+        $looks = [Collections.Generic.List[string]]::new()
         while (-not $came -and $pressed.ElapsedMilliseconds -lt 5000) {
-            if (Test-PanelOpen) { $took = $pressed.ElapsedMilliseconds; $came = (Read-LogSince $pressAt) -match 'panels: shown.* kind=Edit\b' -and (Test-PanelOpen) }
+            $place = [KaleoCi.Film]::Of($Title)
+            $ms = $pressed.ElapsedMilliseconds
+            if ($place.Seen -and $since -lt 0) { $since = $ms; $looks.Add("there at $ms ms, $place") }
+            elseif (-not $place.Seen -and $since -ge 0) { $looks.Add("gone at $ms ms"); $since = -1 }
+            if ($since -ge 0 -and $ms - $since -ge 50) { $came = $true; $took = $since }
             [Threading.Thread]::Sleep(1)
         }
         if (-not $came) { Save-Bitmap (Get-Screen) "$Name-5-s-after" }
@@ -155,6 +163,8 @@ function Invoke-Press([string]$Name, [bool]$WaitsForPage) {
     Write-Host "  menu window: $(Format-Rect $before) before it was opened, $(Format-Rect $menuThen) once there, $(Format-Rect $menuNow) at the press"
     Write-Host "  pointer: $($pointer.X),$($pointer.Y); under it $([KaleoCi.KeyWatch]::Name($under)); in the menu: $inMenu; inside the row: $onRow"
     Write-Host "  the page has under the pointer: $(if ($pageRow) { "'$pageRow'" } else { 'no row' }) (asked within $asked ms)"
+    Write-Host "  the panel, look by look: $(if ($looks.Count) { $looks -join '; ' } else { 'never there' })"
+    if ($looks.Count -gt 1) { Write-Host '  FINDING the panel was there, gone and there again: see "clip" below' }
     foreach ($line in $seen) { Write-Host "    seen | $line" }
     foreach ($line in @($said -split "`r?`n" | Where-Object { $_ -match 'menus: |panels: |popups|dock pointer|edit dock|keyboard' })) { Write-Host "    log  | $("$line".Trim())" }
     $verdict = if ($came) { 'came' }
