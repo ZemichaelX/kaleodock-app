@@ -1230,3 +1230,13 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:30:** KD-419's last head is 77b9b009, the sentence is out; read, my tests pass (281 page tests, 106 of the Rust ones, the Windows code compiles), its code checks run. The Lead's settings check (c19fe9cb, test only) is read and right: every older file is saved as version 19, and none before 19 has widgets taken out of the dock. It goes on right after KD-419.
 
 **26 December, 15:35: the full run, Do Not Disturb and Warm screen (job 160579124577): green, log read.** 23 cases passed, none failed, none judged nothing, no stall. After Quit, after a crash and after an uninstall while running, what the user had set is back, and the warm screen is gone after Quit and after a crash. Only Performance is still running.
+
+**26 December, 15:40: lane 3's three pieces, read, right; their code checks run.**
+
+| Piece | Hash | What |
+|---|---|---|
+| KD-436, KD-437, checks only, [#445](https://github.com/ZemichaelX/kaleodock-app/pull/445) | 6957731e | Windows' and Kaleo's Alt+Tab judged each on its own. New scenario alt-tab-minimised: Windows goes first, Kaleo has to bring the same window. Every menu case now clicks a row only once the page itself has that row under the pointer, and compares it with the app's log |
+| KD-438, mend, [#446](https://github.com/ZemichaelX/kaleodock-app/pull/446) | f69b1969 | A menu shows only once its page has its own window, 150 ms at most. The log says how long it took |
+| KD-438, red first, never to land | 10380195 | The film of a tall menu after a short one, on the app without the mend |
+
+**To expect tonight:** alt-tab-minimised is red if Windows goes by last use also for minimised windows. Then Kaleo's rule is what is wrong, not the check, and the line in its log decides the mend.
