@@ -15,6 +15,10 @@
 #      reference dock (FirstStart's measure, the same as first-start.ps1);
 #   4. checks the renderer's process id changed (the old one is gone) and
 #      that the saved settings and app order are byte for byte the same.
+#   5. opens the dock's menu with a right-click and closes it with a click
+#      elsewhere: the first menu after the pages loaded again must do both.
+#      `lock` then recycles five more times and opens it 0 to 2 s after the
+#      reloaded page drew.
 # -Runs in a row (10), one dock start. Any miss fails. Every run must also
 # show the recycle's ending of the old process never counted as a crash
 # (no "page process ended on its own" or "keeps ending" line, the dock still
@@ -253,6 +257,26 @@ function Test-DesktopBack([byte[]]$Grab) {
     return $true
 }
 
+# Opens the dock's menu with a right-click on its empty glass and closes it
+# with a click elsewhere. Returns what didn't happen ('' if all did), and
+# prints what the dock's log says about it.
+function Use-FirstMenu($At) {
+    $from = Get-LogLength
+    try {
+        Send-Click $At.X $At.Y $true
+        Wait-Until -TimeoutMs 5000 -What 'the first menu after the recycle opens' -Condition { Test-MenuShown } | Out-Null
+        Start-Sleep -Milliseconds 500
+        Send-Click 2 2
+        Wait-Until -TimeoutMs 3000 -What 'the first menu after the recycle closes at a click elsewhere' -Condition { -not (Test-MenuShown) } | Out-Null
+        return ''
+    } catch {
+        foreach ($line in @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match '\s(menus|popups|handoff|memory): |dock pointer|page process' } | Select-Object -Last 20)) {
+            Write-Host "  dock log: $("$line".Trim())"
+        }
+        return $_.Exception.Message
+    }
+}
+
 function Get-Pids([string]$Text) { @($Text -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }) }
 
 $back = switch ($Cue) { 'hidden' { 'cover went' } 'real-lock' { 'desktop showed again' } default { 'unlock' } }
@@ -280,6 +304,7 @@ try {
     $started = Start-Dock $dock $(if ($Cue -eq 'real-lock') { 'renderer-limit,recycle-on-lock' } else { 'renderer-limit,recycle-now' })
     $process = $started.Process
     Start-Sleep -Seconds 8
+    $empty = Get-DockEmptyPoint
     $stateBefore = Get-SavedState
     Save-JsonTexts
     Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each $back. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
@@ -395,7 +420,10 @@ try {
         if (Test-TaskbarVisible) { $problems += 'the taskbar showed' }
         if (-not $changed) { $problems += "the renderer did not change (old $($old -join ' '), new $($new -join ' '), still running $($stillAlive -join ' '))" }
         if (-not $sameState) { $problems += 'the saved settings or app order changed' }
-        if ($process.HasExited) { $problems += 'the dock exited' }
+        if ($process.HasExited) { $problems += 'the dock exited' } else {
+            $menu = Use-FirstMenu $empty
+            if ($menu) { $problems += $menu }
+        }
 
         $run = [pscustomobject]@{
             Run = $n
@@ -419,6 +447,35 @@ try {
             if ($null -ne $worst) { Write-Strip $worst "run$n-worst" }
         }
         if ($process.HasExited) { break }
+    }
+
+    # Whoever unlocks while the pages are only just back: five more recycles,
+    # the menu opened this long after the reloaded page drew (the runs above
+    # open it after the 3 s they watch). A round of the memory soak missed
+    # its menu a second or two after a recycle (KD-390).
+    if ($Cue -eq 'lock' -and -not $process.HasExited) {
+        foreach ($after in 0, 300, 600, 1000, 2000) {
+            Move-Pointer ([int]($screenW / 2)) ([int]($screenH / 3))
+            Start-Sleep -Seconds 1
+            $offset = Get-LogLength
+            Send-Bench 'KaleoBenchRecycle'
+            $problems = @()
+            try {
+                try {
+                    Wait-Until -TimeoutMs 30000 -What 'the reloaded page' -Condition { (Read-LogSince $offset) -match "memory: (the reloaded dock page (drew|hasn't drawn)|recycle skipped)" } | Out-Null
+                } finally { Send-Bench 'KaleoBenchUnlock' }
+                Start-Sleep -Milliseconds $after
+                $menu = Use-FirstMenu $empty
+                if ($menu) { $problems += $menu }
+                Wait-Until -TimeoutMs 15000 -What 'the recycled line' -Condition { (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)' } | Out-Null
+            } catch { $problems += $_.Exception.Message }
+            # Without a recycle the menu proved nothing.
+            if ((Read-LogSince $offset) -notmatch 'memory: recycled page process') { $problems += 'not recycled' }
+            $verdictLine = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
+            Note "Menu $after ms after the reloaded page drew: $verdictLine."
+            if ($problems.Count) { $failures.Add("menu $after ms after the reloaded page drew: $verdictLine") }
+            if ($process.HasExited) { break }
+        }
     }
 
     # A crash soon after a recycle must still count: recycle once more,
@@ -492,7 +549,7 @@ try {
 
 $results | Format-Table -AutoSize | Out-String | Write-Host
 $verdict = if ($failures.Count -eq 0 -and $results.Count -eq $Runs) {
-    "PASS: $Runs recycles in a row ($Cue), each a new renderer, the dock drawn in every grab after the $back, settings and app order unchanged"
+    "PASS: $Runs recycles in a row ($Cue), each a new renderer, the dock drawn in every grab after the $back, the menu opened and closed after each, settings and app order unchanged"
 } else {
     "FAIL: $(if ($failures.Count) { $failures -join ' | ' } else { "only $($results.Count) of $Runs runs" })"
 }
