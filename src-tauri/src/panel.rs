@@ -442,6 +442,7 @@ pub fn open_edit(keyboard: bool) {
         },
         keyboard,
         focus: true,
+        at: Instant::now(),
     };
     let mut opened = false;
     with_panels(|panels| {
@@ -949,6 +950,30 @@ impl Panels {
         }
     }
 
+    /// The panel's size, the room beside the dock and the width of the
+    /// screen across it, in DIPs.
+    fn size_for(
+        &mut self,
+        kind: PanelKind,
+        dock: &crate::dock::Geometry,
+    ) -> ((f64, f64), f64, f64) {
+        let mut size_dip = (width_dip(kind), *self.last_height(kind));
+        // No panel is taller than the room beside the dock: its page is
+        // told the room and scrolls inside it.
+        let mut room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
+        if kind == PanelKind::Edit {
+            // It has one height from first to last.
+            let work = crate::widgets::area().map(|(_, height)| height);
+            room_dip = edit::height_dip(room_dip, work);
+            size_dip.1 = room_dip;
+        }
+        size_dip.1 = size_dip.1.min(room_dip);
+        // Nor wider than the screen: search is, on a portrait one (KD-116).
+        let across_dip = across(dock.edge, dock.glass, dock.monitor, dock.scale);
+        size_dip.0 = size_dip.0.min(across_dip);
+        (size_dip, room_dip, across_dip)
+    }
+
     fn open(&mut self, request: Request) {
         let Request {
             tile,
@@ -981,20 +1006,7 @@ impl Panels {
             }
         };
         popups::rename(Role::Panel, window_name(kind));
-        let mut size_dip = (width_dip(kind), *self.last_height(kind));
-        // No panel is taller than the room beside the dock: its page is
-        // told the room and scrolls inside it.
-        let mut room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
-        if kind == PanelKind::Edit {
-            // It has one height from first to last.
-            let work = crate::widgets::area().map(|(_, height)| height);
-            room_dip = edit::height_dip(room_dip, work);
-            size_dip.1 = room_dip;
-        }
-        size_dip.1 = size_dip.1.min(room_dip);
-        // Nor wider than the screen: search is, on a portrait one (KD-116).
-        let across_dip = across(dock.edge, dock.glass, dock.monitor, dock.scale);
-        size_dip.0 = size_dip.0.min(across_dip);
+        let (size_dip, room_dip, across_dip) = self.size_for(kind, &dock);
         if matches!(kind, PanelKind::Search | PanelKind::Edit) {
             crate::search::opened(room_dip);
         }
