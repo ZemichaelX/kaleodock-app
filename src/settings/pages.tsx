@@ -3,8 +3,10 @@ import { Icon } from "../design/Icon";
 import { takeFocus } from "../focus";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { NextEventRow } from "../island/NextEventRow";
 import { useRelease } from "../license/useRelease";
 import { clockFormatter } from "../tray/clock";
+import { CalendarRow } from "../widgets/online/CalendarRow";
 import {
   BUSY,
   NOT_RELEASED,
@@ -41,7 +43,7 @@ export interface PageProps {
 export function GeneralPage({ core, view }: PageProps) {
   return (
     <>
-      <PageHead title="General" text="How Kaleo Dock starts and quits." />
+      <PageHead title="General" text="How Kaleo Dock starts and quits, and the calendar it reads." />
       <Rows>
         <ToggleRow
           title="Start with Windows"
@@ -68,6 +70,8 @@ export function GeneralPage({ core, view }: PageProps) {
             </Button>
           )}
         />
+        <CalendarRow core={core.calendar} />
+        <NextEventRow core={core.nextEvent} />
       </Rows>
     </>
   );
