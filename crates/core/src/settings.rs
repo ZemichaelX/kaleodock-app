@@ -33,9 +33,10 @@ pub use store::SettingsStore;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes. Tonight's numbers (docs/lanes.md): glass 13, Scenes 14,
-/// wallpapers 15, dock edges 16, in the way 17, Edit dock 18. A version this build skips
-/// is one of those: a field it doesn't know is never in a file it reads.
-pub const SETTINGS_VERSION: u32 = 18;
+/// wallpapers 15, dock edges 16, in the way 17, the Island and windows 18,
+/// Edit dock 19. A version this build skips is one of those: a field it
+/// doesn't know is never in a file it reads.
+pub const SETTINGS_VERSION: u32 = 19;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -546,7 +547,7 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     // an older build can't read, hence the version) and keeps the last
     // hiding choice ("lastHide", Always until the user picks one): both
     // come with their defaults, so no step is needed.
-    // v18 keeps what a widget taken out of the dock had ("takenOut"): none
+    // v19 keeps what a widget taken out of the dock had ("takenOut"): none
     // to start. An older build doesn't know those numbers are taken and
     // would forget what is under them, hence the version.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
@@ -1791,7 +1792,7 @@ mod tests {
     /// combined build, v13 by the glass (#131), v14 with Scenes in use, v15
     /// with wallpapers picked, v16 with the dock on the left as well, v17
     /// hiding while a window is in the way, by a build that had neither
-    /// wallpapers nor edges yet, v18 with a widget only in the dock and two
+    /// wallpapers nor edges yet, v19 with a widget only in the dock and two
     /// taken out of it. Each has pins and widgets of the user's.
     const FILES: [(u32, &str); 7] = [
         (12, V12),
@@ -1800,7 +1801,7 @@ mod tests {
         (15, include_str!("settings/v15.json")),
         (16, include_str!("settings/v16.json")),
         (17, include_str!("settings/v17.json")),
-        (18, include_str!("settings/v18.json")),
+        (19, include_str!("settings/v19.json")),
     ];
 
     /// Whether `now` has all of `was`, as it was. A field added since is fine.

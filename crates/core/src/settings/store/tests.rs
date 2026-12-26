@@ -16,7 +16,7 @@ const FILES: [(&str, &str); 7] = [
     ("edges", include_str!("../v14-edges.json")),
     ("wallpapers", include_str!("../v15.json")),
     ("in the way", include_str!("../v17.json")),
-    ("edit dock", include_str!("../v18.json")),
+    ("edit dock", include_str!("../v19.json")),
 ];
 
 fn store() -> io::Result<(tempfile::TempDir, SettingsStore)> {
