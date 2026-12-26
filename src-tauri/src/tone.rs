@@ -287,7 +287,7 @@ impl KeptInk {
         let dock = settled
             .filter(|_| keeps || started.is_some())
             .and_then(|settled| settled.recv_timeout(SETTLE_WAIT).ok())
-            .or_else(crate::glass::dock_tone);
+            .or_else(crate::glass::dock_on_wallpaper);
         if let Some(was) = started {
             let now = Inks {
                 desk: pick.tone,
@@ -351,7 +351,9 @@ fn settle(app: &AppHandle, tone: Option<Tone>) -> Option<Receiver<Tone>> {
         apply(&handle, tone);
         // From here on the dock has a look of its own.
         DOCK_STARTS.store(0, Ordering::SeqCst);
-        let _ = told.send(dock());
+        // On the wallpaper: over a window the dock may have that window's
+        // ink, which is not the one to start in next time (KD-404).
+        let _ = told.send(crate::glass::dock_on_wallpaper().unwrap_or_else(dock));
     })
     .ok()?;
     Some(settled)
@@ -446,18 +448,24 @@ fn give(window: &WebviewWindow, tone: Tone) {
 /// (`None`: the ones it had). Its page and its shadow take its tone. Main
 /// thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
+    if settle_dock_in_place(app, docked) {
+        crate::dock::tone_changed();
+    }
+}
+
+/// [`settle_dock`] for the dock's controller itself, which can't be asked
+/// from within its own work: `true` where its tone changed, and it draws
+/// its shadow again. Main thread.
+pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
     let toned = crate::glass::settle_dock(app, docked);
     // Other apps' tray icons are judged against the dock's glass as it is
     // now: a new wallpaper, style or guard can change that without the
     // tone changing.
     crate::tray_icons::look_changed();
-    if !toned {
-        return;
-    }
-    if let Some(window) = app.get_webview_window(crate::dock::LABEL) {
+    if toned && let Some(window) = app.get_webview_window(crate::dock::LABEL) {
         give(&window, dock());
     }
-    crate::dock::tone_changed();
+    toned
 }
 
 /// The dock's own tone: the one it was looked at in, before that the one
