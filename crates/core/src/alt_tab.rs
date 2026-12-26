@@ -140,9 +140,9 @@ pub struct AltKeys {
 
 impl AltKeys {
     /// One key event at `now`: virtual key `vk`, `up` for a release.
-    /// `held` reads the keys Windows has down, asked only for a Tab and
-    /// while the switcher is open; `letter` what the key types on the user's keyboard, asked only while
-    /// the switcher is open.
+    /// `held` reads the keys Windows has down, asked only for a Tab, an Alt
+    /// that repeats, and while the switcher is open; `letter` what the key
+    /// types on the user's keyboard, asked only while the switcher is open.
     pub fn key(
         &mut self,
         vk: u32,
@@ -152,7 +152,7 @@ impl AltKeys {
         letter: impl FnOnce() -> Option<char>,
     ) -> AltVerdict {
         if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) {
-            return self.alt_key(vk != VK_RMENU, up);
+            return self.alt_key(vk != VK_RMENU, up, held);
         }
         if let Phase::Open {
             at,
@@ -286,9 +286,13 @@ impl AltKeys {
         AltVerdict::Take(SwitchKey::Open { back: held.shift })
     }
 
-    fn alt_key(&mut self, left: bool, up: bool) -> AltVerdict {
+    fn alt_key(&mut self, left: bool, up: bool, held: impl FnOnce() -> Held) -> AltVerdict {
         if !up {
-            if !self.alt_down() {
+            // Down already, or so it seems: a held Alt repeats, and Windows
+            // has it down. If not, its release was never heard.
+            let unheard = self.alt_down() && !held().alt;
+            let was_open = unheard && self.is_open();
+            if unheard || !self.alt_down() {
                 *self = Self::default();
             }
             if left {
@@ -296,7 +300,11 @@ impl AltKeys {
             } else {
                 self.right = true;
             }
-            return AltVerdict::Pass;
+            return if was_open {
+                AltVerdict::LetGo
+            } else {
+                AltVerdict::Pass
+            };
         }
         if left {
             self.left = false;
@@ -660,6 +668,27 @@ mod tests {
         assert_eq!(verdict, AltVerdict::LetGo);
         assert_eq!(keys, AltKeys::default());
         assert_eq!(down(&mut keys, 0x44), AltVerdict::Pass);
+    }
+
+    /// As above, and Alt+Tab is the next thing pressed: it opens the
+    /// switcher anew. An Alt that is held only repeats.
+    #[test]
+    fn alt_tab_opens_again_after_an_alt_let_go_unheard() {
+        for alt in [VK_LMENU, VK_RMENU] {
+            let mut keys = AltKeys::default();
+            opened(&mut keys);
+            keys.answered();
+            up(&mut keys, VK_TAB);
+            assert_eq!(down(&mut keys, alt), AltVerdict::Pass, "a repeat");
+            assert!(keys.is_open());
+            let without = Held { alt: false, ..ALT };
+            let verdict = keys.key(alt, false, Instant::now(), || without, || None);
+            assert_eq!(verdict, AltVerdict::LetGo);
+            let again = AltVerdict::Take(SwitchKey::Open { back: false });
+            assert_eq!(down(&mut keys, VK_TAB), again);
+            let chosen = AltVerdict::TakeMaskThenPass(SwitchKey::Choose);
+            assert_eq!(up(&mut keys, alt), chosen);
+        }
     }
 
     #[test]

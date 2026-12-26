@@ -1334,6 +1334,13 @@ $scenarios['alt-tab-dead'] = @{
         }
         if ($hangs) {
             Wait-Stable { (Test-InFront $a) -and -not (Test-SwitcherShown) } 'ProbeA stays in front and the switcher is gone once Kaleo answers again' 5000 1000
+            # And the next Alt+Tab is Kaleo's, at once.
+            $since = Get-LogLength
+            try {
+                Open-Switcher $since
+                Wait-Until -TimeoutMs 2000 -What 'the switcher choosing ProbeB after the hang' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
+            } finally { Key-Up 0x12 }
+            Wait-Stable { Test-InFront $b } "Kaleo's first Alt+Tab after the hang goes to ProbeB" 3000 200
         } else {
             # The watchdog puts the taskbar back; then the dock starts anew.
             Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back after the kill" -Condition { (Test-TaskbarVisible) -and (Get-Watchers).Count -eq 0 } | Out-Null
