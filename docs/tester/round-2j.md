@@ -1206,3 +1206,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 15:10: KD-419's last head b3dc34af, read, right.** KD-431 is mended: one thread waits for the newest moment only, goes by the PC's clock and looks again after sleep and after the clock is set (four new tests). KD-433 is mended in the same commit: with the Island on Off the calendar isn't read for it. Named once its code checks (160603577586) are green. KD-434 is mended too, 6eb33027, the test only, and goes in after KD-417.
 
 The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothing else.
+
+**26 December, 15:15: the full run, behaviour matrix (job 160579124953): RED in two of its 53 scenarios, log read. The other 51 are 20 of 20, no stall, no crash.**
+
+**KD-436 (the check, lane 3; behind it KD-407 is NOT JUDGED): alt-tab-always-on-top, 0 of 20.** It falls each time in its first half, with Windows' own Alt+Tab: Windows brings the minimised window forward, where the check expects the always-on-top one. Kaleo's own half has therefore not run once. It also means that "minimised ones last, as Windows has it" isn't shown: with a window minimised from outside Windows does it differently; how it is when the user minimises it is open. Asked for: the steps judged on their own, the minimised one as a scenario where Kaleo has to do what Windows just did. Real PC: line 87.
+
+**KD-437 (S4 if it is the check, S3 if it is the menu; lane 3): "New window" in File Explorer's menu, 0 of 2.** A second window came and was in front, but by the log another row had been pressed, the second pinned folder. Either the check got the row's old place, or the rows still move half a second after the menu shows. Lane 3 finds out which. The three other ways for File Explorer and all ways for Control Panel are right. Real PC: line 88.
