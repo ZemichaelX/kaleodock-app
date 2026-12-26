@@ -143,6 +143,12 @@ $sheet = Join-Path $OutDir 'looks.txt'
 $script:taken = 0
 $missing = [Collections.Generic.List[string]]::new()
 $unseen = [Collections.Generic.List[string]]::new()
+$wrong = [Collections.Generic.List[string]]::new()
+# The app itself says that something doesn't work: red, whatever the pictures.
+function Write-Wrong([string]$What) {
+    Write-Host "::error::WRONG $What"
+    $wrong.Add($What)
+}
 function Write-NotTaken([string]$Name, [string]$Why) {
     Write-Host "::error::NOT TAKEN $Name : $Why"
     $missing.Add($Name)
@@ -357,7 +363,8 @@ function Set-Icons {
     # Not asked again where no icon moved: then its last answer holds.
     $said = [regex]::Matches((Read-LogSince $script:startedAt), $asked) | Select-Object -Last 1
     Write-Host "  $(if ($said) { $said.Value.Trim() } else { 'desktop icons: no answer in the log' })"
-    if (-not $said -or $said.Value -match 'count=None') { Write-NotSeen "$script:state, the help for texts over icons: Explorer did not say where the icons are, so all of it is covered" }
+    # KD-471: then a patch lies behind every text, and Clear isn't clear.
+    if (-not $said -or $said.Value -match 'count=None') { Write-Wrong "$script:state, the icons: Kaleo does not learn where they are, so it covers behind every text" }
 }
 function New-DeskFiles([int]$Count) {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
@@ -851,5 +858,5 @@ Write-Host ''
 Write-Host "NOT SEEN here, $($unseen.Count):"
 $unseen | ForEach-Object { Write-Host "  $_" }
 Add-Content -Path $sheet -Value (@('', 'NOT SEEN here:') + @($unseen | ForEach-Object { "  $_" })) -Encoding utf8NoBOM
-Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" })"
-if ($missing.Count) { exit 1 }
+Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" })"
+if ($missing.Count -or $wrong.Count) { exit 1 }
