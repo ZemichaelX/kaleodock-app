@@ -34,6 +34,13 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 ## Rounds
 
+### 26 December, 18:46: the Island over desktop icons, lane 4's d3416193, for tonight's branch. PASSED
+
+38 pictures before and after: closed, hovered and as a panel, over icons, eight Scenes in Light and Dark. Every line reads now, no icon's edge runs through a letter, the cover art stays free.
+- What it could make worse: on the hover card the box covers nearly the whole card, so over icons little glass is left there. The orchestrator has the picture.
+- S4, later: a tile in the panel that is switched off is see-through, so names run through its words.
+- NOT in the try build. NOT SEEN: real Windows, 125 %, a real player.
+
 ### 26 December, 18:36: lane 4's head fcb4f603 on tonight's branch, for the try build. PASSED
 
 172 drawn pictures. The rule gave the same look as at 18:12 in every case, so the sheets of the events count from there; all eight Scenes in Light and Dark, and the same on a desktop full of icons, opened again. Every other picture compared with the one from 18:12: only clock hands, music bars, the volume's track and the active app's tile differ.

@@ -1384,3 +1384,14 @@ KD-422 in the same run: the text changes in the same moment as the picture, 0 ms
 
 **26 December, 18:41: the dock over windows with and without the Win+D mend (runs 51960852804 and 51960916912).** The dock goes out of the way 20 of 20 in all ten cases in both. One red in both: after Win+D, with Hide on In the way, the dock had 67 % glass on the bare desktop, because Windows Server's own words stand there. That app is from before KD-443; tonight's branch keeps the desktop's look there (read in the code, `dock_look`). Lane 2 keeps the case, so the overnight run proves it.
 NOT JUDGED: KD-461 for the dock. It needs a window that stays open under the shown desktop, and Windows minimised the check's window each time. Lane 2 tries one without a minimise box.
+
+**26 December, 18:47: KD-460 PASSED on the test machine.** With the mend (run 51968228953) the text follows a wallpaper set in Windows, by Explorer, by a slideshow and by another program with a Scene on, 0 ms after the picture; on the old app (51968249811) all five are red. The one red left in both is there by design: their installers are older than the log line's change. Open for a real PC.
+
+**26 December, 18:47: the Island's own check, run 51957914611, is RED, and lane 4 is reading it.** It is the first time KD-419's check ran on Windows.
+- A: with a window in full size, a timer that starts, a paused song that goes on and ten songs in 5 s don't bring the Island. The first song after a start does, in 43 ms, and it leaves after 4.2 s. Not known yet whether the app or the check is the reason. Three more reds there look like the check's own: its window never got under the Island.
+- B: a light window comes under the open Island. After it closes, the Island stays dark; its texts read.
+- C: 15 of 288 clicks right after a page recycle, at 125, 150 and 175 %, never at 100 %.
+- Good: ten openings over icons, never light, never a plate; ten Scene changes, the Island followed each within 0.52 s; Always and Off keep their word over restarts.
+The try build has this code. The overnight run waits for lane 4's answer.
+
+**The try build is run 51969551483**, commit c2327eff: the tree of the 18:36 round plus the workflow file only. Named for tonight's branch: #462 (838f0536), #460 (f72520d3), lane 4's d3416193.
