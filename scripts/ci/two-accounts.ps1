@@ -138,7 +138,10 @@ function Get-FirstsOwn([string]$Folder) {
     }
     $entry = Get-ItemProperty "HKCU:\$uninstall"
     foreach ($value in $entry.PSObject.Properties | Where-Object Name -notlike 'PS*' | Sort-Object Name) { "entry $($value.Name) $($value.Value)" }
-    "with Windows $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties | Where-Object Name -match 'Kaleo' | ForEach-Object { "$($_.Name) $($_.Value)" })"
+    # An account may have no Run key at all: then nothing starts with Windows.
+    $run = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+    $starts = if ($null -ne $run) { $run.GetValueNames() | Where-Object { $_ -match 'Kaleo' } | ForEach-Object { "$_ $($run.GetValue($_))" } }
+    "with Windows $starts"
     $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
     "pins $($settings.apps.pinned | ConvertTo-Json -Depth 8 -Compress)"
     "widgets $($settings.widgets.items | ConvertTo-Json -Depth 8 -Compress)"

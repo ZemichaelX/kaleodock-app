@@ -709,26 +709,13 @@ async fn renderers(app: &AppHandle) -> Option<Vec<u32>> {
     let dock = app.get_webview_window(crate::DOCK_LABEL)?;
     let (tell, told) = oneshot::channel();
     dock.with_webview(move |webview| {
-        let _ = tell.send(list_renderers(&webview.controller()));
+        let _ = tell.send(
+            crate::page_crash::environment_of(&webview.controller())
+                .and_then(|environment| crate::page_crash::renderer_pids(&environment)),
+        );
     })
     .ok()?;
     tokio::time::timeout(UI_WAIT, told).await.ok()?.ok()?
-}
-
-fn list_renderers(
-    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
-) -> Option<Vec<u32>> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_2, ICoreWebView2Environment8,
-    };
-    use windows::core::Interface;
-
-    // SAFETY: a COM call on the live controller, on the UI thread where
-    // `with_webview` runs its closure.
-    let core = unsafe { controller.CoreWebView2() }.ok()?;
-    // SAFETY: as above, on the web view we just obtained.
-    let environment = unsafe { core.cast::<ICoreWebView2_2>().ok()?.Environment() }.ok()?;
-    crate::page_crash::renderer_pids(&environment.cast::<ICoreWebView2Environment8>().ok()?)
 }
 
 /// The committed (private) bytes of `pids`, summed. `None` if there are

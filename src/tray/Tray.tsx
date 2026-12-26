@@ -6,6 +6,7 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
+import { useEditing } from "../dock/editing";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { BellIcon, bellLabel } from "../notifications/BellIcon";
 import { useBell, type BellCore } from "../notifications/bellCore";
@@ -581,6 +582,7 @@ function useWindowsTray(core: TrayCore): boolean {
 }
 
 export function Tray({ core, side = false }: TrayProps) {
+  const editing = useEditing() !== null;
   const tray = useTray(core);
   const panel = useCoreValue(core.getPanel, core.onPanel);
   const windowsTray = useWindowsTray(core);
@@ -615,6 +617,7 @@ export function Tray({ core, side = false }: TrayProps) {
     <div
       ref={group}
       className="tray"
+      inert={editing}
       role="group"
       aria-label="System"
       data-dragging={order.dragging ? "" : undefined}

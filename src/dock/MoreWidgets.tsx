@@ -8,6 +8,7 @@ import type { HiddenWidget, WidgetKind } from "../ipc/bindings";
 import type { DockWidgetsCore } from "../ipc/core";
 import { nameOf } from "../widgets/names";
 import { anchorOf } from "./anchor";
+import { useEditing } from "./editing";
 
 interface Pinned {
   id: number;
@@ -132,6 +133,7 @@ export function MoreWidgets({ widgets, core }: { widgets: readonly Pinned[]; cor
       ref={button}
       type="button"
       className="tile dock-w dock-more"
+      inert={useEditing() !== null}
       hidden={widgets.length === 0}
       data-opener="moreWidgets"
       aria-haspopup="menu"
