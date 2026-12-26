@@ -1220,3 +1220,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **26 December, 15:30: KD-437 is the check's fault, KD-438 is new.** Lane 3 drew the menu again: in the window of the shorter menu opened just before, "New window" stands where the finished menu has the second pinned folder, and that is where the check clicked, both times, 60 to 76 ms after the menu showed. A hand isn't that quick.
 
 **KD-438 (S3 until filmed, NOT JUDGED, before launch, lane 3): a taller menu after a shorter one may show for a moment laid out for the shorter one, then jump.** The page says it is drawn without checking that it has its new window; panels have waited for that since KD-416. Whether it is ever on the screen, no log says. Asked for: a film check, red first on 45e270eb's app, and a small mend. The mend goes on tonight's branch if I have read it by 16:00 UTC.
+
+**26 December, 15:35:** the evening branch stands at 6d60ff75, compared: 1bcf5979 plus KD-428/429 and nothing else. KD-432 (a5786905) is named, code checks green.
