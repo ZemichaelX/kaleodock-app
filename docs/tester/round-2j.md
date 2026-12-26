@@ -1466,3 +1466,12 @@ The try build has this code. The overnight run waits for lane 4's answer.
 **26 December, 21:20: the start check is proven.** Red on the build that hangs, and on the first try build (run 51987519203) all five starts answer: each window asked 60 to 63 times, never silent, longest answer 39 ms, all Scene changes and hovers done, taskbar back each time. Its only red there is KD-471, as expected.
 
 **KD-478 (S3, before launch), found by lane 3 in that check, pictures seen by me:** Kaleo starts while a light window full of words is there in full size, and the window's lines run through the dock's texts with nothing behind them. By the code the place behind the dock is read only when the dock slides, and the first show is no slide. So the night build should have it too, and a real PC as well. Seen once, in one start. Lane 2, tomorrow.
+
+**26 December, 22:25: the night run 51987494719 on 1af4a437, STOPPED for the owner's PC, KD-480.**
+- **KD-475 PASSED:** start check 5 of 5 on Windows (run 51994165869), each window asked about 60 times a start, never silent.
+- Taskbar jobs green, 38 and 40, the frozen Explorer beside TranslucentTB too.
+- **KD-480 (S1 for this build), found by the full run and read by the orchestrator, the App Builder, lane 3 and me:** every panel opens a second late, 992 to 1023 ms. The page sends its look without the field `help`, the app refuses the call, a timer shows the panel. Two mends right alone (KD-428, KD-443), wrong together, in all three try builds; I had passed both. Lane 3 mends it; the panel check goes into the start check.
+- **KD-481** (S3, lane 4): song after 2 s behind its word stands 5 s late on Island, tile and widget; a replaced session leaves the Island empty for 1032 ms. **KD-482** (S3, lane 2): the clock widget flashes over a window after Win+M (55 ms) and Show desktop (1075 ms). **KD-483** (S4, lane 5): the log names a wallpaper change where there are no wallpapers.
+- Smoke's four Settings reds are the check's own: it waits for an old sentence of the General page. Three cases not judged because of it.
+- **Look round, two of seven sets seen:** no patches over bare desktop, the Island reads over icons, all four ways of changing the wallpaper are followed. **KD-479** (S3, before launch, lane 2): over a window full of words its lines run through the dock's texts. KD-472 and KD-478 as known. Light picked by hand on a dark wallpaper: small texts look below 4.5 to 1, lane 3 measures.
+- One restart tonight on the mended head; the PC round is tomorrow morning.

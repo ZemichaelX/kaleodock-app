@@ -33,6 +33,7 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 | 9c595397, the machines-only build, 26 December | | **2:** the orchestrator on the owner's PC, KD-469 and KD-470 | **1:** KD-468, lane 3's Windows round |
 | the first try build, 51969551483, 26 December | | | **3:** KD-471, KD-472 and KD-473, lane 3's Windows round; stopped before anyone installed it |
 | the second try build, 51978301638, 26 December | | | **1:** KD-475, lane 3's Windows round; stopped before anyone installed it |
+| the night build, 51987494719, 1af4a437, 26 December | | | **3:** KD-478 and KD-479, from the pictures; KD-480, the full run and the orchestrator's own reading of it, stopped before anyone installed it |
 
 ## Rounds
 
