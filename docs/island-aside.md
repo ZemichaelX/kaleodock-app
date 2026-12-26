@@ -17,15 +17,15 @@ Settings, Dock, "Island":
   - for 4 s five minutes before an event, and for 10 s when it starts
   - for charging and a launched app: their few seconds, as before
   - for 4 s when Do Not Disturb comes on
-
-  Charging, "opened just now" and "Timer done" stand in front of these. A
-  song, a timer or Do Not Disturb that starts under one has its own 4 s once
-  it is over.
   - when the pointer rests 250 ms at the top edge of the screen above it; it
     stays while the pointer is on the edge or on the Island and goes 300 ms
     after
   - with the dock on the top edge: when the dock comes in, and no edge of
     its own
+
+  Charging, "opened just now" and "Timer done" stand in front of these. A
+  song, a timer or Do Not Disturb that starts under one has its own 4 s once
+  it is over.
   - by F6; it goes when the keyboard leaves it.
 - **Always**: on top of every window while anything is live, as before.
 - **Off**: never shown. A timer that ends still has its toast.
