@@ -87,11 +87,18 @@ struct Laid {
 struct Kept {
     /// Its app's icon.
     icon: Option<String>,
-    /// Its own size in DIP; `None` when it is minimised.
+    /// Its own size in DIP; `None` when it is minimised and Windows has no
+    /// picture of it.
     size: Size,
-    /// Windows has a picture of it: not when it is minimised, or once Windows
-    /// turned out to have none.
+    /// Windows has a picture of it, or was not asked yet.
     pictured: bool,
+}
+
+/// The windows as it opens.
+struct Now {
+    windows: Vec<SwitchWindow>,
+    kept: HashMap<String, Kept>,
+    pictures: HashMap<String, Picture>,
 }
 
 struct Open {
@@ -265,8 +272,10 @@ pub fn close_now() {
 }
 
 /// The windows the dock knows in the switcher's order ([`Place`]), and what
-/// is kept of each, its size in DIP at `scale`.
-fn windows_now(scale: f64) -> (Vec<SwitchWindow>, HashMap<String, Kept>) {
+/// is kept of each, its size in DIP at `scale`. The pictures of the minimised
+/// ones, for `hwnd`: their rectangles don't say how large they are, nor
+/// whether Windows has any.
+fn windows_now(hwnd: HWND, scale: f64) -> Now {
     let icons: HashMap<String, String> = ICONS
         .lock()
         .map(|icons| {
@@ -297,24 +306,31 @@ fn windows_now(scale: f64) -> (Vec<SwitchWindow>, HashMap<String, Kept>) {
         .map(|(since, window)| (window.to_string(), since))
         .collect();
     let mut kept = HashMap::new();
+    let mut pictures = HashMap::new();
     let mut placed: Vec<(Place, SwitchWindow)> = top_level_windows()
         .into_iter()
         .enumerate()
-        .filter_map(|(over, hwnd)| {
-            let (window, icon, minimized) = known.remove(&hwnd.to_string())?;
+        .filter_map(|(over, source)| {
+            let (window, icon, minimized) = known.remove(&source.to_string())?;
             let since = used.get(&window.id).copied();
-            let place = Place::of(minimized, since, is_always_on_top(hwnd), over);
-            let size = (!minimized)
-                .then(|| window_size(HWND(hwnd as _)))
-                .flatten()
-                .map(|(width, height)| (f64::from(width) / scale, f64::from(height) / scale));
-            let pictured = !minimized;
+            let place = Place::of(minimized, since, is_always_on_top(source), over);
+            let size = if minimized {
+                let picture = Picture::of(hwnd, &window.id);
+                let size = picture.as_ref().map(|picture| picture.size);
+                pictures.extend(picture.map(|picture| (window.id.clone(), picture)));
+                size
+            } else {
+                window_size(HWND(source as _))
+            };
+            let shows = !minimized || size.is_some();
+            let size =
+                size.map(|(width, height)| (f64::from(width) / scale, f64::from(height) / scale));
             kept.insert(
                 window.id.clone(),
                 Kept {
                     icon,
                     size,
-                    pictured,
+                    pictured: shows,
                 },
             );
             Some((place, window))
@@ -322,7 +338,11 @@ fn windows_now(scale: f64) -> (Vec<SwitchWindow>, HashMap<String, Kept>) {
         .collect();
     // Stable: the same place keeps Windows' order, the higher one first.
     placed.sort_by_key(|(place, _)| *place);
-    (placed.into_iter().map(|(_, window)| window).collect(), kept)
+    Now {
+        windows: placed.into_iter().map(|(_, window)| window).collect(),
+        kept,
+        pictures,
+    }
 }
 
 impl Switcher {
@@ -331,7 +351,12 @@ impl Switcher {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
-        let (windows, kept) = windows_now(dock.scale);
+        let Now {
+            windows,
+            kept,
+            pictures,
+        } = windows_now(self.hwnd, dock.scale);
+        let away = pictures.len();
         let total = windows.len();
         let sizes: Vec<Size> = windows.iter().map(|window| kept[&window.id].size).collect();
         let list = SwitchList::new(windows, None, back);
@@ -341,7 +366,13 @@ impl Switcher {
         if covered {
             popup::settle();
         }
-        info!(windows = total, back, "shortcuts: Alt+Tab");
+        info!(
+            windows = total,
+            minimised_pictures = away,
+            minimised_icons = kept.values().filter(|kept| !kept.pictured).count(),
+            back,
+            "shortcuts: Alt+Tab"
+        );
         let area = work_area(dock.monitor);
         let room = Room {
             width: f64::from(area.width()) / dock.scale,
@@ -352,7 +383,7 @@ impl Switcher {
         self.open = Some(Open {
             list,
             kept,
-            pictures: HashMap::new(),
+            pictures,
             look,
             room,
             picture: room.picture(&sizes),
@@ -672,7 +703,7 @@ impl Picture {
         let thumb = Thumbnail::register(hwnd, source)
             .inspect_err(|err| debug!(%err, "switcher: no picture of a window"))
             .ok()?;
-        let size = thumb.source_size()?;
+        let size = thumb.picture_size(source)?;
         Some(Self { thumb, size })
     }
 
