@@ -1039,7 +1039,10 @@ one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
 A line with a value at its right end is one box across. Tracks and wells on a
 cover are the ink's, or they would vanish on it. `scripts/readable.mjs` checks
 in a real browser that every text of every widget, at every size, lies on a
-box. The glass between stays clear. Only for Clear and
+box. The Island's texts lie on the same boxes (`IslandGlass`): closed where an
+icon is behind the pill, open where one is behind the place it opens to, both
+known before it opens. Its panel's cards and tiles are no glass and need none.
+The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,

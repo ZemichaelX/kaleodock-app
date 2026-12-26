@@ -394,7 +394,24 @@ pub struct IslandWay {
 /// whether that patch is mixed enough to need the guard fill. The page
 /// draws it and answers `island_look_drawn`; a show waits for that.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct IslandLook(pub GlassLook);
+pub struct IslandLook(pub IslandGlass);
+
+/// As [`GlassLook`], and where the Island's texts cover the name of a
+/// desktop icon behind them (`kaleo_core::island::look::Names`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandGlass {
+    pub dark: bool,
+    pub guard: u8,
+    #[specta(optional)]
+    pub help: u8,
+    /// Behind the closed pill.
+    #[specta(optional)]
+    pub backed: bool,
+    /// Behind the place it opens to.
+    #[specta(optional)]
+    pub backed_open: bool,
+}
 
 /// The Island lost the keyboard while its panel was open (a click
 /// elsewhere): the page closes the panel.
