@@ -866,3 +866,10 @@ On 33dcbd6a: **51 green, 2 red, 5 skipped.** Both reds are known and have a mend
 - **Site [#51](https://github.com/ZemichaelX/kaleodock-site/pull/51) is merged and live** (fee63f72, 08:37), the same files as passed here. Live since 08:39. Home page at 1440, 1100 and 390 wide: no error, nothing wider than the screen, the Glass row stands clear of the clock card (KD-356).
 - **KD-391, S4, Site Builder: on tablets the hero's chips lie over the glass petals of the Desktop picture.** Live at 768x1024, 820x1180, 1024x768 and 1100x800: "7-day free trial" lies over the petals, upright also "Windows 10 and 11" and the form's corner; at 1100x800 the weather card covers a petal's top too. Clear from 1280 wide. Source: docs/decisions.md, round 25c, "UI never sits on the wallpaper's sculpture". Not from #51. `check-crop-subjects.mjs` can't see it: it goes through the seven Scenes and never looks at the Desktop, the first picture everyone sees. The words can be read by eye, their contrast wasn't measured at these sizes.
 - #52 (deb278e5) and #53 (8c55b5c5) have `main` as their base, heads unchanged, full checks running.
+
+## THE BUILD FOR THE OWNER'S PC: 51903778429 on a6c0bf9f, 26 December
+
+- Windows build green 09:07, Smoke green 09:14.
+- **KD-392, S4, lane 5, a check's fault: Installer pages is red** (160483554311). The case with a second account signed in reads the list of programs that start with Windows (`HKCU\...\Run`), and this runner's account had none, so the script stopped (`two-accounts.ps1:141`). Kaleo only ever deletes its own entry there, never the list. All checks before it passed. The case judged nothing this time; it passed whole on 33dcbd6a, and nothing in the installer changed since.
+- The recycle job behind a real lock is green in its colour and NOT JUDGED in its words: the runner can't unlock itself. Line 81, the owner's own hands.
+- The orchestrator's order of 08:45 for the site: only #53 is checked and merged, KD-391 goes into it, its push waits until the app's jobs are through.
