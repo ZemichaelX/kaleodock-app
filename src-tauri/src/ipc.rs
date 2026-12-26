@@ -1806,14 +1806,14 @@ pub struct SwitcherView {
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
 /// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-/// boxes for the windows' pictures.
+/// boxes for the windows' pictures, `page_ms` after it heard of it.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height, boxes);
+    crate::switcher::drawn(seq, width, height, boxes, page_ms);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, boxes);
+    let _ = (seq, width, height, boxes, page_ms);
 }
 
 /// The pointer moved on the switcher's card of window `id`, or pressed it

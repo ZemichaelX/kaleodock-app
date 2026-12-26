@@ -187,9 +187,9 @@ export const commands = {
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
 	/**
 	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-	 *  boxes for the windows' pictures.
+	 *  boxes for the windows' pictures, `page_ms` after it heard of it.
 	 */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], pageMs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes, pageMs }, options),
 	/**
 	 *  The pointer moved on the switcher's card of window `id`, or pressed it
 	 *  (`down`). The core chooses it once the pointer has really moved.
