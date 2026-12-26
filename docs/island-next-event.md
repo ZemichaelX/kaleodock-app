@@ -1,6 +1,6 @@
 # Next event on the Island: the switch (KD-021)
 
-The owner's decision of 23 December: the Island's Next event has a switch, "Next event on the Island", on by default. The Island needs the calendar only while a link is set and that switch is on.
+The owner's decision of 23 December: the Island's Next event has a switch, "Next event on the Island", on by default. The Island needs the calendar only while a link is set, that switch is on, and "Island" in Settings, Dock is not Off (KD-433; on Automatic also while the Island is away, as the event may bring it).
 
 ## What it does
 
@@ -22,7 +22,7 @@ Lane 3 owns the reader (`src-tauri/src/calendar.rs`) and its call, `calendar::ne
 
 | Who | Says it needs the calendar | Where |
 |---|---|---|
-| The Island's Next event | while the switch is on | `island::start` and `island::set_next_event` |
+| The Island's Next event | while the switch is on and the Island is not Off | `island::calendar_needed`, called at the start, at the switch and when the Island's choice changes |
 | "Focus when a meeting starts" | while that Smart moment is on | `moments::start` and `moments::set_switches` |
 
 The reader itself knows whether a link is set, so neither passes that.
@@ -39,12 +39,6 @@ The reader itself knows whether a link is set, so neither passes that.
 
 One clock watcher in the core for every page. `crates/core/src/win/shell_window.rs` already hears the resume from sleep (`PBT_APMRESUMEAUTOMATIC`); `WM_TIMECHANGE` could join it, and the two go out to the pages as one event. The Island's minute look, and the calendar widgets' own look for a moved clock, could then wait on that event and run no timer of their own while nothing is due. Not built: the minute look is within the idle budget and stays until then.
 
-## Left for lane 5
+## In Settings
 
-One line, under the Calendar row (`CalendarRow`, lane 3's) wherever that is placed:
-
-```tsx
-<NextEventRow core={tauriNextEventRowCore} />
-```
-
-`tauriNextEventRowCore` is in `src/ipc/core.ts`. Until the row is placed the switch can't be reached and stays on, which is how the Island behaves today.
+Settings, General: "Calendar" (`CalendarRow`, lane 3's) with "Remove calendar", and "Next event on the Island" right under it.

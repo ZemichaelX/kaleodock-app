@@ -458,6 +458,7 @@ impl Settings {
                 let items = layout.items.iter().map(|item| item.id);
                 items.chain([layout.above])
             })
+            .chain(self.taken_out.iter().map(|one| one.id))
             .max()
             .unwrap_or_default()
     }

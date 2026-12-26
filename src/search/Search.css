@@ -429,7 +429,10 @@
 .search-hint {
   flex: none;
   margin: 0;
+  overflow: hidden;
   padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* An app's menu ("Pin to dock"): one row of the app's menu in the dock

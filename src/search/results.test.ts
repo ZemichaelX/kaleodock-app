@@ -88,7 +88,7 @@ describe("search results", () => {
     });
     expect(ids(running)).toEqual(["new", "admin"]);
     expect(hintOf({ kind: "app", id: "a", app: running })).toBe(
-      "Enter switches to the last window you used.",
+      "Enter switches to Word.",
     );
     expect(labelOf({ kind: "app", id: "a", app: running })).toBe(
       "Word, App, 1 window",

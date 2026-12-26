@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent } from "react";
 
 /** What a key press needs to say, from React or from the page itself. */
-export type Press = Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault"> & { target: EventTarget | null };
+export type Press = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "altKey" | "preventDefault"> & { target: EventTarget | null };
 
 const CONTROLS = "button, a[href], input, select, textarea, [tabindex]";
 
@@ -24,9 +24,9 @@ export const isNothing = (target: EventTarget | null): boolean =>
  * Tab within `root`, one of the parts F6 goes to. Between its stops the
  * browser's own does. At either end Tab stays where it is: the browser's
  * would put the focus on nothing, where no key is heard, and leaving is
- * F6's. From nothing it comes back in.
+ * F6's, or `end`'s while there is one. From nothing it comes back in.
  */
-export function tabStays(event: Press, root: HTMLElement): void {
+export function tabStays(event: Press, root: HTMLElement, end?: () => void): void {
   const stops = tabStops(root);
   const target = event.target;
   if (isNothing(target) || !(target instanceof Node)) {
@@ -35,7 +35,9 @@ export function tabStays(event: Press, root: HTMLElement): void {
     return;
   }
   const way = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
-  if (!stops.some((stop) => target.compareDocumentPosition(stop) & way)) event.preventDefault();
+  if (stops.some((stop) => target.compareDocumentPosition(stop) & way)) return;
+  event.preventDefault();
+  end?.();
 }
 
 /**

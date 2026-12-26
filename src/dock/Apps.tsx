@@ -3,8 +3,11 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import { Minus, useEditing } from "./editing";
 import { useApps } from "./useApps";
-import { useDrag } from "./useDrag";
+import { INCOMING_SLOT, drawnAt, readSlots, useDrag } from "./useDrag";
+import { useIncoming } from "./useIncoming";
+import type { Incoming } from "./useIncoming";
 import { onSide } from "./glassLayout";
 import { fitApps, SMALL_DOCK } from "./fit";
 import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
@@ -45,15 +48,18 @@ interface SlotProps {
 }
 
 function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
+  const editing = useEditing();
   const openMenu = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>, keyboard: boolean) => {
     event.preventDefault();
-    preview.dismiss();
     // The dock's own menu is for the empty glass.
     event.stopPropagation();
+    if (editing) return;
+    preview.dismiss();
     // Shift+right-click is the window menu; Shift+F10 is only the menu key.
     void core.openAppMenu(app.key, restingSlotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
   };
   const click = (event: MouseEvent<HTMLButtonElement>, middle: boolean) => {
+    if (editing) return;
     preview.clicked(app, event.currentTarget);
     void core.clickApp(app.key, {
       ctrl: event.ctrlKey,
@@ -77,7 +83,7 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
         data-attention={app.attention || undefined}
         data-starting={app.starting || undefined}
         onPointerEnter={(event) => {
-          preview.enter(app, event.currentTarget);
+          if (!editing) preview.enter(app, event.currentTarget);
         }}
         onPointerLeave={preview.leave}
         onClick={(event) => {
@@ -108,6 +114,32 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
         </span>
         <span className="app-dot" />
       </button>
+      {editing && app.pinned && (
+        <Minus
+          name={app.name}
+          onPress={() => {
+            editing.takeOut({ type: "app", key: app.key });
+            editing.say(`${app.name}, taken out of the dock`);
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+/** An app dragged in from Edit dock's panel, where it would land. */
+function IncomingSlot({ app }: { app: Incoming }) {
+  return (
+    <li data-slot={INCOMING_SLOT} aria-hidden="true">
+      <span className="app">
+        <span className="app-art" data-art>
+          {app.icon ? (
+            <img className="app-icon" src={app.icon} alt="" draggable={false} />
+          ) : (
+            <span className="app-icon app-icon-blank">{app.name.slice(0, 1)}</span>
+          )}
+        </span>
+      </span>
     </li>
   );
 }
@@ -123,7 +155,7 @@ const START_SQUARES = [
 /** The Start button, first in the dock: opens the Start menu; "Start" after a rest. */
 function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
   return (
-    <li data-slot="start">
+    <li data-slot="start" inert={useEditing() !== null}>
       <button
         type="button"
         className="app app-start"
@@ -163,7 +195,7 @@ function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger 
  */
 function SearchSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
   return (
-    <li data-slot="search">
+    <li data-slot="search" inert={useEditing() !== null}>
       <button
         type="button"
         className="app app-search"
@@ -203,7 +235,7 @@ export function moreLabel(apps: readonly DockAppInfo[]): string {
 function MoreSlot({ apps, core, preview }: { apps: readonly DockAppInfo[]; core: DockCore; preview: PreviewTrigger }) {
   const has = (state: (app: DockAppInfo) => boolean) => apps.some(state) || undefined;
   return (
-    <li data-slot="more">
+    <li data-slot="more" inert={useEditing() !== null}>
       <button
         type="button"
         className="app app-more"
@@ -238,7 +270,7 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   const back = vertical ? "ArrowUp" : "ArrowLeft";
   const ahead = vertical ? "ArrowDown" : "ArrowRight";
   if (event.key !== back && event.key !== ahead && event.key !== "Home" && event.key !== "End") return;
-  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button.app")];
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("li:not([inert]) > button.app")];
   const at = buttons.findIndex((button) => button === document.activeElement);
   const next =
     event.key === "Home"
@@ -300,26 +332,81 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
     void core.reportMotion(reduced);
   }, [core, reduced]);
   const raise = useMemo(() => (onRaised ? { edge, report: onRaised } : null), [edge, onRaised]);
-  const magnify = useMagnify(list, vertical, !reduced, raise);
-  const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);
+  const editing = useEditing();
+  // The icons slide back under a pointer that jumped to another one and
+  // rests. The browser says what the pointer is on only when it moves next,
+  // so its app is looked up once they are still (KD-451).
+  const onRest = useCallback(
+    (x: number, y: number) => {
+      if (editing || typeof document.elementFromPoint !== "function") return;
+      const button = document.elementFromPoint(x, y)?.closest("li[data-slot]")?.querySelector("button.app");
+      if (!button || button.matches(":hover") || !list.current?.contains(button)) return;
+      const key = button.closest<HTMLElement>("li[data-slot]")?.dataset.slot;
+      const app = apps.find((one) => one.key === key);
+      if (app) preview.enter(app, button);
+    },
+    [apps, editing, preview],
+  );
+  const magnify = useMagnify(list, vertical, !reduced, raise, onRest);
+  const { refresh, setDrag, carry, onPointerLeave: settle } = magnify;
   useFileHold(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
+
+  // While the dock is edited nothing magnifies and nothing opens.
+  const { dismiss } = preview;
+  useEffect(() => {
+    if (!editing) return;
+    settle();
+    dismiss();
+  }, [editing, settle, dismiss]);
+  /** Where the slots were drawn before the app that comes in took its place, or another. */
+  const moved = useRef<Map<string, number> | null>(null);
+  const slots = useCallback(() => {
+    const element = list.current;
+    if (!element) return [];
+    const box = element.getBoundingClientRect();
+    const from = vertical ? box.top : box.left;
+    return readSlots(element, vertical).map((slot) => ({ ...slot, start: slot.start + from }));
+  }, [vertical]);
+  const onPlace = useCallback(() => {
+    moved.current = list.current && drawnAt(list.current, vertical);
+  }, [vertical]);
+  const incoming = useIncoming({ editing, type: "app", slots, vertical, list: apps, onPlace });
+  useLayoutEffect(() => {
+    const element = list.current;
+    const before = moved.current;
+    moved.current = null;
+    if (!element || !before) return;
+    const from = new Map<string, number>();
+    for (const { key, start } of readSlots(element, vertical)) {
+      const drawn = before.get(key);
+      if (drawn !== undefined) from.set(key, drawn - start);
+    }
+    carry(from);
+  }, [incoming, carry, vertical]);
+  /** The app that comes in has its place instead of its old one, if it stands here already. */
+  const others = incoming ? apps.filter((app) => app.key !== incoming.key) : apps;
+  const count = others.length + (incoming ? 1 : 0);
 
   // A new app's slot opens first and its icon shows after, so it never
   // draws over a neighbour while the slots shrink to make room. The first
   // list (start-up) shows at once.
   const known = useRef<Set<string> | null>(null);
+  /** An app was coming in from the panel: once it is there it has its place, and no wait. */
+  const hadIncoming = useRef(false);
   const [entering, setEntering] = useState<ReadonlySet<string>>(() => new Set());
   useLayoutEffect(() => {
     const keys = new Set(apps.map((app) => app.key));
     const before = known.current;
     known.current = keys;
+    const dropped = hadIncoming.current;
+    hadIncoming.current = incoming !== null;
     refresh();
-    if (!before || before.size === 0) return;
+    if (!before || before.size === 0 || dropped) return;
     const added = [...keys].filter((key) => !before.has(key));
     if (added.length > 0) setEntering((now) => new Set([...now, ...added]));
-  }, [apps, refresh]);
+  }, [apps, incoming, refresh]);
 
   // The icons show once the slots have been drawn at their new size, or the
   // glass has changed.
@@ -437,7 +524,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
       const gap = parseFloat(vertical ? getComputedStyle(element).rowGap : getComputedStyle(element).columnGap) || 0;
       const first = element.querySelector<HTMLElement>("li");
       const slot = first ? slotLength(first, vertical) : 0;
-      const slots = 2 + apps.length;
+      const slots = 2 + count;
       const need = slots * slot + (slots - 1) * gap;
       let free = room - padding;
       const strip = glass.querySelector<HTMLElement>(":scope > .show-desktop");
@@ -481,7 +568,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         gap,
         // Empty only where no style sheet is: the M dock's.
         least: SMALL_DOCK / (parseFloat(getComputedStyle(element).getPropertyValue("--app-k")) || 1),
-        apps: apps.length,
+        apps: count,
         icons: icons.length,
         icon: iconPitch(icons, vertical),
         tray: long,
@@ -547,10 +634,21 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
       icons.disconnect();
       tiles.disconnect();
     };
-  }, [apps.length, vertical, tellWidgets]);
+  }, [count, vertical, tellWidgets]);
 
-  const shown = apps.slice(0, room);
-  const hidden = apps.slice(room);
+  const places = room - (incoming ? 1 : 0);
+  const shown = others.slice(0, places);
+  const hidden = others.slice(places);
+  const slotOf = (app: DockAppInfo) => (
+    <AppSlot
+      key={app.key}
+      app={app}
+      icon={icons.get(app.key)}
+      entering={entering.has(app.key)}
+      core={core}
+      preview={preview}
+    />
+  );
   // What is behind the two buttons, for their lists: "More apps" follows
   // the dock while it is open, and Hidden icons shows the tray icons.
   const appsBehind = JSON.stringify(hidden.map((app) => app.key));
@@ -564,7 +662,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         className="apps"
         aria-label="Apps"
         onPointerMove={(event) => {
-          magnify.onPointerMove(event);
+          if (!editing) magnify.onPointerMove(event);
           drag.onPointerMove(event);
         }}
         onPointerUp={drag.onPointerUp}
@@ -593,7 +691,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         }}
         onKeyDown={(event) => {
           if (drag.onKeyDown(event)) return;
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !editing) {
             delete event.currentTarget.dataset.keys;
             if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             void core.returnKeyboard();
@@ -604,16 +702,9 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
       >
         <StartSlot core={core} preview={preview} />
         <SearchSlot core={core} preview={preview} />
-        {shown.map((app) => (
-          <AppSlot
-            key={app.key}
-            app={app}
-            icon={icons.get(app.key)}
-            entering={entering.has(app.key)}
-            core={core}
-            preview={preview}
-          />
-        ))}
+        {shown.slice(0, incoming?.to).map(slotOf)}
+        {incoming && <IncomingSlot app={incoming} />}
+        {incoming && shown.slice(incoming.to).map(slotOf)}
         {hidden.length > 0 && <MoreSlot apps={hidden} core={core} preview={preview} />}
       </ul>
       <span className="apps-status" role="status" aria-live="polite">
