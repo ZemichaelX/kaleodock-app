@@ -96,4 +96,22 @@ describe("the menu key", () => {
     menuKey(screen.getByRole("button"));
     expect(opened.mock.calls).toEqual([["row"]]);
   });
+
+  it("still opens it where the press was kept from the page and not taken", () => {
+    render(
+      <button
+        type="button"
+        onKeyDown={(event) => {
+          event.stopPropagation();
+        }}
+        onContextMenu={() => {
+          opened("right-click");
+        }}
+      >
+        Mail
+      </button>,
+    );
+    menuKey(screen.getByRole("button"));
+    expect(opened.mock.calls).toEqual([["right-click"]]);
+  });
 });

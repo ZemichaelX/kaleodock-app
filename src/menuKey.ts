@@ -12,16 +12,18 @@
  * window's. A page that left the press alone still gets it.
  */
 export function onePressOneMenu(page: Window): () => void {
-  // The press this page was told of, and left alone.
-  let left = false;
+  // The menu key's press, if this page was told of it. Whether something
+  // took it is read as the key comes up: by then everything has had it, also
+  // where one kept it from the rest of the page.
+  let press: KeyboardEvent | undefined;
   let drops = false;
   const onDown = (event: KeyboardEvent) => {
-    left = event.key === "ContextMenu" && !event.defaultPrevented;
+    press = event.key === "ContextMenu" ? event : undefined;
   };
   const onUp = (event: KeyboardEvent) => {
     if (event.key !== "ContextMenu") return;
-    drops = !left;
-    left = false;
+    drops = press?.defaultPrevented ?? true;
+    press = undefined;
     if (!drops) return;
     event.preventDefault();
     // The right-click comes with this very event, or not at all: one of the
@@ -36,13 +38,12 @@ export function onePressOneMenu(page: Window): () => void {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  // Last on the way down, so it knows whether anything took the press;
-  // before anything else on the way up.
-  page.addEventListener("keydown", onDown);
+  // Before anything else on the page, which could keep them from here.
+  page.addEventListener("keydown", onDown, true);
   page.addEventListener("keyup", onUp, true);
   page.addEventListener("contextmenu", onMenu, true);
   return () => {
-    page.removeEventListener("keydown", onDown);
+    page.removeEventListener("keydown", onDown, true);
     page.removeEventListener("keyup", onUp, true);
     page.removeEventListener("contextmenu", onMenu, true);
   };
