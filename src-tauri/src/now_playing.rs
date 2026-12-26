@@ -396,7 +396,7 @@ impl Reader {
             None => Cover::None,
         };
         let playing = read.map(|(playing, _)| playing);
-        let came = self.follow.read(playing.as_ref(), cover, now, now_ms());
+        let came = self.follow.read(playing.as_ref(), now, now_ms());
         if came.another {
             self.song = self.song.wrapping_add(1);
         }
