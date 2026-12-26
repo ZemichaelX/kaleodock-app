@@ -1043,3 +1043,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 13:20: KD-416 is on the landing branch, dc4b8eef,** read, right: c7f0a61d plus the Lead's own fix for the blue rows (`data-ghost`). Still to come on top: lane 3's measuring line (de4fc68a, one test script). The one run waits for that and for the Checks job of pull request 435.
 
 **Lane 4's question from #418's pictures: desktop icons shine sharp through a widget's text.** No new number: the test puts the widget there and switches the blur off; new widgets fill from the top right, where Windows has no icons at first. How it looks with the real blur is NOT JUDGED: line 49 has the case now.
+
+**26 December, 13:06, the orchestrator's word, passed on to the Lead and lanes 3, 4 and 5:**
+- **KD-418:** may be wired up, with the count while typing and the four differences; on narrow windows the picture goes to the left, under the icon. The picture run for the time with 19 windows has the go, after the full run.
+- **KD-420, S2, lane 5, before launch:** the Island shows a song that isn't playing, with Spotify's logo as the cover. Seen by the owner once, on a6c0bf9f. Two causes are sure from the code (the first picture is kept; one read per word from Windows), which one it was is not known. Line 92.
+- **KD-419, lane 4, before launch:** the Island steps aside when a window is under it; a setting Automatic, Always, Off. Line 93.
+- Brief for both: docs/island-and-music.md on branch orchestrator/edit-dock-and-alt-tab (6de42b1c). The checks must be red on a6c0bf9f first. Goal: read and green on Windows by 28 December, 18:00. Next free number: KD-421.
