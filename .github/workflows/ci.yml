@@ -1005,6 +1005,11 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      # A slow start and the memory recycle, for the dock over windows.
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
@@ -1015,7 +1020,7 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
       - name: Windows over the dock, off it, maximised and minimised
         if: ${{ !cancelled() }}
         shell: pwsh
