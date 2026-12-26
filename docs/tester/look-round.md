@@ -27,10 +27,19 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 | Build | Owner first | Orchestrator first | Tester first |
 |---|---|---|---|
-| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **2:** KD-446, KD-457 (both rules are the same in that build) |
+| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **4:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459 (the same in that build) |
 | the try build, 26 December | | | |
 
 ## Rounds
+
+### 26 December, 16:50: the first pictures from Windows, "beside Windows" (run 51956555218, an older build). Trial of the round itself
+
+12 of 12 pictures, all opened: the same desk with Windows' taskbar and with Kaleo, Light and Dark, 14 windows, icons down to the lowest row, music.
+
+- **KD-458, S3, new, lane 3, before launch:** a dialog that no window on the screen owns ("System Properties") is in Windows' Alt+Tab and not in ours. Once behind another window it can't be reached with it. Seen in both pictures.
+- **KD-459, S4, new, lane 3, only if tiny:** the Alt+Tab card covers the lower half of the Island and cuts its second line.
+- **Looks wrong, needs a real PC:** names of desktop icons run at full strength through the text of dock and widgets, and window text through the titles in Alt+Tab. The runner can't blur; a real graphics card should. Line 49 of the PC list, tonight on the owner's PC. That the widgets lie on the icons is the test's doing.
+- **Known:** minimised windows as icons (KD-440, #450); the machine gives 1920 x 1080 at 125 %, not 1200.
 
 ### 26 December, 16:55: the Island's piece, d6de5c73 + 03bef857 (KD-441, KD-446, KD-457). RIGHT in the pictures
 
