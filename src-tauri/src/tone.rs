@@ -21,9 +21,10 @@
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
 //! before it shows: `look_behind` (for a panel `read_behind`, beside its
-//! page's drawing) reads the screen where it will be, cell by cell, and `kaleo_core::glass::popup_look` chooses its tone and, where
-//! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
-//! its root (`data-tone`, `data-guarded`), over the default above.
+//! page's drawing) reads the screen where it will be, cell by cell, and
+//! `kaleo_core::glass::popup_look` chooses its tone and, where its texts
+//! can't be read otherwise, how much glass/guard. Its UI sets it on its root
+//! (`data-tone`, `data-guarded`), over the default above.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
