@@ -27,6 +27,15 @@ export interface AsideCore {
   };
   /** Something lasting is live, shown or not (`true`), or nothing any more. */
   waits?: (waits: boolean) => Promise<void>;
+  /**
+   * The app keeps the time: it is told the next moment to look again (ms,
+   * or null for none) and says when that has come. A hidden page's own
+   * timers may be woken only once a minute. Missing: the page's own timer.
+   */
+  wake?: {
+    at: (atMs: number | null) => Promise<void>;
+    listen: (listener: () => void) => Promise<() => void>;
+  };
 }
 
 /**
@@ -91,12 +100,15 @@ function useLinger(on: boolean, ms: number, still: boolean): boolean {
  * Which lasting states show now (aside.ts `shows`), and the setting.
  * `now` is what is heard and when things end; `hand`: the pointer or the
  * keyboard is on the Island, or its hover level or panel is open.
+ * `onWake`: a moment that was waited for has come, by the app's clock;
+ * the timers are read again then, so one that has ended is said at once.
  * `fixedNow` (tests): the time, standing still, with nothing lingering.
  */
 export function useAside(
   core: AsideCore,
   now: Heard & Times,
   hand: boolean,
+  onWake: () => void,
   fixedNow?: number,
   fixedWay?: Way,
 ): { shows: Shows; mode: IslandMode; way: Way } {
@@ -139,6 +151,32 @@ export function useAside(
   const at = fixedNow ?? clock.at;
   const times: Times = { timerEndsAt, eventStartsAt };
   const turn = nextTurn(calls, times, at);
+  const { wake } = core;
+  useEffect(() => {
+    if (!wake || fixedNow !== undefined) return undefined;
+    let live = true;
+    let unlisten: (() => void) | null = null;
+    void wake
+      .listen(() => {
+        setClock((was) => ({ ...was, at: Date.now() }));
+        onWake();
+      })
+      .then((stop) => {
+        if (live) unlisten = stop;
+        else stop();
+      });
+    return () => {
+      live = false;
+      unlisten?.();
+    };
+  }, [wake, fixedNow, onWake]);
+  useEffect(() => {
+    if (!wake || fixedNow !== undefined) return;
+    // A little past the moment, so that it has come by any clock.
+    void wake.at(turn === null ? null : turn + 20).catch(() => undefined);
+  }, [wake, turn, fixedNow]);
+  // The page's own timer too: it is on time while the page is visible, and
+  // whichever comes first counts.
   useEffect(() => {
     if (turn === null || fixedNow !== undefined) return undefined;
     const timeout = window.setTimeout(

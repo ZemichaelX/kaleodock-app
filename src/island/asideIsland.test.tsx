@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView } from "../ipc/bindings";
 import { Island, type IslandCore } from "./Island";
 import type { Way } from "./aside";
+import { startQuick } from "./timer";
 import { SETTLING_MS } from "./useAside";
 
 // KD-419 (docs/island-and-music.md): the Island steps aside for windows.
@@ -223,5 +224,45 @@ describe("the Island with a window under it (KD-419)", () => {
     view.rerender(<Island core={island} fixedMusic={null} fixedWay={UNDER} />);
     await settle();
     expect(waits).toHaveBeenLastCalledWith(false);
+  });
+
+  it("says that a timer has ended when the app wakes it, also on Off with the page hidden", async () => {
+    // The page's own timers are held back, as a hidden page's are; only
+    // the app's word that the moment has come gets through.
+    const { island } = core();
+    let come: () => void = () => undefined;
+    const at = vi.fn<(atMs: number | null) => Promise<void>>(() => Promise.resolve());
+    const sessionEnded = vi.fn();
+    const woken: IslandCore = {
+      ...island,
+      sessionEnded,
+      wake: {
+        at,
+        listen: (listener) => {
+          come = listener;
+          return Promise.resolve(() => undefined);
+        },
+      },
+    };
+    startQuick(1, NOW);
+    render(<Island core={woken} fixedMusic={null} fixedWay={{ mode: "off", covered: false, called: false }} />);
+    await settle();
+    // First the timer's last 10 s, then its end.
+    expect(at).toHaveBeenLastCalledWith(NOW + 50_000 + 20);
+    vi.setSystemTime(NOW + 50_020);
+    await act(async () => {
+      come();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(at).toHaveBeenLastCalledWith(NOW + 60_000 + 20);
+    expect(sessionEnded).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + 60_020);
+    await act(async () => {
+      come();
+      await Promise.resolve();
+    });
+    expect(sessionEnded).toHaveBeenCalledTimes(1);
+    expect(kind()).toBe("none");
   });
 });

@@ -197,6 +197,7 @@ const COMMANDS: &[&str] = &[
     "island_live",
     "island_way",
     "island_waits",
+    "island_wake_at",
     "island_look_drawn",
     "toast_look_drawn",
     "island_hit",

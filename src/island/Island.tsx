@@ -936,6 +936,7 @@ export function Island({
       eventStartsAt: next.event?.startMs ?? null,
     },
     intent !== "idle" || panel || keysIn,
+    readAgain,
     fixedNow,
     fixedWay,
   );

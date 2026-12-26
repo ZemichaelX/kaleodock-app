@@ -112,6 +112,8 @@ export function called(calls: Calls, times: Times, now: number): Shows {
 /**
  * The next moment after `now` at which [`called`] may answer otherwise, or
  * null where nothing is ahead: the page looks again then, and not before.
+ * A timer's end is one of them: with the Island away or off the page is
+ * hidden, and must still say in time that the timer has ended.
  */
 export function nextTurn(calls: Calls, times: Times, now: number): number | null {
   const { timerEndsAt: ends, eventStartsAt: starts } = times;
@@ -120,6 +122,7 @@ export function nextTurn(calls: Calls, times: Times, now: number): number | null
     calls.timer === null ? null : calls.timer + TIMER_START_MS,
     calls.quiet === null ? null : calls.quiet + QUIET_MS,
     ends === null ? null : ends - TIMER_END_MS,
+    ends,
     starts === null ? null : starts - EVENT_AHEAD_MS,
     starts === null ? null : starts - EVENT_AHEAD_MS + EVENT_AHEAD_FOR_MS,
     starts,

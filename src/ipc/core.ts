@@ -1523,6 +1523,13 @@ export const tauriIslandCore: IslandCore = {
       }),
   },
   waits: (waits) => commands.islandWaits(waits),
+  wake: {
+    at: (atMs) => commands.islandWakeAt(atMs),
+    listen: (listener) =>
+      events.islandTurn.listen(() => {
+        listener();
+      }),
+  },
   onLook: (listener) =>
     events.islandLook.listen((event) => {
       listener(event.payload);

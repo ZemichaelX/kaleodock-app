@@ -33,9 +33,9 @@
 //! threads of their own and only leave a word for this one.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor};
@@ -48,7 +48,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
 };
 
-use crate::ipc::{IslandChoice, IslandWay};
+use crate::ipc::{IslandChoice, IslandTurn, IslandWay};
 
 #[derive(Default)]
 struct State {
@@ -404,6 +404,40 @@ fn rest() {
         take_pointer(true);
         return;
     }
+}
+
+/// Which moment the page last asked for: an older wait that ends says
+/// nothing.
+static WAKE: AtomicU64 = AtomicU64::new(0);
+/// The longest one wait is. A moment further off is asked for again by
+/// the page, which looks at its clock at least this often anyway.
+const LONGEST_WAIT: Duration = Duration::from_hours(6);
+
+/// The page asks to be told when `at_ms` (ms since 1970) has come, in
+/// place of any moment before; `None`: none any more. One thread sleeps
+/// until then and tells; nothing runs while nothing is asked for. From
+/// any thread.
+pub fn wake_at(at_ms: Option<f64>) {
+    let asked = WAKE.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(at_ms) = at_ms.filter(|at| at.is_finite()) else {
+        return;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
+    let wait = Duration::from_secs_f64((at_ms - now).max(0.0) / 1000.0).min(LONGEST_WAIT);
+    std::thread::spawn(move || {
+        std::thread::sleep(wait);
+        if WAKE.load(Ordering::SeqCst) != asked {
+            return;
+        }
+        let app = APP.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(app) = app
+            && let Err(err) = IslandTurn.emit_to(&app, crate::island::LABEL)
+        {
+            warn!(%err, "island: the page was not told its moment has come");
+        }
+    });
 }
 
 fn on_main(work: impl FnOnce() + Send + 'static) {

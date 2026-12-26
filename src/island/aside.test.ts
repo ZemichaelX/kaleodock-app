@@ -139,6 +139,7 @@ describe("when to look again", () => {
       3000, // the timer's 4 s are over
       4000, // the song's
       50_000, // 10 s before the timer's end
+      60_000, // its end
       15 * 60_000, // five minutes before the event
       15 * 60_000 + 4000,
       20 * 60_000, // it starts

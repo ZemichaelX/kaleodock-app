@@ -459,6 +459,14 @@ export const commands = {
 	 */
 	islandWaits: (waits: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_waits", { waits }, options),
 	/**
+	 *  The Island's page asks to be told when `at_ms` (ms since 1970) has
+	 *  come, in place of any moment asked for before; `None`: no moment any
+	 *  more. The app keeps the time, not the page: a hidden page's own timers
+	 *  are woken as rarely as once a minute, and a timer's last 10 s would
+	 *  come late or not at all (KD-419).
+	 */
+	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
+	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
 	 */
@@ -1182,6 +1190,7 @@ export const events = {
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
+	islandTurn: makeEvent<IslandTurn, IslandTurn>("island-turn"),
 	islandWay: makeEvent<IslandWay_Serialize, IslandWay_Deserialize>("island-way"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
@@ -3350,6 +3359,12 @@ export type IslandStartTimer_Serialize = {
 	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
 	focusWidget: number | null,
 };
+
+/**
+ *  The moment the Island's page asked to be told of has come
+ *  (`island_wake_at`): it looks again which of its states show.
+ */
+export type IslandTurn = null;
 
 /**
  *  What the app knows of the Island's place (KD-419,

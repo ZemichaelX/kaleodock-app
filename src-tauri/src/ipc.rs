@@ -2482,6 +2482,25 @@ fn island_waits(waits: bool) {
     let _ = waits;
 }
 
+/// The moment the Island's page asked to be told of has come
+/// (`island_wake_at`): it looks again which of its states show.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandTurn;
+
+/// The Island's page asks to be told when `at_ms` (ms since 1970) has
+/// come, in place of any moment asked for before; `None`: no moment any
+/// more. The app keeps the time, not the page: a hidden page's own timers
+/// are woken as rarely as once a minute, and a timer's last 10 s would
+/// come late or not at all (KD-419).
+#[tauri::command]
+#[specta::specta]
+fn island_wake_at(at_ms: Option<f64>) {
+    #[cfg(windows)]
+    crate::island_aside::wake_at(at_ms);
+    #[cfg(not(windows))]
+    let _ = at_ms;
+}
+
 /// The Island's page has drawn with the look it was last told
 /// (`IslandLook`): its window may show.
 #[tauri::command]
@@ -8331,6 +8350,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_live,
         island_way,
         island_waits,
+        island_wake_at,
         island_look_drawn,
         toast_look_drawn,
         island_hit,
@@ -8599,6 +8619,7 @@ fn events() -> tauri_specta::Events {
         FocusApps,
         IslandShown,
         IslandWay,
+        IslandTurn,
         IslandLook,
         ToastLook,
         TimeSet,
