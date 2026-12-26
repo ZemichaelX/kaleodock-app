@@ -157,14 +157,25 @@ pub fn folder_app(aumid: &str) -> Option<Folder> {
 }
 
 /// The folder ([`folder_app`]) that an app started this way is, for another
-/// window of it. A pinned shortcut that goes to a program or a folder of its
-/// own (Projects) keeps its own way, also where it carries File Explorer's
-/// AUMID: Windows' own File Explorer shortcut goes to neither.
+/// window of it. A pinned shortcut that opens something of its own keeps its
+/// way, also where it carries File Explorer's AUMID: one to another program
+/// or folder (Projects), or to `<Windows>\explorer.exe` with arguments
+/// (`has_arguments`, asked only for that one). Without arguments that is
+/// File Explorer itself, as is a shortcut that names no target.
 #[must_use]
-pub fn opens_folder(launch: Option<&Launch>, identity: &Identity) -> Option<Folder> {
-    let by_launch = match launch {
-        Some(Launch::Shortcut { .. }) if identity.exe.is_some() => return None,
-        Some(Launch::AppsFolder { aumid }) => Some(aumid),
+pub fn opens_folder(
+    launch: Option<&Launch>,
+    identity: &Identity,
+    windows_dir: &Path,
+    has_arguments: impl FnOnce(&Path) -> bool,
+) -> Option<Folder> {
+    let by_launch = match (launch, &identity.exe) {
+        (Some(Launch::Shortcut { path }), Some(target))
+            if known_aumid(target, windows_dir).is_none() || has_arguments(path) =>
+        {
+            return None;
+        }
+        (Some(Launch::AppsFolder { aumid }), _) => Some(aumid),
         _ => None,
     };
     folder_app(identity.aumid.as_ref().or(by_launch)?)
@@ -833,8 +844,10 @@ mod tests {
             aumid: aumid.map(str::to_owned),
             exe: target.map(PathBuf::from),
         };
-        let folder = |launch: Option<&Launch>, identity: &Identity| {
-            opens_folder(launch, identity).map(|folder| folder.name)
+        let folder = |launch: &Launch, identity: &Identity, arguments: bool| {
+            let launch = Some(launch);
+            let windows = Path::new(r"C:\WINDOWS");
+            opens_folder(launch, identity, windows, |_| arguments).map(|folder| folder.name)
         };
         // Windows' own pin, the same from the Start menu's list, and its
         // windows with nothing pinned.
@@ -847,19 +860,24 @@ mod tests {
         };
         let windows = own(explorer, Some(r"C:\Windows\explorer.exe"));
         for (launch, identity) in [
+            // Whatever its shortcut names on this version of Windows.
             (&shortcut, &own(explorer, None)),
+            (&shortcut, &windows),
             (&listed, &own(explorer, None)),
             (&listed, &own(None, None)),
             (&listed, &windows),
             (&program, &windows),
         ] {
-            assert_eq!(folder(Some(launch), identity), Some("File Explorer"));
+            assert_eq!(folder(launch, identity, false), Some("File Explorer"));
         }
-        // To a folder, or to Explorer with a folder.
-        for target in [r"D:\Projects", r"C:\Windows\explorer.exe"] {
-            for aumid in [explorer, None] {
-                assert_eq!(folder(Some(&shortcut), &own(aumid, Some(target))), None);
+        // To another folder or program, and to Explorer with a folder.
+        for aumid in [explorer, None] {
+            for target in [r"D:\Projects", r"C:\Tools\explorer.exe"] {
+                let to = own(aumid, Some(target));
+                assert_eq!(folder(&shortcut, &to, false), None, "{target}");
             }
+            let to = own(aumid, Some(r"C:\Windows\explorer.exe"));
+            assert_eq!(folder(&shortcut, &to, true), None);
         }
     }
 

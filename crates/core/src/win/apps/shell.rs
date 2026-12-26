@@ -462,11 +462,11 @@ pub fn launch(
 /// Opens another window of an app that is really a folder ([`opens_folder`]).
 /// `false`: it isn't one, or that didn't work.
 fn open_another_folder(launch: Option<&Launch>, identity: &Identity) -> bool {
-    let Some(folder) = opens_folder(launch, identity) else {
-        return false;
-    };
     let Some(windows) = windows_folder() else {
         tracing::warn!("apps: Windows did not say where its folder is");
+        return false;
+    };
+    let Some(folder) = opens_folder(launch, identity, &windows, has_arguments) else {
         return false;
     };
     let explorer = windows.join("explorer.exe");
@@ -681,14 +681,32 @@ fn pinned_shortcuts() -> Vec<PinnedApp> {
         .collect()
 }
 
-/// A pin for a shortcut: its program and AUMID, named like the shortcut.
-pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+/// A shortcut's file, read only, on a thread with COM.
+fn shortcut(path: &Path) -> Option<IShellLinkW> {
     // SAFETY: plain COM creation on a thread with COM.
     let link: IShellLinkW =
         unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
     let file: IPersistFile = link.cast().ok()?;
     // SAFETY: the path string outlives the call.
     unsafe { file.Load(&HSTRING::from(path), STGM_READ) }.ok()?;
+    Some(link)
+}
+
+/// Whether a shortcut gives its program arguments. One that can't be read
+/// may, so it keeps its own way.
+fn has_arguments(path: &Path) -> bool {
+    let Some(link) = shortcut(path) else {
+        return true;
+    };
+    let mut arguments = [0u16; 1024];
+    // SAFETY: writes at most the slice's length, with the end.
+    let read = unsafe { link.GetArguments(&mut arguments) };
+    read.is_err() || arguments[0] != 0
+}
+
+/// A pin for a shortcut: its program and AUMID, named like the shortcut.
+pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+    let link = shortcut(path)?;
     let mut target = vec![0u16; 1024];
     // SAFETY: `target` is a valid buffer; no find data is asked for.
     let exe = unsafe { link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32) }

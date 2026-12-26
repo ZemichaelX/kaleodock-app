@@ -1186,9 +1186,23 @@ function Click-Middle([string]$Name) {
 
 $folderApps = @{ Name = 'File Explorer'; Id = 'Microsoft.Windows.Explorer' }, @{ Name = 'Control Panel'; Id = 'Microsoft.Windows.ControlPanel' }
 $newWindowWays = 'a middle click', 'Shift and a click', "the menu's New window", 'a plain click'
+# What Windows' own File Explorer pin is here: whether it names a program, and
+# with what arguments, decides how the dock knows it (apps::opens_folder).
+function Write-ExplorerPin {
+    $pins = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    $links = @(Get-ChildItem $pins -Filter '*Explorer*.lnk' -ErrorAction SilentlyContinue)
+    $links += @(Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter '*Explorer*.lnk' -ErrorAction SilentlyContinue)
+    Write-Host "  File Explorer's shortcuts on this machine: $($links.Count)"
+    foreach ($file in $links) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file.FullName)
+        $id = (New-Object -ComObject Shell.Application).NameSpace($file.DirectoryName).ParseName($file.Name).ExtendedProperty('System.AppUserModel.ID')
+        Write-Host "    $($file.Directory.Name)\$($file.Name): target '$($link.TargetPath)', arguments '$($link.Arguments)', id '$id'"
+    }
+}
+
 $scenarios['explorer-new-window'] = @{
     Apps = @('ProbeA')
-    Setup = { Close-Folders }
+    Setup = { Write-ExplorerPin; Close-Folders }
     # One app and one way a run: 20 runs have each at least twice.
     Run = {
         param($n)
