@@ -497,6 +497,10 @@ impl Switcher {
         // Solid since: nothing behind it counts any more.
         let look =
             crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "switcher", seen));
+        // Asked again, now that there is something to hold the blur against:
+        // it went on while the screen was being read, so nothing would find
+        // out here that it is black (KD-498).
+        popups::blur(true);
         open.took.toned = Some(ms(open.at.elapsed()));
         self.last_look = Some(look);
         if open.look != look {
