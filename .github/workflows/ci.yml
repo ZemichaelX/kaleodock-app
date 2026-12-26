@@ -332,6 +332,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -406,6 +411,11 @@ jobs:
         alongside: ["", "TranslucentTB"]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -456,6 +466,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -502,6 +517,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -543,6 +563,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -580,6 +605,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -620,6 +650,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -662,6 +697,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -692,6 +732,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-bench
@@ -721,6 +766,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -770,6 +820,11 @@ jobs:
         stall: [start, quit, uninstall, switch, away]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -808,6 +863,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -890,6 +950,11 @@ jobs:
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -927,6 +992,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -976,6 +1046,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1021,6 +1096,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1071,6 +1151,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1135,6 +1220,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1196,6 +1286,11 @@ jobs:
           - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
     steps: &memory_steps
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1281,6 +1376,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1326,6 +1426,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1384,6 +1489,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1469,6 +1579,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1522,6 +1637,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1560,6 +1680,11 @@ jobs:
       KALEO_UPDATE_URL: https://localhost:8443/latest.json
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v4
@@ -1673,6 +1798,11 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1746,6 +1876,11 @@ jobs:
         cue: [lock, hidden, real-lock]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1822,6 +1957,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1879,6 +2019,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1985,6 +2130,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -2023,6 +2173,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -2118,6 +2273,11 @@ jobs:
       parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - name: Which parts run
         id: parts
         shell: pwsh
@@ -2234,6 +2394,11 @@ jobs:
         include: ${{ fromJSON(needs.windows10-image.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
