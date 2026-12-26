@@ -944,3 +944,10 @@ Each finding held against the code of a6c0bf9f:
 - **KD-414, S3, before launch, new:** the dock leaves 0.8 s after the pointer, measured twice in the video; decided: 0.3 s. The slide of 0.2 s and the return after a window has gone stay.
 - **KD-403** stays NOT JUDGED until the next look at the owner's PC.
 - **Go-aheads:** the rehearsal once more (lane 5), #418's Design run once more on 91bfc617 (the Lead). The next landing: KD-404, 405, 414, #418, #421, then a build for the owner's PC.
+
+**KD-406, memory, 26 December, lane 5's reading (no mend yet), [#428](https://github.com/ZemichaelX/kaleodock-app/pull/428) at 032718e5, not run on Windows:**
+
+- **Known:** 241 MB is more than all our processes ever reserve on the test machine (158 MB at most), so about 80 MB on the owner's PC is something the test machine doesn't have. Six processes, the same as there.
+- **A hole, held against the code:** the low-memory level is set 10 s after the pointer leaves the dock and by nothing else (src-tauri/src/memory.rs, one caller besides the start). What a Scene change by key brings back stays until the pointer visits the dock again. How much that is has not been measured, and it can't be the 80 MB alone.
+- **A guess:** WebView2's graphics process with a real graphics card.
+- **The script for the owner's PC** (memory.ps1 -Steps, about 5 minutes) reads figures only and sends nothing. It can't tell the hole from the graphics process yet: one more reading after a sweep over the dock is asked for.
