@@ -1046,8 +1046,11 @@ function Test-Panels {
                 } else {
                     $point = Get-DockEmptyPoint
                     [void](Open-ContextMenu $point.X $point.Y)
+                    # Not Invoke-MenuItem: it waits for the menu's window to
+                    # go, and that same window becomes the panel's.
+                    $row = Wait-MenuRow 'Edit dock'
                     $at = Get-LogLength
-                    Invoke-MenuItem 'Edit dock'
+                    Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
                 }
             } catch { Write-NotJudged "${name}: it could not be pressed: $_"; Send-Escape; continue }
             try {
