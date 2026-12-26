@@ -4519,7 +4519,9 @@ function Test-SwitcherPictures([double]$Scale) {
 # Windows' own three times out of ten. The first opening after a start, with
 # every icon new to the page, and five more: each ready 120 ms after the Tab
 # by the app's log. It shows no sooner than after 150, as a quick Alt+Tab
-# shows nothing. Which step took how long is in the line printed above.
+# shows nothing. Which step took how long is in the line printed above. A
+# red here is this machine's number, drawn without a graphics card: it says
+# which step to look at, not how long the owner's PC takes.
 function Test-SwitcherReady {
     $windows = @()
     try {
@@ -4530,7 +4532,7 @@ function Test-SwitcherReady {
                 $since = Get-LogLength
                 Open-Switcher "thirteen windows, $n"
                 $ready = if ((Read-LogSince $since) -match 'Alt\+Tab shown.*? ready_ms=(\d+)') { [int]$Matches[1] }
-                Assert ($null -ne $ready -and $ready -lt 120) "$script:prefix ready: thirteen windows, opening $n, ready within 120 ms ($ready ms)"
+                Assert ($null -ne $ready -and $ready -lt 120) "$script:prefix ready: thirteen windows, opening $n, ready within 120 ms on this machine without a graphics card ($ready ms)"
             } finally { Close-Switcher }
         }
     } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
