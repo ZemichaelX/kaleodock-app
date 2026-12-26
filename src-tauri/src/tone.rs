@@ -25,14 +25,15 @@
 //! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
 //! its root (`data-tone`, `data-guarded`), over the default above.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::tone::Fit;
 use kaleo_core::tone::{Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -113,13 +114,63 @@ pub fn placed(monitor: Rect, area: Rect) {
 /// Windows changed a setting (a wallpaper, the app theme): looks again
 /// where the dock already is.
 pub fn settings_changed() {
+    mark(Change::Windows);
     send(None);
 }
 
 /// Kaleo has changed the wallpaper: a Scene's is up, or the user's own is
 /// back.
 pub fn wallpaper_changed() {
+    mark(Change::Kaleo);
     send(None);
+}
+
+/// Kaleo is about to give Windows the picture in `path`: it is read now,
+/// beside Windows putting it up, for the dock's monitor, so the ink is
+/// worked out the moment Windows names it (KD-422). Kaleo's own pictures
+/// fill the screen. Returns at once.
+pub fn read_ahead(path: &Path) {
+    let monitor = WORKER
+        .get()
+        .and_then(|worker| worker.lock().ok()?.last)
+        .map(|request| request.monitor)
+        .or_else(|| primary_monitor().map(|(screen, _)| screen));
+    let fine = monitor
+        .filter(|_| wants_fine())
+        .map(|monitor| wallpaper::FineFor::on(monitor, Fit::Fill));
+    wallpaper::read_ahead(path, fine);
+}
+
+/// The glass judges texts over the picture itself (Clear, Prism): the
+/// picture is read for that too, in the same read.
+fn wants_fine() -> bool {
+    matches!(
+        crate::glass::settings().style,
+        GlassStyle::Clear | GlassStyle::Prism
+    )
+}
+
+/// Who changed the wallpaper, for the log: a new picture's steps are said
+/// once, with how long each took (KD-422).
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    /// Windows said so: one the user picked in Windows, or a slideshow's.
+    Windows,
+    /// Kaleo set it and Windows named it: a Scene's, or the desktop's.
+    Kaleo,
+}
+
+/// The last change asked for, and when, until the tone thread takes it.
+static CHANGED: Mutex<Option<(Change, Instant)>> = Mutex::new(None);
+
+fn mark(change: Change) {
+    if let Ok(mut changed) = CHANGED.lock() {
+        *changed = Some((change, Instant::now()));
+    }
+}
+
+fn ms(took: Duration) -> u64 {
+    u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
 }
 
 fn send(request: Option<Request>) {
@@ -344,11 +395,19 @@ fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
 
 /// The main thread applies a look (`apply`), and says the dock's own ink
 /// once it is settled.
-fn settle(app: &AppHandle, tone: Option<Tone>) -> Option<Receiver<Tone>> {
+/// `timed`: a new wallpaper's wake-up, and the log says when its windows
+/// were told.
+fn settle(app: &AppHandle, tone: Option<Tone>, timed: Option<Instant>) -> Option<Receiver<Tone>> {
     let (told, settled) = channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
         apply(&handle, tone);
+        if let Some(at) = timed {
+            info!(
+                since_ms = ms(at.elapsed()),
+                "tone: the windows were told of the new wallpaper"
+            );
+        }
         // From here on the dock has a look of its own.
         DOCK_STARTS.store(0, Ordering::SeqCst);
         // On the wallpaper: over a window the dock may have that window's
@@ -364,6 +423,7 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut sampler = Sampler::default();
+    sampler.fine = wants_fine();
     let mut ink = KeptInk::read();
     // A run's first read of a picture's pixels is the slow one (KD-357).
     // Where no kept ink is likely to hold it is under way before the dock
@@ -388,13 +448,35 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
             request = newer;
         }
         let first = ink.first_look(app, request);
+        let changed = CHANGED.lock().ok().and_then(|mut changed| changed.take());
+        let asked = Instant::now();
+        let reads = sampler.reads();
+        sampler.fine = wants_fine();
         let behind = sampler.behind(request.monitor, request.area);
+        let read = asked.elapsed();
         let apps_dark = theme::apps_use_dark();
         let look = desk_look(crate::glass::settings(), behind, apps_dark);
         let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
         let Request { monitor, area } = request;
         let again = crate::glass::looked(app, &sampler, monitor, area, tone, apps_dark);
+        // The fine copy is the glass's, while it makes the desk; never kept.
+        sampler.forget_fine();
         let toned = CURRENT.swap(code(tone), Ordering::SeqCst) != code(tone);
+        // A new picture: each step's time, once (KD-422). `waited_ms` is
+        // from the wake-up to this thread's turn.
+        let timed = changed
+            .filter(|_| sampler.reads() != reads)
+            .map(|(by, at)| {
+                info!(
+                    by = ?by,
+                    waited_ms = ms(asked.saturating_duration_since(at)),
+                    read_ms = ms(read),
+                    worked_ms = ms(asked.elapsed().saturating_sub(read)),
+                    ?tone,
+                    "tone: a new wallpaper, step by step"
+                );
+                at
+            });
         // A run's first pick is always said, also where the dock started
         // in that very ink.
         if toned || first {
@@ -413,7 +495,7 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         // one that was being made while the kept ink was handed out was
         // not among the app's windows yet.
         let settled = (toned || again || first)
-            .then(|| settle(app, (toned || first).then_some(tone)))
+            .then(|| settle(app, (toned || first).then_some(tone), timed))
             .flatten();
         let pick = Pick {
             tone,

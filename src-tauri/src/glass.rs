@@ -570,7 +570,16 @@ mod win {
         let placement = placement(&source.shown, picture, source.monitor, source.desktop);
         let size = fine_size(&placement, source.scale);
         let path = source.shown.path.as_deref();
+        // The fine copy came with the small one, in one read of the file
+        // (KD-422); read here only where it didn't (another size, or the
+        // style asked for it since).
+        let kept = sampler
+            .take_fine()
+            .filter(|fine| source.fine && (fine.width, fine.height) == size)
+            .map(|fine| fine.bgra);
+        let read_now = kept.is_none();
         let fine = match (path, picture) {
+            _ if kept.is_some() => kept,
             (Some(path), Some(_)) if source.fine => read_at(path, size),
             // Nothing but the desktop's colour, the same everywhere.
             _ => None,
@@ -586,12 +595,25 @@ mod win {
             source.shown.background,
             source.scale,
         );
-        debug!(
-            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            fine = fine.is_some(),
-            ?size,
-            "glass: the wallpaper was read for the texts over it"
-        );
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if fine.is_some() && read_now {
+            // A second read of the file: said each time, with how long it
+            // took (KD-422).
+            info!(
+                reader = "fine",
+                ms,
+                read_width = size.0,
+                read_height = size.1,
+                "glass: the wallpaper picture was read for the texts over it"
+            );
+        } else {
+            debug!(
+                ms,
+                ?size,
+                fine = fine.is_some(),
+                "glass: the texts over the wallpaper are judged from the one read"
+            );
+        }
         ground
     }
 
