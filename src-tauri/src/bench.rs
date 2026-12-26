@@ -185,6 +185,10 @@ pub struct Scenario {
     /// neither of the two it knows. So CI can check that the "Windows
     /// taskbar" tile then comes by itself (scripts/ci/windows-tray.ps1).
     pub no_tray_found: bool,
+    /// `song-word-missing`: Windows' word that the song or its cover changed
+    /// is dropped, as if it never came, so CI can check that what plays is
+    /// shown all the same (scripts/ci/songs.ps1, KD-420).
+    pub song_word_missing: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -290,6 +294,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "glass-anyway" => scenario.glass_anyway = true,
             None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "no-tray-found" => scenario.no_tray_found = true,
+            None if part == "song-word-missing" => scenario.song_word_missing = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -364,6 +369,11 @@ pub fn windows_tray() -> bool {
 /// With `no-tray-found`: the mirror gives up finding a tray at once.
 pub fn no_tray_found() -> bool {
     scenario().no_tray_found
+}
+
+/// With `song-word-missing`: Windows' word about the song never comes.
+pub fn song_word_missing() -> bool {
+    scenario().song_word_missing
 }
 
 /// With `start-slow`: how much later the dock's web view is built.
@@ -1358,7 +1368,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,windows-tray,no-tray-found,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,windows-tray,no-tray-found,song-word-missing,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1400,6 +1410,7 @@ mod tests {
                 slow_notes: Some(std::time::Duration::from_millis(600)),
                 windows_tray: true,
                 no_tray_found: true,
+                song_word_missing: true,
             }
         );
         assert_eq!(

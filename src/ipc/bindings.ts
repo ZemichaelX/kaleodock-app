@@ -4477,6 +4477,16 @@ export type NowPlayingView_Deserialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  What is playing, from Windows' media session. */
@@ -4498,6 +4508,16 @@ export type NowPlayingView_Serialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
