@@ -962,3 +962,9 @@ Each finding held against the code of a6c0bf9f:
 - **KD-407:** two always-on-top windows were open in the PC test, so the cause we read fits; no second one.
 - **KD-406:** lane 5 mends it now; the check on the owner's PC waits for the next build.
 - **[#430](https://github.com/ZemichaelX/kaleodock-app/pull/430) at 4b1748d6 (KD-405), not run on Windows:** the read-back is right (asks again on a reveal, on placing and when a window comes to the front; at most ten times in five seconds; no polling). **It doesn't mend the owner's fault yet:** the rule for "busy" is unchanged, and while the dock counts as stepped back every new look ends at once. That, its check with the busy word given, and KD-414 are still to come.
+
+**KD-404's first part, lane 4, lane-4/kd-404 at 9243feb5, read, not ready, not run on Windows:** the dock reads the screen at its place while it is away, before each slide in, and takes its ink from that; while it shows, another window behind it gives the glass that reads over anything. No polling. Sent back, all three from the code:
+
+1. **Frost gets the wrong ink.** With Frost the dock draws a still picture of the wallpaper and lets no window through, so it has to be judged on the wallpaper. Judged on a dark window it would take light ink on a light picture. That would be a new fault.
+2. **A new wallpaper or Scene while the dock shows** leaves the ink of the old one, until the dock has been away once.
+3. **The words behind still show.** Over a flat dark window with text no thicker glass comes; the order asks that the dock's text reads and the words behind it don't (with KD-411's icon names).
