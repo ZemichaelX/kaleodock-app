@@ -27,7 +27,8 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     ask_dark, choose_style, choose_tone, dock_area, dock_behind, dock_on_wallpaper, dock_tone,
-    dock_well, looked, scene, scene_on, settings, settle_dock, start, tray_begins, widget_looks,
+    dock_well, looked, read_ahead, scene, scene_on, settings, settle_dock, start, tray_begins,
+    widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -174,7 +175,7 @@ pub fn read_frost(window: tauri::WebviewWindow) -> Option<FrostView> {
 #[cfg(windows)]
 mod win {
     use std::path::Path;
-    use std::sync::Mutex;
+    use std::sync::{Mutex, PoisonError};
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
@@ -185,7 +186,7 @@ mod win {
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
-    use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
+    use kaleo_core::win::wallpaper::{Picture, ReadAhead, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
     use tauri::{AppHandle, WebviewWindow};
     use tauri_specta::Event;
@@ -261,6 +262,9 @@ mod win {
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
     });
+
+    /// See [`read_ahead`].
+    static AHEAD: Mutex<Option<(Source, Ground)>> = Mutex::new(None);
 
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
         // A panic while it was held leaves plain values, still usable.
@@ -388,7 +392,10 @@ mod win {
             let (desk, made_from) = state.desk.as_ref()?;
             (*made_from == source).then(|| desk.ground.clone())
         });
-        let ground = known.unwrap_or_else(|| source.as_ref().map(|made| cells(sampler, made)));
+        let ground = known.unwrap_or_else(|| {
+            let made = source.as_ref()?;
+            made_ahead(source.as_ref()).or_else(|| Some(cells(sampler, made)))
+        });
         let mut desk = Desk {
             glass,
             tone,
@@ -562,6 +569,62 @@ mod win {
                 .map(|look| (look != plain).then_some(look))
                 .collect()
         })
+    }
+
+    /// What the texts over a picture are judged on, worked out while Windows
+    /// puts it up: when it is there, the look is only to be picked (KD-444).
+    pub fn read_ahead(read: &ReadAhead<'_>) {
+        let Some((fine, made_for)) = read.fine else {
+            return;
+        };
+        let started = Instant::now();
+        // The desktop's colour, which a picture that fills it covers.
+        let background = with(|state| {
+            let (_, made_from) = state.desk.as_ref()?;
+            Some(made_from.as_ref()?.shown.background)
+        });
+        let source = Source {
+            shown: Shown {
+                path: Some(read.path.to_owned()),
+                modified: read.modified,
+                fit: made_for.fit,
+                background: background.unwrap_or_default(),
+            },
+            monitor: made_for.monitor,
+            desktop: wallpaper::desktop(),
+            scale: made_for.scale,
+            fine: true,
+        };
+        let ground = Ground::new(
+            Some(small(read.picture)),
+            Some(Small {
+                bgra: &fine.bgra,
+                width: fine.width,
+                height: fine.height,
+            }),
+            &placement(
+                &source.shown,
+                Some(read.picture),
+                source.monitor,
+                source.desktop,
+            ),
+            source.shown.background,
+            source.scale,
+        );
+        debug!(
+            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "glass: the texts over the wallpaper are judged ahead"
+        );
+        *AHEAD.lock().unwrap_or_else(PoisonError::into_inner) = Some((source, ground));
+    }
+
+    /// The one worked out ahead, if it is of `source`. Let go of either way.
+    fn made_ahead(source: Option<&Source>) -> Option<Ground> {
+        let (made_from, ground) = AHEAD
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()?;
+        (Some(&made_from) == source).then_some(ground)
     }
 
     fn cells(sampler: &Sampler, source: &Source) -> Ground {

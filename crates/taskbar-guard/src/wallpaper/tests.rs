@@ -33,6 +33,8 @@ struct Fake {
     left: Cell<u32>,
     /// It takes changes and doesn't show them.
     deaf: Cell<bool>,
+    /// How often it was told where the picture goes.
+    placed: Cell<u32>,
 }
 
 impl Fake {
@@ -80,6 +82,7 @@ impl Walls for &Fake {
         self.show(None, "")
     }
     fn set_position(&self, position: i32) -> io::Result<()> {
+        self.placed.set(self.placed.get() + 1);
         self.change(|now| now.position = position)
     }
     fn start_slides(&self, slides: &Slides) -> io::Result<()> {
@@ -128,6 +131,7 @@ impl Bench {
                 names: Cell::new(false),
                 left: Cell::new(u32::MAX),
                 deaf: Cell::new(false),
+                placed: Cell::new(0),
             },
             dir,
         };
@@ -327,6 +331,49 @@ fn one_screen_picked_in_windows_keeps_its_own() {
     bench.windows("2", "mine");
     assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
     assert_eq!(bench.up(), ["a", "mine"]);
+}
+
+/// Windows draws the desktop again for each: once to fill it, and once for
+/// the user's own way (KD-444).
+#[test]
+fn windows_is_told_to_fill_the_screen_only_when_it_does_not() {
+    let bench = Bench::new();
+    for name in ["focus", "game", "focus"] {
+        bench.scene(name);
+        assert_eq!(bench.fake.placed.get(), 1, "{name}");
+    }
+    bench.keeper().put_back().unwrap();
+    assert_eq!((bench.now().position, bench.fake.placed.get()), (SPAN, 2));
+    bench.keeper().pick(&bench.file("mine")).unwrap();
+    bench.keeper().pick(&bench.file("a")).unwrap();
+    assert_eq!((bench.now().position, bench.fake.placed.get()), (FILL, 3));
+    // One the user has filled themself goes and comes without a word.
+    bench.scene("focus");
+    bench.keeper().put_back().unwrap();
+    assert_eq!(
+        (bench.up(), bench.fake.placed.get()),
+        (vec!["a".into(); 2], 3)
+    );
+}
+
+thread_local!(static TOLD: Cell<u32> = const { Cell::new(0) });
+
+/// The look follows the picture, not the files that are written after it.
+#[test]
+fn who_waits_for_the_picture_hears_of_it_once_it_is_up() {
+    let bench = Bench::new();
+    let keeper = bench.keeper().telling(|| TOLD.set(TOLD.get() + 1));
+    keeper.scene(&bench.file("focus"), false).unwrap();
+    assert_eq!(TOLD.get(), 1);
+    // With a Scene on this one only comes back after it.
+    keeper.pick(&bench.file("mine")).unwrap();
+    assert_eq!(TOLD.get(), 1);
+    keeper.put_back().unwrap();
+    keeper.pick(&bench.file("b")).unwrap();
+    assert_eq!(TOLD.get(), 2);
+    bench.fake.left.set(0);
+    keeper.pick(&bench.file("a")).unwrap_err();
+    assert_eq!(TOLD.get(), 2);
 }
 
 #[test]

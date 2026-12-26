@@ -8,6 +8,30 @@ use super::fetch::Failure;
 use super::library::Library;
 use super::{Pick, Scene, WallpaperSettings};
 
+/// The user's pick for the desktop that Windows hasn't been given yet. It is
+/// taken before Windows is asked, which can take a second: one picked
+/// meanwhile is due again, so the last one stays (KD-444).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Due(bool);
+
+impl Due {
+    /// The user picked.
+    pub fn picked(&mut self) {
+        self.0 = true;
+    }
+
+    /// Whether one is due, which is Windows' now.
+    #[must_use]
+    pub fn take(&mut self) -> bool {
+        std::mem::take(&mut self.0)
+    }
+
+    #[must_use]
+    pub const fn is_due(self) -> bool {
+        self.0
+    }
+}
+
 /// How a wallpaper that isn't on the PC is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Coming {
@@ -153,6 +177,19 @@ mod tests {
             Some(Shown::Library(one)) => one.id.clone(),
             other => format!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_pick_that_comes_while_windows_is_busy_is_still_due() {
+        let mut due = Due::default();
+        assert!(!due.take());
+        due.picked();
+        // Windows is given the first; the user has picked the second.
+        assert!(due.take());
+        due.picked();
+        assert!(due.is_due());
+        assert!(due.take());
+        assert!(!due.take());
     }
 
     #[test]

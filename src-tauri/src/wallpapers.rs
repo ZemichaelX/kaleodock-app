@@ -17,6 +17,8 @@ use tauri_specta::Event;
 #[cfg(windows)]
 mod show;
 #[cfg(windows)]
+mod sized;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
 pub use show::{Took, answered, clicked, ending, left_over, put_back, scene, screens_changed};
