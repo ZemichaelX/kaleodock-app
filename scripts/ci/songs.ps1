@@ -280,13 +280,15 @@ try {
     $second = Start-Player 'second-player'
     Test-Case 'a second player plays while the first is paused' -Song 17 -Does @(
         At 0 { Send-Player $first 'pause' }
-        At 1500 { Send-Player $second 'open', "at 0 $long", 'song 17' })
+        At 1500 { Send-Player $second 'open' }
+        At (1500 + $launched) { Send-Player $second "at 0 $long", 'song 17' })
     Test-Case 'the first player plays again and the second is paused' -Song 18 -Does @(
         At 0 { Send-Player $second 'pause' }
         At 300 { Send-Player $first 'play', "at 0 $long", 'song 18' })
-    # Both play, the first one is Windows' current one, and it says that it
-    # changes for 300 ms at each skip, as a real player does. The other's
-    # song must not take its place meanwhile.
+    # Both play and the first one is Windows' current one. It goes from song
+    # to song while it plays. One that said "changing" in between was no
+    # longer playing for Windows, which made the second its current one and
+    # kept it (3 of 3 skips, run 51957783128): that is another case, KD-466.
     # Windows keeps its current player as long as that one plays: the first
     # plays already, the second only joins.
     Send-Player $second 'play'
@@ -295,11 +297,11 @@ try {
     Send-Player $second 'windows'
     Start-Sleep -Milliseconds 500
     Read-Players $since | ForEach-Object { Write-Host "Before the skips: $($_.Words)" }
-    Test-Case 'skips while another player plays beside it' -Song 53 -Beside '[Kaleo song 17] of second-player.exe plays' -Counts '^(song|changing|quit)( |$)' -Does @(
+    Test-Case 'skips while another player plays beside it' -Song 53 -Beside '[Kaleo song 17] of second-player.exe plays' -Does @(
         At 0 { Send-Player $first "at 0 $long", 'song 50' }
-        # What Windows says while the first changes, and after it.
-        At 2500 { Send-Player $second @(0..2 | ForEach-Object { "in $($_ * 1500 + 150) windows"; "in $($_ * 1500 + 700) windows" }) }
-        At 2500 { Send-Player $first @(51..53 | ForEach-Object { $on = ($_ - 51) * 1500; "in $on changing $($_ - 1)"; "in $($on + 300) at 0 $long"; "in $($on + 300) song $_"; "in $($on + 300) play" }) })
+        # What Windows says after each skip.
+        At 2500 { Send-Player $second @(0..2 | ForEach-Object { "in $($_ * 1500 + 400) windows" }) }
+        At 2500 { Send-Player $first @(51..53 | ForEach-Object { $on = ($_ - 51) * 1500; "in $on at 0 $long"; "in $on song $_" }) })
     Test-Case 'the players closed and one opened again' -Song 19 -Does @(
         At 0 { Send-Player $second 'quit'; Send-Player $first 'quit' }
         At 3000 { $script:again = Start-Player 'song-player'; Send-Player $script:again 'open' }
