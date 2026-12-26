@@ -1165,7 +1165,14 @@ fn handle(state: &mut State, command: Command) {
         Command::Launch(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
                 let windows = app.windows.len();
-                start(app.launch.clone(), app.identity.clone(), &app.name, false);
+                let another = windows > 0;
+                start(
+                    app.launch.clone(),
+                    app.identity.clone(),
+                    &app.name,
+                    another,
+                    false,
+                );
                 mark_starting(state, key, windows);
             }
         }
@@ -1432,13 +1439,13 @@ fn mark_starting(state: &mut State, key: String, windows: usize) {
 }
 
 /// Starts an app on a short-lived thread: the shell can take a moment.
-fn start(launch: Option<Launch>, identity: Identity, name: &str, elevated: bool) {
-    info!(app = %name, elevated, "apps: launching");
+fn start(launch: Option<Launch>, identity: Identity, name: &str, another: bool, elevated: bool) {
+    info!(app = %name, another, elevated, "apps: launching");
     let spawned = std::thread::Builder::new()
         .name("launch".into())
         .spawn(move || {
             com_thread(|| {
-                if let Err(err) = shell::launch(launch.as_ref(), &identity, elevated) {
+                if let Err(err) = shell::launch(launch.as_ref(), &identity, another, elevated) {
                     warn!(%err, "apps: could not launch the app");
                 }
             });
@@ -1508,7 +1515,13 @@ fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &
                 let app = state.apps.iter().find(|app| app.key == key);
                 if let Some(app) = app {
                     let count = app.windows.len();
-                    start(app.launch.clone(), app.identity.clone(), &name, elevated);
+                    start(
+                        app.launch.clone(),
+                        app.identity.clone(),
+                        &name,
+                        another,
+                        elevated,
+                    );
                     mark_starting(state, key.to_owned(), count);
                 }
                 "starting"
