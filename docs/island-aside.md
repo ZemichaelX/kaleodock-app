@@ -22,11 +22,11 @@ Settings, Dock, "Island":
     after
   - with the dock on the top edge: when the dock comes in, and no edge of
     its own
+  - by F6; it goes when the keyboard leaves it.
 
   Charging, "opened just now" and "Timer done" stand in front of these. A
   song, a timer or Do Not Disturb that starts under one has its own 4 s once
   it is over.
-  - by F6; it goes when the keyboard leaves it.
 - **Always**: on top of every window while anything is live, as before.
 - **Off**: never shown. A timer that ends still has its toast.
 
