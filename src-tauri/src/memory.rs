@@ -97,6 +97,10 @@ fn go_low<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in &app.webview_windows() {
         set_target(window, low && goes_low(label));
     }
+    // Read by scripts/ci/memory-steps.ps1.
+    if low {
+        tracing::info!("web views: to Low memory, nothing in use");
+    }
 }
 
 /// Whether this web view follows the others to Low: always, but in a bench

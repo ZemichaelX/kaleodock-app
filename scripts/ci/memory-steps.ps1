@@ -16,9 +16,12 @@
 # reason.
 #
 # Red when Task Manager's Memory reaches the budget in any reading
-# (docs/decisions.md, "Memory budget"), and NOT JUDGED, which is red too,
-# when a step didn't happen: a reading after it would say nothing. What
-# falls and what grows is printed, not judged. Nothing here trims.
+# (docs/decisions.md, "Memory budget"), and when the web views don't go to
+# Low by themselves after the Scene changes by key alone (LowWithin). That
+# one is read from the dock's log, since a machine without a graphics card
+# stays under the budget either way. NOT JUDGED, which is red too, when a
+# step didn't happen: a reading after it would say nothing. What falls and
+# what grows is printed, not judged. Nothing here trims.
 #
 # This machine has no graphics card, so its graphics process holds far less
 # than on a real PC. scripts/memory.ps1 -Steps does the same steps there.
@@ -30,6 +33,9 @@ param(
     # Seconds after the pointer has left the dock: more than the 10 s after
     # which the web views go to Low.
     [int]$SweptFor = 20,
+    # Seconds in which the web views have to go to Low after the last Scene
+    # change by key: the 10 s of src-tauri/src/memory.rs and a few more.
+    [int]$LowWithin = 15,
     [double]$BudgetMB = 150,
     [int]$Width = 1920,
     [int]$Height = 1080
@@ -47,6 +53,7 @@ Add-Type -Namespace KaleoCi -Name StepKeys -MemberDefinition @'
 $SettingsFile = Join-Path $script:DataDir 'settings.json'
 $samples = [System.Collections.Generic.List[object]]::new()
 $missed = [System.Collections.Generic.List[string]]::new()
+$wrong = [System.Collections.Generic.List[string]]::new()
 
 function Read-SceneOn {
     try { (Get-Content $SettingsFile -Raw | ConvertFrom-Json).scenes.on } catch { '(not read)' }
@@ -165,7 +172,28 @@ try {
     Read-Step 'After the start'
     foreach ($round in 1..$Rounds) { Use-Round "Round $round" }
     # The same Scene changes, and no pointer on the dock before or after.
-    Invoke-Step 'By key alone, after four Scene changes' { Use-Scenes }
+    $byKey = 'By key alone, after four Scene changes'
+    try {
+        Use-Scenes
+        # The last change is about 3 s old, so its 10 s aren't over: a line
+        # from here on is this use's own, and no pointer was near the dock.
+        $sinceKeys = Get-LogLength
+        $keysDone = [Diagnostics.Stopwatch]::StartNew()
+        Read-Step $byKey
+        # At least one look, also when the reading above took long.
+        do {
+            Start-Sleep -Milliseconds 500
+            $low = (Read-LogSince $sinceKeys) -match 'web views: to Low memory'
+        } while (-not $low -and $keysDone.Elapsed.TotalSeconds -lt $LowWithin)
+        if ($low) { Write-Host "PASS ${byKey}: the web views went to Low by themselves, $([math]::Round($keysDone.Elapsed.TotalSeconds, 1)) s later" }
+        else {
+            $wrong.Add("${byKey}: the web views didn't go to Low within $LowWithin s with no pointer on the dock (KD-406)")
+            Write-Host "FAIL $($wrong[-1])"
+        }
+    } catch {
+        $missed.Add("${byKey}: $($_.Exception.Message)")
+        Write-Host "::warning::$byKey didn't happen: $($_.Exception.Message)"
+    }
     Read-Alone 'By key alone'
 } finally {
     Move-Pointer 0 0
@@ -211,6 +239,7 @@ Write-Host $summary
 
 $over = @($samples | Where-Object { $_.PrivateWsMB -ge $BudgetMB } | ForEach-Object { "$($_.When): $($_.PrivateWsMB) MB, the budget is $BudgetMB" })
 if ($missed.Count) { Write-Host "NOT JUDGED: $($missed.Count) step(s) didn't happen: $($missed -join '; ')" }
-if ($over.Count) { throw ($over -join '; ') }
+$wrong.AddRange([string[]]$over)
+if ($wrong.Count) { throw ($wrong -join '; ') }
 if ($missed.Count) { throw "NOT JUDGED: $($missed -join '; ')" }
-Write-Host "Every one of $($samples.Count) readings is under $BudgetMB MB."
+Write-Host "Every one of $($samples.Count) readings is under $BudgetMB MB, and the web views go to Low after Scene changes by key alone."
