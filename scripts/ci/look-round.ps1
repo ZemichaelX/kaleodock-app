@@ -45,7 +45,9 @@
 # between. This part does judge: a window that takes over a second, an "ui
 # stall" line, no "panels ready", a crash, a log that stops, a Quit that
 # fails or a taskbar that stays away is WRONG, and a Scene change or a hover
-# that didn't happen is NOT JUDGED, which is red too.
+# that didn't happen is NOT JUDGED, which is red too. After the five, one
+# more start opens each panel once: over 200 ms from the press is WRONG, and
+# so is a panel whose page never said that it was drawn (KD-480).
 #
 # Beside each picture's name stands the look the dock, the Island and the
 # widgets logged last. The pictures are in $OutDir as PNG, with looks.txt,
@@ -997,6 +999,84 @@ function Test-Start($Plan) {
     if ($sound) { $script:sound++ }
     Write-Host "START $($Plan.Name): $(if ($sound) { "answered for $StartSeconds s, with a Scene change and two hovers" } elseif ($hung) { 'RED, it hangs, ended or did not quit' } else { 'RED' })"
 }
+# Each panel once, on a dock that has just started and hides itself: on
+# screen within $PanelMs of the press, by the dock's own log. One that waits
+# for its page's word until the clock runs out comes a second late, and every
+# start above is sound all the same (KD-480).
+$PanelMs = 200
+function Test-Panels {
+    $panels = @(
+        @{ Kind = 'Control'; Title = 'Kaleo Dock Control Center'; Tile = '^(Ethernet|Wi-Fi|Internet)' }
+        @{ Kind = 'Clock'; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}\b' }
+        @{ Kind = 'Search'; Title = 'Kaleo Dock search'; Tile = '^Search$' }
+        @{ Kind = 'Notifications'; Title = 'Kaleo Dock notifications'; Tile = '^Notifications(,|$)' }
+        @{ Kind = 'Language'; Title = 'Kaleo Dock keyboard'; Tile = '^Keyboard: ' }
+        @{ Kind = 'Hidden'; Title = 'Kaleo Dock hidden icons'; Tile = '^Show hidden icons$' }
+        @{ Kind = 'Edit'; Title = 'Kaleo Dock Edit dock'; Tile = '' }
+    )
+    $quick = 0
+    $script:late = 0
+    $script:state = 'panels'
+    $script:step = 0
+    $languages = $null
+    Write-Host '::group::panels'
+    try {
+        if ($script:hangs) { throw 'a start hung, so no panel was opened' }
+        Set-StartSettings 'light'
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        Set-Windows
+        # The language tile is there with two keyboard layouts or more.
+        try {
+            $languages = Get-WinUserLanguageList
+            $two = New-WinUserLanguageList 'en-US'
+            $two.Add('de-DE')
+            Set-WinUserLanguageList $two -Force -WarningAction SilentlyContinue
+        } catch { Write-Host "  no second keyboard layout: $_" }
+        Start-LookDock
+        # The popups' page loads and the start's own work ends.
+        Start-Sleep -Seconds 8
+        foreach ($panel in $panels) {
+            $name = "panel $($panel.Kind)"
+            try {
+                Show-Dock
+                $at = Get-LogLength
+                if ($panel.Tile) {
+                    $point = Get-DockPoint $panel.Tile
+                    Send-Click $point[0] $point[1]
+                } else {
+                    $point = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $point.X $point.Y)
+                    $at = Get-LogLength
+                    Invoke-MenuItem 'Edit dock'
+                }
+            } catch { Write-NotJudged "${name}: it could not be pressed: $_"; Send-Escape; continue }
+            try {
+                Wait-Until -TimeoutMs 6000 -What "the line that $($panel.Kind) is shown" -Condition { (Read-LogSince $at) -match "panels: shown.* kind=$($panel.Kind)\b" } | Out-Null
+                $said = Read-LogSince $at
+                $took = [regex]::Match($said, "panels: shown.* kind=$($panel.Kind)\b.* ms=(\d+)")
+                if (-not $took.Success) { Write-NotJudged "${name}: its line has no time" }
+                else {
+                    $ms = [int]$took.Groups[1].Value
+                    # Without its page's word it stands at a guessed size.
+                    $late = if ($said -match 'the UI did not draw the panel in time' -or $said -match "panels: shown.* kind=$($panel.Kind)\b.* page=-1\b") { ', and its page never said that it was drawn, nor how big it is' }
+                    if ($ms -gt $PanelMs -or $late) { $script:late++; Write-Wrong "${name}: on screen $ms ms after the press, at most $PanelMs$late" }
+                    else { Write-Host "  PANEL $($panel.Kind): on screen $ms ms after the press"; $quick++ }
+                }
+                Wait-Open $panel.Title
+                $box = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $panel.Title))
+                Write-Host "  its window is $($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
+                Save-Picture "panel-$($panel.Kind.ToLowerInvariant())"
+            } catch { $script:late++; Write-Wrong "${name}: it did not come: $_" }
+            Send-Escape
+        }
+    } catch { Write-NotJudged "the panels: $_" }
+    finally {
+        Reset-Dock
+        if ($languages) { try { Set-WinUserLanguageList $languages -Force -WarningAction SilentlyContinue } catch { Write-Host "  the languages stay as they are: $_" } }
+        Write-Host '::endgroup::'
+    }
+    Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms."
+}
 function Test-Starts {
     $script:hangs = 0
     $script:sound = 0
@@ -1015,8 +1095,11 @@ function Test-Starts {
         Test-Start $plan
     }
     Write-Host "START CHECK: $script:sound of $($plans.Count) starts are sound, $script:hangs hang, ended or did not quit."
-    # The pictures run behind it only on a build that stays up.
-    if (-not $script:hangs -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
+    Test-Panels
+    # The pictures run behind it only on a build that stays up and opens its
+    # panels in time. A panel that nobody could judge is red, but holds
+    # nothing up.
+    if (-not $script:hangs -and -not $script:late -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
 }
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
