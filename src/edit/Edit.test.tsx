@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PanelView } from "../ipc/core";
 import type { EditPanelCore, EditView } from "./core";
@@ -103,7 +103,10 @@ describe("Edit dock's panel", () => {
   it("says whose dock it is, and has the keyboard in the search field", async () => {
     render(<Edit core={fake().core} />);
     expect(await screen.findByRole("dialog", { name: "Edit dock, Create" })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    // The card is in the page a moment before its effect moves the focus.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    });
   });
 
   it("names the Desktop's dock as such", async () => {
