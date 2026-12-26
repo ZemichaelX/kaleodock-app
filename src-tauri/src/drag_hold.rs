@@ -330,28 +330,32 @@ fn over_dock(app: &AppHandle, x: f64, y: f64) {
 /// wait is over either way; previews this drag opened close soon unless
 /// the file is on its way to them.
 fn left_dock(app: &AppHandle, dropped: bool) {
-    let opened = {
+    let (was_over, opened) = {
         let mut state = state();
         if !state.dragging {
             return;
         }
-        if std::mem::replace(&mut state.over_dock, false) {
-            // As the pointer leaving: a dock that hides goes again once
-            // the pointer is off it and nothing holds it.
-            crate::dock::pointer(app, false);
-        }
+        let was_over = std::mem::replace(&mut state.over_dock, false);
         debug!(dropped, "drag hold: the file left the dock");
         state.told = None;
         state.icon = None;
         let now = state.now();
         state.hold.left(now);
-        if dropped {
+        let opened = if dropped {
             state.dragging = false;
             state.opened.take()
         } else {
             state.opened.clone()
-        }
+        };
+        (was_over, opened)
     };
+    if was_over {
+        // As the pointer leaving: a dock that hides goes again once the
+        // pointer is off it and nothing holds it. Not under the state's
+        // lock: the dock's rule runs here at once, and the mouse hook asks
+        // for the state on this same thread (KD-477).
+        crate::dock::pointer(app, false);
+    }
     tell(app, None);
     if opened.is_some() {
         crate::preview::hide_soon();
