@@ -1372,7 +1372,9 @@ jobs:
   glitch-watch:
     name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
     needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    # On this check branch only: build_only runs this job too, so its films run
+    # on the app from before the mends of KD-438 and KD-439.
+    if: ${{ !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     permissions:
       contents: read

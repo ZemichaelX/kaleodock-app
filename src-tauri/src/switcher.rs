@@ -198,6 +198,8 @@ pub fn key(key: SwitchKey) {
 /// The UI laid `seq` out at `width` x `height` (DIP): sized, placed and
 /// revealed, centred on the dock's screen.
 pub fn drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+    #[cfg(feature = "bench")]
+    crate::bench::alt_tab_late();
     with_switcher(|switcher| {
         switcher.reveal(Laid {
             seq,
