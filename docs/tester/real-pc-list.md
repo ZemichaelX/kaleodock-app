@@ -95,7 +95,7 @@ Build A, a6c0bf9f. Launch blockers first. Nothing in it needs a restart of the P
 | 11 | Lock and unlock. Sleep and wake. Close and open a laptop's lid | The dock is drawn at once, never empty. Win+1 to Win+0 still work | A | Owner's PC, it is a laptop | Lead |
 | 12 | Change the display scale with the dock on. Unplug and plug a screen | The dock moves and stays sharp. Open menus close | A | Owner's PC | Lead |
 | 13 | Move along the icons, for a minute | Smooth. No jumps, no icon that shakes | A | Owner's PC | Lead |
-| 14 | Leave it alone for 10 minutes with a few widgets out, then use it for an hour | **NOT PASSED on the owner's PC, 26 December: 195 to 201 MB two minutes after the start, 241 MB after eight (KD-406).** The ten quiet minutes and the hour are still to do. Task Manager: under 1% CPU, under 150 MB at both times | A | Owner's PC | Lead |
+| 14 | Leave it alone for 10 minutes with a few widgets out, then use it for an hour | **NOT PASSED on the owner's PC, 26 December: 195 to 201 MB two minutes after the start, 241 MB after eight (KD-406).** **9c595397 on the same PC, 26 December: 89 MB a minute after heavy use, 116 MB with a Focus timer in the Island, 80 MB a minute after pausing it, 100 MB after six quiet minutes: under the limit.** Open: whether it goes on rising at rest (30 quiet minutes), and an hour of use. Task Manager: under 1% CPU, under 150 MB at both times | A | Owner's PC | Lead |
 
 ## 3. License window
 

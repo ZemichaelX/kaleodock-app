@@ -1408,3 +1408,7 @@ The try build has this code. The overnight run waits for lane 4's answer.
 - C: the point beside the pill lay on the opened card's "Turn off", and the check pressed it. Open: why the card took longer than 1.2 s to open the first time after a page reload.
 - **Taken back:** what I reported as working from this run, but for the ten Scene changes, which hold for the solid look only.
 - Mend 582e3327 read, right. It runs next, alone, on the try build's own installer. The overnight run waits for that.
+
+**26 December, 18:58: KD-406, memory on the owner's PC, 9c595397** (the orchestrator, Task Manager, all six processes): 89 MB a minute after heavy use, 116 MB with a Focus timer in the Island, 80 MB a minute after pausing it, 100 MB after six minutes with nobody at the PC. All under 150 MB, so no fault. Open, with lane 5, not for tonight: why the test machine says 19 MB at idle, and whether it rises by itself at rest. Until then our 19 MB is no figure for a real PC, and the site gets none.
+
+**26 December, 18:57: the last merge for tonight, 1c95c067, compared:** my tested tree with the desk step and six renamed search words, nothing else. I had missed that the two scripts together no longer parse; the Lead's check caught it. The Island check runs on the try build first; its Win+D case must be red there, as the try build lacks KD-461's mend.
