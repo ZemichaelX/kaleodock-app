@@ -1106,3 +1106,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 - Open, not explained: the Lead's first local test run ended with 72 failed, the next two passed in full (1,709), and the output of the first is lost. The song's own tests don't depend on time (read). The first run had 1,736 tests, the others 1,709, so it wasn't the same build; probably KD-422's work was in it. If it comes back, the output is kept.
 
 **26 December, 14:02: the full run's first taskbar safety job is green and read** (160579124625, build 45e270eb): every case judged, no fault, one crash and that one caused on purpose. The second (next to TranslucentTB, 160579124633) still runs; the installer 17906929001 waits for it. The Spotify build's run is 51938321792 on 36bda0cb.
+
+**26 December, 14:04: both taskbar safety jobs of the full run are green and read** (160579124625, 38 cases; 160579124633 next to TranslucentTB, 40 cases; none NOT JUDGED; one crash in each, caused on purpose). The owner can have the installer **17906929001** (45e270eb). Smoke is green too. Still open in this run: KD-404, 405, 414 and 416, and the pictures.
+
+**KD-420 step 2, 9a717d55 (draft pull request 440): read, right but for one small thing.** The player that plays is shown, and Spotify's window title is the second witness. 46 media tests and the type checks pass; not run on Windows. Sent back: a player that says "changing" for a moment while it skips counts as paused, so with a video playing as well the Island could jump to that and back.
+- Known limits: Next and then Previous within a second may show the song in between for a moment; with Spotify closed to the tray there is no title to help.
+- The red run on a6c0bf9f uses b3389534 (22 cases, 66 verdicts).
