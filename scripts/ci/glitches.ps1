@@ -794,8 +794,7 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
         $footTop = $end[3] - $h - [int](8 * $script:scale)
         $places = @(@{ What = 'foot'; X = $end[0] + 16; Y = $footTop; W = $wide; H = $h }
             @{ What = 'shadow by its foot'; X = $end[0] - 24; Y = $footTop; W = 16; H = $h })
-        # The first opening of a list may take another size once: its head
-        # moves with it.
+        # The first opening of a list may glide: its head is on its way.
         if (-not $mayChange) {
             $places += @{ What = 'head'; X = $end[0] + 16; Y = $end[1] + [int](8 * $script:scale); W = $wide; H = $h }
             $places += @{ What = 'shadow'; X = $end[0] - 24; Y = $end[1]; W = 16; H = $tallest }

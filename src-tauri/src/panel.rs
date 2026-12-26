@@ -22,9 +22,9 @@
 //! it is (`drawn`). The window takes all the room beside the dock as it
 //! opens, clipped to one clear pixel, and never moves until it has closed
 //! (`PanelFrame`): the clip is set to the card in it, and only then is it
-//! revealed. A later size is one step, from the card's edge at the dock:
-//! the clip holds both sizes while the page draws the new one, and is put
-//! round it once it is on the screen (KD-416).
+//! revealed. A later size glides: the page draws its card growing or
+//! shrinking from its edge at the dock, inside a clip that holds both
+//! sizes, and the glass and the shadow keep step with it (KD-416).
 //!
 //! Nothing of a panel shows before the page has drawn that panel's own
 //! content (docs/windows.md, Panels). The page draws it invisible
@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::flyout::{
-    PanelFrame, across, around, early_click, early_click_stands, place, room, start_aligned,
+    PanelFrame, across, around, early_click, early_click_stands, glide, place, room, start_aligned,
 };
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -101,15 +101,23 @@ const FADE_OUT: Duration = Duration::from_millis(120);
 const LEAVE_WITHIN: Duration = Duration::from_millis(300);
 /// How often the shadow's fade steps: about a frame.
 const FADE_STEP_MS: u32 = 16;
+/// The same for a card that glides: as often as Windows' timers go.
+const GLIDE_STEP_MS: u32 = 10;
+/// How long after the page's word a growing card's glass starts to follow.
+const GLASS_LAG: Duration = Duration::from_millis(32);
+/// The longest glide the page may ask for (ControlCenter.css
+/// `--panel-glide` is 240 ms).
+const GLIDE_MAX: Duration = Duration::from_millis(600);
 /// How long after the panel lost the keyboard a click on its own tile is
 /// still the click that closed it: the press took the keyboard, the click
 /// comes with the release. Windows' double-click time is about this.
 const CLOSING_CLICK: Duration = Duration::from_millis(500);
-/// Timer ids on the popups' window ("KDPC", "KDPR", "KDPL", "KDPF").
+/// Timer ids on the popups' window ("KDPC", "KDPR", "KDPL", "KDPF", "KDPG").
 const CLOSE_TIMER: usize = 0x4B44_5043;
 const REVEAL_TIMER: usize = 0x4B44_5052;
 const LEAVE_TIMER: usize = 0x4B44_504C;
 const FADE_TIMER: usize = 0x4B44_5046;
+const GLIDE_TIMER: usize = 0x4B44_5047;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what is open, for `current` to read from any thread.
@@ -159,7 +167,7 @@ struct Open {
     anchor: Rect,
     /// Its window, still for as long as it is open.
     frame: PanelFrame,
-    /// Its card on the screen.
+    /// Its card on the screen now, also in the middle of a glide.
     rect: Rect,
     size_dip: (f64, f64),
     scale: f64,
@@ -214,6 +222,23 @@ impl Fade {
     }
 }
 
+/// The card on its way from one size to another.
+#[derive(Clone, Copy)]
+struct Glide {
+    started: Instant,
+    length: Duration,
+    from: Rect,
+    to: Rect,
+}
+
+impl Glide {
+    /// Where the card is now, and whether it has arrived.
+    fn now(&self) -> (Rect, bool) {
+        let part = self.started.elapsed().as_secs_f64() / self.length.as_secs_f64();
+        (glide(self.from, self.to, part), part >= 1.0)
+    }
+}
+
 struct Panels {
     hwnd: HWND,
     seq: u32,
@@ -227,8 +252,7 @@ struct Panels {
     painted: bool,
     shadow: SurfaceShadow,
     fade: Option<Fade>,
-    /// What the clip holds while the page draws the open panel's new size.
-    held: Option<Rect>,
+    glide: Option<Glide>,
     /// The panel to open once the one on screen has faded out.
     next: Option<Request>,
 }
@@ -283,7 +307,7 @@ pub fn init(hwnd: HWND) {
                 painted: false,
                 shadow: SurfaceShadow::default(),
                 fade: None,
-                held: None,
+                glide: None,
                 next: None,
             });
         }
@@ -493,12 +517,14 @@ fn take_keyboard(hwnd: HWND, seq: u32, kind: PanelKind) {
 }
 
 /// The UI laid panel `seq` out at `width` x `height` DIP. For a size that
-/// changed while it shows, first with `held`: the page draws it once this
-/// call returns. Then without: it is on the screen.
-pub fn drawn(seq: u32, width: f64, height: f64, held: bool) {
+/// changed while it shows, the page draws the way there over `glide` ms
+/// once this call returns, on `kaleo_core::flyout::glide`'s curve; 0: it is
+/// drawn at that size at once.
+pub fn drawn(seq: u32, width: f64, height: f64, glide: u32) {
+    let glide = Duration::from_millis(glide.into()).min(GLIDE_MAX);
     on_main(move |panels| {
         panels.painted = true;
-        panels.sized(seq, (width, height), held);
+        panels.sized(seq, (width, height), glide);
     });
 }
 
@@ -654,13 +680,30 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
         if done {
             panels.fade = None;
             popup::stop_soon(hwnd, id);
-            let shown = panels
-                .open
-                .as_ref()
-                .is_some_and(|open| open.stage == PanelStage::Show);
-            if fade.to == u8::MAX && shown {
-                popups::blur(true);
+            if fade.to == u8::MAX {
+                panels.settle_blur();
             }
+        }
+    });
+}
+
+unsafe extern "system" fn glide_step(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    with_panels(|panels| {
+        let (Some(glide), Some(open)) = (panels.glide, panels.open.as_mut()) else {
+            popup::stop_soon(hwnd, id);
+            return;
+        };
+        let (rect, done) = glide.now();
+        if done {
+            popup::stop_soon(hwnd, id);
+            panels.glide = None;
+        }
+        if rect != open.rect || done {
+            open.rect = rect;
+            panels.follow(done);
+        }
+        if done {
+            panels.settle_blur();
         }
     });
 }
@@ -906,9 +949,9 @@ impl Panels {
     }
 
     /// The UI's size for `seq`: its card is placed to it, then revealed
-    /// (first time), or changes to it in its window (it changed while open;
-    /// `held`: the page draws it only after this).
-    fn sized(&mut self, seq: u32, size_dip: (f64, f64), held: bool) {
+    /// (first time), or changes to it in its window over `glide` (it
+    /// changed while open).
+    fn sized(&mut self, seq: u32, size_dip: (f64, f64), glide: Duration) {
         let Some(kind) = self
             .open
             .as_ref()
@@ -944,50 +987,76 @@ impl Panels {
                 open.frame = PanelFrame::new(dock.edge, open.frame.window, placed);
             }
             open.rect = open.frame.card(size);
-        } else if size_dip != open.size_dip || self.held.is_some() {
+        } else if size_dip != open.size_dip {
             open.size_dip = size_dip;
-            let from = open.rect;
-            open.rect = open.frame.card(size);
-            debug!(seq, ?size_dip, held, "panels: resized");
-            if held {
-                self.make_room(from);
-            } else {
-                self.fit();
-            }
+            let to = open.frame.card(size);
+            let ms = popups::ms(glide);
+            debug!(seq, ?size_dip, glide = ms, "panels: resized");
+            self.go(to, glide);
         }
         self.reveal(seq);
     }
 
-    /// The page is about to draw the card where it is now instead of at
-    /// `from`: the clip holds both, so nothing of either is cut. A smaller
-    /// card's glass goes ahead of it, a bigger one's comes after it: a strip
-    /// of card without its blur doesn't show for a frame, bare glass past
-    /// the card's edge does.
-    fn make_room(&mut self, from: Rect) {
-        let Some(open) = self.open.as_ref() else {
+    /// The card on screen goes to `to`, over `glide` or at once.
+    fn go(&mut self, to: Rect, glide: Duration) {
+        let Some(open) = self.open.as_mut() else {
             return;
         };
-        let room = around(self.held.unwrap_or(from), open.rect);
-        self.held = Some(room);
-        let radius = to_px(RADIUS_DIP, open.scale);
-        popup::round_region(self.hwnd, open.frame.inside(room), radius);
-        if open.rect.height() < from.height() {
-            popup::glass_at(self.hwnd, open.frame.inside(open.rect), radius);
+        if glide.is_zero() {
+            popup::stop_soon(self.hwnd, GLIDE_TIMER);
+            self.glide = None;
+            open.rect = to;
+            self.follow(true);
+            self.settle_blur();
+            return;
         }
+        // The page draws every size on the way itself, its rounded edge
+        // too: the clip holds the whole way from the start, so nothing the
+        // page has drawn is cut.
+        let way = open.frame.inside(around(open.rect, to));
+        popup::round_region(self.hwnd, way, to_px(RADIUS_DIP, open.scale));
+        if !popup::glass_follows(self.hwnd) {
+            // Windows 10's blur would fill that whole clip.
+            popups::blur(false);
+        }
+        // The page starts when this call has returned, and what it draws is
+        // on screen a frame or two later. The glass is never the taller of
+        // the two: bare glass past the card's edge shows, a strip of card
+        // whose blur comes a moment later doesn't.
+        let lag = if to.height() > open.rect.height() {
+            GLASS_LAG
+        } else {
+            Duration::ZERO
+        };
+        self.glide = Some(Glide {
+            started: Instant::now() + lag,
+            length: glide,
+            from: open.rect,
+            to,
+        });
+        // SAFETY: a timer on our own window; `glide_step` stops it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                Some(self.hwnd),
+                GLIDE_TIMER,
+                GLIDE_STEP_MS,
+                Some(glide_step),
+            )
+        };
     }
 
-    /// The card is on the screen where it is now: the clip, the glass and
-    /// the shadow are put round it.
-    fn fit(&mut self) {
-        self.held = None;
+    /// The glass and the shadow go where the card is; at rest, the clip too.
+    fn follow(&mut self, rest: bool) {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        popup::round_at(
-            self.hwnd,
-            open.frame.inside(open.rect),
-            to_px(RADIUS_DIP, open.scale),
-        );
+        let card = open.frame.inside(open.rect);
+        let radius = to_px(RADIUS_DIP, open.scale);
+        if rest {
+            popup::round_at(self.hwnd, card, radius);
+        } else {
+            popup::glass_at(self.hwnd, card, radius);
+        }
         // As far as the panel's own fade has it.
         let alpha = match (self.fade, open.stage) {
             (Some(fade), _) => fade.now().0,
@@ -1002,6 +1071,19 @@ impl Panels {
             open.look.dark,
             alpha,
         );
+    }
+
+    /// Windows' blur comes on once the panel has faded in and, where it
+    /// follows the clip, its card has come to rest.
+    fn settle_blur(&self) {
+        let shown = self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.stage == PanelStage::Show);
+        let gliding = self.glide.is_some() && !popup::glass_follows(self.hwnd);
+        if shown && self.fade.is_none() && !gliding {
+            popups::blur(true);
+        }
     }
 
     /// The page drew panel `seq` (still invisible): the window is clipped
@@ -1103,8 +1185,9 @@ impl Panels {
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
         popup::stop_soon(self.hwnd, LEAVE_TIMER);
         popup::stop_soon(self.hwnd, FADE_TIMER);
+        popup::stop_soon(self.hwnd, GLIDE_TIMER);
         self.fade = None;
-        self.held = None;
+        self.glide = None;
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);

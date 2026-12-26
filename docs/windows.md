@@ -321,18 +321,16 @@ The page draws the card at the same place (`PanelFrame.tsx`, told by
 top for a dock at the top, and beside a side dock with its bottom edge
 where it opened, as long as there is room above.
 
-- **A card that changes size while it shows takes one step**, its edge at the
-  dock still. The page holds it at the old size before anything of the new
-  one is painted (`src/control/panelSize.ts`) and says the new size with
-  `panel_drawn(…, held: true)`. The core widens the region to hold both, a
-  smaller card's glass goes ahead, and the page draws the new size once the
-  core has answered. Two frames later it says so (`held: false`), and the
-  region, the glass and the shadow are put round it. No timer, nothing is
-  animated. Windows 10's blur follows the region, so it fills both sizes for
-  those frames.
-- **A glide instead of the step is a later change.** It may animate
-  transform and opacity only, never the card's height, which lays the whole
-  card out again in every frame.
+- **A card that changes size while it shows glides**, 240 ms on
+  `--kd-ease-standard`, from its edge at the dock. The page holds it at the
+  old size before anything of the new one is painted
+  (`src/control/panelSize.ts`), says the new size with `panel_drawn(…,
+  glide)`, and starts once the core has answered: the region holds both
+  sizes by then. The core moves the glass and the shadow on the same curve
+  (`flyout::glide`), 32 ms later where the card grows, so bare glass never
+  shows past the card. With animations off in Windows it takes one step.
+- **On Windows 10** the blur follows the region, not a shape of its own, so
+  it is off during a glide and on again at its end.
 - **A first size waits for the window.** The page has the last panel's
   window until WebView2 hears of the new one; it reports nothing before its
   own height fits (150 ms at most).

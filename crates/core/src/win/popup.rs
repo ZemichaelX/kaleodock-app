@@ -288,9 +288,16 @@ pub fn round_region(hwnd: HWND, card: Rect, radius: i32) {
 }
 
 /// The glass's half of [`round_at`]: where the blur behind `hwnd` shows,
-/// for a card that changes size inside a region that holds both.
+/// for a card that glides to another size inside a region that holds both.
 pub fn glass_at(hwnd: HWND, card: Rect, radius: i32) {
     super::backdrop::shape(hwnd, Some((card, radius)));
+}
+
+/// Whether the blur behind `hwnd` follows [`glass_at`]. Windows 10's
+/// follows the window's region.
+#[must_use]
+pub fn glass_follows(hwnd: HWND) -> bool {
+    super::backdrop::has(hwnd)
 }
 
 /// Takes the clip off `hwnd` (ours): the whole window shows, and what its

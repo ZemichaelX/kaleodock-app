@@ -22,13 +22,13 @@
   flex: none;
 }
 
-/* While its card is held at its old size (panelSize.ts) its height is the
+/* While its card glides to another size (panelSize.ts) its height is the
    whole card's, rim and padding too. A card inside that draws its own glass
    goes with it: its list gives way and what stands under it stays there. */
-.cc[data-held] {
+.cc[data-gliding] {
   box-sizing: border-box;
 }
 
-.cc[data-held]:not(.kd-glass) > * {
+.cc[data-gliding]:not(.kd-glass) > * {
   height: 100%;
 }

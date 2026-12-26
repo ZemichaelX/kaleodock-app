@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { whenAtRest } from "../control/held";
+import { whenAtRest } from "../control/gliding";
 import { Icon } from "../design/Icon";
 import { Switch } from "../design/Switch";
 import { useFirstFocus, useFocusAfterRemoval } from "./focus";

@@ -200,6 +200,54 @@ pub fn around(a: Rect, b: Rect) -> Rect {
     }
 }
 
+/// A card gliding from one size to another, `part` (0 to 1) of its time in:
+/// the page's own curve (`--kd-ease-standard`), so its glass and shadow
+/// keep step with what the page draws.
+#[must_use]
+pub fn glide(from: Rect, to: Rect, part: f64) -> Rect {
+    let along = ease_standard(part);
+    let at = |from: i32, to: i32| {
+        let at = f64::from(from) + f64::from(to - from) * along;
+        // Between two pixels on the screen.
+        #[allow(clippy::cast_possible_truncation)]
+        let at = at.round() as i32;
+        at
+    };
+    Rect {
+        left: at(from.left, to.left),
+        top: at(from.top, to.top),
+        right: at(from.right, to.right),
+        bottom: at(from.bottom, to.bottom),
+    }
+}
+
+/// CSS `cubic-bezier(0.2, 0.8, 0.2, 1)`.
+fn ease_standard(part: f64) -> f64 {
+    const X: (f64, f64) = (0.2, 0.2);
+    const Y: (f64, f64) = (0.8, 1.0);
+    if !part.is_finite() || part >= 1.0 {
+        return 1.0;
+    }
+    if part <= 0.0 {
+        return 0.0;
+    }
+    let curve = |(a, b): (f64, f64), t: f64| {
+        let left = 1.0 - t;
+        3.0 * left * left * t * a + 3.0 * left * t * t * b + t * t * t
+    };
+    // The curve's x only grows: halving finds where it is `part`.
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..24 {
+        let middle = f64::midpoint(low, high);
+        if curve(X, middle) < part {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    curve(Y, f64::midpoint(low, high))
+}
+
 /// Where the dragged tile and its label go, a window of `size` physical
 /// pixels with the pointer at `pointer`: the tile is centred at the top of
 /// the window (the room for the label's shadow is the same on both sides)
@@ -334,6 +382,34 @@ mod tests {
         let inside = frame.inside(frame.card((380, 200)));
         assert_eq!(inside.bottom, frame.window.height());
         assert_eq!((inside.left, inside.height()), (0, 200));
+    }
+
+    #[test]
+    fn a_glide_goes_one_way_with_its_bottom_still() {
+        let frame = opened(Edge::Bottom, (900, 1139), 200.0);
+        let (from, to) = (frame.card((380, 200)), frame.card((380, 700)));
+        assert_eq!(glide(from, to, 0.0), from);
+        assert_eq!(glide(from, to, 1.0), to);
+        assert_eq!(glide(from, to, f64::NAN), to);
+        let mut top = from.top;
+        for step in 1..=100 {
+            let at = glide(from, to, f64::from(step) / 100.0);
+            assert!(at.top <= top && at.top >= to.top, "{step}");
+            assert_eq!(
+                (at.bottom, at.left, at.right),
+                (from.bottom, from.left, from.right)
+            );
+            top = at.top;
+        }
+        // Past the middle of its way well before the middle of its time,
+        // as the page's curve is: 0.95 of the way at half time.
+        assert!((ease_standard(0.5) - 0.95).abs() < 0.02);
+    }
+
+    #[test]
+    fn the_glide_is_the_pages_own_curve() {
+        let tokens = include_str!("../../../src/styles/tokens.css");
+        assert!(tokens.contains("--kd-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);"));
     }
 
     #[test]

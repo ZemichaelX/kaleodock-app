@@ -145,6 +145,12 @@ pub fn card(hwnd: HWND) -> Option<Card> {
     CARDS.with_borrow(|all| all.get(&key(hwnd)).copied())
 }
 
+/// Whether `hwnd` has this glass, which follows [`shape`] alone. The older
+/// accent blur follows the window's region.
+pub fn has(hwnd: HWND) -> bool {
+    GLASS.with_borrow(|all| all.contains_key(&key(hwnd)))
+}
+
 /// Clips the glass behind `hwnd`, now or once it has any, to a rounded
 /// rectangle in the window, in physical pixels, or to nothing (`None`).
 pub fn shape(hwnd: HWND, card: Option<Card>) {

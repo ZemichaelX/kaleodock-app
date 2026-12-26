@@ -1,4 +1,4 @@
-import { HELD } from "../control/held";
+import { GLIDING } from "../control/gliding";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { IconCore, IconSlot, MirroredIcon } from "../ipc/core";
@@ -100,7 +100,7 @@ export function HiddenIcons({ core }: { core: IconCore }) {
     if (reading || dragging || !element) return undefined;
     const keep = () => {
       // On the way to another size it has a height it won't keep.
-      if (element.closest(`[${HELD}]`)) return;
+      if (element.closest(`[${GLIDING}]`)) return;
       // Its laid-out height, without the rise and scale the panel opens with.
       const height = element.offsetHeight;
       if (height > 0 || count === 0) keepLastSize(LAST, { height: Math.max(height, 1), count });

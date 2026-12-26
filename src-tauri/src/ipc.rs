@@ -1341,17 +1341,16 @@ fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
 }
 
 /// The UI laid panel `seq` out at `width` x `height` DIP: its card is
-/// placed and shown. For a size that changed while it shows, first with
-/// `held`: the page still draws the old one, and draws the new one when this
-/// has returned, the window has room for both by then. Then without: the
-/// new one is on the screen.
+/// placed and shown. One that changed while it shows glides there over
+/// `glide` ms (0: at once), and the page starts to draw the glide when this
+/// has returned: the window has room for it by then.
 #[tauri::command]
 #[specta::specta]
-fn panel_drawn(seq: u32, width: f64, height: f64, held: bool) {
+fn panel_drawn(seq: u32, width: f64, height: f64, glide: u32) {
     #[cfg(windows)]
-    crate::panel::drawn(seq, width, height, held);
+    crate::panel::drawn(seq, width, height, glide);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, held);
+    let _ = (seq, width, height, glide);
 }
 
 /// Panel `seq` faded out (`leave`): its window goes.

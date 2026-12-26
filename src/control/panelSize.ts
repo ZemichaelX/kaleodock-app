@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { PanelCore, PanelView } from "../ipc/core";
-import { HELD } from "./held";
+import { GLIDING } from "./gliding";
 
 // How big a panel is, told to the core (src-tauri/src/panel.rs), which
 // clips the panel's window to the card and puts the glass and the shadow
-// round it. A card that changes size while it shows goes there in one step,
-// its edge at the dock still (KD-416): it is held at its old size before
-// anything of the new one is painted, the core makes room for both, the
-// card is painted at the new size, and only then is the clip put round it.
+// round it. A card that changes size while it shows glides there from its
+// edge at the dock (KD-416): it is held at its old size before anything of
+// the new one is painted, the core makes room for the whole way, and only
+// then does it move.
 
 interface Size {
   width: number;
@@ -19,6 +19,9 @@ interface Size {
  * window that was there before until WebView2 has heard of the new one.
  */
 export const WINDOW_WITHIN_MS = 150;
+
+/** The glide's curve, the same as the core's (kaleo_core::flyout::glide). */
+const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 /** The scale an element is drawn at by its own transform (1 with none). */
 function drawnScale(element: HTMLElement): { x: number; y: number } {
@@ -40,6 +43,17 @@ function sizeOf(element: HTMLElement): Size {
   return { width: whole(box.width / drawn.x), height: whole(box.height / drawn.y) };
 }
 
+/**
+ * How long a change of size takes, from the card's styles. With animations
+ * off in Windows that is 1 ms: the card is still held until the core has
+ * made room, then it is there. 0 where nothing can be animated.
+ */
+function glideMs(element: HTMLElement): number {
+  if (typeof element.animate !== "function") return 0;
+  const ms = parseFloat(getComputedStyle(element).getPropertyValue("--panel-glide"));
+  return Number.isFinite(ms) ? Math.max(1, Math.round(ms)) : 1;
+}
+
 /** What a panel's size needs to know of it. */
 type Sized = Pick<PanelView, "seq" | "frame">;
 
@@ -58,9 +72,7 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
     /** What the core was last told. */
     let told: Size | null = null;
     let frame = 0;
-    let settling = 0;
-    let held = false;
-    let gone = false;
+    let glide: Animation | null = null;
     let waited = false;
 
     /** The page has the window this panel is drawn in, not the last one's. */
@@ -69,9 +81,9 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
 
     const tell = () => {
       const size = sizeOf(element);
-      if (held || size.height === 0 || (size.width === told?.width && size.height === told.height)) return;
+      if (glide || size.height === 0 || (size.width === told?.width && size.height === told.height)) return;
       told = size;
-      void core.panelDrawn(seq, size.width, size.height, false);
+      void core.panelDrawn(seq, size.width, size.height, 0);
     };
     const report = () => {
       cancelAnimationFrame(frame);
@@ -83,52 +95,39 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
       });
     };
 
-    const hold = (height: number) => {
-      held = true;
-      element.style.height = `${String(height)}px`;
-      element.setAttribute(HELD, "");
-    };
-    const letGo = () => {
-      held = false;
-      element.style.height = "";
-      element.removeAttribute(HELD);
-    };
-    /** The new size is on screen: the clip, the glass and the shadow fit it. */
-    const settle = ({ width, height }: Size) => {
-      settling = requestAnimationFrame(() => {
-        settling = requestAnimationFrame(() => {
-          void core.panelDrawn(seq, width, height, false);
-        });
-      });
-    };
-    /** Asks for room for `to`, with the card held at the height on screen. */
-    const step = (from: number, to: Size) => {
-      cancelAnimationFrame(settling);
-      told = to;
-      hold(from);
-      const go = () => {
-        if (gone) return;
-        letGo();
-        const now = sizeOf(element);
-        // It changed once more meanwhile: room for that first.
-        if (now.height !== 0 && now.height !== to.height) step(from, now);
-        else settle(to);
-      };
-      core.panelDrawn(seq, to.width, to.height, true).then(go, go);
-    };
-
-    /** Before the new size is painted. */
+    /** Before the new size is painted: held at the old one, then moved. */
     const change = () => {
-      if (held) return;
+      if (glide) return;
       // The core shows the panel with the first size it is told.
       if (!told) {
         report();
         return;
       }
-      const to = sizeOf(element);
-      if (to.height === 0) return;
-      if (to.height === told.height) tell();
-      else step(told.height, to);
+      const ms = glideMs(element);
+      const [from, to] = [told, sizeOf(element)];
+      if (to.height === 0 || (to.height === from.height && to.width === from.width)) return;
+      if (ms === 0 || to.height === from.height) {
+        tell();
+        return;
+      }
+      told = to;
+      element.setAttribute(GLIDING, "");
+      const px = (value: number) => ({ height: `${String(value)}px` });
+      const moving = element.animate([px(from.height), px(to.height)], { duration: ms, easing: EASE, fill: "both" });
+      moving.pause();
+      glide = moving;
+      const go = () => {
+        if (glide === moving) moving.play();
+      };
+      core.panelDrawn(seq, to.width, to.height, ms).then(go, go);
+      moving.onfinish = () => {
+        if (glide !== moving) return;
+        glide = null;
+        moving.cancel();
+        element.removeAttribute(GLIDING);
+        // What came meanwhile.
+        change();
+      };
     };
 
     const observer = new ResizeObserver(change);
@@ -145,9 +144,9 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
       window.removeEventListener("resize", report);
       clearTimeout(timer);
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(settling);
-      gone = true;
-      letGo();
+      glide?.cancel();
+      glide = null;
+      element.removeAttribute(GLIDING);
     };
   }, [core, seq, tall, ready]);
   return root;
