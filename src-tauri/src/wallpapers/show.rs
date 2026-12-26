@@ -181,14 +181,17 @@ fn serve(from: &Receiver<Ask>) {
                     // From the ask to Windows naming what is up (KD-422).
                     // Nothing to say where it was asked for nothing: a Scene
                     // in a build with no wallpapers.
-                    if asked_windows(&steps) {
+                    let shown = asked_windows(&steps);
+                    if shown {
                         info!(
                             what = kind,
                             ms = windows_ms,
                             "wallpapers: Windows was asked and has answered"
                         );
                     }
-                    crate::tone::wallpaper_changed(Some(Took {
+                    // The ink is looked at either way, and a change that
+                    // was none has no steps to tell (KD-483).
+                    crate::tone::wallpaper_changed(shown.then(|| Took {
                         what: kind,
                         began: clicked.unwrap_or(asked),
                         windows_ms,
