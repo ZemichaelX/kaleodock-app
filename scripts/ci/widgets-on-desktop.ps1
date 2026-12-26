@@ -30,17 +30,23 @@ namespace KaleoCi {
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Spot at);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
         [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 
         public static IntPtr At(int x, int y) { return GetAncestor(WindowFromPoint(new Spot { X = x, Y = y }), 2); }
         public static string Class(IntPtr hwnd) { var name = new StringBuilder(128); GetClassNameW(hwnd, name, 128); return name.ToString(); }
-        // W the widgets, D the desktop, and any other window.
+        // The menu that asks for the desktop lies over a widget while it is
+        // open, and is no window that came back (run 51960852804: Date was
+        // seen again as it closed, and that was called a flash).
+        static bool IsPopup(IntPtr hwnd) { var title = new StringBuilder(64); GetWindowTextW(hwnd, title, 64); var t = title.ToString(); return t == "Kaleo Dock menu" || t == "Kaleo Dock previews" || t == "Kaleo Dock tooltip"; }
+        // W the widgets, D the desktop, k a menu of Kaleo's own, and a any
+        // other window.
         static char Kind(int x, int y, IntPtr widgets) {
             var hwnd = At(x, y);
             if (hwnd == widgets) return 'W';
             var name = Class(hwnd);
-            return name == "Progman" || name == "WorkerW" ? 'D' : 'a';
+            return name == "Progman" || name == "WorkerW" ? 'D' : IsPopup(hwnd) ? 'k' : 'a';
         }
         public static string Look(int[] spots, IntPtr widgets) {
             var kinds = new StringBuilder();
@@ -236,7 +242,7 @@ function Assert-NoFlash([string]$What, [string[]]$Film) {
             $ms, $kinds = $one -split ':'
             if ($kinds -eq 'end') { break }
             if ($kinds[$spot] -eq 'a') { $back = $true }
-            elseif ($back) { throw "$What`: $($Names[$Judged[$spot].kind]) flashed over a window $ms ms after the key" }
+            elseif ($back -and $kinds[$spot] -ne 'k') { throw "$What`: $($Names[$Judged[$spot].kind]) flashed over a window $ms ms after the key" }
         }
     }
 }
