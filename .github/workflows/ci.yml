@@ -75,6 +75,10 @@ on:
         description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
         type: boolean
         default: false
+      island_only:
+        description: "With build_only: also the Island pointer job (island-pointer.ps1 and island-look.ps1), and no other Windows job: a check branch's own run"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -83,7 +87,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.island_only && '-island' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -1664,7 +1668,8 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.build_only && !inputs.design_only && needs.island-scope.outputs.run == 'true' }}
+    # With build_only and island_only this job runs alone, after the build.
+    if: ${{ (!inputs.build_only || inputs.island_only) && !inputs.design_only && needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
