@@ -271,6 +271,12 @@ Notes, row by row:
   until its first new window shows or 10 s pass, so a slow app (Slack,
   Teams) is never started twice. Shift+click and middle click still start
   another copy. Scenario `launch-once`.
+- **Another copy of a folder**: File Explorer, Control Panel and Windows
+  Tools are folders to Windows. Started again by their app id they only
+  show the window they have, so another window of theirs is asked of
+  `explorer.exe` (`apps::folder_app`, KD-408). File Explorer's opens
+  where the user has it open, as Win+E does. Settings has one window, as
+  in Windows. Scenario `explorer-new-window`.
 - **A window that closes as the click lands**: if the app showed windows
   when it was clicked and has none by the time the click is handled, the
   click does nothing; it never starts the app by surprise. Scenario

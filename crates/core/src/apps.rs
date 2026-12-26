@@ -109,6 +109,53 @@ pub fn known_aumid(exe: &Path, windows_dir: &Path) -> Option<&'static str> {
     (exe == explorer).then_some(EXPLORER_AUMID)
 }
 
+/// An app of the Start menu that is really a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Folder {
+    /// For the log.
+    pub name: &'static str,
+    /// What `explorer.exe` takes for another window of it, if anything.
+    pub with: Option<&'static str>,
+}
+
+/// The app `aumid` names, if it is really a folder: opened by its AUMID
+/// again, it only shows the window it has (KD-408), so another window is
+/// asked of `explorer.exe`. File Explorer takes nothing, so it opens where
+/// the user has it open, as Win+E does. Every other app opens another window
+/// itself when its AUMID is started again, or has only one (Settings).
+/// Seen on Windows 11's Explorer (build 26100) for the first two; the third
+/// is the same kind of folder.
+#[must_use]
+pub fn folder_app(aumid: &str) -> Option<Folder> {
+    const FOLDERS: [(&str, Folder); 3] = [
+        (
+            EXPLORER_AUMID,
+            Folder {
+                name: "File Explorer",
+                with: None,
+            },
+        ),
+        (
+            "Microsoft.Windows.ControlPanel",
+            Folder {
+                name: "Control Panel",
+                with: Some("/n,shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}"),
+            },
+        ),
+        (
+            "Microsoft.Windows.AdministrativeTools",
+            Folder {
+                name: "Windows Tools",
+                with: Some("/n,shell:::{D20EA4E1-3957-11D2-A40B-0C5020524153}"),
+            },
+        ),
+    ];
+    FOLDERS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(aumid))
+        .map(|&(_, folder)| folder)
+}
+
 /// Whether the dock shows a window that has no title, as the taskbar does:
 /// minimised, it couldn't be reached any other way. Not Windows' own: its
 /// panes over the desktop have none, and a folder always has one. Nor the
@@ -722,6 +769,45 @@ mod tests {
         assert!(!exe(r"C:\Users\A\AppData\Local\Figma\a\b\Figma.exe").belongs_to(&figma));
         // A program next to the launcher's folder, not in it.
         assert!(!exe(r"C:\Users\A\AppData\Local\FigmaX\Figma.exe").belongs_to(&figma));
+    }
+
+    #[test]
+    fn only_folders_need_explorer_for_another_window() {
+        // As Win+E: where the user has File Explorer open.
+        let explorer = folder_app(EXPLORER_AUMID);
+        assert_eq!(explorer.map(|folder| folder.with), Some(None));
+        assert_eq!(folder_app("microsoft.windows.explorer"), explorer);
+        for (id, name, place) in [
+            (
+                "ControlPanel",
+                "Control Panel",
+                "26EE0668-A00A-44D7-9371-BEB064C98683",
+            ),
+            (
+                "AdministrativeTools",
+                "Windows Tools",
+                "D20EA4E1-3957-11D2-A40B-0C5020524153",
+            ),
+        ] {
+            let with = format!("/n,shell:::{{{place}}}");
+            let folder = folder_app(&format!("Microsoft.Windows.{id}"));
+            assert_eq!(folder.map(|folder| folder.name), Some(name));
+            assert_eq!(folder.and_then(|folder| folder.with), Some(with.as_str()));
+        }
+        // Tried on Windows too: these open another window by their id
+        // (Settings has only one). This PC wasn't in that PC's list.
+        for app in [
+            "Microsoft.Windows.Computer",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\mspaint.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\win32calc.exe",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "MSEdge",
+            "",
+        ] {
+            assert_eq!(folder_app(app), None, "{app}");
+        }
     }
 
     #[test]
