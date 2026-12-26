@@ -2,6 +2,7 @@ import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Guard, Later } from "../fault/Guard";
+import { Covers } from "../glass/Covers";
 import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -15,6 +16,7 @@ import { StopwatchWidget } from "./StopwatchWidget";
 import { WeatherWidget } from "./WeatherWidget";
 import { prune as pruneFocus } from "./focus";
 import { useKeyboardHere, useKeys } from "./keys";
+import { noteTakenOut } from "./local/saved";
 import { prune } from "./stopwatch";
 import { prune as pruneWeather } from "./weather";
 import { FocusWidget } from "./FocusWidget";
@@ -101,7 +103,8 @@ interface Drag {
  */
 function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
   const both = (out: WidgetsView, away: WidgetsView) =>
-    out.items.some((item) => away.away.some((other) => other.id === item.id));
+    // One that was only in the dock comes out alone.
+    out.items.some(({ id }) => away.away.some((other) => other.id === id) && !away.dock.includes(id));
   return both(before, after) || both(after, before);
 }
 
@@ -132,12 +135,16 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     if (view && seen && sceneSwitched(seen, view)) setArriving(view.items.map((item) => item.id));
   }
 
+  useEffect(() => {
+    if (view) noteTakenOut(view.takenOut.map((item) => item.id));
+  }, [view]);
+
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view?.forget) {
       // One waiting for room or put away with another Scene keeps what it
-      // had, and so does one held back.
-      const saved = [...view.items, ...view.waiting, ...view.away];
+      // had, and so does one held back or taken out of the dock.
+      const saved = [...view.items, ...view.waiting, ...view.away, ...view.takenOut];
       pruneLocal(saved);
       pruneOnline(saved, view.held);
       prune(saved.filter((item) => item.kind === "stopwatch").map((item) => item.id));
@@ -220,6 +227,8 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-size={item.size}
             data-tone={item.look ? (item.look.dark ? "dark" : "light") : undefined}
             data-guarded={item.look?.guard ? "" : undefined}
+            data-help={item.look?.help || item.look?.backed ? "" : undefined}
+            data-backed={item.look?.backed ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
             data-arriving={turn >= 0 ? "" : undefined}
             data-widget={item.id}
@@ -263,6 +272,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
                 <Widget item={item} calendar={view.calendar} core={core} />
               </Guard>
             </NotSaved>
+            {item.look?.backed ? <Covers /> : null}
           </div>
         );
       })}

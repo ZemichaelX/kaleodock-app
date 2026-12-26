@@ -7,6 +7,11 @@
 //! Nothing polls. How often it looks while windows move is
 //! `crate::in_the_way`'s.
 //!
+//! The Island runs one too, on its own place (KD-419). That one waits
+//! until a window the user drags or sizes has been let go
+//! ([`InTheWay::start_at_rest`]): it decides when the move has ended, never
+//! in between.
+//!
 //! Unlike `cover`, it must hear every program's moves, as any window may
 //! reach the dock. Most of what comes that way is the pointer, the caret
 //! and the parts of windows, which cost a comparison each.
@@ -23,10 +28,10 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT,
-    GetAncestor, GetMessageW, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
-    WM_TIMER,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GetAncestor, GetMessageW,
+    KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 use windows::core::{Error, Result};
 
@@ -49,6 +54,9 @@ const EVENTS: [(u32, u32); 6] = [
     (EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH),
 ];
 
+/// The user takes hold of a window to move or size it, and lets it go.
+const HELD: (u32, u32) = (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
+
 type Notify = Box<dyn Fn(bool) + Send>;
 
 struct State {
@@ -58,6 +66,11 @@ struct State {
     pace: Pace,
     /// The one timer that runs, or 0.
     timer: usize,
+    /// Nothing is looked at while the user holds a window
+    /// ([`InTheWay::start_at_rest`]).
+    at_rest: bool,
+    /// The window the user holds now, or 0.
+    held: isize,
 }
 
 thread_local! {
@@ -89,12 +102,32 @@ impl InTheWay {
     /// # Errors
     /// No thread, or Windows refused one of the events. Then nothing runs.
     pub fn start(glass: Rect, notify: impl Fn(bool) + Send + 'static) -> Result<Self> {
+        Self::begin(glass, Box::new(notify), false, false)
+    }
+
+    /// As [`Self::start`], for a place that decides only once a window has
+    /// come to rest: while the user drags or sizes one, nothing is looked
+    /// at, and there is one look when it is let go. `over` is what the one
+    /// who starts it holds for true ([`over_now`]): `notify` hears of every
+    /// change from there, also of one before the watch's own first look.
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_at_rest(
+        glass: Rect,
+        over: bool,
+        notify: impl Fn(bool) + Send + 'static,
+    ) -> Result<Self> {
+        Self::begin(glass, Box::new(notify), true, over)
+    }
+
+    fn begin(glass: Rect, notify: Notify, at_rest: bool, over: bool) -> Result<Self> {
         let glass = Arc::new(Mutex::new(glass));
         let shared = Arc::clone(&glass);
         let (ready, started) = mpsc::channel();
         std::thread::Builder::new()
             .name("in-the-way".into())
-            .spawn(move || run(shared, Box::new(notify), &ready))
+            .spawn(move || run(shared, notify, at_rest, over, &ready))
             .map_err(|err| Error::new(E_FAIL, err.to_string()))?;
         let thread = started
             .recv()
@@ -123,7 +156,13 @@ impl Drop for InTheWay {
     }
 }
 
-fn run(glass: Arc<Mutex<Rect>>, notify: Notify, ready: &mpsc::Sender<Result<u32>>) {
+fn run(
+    glass: Arc<Mutex<Rect>>,
+    notify: Notify,
+    at_rest: bool,
+    over: bool,
+    ready: &mpsc::Sender<Result<u32>>,
+) {
     let mut msg = MSG::default();
     // SAFETY: gives this thread its message queue, so nothing posted from
     // here on is lost; `msg` is a valid out-pointer.
@@ -131,12 +170,14 @@ fn run(glass: Arc<Mutex<Rect>>, notify: Notify, ready: &mpsc::Sender<Result<u32>
     STATE.set(Some(State {
         glass,
         notify,
-        over: false,
+        over,
         pace: Pace::default(),
         timer: 0,
+        at_rest,
+        held: 0,
     }));
     let mut hooks = Vec::new();
-    for (min, max) in EVENTS {
+    for (min, max) in EVENTS.into_iter().chain(at_rest.then_some(HELD)) {
         match hook(min, max) {
             Ok(hook) => hooks.push(hook),
             Err(err) => {
@@ -212,10 +253,30 @@ unsafe extern "system" fn on_event(
     if event == EVENT_OBJECT_LOCATIONCHANGE && unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd {
         return;
     }
+    let window = hwnd.0 as isize;
+    if event == EVENT_SYSTEM_MOVESIZESTART {
+        with(|state| state.held = window);
+        return;
+    }
+    with(|state| {
+        // Let go. Or it will never be: the held window is gone, or another
+        // one has come to the front in its place.
+        let gone = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event);
+        let let_go = event == EVENT_SYSTEM_MOVESIZEEND
+            || (gone && window == state.held)
+            || (event == EVENT_SYSTEM_FOREGROUND && window != state.held);
+        if let_go {
+            state.held = 0;
+        }
+    });
     with(changed);
 }
 
 fn changed(state: &mut State) {
+    // Held, it moves many times before it rests: its last place counts.
+    if state.at_rest && state.held != 0 {
+        return;
+    }
     let next = state.pace.changed(Instant::now());
     follow(state, next);
 }
@@ -228,7 +289,9 @@ fn follow(state: &mut State, next: Next) {
         // fires, is replaced, or the watch ends.
         state.timer = unsafe { SetTimer(None, 0, ms, None) };
     }
-    if next.look {
+    // A look that was due when the user took hold of a window waits with
+    // the rest: letting go brings one.
+    if next.look && !(state.at_rest && state.held != 0) {
         look(state);
     }
 }
@@ -241,17 +304,35 @@ fn stop_timer(state: &mut State) {
     }
 }
 
-fn look(state: &mut State) {
-    let glass = *state.glass.lock().unwrap_or_else(PoisonError::into_inner);
-    let began = Instant::now();
-    let windows = apps::windows_in_the_way(std::process::id());
-    let over = windows
+/// Whether a window of another program is over `glass` (physical pixels)
+/// right now: one look, for a watch's owner that must know before the
+/// watch has had its first.
+/// For the Island's place ([`InTheWay::start_at_rest`]), where a wholly
+/// clear window counts for nothing.
+#[must_use]
+pub fn over_now(glass: Rect) -> bool {
+    over(&apps::windows_in_the_way(std::process::id()), glass, true) > 0
+}
+
+/// How many of `windows` are over `glass`. `seen_only`: a window of which
+/// nothing can be seen is left out (the Island's rule; the dock's is as it
+/// was).
+fn over(windows: &[HWND], glass: Rect, seen_only: bool) -> usize {
+    windows
         .iter()
+        .filter(|hwnd| !(seen_only && apps::wholly_clear(**hwnd)))
         // What Windows draws: the plain rectangle has an invisible border,
         // and a maximised window beside the dock would reach over it.
         .filter_map(|hwnd| frame_bounds(*hwnd))
         .filter(|frame| frame.intersection(&glass).is_some())
-        .count();
+        .count()
+}
+
+fn look(state: &mut State) {
+    let glass = *state.glass.lock().unwrap_or_else(PoisonError::into_inner);
+    let began = Instant::now();
+    let windows = apps::windows_in_the_way(std::process::id());
+    let over = over(&windows, glass, state.at_rest);
     if (over > 0) != state.over {
         state.over = over > 0;
         let ms = began.elapsed().as_millis();

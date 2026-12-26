@@ -11,6 +11,7 @@
     "held": [],
     "waiting": [],
     "away": [],
+    "takenOut": [],
     "forget": false
   }
 }
