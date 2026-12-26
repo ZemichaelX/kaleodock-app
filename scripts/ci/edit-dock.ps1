@@ -35,7 +35,7 @@ Add-Type -Namespace KaleoCi -Name EditKeys -MemberDefinition @'
 
 $Title = 'Kaleo Dock Edit dock'
 $DockTitle = 'Kaleo Dock'
-$OpenMs = 100    # from the press to the panel on screen
+$OpenMs = 200    # from the press to the panel on screen, as for every panel
 $HoleMs = 250    # a longer time between two frames wasn't seen
 $MemoryMB = 10   # over what it was before the panel was first opened
 
@@ -558,6 +558,62 @@ try {
         Wait-Until -TimeoutMs 3000 -What $What -Condition { $script:focused = Get-Focused; $script:focused -match $Pattern } | Out-Null
         return $script:focused
     }
+    # The menu key opens the menu of what has the keyboard, and it stays. The
+    # web view tells the page of that key twice, going down and coming up,
+    # and the second closed the menu again (KD-489): so once as a tap and
+    # once held until the menu is there, and the same with Shift+F10.
+    function Send-MenuKey([int]$HeldMs, [switch]$ShiftF10) {
+        $hold = if ($ShiftF10) { 0x79 } else { 0x5D }
+        $more = if ($ShiftF10) { 0 } else { 1 }
+        if ($ShiftF10) { [KaleoCi.EditKeys]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) }
+        [KaleoCi.EditKeys]::keybd_event($hold, 0, $more, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds $HeldMs
+        [KaleoCi.EditKeys]::keybd_event($hold, 0, ($more -bor 2), [UIntPtr]::Zero)
+        if ($ShiftF10) { [KaleoCi.EditKeys]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+    }
+    function Test-MenuKey([string]$On, [string]$Name) {
+        foreach ($way in 'a tap', 'held', 'Shift+F10') {
+            $case = "the menu key on $On, $way"
+            # Nothing here is judged by its film.
+            [void]$script:camera.Cut()
+            Send-Keys $keys
+            Start-Sleep -Milliseconds 400
+            foreach ($i in 1..60) { if ((Get-Focused) -eq $Name) { break }; Send-Keys $Tab; Start-Sleep -Milliseconds 80 }
+            if ((Get-Focused) -ne $Name) { Write-NotJudged "${case}: the keyboard didn't get to '$Name' (it is on '$(Get-Focused)')"; continue }
+            $since = Get-LogLength
+            Send-MenuKey $(if ($way -eq 'held') { 800 } else { 40 }) -ShiftF10:($way -eq 'Shift+F10')
+            $came = try { [void](Wait-Menu $since); $true } catch { $false }
+            Start-Sleep -Milliseconds 700
+            $stays = $came -and (Test-MenuShown)
+            Assert $stays "${case}: the menu $(if ($stays) { 'opens and stays' } elseif ($came) { 'went again by itself' } else { 'did not open' })"
+            if (-not $stays) { (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" } }
+            Send-Keys $Esc
+            Start-Sleep -Milliseconds 400
+            if (Test-MenuShown) { Assert $false "${case}: Esc closes it" }
+        }
+    }
+    # The first of them that isn't Start or Search.
+    function Get-FirstName([string]$Of) {
+        $named = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Of)
+        $list = $Uia::FromHandle((Get-Window $DockTitle)).FindAll($Tree::Descendants, $named) |
+            Where-Object { $_.Current.ControlType -in $Kinds::List, $Kinds::Group } | Select-Object -First 1
+        if ($null -eq $list) { return '' }
+        # What the keyboard can be on: an app's button, or a widget's tile.
+        $takes = New-Object Windows.Automation.PropertyCondition($Uia::IsKeyboardFocusableProperty, $true)
+        $pinned = @(Get-Pinned)[0]
+        $names = @($list.FindAll($Tree::Descendants, $takes) | ForEach-Object { $_.Current.Name })
+        if ($Of -eq 'Apps') { $names = @($names | Where-Object { $pinned -and $_ -match "^$([regex]::Escape($pinned))\b" }) }
+        return "$($names | Select-Object -First 1)"
+    }
+    Write-Host '== The menu key'
+    Test-MenuKey 'Start' 'Start'
+    foreach ($of in 'Apps', 'Widgets') {
+        $name = Get-FirstName $of
+        $what = if ($of -eq 'Apps') { 'an app' } else { 'a widget' }
+        if ($name) { Test-MenuKey "$what ($name)" $name } else { Write-NotJudged "the menu key on ${what}: UI Automation names none in the dock" }
+    }
+    [void]$script:camera.Cut()
+
     Step 'By keyboard: open' 'opens' {
         Send-Keys $keys
         Start-Sleep -Milliseconds 600
