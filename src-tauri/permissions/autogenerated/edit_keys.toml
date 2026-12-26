@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-keys"
+description = "Enables the edit_keys command without any pre-configured scope."
+commands.allow = ["edit_keys"]
+
+[[permission]]
+identifier = "deny-edit-keys"
+description = "Denies the edit_keys command without any pre-configured scope."
+commands.deny = ["edit_keys"]

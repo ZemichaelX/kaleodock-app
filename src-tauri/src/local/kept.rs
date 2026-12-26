@@ -106,6 +106,8 @@ struct State<T> {
     turn: u32,
     /// Nothing is left on the disk of a list nobody wants.
     gone: bool,
+    /// Nobody wants it now, but its file stays for the next one who does.
+    rests: bool,
     /// A write that failed is being tried again.
     again: bool,
 }
@@ -126,6 +128,7 @@ impl<T: Content> Kept<T> {
                 now: Now::Off,
                 turn: 0,
                 gone: false,
+                rests: false,
                 again: false,
             }),
             settled: Condvar::new(),
@@ -153,6 +156,7 @@ impl<T: Content> Kept<T> {
         let before = !matches!(state.now, Now::Off);
         if yes && !before {
             state.gone = false;
+            state.rests = false;
             state.turn = state.turn.wrapping_add(1);
             match load(&self.file(), false) {
                 Ok(list) => {
@@ -171,12 +175,28 @@ impl<T: Content> Kept<T> {
             }
         } else if !yes && (before || !state.gone) {
             state.now = Now::Off;
+            state.rests = false;
             state.turn = state.turn.wrapping_add(1);
             state.gone = forget(&self.file());
             drop(state);
             self.settled.notify_all();
         }
         before
+    }
+
+    /// No widget wants the list now, but the user may have theirs again: it
+    /// is let go and its file stays. Returns whether it was wanted before.
+    pub fn rest(&self) -> bool {
+        let mut state = self.state();
+        state.rests = true;
+        if matches!(state.now, Now::Off) {
+            return false;
+        }
+        state.now = Now::Off;
+        state.turn = state.turn.wrapping_add(1);
+        drop(state);
+        self.settled.notify_all();
+        true
     }
 
     fn try_again(&'static self, turn: u32, then: impl FnOnce() + Send + 'static) {
@@ -195,7 +215,7 @@ impl<T: Content> Kept<T> {
         let mut state = self.state();
         if state.turn != turn {
             // Nobody wants it any more: a copy may have been put aside since.
-            if matches!(state.now, Now::Off) {
+            if matches!(state.now, Now::Off) && !state.rests {
                 state.gone = forget(&self.file());
             }
             return;
@@ -597,6 +617,24 @@ mod tests {
             std::fs::read(place.file::<Words>()).expect("there"),
             br#"["one"]"#
         );
+    }
+
+    /// KD-417: its widget was taken out of the dock, and may be added again.
+    #[test]
+    fn one_that_rests_is_there_again() {
+        let place = Dir::new();
+        let kept = place.kept::<Words>();
+        kept.want(true, || {});
+        assert!(add(kept, "one"));
+        assert!(kept.rest());
+        assert!(kept.with(|_| ()).is_none(), "nobody has it meanwhile");
+        assert!(place.file::<Words>().exists());
+        assert!(!kept.rest(), "once is enough");
+        kept.want(true, || {});
+        assert_eq!(words(kept), ["one"]);
+        // Its widget removed on the desktop, it is gone.
+        kept.want(false, || {});
+        assert!(!place.file::<Words>().exists());
     }
 
     #[test]
