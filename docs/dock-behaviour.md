@@ -179,6 +179,9 @@ the clock, on every edge. Its button reaches to the glass's edge.
   opens while the desktop is shown is over the widgets. The same for Win+D
   and Win+M, and for a look at the desktop with Win+comma
   (`scripts/ci/widgets-on-desktop.ps1`).
+- A window under the shown desktop is in nobody's way: a dock or an Island
+  that had stepped aside for it is back, in the tone the wallpaper asks for,
+  and steps aside again when the window is back.
 - Its name shows after the pointer rests on it.
 - Not built: Figma's peek (windows fade to outlines after 500 ms on the
   strip).

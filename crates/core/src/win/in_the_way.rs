@@ -3,7 +3,8 @@
 //!
 //! One thread, only while someone watches, asleep until Windows says a
 //! window changed: moved, sized, opened, hidden, closed, minimised,
-//! restored, cloaked (another virtual desktop), or another one in front.
+//! restored, cloaked (another virtual desktop), or another one in front, or
+//! that the desktop was lifted over all of them or put back (Win+D).
 //! Nothing polls. How often it looks while windows move is
 //! `crate::in_the_way`'s.
 //!
@@ -27,16 +28,18 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GetAncestor, GetMessageW,
-    KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT,
+    GetAncestor, GetMessageW, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
+    WM_TIMER,
 };
 use windows::core::{Error, Result};
 
 use super::apps;
 use super::peek_scene::frame_bounds;
+use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
 use crate::in_the_way::{Next, Pace};
 
@@ -71,6 +74,7 @@ struct State {
     at_rest: bool,
     /// The window the user holds now, or 0.
     held: isize,
+    order: ShellOrder,
 }
 
 thread_local! {
@@ -175,6 +179,7 @@ fn run(
         timer: 0,
         at_rest,
         held: 0,
+        order: ShellOrder::hear(EVENT_OBJECT_REORDER, Some(on_event)),
     }));
     let mut hooks = Vec::new();
     for (min, max) in EVENTS.into_iter().chain(at_rest.then_some(HELD)) {
@@ -241,6 +246,10 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
+    if is_new_order(event, hwnd) {
+        with(changed);
+        return;
+    }
     // The caret and the pointer move too. A switch of desktops names none.
     if event != EVENT_SYSTEM_DESKTOPSWITCH
         && (object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed())
@@ -267,6 +276,9 @@ unsafe extern "system" fn on_event(
             || (event == EVENT_SYSTEM_FOREGROUND && window != state.held);
         if let_go {
             state.held = 0;
+        }
+        if event == EVENT_SYSTEM_FOREGROUND {
+            state.order.follow();
         }
     });
     with(changed);

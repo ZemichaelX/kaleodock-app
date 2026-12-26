@@ -27,16 +27,16 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, GetDesktopWindow, GetShellWindow, GetSystemMetrics, HWND_BOTTOM,
-    HWND_TOP, IsIconic, IsWindowVisible, KillTimer, OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer,
-    SetWindowPos, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCDESTROY,
-    WM_TIMER, WM_WINDOWPOSCHANGING,
+    EVENT_SYSTEM_MINIMIZEEND, GetSystemMetrics, HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible,
+    KillTimer, OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOWPOS,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCDESTROY, WM_TIMER, WM_WINDOWPOSCHANGING,
 };
 use windows::core::{BOOL, PCWSTR};
 
 use super::apps;
 use super::peek_scene::window_rect;
+use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
 use crate::on_desktop::{self, Layer, Place};
 
@@ -54,8 +54,8 @@ struct Watch {
     moved: Moved,
     /// Another window in front, or one no longer minimised, of any program.
     windows: Vec<HWINEVENTHOOK>,
-    /// The order of Explorer's windows, and the process that was.
-    order: Option<(u32, HWINEVENTHOOK)>,
+    /// The order of Explorer's windows.
+    order: ShellOrder,
 }
 
 thread_local! {
@@ -82,13 +82,12 @@ pub fn keep_on_desktop(hwnd: HWND, moved: Moved) -> windows::core::Result<()> {
         moved,
         windows: [EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND]
             .into_iter()
-            .filter_map(|event| hook(event, event, 0))
+            .filter_map(hook)
             .collect(),
-        order: None,
+        order: ShellOrder::hear(EVENT_OBJECT_SHOW, Some(on_event)),
     };
     let before = WATCH.with(|cell| cell.replace(Some(watch)));
     unhook(before);
-    follow_explorer();
     Ok(())
 }
 
@@ -110,40 +109,23 @@ fn stay_in_peek(hwnd: HWND) {
     }
 }
 
-/// Hears the order of Explorer's windows: of the Explorer that has the
-/// desktop now, which is another one once it has started again.
+/// Explorer may have started again.
 fn follow_explorer() {
-    // SAFETY: takes no arguments.
-    let shell = unsafe { GetShellWindow() };
-    let pid = if shell.is_invalid() {
-        0
-    } else {
-        apps::window_pid(shell)
-    };
-    let was = WATCH.with_borrow(|watch| watch.as_ref().map(|w| w.order.map(|(pid, _)| pid)));
-    if pid == 0 || was.is_none_or(|heard| heard == Some(pid)) {
-        return;
-    }
-    let order = hook(EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER, pid).map(|hook| (pid, hook));
-    let before = WATCH.with_borrow_mut(|watch| {
-        watch
-            .as_mut()
-            .and_then(|watch| std::mem::replace(&mut watch.order, order))
+    WATCH.with_borrow_mut(|watch| {
+        if let Some(watch) = watch.as_mut() {
+            watch.order.follow();
+        }
     });
-    if let Some((_, hook)) = before {
-        // SAFETY: it came from SetWinEventHook on this thread, removed once.
-        let _ = unsafe { UnhookWinEvent(hook) };
-    }
 }
 
-/// `pid` 0 hears every process.
-fn hook(min: u32, max: u32, pid: u32) -> Option<HWINEVENTHOOK> {
+/// Hears `event` from every program.
+fn hook(event: u32) -> Option<HWINEVENTHOOK> {
     let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     // SAFETY: `on_event` matches WINEVENTPROC and lives for the program;
     // out-of-context hooks need no DLL and call back on this thread.
-    let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), pid, 0, flags) };
+    let hook = unsafe { SetWinEventHook(event, event, None, Some(on_event), 0, 0, flags) };
     if hook.is_invalid() {
-        debug!(min, max, "widgets: a window event hook failed");
+        debug!(event, "widgets: a window event hook failed");
         return None;
     }
     Some(hook)
@@ -151,8 +133,7 @@ fn hook(min: u32, max: u32, pid: u32) -> Option<HWINEVENTHOOK> {
 
 fn unhook(watch: Option<Watch>) {
     let Some(watch) = watch else { return };
-    let order = watch.order.map(|(_, hook)| hook);
-    for hook in watch.windows.into_iter().chain(order) {
+    for hook in watch.windows {
         // SAFETY: each came from SetWinEventHook on this thread and is
         // removed once.
         let _ = unsafe { UnhookWinEvent(hook) };
@@ -170,10 +151,7 @@ unsafe extern "system" fn on_event(
 ) {
     let concerns = match event {
         EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZEEND => true,
-        // Said of the window whose children have another order: the root
-        // of all for top-level ones.
-        // SAFETY: takes no arguments.
-        EVENT_OBJECT_REORDER => hwnd == unsafe { GetDesktopWindow() },
+        EVENT_OBJECT_REORDER => is_new_order(event, hwnd),
         _ => {
             object == OBJID_WINDOW.0
                 && child == CHILDID_SELF.cast_signed()
@@ -282,7 +260,7 @@ fn has_the_desktop(hwnd: HWND) -> bool {
 
 /// Every top-level window over the desktop, the top one first: all of them,
 /// but for "Show desktop", which lifts it over the others.
-pub(super) fn windows_over_desktop() -> Vec<HWND> {
+pub(crate) fn windows_over_desktop() -> Vec<HWND> {
     top_level_windows()
         .into_iter()
         .take_while(|hwnd| {
