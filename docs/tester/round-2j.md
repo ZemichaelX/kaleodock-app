@@ -1115,3 +1115,9 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 
 **26 December, 14:07, the orchestrator's decisions.** "Add to desktop" stays; a row that opens the setting directly (the weather's city, an alarm, the to-dos) comes with it if it is little work, otherwise it is **KD-424**, after launch. The owner gets the Spotify build, not 17906929001, unless that turns red. Order for the machines: Spotify run, full run, the lanes' own runs, the site.
 - Site, pull request 55: its run was cancelled to free machines. contrast (26) was red with the same bell as 21 and 22 (KD-423), in Dark. The Site Builder pushes the mend when I say so; the next run has to be whole.
+
+**26 December: the full run's full-screen job is red** (160579125042, 45e270eb). KD-405's mend itself works on Windows: nine cases pass, among them four of the five busy ones, and with the faults put back all seven that could be judged went red.
+- **KD-425, S3, lane 2, before launch:** with Hide on Always, when another program has taken the dock's place on top more than ten times in five seconds, the dock rests for 30 s, and in that time the screen's edge doesn't bring it back over a maximised window. Seen once in one run. By the code the strip that hears the pointer lies under the window as well, and nothing looks again after the 30 s; not proven. a6c0bf9f never took its place back at all, so this is no step back.
+- **NOT JUDGED:** Windows says "busy" with the bare desktop in front. The test machine's own terminal lay there. Lane 2 mends the check.
+- Snipping Tool opened no window there, so it stays on the real PC list (KD-405).
+- Green and read for reds only: popup corners, Windows taskbar tile (one case NOT JUDGED: Esc with a menu of the taskbar open), first start, Do Not Disturb.
