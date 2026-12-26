@@ -27,10 +27,20 @@ A find counts for who saw it first on the screen or in a picture. Withdrawn find
 
 | Build | Owner first | Orchestrator first | Tester first |
 |---|---|---|---|
-| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **4:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459 (the same in that build) |
+| 36bda0cb, the Spotify build, 26 December | **5:** KD-439, KD-440, KD-441, KD-443, KD-444 | **10:** the orchestrator on the owner's PC, KD-447 to KD-456 | **5:** KD-446, KD-457, and from lane 3's first Windows round KD-458, KD-459, KD-460 (the same in that build) |
 | the try build, 26 December | | | |
 
 ## Rounds
+
+### 26 December, 17:00: the whole round on Windows, run 51956555218 (build 8ea77a95, older than the owner's). Trial of the round, 283 pictures
+
+Every Scene in Light, Dark and Auto after each event, and the four glasses. Opened as strips of dock and Island and as full desks.
+
+- **KD-460, S2, new, lane 5, also in tonight's code:** the wallpaper changed outside Kaleo, and dock, widgets and Island keep ink and glass of the old picture: dark on dark, pale on pale, in all 16 states. Away and back doesn't help, a Scene change does. Windows sends no word for this way of changing it (known since KD-329, mended for Kaleo's own changes only). Not known yet: whether Windows' own Settings and "Set as desktop background" send one. Lane 3 settles that.
+- **KD-404, known, mended since:** the dock over a window of the other tone can't be read, dark over light as well. The second round, on tonight's code, judges it.
+- **Right:** three reveals never changed a look, a Scene there and back neither, Solid is solid and Frost hides the names behind it.
+- **Watch:** once in about 170 times the dock didn't come in within 10 s with the pointer at the edge.
+- **NOT TAKEN:** 9 pictures, 8 of the open Island where it is two pills (the round's own pointer), 1 for the line above.
 
 ### 26 December, 16:50: the first pictures from Windows, "beside Windows" (run 51956555218, an older build). Trial of the round itself
 
