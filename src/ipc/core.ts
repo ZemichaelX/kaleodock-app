@@ -800,6 +800,11 @@ export const tauriFault = (what: string, why: string): void => {
   void commands.pageFault(what, why);
 };
 
+/** The user is using this page (src/used.ts). */
+export const tauriUsed = (): void => {
+  void commands.pageUsed();
+};
+
 /** The core's copies of what widgets keep (src/widgets/local/saved.ts). */
 export const tauriSaved: SavedCore = {
   saveWidget: (key, value, at) => commands.saveWidget(key, value, at),

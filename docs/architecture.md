@@ -562,6 +562,17 @@ at d67e98a, in MB by process:
   the design tokens the app doesn't use (no change for either).
 
 What the numbers decided:
+- **Low 10 s after the last use of any of Kaleo's windows** (KD-406,
+  `src-tauri/src/memory.rs`). Low trims once, and until then only the
+  pointer leaving the dock set it: what a Scene's key, Settings or a widget
+  brought back stayed until the pointer next came to the dock. Now a window
+  shown or hidden, a key, press, wheel or pointer move in a page and a
+  switched Scene each start the wait again, and put web views at Low back
+  at Normal, so the next Low is a change and not the level they have. While
+  the pointer is on the dock, a menu, panel, search or previews are open or
+  a drag is on, nothing goes Low. One timer runs from the last use, and none
+  once all is Low. What it gives back is still to be measured on Windows
+  (`scripts/ci/memory-steps.ps1`, by key alone).
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
   waits. Low gives it back, and the first hover after idle is as quick as on a

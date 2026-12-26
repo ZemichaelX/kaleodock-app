@@ -850,6 +850,7 @@ fn build_and_run(
             }
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
+            crate::memory::watch_windows(app.handle());
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
             crate::search::attach(app.handle());

@@ -2,6 +2,7 @@
 //! taking focus or showing in Alt+Tab: the window previews and the menus.
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -68,10 +69,27 @@ pub fn place(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
     }
 }
 
+static ON_CHANGE: OnceLock<fn()> = OnceLock::new();
+
+/// `told` is called each time [`show`] or [`hide`] brought a window on or
+/// off the screen, from inside that call: it may only take note. Set once.
+pub fn on_change(told: fn()) {
+    let _ = ON_CHANGE.set(told);
+}
+
+fn changed() {
+    if let Some(told) = ON_CHANGE.get() {
+        told();
+    }
+}
+
 /// Shows `hwnd` without taking focus from the app in front.
 pub fn show(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) }.as_bool();
+    if !was_shown {
+        changed();
+    }
 }
 
 /// Whether `hwnd` is shown, behind its [`veil`] or not.
@@ -102,7 +120,10 @@ pub fn card(hwnd: HWND) -> Option<Rect> {
 
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_HIDE) }.as_bool();
+    if was_shown {
+        changed();
+    }
 }
 
 /// Waits for the desktop to be composed once more, so a window just hidden
