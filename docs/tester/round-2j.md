@@ -1099,3 +1099,5 @@ Site, pull request 55 at 68e007c4 (copy: KD-396, KD-397, KD-400; the checks' bro
 **26 December, 14:03: the Spotify build has the go.** f0d167a8 read, its code checks green (160577687179). The Lead starts the Windows build and both taskbar safety jobs for it.
 
 **Site, pull request 55: not passed yet.** contrast (21) and (22) are red with one and the same thing (**KD-423, S4**): the bell in the Before and after dock measures 2.53 where 3 is wanted, but only in a frame where the window's lower edge leaves 5 px of it, mostly its red number. Whole, it passes; live today it is the same. The check gets mended, not the page: a cut icon is left out of that frame, counted, and red if it is never seen whole. The rest of the run is green so far.
+
+**26 December: KD-418 (Alt+Tab) has the go for the evening branch.** 85f9b17e read, its code checks green (160578081871). Not judged on Windows yet: that is tonight's run, with the time for 19 windows (under 250 ms).
