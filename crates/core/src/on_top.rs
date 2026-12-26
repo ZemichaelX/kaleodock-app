@@ -2,10 +2,12 @@
 //! to do when it doesn't (KD-405).
 //!
 //! Windows keeps two groups of windows: the topmost ones, and under them
-//! all the others. The dock belongs to the first. On the owner's PC it lay
-//! under a plain window although the dock had asked for its place, and
-//! nothing had read back whether it got it. So after each ask the dock
-//! reads how it stands ([`Standing`]) and asks again if it has to.
+//! all the others. The dock belongs to the first. On the owner's PC it came
+//! in under a maximised window because it had stepped back as for a game;
+//! [`crate::cover::shell_says_fullscreen`] mends that. This is the net under
+//! it: any program can take the dock's place away, and nothing read whether
+//! it still had it. So after each ask the dock reads how it stands
+//! ([`Standing`]) and asks again if it has to.
 //!
 //! Another topmost window over the dock (Task Manager with "Always on
 //! top", a screen reader's panel) is that window's right: it is never a

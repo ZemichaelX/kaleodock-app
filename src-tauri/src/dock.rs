@@ -227,6 +227,7 @@ fn note_shell_answers() {
                 info!(
                     after_ms,
                     state = cover::shell_state(),
+                    fills_the_screen = cover::fillers_for_the_log(),
                     "dock: Windows' own full-screen answer"
                 );
             }

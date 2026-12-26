@@ -91,9 +91,25 @@ pub struct Filler {
     /// as a recorder, NVIDIA or Discord keeps over the whole screen for as
     /// long as it runs.
     pub overlay: bool,
-    /// Maximised as an ordinary window is ([`ordinary_maximised`]): no
+    /// Maximised as an ordinary window is ([`ordinary_filler`]): no
     /// full-screen app.
     pub ordinary_maximised: bool,
+}
+
+/// Whether a window that fills a screen is an ordinary maximised one for
+/// the rule on Windows' "busy". `to_the_edges`: its box is exactly the
+/// screen's.
+///
+/// [`ordinary_maximised`] says so by its style. The frame Windows puts
+/// round a Store app (`store_frame`) may keep that style in the app's own
+/// full screen, a film in Media Player for one: nobody has read it there
+/// yet. A maximised window's resize border hangs over the screen's edges,
+/// and one in full screen ends at them. So a Store frame that ends exactly
+/// at the edges stays what "busy" may mean, and the dock keeps off the
+/// film as before.
+#[must_use]
+pub fn ordinary_filler(maximised: bool, style: u32, store_frame: bool, to_the_edges: bool) -> bool {
+    ordinary_maximised(maximised, style) && !(store_frame && to_the_edges)
 }
 
 /// Whether Windows' word `state` says an app has the screen, given the
@@ -104,24 +120,28 @@ pub struct Filler {
 /// screen, which is no app at all: with such an overlay running the Island
 /// went, the Scenes' keys were let go and a hidden dock did not come back,
 /// on and off every few seconds, with nothing on the screen but the
-/// desktop (KD-333). So busy alone does not count while an overlay fills a
-/// screen and nothing else does. With anything else filling one (a game
-/// under the overlay, a full-screen app behind a small window of its own,
-/// KD-274), Windows may be speaking of that, and busy counts as before.
+/// desktop (KD-333). And Windows says it of an ordinary maximised window
+/// once the dock hides by itself and keeps no room: the window then fills
+/// the whole screen, and the dock stepped back under it and stayed there
+/// (KD-405, the owner's PC). So busy alone does not count while overlays or
+/// ordinary maximised windows fill a screen and nothing else does. With
+/// anything else filling one (a game under the overlay, a full-screen app
+/// behind a small window of its own, KD-274), or no window that the look
+/// can name, Windows may be speaking of that, and busy counts.
 #[must_use]
 pub fn shell_says_fullscreen(state: ShellState, fillers: impl IntoIterator<Item = Filler>) -> bool {
     if state != ShellState::Busy {
         return state.fullscreen();
     }
-    let (mut overlay, mut other) = (false, false);
+    let (mut no_app, mut app) = (false, false);
     for filler in fillers {
-        if filler.overlay {
-            overlay = true;
-        } else if !filler.ordinary_maximised {
-            other = true;
+        if filler.overlay || filler.ordinary_maximised {
+            no_app = true;
+        } else {
+            app = true;
         }
     }
-    !overlay || other
+    app || !no_app
 }
 
 /// Whether the dock guards for an app that starts under an overlay: a
@@ -703,10 +723,59 @@ mod tests {
             ShellState::Busy,
             Vec::<Filler>::new()
         ));
-        assert!(shell_says_fullscreen(ShellState::Busy, [MAXIMISED]));
         // A game, with or without the overlay over it.
         assert!(shell_says_fullscreen(ShellState::Busy, [GAME]));
         assert!(shell_says_fullscreen(ShellState::Busy, [OVERLAY, GAME]));
+        // A game over a maximised window.
+        assert!(shell_says_fullscreen(ShellState::Busy, [GAME, MAXIMISED]));
+    }
+
+    /// KD-405, the owner's PC: the dock hides by itself, so it keeps no
+    /// room and a maximised window fills the screen. Windows said busy for
+    /// two minutes, and the dock came in under the window three times.
+    #[test]
+    fn busy_alone_does_not_count_while_only_a_maximised_window_fills_the_screen() {
+        assert!(!shell_says_fullscreen(ShellState::Busy, [MAXIMISED]));
+        assert!(!shell_says_fullscreen(
+            ShellState::Busy,
+            [MAXIMISED, MAXIMISED]
+        ));
+        // An app that draws its own title bar, as the one there does.
+        let own_title_bar = Filler {
+            overlay: false,
+            ordinary_maximised: ordinary_filler(true, 0x9000_0000 | RESIZE_FRAME, false, false),
+        };
+        assert!(!shell_says_fullscreen(ShellState::Busy, [own_title_bar]));
+        // F11 in a browser takes the title bar and the resize frame off.
+        let f11 = Filler {
+            overlay: false,
+            ordinary_maximised: ordinary_filler(true, 0x9000_0000, false, true),
+        };
+        assert!(shell_says_fullscreen(ShellState::Busy, [f11]));
+    }
+
+    /// No overlay: a maximised window alone is nothing to guard under.
+    #[test]
+    fn a_maximised_window_without_an_overlay_is_not_guarded_under() {
+        for state in ShellState::ALL {
+            assert!(!guards_under_overlay(state, &[MAXIMISED]), "{state:?}");
+        }
+        assert!(guards_under_overlay(
+            ShellState::Busy,
+            &[OVERLAY, MAXIMISED]
+        ));
+    }
+
+    #[test]
+    fn a_store_apps_frame_that_ends_at_the_edges_may_be_its_full_screen() {
+        const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+        let ordinary = |store, edges| ordinary_filler(true, WS_OVERLAPPEDWINDOW, store, edges);
+        assert!(!ordinary(true, true), "a film in the app's full screen");
+        assert!(ordinary(true, false), "the same app, maximised");
+        // Any other app may size its maximised window to the edges.
+        assert!(ordinary(false, true));
+        assert!(ordinary(false, false));
+        assert!(!ordinary_filler(false, WS_OVERLAPPEDWINDOW, false, true));
     }
 
     #[test]

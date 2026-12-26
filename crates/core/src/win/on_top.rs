@@ -2,12 +2,12 @@
 //! ([`crate::on_top`]). Reads only: nothing here moves a window, and no
 //! window's title is asked for.
 
-use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow, GetWindowRect};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow};
 
 use super::apps;
 use super::cover::is_topmost;
-use super::monitor::from_win;
+use super::peek_scene::window_rect;
 use crate::appbar::Rect;
 use crate::on_top::{Above, Kind, Standing};
 
@@ -24,22 +24,15 @@ fn above(hwnd: HWND) -> impl Iterator<Item = HWND> {
         .take(MOST)
 }
 
-fn place(hwnd: HWND) -> Option<Rect> {
-    let mut at = RECT::default();
-    // SAFETY: `at` is a valid out-pointer; Windows checks the handle.
-    unsafe { GetWindowRect(hwnd, &raw mut at) }.ok()?;
-    Some(from_win(at))
-}
-
 fn meets(hwnd: HWND, dock: Rect) -> bool {
-    place(hwnd).is_some_and(|at| at.intersection(&dock).is_some())
+    window_rect(hwnd).is_some_and(|at| at.intersection(&dock).is_some())
 }
 
 /// How `dock` stands now. A few cheap questions for each window above it.
 #[must_use]
 pub fn standing(dock: HWND) -> Standing {
     let own = std::process::id();
-    let at = place(dock).unwrap_or_default();
+    let at = window_rect(dock).unwrap_or_default();
     Standing::of(
         is_topmost(dock),
         above(dock).map(|hwnd| {
@@ -65,7 +58,7 @@ pub fn standing(dock: HWND) -> Standing {
 /// first, without `shadow` (the dock's own).
 pub(super) fn own_windows_over(dock: HWND, shadow: Option<HWND>) -> Vec<HWND> {
     let own = std::process::id();
-    let at = place(dock).unwrap_or_default();
+    let at = window_rect(dock).unwrap_or_default();
     above(dock)
         .filter(|hwnd| {
             Some(*hwnd) != shadow

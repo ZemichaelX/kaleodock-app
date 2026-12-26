@@ -153,8 +153,9 @@ pub struct Scenario {
     /// full-screen app opened, and stays on top of it, so CI can check that
     /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
     pub fullscreen_ignored: bool,
-    /// Fault put back: the dock asks for its place on top once and never
-    /// looks whether it has it, nor asks as it comes in (KD-405), so CI can
+    /// Faults put back, both of KD-405: the dock asks for its place on top
+    /// once and never looks whether it has it, nor asks as it comes in; and
+    /// Windows' "busy" counts over an ordinary maximised window. So CI can
     /// check that scripts/ci/on-top.ps1 goes red.
     pub on_top_once: bool,
     /// `shell=<name>`: Windows' word on what the user is doing, given in
@@ -458,6 +459,10 @@ pub fn start(app: &AppHandle) {
             "bench: Windows' word on full screen is given"
         );
         kaleo_core::win::cover::answer_as(Some(state));
+    }
+    #[cfg(windows)]
+    if scenario.on_top_once {
+        kaleo_core::win::cover::busy_over_maximised(true);
     }
     for index in 0..scenario.extra_webviews {
         let built = crate::surfaces::build(

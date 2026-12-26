@@ -722,6 +722,11 @@ pub(crate) fn is_on_screen(hwnd: HWND) -> bool {
     windows::is_on_screen(hwnd, 0)
 }
 
+/// Whether `hwnd` is the frame Windows puts round a Store app.
+pub(crate) fn is_store_frame(hwnd: HWND) -> bool {
+    windows::class_name(hwnd) == "ApplicationFrameWindow"
+}
+
 /// The process `hwnd` belongs to; 0 for a window that is gone.
 pub(crate) fn window_pid(hwnd: HWND) -> u32 {
     windows::window_pid(hwnd)
