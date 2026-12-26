@@ -98,9 +98,9 @@ export function covers(things: readonly Thing[], width: number, height: number):
 }
 
 /** Always one box: a song's words, its bar and its buttons. */
-const ONE = ".kd-np-side";
+const ONE = ".kd-np-side, .island-text";
 /** Nothing shows through these. */
-const OPAQUE = "img, canvas, .kd-np-art, .kl-cover";
+const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
 /** What these draw may be all in their pseudo-elements. */
 const DRAWN = "input, textarea, [role='slider'], [role='progressbar'], [role='switch']";
 /** The layer the covers are in. */

@@ -150,9 +150,9 @@
     linear-gradient(color-mix(in srgb, var(--kd-ink-primary) 8%, transparent) 0 0), linear-gradient(var(--kd-cover) 0 0) !important;
 }
 
-/* The covers of a widget (glass/cover.ts), over its glass and under all it
+/* The covers of a widget or the Island (glass/cover.ts), over its glass and under all it
    draws. Two that lie on each other are no darker there. */
-.kd-widget[data-backed] {
+:is(.kd-widget, .island-content)[data-backed] {
   isolation: isolate;
 }
 
