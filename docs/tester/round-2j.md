@@ -1214,3 +1214,5 @@ The evening branch stands at 3c2c9fde: compared, 9bf99d31 plus KD-425 and nothin
 **KD-437 (S4 if it is the check, S3 if it is the menu; lane 3): "New window" in File Explorer's menu, 0 of 2.** A second window came and was in front, but by the log another row had been pressed, the second pinned folder. Either the check got the row's old place, or the rows still move half a second after the menu shows. Lane 3 finds out which. The three other ways for File Explorer and all ways for Control Panel are right. Real PC: line 88.
 
 **26 December, 15:20: the evening branch stands at 1bcf5979, compared, right.** Three merges on 3c2c9fde: KD-417 (e5f548b2), KD-434 (6eb33027) and KD-426's check (a8a80a87). The one conflict, the popup window's permissions, has everything of both sides and nothing more.
+
+**26 December, 15:25:** KD-428/429 (ab257029) named for tonight, code checks green. KD-419: lane 4 pushed once more (128260b8: with the Island on Off the calendar isn't read at the start either), which cancelled the checks of b3dc34af. Code read, right; one sentence in Settings goes out again, as it isn't true with the Island on Always. A new head follows.
