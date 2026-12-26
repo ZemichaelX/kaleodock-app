@@ -433,8 +433,15 @@ function Close-Words {
     foreach ($window in $script:words) { if (-not $window.HasExited) { $window | Stop-Process -Force } }
     $script:words = @()
 }
-# songs.ps1's player: a song in Windows' media session, no sound.
+# songs.ps1's player: a song in Windows' media session, no sound. A build
+# from before it was there gets the silent track of media-player.ps1.
 function Start-Music {
+    if (-not (Test-Path (Join-Path $BenchDir 'song-player.exe'))) {
+        $state = Join-Path $desk 'player.txt'
+        $script:player = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'media-player.ps1')`"", '-State', "`"$state`""
+        Wait-Until -TimeoutMs 30000 -What 'the silent track playing' -Condition { (Test-Path $state) -and (Read-FileFrom $state 0) -match 'Playing' } | Out-Null
+        return
+    }
     $log = Join-Path $desk 'player.txt'
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $BenchDir 'song-player.exe'))
     $start.ArgumentList.Add($log)
@@ -615,7 +622,7 @@ try {
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
     New-DeskFiles
     Open-Windows
-    Start-Music
+    try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
     if ($Beside) {
         foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }
