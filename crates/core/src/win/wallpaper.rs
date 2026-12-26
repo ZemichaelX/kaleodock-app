@@ -329,6 +329,8 @@ fn shrunk(width: u32, height: u32) -> (u32, u32) {
 #[derive(Default)]
 pub struct Sampler {
     last: Option<(Shown, Option<Picture>)>,
+    /// How many pictures were read: a new one counts.
+    reads: u32,
 }
 
 impl Sampler {
@@ -338,6 +340,13 @@ impl Sampler {
     pub fn last(&self) -> Option<(&Shown, Option<&Picture>)> {
         let (shown, picture) = self.last.as_ref()?;
         Some((shown, picture.as_ref()))
+    }
+
+    /// How many pictures it has read: the caller sees whether a look read
+    /// a new one.
+    #[must_use]
+    pub fn reads(&self) -> u32 {
+        self.reads
     }
 
     /// The colour behind `area` on `monitor` (both physical pixels), in
@@ -378,17 +387,31 @@ impl Sampler {
             .inspect_err(|err| debug!(%err, "tone: the wallpaper setting could not be read"))
             .ok()?;
         if self.last.as_ref().is_none_or(|(last, _)| *last != shown) {
+            let began = Instant::now();
             let picture = match &shown.path {
                 None => None,
                 Some(path) => match read(path) {
                     Ok(picture) => Some(picture),
                     Err(err) => {
-                        debug!(%err, path = %path.display(), "tone: the wallpaper picture could not be read");
+                        // Never the path: a file's name says what the user has.
+                        debug!(%err, "tone: the wallpaper picture could not be read");
                         self.last = None;
                         return None;
                     }
                 },
             };
+            if let Some(picture) = &picture {
+                info!(
+                    reader = "small",
+                    ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    width = picture.full_width,
+                    height = picture.full_height,
+                    read_width = picture.width,
+                    read_height = picture.height,
+                    "tone: the wallpaper picture was read"
+                );
+            }
+            self.reads = self.reads.wrapping_add(1);
             debug!(fit = ?shown.fit, picture = shown.path.is_some(), "tone: wallpaper read");
             self.last = Some((shown, picture));
         }

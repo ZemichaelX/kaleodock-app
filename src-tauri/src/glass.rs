@@ -586,12 +586,24 @@ mod win {
             source.shown.background,
             source.scale,
         );
-        debug!(
-            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            fine = fine.is_some(),
-            ?size,
-            "glass: the wallpaper was read for the texts over it"
-        );
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if fine.is_some() {
+            // A second read of the file: said each time, with how long it
+            // took (KD-422).
+            info!(
+                reader = "fine",
+                ms,
+                read_width = size.0,
+                read_height = size.1,
+                "glass: the wallpaper picture was read for the texts over it"
+            );
+        } else {
+            debug!(
+                ms,
+                ?size,
+                "glass: the texts over the wallpaper are judged small"
+            );
+        }
         ground
     }
 
