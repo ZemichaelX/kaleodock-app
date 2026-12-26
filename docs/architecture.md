@@ -1043,7 +1043,8 @@ from what is behind it: that tone was picked for what shows through). Popups hav
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one
-they get.
+they get. On Auto, Settings has the wallpaper's tone like the widgets,
+whatever window is behind it, and follows a Scene while it is open.
 
 **On the desktop, Clear is clear** (KD-443). With no window behind it, a
 surface in Clear or Prism (the dock, a widget, the closed Island) never

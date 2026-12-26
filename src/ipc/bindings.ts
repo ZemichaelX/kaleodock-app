@@ -5913,8 +5913,8 @@ export type SettingsTile = "airplaneMode" |
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
 	/**
-	 *  The tone the user asked for, or the one picked from what was behind
-	 *  the window as it opened.
+	 *  The tone the user asked for, or on Auto the wallpaper's, also as that
+	 *  changes while the window is open.
 	 */
 	dark: boolean,
 	hide: HideChoice,
