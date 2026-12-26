@@ -17,6 +17,9 @@ param(
     [int]$SampleSeconds = 30
 )
 . "$PSScriptRoot\Kaleo.ps1"
+# Idle and memory are measured with the Island as everybody has it, on
+# Automatic, not as the other checks hold it (Kaleo.ps1, KD-419).
+Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')

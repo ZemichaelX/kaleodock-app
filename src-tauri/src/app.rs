@@ -869,6 +869,9 @@ fn build_and_run(
             crate::now_playing::attach(app.handle());
             crate::local::sleep::recover();
             crate::widgets::start(app.handle(), widgets.0, widgets.1);
+            // Before the Island says whether it needs the calendar: on Off
+            // it doesn't, not even once at the start (KD-433).
+            crate::island_aside::set_mode(dock_settings.island);
             start_island(app.handle());
             start_notifications(app.handle());
             start_shelf(app.handle());

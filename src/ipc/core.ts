@@ -1522,6 +1522,23 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  // The Island steps aside for windows (KD-419): what the app knows of its
+  // place, and that something lasting is live.
+  way: {
+    read: () => commands.islandWay(),
+    listen: (listener) =>
+      events.islandWay.listen((event) => {
+        listener(event.payload);
+      }),
+  },
+  waits: (waits) => commands.islandWaits(waits),
+  wake: {
+    at: (atMs) => commands.islandWakeAt(atMs),
+    listen: (listener) =>
+      events.islandTurn.listen(() => {
+        listener();
+      }),
+  },
   onLook: (listener) =>
     events.islandLook.listen((event) => {
       listener(event.payload);

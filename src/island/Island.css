@@ -223,6 +223,15 @@
   color: var(--kd-ink-secondary);
 }
 
+/* Next or Previous was pressed and the song is still to come (KD-420): its
+   title, its artist and its cover stand at half their strength until then,
+   as in the widget and the dock's tile. At once, with no motion. */
+.island[data-changing]
+  :is([data-kind="music"], [data-card="music"])
+  :is(.island-title, .island-caption, .island-art) {
+  opacity: 0.5;
+}
+
 /* Long titles end in an ellipsis at 120 px, never clipped mid-letter. */
 .island-clamp {
   max-width: 120px;

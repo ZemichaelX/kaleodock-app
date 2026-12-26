@@ -1314,6 +1314,7 @@ impl DockController {
         crate::keep_awake::check();
         crate::wallpapers::woke();
         crate::moments::woke();
+        crate::island_aside::look_again();
         crate::local::time_set::look(&self.app);
     }
 
@@ -1747,6 +1748,8 @@ impl DockController {
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
+        // The Island's choice for windows under it (KD-419), as saved.
+        crate::island_aside::set_mode(self.settings.island);
         crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
@@ -1797,6 +1800,11 @@ impl DockController {
             info!(order = ?settings.tray_order.tiles(), "tray order changed");
             crate::tray::set_order(settings.tray_order);
             self.settings.tray_order = settings.tray_order;
+        }
+        if settings.island != self.settings.island {
+            // The Island's own: nothing of the dock moves for it.
+            crate::island_aside::set_mode(settings.island);
+            self.settings.island = settings.island;
         }
         if settings == self.settings {
             return;
@@ -2249,6 +2257,9 @@ impl DockController {
         // lies over windows reads what is behind it there (KD-404).
         let over = self.settings.hide != DockHide::Never;
         let toned = crate::dock_behind::slides(&self.app, hidden, over);
+        // On the top edge the Island has no edge of its own: it comes
+        // with the dock, and goes with it (KD-419).
+        crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
         self.slide_count += 1;
         let token = self.slide_count;
         self.slide = if hidden {
