@@ -61,7 +61,9 @@ param(
     [ValidateSet('light', 'dark', 'auto')] [string]$Tone = 'light',
     [switch]$Beside,
     [switch]$OverIcons,
-    [switch]$Starts
+    [switch]$Starts,
+    # Only Edit dock, opened three times after each of four starts.
+    [switch]$EditDock
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -1099,6 +1101,87 @@ function Test-Panels {
     }
     Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms."
 }
+# Edit dock from the dock's menu, three times after each of four fresh
+# starts, closed with Done in between: is it opened every time its row is
+# pressed? The first of a start takes longer (KD-487), so the times are
+# printed and not judged. Red: the press was heard as "Edit dock" (choice
+# 20, src-tauri/src/menu.rs) and no panel came, or the menu closed without a
+# choice although its page had that row under the pointer.
+function Test-EditDock {
+    $title = 'Kaleo Dock Edit dock'
+    $came = 0
+    $asked = 0
+    $starts = @(
+        @{ Name = '1-dock-always-there'; Hide = 'never' }
+        @{ Name = '2-dock-always-there'; Hide = 'never' }
+        @{ Name = '3-over-an-app-window'; Hide = 'never'; Window = $true }
+        @{ Name = '4-dock-hides-always'; Hide = 'always' }
+    )
+    foreach ($start in $starts) {
+        $script:state = "edit-$($start.Name)"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings 'light'
+            Edit-Settings { param($settings) $settings.dock.hide = $start.Hide }
+            [KaleoCi.Walls]::Set($script:own.light, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            if ($start.Window) { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' }
+            Start-LookDock
+            Start-Sleep -Seconds 8
+            foreach ($n in 1..3) {
+                $name = "$script:state, opening $n"
+                $asked++
+                $at = Get-LogLength
+                $row = $null
+                try {
+                    Show-Dock
+                    $point = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $point.X $point.Y)
+                    $row = Set-PointerOnMenuItem 'Edit dock'
+                } catch { Write-NotJudged "${name}: its row could not be pressed: $_"; Send-Escape; continue }
+                $at = Get-LogLength
+                Send-Click $row.X $row.Y
+                $seen = try { Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { (Read-LogSince $at) -match 'panels: shown.* kind=Edit\b' } | Out-Null; $true } catch { $false }
+                $lines = @((Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match 'menus: (closed|chosen)|panels: (opened|shown|closed|keyboard)|the UI did not draw' })
+                $lines | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                $said = $lines -join "`n"
+                $choice = [regex]::Match($said, 'menus: closed.*?\bchoice=(\d+)')
+                $had = if ($row.On) { "the page had '$($row.On)' under the pointer" } else { 'the page did not say what was under the pointer' }
+                if ($seen) {
+                    $ms = [regex]::Match($said, 'panels: shown.* kind=Edit\b.* ms=(\d+)').Groups[1].Value
+                    Write-Host "  EDIT DOCK ${name}: on screen $ms ms after the choice; $had"
+                    $came++
+                    Save-Picture "$script:state-$n"
+                } elseif ($choice.Success -and [int]$choice.Groups[1].Value -eq 20) { Write-Wrong "${name}: 'Edit dock' was chosen and no panel came within 5 s" }
+                elseif ($choice.Success) { Write-NotJudged "${name}: the press chose row $($choice.Groups[1].Value); $had" }
+                elseif ($said -match 'menus: closed' -and $row.On) { Write-Wrong "${name}: the menu closed without a choice, and $had" }
+                elseif ($said -match 'menus: closed') { Write-NotJudged "${name}: the menu closed without a choice; $had" }
+                else { Write-Wrong "${name}: the menu neither closed nor chose after the press; $had" }
+                if (-not $seen) { Save-Picture "$script:state-$n-not-there"; Send-Escape; continue }
+                try {
+                    $done = [Windows.Automation.AndCondition]::new(
+                        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button),
+                        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Done'))
+                    Start-Sleep -Milliseconds 800
+                    $button = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, $title)).FindFirst([Windows.Automation.TreeScope]::Descendants, $done)
+                    if (-not $button) { throw 'the panel has no Done' }
+                    $r = $button.Current.BoundingRectangle
+                    $shut = Get-LogLength
+                    Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+                    Wait-Until -TimeoutMs 5000 -What 'the panel to close' -Condition { (Read-LogSince $shut) -match 'panels: closed' } | Out-Null
+                    Start-Sleep -Seconds 1
+                } catch { Write-NotJudged "${name}: Done did not close it: $_"; Send-Escape }
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            Reset-Dock
+            Close-Words
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "EDIT DOCK: $came of $($starts.Count * 3) presses brought the panel, $asked were made."
+}
 function Test-Starts {
     $script:hangs = 0
     $script:sound = 0
@@ -1178,7 +1261,9 @@ try {
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($Starts) {
+    if ($EditDock) {
+        Test-EditDock
+    } elseif ($Starts) {
         Test-Starts
     } elseif ($Beside) {
         foreach ($one in 'light', 'dark') { Set-StartSettings $one; Test-Beside $one }

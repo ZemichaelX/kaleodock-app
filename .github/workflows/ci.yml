@@ -80,7 +80,7 @@ on:
         type: string
         default: ""
       look_round_only:
-        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it. Empty: the start check, then the pictures if the build stays up"
+        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it, \"edit\" for Edit dock opened twelve times (one machine). Empty: the start check, then the pictures if the build stays up"
         type: string
         default: ""
 
@@ -2246,10 +2246,11 @@ jobs:
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.look_round }}
+          ONLY: ${{ inputs.look_round_only }}
         run: |
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Starts
+          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Starts:($env:ONLY -ne 'edit') -EditDock:($env:ONLY -eq 'edit')
       - uses: actions/upload-artifact@v4
         if: always()
         with:

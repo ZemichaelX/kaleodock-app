@@ -465,12 +465,12 @@ function Wait-MenuRow([string]$Name) {
     throw "menu item '$Name' is at $before by UI Automation, not at rest inside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
 }
 
-# Clicks a row of the open menu by name, with the mouse, where the menu
-# shows it: the pointer moves onto the row first, as a hand does. The page
-# gives the keyboard to the row the pointer is on, by what it has drawn and
-# not by UI Automation's places: the click waits for the right one to have
-# it. Waits for the menu to close, and for the app to say it was that row.
-function Invoke-MenuItem([string]$Name) {
+# Puts the pointer on a row of the open menu by name, where the menu shows
+# it, as a hand does. The page gives the keyboard to the row the pointer is
+# on, by what it has drawn and not by UI Automation's places: this waits for
+# the right one to have it. Returns the point, and the row the page has
+# there: $null where the menu hasn't the keyboard.
+function Set-PointerOnMenuItem([string]$Name) {
     if ($script:menuItems -notcontains $Name) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
     $left = [KaleoCi.Native]::GetSystemMetrics(76); $top = [KaleoCi.Native]::GetSystemMetrics(77)
     $on = $null
@@ -496,6 +496,15 @@ function Invoke-MenuItem([string]$Name) {
     }
     if ($null -eq $on) { Write-Host "  note: no row of the menu has the keyboard with the pointer on '$Name'; clicked by UI Automation's place alone" }
     elseif ($on -ne $Name) { throw "the pointer is where UI Automation puts menu item '$Name', and the page has '$on' there" }
+    return [pscustomobject]@{ X = $x; Y = $y; On = $on }
+}
+
+# Clicks a row of the open menu by name, with the mouse. Waits for the menu
+# to close, and for the app to say it was that row.
+function Invoke-MenuItem([string]$Name) {
+    $at = Set-PointerOnMenuItem $Name
+    $x = $at.X
+    $y = $at.Y
     $since = if (Get-Command Get-LogLength -ErrorAction SilentlyContinue) { Get-LogLength } else { -1 }
     Send-Click $x $y
     Wait-Until -TimeoutMs 3000 -What "the menu closes after '$Name'" -Condition {
