@@ -140,28 +140,31 @@ pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
         )
 }
 
-/// Of [`seen_windows`], those that can be in the dock's way, or the
-/// Island's: not the ones the pointer goes through. NVIDIA's overlay,
-/// Discord's and recorders keep such a window over the whole screen, clear,
-/// for as long as they run. Nor one that is wholly clear, of which nothing
-/// can be seen (KD-419). Nor Windows' own panes ([`is_shell_pane`]).
+/// Of [`seen_windows`], those that can be in the dock's way: not the ones
+/// the pointer goes through. NVIDIA's overlay, Discord's and recorders keep
+/// such a window over the whole screen, clear, for as long as they run.
+/// Nor Windows' own panes ([`is_shell_pane`]).
 pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     let mut windows = seen_windows(own_pid);
     windows.retain(|hwnd| {
         // SAFETY: plain query on a window handle; a stale handle reads 0.
         let ex = unsafe { GetWindowLongPtrW(*hwnd, GWL_EXSTYLE) };
-        let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
-        ex & WS_EX_TRANSPARENT.0 == 0
-            && !(ex & WS_EX_LAYERED.0 != 0 && wholly_clear(*hwnd))
+        u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_TRANSPARENT.0 == 0
             && !is_shell_pane(&class_name(*hwnd))
     });
     windows
 }
 
-/// Whether the layered window `hwnd` is blended at nothing: all of it is
-/// clear. One that draws its own alpha per pixel can't be asked, and
+/// Whether `hwnd` is a layered window blended at nothing: all of it is
+/// clear, and there is nothing of it to be under (KD-419, the Island's
+/// rule only). One that draws its own alpha per pixel can't be asked, and
 /// counts as something to see.
-fn wholly_clear(hwnd: HWND) -> bool {
+pub fn wholly_clear(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
     let mut key = COLORREF::default();
     let mut alpha = u8::MAX;
     let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();

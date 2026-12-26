@@ -732,6 +732,11 @@ pub(crate) fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     windows::windows_in_the_way(own_pid)
 }
 
+/// Whether nothing of `hwnd` can be seen (see `windows::wholly_clear`).
+pub(crate) fn wholly_clear(hwnd: HWND) -> bool {
+    windows::wholly_clear(hwnd)
+}
+
 /// Whether `hwnd` is one of Windows' own panes (see
 /// `windows::is_shell_pane_window`).
 pub(crate) fn is_shell_pane_window(hwnd: HWND) -> bool {

@@ -13,11 +13,16 @@
 //!   and the page says something lasting is live. A window the user drags
 //!   or sizes counts once it is let go.
 //! - **Brought by hand.** A strip at the screen's top edge, 2 px high and
-//!   200 wide above the Island, takes the pointer only while the Island is
-//!   away with something live: the pointer resting there 250 ms brings
-//!   the Island, crossing it brings nothing. With the dock on the top edge
-//!   there is no strip, and the Island comes when the dock comes. F6 brings
-//!   it too.
+//!   200 wide above the Island, is there only while the Island is away
+//!   with something live, and it never keeps a press from the window
+//!   under it: at the pointer's first touch it lets go of everything and
+//!   one wait of 250 ms begins. At its end the app looks once: the pointer
+//!   still there and no button pressed, the Island comes; a button was
+//!   pressed, it waits once more; the pointer gone, the strip is back. So
+//!   pushing the pointer to the top and pressing a tab or a title bar
+//!   works as without Kaleo. Nothing polls: each wait is started by the
+//!   pointer being there. With the dock on the top edge there is no strip,
+//!   and the Island comes when the dock comes. F6 brings it too.
 //!
 //! What it knows goes to the page as `IslandWay`, each time it changes.
 //! The Island's window is shown and hidden as before, on the page's word
@@ -28,16 +33,20 @@
 //! threads of their own and only leave a word for this one.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use kaleo_core::appbar::Rect;
 use kaleo_core::island::{EDGE_REST_MS, Input, IslandMode, Sensor};
 use kaleo_core::win::in_the_way::{self, InTheWay};
 use kaleo_core::win::sensor::PointerSensor;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
+};
 
 use crate::ipc::{IslandChoice, IslandWay};
 
@@ -50,9 +59,6 @@ struct State {
     /// A window is under the compact Island; `None` while nothing watches.
     covered: Option<bool>,
     watch: Option<InTheWay>,
-    /// The strip at the top edge. Made the first time it is needed and
-    /// kept; it covers nothing while it is not.
-    edge: Option<PointerSensor>,
     by: ByHand,
     told: Option<IslandWay>,
 }
@@ -76,10 +82,25 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 
 /// For the strip's sensor, which tells on its own thread.
 static APP: Mutex<Option<AppHandle>> = Mutex::new(None);
-/// The pointer is on the strip.
+/// The strip at the top edge: its sensor, made the first time it is needed
+/// and kept, and where it is wanted now (`None`: nowhere). Held only to
+/// read or to give the sensor a word, never across a wait: its own thread
+/// takes it too, to let go at the pointer's first touch.
+static EDGE: Mutex<Edge> = Mutex::new(Edge {
+    sensor: None,
+    wanted: None,
+});
+/// The pointer is on the strip, or was when it was last looked for.
 static ON_EDGE: AtomicBool = AtomicBool::new(false);
-/// Which visit to the strip this is: a rest that ends counts for its own.
-static VISIT: AtomicU64 = AtomicU64::new(0);
+
+struct Edge {
+    sensor: Option<PointerSensor>,
+    wanted: Option<Rect>,
+}
+
+fn edge<T>(work: impl FnOnce(&mut Edge) -> T) -> T {
+    work(&mut EDGE.lock().unwrap_or_else(PoisonError::into_inner))
+}
 
 /// Keeps the app's handle. Main thread, at start-up.
 pub fn start(app: &AppHandle) {
@@ -252,34 +273,73 @@ fn covered_changed(over: bool) {
     }
 }
 
-/// The strip takes the pointer only while the Island is away with
-/// something live, and never with the dock on the top edge.
+/// The strip is there only while the Island is away with something live,
+/// and never with the dock on the top edge.
 fn strip() {
     let wanted = with(|state| state.watch.is_some() && state.covered == Some(true)) == Some(true);
     let place = crate::island::edge_strip().filter(|_| wanted);
-    let made = with(|state| state.edge.is_some()) == Some(true);
+    let behind = crate::island::window();
+    let made = edge(|edge| edge.sensor.is_some());
     if place.is_some() && !made {
         match PointerSensor::start(on_edge) {
-            Ok(sensor) => drop(with(|state| state.edge = Some(sensor))),
+            Ok(sensor) => edge(|edge| edge.sensor = Some(sensor)),
             Err(err) => warn!(%err, "island: no strip at the top edge; F6 still brings it"),
         }
     }
-    with(|state| {
-        let Some(sensor) = state.edge.as_mut() else {
+    let news = edge(|edge| {
+        let news = edge.wanted != place;
+        edge.wanted = place;
+        news
+    });
+    if !news {
+        return;
+    }
+    ON_EDGE.store(false, Ordering::SeqCst);
+    EDGE_BROUGHT.store(false, Ordering::SeqCst);
+    with(|state| state.by.edge = false);
+    edge(|edge| {
+        let Some(sensor) = edge.sensor.as_mut() else {
             return;
         };
         match place {
             Some(strip) => {
-                sensor.place(strip, crate::island::window());
+                sensor.place(strip, behind);
                 sensor.cover(&[strip]);
             }
             None => sensor.cover(&[]),
         }
     });
-    if place.is_none() {
-        ON_EDGE.store(false, Ordering::SeqCst);
-        with(|state| state.by.edge = false);
+}
+
+/// Whether the strip takes the pointer (`true`) or lets everything
+/// through. From any thread.
+fn take_pointer(take: bool) {
+    edge(|edge| {
+        let Some(strip) = edge.wanted else {
+            return;
+        };
+        if let Some(sensor) = edge.sensor.as_mut() {
+            sensor.cover(if take {
+                std::slice::from_ref(&strip)
+            } else {
+                &[]
+            });
+        }
+    });
+}
+
+/// Whether a mouse button is down now, or went down since this was last
+/// asked.
+fn pressed() -> bool {
+    let mut pressed = false;
+    // Every button is asked, never only up to the first that was pressed:
+    // each one's "since it was last asked" starts anew with the asking.
+    for button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2] {
+        // SAFETY: a plain read of one key's state.
+        let state = unsafe { GetAsyncKeyState(i32::from(button.0)) };
+        pressed |= state != 0;
     }
+    pressed
 }
 
 /// What the pointer does on the strip. On the sensor's own thread: it
@@ -290,21 +350,59 @@ fn on_edge(input: Input) {
             if ON_EDGE.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let visit = VISIT.fetch_add(1, Ordering::SeqCst) + 1;
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(EDGE_REST_MS));
-                // Still there, on the same visit: it rested.
-                if ON_EDGE.load(Ordering::SeqCst) && VISIT.load(Ordering::SeqCst) == visit {
-                    on_main(|| by_edge(true));
-                }
-            });
+            // Brought by this edge already: the strip stays, to tell when
+            // the pointer leaves.
+            if EDGE_BROUGHT.load(Ordering::SeqCst) {
+                return;
+            }
+            // The first touch: from here on a press goes to the window
+            // under the strip, and one wait begins.
+            take_pointer(false);
+            let _ = pressed();
+            std::thread::spawn(rest);
         }
-        Input::Leave => {
+        // While it lets go, the strip itself reads as left; only a strip
+        // that takes the pointer again says the pointer has gone.
+        Input::Leave if EDGE_BROUGHT.swap(false, Ordering::SeqCst) => {
             ON_EDGE.store(false, Ordering::SeqCst);
             on_main(|| by_edge(false));
         }
         // A finger does not rest; a press there is no call.
         _ => {}
+    }
+}
+
+/// The Island is on screen because the pointer rested on the strip.
+static EDGE_BROUGHT: AtomicBool = AtomicBool::new(false);
+
+/// One wait after the pointer touched the strip, and one look at its end.
+/// A button pressed meanwhile was meant for the window under the strip:
+/// one more wait, with the strip still out of the way. On a thread of its
+/// own, which ends with the look that settles it.
+fn rest() {
+    loop {
+        std::thread::sleep(Duration::from_millis(EDGE_REST_MS));
+        let Some(strip) = edge(|edge| edge.wanted) else {
+            // The strip is no longer wanted at all.
+            ON_EDGE.store(false, Ordering::SeqCst);
+            return;
+        };
+        let (x, y) = kaleo_core::win::popup::pointer();
+        let there = strip.contains(x, y);
+        let pressed = pressed();
+        if there && pressed {
+            continue;
+        }
+        if there {
+            // It rested: the Island comes, and the strip takes the
+            // pointer again so that its leaving is told.
+            EDGE_BROUGHT.store(true, Ordering::SeqCst);
+            on_main(|| by_edge(true));
+        } else {
+            ON_EDGE.store(false, Ordering::SeqCst);
+        }
+        take_pointer(true);
+        return;
     }
 }
 

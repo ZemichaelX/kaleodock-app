@@ -295,14 +295,20 @@ fn stop_timer(state: &mut State) {
 /// Whether a window of another program is over `glass` (physical pixels)
 /// right now: one look, for a watch's owner that must know before the
 /// watch has had its first.
+/// For the Island's place ([`InTheWay::start_at_rest`]), where a wholly
+/// clear window counts for nothing.
 #[must_use]
 pub fn over_now(glass: Rect) -> bool {
-    over(&apps::windows_in_the_way(std::process::id()), glass) > 0
+    over(&apps::windows_in_the_way(std::process::id()), glass, true) > 0
 }
 
-fn over(windows: &[HWND], glass: Rect) -> usize {
+/// How many of `windows` are over `glass`. `seen_only`: a window of which
+/// nothing can be seen is left out (the Island's rule; the dock's is as it
+/// was).
+fn over(windows: &[HWND], glass: Rect, seen_only: bool) -> usize {
     windows
         .iter()
+        .filter(|hwnd| !(seen_only && apps::wholly_clear(**hwnd)))
         // What Windows draws: the plain rectangle has an invisible border,
         // and a maximised window beside the dock would reach over it.
         .filter_map(|hwnd| frame_bounds(*hwnd))
@@ -314,7 +320,7 @@ fn look(state: &mut State) {
     let glass = *state.glass.lock().unwrap_or_else(PoisonError::into_inner);
     let began = Instant::now();
     let windows = apps::windows_in_the_way(std::process::id());
-    let over = over(&windows, glass);
+    let over = over(&windows, glass, state.at_rest);
     if (over > 0) != state.over {
         state.over = over > 0;
         let ms = began.elapsed().as_millis();
