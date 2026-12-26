@@ -238,16 +238,16 @@ pub fn under(place: Rect) -> Option<(isize, Rect)> {
     })
 }
 
-/// Where Windows' `taskbar` is on the screen, while it shows.
+/// Where the window `hwnd` is on the screen, while it shows.
 #[must_use]
-pub fn taskbar_place(taskbar: HWND) -> Option<Rect> {
+pub fn place_of(hwnd: HWND) -> Option<Rect> {
     let mut place = RECT::default();
     // SAFETY: a plain query on a window handle; a stale one is not visible.
-    if !unsafe { IsWindowVisible(taskbar) }.as_bool() {
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
         return None;
     }
     // SAFETY: `place` is a valid out-pointer; Windows checks the handle.
-    unsafe { GetWindowRect(taskbar, &raw mut place) }.ok()?;
+    unsafe { GetWindowRect(hwnd, &raw mut place) }.ok()?;
     Some(from_win(place))
 }
 

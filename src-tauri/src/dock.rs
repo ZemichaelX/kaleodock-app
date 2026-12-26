@@ -956,8 +956,7 @@ impl DockController {
         {
             // Nothing of it is on the screen yet, and it comes without a
             // slide (KD-478).
-            let taskbar = taskbar_guard::windows::primary_taskbar()
-                .and_then(kaleo_core::win::behind::taskbar_place);
+            let taskbar = taskbar_guard::windows::primary_taskbar();
             crate::dock_behind::first_shows(&self.app, taskbar, placed.monitor);
         }
         match &self.appbar {
@@ -1475,10 +1474,12 @@ impl DockController {
                     crate::panel::edit_put_away("the PC is locked");
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
+                crate::dock_behind::screen_dark(&self.app, &crate::dock_behind::LOCKED, locked);
                 crate::widgets::sight_changed(Change::Locked(locked));
             }
             ShellEvent::Display(on) => {
                 crate::recycle::sight_changed(&self.app, Change::Display(on));
+                crate::dock_behind::screen_dark(&self.app, &crate::dock_behind::DISPLAY_OFF, !on);
                 crate::widgets::sight_changed(Change::Display(on));
                 self.display_seen(on);
             }

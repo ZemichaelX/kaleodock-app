@@ -14,7 +14,7 @@
 //!   picture.
 //! - A dock that comes without a slide is read too (KD-478): as Kaleo
 //!   starts, before its window is shown, from beside the taskbar that is
-//!   still there (`kaleo_core::glass::comes::off_the_taskbar`), and the
+//!   still there (`kaleo_core::glass::comes::beside_what_goes`), and the
 //!   watch runs from then on. Once the taskbar has gone, after a change of
 //!   Hide, size, edge or screen, after a full-screen app and once its page
 //!   has drawn again it is read as it shows ([`look_again`]).
@@ -37,16 +37,22 @@ use std::time::Instant;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::glass::beside::Shot;
-use kaleo_core::glass::comes::{Comes, Next, off_the_taskbar};
+use kaleo_core::glass::comes::{Comes, Next, beside_what_goes};
 use kaleo_core::glass::{Behind, Ground, Small, Under};
 use kaleo_core::win::behind::{self, BehindWatch};
-use kaleo_core::win::{monitor, screen};
+use kaleo_core::win::{monitor, screen, starting};
 use tauri::{AppHandle, Manager};
 use tracing::{debug, info};
+use windows::Win32::Foundation::HWND;
 
 /// The dock's glass is away past the edge: what is on the screen at its
 /// place is what is behind it.
 static AWAY: AtomicBool = AtomicBool::new(false);
+
+/// The PC is locked; its display is off. The screen can't be read then, or
+/// not what the user has on it.
+pub static LOCKED: AtomicBool = AtomicBool::new(false);
+pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// The dock's glass, in physical pixels: from the dock itself, since
@@ -74,13 +80,33 @@ pub fn placed(app: &AppHandle, glass: Rect) {
 }
 
 /// The dock is about to be shown for the first time, over Windows'
-/// `taskbar`, on `monitor`: a dock that can lie over windows starts with
-/// the look for what will be behind it.
-pub fn first_shows(app: &AppHandle, taskbar: Option<Rect>, monitor: Rect) {
+/// `taskbar` and the card of a slow start, on `monitor`: a dock that can
+/// lie over windows starts with the look for what will be behind it.
+pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
+    let goes: Vec<Rect> = taskbar
+        .and_then(behind::place_of)
+        .into_iter()
+        .chain(starting::card())
+        .collect();
     // Its page asks for the look as it loads, and the tone thread's first
     // word settles it: nothing is drawn yet that has to change.
-    read(app, off_the_taskbar(PLACE.get(), taskbar, monitor));
+    if let Some(from) = beside_what_goes(PLACE.get(), &goes, monitor) {
+        read(app, from);
+    } else if let Some(under) = behind::under(PLACE.get()) {
+        crate::glass::dock_behind(|_| Behind::Unread(under));
+    }
     watch(app);
+}
+
+/// The PC was locked, or its display went off (`dark`), or is back.
+pub fn screen_dark(app: &AppHandle, why: &AtomicBool, dark: bool) {
+    if why.swap(dark, Ordering::SeqCst) && !dark && !unseen() {
+        look_again(app);
+    }
+}
+
+fn unseen() -> bool {
+    LOCKED.load(Ordering::SeqCst) || DISPLAY_OFF.load(Ordering::SeqCst)
 }
 
 /// The glass begins to slide, out (`hidden`) or back in; `over`: the dock
@@ -196,6 +222,7 @@ fn read(app: &AppHandle, from: Rect) -> bool {
     debug!(
         read,
         window = under.is_some(),
+        moved = (from.left - area.left) + (from.top - area.top),
         news,
         toned,
         ms = started.elapsed().as_secs_f64() * 1000.0,
@@ -271,9 +298,9 @@ fn rang(app: &AppHandle, token: u32) {
     if WATCH.with_borrow(Option::is_none) {
         return;
     }
-    if !crate::dock::in_sight() {
-        // Not drawn yet, or under a full-screen app: it could stay so for
-        // hours, and whatever ends it asks for a read (`look_again`).
+    if unseen() || !crate::dock::in_sight() {
+        // Not drawn yet, under a full-screen app or behind the lock screen:
+        // it could stay so for hours, and whatever ends it asks for a read (`look_again`).
         COMES.with_borrow_mut(Comes::stop);
         return;
     }

@@ -48,6 +48,11 @@
 # Never to Always, the dock gets another size, and another edge. Each time
 # it has the look for that window; at the start before the first frame that
 # is drawn. It had the wallpaper's look until it had been away once.
+# So has a slow start, whose card stands where the dock will be: it is not
+# what the dock is read on. And a dock that nobody could see for a while: a
+# full-screen app had the screen, or its page was drawn again (the memory
+# recycle). It is read once more after that. The slow start and the recycle
+# need the test build (-BenchDir).
 #
 # All of that is about glass, and a dock that starts solid stops the check
 # at once with one line that says so. Last, on purpose, the solid dock
@@ -60,10 +65,12 @@
 # counts them.
 param(
     [Parameter(Mandatory)] [string]$Installer,
+    [string]$BenchDir = '',
     [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'dock-over-windows')
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -322,7 +329,8 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
 
 # KD-478: Kaleo starts, the pointer already at the dock's edge so that it
 # stays, and a window in full size is there before it.
-function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone) {
+$script:movedPast = @{}
+function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, [string]$Program = $script:dock, [string]$Bench = '') {
     Write-Host "== $Case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
     $height = [KaleoCi.Native]::GetSystemMetrics(1)
@@ -336,7 +344,7 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Save-Band "$Case-a-before"
         Send-PointerTo ([int]($width / 2)) ($height - 1)
         $script:lookAt = Get-LogLength
-        $run = Start-Dock $script:dock
+        $run = Start-Dock $Program $Bench
         foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n"; Start-Sleep -Milliseconds 200 }
         Start-Sleep -Milliseconds 2500
         Save-Band "$Case-c-at-rest"
@@ -345,6 +353,15 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
         Assert $read.Success "$Case`: the dock read what is behind it before it was shown"
         if ($read.Success) { Assert ([double]$read.Groups[1].Value -lt 20) "$Case`: the start waited $($read.Groups[1].Value) ms for it (under 20)" }
+        # How far from the dock's place it was read: past the taskbar, and
+        # past the card of a slow start as well.
+        $moved = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bmoved=(-?\d+)')
+        if ($moved.Success) { $script:movedPast[$Case] = [Math]::Abs([int]$moved.Groups[1].Value) }
+        Assert ($script:movedPast[$Case] -gt 0) "$Case`: read $($script:movedPast[$Case]) px from its place, clear of the taskbar"
+        if ($Bench) {
+            if ($log -notmatch 'starting: slow, so a card says so') { Write-NotJudged "$Case`: KD-478, lane 2, the next run of this job: the start showed no card" }
+            else { Assert ($script:movedPast[$Case] -ge $script:movedPast['starts-over-dark-words'] + 30) "$Case`: and clear of the card, $($script:movedPast[$Case]) px against $($script:movedPast['starts-over-dark-words']) without one" }
+        }
         $words = { param($look) $look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
         $drawn = $log.IndexOf('step="drawn_on_screen"')
         $first = [regex]::Matches($log.Substring(0, [Math]::Max(0, $drawn)), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))")
@@ -364,7 +381,7 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
     } finally {
         $script:lookAt = $wasLookAt
         Send-PointerTo 100 60
-        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $script:dock $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 800
     }
@@ -382,6 +399,38 @@ function Test-ChangesOver([string]$Case, [string]$Tone, [scriptblock]$Change, [s
     Assert ($log.Contains($Reads)) "$Case`: what is behind the dock is read"
     $look = Get-LoggedLook
     Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the dock is $Tone, with glass over the words (logged last: $($look.Tone), guard '$($look.Guard)')"
+}
+
+# KD-478: nobody sees the dock for a while. $Hide begins that, and gives
+# $Show what it needs to end it once the log has $Began. After $Ended what is
+# behind the dock is read, and the look is the window's again.
+function Test-Unseen([string]$Case, [string]$Tone, [scriptblock]$Hide, [scriptblock]$Show, [string]$Began, [string]$Ended) {
+    Write-Host "== $Case"
+    $at = Get-LogLength
+    $reads = 'dock: read (the window behind it while it shows|what is behind it before it comes in)'
+    try {
+        $what = & $Hide
+        try {
+            Wait-Until -TimeoutMs 30000 -What "'$Began'" -Condition { (Read-LogSince $at).Contains($Began) } | Out-Null
+            # Longer than any read waits.
+            Start-Sleep -Milliseconds 2500
+        } finally { & $Show $what }
+        Wait-Until -TimeoutMs 30000 -What "'$Ended'" -Condition { (Read-LogSince $at).Contains($Ended) } | Out-Null
+        Start-Sleep -Milliseconds 3000
+        Save-Band $Case
+        $log = [string](Read-LogSince $at)
+        @($log -split "`n" | Where-Object { $_ -match "$reads|glass: the dock's look|a full-screen app opened or closed|memory: (recycled|the dock page)|dock: (hidden|revealed)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $from = $log.IndexOf($Began); $to = $log.IndexOf($Ended)
+        # The recycle says that it is done after the page has drawn again.
+        if ($to -gt $from) { Assert ($log.Substring($from, $to - $from) -notmatch $reads) "$Case`: nothing is read while nobody sees the dock" }
+        Assert ($log.Substring($to) -match $reads) "$Case`: what is behind the dock is read after it"
+        $look = Get-LoggedLook
+        Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the dock is $Tone, with glass over the words (logged last: $($look.Tone), guard '$($look.Guard)')"
+    } catch { Assert $false "$Case`: $($_.Exception.Message)" }
+}
+function Send-Bench([string]$Name) {
+    $handle = [Threading.EventWaitHandle]::OpenExisting("Local\$Name")
+    try { [void]$handle.Set() } finally { $handle.Dispose() }
 }
 
 # What is behind the dock in one case, and what the dock has to be there.
@@ -695,6 +744,7 @@ try {
         Start-Sleep -Milliseconds 1000
         Test-ChangesOver 'changes-never-to-always' 'Dark' { param($settings) $settings.dock.hide = 'always' }
         Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 'S' }
+        Test-Unseen 'unseen-full-screen' 'Dark' { Start-FullWindow } { param($full) Stop-FullWindow $full } 'a full-screen app opened or closed open=true' 'a full-screen app opened or closed open=false'
         Test-ChangesOver 'changes-edge' 'Dark' { param($settings) $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue 'top' -Force } 'dock: read what is behind it before it comes in'
     } finally {
         Send-PointerTo 100 60
@@ -703,6 +753,26 @@ try {
     Stop-Dock $dock $run.Process
     $run = $null
     Edit-Settings { param($settings) $settings.dock.size = 'M'; $settings.dock.edge = 'bottom' }
+    if ($BenchDir) {
+        $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+        Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
+        $window = Open-ColourWindow $dark $darkInk
+        try {
+            Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+            $script:lookAt = Get-LogLength
+            $run = Start-Dock $testBuild 'renderer-limit,recycle-now'
+            Start-Sleep -Seconds 8
+            Test-Unseen 'unseen-page-drawn-again' 'Dark' { Send-Bench 'KaleoBenchRecycle' } { Send-Bench 'KaleoBenchUnlock' } 'memory: recycled page process' 'memory: the dock page drew again'
+            Stop-Dock $testBuild $run.Process
+            $run = $null
+        } finally {
+            Send-PointerTo 100 60
+            if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+            if ($run) { try { Stop-Dock $testBuild $run.Process } catch { Assert $false "the test build: $($_.Exception.Message)" }; $run = $null }
+        }
+    } else {
+        Write-NotJudged 'starts-slowly-over-dark-words and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
+    }
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
