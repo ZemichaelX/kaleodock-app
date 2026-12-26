@@ -856,3 +856,10 @@ On 33dcbd6a: **51 green, 2 red, 5 skipped.** Both reds are known and have a mend
 - The last job, 5.5 hours at rest without restarts (160302005618), is green: 81.0 MB of Task Manager's Memory at most (limit 150), +5.7 MB of private bytes from minute 15 to 330 (limit +10), no crash, no stall. With restarts it was +1.5 MB, so the restart takes that growth away.
 - Green doesn't close what is NOT JUDGED: KD-337, 357 (line 73), 359, 360 (74), 366 (76), 369 (77), 373 (78), 375, 378 (15, 28, 77), 386 (79 until its mend has run), 389 (80), 390 (81).
 - **The seven are ready as one batch:** a6c0bf9f (`claude/land-mends7-1798256102`), tree fd408ac1, a fast-forward from `next` 33dcbd6a. It holds #413 to #417, #419 and #420 at the heads read here, #418 isn't in it. Against 9232f258 only four files of test scripts differ, the app is the same. The tree is the one merged here on its own. One push starts every job these need; no dispatch on top.
+
+## THE ORCHESTRATOR'S WORD, 26 December, 08:40
+
+- a6c0bf9f is on `next`, run [51903778429](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51903778429), started 08:35 by the push. It is the build for the owner's PC, in place of 33dcbd6a.
+- #418 has its Design run: [51903775679](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51903775679) on 57ad3d1f. If it is green, it lands with what the PC test brings.
+- Both reds of 51843048295 are read the same way by the orchestrator.
+- [real-pc-list.md](real-pc-list.md) has the walk of 45 minutes at its top.

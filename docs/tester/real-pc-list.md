@@ -13,17 +13,63 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 
 | Name | What it is |
 | --- | --- |
-| **A** | The CI installer of the full run on `next` that starts in the night of 25 to 26 December. It takes the place of the second wave's, 7a367518. It is 33dcbd6a, run [51843048295](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51843048295) |
+| **A** | The CI installer of `next` at a6c0bf9f (the orchestrator, 26 December 08:40), with the mends of End task and Alt+Tab in it. Run [51903778429](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51903778429). It takes the place of 33dcbd6a |
 | **B** | A release build with the license, GitHub and Netlify keys in it |
 | **C** | B, plus a newer version of it to update to |
 
 A CI installer takes no license key and shows no update row, so A can't show those lines.
 
-**Tonight, 25 December, on the wave with #386, #385 and #383 (the orchestrator's choice):** 9, 10, 15, 17, 18's look, 22 to 28, 40, 41, 60, and 73 along the way.
+**Do twice, where time allows:** lines marked **LD** once with Windows in Light and once in Dark, each over a white window, a black window and the wallpaper.
 
-**Do these first, in this order:** 9, 10, 15, 17, 18, 19, 22, 23, 40, 41, 60, 72. They are the ones that can lose a buyer or their taskbar.
+## THE WALK, 26 December: one sitting of 45 minutes
 
-**Do twice:** lines marked **LD** once with Windows in Light and once in Dark, each over a white window, a black window and the wallpaper.
+Build A, a6c0bf9f. Launch blockers first. Nothing in it needs a restart of the PC, sleep, lock, a license key or an administrator. The number in bold is the line in the tables below.
+
+**Before you start**
+
+- Save the owner's own work. Steps 5 and 8 close every open folder window.
+- Write down what is set now: Light or Dark, wallpaper, the dock's position, Kaleo's Alt+Tab, Windows' End task switch. Step 15 puts it back.
+- Pictures of this PC can show private things. They don't go into the repository or into a pull request.
+- Open and keep open: Paint at full size (its white canvas is the white window), Command Prompt at full size (the black window), and a web page full of text.
+- A step that looks wrong: take a picture, write the step's number and go on.
+
+| Step | Line | Minutes | Click | Right is |
+| --- | --- | --- | --- | --- |
+| 1 | **3, 4, 7** | 3 | Quit the old Kaleo from the dock's menu. Start the installer, leave "Run Kaleo Dock" ticked | No question about an administrator. About 30 seconds. The taskbar goes only once the dock is there. Pins, widgets and settings are as before |
+| 2 | **15** Dark | 2 | Windows Settings, Personalisation, Colours: Dark. Paint in front. Right-click the dock's empty glass and leave the menu open for two seconds. Then choose "Enter license key" (it says "License" if this PC has a key). Type nothing. Close it. Once more with Command Prompt in front | Every word easy to read, the grey ones too. No black card, no black menu |
+| 3 | **28** Dark | 4 | Dock's menu: tick "Use Kaleo Dock's Alt+Tab". Press Win+E until 13 folder windows are open. Hold Alt and press Tab all the way round, then with Shift back. Rest the mouse on a card. Open 7 more, so 20, and do it again. Paint in front, then the web page | Kaleo's switcher opens each time, also with 20 windows, never Windows' own. Each window has its picture. The chosen one is whole and in sight, and only that one is lit. Titles and the help line easy to read. What is behind is blurred, not black and not sharp |
+| 4 | **77** Dark | 2 | The web page in front. Dock's menu, "Enter license key", so the window lies over the text. Close it. Then the dock's menu alone, then the Control Center (click Wi-Fi or the volume in the dock) | No letter of the page can be read through the window, the menu or the panel |
+| 5 | **15, 28, 77** Light | 5 | Colours: Light. Steps 2, 3 and 4 again, Alt+Tab with 20 windows only. Then right-click File Explorer in the dock, "Close all windows" (the row has the number in it) | The same. A white window has an edge on the light card |
+| 6 | **73** | 3 | Stay in Light, with a light wallpaper that is dark near the bottom right. Quit Kaleo, start it from Start, look at the dock at once. Start and quit an app with a tray icon three times. Press Alt+1, Alt+5, Alt+0. Then a dark wallpaper: quit and start Kaleo three times and look at the clock's text | The dock is light from the first moment and never turns dark. With each Scene its text changes at once, and Alt+0 brings the old wallpaper back. **Known:** with the dark wallpaper the text may be dark for up to a second first (KD-357, its mend #418 isn't in this build). Write down how many of the three starts, it decides about #418 |
+| 7 | **79** | 2 | Windows Settings, System, For developers (on some versions Advanced): End task on. Open Character Map (in Windows Tools), pin it to the dock, close it. Open it from its pin, right-click it, End task. Then open it from Start and do the same. Not Calculator or Notepad: they come from the Store and start another way, so they'd prove nothing here | Both times it is gone at once |
+| 8 | **80**, and Explorer's part of **10** | 4 | A phone on slow motion, at the bottom edge of the screen. Film Kaleo's start. Then film Task Manager, Windows Explorer, Restart. A screen recorder is too slow for this: it can show the fault, it can't rule it out | Windows' taskbar goes once and doesn't flash up under the dock. After Explorer is back: one bar only, the dock's |
+| 9 | **35** | 2 | An app in the tray that changes its picture (Discord, Teams: mute yourself), and one with a white icon. Then end a harmless tray app in Task Manager | The new picture shows, the white icon is easy to see, the ended one goes |
+| 10 | **60** Light | 3 | Dock's menu, Settings. All ten pages: General, Dock, Scenes, Glass, Widgets, Wallpapers, Smart moments, Keyboard, License, About. Scroll each to its end | The page is off-white, not grey. Switches, wells and links easy to see. Nothing cut |
+| 11 | **75** | 4 | Settings over the web page. Click the web page, right-click the dock's empty glass, Widgets. Ten times. Then with Settings in front: open the dock's menu, Esc. Open the Control Center, Esc. Press Tab | Settings comes to the front at Widgets every time and stays. After Esc it is still in front and Tab moves inside it |
+| 12 | **76** | 2 | Settings, Dock, Position: Top, then Bottom, ten times. Watch the edge the dock leaves | It slides off and comes in at the other edge. No piece of dark glass stays behind for a moment |
+| 13 | **10** | 3 | Dock's menu, "Quit Kaleo Dock". Start it again. Then Task Manager, Kaleo Dock, End task | Windows' taskbar is back both times, in its old place and with its old hide setting |
+| 14 | **22 to 27** Light | 4 | Start Kaleo. Paint in front, then the web page: right-click an app and a tray icon. Rest on an app with one window and with three. Rest on an icon for its name. Search from the dock, type three letters, then nonsense. The clock, the hidden icons. The Control Center: turn the volume and Do not disturb once and back | Soft blur, never sharp text behind text, never black. Every row easy to read. Do not disturb says On or Off. Pictures of the windows are live |
+| 15 | | 2 | Put back what you wrote down at the start. Unpin Character Map | |
+
+**If time runs out,** steps 1 to 12 are the launch blockers. Step 13 is short and about the taskbar, so do it before you stop.
+
+**If there is time left, or a second sitting,** in this order, the words stand in the tables below: 22 to 27 and 60 in Dark (6 minutes), 45 (5), 9 (5), 61 (3), 74 (2), 78 (3), 39 (3), 40 and 41 (15, a real game), 44, 42, 29, 30, 31, 34, 46, 49, 50, 13, 62, 12, 16, 47, 51, 55 without the sound service, 56, 59, 37, 36, 32, 43, 53, 38. Line 14 runs along: look at Task Manager after ten quiet minutes and after an hour. Lines 68 and 69 last, they uninstall Kaleo.
+
+**Not in the walk**
+
+| Who | Lines | Why |
+| --- | --- | --- |
+| **The owner's own hands, on his PC** | 81, 11 | Lock, sleep |
+| | 8, 63, and 73 straight after signing in | Restart |
+| | 17, 18, 19, 20, 21 | His trial or his license |
+| | 33, and the sound service in 55 | Administrator |
+| | 57, 64, 72 | His accounts, his mail, his purchase |
+| **Another build** (B or C, with keys or an update) | 1, 48, 65, 66, 67 | A has neither keys nor updates |
+| **Another PC or a phone** | 2, 6, 52, the desktop half of 54, 70, 71 | A fresh Windows 11, Windows 10, AMD and Intel, a desktop PC, a second PC, a phone |
+| **After launch** | 58 | Decided |
+| **Closed** | 5 | Passed on the test machine |
+
+81, 11, 8 and 73 fit in one go of about eight minutes for the owner: lock and unlock three times, close and open the lid once, restart once.
 
 ## 1. Install
 
@@ -73,7 +119,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 25 | Search from the dock, type, find nothing. **LD** | Same glass, every row easy to read | A | Owner's PC | Lead |
 | 26 | Clock, hidden icons and the "More" menu of a full dock. **LD** | Same glass. Days of the other months still easy to read | A | Owner's PC | Lead |
 | 27 | Control Center. **LD** | Wi-Fi, Bluetooth, volume and brightness are right and work. Do not disturb says On or Off, not a grey "Waiting for Windows" (**KD-349**) | A | Owner's PC | Lead |
-| 28 | Turn on Kaleo's Alt+Tab, hold Alt, press Tab. **LD** | Titles and the help line easy to read over a white window (**KD-344**). A picture of each window (**KD-345**). What is behind the switcher is blurred, not black and not sharp. A white window has an edge on the light card. With the mouse resting on a card, only the chosen one is lit. With 13 windows and with 20, forwards, with Shift, round the end and while typing: the chosen one is whole and in sight, and the help line is there (**KD-358**). With 20 windows it is Kaleo's switcher that opens, not Windows' own: with 18 on the runner Windows' came up instead | A, with #390 | Owner's PC | Lane 3 |
+| 28 | Turn on Kaleo's Alt+Tab, hold Alt, press Tab. **LD** | Titles and the help line easy to read over a white window (**KD-344**). A picture of each window (**KD-345**). What is behind the switcher is blurred, not black and not sharp. A white window has an edge on the light card. With the mouse resting on a card, only the chosen one is lit. With 13 windows and with 20, forwards, with Shift, round the end and while typing: the chosen one is whole and in sight, and the help line is there (**KD-358**). With 20 windows it is Kaleo's switcher that opens, not Windows' own (mended in #414, seen with 18 on the test machine) | A | Owner's PC | Lane 3 |
 | 29 | The bell, with Windows notifications in it | The apps' names and pictures. Clear all empties it | A | Owner's PC | Lane 4 |
 | 30 | A timer that runs out, over a white and a black window | The toast is easy to read. Snooze and Stop work | A | Owner's PC | Lane 4 |
 | 31 | The Island: rest on it, open it, click beside it | It grows smoothly. A click beside it reaches the window behind | A | Owner's PC | Lane 4 |
@@ -96,7 +142,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 76 | Settings, Dock: change Position from Bottom to Top and back, ten times, and watch the edge the dock leaves | The dock slides off and comes in on the other edge. No piece of its dark glass stays on the old edge for a moment (**KD-366**). Another open window may shift by itself: that is Windows | A | Owner's PC | Lane 2 |
 | 77 | Open a web page full of text. Dock menu, "Enter license key", so the window lies over the text. Then the dock's menu and the Control Center over the same page. **LD** | What is behind is blurred. No letter of the page can be read through the license window, a menu or a panel (**KD-369**) | A | Owner's PC | Lane 5 |
 | 78 | Make a copy of a picture your wallpaper, then delete that file. With no Scene used yet, press Alt+4. In the toast press Go back, then press Alt+6 | The toast is there at once with its words and buttons. Go back brings the Desktop back. At Alt+6 it asks about the wallpaper once more, without Go back (**KD-373**) | A | Owner's PC, and the next run's A Scene's wallpaper | Lane 5 |
-| 79 | Windows Settings, System, For developers: End task on. Open Notepad from its pin on the dock, type a letter, right-click it, End task. Then the same with Notepad opened from Start | Both times Notepad is gone at once (**KD-386**). As built now, the first may do nothing | the first build with KD-386's mend | Owner's PC | Lead |
+| 79 | Windows Settings, System, For developers: End task on. Open Character Map from its pin on the dock, right-click it, End task. Then the same with it opened from Start | Both times it is gone at once (**KD-386**, mended in #416). | A | Owner's PC | Lead |
 | 80 | Film the bottom edge of the screen in slow motion while Kaleo starts, then again as Explorer starts anew (Task Manager, Windows Explorer, Restart) | Once Windows' taskbar has gone it doesn't flash up again under the dock (**KD-389**: Windows shows it up to five times in 30 ms and the dock hides it each time; no picture shows it) | A | Owner's PC | Lead |
 | 81 | Windows+L with Kaleo running, wait two minutes, unlock and right-click an empty place on the dock at once. Then click the desktop. Three times | The dock's menu opens at the first right-click and closes at the click (**KD-390**: Kaleo restarts its page while the screen is locked, and in a test one menu near such a restart was missed) | A | Owner's PC | Lane 2 |
 | 40 | A real game, borderless and then exclusive | Nothing of Kaleo over it, also after Alt+Tab out and back. The dock is back when it closes | A | Owner's PC | Lane 4 |
