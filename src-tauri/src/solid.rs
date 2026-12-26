@@ -143,6 +143,7 @@ pub fn settings_changed(app: &AppHandle) {
     }
     info!(solid, "transparency effects changed: {}", describe(why));
     crate::ipc::solid_changed(app, now());
+    crate::desktop_names::ask(app);
     crate::popups::effects_changed();
     if solid {
         // What is open turns solid in place and takes the dock's tone, as
@@ -152,6 +153,7 @@ pub fn settings_changed(app: &AppHandle) {
         let look = crate::ipc::GlassLook {
             dark: crate::tone::current().is_dark(),
             guard: 0,
+            help: 0,
         };
         crate::menu::retone(look);
         crate::preview::retone(look);
