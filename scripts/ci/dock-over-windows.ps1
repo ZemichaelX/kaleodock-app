@@ -37,6 +37,13 @@
 #
 # Then Hide on Never, the dark window open: nothing is read at all.
 #
+# All of that is about glass, and a dock that starts solid stops the check
+# at once with one line that says so. Last, on purpose, the solid dock
+# (transparency effects off, or no blur drawn here): it keeps the
+# wallpaper's ink whatever window is behind it, Light on the light wallpaper
+# over the dark window and Dark on a dark wallpaper over the light one,
+# reads in it, takes no guard and lets nothing through.
+#
 # A case that can't be judged says NOT JUDGED, never ok; the last line
 # counts them.
 param(
@@ -115,8 +122,8 @@ function Write-Shots {
     }
 }
 
-function New-PlainWallpaper([string]$Colour) {
-    $path = Join-Path $OutDir 'wallpaper-plain-light.bmp'
+function New-PlainWallpaper([string]$Colour, [string]$Name = 'light') {
+    $path = Join-Path $OutDir "wallpaper-plain-$Name.bmp"
     $bitmap = New-Object Drawing.Bitmap 1920, 1080
     $g = [Drawing.Graphics]::FromImage($bitmap)
     $g.Clear([Drawing.ColorTranslator]::FromHtml($Colour))
@@ -127,6 +134,14 @@ function New-PlainWallpaper([string]$Colour) {
 }
 # SPI_SETDESKWALLPAPER, saved and broadcast, as Settings does.
 function Set-Wallpaper([string]$Path) { [void][KaleoCi.OverWindows]::SystemParametersInfoW(0x0014, 0, $Path, 3) }
+
+# Windows' transparency effects, as the setting stands: every dock here
+# starts after it is set, so nobody has to be told. $null: not there.
+$script:personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+function Set-Transparency($Value) {
+    if ($null -eq $Value) { Remove-ItemProperty -Path $script:personalize -Name EnableTransparency -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty -Path $script:personalize -Name EnableTransparency -Value ([int]$Value) -Type DWord }
+}
 
 function Get-Dock { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
 function Test-DockAway { [KaleoCi.OverWindows]::ClipDepth((Get-Dock)) -in 1, 2 }
@@ -230,7 +245,7 @@ function Get-LoggedLook {
 # 'yes' (something to read behind: glass), 'no' (flat: none for that),
 # 'picture' (Frost draws the wallpaper: nothing shows through) or 'maybe'
 # (the desktop's icons: only said to be under the glass if the dock found
-# them).
+# them) or 'solid' (the dock is a solid card: nothing shows through at all).
 function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, [string]$Words) {
     Write-Host "== $Case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
@@ -257,7 +272,9 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
             return
         }
         foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n" }
-        Write-NotJudged "$Case`: KD-404, lane 4, real PC list: the ink in the very first frames of the slide. Shown in the pictures $Case-b-first-moment-1 to 3, judged by no number here"
+        # A solid dock's ink is the same whatever is behind it: there is
+        # no new one that could come late.
+        if ($Words -ne 'solid') { Write-NotJudged "$Case`: KD-404, lane 4, real PC list: the ink in the very first frames of the slide. Shown in the pictures $Case-b-first-moment-1 to 3, judged by no number here" }
         try {
             Wait-Until -TimeoutMs 8000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
         } catch {
@@ -269,7 +286,8 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         $log = [string](Read-LogSince $at)
         @($log -split "`n" | Where-Object { $_ -match "dock: read what is behind|glass: the dock's look|another window is behind" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
-        Assert $read.Success "$Case`: the dock read what is behind it before it came in"
+        # A solid dock has no need of the read, so it may go without.
+        if ($Words -ne 'solid') { Assert $read.Success "$Case`: the dock read what is behind it before it came in" }
         if ($read.Success) {
             $ms = [double]$read.Groups[1].Value
             Assert ($ms -lt 100) "$Case`: the read held the dock's reveal for $ms ms (under 100; a stall is 250)"
@@ -278,6 +296,7 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         Assert ($look.Tone -eq $Tone) "$Case`: the dock's look is $Tone (logged last: $($look.Tone), guard '$($look.Guard)')"
         switch ($Words) {
             'yes' { Assert ($look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: with words behind it the dock has glass (guard '$($look.Guard)')" }
+            'solid' { Assert ($look.Guard -eq '') "$Case`: a solid dock has no guard (guard '$($look.Guard)')" }
             'no' { Assert ($look.Guard -eq '') "$Case`: with nothing to read behind it the dock has no more glass (guard '$($look.Guard)')" }
         }
         Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
@@ -294,11 +313,15 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
             } else {
                 Write-NotJudged "$Case`: KD-411, lane 4, real PC list: the names of the desktop's icons through the dock. The dock took no glass, and nothing here says whether a name was under it: see $Case-a-behind and $Case-c-at-rest"
             }
-        } elseif ($Words -in 'yes', 'picture') {
+        } elseif ($Words -in 'yes', 'picture', 'solid') {
             if ($null -eq $before -or $null -eq $after) {
                 Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: the glass was not found (before: '$before', after: '$after')"
             } elseif ($before -lt 4.5) {
-                Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: before the dock came in they had only $before to 1 there, so no words crossed it"
+                Assert $false "$Case`: the check itself: words cross the glass's margin before the dock comes in (they had $before to 1 there, 4.5 or more is needed)"
+            } elseif ($Words -eq 'solid') {
+                # The card's own shading, measured in run 51932711557: 1.06
+                # at most in Light.
+                Assert ($after -lt 1.2) "$Case`: the words behind had $before to 1 in the card's margin and nothing of them shows on it ($after to 1, under 1.2)"
             } else {
                 Assert ($after -lt 3) "$Case`: the words behind had $before to 1 in the glass's margin and have $after to 1 through the dock (under 3)"
             }
@@ -310,8 +333,9 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
     }
 }
 
-# A dock in one glass style and one way of hiding, started fresh.
-function Start-Styled([string]$Style, [string]$Hide) {
+# A dock in one glass style and one way of hiding, started fresh, as glass
+# or as the solid card; if it is not what was asked for, the check stops.
+function Start-Styled([string]$Style, [string]$Hide, [switch]$Solid) {
     Edit-Settings {
         param($settings)
         $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Hide -Force
@@ -322,6 +346,12 @@ function Start-Styled([string]$Style, [string]$Hide) {
     $run = Start-Dock $script:dock
     # Past start-up, whose first hide waits 1.5 s, and the first look.
     Start-Sleep -Seconds 4
+    $want = if ($Solid) { 'solid' } else { 'glass' }
+    $said = @((Read-LogSince $script:lookAt) -split "`n" | Where-Object { $_ -match 'transparency effects.*surfaces (solid|glass)' }) | Select-Object -Last 1
+    if ($said -notmatch "surfaces $want\b") {
+        $script:run = $run
+        throw "the dock has to start $want here, and says: '$("$said".Trim())'. Nothing after this is judged"
+    }
     return $run
 }
 
@@ -342,6 +372,7 @@ $env:KALEO_LOG = 'debug'
 # blur, as the design shots ask for it; the dock itself has no blur of
 # Windows' to lose.
 $env:KALEO_BLUR = 'off'
+$wasTransparency = (Get-ItemProperty -Path $script:personalize -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency
 $dark = '#18181C'; $darkInk = '#ECECF0'
 $light = '#FAFAF8'; $lightInk = '#1C1C20'
 try {
@@ -366,6 +397,7 @@ try {
         $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $widgets -Force
     }
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    Set-Transparency 1
     # Files on the desktop, so that icons with names stand on it; whether
     # one lies under the dock is Windows' own arrangement.
     $made = 1..14 | ForEach-Object {
@@ -407,6 +439,21 @@ try {
     } finally {
         if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
     }
+    Stop-Dock $dock $run.Process
+    $run = $null
+    # The solid dock, as it is on a PC without a graphics card or with
+    # transparency effects off.
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Set-Transparency 0
+    $run = Start-Styled 'clear' 'always' -Solid
+    Test-Over 'solid-light-dark-words' $dark $darkInk 'Light' 'solid'
+    Stop-Dock $dock $run.Process
+    $run = $null
+    Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+    $run = Start-Styled 'clear' 'always' -Solid
+    Test-Over 'solid-dark-light-words' $light $lightInk 'Dark' 'solid'
+    Stop-Dock $dock $run.Process
+    $run = $null
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
@@ -414,6 +461,7 @@ try {
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  the dock did not quit: $($_.Exception.Message)" } }
     if ($null -ne $wasSettings) { Set-Content -Path $settingsFile -Value $wasSettings -Encoding utf8NoBOM -NoNewline }
     if ($wasWallpaper) { Set-Wallpaper $wasWallpaper }
+    Set-Transparency $wasTransparency
     $made | Where-Object { Test-Path $_ } | Remove-Item -Force -ErrorAction SilentlyContinue
     Write-Shots
 }
