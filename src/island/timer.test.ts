@@ -15,6 +15,7 @@ function timers(focus: Focus | null): FocusTimers {
     entry: () => (focus ? { id: 4, focus } : null),
     addMinute: () => undefined,
     toggle: () => undefined,
+    end: () => undefined,
   };
 }
 

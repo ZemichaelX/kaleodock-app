@@ -72,6 +72,7 @@ import {
   dismissDone,
   doneMinutes,
   doneUntil,
+  endTimer,
   endedSession,
   entry,
   isTimerKey,
@@ -407,7 +408,7 @@ function useTimer(
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(timers, now);
-    return { now, running: found, last: found, done: doneMinutes(now) };
+    return { now, running: found, last: found, over: false, done: doneMinutes(now) };
   });
   // A timer that ran out (the quick one, a Focus round, a break) is told
   // to the core, which posts Kaleo's toast for it. The Island's page is
@@ -433,10 +434,21 @@ function useTimer(
     setState((was) => ({
       now,
       running: found,
-      last: found ?? (was.last ? (entry(timers, was.last.key, now) ?? was.last) : null),
+      // One the user ended is drawn as it was while it fades out.
+      last: found ?? (was.last && !was.over ? (entry(timers, was.last.key, now) ?? was.last) : was.last),
+      over: found === null && was.over,
       done: doneMinutes(now),
     }));
   }, [timers, fixedNow, onEnded]);
+  /** The user has ended timer `key` before its time: it isn't held any longer, and nothing is told. */
+  const forget = useCallback(
+    (key: string) => {
+      if (looked.current?.key === key) looked.current = null;
+      setState((was) => ({ ...was, over: true }));
+      read();
+    },
+    [read],
+  );
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || isTimerKey(event.key)) read();
@@ -446,7 +458,7 @@ function useTimer(
       window.removeEventListener("storage", onStorage);
     };
   }, [read]);
-  const ticking = (state.running !== null || (held && state.last !== null)) && shown;
+  const ticking = (state.running !== null || (held && state.last !== null && !state.over)) && shown;
   useEffect(() => {
     if (!ticking || fixedNow !== undefined) return undefined;
     // Now, then each second: the time it kept while nothing ticked is
@@ -480,7 +492,7 @@ function useTimer(
       window.clearTimeout(timer);
     };
   }, [ends, fixedNow, read]);
-  return { ...state, read };
+  return { ...state, read, forget };
 }
 
 /** The time now, moving each second while `on`: the track's position in the hover level. */
@@ -948,7 +960,7 @@ export function Island({
     : chooseKind({
         charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
         launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
-        timer: (timer.running !== null && aside.shows.timer) || (hold === "timer" && timer.last !== null),
+        timer: (timer.running !== null && aside.shows.timer) || (hold === "timer" && timer.last !== null && !timer.over),
         done: timer.done !== null,
         music: (music.live && aside.shows.music) || (hold === "music" && music.named),
         quiet: sources.quiet && aside.shows.quiet,
@@ -1006,7 +1018,7 @@ export function Island({
   // The panel lists what is live: music with its 30 s of grace, a timer
   // that runs (or the one held), the next event.
   const liveMusic = music.live || (hold === "music" && music.named) ? view : null;
-  const liveTimer = timer.running ?? (hold === "timer" ? timer.last : null);
+  const liveTimer = timer.running ?? (hold === "timer" && !timer.over ? timer.last : null);
   const second = useSecond(
     shown &&
       view?.playing === true &&
@@ -1892,6 +1904,7 @@ export function Island({
 
   const timerId = timing?.key ?? null;
   const readTimer = timer.read;
+  const forgetTimer = timer.forget;
   const sceneCore = controls?.scene;
   const timers = controls?.timers;
   const actions: PanelActions = useMemo(() => {
@@ -1932,6 +1945,13 @@ export function Island({
         : undefined,
       addMinute: act(addMinute),
       toggleTimer: act(toggleTimer),
+      endTimer:
+        timerId !== null && canAct(timers, timerId)
+          ? () => {
+              endTimer(timers, timerId, fixedNow ?? Date.now());
+              forgetTimer(timerId);
+            }
+          : undefined,
       quietOff: controls
         ? () => {
             void controls.quietOff().catch(() => undefined);
@@ -1943,7 +1963,7 @@ export function Island({
           }
         : undefined,
     };
-  }, [controls, sceneCore, timers, timerId, fixedNow, readTimer]);
+  }, [controls, sceneCore, timers, timerId, fixedNow, readTimer, forgetTimer]);
 
   // The Scene the app is in, for the panel's tile: only once Scenes exist.
   const [scene, setScene] = useState<PanelScene | null>(null);

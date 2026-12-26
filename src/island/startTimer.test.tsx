@@ -46,6 +46,7 @@ import {
   addMinute,
   BREAK_MS,
   entry,
+  end,
   FOCUS_MS,
   fresh,
   keyOf,
@@ -66,7 +67,7 @@ import { startSceneTimer } from "./startTimer";
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 // Lane 2's own functions, as the app's core hands them to the Island.
-const timers = { runningEntry, entry, addMinute, toggle };
+const timers = { runningEntry, entry, addMinute, toggle, end };
 
 describe("a Scene's timer", () => {
   let told: string[] = [];

@@ -143,6 +143,12 @@ export function pause(focus: Focus, now: number): Focus {
   return { ...bank(state, now), since: null, left: left(state, now) };
 }
 
+/** Ends the session: back to a first round that waits for Start. The time run counts for today. */
+export function stop(focus: Focus, now: number): Focus {
+  const { day, today } = bank(settle(focus, now), now);
+  return { ...fresh(now), day, today };
+}
+
 /** Ends this phase now, as if its time were up; a paused timer stays paused. */
 export function skip(focus: Focus, now: number): Focus {
   const state = settle(focus, now);
@@ -276,6 +282,12 @@ export function addMinute(id: number, now: number): void {
 export function toggle(id: number, now: number): void {
   const found = entry(id, now);
   if (found) save(id, running(found.focus) ? pause(found.focus, now) : start(found.focus, now));
+}
+
+/** Ends widget `id`'s session (`stop`). */
+export function end(id: number, now: number): void {
+  const found = entry(id, now);
+  if (found) save(id, stop(found.focus, now));
 }
 
 export function save(id: number, focus: Focus): void {

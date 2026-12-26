@@ -8,7 +8,7 @@ Click the Island and it opens to the full panel, 400 wide:
 
 - **Live now**: a card for each live activity, with its controls.
   - Music: cover, title, artist, previous, play or pause, next, the timeline.
-  - Timer: time left, +1 min, pause or resume.
+  - Timer: time left, +1 min, End, pause or resume. End stops the session for good: no toast, and the Focus widget is back at a first round that waits for Start (KD-450; not in the Figma file).
   - Next event: title, when, the place, Join.
 - **Quick tiles**:
   - **Do not disturb**: turns it on or off. It says "On", "Off", or "Waiting for Windows" while Windows hasn't answered.
@@ -18,7 +18,7 @@ Click the Island and it opens to the full panel, 400 wide:
 - A click on a control never opens or closes the panel.
 - With a finger: the first tap opens the hover level, the second the panel.
 
-**The quick timer** is the Island's own. It shows as the Timer state ("9:58", "of 10 min"), with +1 min and pause, like a Focus timer. It keeps going across a restart of the dock. Starting a new one replaces the one before.
+**The quick timer** is the Island's own. It shows as the Timer state ("9:58", "of 10 min"), with +1 min, End and pause, like a Focus timer. It keeps going across a restart of the dock. Starting a new one replaces the one before.
 
 **Timer done**: when the quick timer ends, the Island shows "Timer done" and its length with **Dismiss**, for 10 seconds. It comes before everything but a plug-in or a launch. It has no hover level: its one control is in the pill.
 

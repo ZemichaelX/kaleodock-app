@@ -28,7 +28,7 @@ import type { ShelfCore } from "../shelf/shelfCore";
 import type { PrivacyCore } from "../privacy/privacyCore";
 import type { LanguageCore, LanguageListCore } from "../language/languageCore";
 import type { FocusTimers } from "../island/timer";
-import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
+import { addMinute, end, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note, SessionEnded } from "../notifications/types";
@@ -1444,7 +1444,7 @@ export const tauriToastCore: ToastCore = {
 };
 
 /** The Focus timers as the Island reads and acts on them: lane 2's own functions. */
-const focusTimers: FocusTimers = { runningEntry, entry, addMinute, toggle };
+const focusTimers: FocusTimers = { runningEntry, entry, addMinute, toggle, end };
 
 /** "Next event on the Island", the row in Settings (src/island/NextEventRow.tsx). */
 export const tauriNextEventRowCore: NextEventRowCore = {

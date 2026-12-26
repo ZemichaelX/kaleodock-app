@@ -284,6 +284,16 @@ describe("Island panel", () => {
     expect(panel().getByRole("button", { name: "Timer, 5, 10 or 25 min" })).toBeTruthy();
   });
 
+  it("End on the timer's card takes the quick timer away, and the panel stays (KD-450)", async () => {
+    window.localStorage.setItem(QUICK_KEY, JSON.stringify(quickStart(10, NOW)));
+    const { island } = core();
+    await opened(island);
+    fireEvent.click(panel().getByRole("button", { name: "End timer" }));
+    expect(loadQuick(NOW)).toBeNull();
+    expect(level()).toBe("panel");
+    expect(screen.queryByRole("button", { name: "End timer" })).toBeNull();
+  });
+
   it("a finger's first tap opens the hover level, its second the panel", async () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
