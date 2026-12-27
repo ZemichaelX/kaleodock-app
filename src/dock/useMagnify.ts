@@ -55,6 +55,8 @@ interface Motion {
   drag: DragMotion | null;
   /** Each slot's drag slide, by key, in px. */
   slides: Map<string, Slide>;
+  /** Where the pointer is, in CSS px in the window, while icons slide under it. */
+  at: { x: number; y: number } | null;
 }
 
 /**
@@ -200,13 +202,16 @@ function advance(
  * React render per frame), and stops when every slot is at rest.
  * `vertical`: the dock is on the left or right edge. The list must be the
  * slots' offset parent (positioned). `raise`, when given, is told where
- * the magnified icons are on every frame.
+ * the magnified icons are on every frame. `onRest` is told where the
+ * pointer is once icons slid under it and rest: the browser says nothing of
+ * another one under a pointer that stands still (KD-519).
  */
 export function useMagnify(
   list: RefObject<HTMLElement | null>,
   vertical: boolean,
   enabled: boolean,
   raise: Raise | null = null,
+  onRest: ((x: number, y: number) => void) | null = null,
 ): Magnify {
   const motion = useRef<Motion>({
     pointer: null,
@@ -215,8 +220,13 @@ export function useMagnify(
     last: 0,
     drag: null,
     slides: new Map(),
+    at: null,
   });
   const loop = useRef<(now: number) => boolean>(() => false);
+  const rests = useRef(onRest);
+  useLayoutEffect(() => {
+    rests.current = onRest;
+  }, [onRest]);
 
   // A layout effect, so the loop is in place before the slots' own layout
   // effects ask for the first frame.
@@ -241,10 +251,16 @@ export function useMagnify(
   // block every later run).
   const run = useCallback(() => {
     const state = motion.current;
+    let slid = false;
     const frame = (now: number) => {
       state.frame = null;
-      if (loop.current(now)) state.frame = requestAnimationFrame(frame);
-      else state.last = 0;
+      if (loop.current(now)) {
+        slid = true;
+        state.frame = requestAnimationFrame(frame);
+        return;
+      }
+      state.last = 0;
+      if (slid && state.at && !state.drag) rests.current?.(state.at.x, state.at.y);
     };
     state.frame ??= requestAnimationFrame(frame);
   }, []);
@@ -255,6 +271,7 @@ export function useMagnify(
       if (!enabled || !element) return;
       const box = element.getBoundingClientRect();
       motion.current.pointer = vertical ? event.clientY - box.top : event.clientX - box.left;
+      motion.current.at = { x: event.clientX, y: event.clientY };
       run();
     },
     [enabled, list, run, vertical],
@@ -262,6 +279,7 @@ export function useMagnify(
 
   const onPointerLeave = useCallback(() => {
     motion.current.pointer = null;
+    motion.current.at = null;
     if (enabled) run();
   }, [enabled, run]);
 
