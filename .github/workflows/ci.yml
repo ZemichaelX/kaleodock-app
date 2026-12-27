@@ -1754,6 +1754,70 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  dock-first:
+    name: The dock comes first (no other web view before its first show, the work area changing; catches it on 4f5a632d)
+    needs: windows
+    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # The build before the mend, from that run's artifacts.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      # For the way out: the dock's first show is never passed on.
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      # The build of 27 Dec 2026 before KD-513's mend (4f5a632d, run 52070893997).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: before/installer
+          run-id: 52070893997
+          github-token: ${{ github.token }}
+      - name: The check sees it on 4f5a632d
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem before/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $old -Name '4f5a632d' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect caught -BarAfterMs 0, 300, 600
+          $code = $LASTEXITCODE
+          # That build's stalls are what this step looks for: kept with its
+          # results, and out of the stall check at the end, which judges
+          # this build's.
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs/ui-stalls*.log" -ErrorAction SilentlyContinue | Move-Item -Destination "$env:RUNNER_TEMP/dock-first/4f5a632d/" -Force
+          exit $code
+      - name: This build shows the dock first
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect clean -BenchDir (Resolve-Path bench-build)
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dock-first
+          path: ${{ runner.temp }}/dock-first/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   starting:
     # The measurement build holds the dock back 4 s (`start-slow`), as
     # Windows' own web view does on its first start on a PC.

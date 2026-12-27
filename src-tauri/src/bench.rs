@@ -175,6 +175,11 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `dock-shown-unsaid`: the windows that wait for the dock's first show
+    /// (KD-513) are never told it came, so they come by the way out
+    /// (`kaleo_core::dock_first::WAY_OUT`), as when a dock never shows
+    /// (scripts/ci/dock-first.ps1).
+    pub dock_shown_unsaid: bool,
     /// `slow-notes=MS`: Windows' notifications are a long list made here and
     /// answer this much later, as on the owner's PC (486 to 640 ms every
     /// time, KD-416): the runners have none, and answer at once.
@@ -285,6 +290,7 @@ pub fn parse(spec: &str) -> Scenario {
                 scenario.shell = kaleo_core::cover::ShellState::from_name(name);
             }
             None if part == "memory-normal" => scenario.memory_normal = true,
+            None if part == "dock-shown-unsaid" => scenario.dock_shown_unsaid = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "limit-only" => scenario.limit_only = true,
@@ -476,6 +482,12 @@ pub fn keep_widgets_normal() -> bool {
 
 pub fn no_shadow() -> bool {
     scenario().no_shadow
+}
+
+/// With `dock-shown-unsaid`: the dock's first show isn't passed on to the
+/// windows that wait for it.
+pub fn dock_shown_unsaid() -> bool {
+    scenario().dock_shown_unsaid
 }
 
 pub fn no_flyout() -> bool {
@@ -1431,7 +1443,7 @@ mod tests {
         assert!(parse("renderer-limit,no-patches").no_patches);
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,dock-shown-unsaid,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1461,6 +1473,7 @@ mod tests {
                 island_hang: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
                 recycle_on_lock: true,
+                dock_shown_unsaid: true,
                 suspend_cue: true,
                 preload_differs: true,
                 toast_cue: true,

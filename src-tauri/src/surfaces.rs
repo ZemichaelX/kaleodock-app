@@ -26,6 +26,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use kaleo_core::dock_first::{self, Gate, Hold};
 use kaleo_core::win::frameless;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tracing::{info, warn};
@@ -68,6 +69,82 @@ const RETRY: Duration = Duration::from_millis(50);
 /// while a web view is being made. For anything that may make a window.
 pub fn on_main_when_free<R: Runtime>(app: &AppHandle<R>, task: impl FnOnce() + Send + 'static) {
     queue(app.clone(), Box::new(task), Duration::ZERO);
+}
+
+/// A task waiting for the dock's first show, already holding what it runs on.
+type Kept = Box<dyn FnOnce() + Send>;
+
+/// The windows waiting for the dock's first show (`kaleo_core::dock_first`).
+static DOCK_FIRST: std::sync::Mutex<Gate<Kept>> = std::sync::Mutex::new(Gate::new());
+
+/// As [`on_main_when_free`], but for a window a start makes on its own (the
+/// Island, the widgets on the desktop, a toast): before the dock is first on
+/// screen it waits for that, and then comes after it (KD-513). A window the
+/// user asks for (Settings, the license) doesn't wait: with no dock it can
+/// be all there is.
+pub fn after_dock_shown<R: Runtime>(app: &AppHandle<R>, task: impl FnOnce() + Send + 'static) {
+    let app = app.clone();
+    let send: Kept = Box::new(move || queue(app, Box::new(task), Duration::ZERO));
+    let held = DOCK_FIRST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .hold(send);
+    match held {
+        Hold::Go(send) => send(),
+        Hold::Kept { first: true } => start_way_out(),
+        Hold::Kept { first: false } => {}
+    }
+}
+
+/// The dock is on screen for the first time: what waited for it comes now.
+pub fn dock_shown() {
+    #[cfg(feature = "bench")]
+    if crate::bench::dock_shown_unsaid() {
+        info!("surfaces: the dock is on screen, not said to the windows that wait (bench)");
+        return;
+    }
+    let kept = open_dock_first();
+    if !kept.is_empty() {
+        info!(
+            windows = kept.len(),
+            "surfaces: the dock is on screen; the windows that waited for it follow"
+        );
+    }
+    for send in kept {
+        send();
+    }
+}
+
+fn open_dock_first() -> Vec<Kept> {
+    DOCK_FIRST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .open()
+}
+
+/// A dock that never shows doesn't keep the rest back: after
+/// [`dock_first::WAY_OUT`] they come anyway.
+fn start_way_out() {
+    let spawned = std::thread::Builder::new()
+        .name("dock-first-way-out".into())
+        .spawn(|| {
+            std::thread::sleep(dock_first::WAY_OUT);
+            let kept = open_dock_first();
+            if !kept.is_empty() {
+                warn!(
+                    windows = kept.len(),
+                    after_ms = dock_first::WAY_OUT.as_millis(),
+                    "surfaces: the dock isn't on screen yet; the windows that waited for it come anyway"
+                );
+            }
+            for send in kept {
+                send();
+            }
+        });
+    if let Err(err) = spawned {
+        // No way out: the windows come with the dock's first show alone.
+        warn!(%err, "surfaces: no thread for the way out");
+    }
 }
 
 fn queue<R: Runtime>(app: AppHandle<R>, task: Box<dyn FnOnce() + Send>, after: Duration) {

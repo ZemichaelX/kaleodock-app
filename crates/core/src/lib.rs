@@ -23,6 +23,7 @@ pub mod control;
 pub mod cover;
 pub mod cpu;
 pub mod diagnostics;
+pub mod dock_first;
 pub mod drag_hold;
 pub mod edit;
 pub mod end_task;

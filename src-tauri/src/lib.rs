@@ -279,6 +279,8 @@ fn startup_step(step: StartupStep) {
         #[cfg(windows)]
         {
             kaleo_core::win::hang::first_shown(ms);
+            // The windows that waited for the dock (KD-513).
+            surfaces::dock_shown();
             // The previews' window, then the menus' (preview.rs).
             preview::create_later();
         }

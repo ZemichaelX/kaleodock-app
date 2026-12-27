@@ -428,8 +428,9 @@ pub fn area_changed(area: Rect, glass: Rect, edge: Edge, monitor: Rect, scale: f
         let handle = app.clone();
         // Called from the dock's place, which can run inside another web
         // view's making (Explorer restarting while the popups are made):
-        // never make the window there.
-        crate::surfaces::on_main_when_free(&app, move || {
+        // never make the window there. At a start, not before the dock is
+        // on screen either (KD-513).
+        crate::surfaces::after_dock_shown(&app, move || {
             if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
                 create(&handle);
             }

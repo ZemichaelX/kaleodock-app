@@ -947,9 +947,10 @@ fn refresh() {
 
 /// Makes the window from a main-thread task of its own: a web view made
 /// inside another's creation (the dock's placement can run in one) hangs.
+/// At a start, it comes after the dock is on screen (KD-513).
 fn create_later(app: &AppHandle) {
     let handle = app.clone();
-    crate::surfaces::on_main_when_free(app, move || {
+    crate::surfaces::after_dock_shown(app, move || {
         let made = with(|state| state.hwnd.is_some()).unwrap_or(true);
         if !made {
             create(&handle);

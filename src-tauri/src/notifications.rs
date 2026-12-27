@@ -744,10 +744,10 @@ mod window {
     }
 
     /// Makes the window, never inside another web view's making (see the
-    /// Island's).
+    /// Island's), and at a start not before the dock is on screen (KD-513).
     fn make(app: &AppHandle) {
         let handle = app.clone();
-        crate::surfaces::on_main_when_free(app, move || {
+        crate::surfaces::after_dock_shown(app, move || {
             if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
                 create(&handle);
             }

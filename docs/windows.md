@@ -38,6 +38,19 @@ for its whole life:
 | `WM_STYLECHANGING` | the new style is corrected before it lands | The window library rewrites styles when one of its flags changes; it can't bring the frame back |
 | DWM | non-client rendering off, `ALLOW_NCPAINT` 0, transitions off, corners not rounded, no border colour | The compositor draws no frame, border or show animation either; the content draws its own corners |
 
+At a start the dock comes first (KD-513). The windows a start makes on its
+own (the Island, the widgets on the desktop, a toast) wait until the dock is
+on screen, then come one after another (`surfaces::after_dock_shown`,
+`kaleo_core::dock_first`). Making a web view holds the UI thread until the
+page process has made it, so one made before the dock's first show delays
+it: in a start check's start the widgets' and the Island's took 377 ms of
+it (170 and 207 ms, between the dock's own and its show), and a work-area
+change right after a start once made the Island's in the
+middle of it (738 ms with nothing answering, the dock on screen after
+2133 ms). A dock that never shows keeps them back for 6 s at most. The
+windows the user asks for (Settings, the license) never wait: with no dock
+the license window can be all there is.
+
 The license window alone is more like an app's (`frameless::adopt_as`,
 KD-350): it doesn't stand above the others, so it can be covered, by the
 browser that "Buy a license" opens too. A click on what shows of it brings it
