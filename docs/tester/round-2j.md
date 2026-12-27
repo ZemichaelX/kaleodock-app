@@ -2090,3 +2090,11 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **Taskbar job of tonight's build (161008088631): 38 PASS, nothing failed,** both frozen-Explorer cases judged and passed, the one crash event is the test's own. The job next to TranslucentTB still runs.
 
 **10:12: KD-513's mend read (claude/kd513-1798354674, 92458185).** The Island and the widgets wait until the dock is on the screen, 6 s at most. Right by the code; it was the start's 0.4 s in every start, not only with a changing work area. **One point back to the Lead before it lands:** they are now made just while the taskbar goes. If that holds the dock up, both bars show longer and the look over a window comes later. Asked: wait for the taskbar to have gone, and numbers for both builds.
+
+**10:19: tonight's test build (52065754195), jobs read.**
+- **Both taskbar jobs green:** 38 PASS and, next to TranslucentTB (161008088675), 40 PASS. Frozen Explorer judged and passed in both.
+- **Widgets job red, 5 cases (161012302229):**
+  - Two are KD-482 (Win+M), 6 of 8 rounds; #494 isn't in this build.
+  - **KD-528, new (S3, lane 2):** after Explorer has started again, Win+D makes the widgets' window always on top, 2 of 2 cases. Build B passed both. Guess: the widgets are put next to a window of that kind. What a user sees of it is not known yet; the pictures look right.
+  - One is the check: Windows took nearly 2 s to answer Win+D, and the check looked in the moment before the widgets were there. The picture 0.2 s later is right.
+- **KD-513's rework read (93296d71):** the Island and the widgets wait until the taskbar has gone, one after another. Right by the code. Run 52074058478 measures both builds.
