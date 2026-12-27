@@ -935,7 +935,16 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    Windows' app theme.
 5. The tone goes to every web view as its `prefers-color-scheme`
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
-   scheme), so the CSS is unchanged, and to the native shadow.
+   scheme), so the CSS is unchanged. WebView2 keeps that scheme per profile,
+   and all our windows share one: making a window, or telling one, sets it for
+   every page. So it is always the desk's tone. The dock can have the other
+   tone (over a window, or where its texts can't be read in the desk's), and
+   its page is told that by name with its guard (`GlassView::dock_tone`, set
+   as `data-tone` on the page), as the widgets, the Island, the toast and the
+   popups are. Until 27 December the dock had its tone from the scheme too,
+   and the popups' window, made a second after the start, turned the dock's
+   page to the desk's tone; the read of the window behind it then took a dark
+   window for a light one (KD-478).
 
 **The ink is kept from one start to the next (KD-357).** A run's first read
 of the wallpaper's pixels takes about a second while the web view starts

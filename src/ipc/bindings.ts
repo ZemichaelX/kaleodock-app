@@ -3192,6 +3192,11 @@ export type GlassView = {
 	/**  The user picked the tone. */
 	asked: boolean,
 	/**
+	 *  The dock's own tone, light or dark: the pages' colour scheme is the
+	 *  desk's for all of them (`crate::tone`). Auto until it has one.
+	 */
+	dockTone?: ToneName,
+	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
 	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
 	 *  and the toast (`GlassLook`) say for themselves.
