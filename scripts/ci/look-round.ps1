@@ -795,6 +795,10 @@ function Set-Desk {
     }
     Set-DisplayScale 125
     Start-Sleep -Seconds 3
+    # Explorer goes on telling others of the icons at the scale it began with
+    # (KD-576, run 52161334375). On a PC that signed in at its scale the two
+    # are one; what a scale changed later does is the round's name-room.
+    if (-not $NameRoom) { Restart-Explorer }
     $dpi = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value))
     # GetDpiForSystem says what it was when this script began.
     $script:scale = $dpi / 96
@@ -1918,10 +1922,10 @@ function Test-IslandShape {
                             elseif ($kind -eq 'hovered' -and $shots.track -and $is.Tall[0] -ge $shots.track.Middle - 10 * $script:scale -and $is.Tall[1] -le $shots.track.Middle + 10 * $script:scale) { "the help of the song's own track, no launch red" }
                         if ($is.Edge -gt 12 -and $its) { Write-Host "  $line; NAMED: $its" } elseif ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
                         $bareAlone = Get-Bytes "$script:state-bare-1-alone" $place
-                        $whole, $away, $clean = foreach ($one in "$script:state-$kind", "$script:state-icons-alone", "$script:state-bare-1-alone") { , (Get-Whole $one) }
+                        $whole, $away, $over, $clean = foreach ($one in "$script:state-$kind", "$script:state-icons-alone", "$script:state-$kind-bare-1", "$script:state-bare-1-alone") { , (Get-Whole $one) }
                         $across = [KaleoCi.Native]::GetSystemMetrics(0)
                         $stand = @($shots["$kind faces"] | Where-Object { $_ -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object {
-                                [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $whole $across $_), (Get-Cut $away $across $_)), 2); Picture = [KaleoCi.Bars]::Solid($away, $clean, $across, [int]$_.Left, [int]$_.Top, [int]$_.Right, [int]$_.Bottom) }
+                                [pscustomobject]@{ Name = $_.Name; Stands = Get-Named $whole $away $over $clean $across $_; Picture = [KaleoCi.Bars]::Solid($away, $clean, $across, [int]$_.Left, [int]$_.Top, [int]$_.Right, [int]$_.Bottom) }
                             })
                         if (-not $stand.Count) { Write-NotJudged "BEHIND ${name}: the Island tells Windows of no text (KD-576)" }
                         else {
@@ -2473,7 +2477,7 @@ function Test-WidgetIcons([string]$Walls = 'light,dark', [string]$Sizes = 'three
                         $judged++
                         # A single figure or 'PM' fills its box, and leaves no
                         # ground in it to tell a name by.
-                        $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
+                        $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = Get-Named $there $away $bare $empty $wide $_ } } | Sort-Object Stands -Descending | Select-Object -First 1)
                         $faults = @()
                         if ($is.Edge -gt 12) { $faults += 'edge' }
                         if ($is.Covered -gt 5) { $faults += 'covered' }
@@ -2526,7 +2530,7 @@ function Test-WidgetCases {
         [pscustomobject]@{ Name = $Field.Name; Kind = 'Text'; Left = $Field.Left; Top = [int]($mid - 12 * $script:scale); Right = [int]($Field.Left + 110 * $script:scale); Bottom = [int]($mid + 12 * $script:scale) }
     }
     $press = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Start-Sleep -Milliseconds 900 }
-    $behind = { param($Face, [string]$With, [string]$Without) [Math]::Round([KaleoCi.Bars]::Through((Get-Cut (Get-Whole $With) $wide $Face), (Get-Cut (Get-Whole $Without) $wide $Face)), 2) }
+    $behind = { param($Face, [string]$With, [string]$Bare) Get-Named (Get-Whole $With) (Get-Whole "$With-alone") (Get-Whole $Bare) (Get-Whole "$Bare-alone") $wide $Face }
     foreach ($wall in 'light', 'dark') {
         $name = "widget-cases-$wall-typed"
         Write-Host "::group::$name"
@@ -2581,7 +2585,7 @@ function Test-WidgetCases {
                 foreach ($one in $fields) {
                     $lies = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-$step-alone") $wide $one), (Get-Cut (Get-Whole "$name-bare-alone") $wide $one), 20), 1)
                     if ($lies -lt 2) { Write-NotJudged "$name-$step, $($one.Name): no icon's name lies behind it ($lies % of its place)"; continue }
-                    $stands = & $behind $one "$name-$step" "$name-$step-alone"
+                    $stands = & $behind $one "$name-$step" "$name-bare"
                     $said = "TYPED $name-$step, $($one.Name): what lies behind stands out by $stands (at most 1.3, KD-462), it fills $lies % of the line's place"
                     if ($stands -gt 1.3) { Write-Wrong $said } else { Write-Host "  $said" }
                     $judged++
@@ -2716,7 +2720,7 @@ function Test-WidgetCases {
                     $whole = Get-Whole $at
                     [pscustomobject]@{
                         Ground = [KaleoCi.Bars]::Round($whole, $desk, (Get-Whole "$name-bare"), $empty, $wide, [int]($whole.Length / 4 / $wide), [int]$first.Left, [int]$first.Top, [int]$first.Right, [int]$first.Bottom)
-                        Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $whole $wide $first), (Get-Cut $desk $wide $first)), 2)
+                        Stands = Get-Named $whole $desk (Get-Whole "$name-bare") $empty $wide $first
                     }
                 }
                 $line = "BY HAND $name-${step}: behind '$($first.Name)' $($figures[0].Stands) stands out after $soon ms and $($figures[1].Stands) after 3 s (at most 1.3), round it $($figures[0].Ground) and $($figures[1].Ground) of 255 from the bare glass$(if ($step -eq 'taken') { ' (at most 3 once the icon is gone)' }); Kaleo asked $asks times (KD-462)"
@@ -2833,10 +2837,15 @@ function Test-WidgetCases {
             $faces = @(Get-Faces $title)
             Save-Picture $name
             Save-Without "$name-alone" @($title)
+            Switch-DeskIcons $false
+            Start-Sleep -Seconds 4
+            Save-Picture "$name-bare"
+            Save-Without "$name-bare-alone" @($title)
+            Switch-DeskIcons $true
             foreach ($item in (Read-Settings).widgets.items) {
                 $its = @($faces | Where-Object { $_.Left -ge $item.x * $script:scale - 2 -and $_.Top -ge $item.y * $script:scale - 2 -and $_.Right -le ($item.x + $WidgetDips['M'][0]) * $script:scale + 2 -and $_.Bottom -le ($item.y + $WidgetDips['M'][1]) * $script:scale + 2 })
                 if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
-                $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = & $behind $_ $name "$name-alone" } } | Sort-Object Stands -Descending)
+                $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = & $behind $_ $name "$name-bare" } } | Sort-Object Stands -Descending)
                 $said = "PICKED $name, $($item.kind): behind its texts at most $(if ($loud.Count) { "$($loud[0].Stands) at '$($loud[0].Name)'" } else { 'nothing' }) stands out (1.3, KD-462)"
                 if ($loud.Count -and $loud[0].Stands -gt 1.3) { Write-Wrong $said } else { Write-Host "  $said" }
                 Write-Faces "$name, $($item.kind)" $its $name "$name-alone"
@@ -5635,7 +5644,7 @@ function Test-WidgetNames {
                 try {
                     $is = & $judge $item 'behind'
                     $free = @($is.Boxes | Where-Object Icon -lt 6)
-                    $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
+                    $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = Get-Named $there $away $bare $gone $wide $_ } } | Sort-Object Stands -Descending | Select-Object -First 1)
                     $say = { param($These) if (@($These).Count) { ': ' + (@($These | ForEach-Object { "$($_.Left),$($_.Top) to $($_.Right),$($_.Bottom)" }) -join '; ') } }
                     $alone = @()
                     if ($apart[$item.kind]) {
@@ -5680,7 +5689,7 @@ function Test-WidgetNames {
                     $seen += [pscustomobject]@{
                         Step = $step[0]
                         Ground = [KaleoCi.Bars]::Round($itsPicture, $itsDesk, $bare, $gone, $wide, [int]($itsPicture.Length / 4 / $wide), [int]$first.Left, [int]$first.Top, [int]$first.Right, [int]$first.Bottom)
-                        Behind = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $itsPicture $wide $first), (Get-Cut $itsDesk $wide $first)), 2)
+                        Behind = Get-Named $itsPicture $itsDesk $bare $gone $wide $first
                     }
                 }
                 $other = { param($One, $Two) [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-$One-alone") $wide $label), (Get-Cut (Get-Whole "$name-$Two-alone") $wide $label), 20), 1) }
@@ -7533,6 +7542,11 @@ function Save-Film([object[]]$Frames, [int]$Wide, [int]$High, [string]$Name) {
     } finally { $font.Dispose(); $draw.Dispose(); $sheet.Dispose() }
 }
 # A part of a film's frame, which has half the screen's pixels each way.
+# How far an icon's name stands out behind a text, from four whole pictures:
+# with the surface and without it, over the icons and over the bare desk.
+function Get-Named($There, $Away, $Bare, $Empty, [int]$Wide, $Box) {
+    [Math]::Round([KaleoCi.Bars]::Named($There, $Away, $Bare, $Empty, $Wide, [int]($There.Length / 4 / $Wide), [int]$Box.Left, [int]$Box.Top, [int]$Box.Right, [int]$Box.Bottom), 2)
+}
 function Get-Cut($Pixels, [int]$Wide, $Box) {
     $bytes = [byte[]]::new(($Box.Right - $Box.Left) * ($Box.Bottom - $Box.Top) * 4)
     $row = ($Box.Right - $Box.Left) * 4

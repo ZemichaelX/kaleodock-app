@@ -852,6 +852,79 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// How far an icon's NAME stands out behind a text, 1 where it can't be
+        /// seen and 0 where none lies there. The letters of names are known
+        /// from the desk with and without its icons; a picture of an icon (its
+        /// blocks of 8 pixels, as in Solid) and the text's own letters, known
+        /// from the bare desk, are left out. Each pixel of a name counts by the
+        /// lesser of two: against the same place over the bare desk, so that a
+        /// patch over a bright wallpaper is none, and against what lies right
+        /// beside it, so that a clock's new figure is none (KD-462, KD-576).
+        /// </summary>
+        public static double Named(byte[] there, byte[] away, byte[] bare, byte[] empty, int wide, int high, int left, int top, int right, int bottom)
+        {
+            const int around = 12;
+            int l = Math.Max(0, left - around), t = Math.Max(0, top - around), w = Math.Min(wide, right + around) - l, h = Math.Min(high, bottom + around) - t;
+            left = Math.Max(0, left) - l; right = Math.Min(wide, right) - l; top = Math.Max(0, top) - t; bottom = Math.Min(high, bottom) - t;
+            var off = new int[w * h];
+            var ink = new bool[w * h];
+            var not = new bool[w * h];
+            var now = new double[w * h];
+            var was = new double[w * h];
+            var inner = new System.Collections.Generic.List<double>();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int n = y * w + x, i = ((y + t) * wide + x + l) * 4;
+                    for (int k = 0; k < 3; k++) off[n] = Math.Max(off[n], Math.Abs(away[i + k] - empty[i + k]));
+                    now[n] = 0.2126 * Linear(there[i + 2]) + 0.7152 * Linear(there[i + 1]) + 0.0722 * Linear(there[i]);
+                    was[n] = 0.2126 * Linear(bare[i + 2]) + 0.7152 * Linear(bare[i + 1]) + 0.0722 * Linear(bare[i]);
+                    if (x >= left && x < right && y >= top && y < bottom) inner.Add(was[n]);
+                }
+            if (inner.Count == 0) return 0;
+            inner.Sort();
+            double ground = inner[inner.Count / 2];
+            for (int n = 0; n < ink.Length; n++) ink[n] = To(was[n], ground) > 1.6;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    bool block = x + 8 <= w && y + 8 <= h;
+                    for (int v = y; block && v < y + 8; v++)
+                        for (int u = x; block && u < x + 8; u++) block = off[v * w + u] > 12;
+                    if (block)
+                        for (int v = Math.Max(0, y - 3); v < Math.Min(h, y + 11); v++)
+                            for (int u = Math.Max(0, x - 3); u < Math.Min(w, x + 11); u++) not[v * w + u] = true;
+                    if (ink[y * w + x])
+                        for (int v = Math.Max(0, y - 1); v <= Math.Min(h - 1, y + 1); v++)
+                            for (int u = Math.Max(0, x - 1); u <= Math.Min(w - 1, x + 1); u++) not[v * w + u] = true;
+                }
+            int most = 0;
+            for (int y = top; y < bottom; y++)
+                for (int x = left; x < right; x++)
+                    if (!not[y * w + x]) most = Math.Max(most, off[y * w + x]);
+            double least = Math.Max(24, 0.6 * most);
+            int letters = 0;
+            var stands = new System.Collections.Generic.List<double>();
+            for (int y = top; y < bottom; y++)
+                for (int x = left; x < right; x++)
+                {
+                    int n = y * w + x;
+                    if (not[n] || off[n] < least) continue;
+                    letters++;
+                    var beside = new System.Collections.Generic.List<double>();
+                    for (int v = Math.Max(0, y - 3); v <= Math.Min(h - 1, y + 3); v++)
+                        for (int u = Math.Max(0, x - 3); u <= Math.Min(w - 1, x + 3); u++)
+                            if (off[v * w + u] <= 12) beside.Add(now[v * w + u]);
+                    if (beside.Count < 4) continue;
+                    beside.Sort();
+                    stands.Add(Math.Min(To(now[n], was[n]), To(now[n], beside[beside.Count / 2])));
+                }
+            if (letters < Math.Max(8, inner.Count / 200) || stands.Count < 8) return 0;
+            stands.Sort();
+            return stands[(int)(0.8 * (stands.Count - 1))];
+        }
+
+        /// <summary>
         /// How far from a column the next upright edge is, a panel's rim: one
         /// that nearly every row has from 5 above the text to 5 below. Letters
         /// never fill that height, but a large text beside a small one does:
