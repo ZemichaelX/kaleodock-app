@@ -984,6 +984,7 @@ function Get-AppColumns {
 function Get-Bytes([string]$Name, $Part) {
     $picture = [Drawing.Bitmap]::new((Join-Path $OutDir "$Name.png"))
     try {
+        if ($Part.Left -lt 0 -or $Part.Top -lt 0 -or $Part.Width -lt 1 -or $Part.Height -lt 1 -or $Part.Right -gt $picture.Width -or $Part.Bottom -gt $picture.Height) { throw "$Name is $($picture.Width) x $($picture.Height), and the place asked for, $($Part.Left),$($Part.Top) to $($Part.Right),$($Part.Bottom), is not in it" }
         $lock = $picture.LockBits($Part, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
         $bytes = [byte[]]::new($lock.Stride * $Part.Height)
         [Runtime.InteropServices.Marshal]::Copy($lock.Scan0, $bytes, 0, $bytes.Length)
@@ -3802,8 +3803,11 @@ function Test-RunningRing {
             $tile = { [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match '^Focus' } | Select-Object -First 1 }
             $one = & $tile
             if (-not $one) { throw 'the dock tells of no Focus timer' }
-            $r = $one.Current.BoundingRectangle
-            Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+            # It runs on from the tone before.
+            if ($one.Current.Name -notmatch 'Pause$') {
+                $r = $one.Current.BoundingRectangle
+                Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+            }
             Send-PointerAside
             Start-Sleep -Seconds 110
             $one = & $tile
@@ -3914,7 +3918,9 @@ function Test-AutoClear {
         Write-Host "::group::$on"
         try {
             Set-StartSettings 'auto'
-            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            # On Never a full-size window ends above the dock: over one it has
+            # to come up from the edge.
+            if (-not $ground[1]) { Edit-Settings { param($settings) $settings.dock.hide = 'never' } }
             if ($ground[0] -eq 'grey') { Set-FlatPaper 'own-grey' '#808080' '#808080' 0 }
             else { [KaleoCi.Walls]::Set($(if ($ground[1]) { $script:own.light } else { Copy-Wallpaper $ground[0] "own-clear-$($ground[0])" }), 4) }
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
@@ -3922,8 +3928,12 @@ function Test-AutoClear {
             $start = Get-LogLength
             Start-LookDock
             Start-Sleep -Seconds 6
-            if ($ground[1]) { Open-Words $ground[1] $(if ($ground[1] -eq '#18181C') { '#ECECF0' } else { '#1C1C20' }) "Fieldnote in $($ground[0])"; Start-Sleep -Seconds 4 }
-            Send-PointerAside
+            if ($ground[1]) {
+                Hide-Dock
+                Open-Words $ground[1] $(if ($ground[1] -eq '#18181C') { '#ECECF0' } else { '#1C1C20' }) "Fieldnote in $($ground[0])"
+                Show-Dock
+                Start-Sleep -Seconds 3
+            } else { Send-PointerAside }
             $glass = Get-DockGlassRect
             $boxes = [ordered]@{}
             $boxes['dock'] = @('dock', 'Kaleo Dock', $glass)
@@ -3946,6 +3956,7 @@ function Test-AutoClear {
                     $at = $start
                     if ($key -in 'menu', 'panel') {
                         $title = if ($key -eq 'menu') { 'Kaleo Dock menu' } else { 'Kaleo Dock clock' }
+                        if ($ground[1]) { Show-Dock }
                         $at = Get-LogLength
                         $point = Get-DockPoint $(if ($key -eq 'menu') { '^File Explorer, ' } else { '^\d{1,2}:\d{2}\b' })
                         Send-Click $point[0] $point[1] ($key -eq 'menu')
@@ -5266,9 +5277,9 @@ try {
         Test-Edges
     } elseif ($AutoClear) {
         Test-AutoClear
+        Test-RunningRing
     } elseif ($BellPresses) {
         Test-BellPresses
-        Test-RunningRing
     } elseif ($TenStarts) {
         Test-FirstInk 5 -DockOnly
     } elseif ($StartLabel) {
