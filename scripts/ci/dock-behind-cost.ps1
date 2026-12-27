@@ -66,11 +66,14 @@ function Measure-While([int]$RootId, [scriptblock]$Work) {
     }
     $at = Get-LogLength
     $before = & $used
+    $script:watched = $pids
+    $script:midway = $null
     $threads0 = [KaleoCi.Wakes]::Take($pids)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Work
     $elapsed = $clock.Elapsed.TotalMilliseconds
     $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
+    $late = if ($script:midway) { [KaleoCi.Wakes]::Since($script:midway, $pids) }
     $after = & $used
     $cpu = 0.0
     foreach ($id in $after.Keys) { $cpu += $after[$id] - ($before[$id] ?? 0) }
@@ -81,6 +84,12 @@ function Measure-While([int]$RootId, [scriptblock]$Work) {
         Seconds = [math]::Round($elapsed / 1000, 1)
         CpuPercent = [math]::Round(100 * $cpu / ($elapsed * [Environment]::ProcessorCount), 3)
         WakesPerSecond = [math]::Round((($threads | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 1000), 1)
+        # Of the second half alone: what only follows the start is over by then.
+        LateWakes = if ($late) { [math]::Round((($late | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 2000), 1) }
+        # Which threads they were, the most awake first.
+        Woke = @($threads | Sort-Object Wakes -Descending | Select-Object -First 8 | ForEach-Object {
+                $of = if ($_.Pid -eq $RootId) { 'Kaleo' } else { "web $($_.Pid)" }
+                "$of, $(if ($_.Name) { $_.Name } else { "thread $($_.Tid)" }): $([math]::Round($_.Wakes / ($elapsed / 1000), 2))" })
         MegaCycles = [math]::Round((($threads | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         OwnMegaCycles = [math]::Round((($own | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         Reads = $reads.Count
@@ -174,13 +183,19 @@ try {
         $over = $log -match 'another window is behind it' -or $log -match 'read what is behind it before it comes in.*?window=true'
         $right = $over -and (($name -eq 'with') -eq ($strong -gt 0))
         if (-not $right) { Write-NotJudged "$name the patches: KD-479, lane 2, the next run of this job: the check itself: a window behind the dock $over, $strong texts with a patch" }
-        $idle = Measure-While $run.Process.Id { Start-Sleep -Seconds $IdleSeconds }
+        $idle = Measure-While $run.Process.Id {
+            Start-Sleep -Seconds ([int]($IdleSeconds / 2))
+            $script:midway = [KaleoCi.Wakes]::Take($script:watched)
+            Start-Sleep -Seconds ($IdleSeconds - [int]($IdleSeconds / 2))
+        }
         $typed = Measure-While $run.Process.Id { Send-Typing $TypeSeconds }
         Save-Dock "cost-$name-b-typed"
         foreach ($row in @{ What = 'untouched'; Row = $idle }, @{ What = 'typing'; Row = $typed }) {
             $one = $row.Row
             $one | Add-Member -NotePropertyName Case -NotePropertyValue "$($row.What), $name"
             $rows.Add($one)
+            Write-Host "  $($one.Case): $($one.WakesPerSecond) wakes a second$(if ($null -ne $one.LateWakes) { ", $($one.LateWakes) in the second half" }), most of them by"
+            $one.Woke | ForEach-Object { Write-Host "    $_" }
             if ($one.Ended) { Write-NotJudged "$($one.Case): KD-479, lane 2, the next run of this job: $($one.Ended) of Kaleo's processes ended meanwhile, so their CPU is missing" }
             Assert ($one.CpuPercent -lt 1) "$($one.Case): $($one.CpuPercent) % of the CPU over $($one.Seconds) s, under 1 %"
         }
