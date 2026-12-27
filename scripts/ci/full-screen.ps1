@@ -43,9 +43,12 @@
 # passes only if the check goes red.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$BenchDir,
+    [string]$BenchDir,
     [Parameter(Mandatory)] [string]$OutDir,
-    [ValidateSet('clean', 'caught')] [string]$Expect = 'clean'
+    [ValidateSet('clean', 'caught')] [string]$Expect = 'clean',
+    # Only Win+D over each kind (KD-463), by the installed app: needs no
+    # -BenchDir.
+    [switch]$ShownDesktop
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -173,6 +176,42 @@ public static class Full {
         }, IntPtr.Zero);
         return found;
     }
+    // Whether window `a` is over window `b` in Windows' order.
+    public static bool IsOver(IntPtr a, IntPtr b) {
+        for (IntPtr hwnd = GetTopWindow(IntPtr.Zero); hwnd != IntPtr.Zero; hwnd = GetWindow(hwnd, 2)) {
+            if (hwnd == a) return true;
+            if (hwnd == b) return false;
+        }
+        return false;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Spot at);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint how);
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+    static IntPtr At(int x, int y) { return GetAncestor(WindowFromPoint(new Spot { X = x, Y = y }), 2); }
+    // The way back (KD-463), looked at each ms on a thread of its own, so a
+    // picture taken meanwhile doesn't hold it up: when the window was seen
+    // again at a free place, and when the dock was last seen over it after
+    // that. In ms from Start, -1 for never.
+    public static volatile int Seen, DockLast;
+    static System.Threading.Thread looking;
+    public static void StartBack(IntPtr full, int freeX, int freeY, IntPtr dock, int tileX, int tileY, int ms) {
+        Seen = -1; DockLast = -1;
+        looking = new System.Threading.Thread(() => {
+            timeBeginPeriod(1);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < ms) {
+                if (Seen < 0 && At(freeX, freeY) == full) Seen = (int)clock.ElapsedMilliseconds;
+                if (Seen >= 0 && At(tileX, tileY) == dock) DockLast = (int)clock.ElapsedMilliseconds;
+                System.Threading.Thread.Sleep(1);
+            }
+            timeEndPeriod(1);
+        });
+        looking.IsBackground = true;
+        looking.Start();
+    }
+    public static void EndBack() { looking.Join(); }
     // How many shown top-level windows have this class (File Explorer's
     // folder windows: a click that opened one was taken by the dock).
     public static int Count(string cls) {
@@ -194,6 +233,7 @@ $script:islandDue = $false
 $script:caseFrom = 0
 $script:pointPrints = 0
 $script:shots = 0
+$script:stays = 0
 
 function Note([string]$Line) { Write-Host $Line; $script:notes.Add($Line) }
 function Fail([string]$Line) {
@@ -266,8 +306,8 @@ function Get-TilePoints([string]$Edge) {
 function Start-Full([string]$Kind) {
     $pwsh = (Get-Process -Id $PID).Path
     switch ($Kind) {
-        { $_ -in 'borderless', 'topmost', 'frame' } {
-            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } default { 'opaque' } }
+        { $_ -in 'borderless', 'boxed', 'topmost', 'frame' } {
+            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } 'boxed' { 'boxed' } default { 'opaque' } }
             $process = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', $look
             $script:made = [IntPtr]::Zero
             Wait-Until -TimeoutMs 30000 -What "the $Kind window" -Condition {
@@ -877,8 +917,9 @@ function Test-Resolution([string]$Edge) {
 }
 
 # Half the screen's size, printed in pieces: an artifact can't always be read.
-function Save-Picture([string]$Name) {
-    $all = Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1))
+function Get-Picture { Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1)) }
+function Save-Picture([string]$Name, $Taken = $null) {
+    $all = if ($Taken) { $Taken } else { Get-Picture }
     $half = [Drawing.Bitmap]::new($all, [int]($all.Width / 2), [int]($all.Height / 2))
     $all.Dispose()
     $path = Join-Path $OutDir "$Name.png"
@@ -979,7 +1020,228 @@ function Test-WinD([string]$Kind) {
     Start-Sleep -Milliseconds 800
 }
 
+# KD-463, by the installed app as it is sold: a window over the whole
+# screen, Win+D, and then one thing a user would do. Is the dock there, is a
+# taskbar there, after how long, and what ends it.
+function Send-Combo([byte[]]$Keys) {
+    foreach ($key in $Keys) { [KaleoCi.Full]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 1 } else { 0 }), [UIntPtr]::Zero) }
+    Start-Sleep -Milliseconds 30
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Full]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 3 } else { 2 }), [UIntPtr]::Zero) }
+}
+
+function Get-FrontName {
+    $front = [KaleoCi.Full]::GetForegroundWindow()
+    if ($front -eq [IntPtr]::Zero) { return 'nothing' }
+    $name = (Get-Process -Id ([int][KaleoCi.Full]::PidOf($front)) -ErrorAction SilentlyContinue).ProcessName
+    return "$name ($([KaleoCi.Full]::ClassOf($front)))"
+}
+
+# What of the dock and the taskbar is on the screen now.
+function Get-Bars($Tile) {
+    $dock = (Get-WindowAtPoint $Tile.X $Tile.Y) -eq (Get-DockHwnd)
+    return "$(if ($dock) { 'dock' } else { 'no dock' }), $(if (Test-TaskbarVisible) { 'taskbar' } else { 'no taskbar' })"
+}
+
+# Looks for $Ms, says each change with its time, and returns when the dock
+# came, in ms, or -1.
+function Watch-Bars([string]$What, $Tile, $Clock, [int]$Ms) {
+    $before = ''; $film = @(); $came = -1
+    while ($Clock.ElapsedMilliseconds -lt $Ms) {
+        $now = Get-Bars $Tile
+        $at = [int]$Clock.ElapsedMilliseconds
+        if ($now -ne $before) { $film += "$at ms: $now"; $before = $now }
+        if ($came -lt 0 -and $now -like 'dock*') { $came = $at }
+        Start-Sleep -Milliseconds 10
+    }
+    Note "  ${What}: $($film -join '; '); in front: $(Get-FrontName)"
+    return $came
+}
+
+# Whether the window is over the desktop, by Windows' order: Start lies over
+# both, and a look at one point finds Start.
+function Test-BackOver([IntPtr]$Full) {
+    $desktop = [KaleoCi.Native]::FindWindowW('Progman', [NullString]::Value)
+    return [KaleoCi.Native]::IsWindowVisible($Full) -and -not [KaleoCi.Full]::IsIconic($Full) -and [KaleoCi.Full]::IsOver($Full, $desktop)
+}
+
+# The tile of a dock at rest. One that hides by itself is called out first.
+function Get-RestTile([string]$Hide) {
+    if ($Hide -ne 'always') { return Get-TilePoints 'bottom' }
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    Send-PointerTo ([int]($w / 2)) ($h - 1)
+    $tile = Get-TilePoints 'bottom'
+    Send-PointerTo 100 60
+    Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -ne (Get-DockHwnd) } | Out-Null
+    return $tile
+}
+
+$DockKeys = [byte[]](0x5B, 0x12, 0x44)
+$Acts = @{
+    'the Windows key' = { Send-Combo ([byte[]](0x5B)) }
+    'the dock''s own keys' = { Send-Combo $script:DockKeys }
+    'a click on a widget' = { Send-Click 196 196 }
+    'a click on the bare desktop' = { Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.75)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)) }
+    'the pointer at the lower edge' = { Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1) }
+    'the window ends' = { [void](Stop-Full $script:fullNow $true) }
+}
+
+# The desktop shown over $Full by Win+D: $false where Windows leaves the
+# window over it. With "Always" the dock is away on the bare desktop too, so
+# only what follows says whether it can be had.
+function Show-Desktop([string]$What, [string]$Hide, $Tile, $Full, [int]$Ms) {
+    Send-WinD
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ((& $script:there) -and $clock.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 5 }
+    if (& $script:there) { return $false }
+    $gone = [Diagnostics.Stopwatch]::StartNew()
+    $minimised = [KaleoCi.Full]::IsIconic($Full.Hwnd)
+    Note ("  the desktop is there after {0} ms; Windows {1} the window, style 0x{2:x8}, minimise box {3}" -f $clock.ElapsedMilliseconds, $(if ($minimised) { 'minimised' } else { 'left it under the desktop:' }), [KaleoCi.Full]::StyleOf($Full.Hwnd), (([KaleoCi.Full]::StyleOf($Full.Hwnd) -band 0x20000) -ne 0))
+    $came = Watch-Bars 'on the desktop' $Tile $gone $Ms
+    if ($Hide -eq 'always') { return $true }
+    if ($came -lt 0) { Fail "$What`: on the desktop there is $(Get-Bars $Tile) after $($gone.ElapsedMilliseconds) ms"; if ($script:stays -lt 3) { $script:stays++; Write-Stayed $Tile } }
+    elseif ($came -gt 1000) { Fail "$What`: the dock is there only $came ms after the desktop, the limit is 1000" }
+    elseif ((Get-Bars $Tile) -notlike 'dock*') { Fail "$What`: the dock came after $came ms and did not stay" }
+    else { Pass "$What`: the dock is there $came ms after the desktop" }
+    return $true
+}
+
+# Win+D again, five times: how long the dock lies over the window once that
+# is back, with a picture of that moment.
+function Test-WayBack([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full) {
+    foreach ($round in 1..5) {
+        if ($round -gt 1 -and -not (Show-Desktop "$What, $round of 5" $Hide $Tile $Full 1500)) { Fail "$What, $round of 5: Win+D did not show the desktop"; return }
+        [KaleoCi.Full]::StartBack($Full.Hwnd, $script:freeX, $script:freeY, (Get-DockHwnd), $Tile.X, $Tile.Y, 3000)
+        Send-WinD
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ([KaleoCi.Full]::Seen -lt 0 -and $clock.ElapsedMilliseconds -lt 3000) { [Threading.Thread]::Sleep(0) }
+        $from = $clock.ElapsedMilliseconds
+        $picture = Get-Picture
+        $took = $clock.ElapsedMilliseconds - $from
+        [KaleoCi.Full]::EndBack()
+        Save-Picture "$Shot-back-$round" $picture
+        $seen = [KaleoCi.Full]::Seen; $last = [KaleoCi.Full]::DockLast
+        if ($seen -lt 0) { Fail "$What, $round of 5: the window is not back 3 s after Win+D"; Write-Windows; return }
+        $over = if ($last -lt 0) { 0 } else { $last - $seen }
+        Note "  ${round} of 5: the window was back $seen ms after Win+D, the dock lay over it for $over ms more; the picture was begun $($from - $seen) ms after it was back and took $took ms"
+        if ($over -gt 100) { Fail "$What, $round of 5: the dock lay over the window for $over ms, the limit is 100"; Write-Stayed $Tile }
+        else { Pass "$What, $round of 5: the window is back, and the dock under it after $over ms" }
+        Watch-Full "$What, $round of 5, the window back" $Tile @($Full.Hwnd) 700
+    }
+}
+
+# $false where Windows doesn't put the desktop over this kind of window: the
+# other things a user could do then have nothing to judge.
+function Test-ShownDesktop([string]$Hide, [string]$Kind, [string]$Act, [int]$Number) {
+    $what = "Hide $Hide, $Kind, Win+D, $Act"
+    $shot = "win-d-$Hide-$Kind-$Number"
+    Note "- $what"
+    Send-PointerTo 100 60
+    $script:freeX = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 4); $script:freeY = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+    $tile = Get-RestTile $Hide
+    $script:caseFrom = Get-LogLength
+    $full = Start-Full $Kind
+    if ($null -eq $full) { return $false }
+    $script:fullNow = $full
+    $script:there = { (Get-WindowAtPoint $script:freeX $script:freeY) -eq $script:fullNow.Hwnd }
+    try {
+        Wait-Under $tile $full.Hwnd
+        Start-Sleep -Milliseconds 500
+        Watch-Full "$what, before" $tile @($full.Hwnd) 1000
+        $shown = @(Show-Desktop $what $Hide $tile $full $(if ($Act -like 'left alone*') { 20000 } else { 2500 }))[-1]
+        Save-Picture "$shot-desktop"
+        if (-not $shown) { Skip-Case "$Kind under the shown desktop" 'Windows left the window over the desktop.'; return $false }
+        if ($Act -like 'left alone*') { return $true }
+        if ($Act -eq 'Win+D again') { Test-WayBack $what $shot $Hide $tile $full; return $true }
+
+        $from = Get-LogLength
+        & $Acts[$Act]
+        $after = [Diagnostics.Stopwatch]::StartNew()
+        $came = Watch-Bars "after $Act" $tile $after 4000
+        Save-Picture "$shot-after"
+        $back = Test-BackOver $full.Hwnd
+        $now = Get-Bars $tile
+        Note "  after $Act`: the window is $(if ($back) { 'over the desktop again' } else { 'not back' }); $now"
+        if ($back) { Pass "$what`: the window is back over the desktop" }
+        elseif ($came -lt 0) { Fail "$what`: it brings neither the dock nor the window back" }
+        elseif ($came -gt 1000) { Fail "$what`: the dock is there only after $came ms, the limit is 1000" }
+        elseif ($now -notlike 'dock*') { Fail "$what`: the dock came after $came ms and did not stay" }
+        else { Pass "$what`: the dock is there after $came ms" }
+        (Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'dock: |island|WARN' } | Select-Object -Last 6 | ForEach-Object { Note "    $("$_".Trim())" }
+        if ($Act -eq 'the Windows key') { Send-Combo ([byte[]](0x1B)); Start-Sleep -Milliseconds 500 }
+        return $true
+    } finally {
+        $clock = Stop-Full $full $true
+        if ($Hide -ne 'always') { Assert-Back "$what, the window ended after it" $tile $clock $false }
+        Send-PointerTo 100 60
+        Start-Sleep -Milliseconds 800
+    }
+}
+
+function Test-FinishedInstaller {
+    $dock = Find-InstalledDock
+    $file = Join-Path $script:DataDir 'settings.json'
+    if (-not (Test-Path $file)) {
+        $first = Start-Dock $dock
+        Wait-Until -What 'settings.json' -Condition { Test-Path $file } | Out-Null
+        Stop-Dock $dock $first.Process
+    }
+    $were = Get-Content $file -Raw
+    $settings = $were | ConvertFrom-Json
+    $clock = [pscustomobject]@{ id = 1; kind = 'analogClock'; size = 'L'; x = 24; y = 24 }
+    $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = @($clock) }) -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Milliseconds 1500
+    $all = 'left alone for 20 s', 'Win+D again', 'the Windows key', 'the dock''s own keys', 'a click on a widget', 'a click on the bare desktop', 'the window ends', 'the pointer at the lower edge'
+    $rounds = @(
+        @{ Hide = 'never'; Kinds = [ordered]@{ borderless = $all; boxed = 'left alone for 20 s', 'the window ends', 'Win+D again'; video = 'left alone for 20 s', 'the window ends', 'Win+D again'; topmost = , 'left alone for 20 s' } }
+        @{ Hide = 'inTheWay'; Kinds = [ordered]@{ borderless = 'left alone for 20 s', 'the window ends', 'Win+D again' } }
+        @{ Hide = 'always'; Kinds = [ordered]@{ borderless = 'the pointer at the lower edge', 'the dock''s own keys', 'Win+D again' } }
+    )
+    try {
+        foreach ($round in $rounds) {
+            [void](Set-DockHide $round.Hide)
+            Note "### Win+D over a full-screen app (KD-463), Hide $($round.Hide): the screen is $([KaleoCi.Native]::GetSystemMetrics(0)) x $([KaleoCi.Native]::GetSystemMetrics(1))"
+            $at = Get-LogLength
+            $run = Start-Dock $dock
+            try {
+                $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+                Start-Sleep -Seconds 6
+                $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1
+                if ($said -match 'Ctrl\+Win\+Alt\+D') { $script:DockKeys = [byte[]](0x11, 0x5B, 0x12, 0x44) }
+                foreach ($kind in $round.Kinds.Keys) {
+                    $number = 0
+                    foreach ($act in $round.Kinds[$kind]) {
+                        $number++
+                        $goOn = $true
+                        try { $goOn = @(Test-ShownDesktop $round.Hide $kind $act $number)[-1] } catch { Fail "Hide $($round.Hide), $kind, $act`: $($_.Exception.Message)" }
+                        if ($run.Process.HasExited) { Fail 'the dock ended during the check'; return }
+                        if (-not $goOn) { break }
+                    }
+                }
+            } finally {
+                if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+                if (-not (Test-TaskbarVisible)) { Start-Sleep -Seconds 2 }
+                if (Test-TaskbarVisible) { Pass "Windows' taskbar is back after a quit" } else { Fail "Windows' taskbar is not back after a quit" }
+            }
+        }
+    } finally {
+        Get-Process pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowTitle -match '^Kaleo CI ' } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Set-Content -Path $file -Value $were -Encoding utf8NoBOM -NoNewline
+    }
+}
+
 $null = Install-Dock $Installer
+if ($ShownDesktop) {
+    try { Test-FinishedInstaller } catch { Fail "the check stopped: $_" }
+    $kinds = @($script:unjudged | Select-Object -Unique)
+    Note "Verdict: $($script:failures.Count) failed; $($kinds.Count) kind(s) judged nothing$(if ($kinds) { " ($($kinds -join ', '))" })"
+    foreach ($line in $script:failures) { Write-Host "  red: $line" }
+    if ($script:failures.Count) { exit 1 }
+    exit 0
+}
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 # The half with the fault put back gets no moment of the Island: its two
 # red lines are the dock's, and they are what proves the check sees it.

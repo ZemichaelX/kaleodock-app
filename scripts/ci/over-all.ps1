@@ -11,7 +11,10 @@
 # but it never comes in front, so the window in front stays the same as it
 # comes and goes. 'tool' is a topmost tool window, solid by every other
 # style, as a picker may be.
-param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside', 'tool')] [string]$Look)
+#
+# 'boxed' is 'opaque' with a minimise box in its style: Windows minimises
+# such a window at Win+D and leaves the other under the desktop (KD-463).
+param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside', 'tool', 'boxed')] [string]$Look)
 $ErrorActionPreference = 'Stop'
 # The class below only needs the assembly to compile; this script needs it loaded.
 Add-Type -AssemblyName System.Windows.Forms
@@ -32,7 +35,7 @@ public class OverAll : Form
         StartPosition = FormStartPosition.Manual;
         if (look == "frame") WindowState = FormWindowState.Maximized;
         else Bounds = Screen.PrimaryScreen.Bounds;
-        TopMost = look != "opaque" && look != "cloaked" && look != "frame";
+        TopMost = look != "opaque" && look != "boxed" && look != "cloaked" && look != "frame";
         if (look == "clear") Opacity = 0;
         if (look == "half" || look == "dimmed" || look == "aside") Opacity = 0.5;
     }
@@ -47,6 +50,8 @@ public class OverAll : Form
             if (look == "perPixel") made.ExStyle |= Layered;
             // WS_THICKFRAME, with no caption beside it.
             if (look == "frame") made.Style |= ThickFrame;
+            // WS_MINIMIZEBOX.
+            if (look == "boxed") made.Style |= 0x20000;
             if (look == "aside") made.ExStyle |= NoActivate;
             if (look == "tool") made.ExStyle |= ToolWindow;
             return made;

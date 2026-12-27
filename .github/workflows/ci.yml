@@ -1294,6 +1294,15 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
           exit $LASTEXITCODE
+      # The installed app as it is sold, not the test build: the job was red
+      # so on the build of 27 December (run 52182344160).
+      - name: Win+D over a full-screen app leaves the dock there (KD-463)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/full-screen" -ShownDesktop
+          exit $LASTEXITCODE
       - name: The check sees the dock that never looks whether it is on top (KD-405)
         if: always()
         shell: pwsh
