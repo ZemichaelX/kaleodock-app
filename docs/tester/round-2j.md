@@ -1953,3 +1953,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-520, new (S3, lane 2, first job now, holds the offer of tonight's last build), found by lane 3 by eye:** over a light window full of words, with the pointer among the left icons, the soft patches behind Start and search take a wrong colour: olive or dark blue spots in a grey bar. 7 of 7 such pictures, none with the pointer elsewhere. Likely the colour of a magnified icon. The code is the same in tonight's head. A real PC would show it, by my reading. The small build has no patches.
 - **KD-517, seen on test Windows (Chill in Dark):** after a window came and took the name away, the next icon's name came after 547 and 550 ms, 2 of 2. KD-488 is free of it. The other cases come with tonight's run.
 - **KD-519, new (S4, lane 2, not before the 28th):** a pointer that lands in the gap between two icons and lies still gets no name when an icon slides under it, with or without a window, 4 of 4 for 4 s. One pixel on, the name comes after 537 to 546 ms.
+
+**09:05: KD-520, red first on build B (52065928278, 160989432769), pictures opened. It is on Auto too.**
+- **With the pointer on Start, the patch behind search is wrong in 6 of 6** (Dark, Light, Auto, over a light and a dark page): light blue, brown or cream, 26 to 66 of 255 off the bar. On a middle app 1 of 6, a wrong one that stayed for 2.5 s after the pointer had left Start. On the last app and the clock 0 of 12.
+- **KD-521, new (S4, lane 2, before launch):** while Start is enlarged, search slides about 25 pixels to the right and its patch stays behind, so the sign stands half off it. It has to go along.
+- The check for both now runs in every Scene over both windows.
