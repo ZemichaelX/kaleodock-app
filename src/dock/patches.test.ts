@@ -155,19 +155,46 @@ describe("the patches behind the dock's texts", () => {
   });
 
   // KD-484: on bare glass one can be seen, as it isn't the bar's own colour.
-  it("is a widget's tile and no glow around it where it isn't a whole one", async () => {
-    const { glass, layer, sound } = dock();
-    sound.classList.add("dock-w");
+  it("is the tile and no glow around it where it isn't a whole one", async () => {
+    const { glass, layer, sound, clock } = dock();
+    sound.style.backgroundColor = "rgba(14, 16, 20, 0.2)";
+    clock.style.backgroundColor = "transparent";
     sound.style.borderRadius = "20px";
     const { core, tell } = fake(() => [null, view({ strength: 24 }), view({ strength: 29 }), view({ strength: 43 })]);
     drawPatches(core, glass, layer, false);
     await settled();
-    const [search, tile, clock] = layer.children as HTMLCollectionOf<HTMLElement>;
-    expect([search, tile, clock].map((patch) => patch?.hasAttribute("data-tile"))).toEqual([false, true, false]);
+    const [search, tile, time] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect([search, tile, time].map((patch) => patch?.hasAttribute("data-tile"))).toEqual([false, true, false]);
     expect(tile?.style).toMatchObject({ opacity: "0.29", borderRadius: "20px" });
     tell({ nth: 1, patches: [null, null, view(), null] });
     expect(tile?.dataset).not.toHaveProperty("tile");
     expect(tile?.style.borderRadius).toBe("");
+  });
+
+  // The widgets and the tray are zoomed with the dock's size, and an offset
+  // is in the element's own zoomed px: at S and L their patches lay beside them.
+  it("lies right behind a tile on a dock of another size", async () => {
+    const { glass, layer, search, sound, clock } = dock();
+    const tray = document.createElement("div");
+    glass.append(tray);
+    tray.append(sound, clock);
+    put(tray, 200, 200, 5);
+    const zoomed = (element: HTMLElement, offsetParent: HTMLElement, currentCSSZoom: number) => {
+      Object.defineProperty(element, "offsetParent", { configurable: true, value: offsetParent });
+      Object.defineProperty(element, "currentCSSZoom", { configurable: true, value: currentCSSZoom });
+    };
+    zoomed(search, glass, 1);
+    zoomed(tray, glass, 0.5);
+    zoomed(sound, tray, 0.5);
+    zoomed(clock, tray, 0.5);
+    const { core, said } = fake(() => [null, view(), null, view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [other, patch] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(other?.style).toMatchObject({ left: "60px", width: "44px" });
+    // (200 + 456) / 2, (5 + 11) / 2, and half of 118 by 40.
+    expect(patch?.style).toMatchObject({ left: "328px", top: "8px", width: "59px", height: "20px" });
+    expect(said[0]?.boxes[3]).toEqual([410, 10, 484, 35]);
   });
 
   it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {

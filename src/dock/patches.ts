@@ -6,6 +6,7 @@
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 import type { DockPatches, DockTextKind, DockTexts, PatchView } from "../ipc/bindings";
+import { zoomOf } from "./useWidgetDrag";
 import "./patches.css";
 
 export interface PatchCore {
@@ -49,22 +50,32 @@ interface Place {
 /**
  * Where `element` rests in `glass`, in CSS px. Not where it is drawn: the
  * dock slides, an icon grows and a tile is dragged, and what is behind the
- * resting place is what counts.
+ * resting place is what counts. An offset is in the element's own px, before
+ * its zoom.
  */
 function placeIn(glass: HTMLElement, element: HTMLElement): Place {
   let left = 0;
   let top = 0;
   for (let at: HTMLElement | null = element; at && at !== glass; at = at.offsetParent as HTMLElement | null) {
-    left += at.offsetLeft;
-    top += at.offsetTop;
+    left += at.offsetLeft * zoomOf(at);
+    top += at.offsetTop * zoomOf(at);
     const over = at.offsetParent;
     // An offset is from inside the border.
     if (over && over !== glass) {
-      left += over.clientLeft;
-      top += over.clientTop;
+      left += over.clientLeft * zoomOf(over);
+      top += over.clientTop * zoomOf(over);
     }
   }
-  return { left, top, width: element.offsetWidth, height: element.offsetHeight };
+  const zoom = zoomOf(element);
+  return { left, top, width: element.offsetWidth * zoom, height: element.offsetHeight * zoom };
+}
+
+/** The rounding of the tile `element` as drawn, or null where no tile shows. */
+function tileRound(element: HTMLElement): string | null {
+  const { backgroundColor, borderTopLeftRadius } = getComputedStyle(element);
+  const clear = backgroundColor === "transparent" || backgroundColor.endsWith(", 0)");
+  if (!element.matches(".tile") || clear) return null;
+  return `${String((parseFloat(borderTopLeftRadius) || 0) * zoomOf(element))}px`;
 }
 
 const same = (one: Place | undefined, other: Place) =>
@@ -100,11 +111,11 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
         element.setAttribute("data-backed", "");
       }
       patch.toggleAttribute("data-sign", element.matches(SIGN));
-      // One that is seen, as it isn't the bar's own colour: in a widget's
-      // tile it is the tile's shape and no glow around it.
-      const tile = view.strength < 100 && element.matches(".dock-w");
-      patch.toggleAttribute("data-tile", tile);
-      patch.style.setProperty("border-radius", tile ? getComputedStyle(element).borderRadius : "");
+      // One that is seen, as it isn't the bar's own colour: where a tile is
+      // drawn it has the tile's shape and no glow around it.
+      const round = view.strength < 100 ? tileRound(element) : null;
+      patch.toggleAttribute("data-tile", round !== null);
+      patch.style.setProperty("border-radius", round ?? "");
       const styles = {
         left: `${String(place.left)}px`,
         top: `${String(place.top - view.up / scale)}px`,
