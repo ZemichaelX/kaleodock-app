@@ -1983,3 +1983,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Right there: the widgets' first ink 2 of 2 starts, five starts sound, no dark first frame over the light window any more.
 - Known reds besides: Edit dock 208 ms (KD-487), a low dark window (KD-511). Battery NOT JUDGED.
 - The missing part doesn't go onto this build without a conflict. **No third small build:** the work goes into the follow-up of tonight's build, which has that part.
+
+**09:32: the stopped small build, both taskbar jobs green** (160995542156 plain, 160995542172 beside TranslucentTB). The case with Windows' Explorer frozen was made and passed in both; no stall of the app's window. The build stays stopped.
