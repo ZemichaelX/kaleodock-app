@@ -2105,3 +2105,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-406, memory at rest: go given.** Three times half an hour untouched: no widgets, 21 widgets, 21 widgets with a paused timer, on tonight's installer (52065754195). Over 150 MB is red. The test machine has no graphics card, so the owner's PC has the last word.
 
 **10:20: correction.** I told lane 4 that I had read KD-481's mend (#487 dc1d81eb, as f90280ef) before I had. Read now, no fault found: after a jump of the position Kaleo reads again at 0.3, 1 and 3 s, the same as after a word, and a new test plays the failed case. The changed case in songs.ps1 gives the Island 2.5 s more only where it was seen saying that an app was launched. Without that line it stays red. NOT JUDGED on Windows until the Songs run.
+
+**10:24: two new reds on tonight's build, only with a tone picked against the wallpaper (lane 3's twenty starts, 161011960999; pictures opened by me). The same code is in the next build for the owner's PC.**
+- **KD-529 (S3, unreadable, lane 2, build of the 28th):** a letter without a pill, 2.7 to 1 for Dark on Create, limit 4.5. Lane 3 took it for the input language; it is another program's tray icon without a picture. When the tray's tiles show words, the pill ends at the arrow, and the letter's own square is taken off all the same.
+- **KD-530 (S3, look, lane 2, build of the 28th):** Start stands on a soft dark square (light grey in Light) as soon as an icon's name touches its slot, beside the crisp round of search. The code darkens it for a text that isn't there. Nothing of it on Auto.
+- **KD-531 (S4, after launch):** leaving Night, Do not disturb goes off 3 s and more later; the moon beside the date goes then, and the signs left of it move 13 px.
+- **Correction:** the input language hasn't been measured on tonight's build. "48 of 48 signs" was search, song, arrow, network, time and date. Language and battery are NOT JUDGED until lane 3 has them in.
+- Twenty starts, Dark on Create: 19 of 19 measured are right, 4.7 to 6 to 1, no light tile, no black patch.
