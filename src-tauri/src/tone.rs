@@ -263,10 +263,14 @@ static CHANGED: Mutex<Option<(Change, Instant)>> = Mutex::new(None);
 
 fn mark(change: Change) {
     if let Ok(mut changed) = CHANGED.lock() {
-        // Windows' own word on a change of Kaleo's leaves its times.
+        // Windows' own word on a change of Kaleo's leaves its times, and so
+        // does a Scene after it that changed nothing.
         if matches!(
             (&change, changed.as_ref()),
-            (Change::Windows, Some((Change::Kaleo(Some(_)), _)))
+            (
+                Change::Windows | Change::Kaleo(None),
+                Some((Change::Kaleo(Some(_)), _))
+            )
         ) {
             return;
         }
