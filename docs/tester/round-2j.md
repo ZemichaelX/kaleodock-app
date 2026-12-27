@@ -2088,3 +2088,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Windows' own taskbar is solid, all of it reads.
 - The mend is [#511](https://github.com/ZemichaelX/kaleodock-app/pull/511), read already. It goes into this evening's first build of the 28th. The owner's next build still has the fault.
 - **Taskbar job of tonight's build (161008088631): 38 PASS, nothing failed,** both frozen-Explorer cases judged and passed, the one crash event is the test's own. The job next to TranslucentTB still runs.
+
+**10:12: KD-513's mend read (claude/kd513-1798354674, 92458185).** The Island and the widgets wait until the dock is on the screen, 6 s at most. Right by the code; it was the start's 0.4 s in every start, not only with a changing work area. **One point back to the Lead before it lands:** they are now made just while the taskbar goes. If that holds the dock up, both bars show longer and the look over a window comes later. Asked: wait for the taskbar to have gone, and numbers for both builds.
