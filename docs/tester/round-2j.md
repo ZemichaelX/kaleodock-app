@@ -2590,3 +2590,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **15:55: the second build's full check is green** (54b7995f: 1964 Rust tests, 4355 page tests, release scripts 36 of 36). The 28th's head has begun: ea041b7f = 54b7995f + d47dce06; on my word b80c51e5 and KD-550 fe1ea472 come onto it, with a full check.
 
 **15:57: KD-565, Edit dock at 172 to 242 ms: after launch.** Lane 2 compared steps whose code didn't change between the two builds: they were 30 to 80 percent slower in the later runs too, so the machine is the likely cause. Not shown on one and the same machine. It stays under 250 ms and is looked at in each build's start check. Beside it, also after launch: Edit dock asks for the dock's icons twice.
+
+**15:57: the 28th's head is 3afefc3e** (54b7995f + b80c51e5 + KD-550 fe1ea472; contents compared by me), full check running, no Windows run yet. The Island check's mend for the license window (573a1fc1, [#537](https://github.com/ZemichaelX/kaleodock-app/pull/537), scripts only) is read, right, and comes onto it.
