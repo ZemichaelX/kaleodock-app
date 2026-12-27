@@ -1194,9 +1194,10 @@ jobs:
     # check is seen to go red.
     name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
     needs: windows
-    # Not in a build_only or Windows 10 run: those build, or test the old
-    # shell, and nothing else (run 51607390706 ran it beside a build alone).
-    if: ${{ !inputs.build_only && !inputs.design_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    # Not in a Windows 10 run, which tests the old shell and nothing else,
+    # nor in a build_only one (run 51607390706 ran it beside a build alone)
+    # unless on_desktop asks for the desktop's checks.
+    if: ${{ !inputs.design_only && !inputs.windows10 && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1244,6 +1245,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock whose page misses a pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build comes out for every pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()

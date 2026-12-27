@@ -75,6 +75,11 @@ recorder's say, the hidden dock keeps its edge on top of it, so it still
 comes in there; a dock that is shown stays where it is, so a screenshot
 being picked isn't disturbed.
 
+A pointer that is thrown to the edge and then lies still brings the hidden
+dock out as well as one that moves along it: Windows says where the pointer
+is, and so does the dock's page, and either word is enough (KD-473). Not
+while a mouse button is held, as when a window is dragged past the edge.
+
 Another program can take the dock's place on top away, so the dock looks
 after each ask whether it has it, and asks again. The log says each time
 that it had to, with no window's name in it. `scripts/ci/on-top.ps1` takes
