@@ -116,6 +116,8 @@ param(
     # #548, widgets over icons without boxes: the field you type in, a song
     # that plays, a drag and a tone picked by hand; and processor time.
     [switch]$WidgetCases,
+    [switch]$TypedWords,
+    [switch]$DarkSmall,
     [switch]$WidgetCpu,
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
@@ -2659,11 +2661,77 @@ function Test-TempPlaces {
     } catch { Write-NotJudged "TEMP: $_ (KD-599)" }
     finally { $script:collect = $null; Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
 }
+# KD-600: all 32 small widgets over the dark wallpaper, and twice their window
+# was not there (runs 52159251606 and 52164669979). Three starts in a row, each
+# watched for 40 s; where one is red, half of the widgets, until the one is
+# left that does it.
+function Test-DarkSmall {
+    $title = 'Kaleo Dock widgets'
+    $dip = $WidgetDips['S']
+    $watch = {
+        param([string]$Name, $Kinds, [int]$Seconds)
+        $script:state = $Name
+        Write-Host "::group::$Name"
+        try {
+            $begun = Get-Date
+            [KaleoCi.Walls]::Set($script:own.dark, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $true
+            Set-StartSettings 'auto'
+            Set-Widgets (0..($Kinds.Count - 1) | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $Kinds[$_]; size = 'S'; x = 24 + ($dip[0] + 16) * ($_ % 8); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / 8)) } })
+            Start-LookDock
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $was = ''; $first = -1; $gone = 0; $handles = @{}
+            for ($at = 0; $at -lt $Seconds; $at++) {
+                while ($clock.Elapsed.TotalSeconds -lt $at) { Start-Sleep -Milliseconds 50 }
+                $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+                $shown = $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+                if ($hwnd -ne [IntPtr]::Zero) { $handles["$hwnd"] = $true }
+                if ($shown -and $first -lt 0) { $first = $at }
+                if (-not $shown -and $first -ge 0) { $gone++ }
+                $views = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object Id) -join ' '
+                $says = "$(if ($hwnd -eq [IntPtr]::Zero) { 'no window' } elseif ($shown) { "shown, $hwnd" } else { "there and hidden, $hwnd" }); web view processes $views"
+                if ($says -ne $was) { Write-Host "    second ${at}: $says"; $was = $says }
+            }
+            Save-Picture $Name
+            $log = [string](Read-LogSince $script:startedAt)
+            $right = $first -ge 0 -and $first -le 10 -and -not $gone -and $handles.Count -eq 1
+            $said = "DARK SMALL ${Name}: $($Kinds.Count) small widgets, their window first shown at second $first, gone again for $gone s, $($handles.Count) handle(s) (KD-600)"
+            if ($right) { Write-Host "  $said" } else { Write-Wrong $said }
+            foreach ($one in Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = $begun } -ErrorAction SilentlyContinue) { Write-Host "    Windows, $($one.TimeCreated.ToString('HH:mm:ss')) $($one.ProviderName) $($one.Id): $(("$($one.Message)" -replace '\s+', ' ').Substring(0, [Math]::Min(300, ("$($one.Message)" -replace '\s+', ' ').Length)))" }
+            Write-Host "  Kaleo's whole log of this start:"
+            $log -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host "    $_" }
+            return $right
+        } catch {
+            Write-NotJudged "DARK SMALL ${Name}: $_ (KD-600)"
+            (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host "    $_" }
+            return $false
+        } finally { Reset-Dock; Write-Host '::endgroup::' }
+    }
+    $all = @($WidgetKinds)
+    $red = 0
+    foreach ($n in 1..3) { if (-not @(& $watch "dark-small-$n" $all 40)[-1]) { $red++ } }
+    Write-Host "DARK SMALL: $red of 3 starts with all $($all.Count) red."
+    if (-not $red) { return }
+    # Red now and then: a half counts as clean after as many starts as it took.
+    $tries = if ($red -eq 3) { 1 } else { 3 }
+    while ($all.Count -gt 1) {
+        $half = [int][Math]::Ceiling($all.Count / 2)
+        $found = $null
+        foreach ($part in @(, $all[0..($half - 1)]) + @(, $all[$half..($all.Count - 1)])) {
+            foreach ($n in 1..$tries) { if (-not @(& $watch "dark-small-of-$($part.Count)-$($part[0])-$n" $part 20)[-1]) { $found = $part; break } }
+            if ($found) { break }
+        }
+        if (-not $found) { Write-Host "DARK SMALL: $($all.Count) together are red, neither half alone: $($all -join ', ')"; return }
+        $all = @($found)
+    }
+    Write-Host "DARK SMALL: the one that does it: $($all[0])"
+}
 # KD-462, #548: what the round over icons leaves out. The words typed into a
 # note and a to-do over an icon's name have to read (the core chat,
 # 2026-12-27); a song that plays over documents for ten seconds; a widget
 # dropped on icons, by picture (KD-583); and a tone picked by hand.
-function Test-WidgetCases {
+function Test-WidgetCases([switch]$Typed) {
     $title = 'Kaleo Dock widgets'
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $judged = 0
@@ -2693,7 +2761,9 @@ function Test-WidgetCases {
     }
     $press = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Start-Sleep -Milliseconds 900 }
     $behind = { param($Face, [string]$With, [string]$Bare) Get-Named (Get-Whole $With) (Get-Whole "$With-alone") (Get-Whole $Bare) (Get-Whole "$Bare-alone") $wide $Face }
-    foreach ($wall in 'light', 'dark') {
+    # Alone, Dark comes first: red there in runs 52160330986 and 52166707448,
+    # after Light, so it is the tone or the turn.
+    foreach ($wall in $(if ($Typed) { 'dark', 'light' } else { 'light', 'dark' })) {
         $name = "widget-cases-$wall-typed"
         Write-Host "::group::$name"
         $of += 4
@@ -2730,6 +2800,11 @@ function Test-WidgetCases {
             Start-Sleep -Seconds 1
             Send-IconsMoved
             Start-Sleep -Seconds 2
+            Confirm-Icons $script:startedAt
+            if ($Typed) {
+                Write-Host "  Kaleo's log since this start:"
+                (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match 'desktop icons|widgets: |glass: ' } | Select-Object -Last 45 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+            }
             foreach ($step in 'there', 'typed-on') {
                 if ($step -eq 'typed-on') {
                     # More words, while the name lies there.
@@ -2757,6 +2832,7 @@ function Test-WidgetCases {
             }
         } catch { Write-NotJudged "${name}: $_ (KD-462)" }
         finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
+        if ($Typed) { continue }
 
         # Right click, Sort by, Name, as a person does it, with the Island and
         # two widgets over icons: 3 s later both have to be as a fresh start
@@ -8441,6 +8517,10 @@ try {
         Test-WordsFourTimes
     } elseif ($WidgetCases) {
         Test-WidgetCases
+    } elseif ($TypedWords) {
+        Test-WidgetCases -Typed
+    } elseif ($DarkSmall) {
+        Test-DarkSmall
     } elseif ($WidgetCpu) {
         Test-WidgetCpu
     } elseif ($BarChange) {
