@@ -156,6 +156,10 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
   let texts: Text[] = [];
   /** What the core said last of each. */
   let said = new Map<HTMLElement, PatchView>();
+  /** All of that, and the tone it is for. The page hears of its own tone in
+      another message (glass/follow.ts), before or after this one. */
+  let answer: { tone: string; views: typeof said } = { tone: "", views: said };
+  const root = glass.ownerDocument.documentElement;
   const drawn = new Map<HTMLElement, HTMLElement>();
   let ended = false;
 
@@ -204,6 +208,8 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
   };
 
   const draw = () => {
+    // For the other tone they'd hide the texts: none until the two fit.
+    said = answer.tone === (root.dataset.tone ?? "auto") ? answer.views : new Map<HTMLElement, PatchView>();
     for (const [element, patch] of drawn) {
       if (said.get(element)?.strength && texts.some((text) => text.element === element)) continue;
       patch.remove();
@@ -252,7 +258,8 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
   const hear = (patches: DockPatches) => {
     // Of the texts as they were: the answer for these is on its way.
     if (ended || patches.nth !== nth) return;
-    said = new Map(texts.flatMap(({ element }, at) => (patches.patches[at] ? [[element, patches.patches[at]]] : [])));
+    const views = new Map(texts.flatMap(({ element }, at) => (patches.patches[at] ? [[element, patches.patches[at]]] : [])));
+    answer = { tone: patches.tone ?? "auto", views };
     draw();
   };
 
@@ -289,6 +296,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     measure();
   };
   const children = new MutationObserver(watch);
+  const tones = new MutationObserver(draw);
   let stop: (() => void) | undefined;
   // Listens first, so that no change between the two is missed.
   void core.onPatches(hear).then((end) => {
@@ -299,6 +307,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     stop = end;
     watch();
     children.observe(glass, { childList: true, subtree: true });
+    tones.observe(root, { attributeFilter: ["data-tone"] });
   });
 
   return () => {
@@ -306,6 +315,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     stop?.();
     sizes.disconnect();
     children.disconnect();
+    tones.disconnect();
     texts = [];
     draw();
   };
