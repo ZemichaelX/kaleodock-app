@@ -78,9 +78,10 @@ impl From<Option<Tone>> for ToneName {
 }
 
 /// Who decides between light and dark, as the pages name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ToneName {
+    #[default]
     Auto,
     Light,
     Dark,
@@ -168,6 +169,11 @@ pub enum DockTextKind {
 pub struct DockPatches {
     /// [`DockTexts::nth`].
     pub nth: u32,
+    /// The dock's tone their colours are for. The page is told its tone in a
+    /// message of its own ([`GlassView::dock_tone`]) and draws them only in
+    /// this one: of the other tone they would hide the texts (KD-478).
+    #[specta(optional)]
+    pub tone: ToneName,
     pub patches: Vec<Option<PatchView>>,
 }
 
@@ -385,6 +391,7 @@ mod win {
         },
         patches: DockPatches {
             nth: 0,
+            tone: ToneName::Auto,
             patches: Vec::new(),
         },
         now: None,
@@ -554,6 +561,7 @@ mod win {
             };
             let now = DockPatches {
                 nth: texts.nth,
+                tone: self.dock_look.map(|look| look.tone).into(),
                 patches: now
                     .into_iter()
                     .map(|patch| patch.map(PatchView::from))
