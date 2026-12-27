@@ -2138,3 +2138,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Does a real PC do this too? Probably: the reads are cold on every new install.
 
 **10:40: read, no fault found, into this evening's build:** lane-2/paper-counts ce39f7cf with KD-522, KD-523 (a short dock is read again once its icons are small again) and KD-518 (the icons' places are asked for again once the taskbar has gone). It conflicts with KD-524's mend in two files; lane 2 makes one merge of the two. KD-527: while an app's icon is late its place will stay empty for up to 1 s, and only then a letter comes; own change, not here yet.
+
+**10:44: KD-516, [#509](https://github.com/ZemichaelX/kaleodock-app/pull/509) now f653b865: read, no fault found, into this evening's build.** My question about a slowly opening Settings had found a real gap: the dock and the Island could keep the old look if Settings drew late and Windows kept the focus elsewhere. Now they are told the moment Settings shows. The checks pick the tone by hand, so they hold with KD-449 too. NOT JUDGED on Windows.
