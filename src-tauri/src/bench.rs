@@ -179,6 +179,10 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `slow-wallpaper=MS`: a start with no kept ink reads the wallpaper's
+    /// picture this much later: the very first one on a PC took 2.7 s
+    /// (KD-561).
+    pub slow_wallpaper: std::time::Duration,
     /// `slow-notes=MS`: Windows' notifications are a long list made here and
     /// answer this much later, as on the owner's PC (486 to 640 ms every
     /// time, KD-416): the runners have none, and answer at once.
@@ -277,6 +281,9 @@ pub fn parse(spec: &str) -> Scenario {
         match part.split_once('=') {
             Some(("start-slow", ms)) => {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
+            Some(("slow-wallpaper", ms)) => {
+                scenario.slow_wallpaper = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
             Some(("slow-notes", ms)) => {
                 scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
@@ -430,6 +437,11 @@ pub fn song_word_missing() -> bool {
 /// With `start-slow`: how much later the dock's web view is built.
 pub fn start_slow() -> std::time::Duration {
     scenario().start_slow
+}
+
+/// With `slow-wallpaper`: how much later the first picture is read.
+pub fn slow_wallpaper() -> std::time::Duration {
+    scenario().slow_wallpaper
 }
 
 /// With `alt-tab-late`: holds the UI thread up, the switcher laid out.
@@ -1441,7 +1453,7 @@ mod tests {
         assert!(parse("renderer-limit,older-answer").older_answer);
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-wallpaper=2600,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1483,6 +1495,7 @@ mod tests {
                 shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
+                slow_wallpaper: std::time::Duration::from_millis(2600),
                 slow_notes: Some(std::time::Duration::from_millis(600)),
                 alt_tab_late: std::time::Duration::from_millis(300),
                 windows_tray: true,

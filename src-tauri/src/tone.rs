@@ -557,6 +557,8 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
             .or_else(|| primary_monitor().map(|(screen, _)| screen))
     {
         let began = Instant::now();
+        #[cfg(feature = "bench")]
+        std::thread::sleep(crate::bench::slow_wallpaper());
         let _ = sampler.behind(screen, screen);
         let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
         debug!(
