@@ -64,6 +64,7 @@ namespace KaleoCi
             readonly List<Shot> shots = new List<Shot>();
             readonly Thread thread;
             readonly bool keepsWhole;
+            readonly int every;
             volatile bool stop;
             byte[] last;
             public int Width { get { return grabber.Width / 2; } }
@@ -72,9 +73,13 @@ namespace KaleoCi
             public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle) : this(x, y, width, height, panelTitle, dockTitle, false) { }
 
             // whole: keeps each new picture at full size too, for small letters.
-            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle, bool whole)
+            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle, bool whole) : this(x, y, width, height, panelTitle, dockTitle, whole, 50) { }
+
+            // every: ms from one frame to the next, as far as the machine can.
+            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle, bool whole, int every)
             {
                 keepsWhole = whole;
+                this.every = every;
                 grabber = new Frames.Grabber(x, y, width, height);
                 panel = panelTitle; dock = dockTitle;
                 thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
@@ -92,7 +97,7 @@ namespace KaleoCi
                     shot.Blank = OneColour(half);
                     if (last == null || Differs(last, half)) { shot.Pixels = half; last = half; if (keepsWhole) shot.Whole = full; }
                     lock (shots) shots.Add(shot);
-                    double left = 50 - (clock.Elapsed.TotalMilliseconds - from);
+                    double left = every - (clock.Elapsed.TotalMilliseconds - from);
                     if (left > 1) Thread.Sleep((int)left);
                 }
             }

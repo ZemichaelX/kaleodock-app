@@ -904,6 +904,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Show-Dock
             if ($there) { Confirm-Icons $since }
         }
+        if ($Name -match '-(light|dark)$') { Test-PanelSpaces $script:lastStep }
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
@@ -1029,7 +1030,7 @@ function Test-NoTint([string]$Pointer) {
         $deep = [int](48 * $script:scale)
         $part = [Drawing.Rectangle]::new($from, [int](($glass.Top + $glass.Bottom - $deep) / 2), [int]($glass.Right - 10 * $script:scale) - $from, $deep)
         if ($from -le $glass.Left -or $part.Width -lt 100) { throw "no place right of the apps (x $from)" }
-        $tint = [Math]::Round([KaleoCi.Bars]::Tinted((Get-Bytes $name $part)), 2)
+        $tint = [Math]::Round([KaleoCi.Bars]::Tinted((Get-Bytes $name $part), $part.Width), 2)
         $line = "$name, ${Pointer}: $tint percent of the dock right of its apps has a tint over a page of greys (limit 1)"
         if ($tint -le 1) { Write-Host "  TINT $line" } else { Write-Wrong "TINT $line" }
     } catch { Write-NotJudged "$script:state, a tint in the patches, ${Pointer}: $_" }
@@ -1202,6 +1203,32 @@ function Get-BarsApart([string]$One, [string]$Settled, [int]$Until = 0) {
 function Write-Reach([string]$Name, [long]$Since) {
     $said = [regex]::Matches((Read-LogSince $Since), "glass: behind the dock's texts.*?\bup=(\d+) down=(\d+)") | Select-Object -Last 1
     Write-Host "  REACH ${Name}: $(if ($said) { "$($said.Groups[1].Value) patches reach up and $($said.Groups[2].Value) down" } else { 'the log does not say' }) (KD-518, not judged)"
+}
+# KD-554: a widget's panel has as much space right of its texts as left.
+function Test-PanelSpaces([string]$Name) {
+    try {
+        $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+        $whole = Get-Whole $Name
+        $most = [int](344 * $script:scale)
+        $panels = @{}
+        $texts = @(Get-Faces 'Kaleo Dock widgets' | Where-Object Kind -eq 'Text')
+        foreach ($one in $texts) {
+            $skip = [int[]]@($texts | Where-Object { $_ -ne $one -and $_.Top -lt $one.Bottom -and $_.Bottom -gt $one.Top } | ForEach-Object { $_.Left; $_.Right })
+            $left = [KaleoCi.Bars]::Rim($whole, $wide, $one.Left, $one.Top, $one.Bottom, -1, $most, $skip)
+            $right = [KaleoCi.Bars]::Rim($whole, $wide, $one.Right - 1, $one.Top, $one.Bottom, 1, $most, $skip)
+            if ($left -lt 0 -or $right -lt 0) { continue }
+            # Rims by whichever of their two pixels: to the nearest 4.
+            $key = "$([int](($one.Left - $left) / 4)),$([int](($one.Right + $right) / 4))"
+            if (-not $panels[$key]) { $panels[$key] = [pscustomobject]@{ Left = 9999; Right = 9999; First = ''; Last = '' } }
+            if ($left -lt $panels[$key].Left) { $panels[$key].Left = $left; $panels[$key].First = $one.Name }
+            if ($right -lt $panels[$key].Right) { $panels[$key].Right = $right; $panels[$key].Last = $one.Name }
+        }
+        if (-not $panels.Count) { Write-NotJudged "SPACES ${Name}: no panel was found round a widget's text (KD-554)"; return }
+        $said = @($panels.Values | ForEach-Object { "'$($_.First)' $($_.Left) px, '$($_.Last)' $($_.Right) px" })
+        $tight = @($panels.Values | Where-Object { $_.Right -lt $_.Left - 3 } | ForEach-Object { "$($_.Left) px left of '$($_.First)' and $($_.Right) px right of '$($_.Last)'" })
+        if ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel has $($tight -join '; ') (at most 3 px less on the right, KD-554)" }
+        else { Write-Host "  SPACES ${Name}: $($said -join '; ')" }
+    } catch { Write-NotJudged "SPACES ${Name}: $_ (KD-554)" }
 }
 function Test-SameBar([string]$State) {
     try {
@@ -2443,6 +2470,7 @@ function Test-MovingHand {
             $over = [Drawing.Rectangle]::new([int](0.55 * $wide), $top, [int](0.4 * $wide), [int](30 * $script:scale))
             $below = [Drawing.Rectangle]::new($glass.Left + 80, $glass.Bottom - [int](13 * $script:scale), $glass.Right - $glass.Left - 160, [int](8 * $script:scale))
             $frames = [Collections.Generic.List[object]]::new()
+            $began = @{}
             $at = Get-LogLength
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $next = 1000
@@ -2453,7 +2481,7 @@ function Test-MovingHand {
             $way = 2 * ($end - $first[0])
             while ($true) {
                 $ms = $clock.ElapsedMilliseconds
-                if ($opened -lt 2 -and $ms -ge $next) { Start-Words $Pages[$opened]; $opened++; $next = $ms + 8000 }
+                if ($opened -lt 2 -and $ms -ge $next) { $began[$Pages[$opened].Name] = $ms; Start-Words $Pages[$opened]; $opened++; $next = $ms + 8000 }
                 if (-not $stop -and $opened -eq 2 -and $ms -ge $next) { $stop = $ms }
                 if ($stop -and $ms -gt $stop + 3000) { break }
                 if (-not $stop) {
@@ -2468,13 +2496,16 @@ function Test-MovingHand {
             # Which page each frame has, by what lies above the dock.
             foreach ($page in $Pages) {
                 $name = "$script:state-over-a-$($page.Name)-window"
-                $came = @($frames | Where-Object { [Math]::Abs([KaleoCi.Bars]::Ground((& $slice $_.Pixels $over))[1] - $page.Has) -le 6 })
+                # Night's wallpaper is as dark as the dark page: only from when
+                # the page was asked for (run 52094278560).
+                $came = @($frames | Where-Object { $_.Ms -ge $began[$page.Name] -and [Math]::Abs([KaleoCi.Bars]::Ground((& $slice $_.Pixels $over))[1] - $page.Has) -le 6 })
                 if ($came.Count -lt 10) { Write-NotJudged "${name}: the window was in only $($came.Count) of $($frames.Count) frames"; continue }
                 $since = $came[0].Ms
                 $wants = if ($tone -eq 'auto') { $page.Name } else { $tone }
                 $worst = @{}
                 $line = @()
                 $wrongInk = 0
+                $wrongNames = ''
                 $wrongPatch = 0
                 $afterInk = 0
                 $afterPatch = 0
@@ -2491,7 +2522,7 @@ function Test-MovingHand {
                         $off = [Math]::Max($off, (0..2 | ForEach-Object { [Math]::Abs($has[$_] - $bar[$_]) } | Measure-Object -Maximum).Maximum)
                     }
                     $ms = $frame.Ms - $since
-                    if ($ink.Count) { $wrongInk = $ms }
+                    if ($ink.Count) { $wrongInk = $ms; $wrongNames = @($ink | ForEach-Object { "$($_.Name) $([Math]::Round($_.Contrast, 1))" }) -join ', ' }
                     if ($off -gt 8) { $wrongPatch = $ms }
                     if ($stop -and $frame.Ms -gt $stop) { if ($ink.Count) { $afterInk = $frame.Ms - $stop }; if ($off -gt 8) { $afterPatch = $frame.Ms - $stop } }
                     $line += "${ms}:$($ink.Count)/$off"
@@ -2501,7 +2532,7 @@ function Test-MovingHand {
                 Write-Host "  By ms after the window came, the signs that don't read in the $wants tone, and how far the patches are off the bar (of 255):"
                 Write-Host "    $($line -join ' ')"
                 $lows = @($texts | Where-Object { $worst.ContainsKey($_.Name) } | ForEach-Object { "$($_.Name) $($worst[$_.Name].Contrast) at $($worst[$_.Name].Ms) ms" }) -join ', '
-                $said = "${name}, the hand never still: the ink was wrong until $wrongInk ms after it came, the patches until $wrongPatch ms; the worst of each: $lows"
+                $said = "${name}, the hand never still: the ink was wrong until $wrongInk ms after it came$(if ($wrongNames) { " (last: $wrongNames)" }), the patches until $wrongPatch ms; the worst of each: $lows"
                 $red = $wrongInk -gt 1500 -or $wrongPatch -gt 1500
                 if ($page.Name -eq 'dark') {
                     $said += "; after the hand had stopped the ink $afterInk ms and the patches $afterPatch ms"
@@ -4746,7 +4777,8 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     Send-PointerBelowTray
                     Reset-Looks
                     $script:startedAt = Get-LogLength
-                    $film = [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock')
+                    # Every 25 ms: a limit of 150 is no use to the nearest 50.
+                    $film = [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock', $false, 25)
                     $script:run = Start-Dock $script:Dock
                     Start-Sleep -Milliseconds 2000
                     if (-not (Test-DockAtRest)) { throw 'the dock was not at rest 2 s after its start' }

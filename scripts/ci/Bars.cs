@@ -454,18 +454,56 @@ namespace KaleoCi
         }
 
         /// <summary>
-        /// Percent of the pixels with a tint on them: a colour, but fainter
-        /// than an app's or a cover's own.
+        /// How far from a column the next upright edge is, a panel's rim: one
+        /// that nearly every row has from 5 above the text to 5 below. Letters
+        /// never fill that height, but a large text beside a small one does:
+        /// the columns from skip[0] to skip[1], skip[2] to skip[3] and so on
+        /// are other texts and are passed over. -1 without a rim.
         /// </summary>
-        public static double Tinted(byte[] picture)
+        public static int Rim(byte[] picture, int width, int x, int top, int bottom, int step, int most, int[] skip)
         {
-            int many = 0;
-            for (int n = 0; n < picture.Length; n += 4)
+            top = Math.Max(0, top - 5); bottom = Math.Min(picture.Length / 4 / width, bottom + 5);
+            for (int far = 1; far <= most; far++)
             {
-                int most = Math.Max(picture[n], Math.Max(picture[n + 1], picture[n + 2])), least = Math.Min(picture[n], Math.Min(picture[n + 1], picture[n + 2]));
-                if (most - least >= 24 && most - least < 120) many++;
+                int now = x + far * step, was = now - 2 * step, up = 0, down = 0;
+                bool over = false;
+                for (int i = 0; i + 1 < skip.Length; i += 2) if (now >= skip[i] - 2 && now <= skip[i + 1] + 2) over = true;
+                if (over) continue;
+                if (now < 0 || now >= width || was < 0 || was >= width) return -1;
+                for (int y = top; y < bottom; y++)
+                {
+                    int off = Grey(picture, y * width + now) - Grey(picture, y * width + was);
+                    if (off >= 4) up++; else if (off <= -4) down++;
+                }
+                if (Math.Max(up, down) >= 0.9 * (bottom - top)) return far;
             }
-            return 400.0 * many / picture.Length;
+            return -1;
+        }
+
+        /// <summary>
+        /// Percent of the pixels with a tint on them: a colour, but fainter
+        /// than an app's or a cover's own. Of the middle colour of 8 by 4 pixels,
+        /// for Windows gives a page's letters coloured edges, left the one and
+        /// right the other, and those are no tint.
+        /// </summary>
+        public static double Tinted(byte[] picture, int width)
+        {
+            int high = picture.Length / 4 / width, many = 0, all = 0;
+            for (int top = 0; top + 4 <= high; top += 4)
+                for (int left = 0; left + 8 <= width; left += 8)
+                {
+                    int one = 0, two = 0, three = 0;
+                    for (int y = top; y < top + 4; y++)
+                        for (int x = left; x < left + 8; x++)
+                        {
+                            int n = (y * width + x) * 4;
+                            one += picture[n]; two += picture[n + 1]; three += picture[n + 2];
+                        }
+                    int far = (Math.Max(one, Math.Max(two, three)) - Math.Min(one, Math.Min(two, three))) / 32;
+                    all++;
+                    if (far >= 14 && far < 120) many++;
+                }
+            return all == 0 ? 0 : 100.0 * many / all;
         }
 
         /// <summary>Percent of the pixels that have a colour, not a grey: an app's icon has them, a letter doesn't.</summary>
