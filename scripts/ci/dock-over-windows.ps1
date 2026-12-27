@@ -141,11 +141,11 @@ function Write-NotJudged([string]$What) {
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-function Save-Band([string]$Name) {
+function Save-Band([string]$Name, [int]$High = 140) {
     # The lowest part of the screen, where a bottom dock is.
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
     $height = [KaleoCi.Native]::GetSystemMetrics(1)
-    $bitmap = Get-ScreenBitmap 0 ($height - 140) $width 140
+    $bitmap = Get-ScreenBitmap 0 ($height - $High) $width $High
     $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
 }
@@ -299,6 +299,34 @@ function Get-LoggedLook {
     return [pscustomobject]@{ Tone = $last.Groups[1].Value; Guard = $last.Groups[3].Value }
 }
 
+# The middle of an app on the dock that has no window, so that its name shows
+# and not a preview of one, and that doesn't stand at $X.
+function Get-NextIcon([int]$X) {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
+        $at = $one.Current.BoundingRectangle
+        if ($at.Width -ge 16 -and $one.Current.Name -match ', not running\b' -and ($X -lt $at.Left -or $X -gt $at.Right)) { return [int](($at.Left + $at.Right) / 2) }
+    }
+    return -1
+}
+
+# KD-517: the pointer comes to $X, $Y on the dock, and the name of the icon
+# there has to show within 0.9 s, 0.4 of which it rests.
+function Test-NameComes([string]$What, [string]$Shot, [int]$X, [int]$Y) {
+    $since = Get-LogLength
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Send-PointerTo $X $Y
+    $came = $false
+    while (-not $came -and $clock.ElapsedMilliseconds -lt 3000) {
+        Start-Sleep -Milliseconds 25
+        $came = (Read-LogSince $since) -match 'tooltip: shown' -and (Test-FlyoutShown)
+    }
+    $ms = $clock.ElapsedMilliseconds
+    Start-Sleep -Milliseconds 200
+    Save-Band $Shot 200
+    Assert ($came -and $ms -le 900) "$What and its name shows ($(if ($came) { "after $ms ms" } else { 'not within 3 s' }), 900 at most)"
+}
+
 # KD-470: the dock shows over the bare desktop, the pointer on one of its
 # icons, and a window of the other tone comes behind it. The dock takes the
 # look it would come in with there, in one change, without going away; and
@@ -326,26 +354,30 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         $glass = Get-DockGlassRect
         if ($null -eq $glass) { throw 'the glass was not found' }
         # On the third icon: it is magnified, and its name is up.
-        Send-PointerTo ($glass.Left + 133) ([int](($glass.Top + $glass.Bottom) / 2))
+        $x = $glass.Left + 133; $y = [int](($glass.Top + $glass.Bottom) / 2)
+        Send-PointerTo $x $y
         Start-Sleep -Milliseconds 700
-        Save-Band "$Case-a-desktop"
+        Save-Band "$Case-a-desktop" 200
         $named = Test-FlyoutShown
         $script:lookAt = Get-LogLength
         $window = Open-ColourWindow $Colour $Ink
         $look = & $wait { param($look) $look.Tone -eq $Tone }
-        Save-Band "$Case-b-window"
+        Save-Band "$Case-b-window" 200
         Assert (Test-DockAtRest) "$Case`: the dock is still there"
         # KD-488: the icon's name was read on the desktop. It goes when the
         # window comes, and the next one is there again.
         if ($named) {
             Assert (-not (Test-FlyoutShown)) "$Case`: the window came and the icon's name, in the look for the desktop, is gone"
-            # One without a window: PowerShell's shows its preview instead.
-            $next = Get-NamedRect '^Microsoft Edge'
-            $x = if ($next) { [int](($next.Left + $next.Right) / 2) } else { $glass.Left + 183 }
-            Send-PointerTo $x ([int](($glass.Top + $glass.Bottom) / 2))
-            Start-Sleep -Milliseconds 900
-            Assert (Test-FlyoutShown) "$Case`: the pointer moves on to another icon and its name shows"
-            Save-Band "$Case-b-window-named"
+            $next = Get-NextIcon $x
+            if ($next -lt 0) { Write-NotJudged "$Case`: KD-517, lane 2, the next run of this job: the name of the next icon. No other app without a window is in the dock" }
+            else { Test-NameComes "$Case`: the pointer moves on to another icon" "$Case-b-window-next-name" $next $y }
+            Test-NameComes "$Case`: the pointer goes back to the first icon" "$Case-b-window-first-name" $x $y
+            # Out for less than the 0.3 s after which the dock goes.
+            Send-PointerTo $x ($glass.Top - 200)
+            Start-Sleep -Milliseconds 150
+            Assert (-not (Test-FlyoutShown)) "$Case`: the pointer leaves the dock and the name goes"
+            Test-NameComes "$Case`: the pointer comes back in on the same icon" "$Case-b-window-back-name" $x $y
+            Assert (Test-DockAtRest) "$Case`: the dock was there all along"
         } else {
             Write-NotJudged "$Case`: KD-488, lane 2, the next run of this job: the icon's name when a window comes. No name showed over the desktop"
         }
@@ -1040,7 +1072,7 @@ try {
             $middle = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
             $half = New-HalfWallpaper $middle '#1B2338' '#DCE4E6' 'picked-half'
             $flatLight = $wallpapers['flat-light']; $flatDark = $wallpapers['flat-dark']
-            $size = 'M'; $percent = 100
+            $size = 'M'; $percent = 100; $wasScreen = $null
             foreach ($picked in @(
                     @{ Case = 'patch-picked-dark'; On = $flatLight; Tone = 'Dark'; Tiles = 'all' }
                     @{ Case = 'patch-picked-light'; On = $flatDark; Tone = 'Light'; Tiles = 'all' }
@@ -1054,19 +1086,30 @@ try {
                     @{ Case = 'patch-picked-light-l'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'L' }
                     @{ Case = 'patch-picked-dark-125'; On = $flatLight; Tone = 'Dark'; Tiles = 'all'; Percent = 125 }
                     @{ Case = 'patch-picked-light-125'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Percent = 125 }
-                    @{ Case = 'patch-picked-light-s-125'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'S'; Percent = 125 })) {
+                    @{ Case = 'patch-picked-light-s-125'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'S'; Percent = 125 }
+                    @{ Case = 'patch-picked-dark-wide'; On = $flatLight; Tone = 'Dark'; Tiles = 'all'; Wide = $true }
+                    @{ Case = 'patch-picked-light-wide'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Wide = $true })) {
                 $wants = if ($picked.Percent) { $picked.Percent } else { 100 }
                 if ($wants -ne $percent) { Set-DisplayScale $wants; $percent = $wants; Start-Sleep -Seconds 2 }
                 $wants = if ($picked.Size) { $picked.Size } else { 'M' }
                 if ($wants -ne $size) { $size = $wants; Set-DockSize $size }
+                # A screen on which the dock has room for the date.
+                if ($picked.Wide -and -not $wasScreen) {
+                    $wasScreen = Get-DisplayResolution
+                    $answer = Set-DisplayResolution 1920 1080
+                    Start-Sleep -Seconds 3
+                    $wide = Get-DisplayResolution
+                    Write-Host "  the screen: 1920 x 1080 asked for (Windows answered $answer), $($wide.Width) x $($wide.Height) now"
+                }
                 Set-Wallpaper $picked.On
                 $tone = if ($picked.Auto) { 'auto' } else { $picked.Tone.ToLowerInvariant() }
                 $run = Start-Styled 'clear' 'always' -Tone $tone
-                Test-PickedTone $picked.Case $picked.Tone $picked.Tiles ($percent / 100) $size
+                Test-PickedTone $picked.Case $picked.Tone $picked.Tiles ($percent / 100) $size -Wide:([bool]$picked.Wide)
                 Stop-Dock $dock $run.Process
                 $run = $null
             }
         } finally {
+            if ($wasScreen) { [void](Set-DisplayResolution $wasScreen.Width $wasScreen.Height); Start-Sleep -Seconds 3 }
             Set-DisplayScale 100
             Set-DockSize 'M'
             Stop-Neighbours
@@ -1084,6 +1127,13 @@ try {
             New-Item -ItemType Directory -Force -Path $library | Out-Null
             Copy-Item (Join-Path $pictures '*.jpg'), (Join-Path $pictures 'library.json') $library -Force
             $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+            # On Auto again: the cases before this pick a tone by hand, and a
+            # dock with Light picked stays Light over any wallpaper (KD-512).
+            Edit-Settings {
+                param($settings)
+                $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
+                $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = 'auto' }) -Force
+            }
             Send-PointerTo 100 60
             $script:lookAt = Get-LogLength
             $run = Start-Dock $testBuild 'renderer-limit'
@@ -1091,8 +1141,10 @@ try {
                 Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
                 Start-Sleep -Seconds 4
                 Find-ClockHere
-                Test-OtherWallpaper 'patch-wallpaper-scene-light' 'Light' { Send-SceneKey 4 }
-                Test-OtherWallpaper 'patch-wallpaper-scene-dark' 'Dark' { Send-SceneKey 6 }
+                foreach ($again in '', '-again') {
+                    Test-OtherWallpaper "patch-wallpaper-scene-light$again" 'Light' { Send-SceneKey 4 }
+                    Test-OtherWallpaper "patch-wallpaper-scene-dark$again" 'Dark' { Send-SceneKey 6 }
+                }
                 Send-SceneKey 0
                 Start-Sleep -Seconds 3
             } catch {

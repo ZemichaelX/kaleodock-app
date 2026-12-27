@@ -78,9 +78,10 @@ impl From<Option<Tone>> for ToneName {
 }
 
 /// Who decides between light and dark, as the pages name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ToneName {
+    #[default]
     Auto,
     Light,
     Dark,
@@ -168,6 +169,17 @@ pub enum DockTextKind {
 pub struct DockPatches {
     /// [`DockTexts::nth`].
     pub nth: u32,
+    /// The dock's tone their colours are for. The page is told its tone in a
+    /// message of its own ([`GlassView::dock_tone`]) and draws them only in
+    /// this one: of the other tone they would hide the texts (KD-478).
+    #[specta(optional)]
+    pub tone: ToneName,
+    /// Counts up with each change. The answer to the page's own report and
+    /// the event of a change go different ways, and the older one can come
+    /// last: with the colours of the wallpaper there was before, it stayed
+    /// until the next change (KD-514).
+    #[specta(optional)]
+    pub turn: u32,
     pub patches: Vec<Option<PatchView>>,
 }
 
@@ -278,7 +290,7 @@ mod win {
 
     use super::{
         DockPatches, DockPatchesChanged, DockTextKind, DockTexts, FrostView, GlassChanged,
-        GlassView, PatchView,
+        GlassView, PatchView, ToneName,
     };
 
     /// What the wallpaper's cells and Frost's picture were made from: the
@@ -385,6 +397,8 @@ mod win {
         },
         patches: DockPatches {
             nth: 0,
+            tone: ToneName::Auto,
+            turn: 0,
             patches: Vec::new(),
         },
         now: None,
@@ -552,14 +566,17 @@ mod win {
                 }
                 _ => vec![None; texts.boxes.len()],
             };
-            let now = DockPatches {
+            let mut now = DockPatches {
                 nth: texts.nth,
+                tone: self.dock_look.map(|look| look.tone).into(),
+                turn: self.patches.turn,
                 patches: now
                     .into_iter()
                     .map(|patch| patch.map(PatchView::from))
                     .collect(),
             };
             let bare = |all: &DockPatches| all.patches.iter().all(Option::is_none);
+            now.turn += u32::from(now != self.patches);
             let news = now != self.patches && !(bare(&now) && bare(&self.patches));
             self.patches = now.clone();
             news.then_some(now)
@@ -851,6 +868,18 @@ mod win {
             up = up.count(),
             down = down.count(),
             "glass: behind the dock's texts"
+        );
+        // For the test builds alone: colours of what is on the screen.
+        let colours: Vec<_> = patches
+            .patches
+            .iter()
+            .map(|patch| patch.as_ref().and_then(|patch| patch.colours.first()))
+            .collect();
+        debug!(
+            turn = patches.turn,
+            tone = ?patches.tone,
+            ?colours,
+            "glass: the patches' colours"
         );
     }
 

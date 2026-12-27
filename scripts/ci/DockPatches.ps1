@@ -278,6 +278,25 @@ public static class DesktopIcons {
         }
         return worst;
     }
+    // The widest gap without letters in the middle rows of a text, from and
+    // to: in the clock's tile the one between the time and the date. The
+    // fine line in it is fainter than half the ink.
+    public static int[] Gap(System.Drawing.Bitmap picture, bool lightInk) {
+        int w = picture.Width, h = picture.Height;
+        double[] all = Sorted(picture, 0, w, new[] { 0, h });
+        double low = Math.Sqrt(all[all.Length / 2]);
+        double span = Math.Sqrt(lightInk ? all[all.Length - 1 - all.Length / 100] : all[all.Length / 100]) - low;
+        int last = -1;
+        var widest = new[] { 0, 0 };
+        for (int x = 0; x < w; x++) {
+            double[] column = Sorted(picture, x, x + 1, new[] { h * 3 / 10, h * 7 / 10 });
+            double ink = Math.Sqrt(lightInk ? column[column.Length - 1] : column[0]);
+            if ((ink - low) / span <= 0.5) continue;
+            if (last >= 0 && x - last - 1 > widest[1] - widest[0]) widest = new[] { last + 1, x };
+            last = x;
+        }
+        return widest;
+    }
     // What stands out in a strip in which only what is behind shows: row by
     // row, as the glass is shaded towards its edge, the most between two
     // pixels `apart` from each other.
@@ -701,6 +720,7 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         Save-Band "$Case-a-before"
         $before = (Get-LoggedLook).Tone
         if ($before -eq $Tone) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the dock was $Tone already" }
+        $changedAt = Get-LogLength
         $clockwork = [Diagnostics.Stopwatch]::StartNew()
         & $Change
         while ((Get-LoggedLook).Tone -ne $Tone -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
@@ -710,6 +730,9 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         [void][KaleoCi.DesktopIcons]::Ink($(if ($Tone -eq 'Light') { 0x181410 } else { 0xFFF4EE }))
         Start-Sleep -Milliseconds 300
         Save-Band "$Case-b-after"
+        # What the app made of the change, line by line.
+        (Read-LogSince $changedAt) -split "`n" | Where-Object { $_ -match ' (tone|glass|scenes|wallpapers?): ' -and $_ -notmatch "behind the dock's texts" } |
+            Select-Object -First 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone on the new one, after $ms ms"
         $clock = Get-Clock
         Test-ClockAlone "$Case, after" (Get-Patches) $true $clock
@@ -891,13 +914,41 @@ function Stop-Neighbours {
     $script:neighbours = $null
 }
 
+# How wide the date is in the clock's tile, from the middle of the gap after
+# the time to the end; -1 where the dock has no room for it.
+function Get-DateWidth($Clock, [string]$Tone) {
+    $bitmap = Get-ScreenBitmap $Clock.Left $Clock.Top ($Clock.Right - $Clock.Left) ($Clock.Bottom - $Clock.Top)
+    try { $from, $to = [KaleoCi.DesktopIcons]::Gap($bitmap, $Tone -eq 'Dark') } finally { $bitmap.Dispose() }
+    if ($to - $from -lt 12 * (Get-ScaleHere)) { return -1 }
+    return $Clock.Right - $Clock.Left - [int](($from + $to) / 2)
+}
+# The weekday and, under it, the date, each for itself: the weekday's ink is
+# the fainter one. $Named: a name lies behind them.
+function Test-DateHere([string]$When, [string]$Tone, $Rect, [bool]$Named) {
+    $scale = Get-ScaleHere
+    $w = $Rect.Right - $Rect.Left; $half = [int](($Rect.Bottom - $Rect.Top) / 2); $rim = [int](4 * $scale)
+    foreach ($line in @(@{ What = 'the weekday'; Top = $Rect.Top + $rim }, @{ What = 'the date'; Top = $Rect.Top + $half })) {
+        $bitmap = Get-ScreenBitmap $Rect.Left $line.Top $w ($half - $rim)
+        $is = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', [int][math]::Round(1.2 * $scale), [int][math]::Round(3.2 * $scale)), 2)
+        $bitmap.Dispose()
+        Assert ($is -ge 4.5) "$When, $Tone, $($line.What): $is to 1 (4.5 or more)"
+    }
+    if (-not $Named) { return }
+    $bitmap = Get-ScreenBitmap $Rect.Left $Rect.Top $w ($Rect.Bottom - $Rect.Top)
+    $far = [int](8 * $scale); $high = $Rect.Bottom - $Rect.Top
+    $behind = [math]::Round([KaleoCi.DesktopIcons]::Read($bitmap, [int](10 * $scale), [int[]]@($rim, $far, ($high - $far), ($high - $rim)), $Tone -eq 'Dark')[0], 2)
+    $bitmap.Dispose()
+    Assert ($behind -le 1.3) "$When, $Tone, the name behind the date: $behind to 1 (1.3 at most)"
+}
+
 # KD-484: a tone picked by hand against the wallpaper. What is too faint on
 # the bare glass stands on a tile, as strong as it takes and no more. $Wanted:
 # 'all'; 'half', where search is on the part of the wallpaper that goes with
 # the tone, reads there and has none; 'none', as on Auto; or 'any', where only
 # what can be read counts. Each with no name there, with one behind the clock,
-# and with one whose second line lies in the bar under it.
-function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', [double]$At = 0, [string]$Size = 'M') {
+# and with one whose second line lies in the bar under it. $Wide: on a screen
+# with room for the date and for the tiles' texts; each is measured for itself.
+function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', [double]$At = 0, [string]$Size = 'M', [switch]$Wide) {
     Write-Host "== $Case"
     try {
         $script:scaleHere = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) / 96.0
@@ -908,6 +959,20 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
         if ($Tone) { Assert ($is -eq $Tone) "$Case`: the dock is $Tone (logged: $is)" } else { $Tone = $is }
         $x, $y = Get-Middle $script:clockAt
         $scale = Get-ScaleHere
+        $dateWidth = Get-DateWidth $script:clockAt $Tone
+        if ($Wide -and $dateWidth -lt 0) { Write-NotJudged "$Case`: KD-484, lane 2, a real PC: the date and the wide dock's tiles: no date in the clock's tile on a screen of $([KaleoCi.Native]::GetSystemMetrics(0)) x $([KaleoCi.Native]::GetSystemMetrics(1))"; return }
+        $signs = @(
+            @{ What = 'the search sign'; Name = '^Search$'; Needs = 3 }
+            @{ What = 'the arrow'; Name = '^Show hidden icons$'; Needs = 3 }
+            @{ What = 'the input language'; Name = '^Keyboard: '; Needs = 4.5 })
+        if ($Wide) {
+            $signs += @(
+                @{ What = 'the network with its name'; Name = '^(Ethernet|Wi-Fi|Internet|Cellular)\b'; Needs = 4.5; Whole = $true }
+                @{ What = 'the bell'; Name = '^Notifications\b'; Needs = 3 })
+            # Most test machines have no sound, and it is said once.
+            if (Get-NamedRect '^(Mute|Unmute) ') { $signs += @{ What = 'the sound sign'; Name = '^(Mute|Unmute) '; Needs = 3 } }
+            else { Write-NotJudged "$Case`: KD-484, lane 2, a real PC: the sound sign, this machine has no sound" }
+        }
         foreach ($name in 'a-no-name', 'b-name', 'c-name-low') {
             $when = "$Case-$name"
             Hide-DockHere
@@ -943,22 +1008,26 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
             $last = Get-PatchAt (Get-Patches) $script:clockAt
             if ($name -eq 'a-no-name') { Assert ($last -eq 0) "$when`: nothing is covered where nothing lies ($last percent)" }
             else { Assert ($last -eq 100) "$when`: the name behind the clock is covered ($last percent)" }
-            foreach ($sign in @(
-                    @{ What = 'the search sign'; Name = '^Search$'; Needs = 3 }
-                    @{ What = 'the arrow'; Name = '^Show hidden icons$'; Needs = 3 }
-                    @{ What = 'the input language'; Name = '^Keyboard: '; Needs = 4.5 })) {
+            foreach ($sign in $signs) {
                 $rect = Get-NamedRect $sign.Name
                 if ($null -eq $rect) { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, $($sign.What) was not in the dock"; continue }
                 # The sign alone, without the rim of its tile.
                 $x0, $y0 = Get-Middle $rect
                 $around = [int](0.33 * [math]::Min($rect.Right - $rect.Left, $rect.Bottom - $rect.Top))
-                $bitmap = Get-ScreenBitmap ($x0 - $around) ($y0 - $around) (2 * $around) (2 * $around)
+                $beside = if ($sign.Whole) { [int](($rect.Right - $rect.Left) / 2 - 10 * $scale) } else { $around }
+                $bitmap = Get-ScreenBitmap ($x0 - $beside) ($y0 - $around) (2 * $beside) (2 * $around)
                 $is = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', [int][math]::Round(1.2 * $scale), [int][math]::Round(3.2 * $scale)), 2)
                 $close = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', 0, [int][math]::Round(1.6 * $scale)), 2)
                 $bitmap.Dispose()
                 Assert ($is -ge $sign.Needs) "$when, $Tone, $($sign.What) with nothing behind it: $is to 1 ($($sign.Needs) or more; $close right at its strokes)"
             }
-            $now = Read-Text (Get-Clock) $Tone
+            $clock = Get-Clock
+            if ($dateWidth -ge 0) {
+                $dateFrom = $clock.Right - $dateWidth
+                Test-DateHere $when $Tone ([pscustomobject]@{ Left = $dateFrom; Top = $clock.Top; Right = $clock.Right; Bottom = $clock.Bottom }) ($name -ne 'a-no-name' -and $there)
+                $clock.Right = $dateFrom
+            }
+            $now = Read-Text $clock $Tone
             Assert ($now.Text -ge 4.5) "$when, $Tone, the clock: $($now.Text) to 1 (4.5 or more)"
             if ($name -ne 'a-no-name' -and $there) { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
             if ($name -eq 'c-name-low') {

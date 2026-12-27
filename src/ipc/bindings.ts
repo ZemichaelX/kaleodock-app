@@ -2093,6 +2093,19 @@ export type DockEdge = "bottom" | "top" | "left" | "right";
 export type DockPatches = {
 	/**  [`DockTexts::nth`]. */
 	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
+	/**
+	 *  Counts up with each change. The answer to the page's own report and
+	 *  the event of a change go different ways, and the older one can come
+	 *  last: with the colours of the wallpaper there was before, it stayed
+	 *  until the next change (KD-514).
+	 */
+	turn?: number,
 	patches: (PatchView | null)[],
 };
 

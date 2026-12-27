@@ -120,6 +120,60 @@ describe("the patches behind the dock's texts", () => {
     expect(clock.dataset).not.toHaveProperty("help");
   });
 
+  // KD-478: the page had turned to light ink and the patches were still those
+  // of a light dock, so nobody could see the clock, the date, search and the
+  // arrow. The two come in messages of their own, in either order.
+  it("draws them only in the tone they are for, whichever is told first", async () => {
+    const { glass, layer, clock } = dock();
+    const root = document.documentElement;
+    root.dataset.tone = "dark";
+    const { core, tell } = fake(() => []);
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    const names = () => [layer.children.length, "help" in clock.dataset, "backed" in clock.dataset];
+    const patches = [null, null, null, view()];
+    tell({ nth: 1, tone: "light", patches });
+    expect(names()).toEqual([0, false, false]);
+    root.dataset.tone = "light";
+    await settled();
+    expect(names()).toEqual([1, true, true]);
+    // The page turns first: the old ones go with the turn, not later.
+    root.dataset.tone = "dark";
+    await settled();
+    expect(names()).toEqual([0, false, false]);
+    tell({ nth: 1, tone: "dark", patches });
+    expect(names()).toEqual([1, true, true]);
+    end();
+    delete root.dataset.tone;
+  });
+
+  // KD-514: the start read the old wallpaper, and that answer came after the
+  // event with the new one. The core knew the right colours and had said them,
+  // so nearly black patches stayed on a pink bar until a window came.
+  it("keeps the newest colours when the answer to its own report comes late", async () => {
+    const { glass, layer } = dock();
+    let answer: (patches: DockPatches) => void = () => undefined;
+    let tell = answer;
+    const core = {
+      reportTexts: () => new Promise<DockPatches>((done) => (answer = done)),
+      onPatches: (listener: (patches: DockPatches) => void) => {
+        tell = listener;
+        return Promise.resolve(() => undefined);
+      },
+    };
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    const of = (colour: string) => [null, null, null, view({ colours: [colour, colour, colour, colour, colour] })];
+    const shown = () => (layer.children[0] as HTMLElement).style.getPropertyValue("--kd-patch-1");
+    tell({ nth: 1, turn: 2, patches: of("#6c5659") });
+    answer({ nth: 1, turn: 1, patches: of("#0e1420") });
+    await settled();
+    expect(shown()).toBe("#6c5659");
+    tell({ nth: 1, turn: 3, patches: of("#705a5d") });
+    expect(shown()).toBe("#705a5d");
+    end();
+  });
+
   // KD-484: one name under the clock took the shade off every sign of the
   // dock, and in a tone picked by hand search and the arrow couldn't be seen.
   it("leaves the shade on the texts and signs that have none", async () => {
