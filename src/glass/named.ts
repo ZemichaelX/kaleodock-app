@@ -121,6 +121,8 @@ export interface NamePatch extends Box {
   colours: string[];
   /** With a narrow edge. */
   fine?: boolean;
+  /** Not past this circle, a clock's face: beside it an icon stays whole (KD-595). */
+  round?: { x: number; y: number; radius: number };
 }
 
 const over = (one: Box, other: Box) => Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
@@ -191,7 +193,11 @@ export function namedOf(surface: HTMLElement, layer: HTMLElement, names: readonl
     const needs = behind.flatMap(neededBy(element, surface, READS[kind]));
     const fine = FINE.find(({ of }) => element.matches(of));
     if (fine) found.push(...behindLine(line, needs, fine.by, element.matches(MARKS)).map((patch) => ({ ...patch, fine: true })));
-    else found.push(...behindLine(line, needs, element.matches(MARKS) ? MARK : BY));
+    else if (kind === "face") {
+      const [x, y] = [(rect.left + rect.right) / 2 - frame.left, (rect.top + rect.bottom) / 2 - frame.top];
+      const round = { x: x / scale, y: y / scale, radius: (rect.right - rect.left) / 2 / scale };
+      found.push(...behindLine(line, needs).map((patch) => ({ ...patch, round })));
+    } else found.push(...behindLine(line, needs, element.matches(MARKS) ? MARK : BY));
   };
   walkWords(surface, layer, CARRIES, solid, behindOne, MARKS);
   for (const letter of surface.querySelectorAll(LETTERS)) {
@@ -201,6 +207,9 @@ export function namedOf(surface: HTMLElement, layer: HTMLElement, names: readonl
 }
 
 const px = (value: number) => `${String(Math.round(value * 100) / 100)}px`;
+
+/** What shows of `patch`: the circle, with a soft edge. */
+const roundOf = ({ left, top }: NamePatch, { x, y, radius }: NonNullable<NamePatch["round"]>) => `radial-gradient(circle at ${px(x - left)} ${px(y - top)}, black ${px(radius - 2)}, transparent ${px(radius + 1)})`;
 
 /** Draws them into `layer`, where they are not what it shows already. */
 export function drawNamed(surface: HTMLElement, layer: HTMLElement, names: readonly IconBehind[], left: number): void {
@@ -219,6 +228,7 @@ export function drawNamed(surface: HTMLElement, layer: HTMLElement, names: reado
         width: px(patch.right - patch.left),
         height: px(patch.bottom - patch.top),
         borderRadius: px(Math.min(RADIUS, (patch.bottom - patch.top) / 2)),
+        maskImage: patch.round ? roundOf(patch, patch.round) : "",
         background: patch.colours.length > 1 ? `linear-gradient(90deg, ${patch.colours.join(", ")})` : first,
       });
       return box;
