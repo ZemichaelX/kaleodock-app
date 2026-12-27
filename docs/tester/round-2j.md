@@ -2565,3 +2565,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-565:** on the 28th only if its cause is found quickly; up to 250 ms doesn't hold the launch.
 - **KD-567:** after launch. **The build at 54b7995f:** go.
 - The list for 18:00 comes in three groups: holds the launch, after launch if late, only his PC can show.
+
+**15:46: the check for KD-563 is red on the build with the fault, and KD-566 is not new (lane 3).**
+- **KD-563, red first on Windows** (52108510853, 289b4cc5): a patch over the bare wallpaper in all 8 cells with a window under one half, in 2 with large words and in all 4 with Settings; and the wrong colour beside Start and search, 1.62 and 1.92 where 1.3 is allowed, on Never and on Always. So the next build's green will mean something.
+- **KD-566:** 261 to 373 ms on 289b4cc5 (52109997340), 271 to 367 on 8f734e87 (52110018397), from the window as it stays to the first picture in which search, song, network and time read. Within the 500 ms, 4 of 4 on each.
+- KD-557's film runs on the old build first, as the "before" (52110334268).
