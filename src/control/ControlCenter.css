@@ -196,19 +196,25 @@
   color: inherit;
 }
 
-/* Waiting for Windows (Do Not Disturb): neither on nor off. The glyph and
-   the words breathe in opacity until Windows answers. */
-.cc-tile[data-pending] > * {
+/* Waiting for Windows (Do Not Disturb): neither on nor off, for up to some
+   minutes. The words are in the quietest ink and stay as they are; only the
+   glyph breathes, never under 3:1. Faded with it, the words couldn't be read
+   (KD-501). */
+.cc-tile[data-pending] :is(.cc-tile-name, .cc-tile-detail) {
+  color: var(--kd-ink-tertiary);
+}
+
+.cc-tile[data-pending] > svg {
   animation: cc-tile-waiting 1.6s var(--kd-ease-standard) infinite alternate;
 }
 
 @keyframes cc-tile-waiting {
   from {
-    opacity: 0.9;
+    opacity: 1;
   }
 
   to {
-    opacity: 0.45;
+    opacity: 0.6;
   }
 }
 
@@ -427,7 +433,7 @@
     transition: none;
   }
 
-  .cc-tile[data-pending] > * {
+  .cc-tile[data-pending] > svg {
     animation: none;
     opacity: 0.6;
   }

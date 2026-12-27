@@ -150,6 +150,33 @@ describe("states stay easy to see", () => {
       }
     }
   });
+
+  it("a tile that waits for Windows keeps its words, only its glyph breathes (KD-501)", () => {
+    const file = "src/control/ControlCenter.css";
+    const css = readFileSync(file, "utf8").replace(/\/\*[^]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]*\[data-pending\][^{}]*)\{([^{}]*)\}/g)].map(([, on = "", body = ""]) => ({ on: on.trim(), body }));
+    const faded = rules.filter(({ body }) => /opacity|filter|animation/.test(body));
+    // Its breath, and how it stands with reduced motion.
+    expect(faded.map(({ on }) => on)).toEqual([".cc-tile[data-pending] > svg", ".cc-tile[data-pending] > svg"]);
+    const breath = css.slice(css.indexOf("@keyframes cc-tile-waiting"), css.indexOf(".cc-tile-split"));
+    const least = Math.min(...[...`${breath}${faded.map(({ body }) => body).join("")}`.matchAll(/opacity:\s*([\d.]+)/g)].map(([, share]) => Number(share)));
+    const words = rules.find(({ on }) => on.includes(".cc-tile-name"))?.body ?? "";
+    for (const tone of TONES) {
+      const map = tokens(tone, design.sceneDefault);
+      const quiet = resolve(map, painted(words, "color"));
+      const [r, g, b, a] = resolve(map, painted(rule(file, ".cc-tile"), "color"));
+      // The panel's glass has as much of the guard as its quietest words
+      // need, 4.5:1. On every ground where they have that, the glyph has 3:1.
+      let judged = 0;
+      for (let grey = 0; grey < 256; grey++) {
+        const ground: Rgba = [grey, grey, grey, 1];
+        if (ratio(quiet, ground) < 4.5 || (tone === "light") !== grey > 127) continue;
+        judged++;
+        expect(ratio(over([r, g, b, a * least], ground), ground), `${tone} on ${String(grey)}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(judged, tone).toBeGreaterThan(20);
+    }
+  });
 });
 
 describe.each(SCENES)("states stay easy to see in %s", (scene) => {
