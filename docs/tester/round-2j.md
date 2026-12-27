@@ -3119,3 +3119,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - If one piece is red, that piece comes out. If it isn't read by 14:00, the second build 4ca2e367 is sold, without Start with Windows by default.
 - KD-601: no second try tonight. The first menu after the morning build's install on the owner's PC is looked at in eight pictures. No launch cell as long as nobody can show it again. KD-603 is read there in the morning too.
 - From the PC round, late: step 12 right, settings and widgets as before but for one counter. Step 6: no icon stands behind the widgets there; the hovered Island over one document in Light reads, the document's name showed beside the words. CPU was read by eye in Task Manager, 17 times.
+
+**00:15: the morning run has started, 52172500922, at 00:14:37,** head 16dba13bfe569d807820a7f9175ad833225e4c19 = 56523ccd and the run-only ci.yml. Checked by me: nothing else differs, #548, #553 and #561 are not in it, no tag. All jobs. A run on 676fd833 (52172324326) had been started a minute before by an order of mine that the ruling had overtaken; cancelled before any machine built it.
