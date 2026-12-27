@@ -726,7 +726,7 @@ fn app_fills(monitor: Rect) -> bool {
     app_has_screen(windows, monitor)
 }
 
-fn is_maximised(hwnd: HWND) -> bool {
+pub(super) fn is_maximised(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     unsafe { IsZoomed(hwnd) }.as_bool()
 }
