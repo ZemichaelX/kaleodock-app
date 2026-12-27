@@ -256,20 +256,20 @@
    so much nearer to the ink that it has its 3 to 1, in every Scene. */
 :is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) {
   --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
-  --kd-state-up: color-mix(in oklab, #0d5336 50%, var(--kd-ink-primary));
-  --kd-state-down: color-mix(in oklab, #812414 50%, var(--kd-ink-primary));
-  --kd-state-warn: color-mix(in oklab, #563607 50%, var(--kd-ink-primary));
+  --kd-state-up: color-mix(in oklab, var(--kd-state-up-plain) 50%, var(--kd-ink-primary));
+  --kd-state-down: color-mix(in oklab, var(--kd-state-down-plain) 50%, var(--kd-ink-primary));
+  --kd-state-warn: color-mix(in oklab, var(--kd-state-warn-plain) 50%, var(--kd-ink-primary));
 }
 
 /* A chip's own ground is enough for its colour. */
 :is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) :is(.kd-chip, .kd-on-chip) {
-  --kd-state-up: #0d5336;
-  --kd-state-down: #812414;
-  --kd-state-warn: #563607;
+  --kd-state-up: var(--kd-state-up-plain);
+  --kd-state-down: var(--kd-state-down-plain);
+  --kd-state-warn: var(--kd-state-warn-plain);
 }
 
 :is([data-tone="dark"][data-panels], [data-tone="dark"] [data-panels]) {
-  --kd-state-down: color-mix(in oklab, #ffad9e 70%, var(--kd-ink-primary));
+  --kd-state-down: color-mix(in oklab, var(--kd-state-down-plain) 70%, var(--kd-ink-primary));
 }
 
 /* The line of a graph is thin, and the wash under it takes from it. */

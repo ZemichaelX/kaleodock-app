@@ -53,8 +53,11 @@
     --kd-brand-claude: var(--hc-pick) !important;
     --kd-brand-spotify: var(--hc-pick) !important;
     --kd-state-up: var(--hc-ink) !important;
+    --kd-state-up-plain: var(--hc-ink) !important;
     --kd-state-down: var(--hc-ink) !important;
+    --kd-state-down-plain: var(--hc-ink) !important;
     --kd-state-warn: var(--hc-ink) !important;
+    --kd-state-warn-plain: var(--hc-ink) !important;
     --kd-paper-50: var(--hc-ink) !important;
     --kd-fill-well: var(--hc-well) !important;
     --kd-fill-well-strong: var(--hc-press) !important;
