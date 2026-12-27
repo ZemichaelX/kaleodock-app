@@ -220,33 +220,73 @@ pub fn guards_under_overlay(fullscreen: bool, fillers: &[Filler]) -> bool {
 /// monitors don't count.
 #[must_use]
 pub fn app_has_screen(windows: impl IntoIterator<Item = Seen>, monitor: Rect) -> bool {
-    for seen in windows {
+    app_with_screen(windows.into_iter().map(|seen| ((), seen)), monitor).is_some()
+}
+
+/// Which window that is ([`app_has_screen`]), by the name it came with.
+fn app_with_screen<T>(windows: impl IntoIterator<Item = (T, Seen)>, monitor: Rect) -> Option<T> {
+    for (window, seen) in windows {
         if seen.frame.intersection(&monitor).is_none() {
             continue;
         }
         let fills = hides(seen.frame, monitor);
         if fills && !seen.clear {
-            return !seen.ordinary_maximised;
+            return (!seen.ordinary_maximised).then_some(window);
         }
         if !seen.topmost && !seen.clear {
-            return false;
+            return None;
         }
     }
-    false
+    None
+}
+
+/// The windows of `windows` (by handle, the top one first) that have one of
+/// `screens`.
+fn apps_with_a_screen(windows: &[(isize, Seen)], screens: &[Rect]) -> Vec<isize> {
+    screens
+        .iter()
+        .filter_map(|screen| app_with_screen(windows.iter().copied(), *screen))
+        .collect()
+}
+
+/// The windows that had a screen before "Show desktop", to be asked at each
+/// look: those over the desktop that have one now, and of the ones `had`
+/// already those that are under it still.
+#[must_use]
+pub fn had_a_screen(
+    had: &[isize],
+    over: &[(isize, Seen)],
+    under: &[(isize, Seen)],
+    screens: &[Rect],
+) -> Vec<isize> {
+    let mut now = apps_with_a_screen(over, screens);
+    now.extend(
+        had.iter()
+            .filter(|window| under.iter().any(|(one, _)| one == *window)),
+    );
+    now
 }
 
 /// Whether the app that had one of `screens` is under the desktop now:
 /// "Show desktop" (Win+D) lifts the desktop over every window and leaves
-/// them where they are (KD-463). `over` and `under` the desktop, the top
-/// window first. An app over it that has a screen counts as ever.
+/// them where they are (KD-463). `over` and `under` the desktop, by handle,
+/// the top window first. An app over it that has a screen counts as ever.
+///
+/// Only a window that `had` a screen over the desktop ([`had_a_screen`]): one
+/// that always lies under it, as a live wallpaper's may, is no app that comes
+/// back, and would have the dock guard all day and Windows' word on a game
+/// unheard.
 #[must_use]
-pub fn app_is_under_the_desktop(over: &[Seen], under: &[Seen], screens: &[Rect]) -> bool {
-    let has_one = |windows: &[Seen]| {
-        screens
-            .iter()
-            .any(|screen| app_has_screen(windows.iter().copied(), *screen))
-    };
-    has_one(under) && !has_one(over)
+pub fn app_is_under_the_desktop(
+    over: &[(isize, Seen)],
+    under: &[(isize, Seen)],
+    screens: &[Rect],
+    had: &[isize],
+) -> bool {
+    apps_with_a_screen(under, screens)
+        .iter()
+        .any(|window| had.contains(window))
+        && apps_with_a_screen(over, screens).is_empty()
 }
 
 /// Why the dock guards while no app has the screen: one may take it with
@@ -1629,7 +1669,11 @@ mod tests {
             ..seen(SCREEN)
         };
         let screens = [rect(1920, 0, 3840, 1080), SCREEN];
-        let under = |over: &[Seen], under: &[Seen]| app_is_under_the_desktop(over, under, &screens);
+        let under = |over: &[Seen], under: &[Seen]| {
+            let (over, under) = (by_handle(1, over), by_handle(11, under));
+            let had: Vec<isize> = under.iter().map(|(window, _)| *window).collect();
+            app_is_under_the_desktop(&over, &under, &screens, &had)
+        };
         assert!(under(&[], &[seen(SCREEN)]));
         // An overlay that stays over the desktop hides nothing.
         assert!(under(&[clear], &[seen(SCREEN), small]));
@@ -1640,6 +1684,47 @@ mod tests {
         assert!(!under(&[seen(SCREEN)], &[seen(SCREEN)]));
         // The desktop is where it always is: nothing is under it.
         assert!(!under(&[seen(SCREEN)], &[]));
+    }
+
+    fn by_handle(first: isize, windows: &[Seen]) -> Vec<(isize, Seen)> {
+        (first..).zip(windows.iter().copied()).collect()
+    }
+
+    /// A window that fills the screen and always lies under the desktop (a
+    /// live wallpaper's own): no app had the screen, so the dock has nothing
+    /// to guard for, with "Show desktop" and without.
+    #[test]
+    fn a_window_that_always_lies_under_the_desktop_is_no_app_that_comes_back() {
+        let screens = [SCREEN];
+        let wallpaper = (7, seen(SCREEN));
+        let editor = (8, seen(rect(100, 100, 900, 700)));
+        let game = (9, seen(SCREEN));
+        let mut had = Vec::new();
+        let mut look = |over: &[(isize, Seen)], under: &[(isize, Seen)]| {
+            had = had_a_screen(&had, over, under, &screens);
+            app_is_under_the_desktop(over, under, &screens, &had)
+        };
+        assert!(!look(&[], &[wallpaper]));
+        assert!(!look(&[editor], &[wallpaper]));
+        assert!(!look(&[], &[editor, wallpaper]));
+        // Nor where Windows alone says that something over it has the screen:
+        // its word still counts.
+        assert!(!look(&[(10, seen(rect(0, 0, 1280, 720)))], &[wallpaper]));
+        // A game over it goes under the desktop, stays there for many looks
+        // and comes back; then it ends there.
+        assert!(!look(&[game], &[wallpaper]));
+        for _ in 0..3 {
+            assert!(look(&[], &[game, wallpaper]));
+        }
+        assert!(!look(&[game], &[wallpaper]));
+        assert!(look(&[], &[game, wallpaper]));
+        assert!(!look(&[], &[wallpaper]));
+        // Kaleo starts with the desktop shown over a game: nobody saw it have
+        // the screen, and the dock is there without a guard.
+        had = Vec::new();
+        assert!(had_a_screen(&had, &[], &[game], &screens).is_empty());
+        had.push(9);
+        assert_eq!(had_a_screen(&had, &[], &[game], &screens), [9]);
     }
 
     /// With no overlay `step_under` is `step`, whatever is heard.

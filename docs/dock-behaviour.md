@@ -191,6 +191,11 @@ the clock, on every edge. Its button reaches to the glass's edge.
   is under the app again when the app is back. Where Windows leaves a
   window over the desktop, a topmost one for example, the dock stays under
   it.
+  A window that always lies under the desktop never had the screen, so it
+  counts for nothing. What waits for a free screen (a toast, a reminder, the
+  wallpaper question) may come on the shown desktop too, as the app isn't
+  seen then. With a full-screen app under the desktop on one screen and
+  another over it on a second one, the dock is back on the first.
 - Its name shows after the pointer rests on it.
 - Not built: Figma's peek (windows fade to outlines after 500 ms on the
   strip).

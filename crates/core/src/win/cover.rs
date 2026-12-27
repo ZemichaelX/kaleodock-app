@@ -37,8 +37,8 @@ use super::peek_scene::{frame_bounds, window_rect};
 use crate::appbar::Rect;
 use crate::cover::{
     Cover, Filler, Front, Guard, Looks, Seen, ShellState, app_has_screen, app_is_under_the_desktop,
-    clear_window, guards_under_overlay, hides, ordinary_filler, ordinary_maximised, seen_through,
-    shell_says_fullscreen, shell_word_counts,
+    clear_window, guards_under_overlay, had_a_screen, hides, ordinary_filler, ordinary_maximised,
+    seen_through, shell_says_fullscreen, shell_word_counts,
 };
 
 /// Windows' own maximise and restore animations end within this.
@@ -725,20 +725,28 @@ pub fn fullscreen_in_front() -> bool {
 /// Asks Explorer nothing.
 #[must_use]
 pub fn app_fills(monitor: Rect) -> bool {
-    app_has_screen(seen_apps().0, monitor)
+    let (over, _) = seen_apps();
+    app_has_screen(over.into_iter().map(|(_, seen)| seen), monitor)
 }
+
+/// The windows that had a screen at the last look, by handle
+/// ([`had_a_screen`]).
+static HAD_A_SCREEN: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
 /// Whether the app that had a screen is under the shown desktop
 /// ([`app_is_under_the_desktop`]).
 fn fullscreen_app_is_under_the_desktop() -> bool {
     let (over, under) = seen_apps();
-    // No screens to ask for but with "Show desktop".
-    !under.is_empty() && app_is_under_the_desktop(&over, &under, &monitor::all())
+    let screens = monitor::all();
+    let mut had = HAD_A_SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
+    *had = had_a_screen(&had, &over, &under, &screens);
+    app_is_under_the_desktop(&over, &under, &screens, &had)
 }
 
-/// The windows the full-screen look goes by, over the desktop and under
-/// it, each the top one first.
-fn seen_apps() -> (Vec<Seen>, Vec<Seen>) {
+/// The windows the full-screen look goes by, by handle, over the desktop and
+/// under it, each the top one first.
+type ByHandle = Vec<(isize, Seen)>;
+fn seen_apps() -> (ByHandle, ByHandle) {
     // SAFETY: takes no arguments.
     let own = unsafe { GetCurrentProcessId() };
     let over_desktop = desktop_layer::windows_over_desktop();
@@ -752,13 +760,14 @@ fn seen_apps() -> (Vec<Seen>, Vec<Seen>) {
     )
 }
 
-fn seen_app(hwnd: HWND) -> Option<Seen> {
-    Some(Seen {
+fn seen_app(hwnd: HWND) -> Option<(isize, Seen)> {
+    let seen = Seen {
         frame: frame_bounds(hwnd)?,
         topmost: is_topmost(hwnd),
         ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
         clear: is_clear(hwnd),
-    })
+    };
+    Some((hwnd.0 as isize, seen))
 }
 
 pub(super) fn is_maximised(hwnd: HWND) -> bool {
