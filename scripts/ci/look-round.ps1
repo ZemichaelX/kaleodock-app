@@ -63,7 +63,9 @@ param(
     [switch]$OverIcons,
     [switch]$Starts,
     # Only Edit dock, opened three times after each of four starts.
-    [switch]$EditDock
+    [switch]$EditDock,
+    # Only the dock away and back, after this many starts (KD-473).
+    [int]$Aways = 0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -1206,6 +1208,42 @@ function Test-Starts {
     # nothing up.
     if (-not $script:hangs -and -not $script:late -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
 }
+# The dock away and back as the round does it, without its pictures, after
+# each of $Aways starts (KD-473). In the round it stayed away in 3 of 128
+# starts, and each time in the same place: it hides by itself after the
+# start, comes to the edge once, hides again, and then the pointer thrown to
+# the edge doesn't bring it. Both throws are judged.
+function Test-Aways {
+    $said = "Windows said that the pointer is at the edge, the page didn't"
+    $states = @($Scenes -split ',' | ForEach-Object { $_.Trim() })
+    $throws = [ordered]@{ 'after its own first hide' = @{ All = 0; Lost = 0; Told = 0 }; 'after the hide that follows' = @{ All = 0; Lost = 0; Told = 0 } }
+    foreach ($n in 1..$Aways) {
+        $scene = $states[($n - 1) % $states.Count]
+        $script:state = "$n-$scene-$Tone"
+        try {
+            Start-State $scene
+            foreach ($which in @($throws.Keys)) {
+                if ($which -ne 'after its own first hide') { Hide-Dock }
+                else { Wait-Until -TimeoutMs 15000 -What 'the dock away by itself' -Condition { Test-DockAway } | Out-Null; Start-Sleep -Milliseconds 500 }
+                $from = Get-LogLength
+                $throws[$which].All++
+                try { Show-Dock } catch {
+                    $throws[$which].Lost++
+                    Write-Wrong "$script:state, $which`: $_"
+                    (Read-LogSince $from) -split "`n" | Select-Object -Last 30 | ForEach-Object { Write-Host "  log: $("$_".Trim())" }
+                }
+                if (([string](Read-LogSince $from)).Contains($said)) { $throws[$which].Told++; Write-Host "  $script:state, $which`: the page had missed the pointer, Windows told" }
+                if ($which -eq 'after its own first hide') { Set-Icons; Start-Sleep -Milliseconds 600 }
+            }
+        } catch {
+            Write-NotJudged "$script:state`: $_"
+        } finally {
+            Reset-Dock
+            Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+        }
+    }
+    foreach ($which in $throws.Keys) { Write-Host "AWAY AND BACK, $which`: $($throws[$which].All) throws, $($throws[$which].Lost) without the dock, $($throws[$which].Told) the page had missed and Windows told" }
+}
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
 function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
@@ -1261,7 +1299,10 @@ try {
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($EditDock) {
+    if ($Aways) {
+        Set-StartSettings $Tone
+        Test-Aways
+    } elseif ($EditDock) {
         Test-EditDock
     } elseif ($Starts) {
         Test-Starts
