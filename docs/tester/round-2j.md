@@ -1706,3 +1706,18 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 **06:14: KD-473 caught on the evening build, [52046621714](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046621714), read by me.** 200 starts with two throws each, 1 miss in 400: machine 1, start 18, Code in Light, the throw after the very first hide. The pointer lay still on the dock's own window for 10 s, the page never saw it, and one more pixel brought the dock at once. So this is the fault the look rounds had, and it can come at the first or the second throw. That is the red half.
 - **The mend's half** runs on build A as soon as its installer is there: five machines with 80 starts each. Proven when the log says once that the page didn't see the pointer and the dock came all the same. Because it is so rare, lane 3 also looks for that line in every other job that has the mend in it.
 - Line 110 of the real PC's list has both throws now.
+
+**06:30: build B is ba3610c9** (lane-2/overnight-b): the Island's newest state (7a32d173) is in, the clash solved as lane 4 did, checked by me. It starts when the patch's cost is known: [52049632810](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52049632810), #499 alone, started 06:18.
+- The wallpaper change, [52045448326](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52045448326): built, its Windows checks run, start check [52049571822](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52049571822).
+
+**06:32: KD-484, the dock's half is drawn and read ([#502](https://github.com/ZemichaelX/kaleodock-app/pull/502), 1d3e1544).** In drawings, by lane 3's measure:
+
+| | Dark on a light wallpaper, before and after | Light on a dark one, after |
+|---|---|---|
+| Search | 2.4, 3.3 | signs 3.2 to 3.5 |
+| Arrow | 2.3, 3.2 | the same |
+| Language | 2.4, 4.8 | 4.8 |
+| Clock | 2.6, 5.0 | 5.0 |
+| Dock's widgets | 3.3, 5.3 | 5.2 |
+
+Nothing comes on Auto or where a text reads. The code is right. The look isn't settled: at the right end there are six spots of two strengths, and the language and the clock look like pressed buttons. Lane 2 draws one shared soft strip beside it, and the core chat chooses. Without an answer by the time B can start, the first one goes in.
