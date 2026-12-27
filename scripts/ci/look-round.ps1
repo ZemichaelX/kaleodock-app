@@ -5335,7 +5335,56 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
             Write-Host '::endgroup::'
         }
     }
+    # The bell's list full, and 'Notification settings' under it (KD-539,
+    # #550), by the measuring build's made-up notifications.
+    $dock = $script:Dock
+    $slow = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $lists = 0
+    $listsOf = 0
+    foreach ($tone in 'light', 'dark', 'auto') {
+        $script:state = "panel-texts-list-$tone"
+        Write-Host "::group::$script:state"
+        $over = @($grounds | Where-Object { $_.Name -in $(switch ($tone) { 'light' { 'dark-wallpaper', 'dark-window' } 'dark' { 'light-wallpaper', 'light-window' } default { 'dark-window' } }) })
+        $listsOf += $over.Count
+        try {
+            if (-not (Test-Path $slow)) { throw 'the measuring build is not here' }
+            Set-StartSettings $tone
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            [KaleoCi.Walls]::Set($script:own[$over[0].Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            $script:Dock = $slow
+            Start-LookDock 'slow-notes=1'
+            Start-Sleep -Seconds 8
+            foreach ($ground in $over) {
+                $name = "$script:state-$($ground.Name)"
+                try {
+                    [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
+                    if ($ground.Page) { Open-Plain $ground.Page }
+                    Send-PointerAside
+                    Start-Sleep -Seconds 4
+                    & $press '^Notifications(,|$)' $false
+                    Wait-Open 'Kaleo Dock notifications'
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    do { Start-Sleep -Milliseconds 500; $faces = @(Get-Faces 'Kaleo Dock notifications') } while (-not @($faces | Where-Object Name -eq 'Notification settings').Count -and $watch.Elapsed.TotalSeconds -lt 8)
+                    Save-Picture $name
+                    Send-Escape
+                    Send-PointerAside
+                    Start-Sleep -Milliseconds 1500
+                    Save-Picture "$name-without"
+                    if (-not @($faces | Where-Object Name -eq 'Notification settings').Count) { throw "it has no 'Notification settings': $(($faces | Select-Object -Last 4 | ForEach-Object Name) -join ' | ')" }
+                    # What has scrolled out of the panel is told too.
+                    $row = $faces | Where-Object Name -eq 'Notification settings' | Select-Object -First 1
+                    Write-Faces $name @($faces | Where-Object { $_.Bottom -le $row.Top - 4 -and $_.Top -ge 0 -or $_.Name -eq 'Notification settings' }) $name "$name-without"
+                    $lists++
+                } catch { Write-NotJudged "${name}: $_ (KD-539)"; Send-Escape; Send-PointerAside }
+                Close-Words
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-539)" }
+        finally { Close-Words; Reset-Dock; $script:Dock = $dock; Write-Host '::endgroup::' }
+    }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "THE BELL'S LIST: $lists of $listsOf cells were judged (KD-539)."
     Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
 }
 # Kaleo's settings with these widgets on the desktop, and nothing in the dock.
