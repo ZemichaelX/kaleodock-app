@@ -3690,6 +3690,8 @@ function Test-LetterLands {
         $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', '#FAFAF8', '-Title', "`"$title`"", '-Box', '1150,120,700,600', '-Write'
         Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
         $note = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        # Its process was started hidden, and so is its first window.
+        [void][KaleoCi.Native]::ShowWindow($note, 5)
         $count = {
             $is = [KaleoCi.LookDesk]::Letters($note)
             if ($is -lt 0) { throw 'the window for writing has no field that tells its letters' }
