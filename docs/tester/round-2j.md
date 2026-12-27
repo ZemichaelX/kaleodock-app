@@ -2734,3 +2734,6 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-576 is being built by lane 4: a name is found from the screen's own pixels, not from the icon's square.
 
 **18:52: KD-576, another way than said above:** lane 4 measures each name with Windows' own icon font and counts only the space it fills, for widgets, Island and dock alike; nothing is read from the screen and no name is kept. Agreed. To be shown: a selected icon's long name, file endings, a second screen at another scale.
+
+**18:55: KD-577's mend read, right as read:** [#543](https://github.com/ZemichaelX/kaleodock-app/pull/543) 3e1c3b9e, one commit on 8aa8c870, for the second build of the 28th. "ENG" gets the weight "US" and the weekday already have; glass, tile, ink and size stay. Windows gives the figure. The battery's figure stands on a lens of its own, 5.9 or more drawn, never seen on a real PC.
+- In the way's 4 lines with the old rule: the script in tonight's build already asks the new one, so they have to be green.
