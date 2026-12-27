@@ -3218,3 +3218,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-538, Windows' "Start" label: stays while the pointer rests (40 s), goes once it moves or clicks.
 
 **01:21: the morning build, both taskbar jobs green, logs read** (161351073222 and 161351073232): 38 and 40 cases, every one passed, none red, none NOT JUDGED. Quit, End task, a panic, both processes killed, Explorer frozen or restarted, the trial's end, uninstall: Windows' taskbar came back each time. No stall over 250 ms, no crash but the one the test makes itself.
+
+**01:24: typing in widgets is right on the morning build in every case** (page-draws, run 52179871835, nothing red, nothing NOT JUDGED; log and pictures read by me). Drawn on in 6 of 6, Dark and Light, with and without icons; after a full window in both tones; eight small widgets take a new number and show it in both. So the start check's open case is judged. KD-609 right on Windows with Windows itself in dark mode: the date field's sign is light and its calendar reads. The nearly solid boxes behind widget words over icons are there, KD-462, named for the first update.
