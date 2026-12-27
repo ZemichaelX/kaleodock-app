@@ -348,12 +348,17 @@ fn go_on(app: &AppHandle, next: Next) {
         }
         Next::Follow(token, after) => looks_after(app, token, after),
         Next::Colours(token, after) => {
+            let started = Instant::now();
             let under = crate::glass::dock_under();
             if let Some(ground) =
                 under.and_then(|under| shot(|shown, shot| shown.behind(shot, under.1)))
             {
                 crate::glass::dock_now(app, ground);
             }
+            debug!(
+                ms = started.elapsed().as_secs_f64() * 1000.0,
+                "dock: read the colours behind its texts again"
+            );
             looks_after(app, token, after);
         }
     }
@@ -361,6 +366,10 @@ fn go_on(app: &AppHandle, next: Next) {
 
 /// In a moment: whether the user did anything there since.
 fn looks_after(app: &AppHandle, token: u32, after: Duration) {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_patches() {
+        return;
+    }
     // Over the bare desktop nothing is looked at again, whatever clear
     // gadget lies over it.
     if !crate::glass::window_behind() {

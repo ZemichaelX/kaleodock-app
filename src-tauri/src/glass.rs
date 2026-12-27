@@ -467,6 +467,10 @@ mod win {
         /// Looks what stands behind the dock's texts. `Some` if that is
         /// news.
         fn patch(&mut self) -> Option<DockPatches> {
+            #[cfg(feature = "bench")]
+            if crate::bench::no_patches() {
+                return None;
+            }
             let texts = &self.texts;
             let now = match (&self.desk, self.dock_look) {
                 (Some((desk, _)), Some(look)) => {

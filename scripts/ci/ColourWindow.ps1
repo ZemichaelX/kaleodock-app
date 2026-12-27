@@ -9,8 +9,9 @@
 # show it, as it doesn't a dialog, and with -Behind it comes without being in
 # front. With -Turns its colours change places at Page Down, as a page does
 # that is scrolled from a light part to a dark one: Windows tells nobody of
-# that. Runs in its own process so it keeps
-# painting; stopped by the caller.
+# that. With -Typed its lowest part is a field with the caret at its end, so
+# what is typed there moves the lines, as in a chat or a terminal. Runs in
+# its own process so it keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
@@ -19,7 +20,8 @@ param(
     [switch]$NoMinimize,
     [switch]$NoButton,
     [switch]$Behind,
-    [switch]$Turns
+    [switch]$Turns,
+    [switch]$Typed
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -68,6 +70,24 @@ if ($Ink) {
         $columns.Controls.Add($words, $column, 0)
     }
     $form.Controls.Add($columns)
+}
+if ($Typed -and $Ink) {
+    $form.Controls.Remove($columns)
+    $field = New-Object Windows.Forms.TextBox
+    $field.Multiline = $true
+    $field.Dock = 'Bottom'
+    $field.Height = 220
+    $field.BorderStyle = 'None'
+    $field.ForeColor = [Drawing.ColorTranslator]::FromHtml($Ink)
+    $field.BackColor = $form.BackColor
+    $field.Font = $font
+    $field.Text = ($line + "`r`n") * 40
+    $form.Controls.Add($field)
+    $form.add_Shown({
+        [void]$field.Focus()
+        $field.SelectionStart = $field.TextLength
+        $field.ScrollToCaret()
+    })
 }
 if ($Turns -and $Ink) {
     $form.KeyPreview = $true

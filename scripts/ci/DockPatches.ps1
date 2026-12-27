@@ -13,7 +13,13 @@
 #   every text has one, in one change. The window closes, with the dock at
 #   rest: at once the clock alone;
 # - a window whose page turns from light to dark at a key (dark to light on
-#   the dark wallpaper): the patches take the bar's new colour, filmed.
+#   the dark wallpaper): the patches take the bar's new colour, filmed;
+# - a wallpaper light on one side of the clock's middle and dark on the
+#   other, with a name under it: it reads on both halves;
+# - the wallpaper changes while the dock shows over a name, set by another
+#   program and by a Scene of Kaleo's: the patch has the new bar's colour;
+# - the icon is moved away and back, renamed and deleted: the patch goes
+#   with the name and none stays behind.
 #
 # Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
 # search sign 3:1) against the lightest and the darkest there is around it,
@@ -61,6 +67,13 @@ public static class DesktopIcons {
         keybd_event(0x22, 0, 1, UIntPtr.Zero);
         keybd_event(0x22, 0, 3, UIntPtr.Zero);
     }
+    public static void PressAlt(byte key) {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(30);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    }
     static double Linear(int c) {
         double v = c / 255.0;
         return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
@@ -97,7 +110,7 @@ public static class DesktopIcons {
     public static double Between(double one, double other) { return Apart(one, other); }
 }
 }
-'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections
+'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Threading.Thread
 
 # Blots of a few colours, the same ones each time.
 function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
@@ -314,6 +327,189 @@ function Test-PageTurns([string]$Case, [string]$Colour, [string]$Ink, [string]$T
     } finally {
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
     }
+}
+
+# Light left of $Middle and dark right of it, or the other way round, in the
+# screen's own size, so that the edge is where it is asked for.
+function New-HalfWallpaper([int]$Middle, [string]$Left, [string]$Right, [string]$Name) {
+    $width = [KaleoCi.Native]::GetSystemMetrics(0); $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $path = Join-Path $OutDir "wallpaper-half-$Name.bmp"
+    $bitmap = New-Object Drawing.Bitmap $width, $height
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $g.Clear([Drawing.ColorTranslator]::FromHtml($Left))
+    $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))
+    $g.FillRectangle($brush, $Middle, 0, $width - $Middle, $height)
+    $brush.Dispose(); $g.Dispose()
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bitmap.Dispose()
+    return $path
+}
+
+# The texts' places now: a Scene and the dock's tone can move them.
+function Get-Clock {
+    $clock = Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. '
+    if ($null -eq $clock) { throw 'the clock was not found in the dock' }
+    return $clock
+}
+function Get-Middle($Rect) { return [int](($Rect.Left + $Rect.Right) / 2), [int](($Rect.Top + $Rect.Bottom) / 2) }
+
+# The clock alone has a patch, or none has one.
+function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true) {
+    $Patches = @($Patches)
+    $there = @($Patches | Where-Object { $_ -gt 0 })
+    if ($Has) { Assert ($there.Count -eq 1 -and $Patches[-1] -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches))" }
+    else { Assert ($there.Count -eq 0) "$What`: none stays behind ($(Format-Patches $Patches))" }
+}
+
+# KD-479: one text half on light and half on dark. Each half is measured for
+# itself: between them the ground changes, as the wallpaper does.
+function Test-HalfWallpaper([string]$Case, [string]$Left, [string]$Right) {
+    Write-Host "== $Case"
+    try {
+        Hide-DockHere
+        Set-Icons
+        Show-DockHere
+        $clock = Get-Clock
+        $x, $y = Get-Middle $clock
+        Hide-DockHere
+        Set-Wallpaper (New-HalfWallpaper $x $Left $Right $Case)
+        Start-Sleep -Seconds 2
+        Show-DockHere
+        $tone = (Get-LoggedLook).Tone
+        $halves = [ordered]@{
+            left = [pscustomobject]@{ Left = $clock.Left; Top = $clock.Top; Right = $x; Bottom = $clock.Bottom }
+            right = [pscustomobject]@{ Left = $x; Top = $clock.Top; Right = $clock.Right; Bottom = $clock.Bottom }
+        }
+        Save-Band "$Case-a-no-name"
+        Test-ClockAlone "$Case, no name there" (Get-Patches) $false
+        # The glass's own work, not the patches': for the table.
+        foreach ($half in $halves.Keys) {
+            $now = Read-Text $halves[$half] $tone
+            Write-Host "  for docs/tester/text-on-background.md: $Case, $tone, no name, the $half half: $($now.Text) to 1"
+        }
+        Hide-DockHere
+        Set-Icons $x $y
+        Save-Band "$Case-b-name"
+        $was = Read-Text $clock $tone "$Case-b-name"
+        Show-DockHere
+        Save-Band "$Case-c-dock"
+        Test-ClockAlone $Case (Get-Patches)
+        foreach ($half in $halves.Keys) {
+            $now = Read-Text $halves[$half] $tone
+            Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, $tone, the $half half of the clock on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        }
+        if ($was.Behind -lt 3) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, no halves and no name were strong there ($($was.Behind) to 1)" }
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    }
+}
+
+# The dock shows over a name under the clock, and $Change puts another
+# wallpaper there. The patch is what the new bar is there, in its tone.
+function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change) {
+    Write-Host "== $Case"
+    try {
+        Hide-DockHere
+        $x, $y = Get-Middle $script:clockAt
+        Set-Icons $x $y
+        Show-DockHere
+        Test-ClockAlone "$Case, before" (Get-Patches)
+        Save-Band "$Case-a-before"
+        $before = (Get-LoggedLook).Tone
+        if ($before -eq $Tone) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the dock was $Tone already" }
+        $clockwork = [Diagnostics.Stopwatch]::StartNew()
+        & $Change
+        while ((Get-LoggedLook).Tone -ne $Tone -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
+        $ms = $clockwork.ElapsedMilliseconds
+        Start-Sleep -Milliseconds 1500
+        Save-Band "$Case-b-after"
+        Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone on the new one, after $ms ms"
+        Test-ClockAlone "$Case, after" (Get-Patches)
+        $clock = Get-Clock
+        $now = Read-Text $clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        $glass = Get-DockGlassRect
+        $margin = Get-ScreenBitmap $clock.Left ($glass.Top + 3) ($clock.Right - $clock.Left) 5
+        $apart = [KaleoCi.DesktopIcons]::Between($now.Ground, [KaleoCi.DesktopIcons]::Middle($margin))
+        $margin.Dispose()
+        Assert ($apart -le 1.3) "$Case`: the patch has the colour of the bar above it ($([math]::Round($apart, 2)) to 1, 1.3 at most)"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    }
+}
+
+# One icon of its own, the last on the desktop, under a dock that shows: moved
+# away, moved back, renamed, deleted.
+function Test-IconChanges([string]$Case, [string]$Tone) {
+    Write-Host "== $Case"
+    $file = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kaleo check icon that moves.txt'
+    $new = Join-Path (Split-Path $file) 'Another name of the same file.txt'
+    $wait = {
+        param([bool]$Has)
+        $clockwork = [Diagnostics.Stopwatch]::StartNew()
+        while ((@(Get-Patches | Where-Object { $_ -gt 0 }).Count -gt 0) -ne $Has -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
+        $clockwork.ElapsedMilliseconds
+        Start-Sleep -Milliseconds 700
+    }
+    try {
+        $count = [KaleoCi.DesktopIcons]::Count()
+        Set-Content -Path $file -Value 'A file for the dock check.'
+        Wait-Until -TimeoutMs 10000 -What 'its icon on the desktop' -Condition { [KaleoCi.DesktopIcons]::Count() -gt $count } | Out-Null
+        Hide-DockHere
+        Set-Icons
+        Show-DockHere
+        Test-ClockAlone "$Case, no icon there" (Get-Patches) $false
+        $clock = Get-Clock
+        $x, $y = Get-Middle $clock
+        $bare = Read-Text $clock $Tone
+        Set-Icons $x $y
+        $ms = & $wait $true
+        Save-Band "$Case-a-moved-there"
+        Test-ClockAlone "$Case, moved under the clock, $ms ms after it stood there" (Get-Patches)
+        $now = Read-Text $clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, moved there: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        Set-Icons
+        $ms = & $wait $false
+        Save-Band "$Case-b-moved-away"
+        Test-ClockAlone "$Case, moved away, $ms ms after it stood elsewhere" (Get-Patches) $false
+        $now = Read-Text $clock $Tone
+        $apart = [KaleoCi.DesktopIcons]::Between($now.Ground, $bare.Ground)
+        Assert ($apart -le 1.02) "$Case, moved away: the clock's ground is as before ($([math]::Round($apart, 3)) to 1 apart, 1.02 at most)"
+        Set-Icons $x $y
+        [void](& $wait $true)
+        Rename-Item -LiteralPath $file -NewName (Split-Path $new -Leaf)
+        Start-Sleep -Seconds 3
+        Save-Band "$Case-c-renamed"
+        Test-ClockAlone "$Case, renamed" (Get-Patches)
+        $now = Read-Text $clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, renamed: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        Hide-DockHere
+        Save-Band "$Case-d-renamed-name"
+        $was = Read-Text $clock $Tone "$Case-d-renamed-name"
+        if ($was.Behind -lt 3) { Write-NotJudged "$Case, renamed: KD-479, lane 2, the next run of this job: the check itself, the new name was not strong there ($($was.Behind) to 1)" }
+        Show-DockHere
+        Remove-Item -LiteralPath $new
+        $ms = & $wait $false
+        Save-Band "$Case-e-deleted"
+        Test-ClockAlone "$Case, deleted, after $ms ms" (Get-Patches) $false
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        foreach ($one in $file, $new) { if (Test-Path -LiteralPath $one) { Remove-Item -LiteralPath $one -Force -ErrorAction SilentlyContinue } }
+    }
+}
+
+# The clock is found with no icon near it, before the first change.
+function Find-ClockHere {
+    Hide-DockHere
+    Set-Icons
+    Show-DockHere
+    $script:clockAt = Get-Clock
+}
+
+# Alt+$Number, a Scene; 0 is the desktop's own again.
+function Send-SceneKey([int]$Number) {
+    [KaleoCi.DesktopIcons]::PressAlt([byte](0x30 + $Number))
 }
 
 # All of it on one wallpaper, on which the dock is $Tone.

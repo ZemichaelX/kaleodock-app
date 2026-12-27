@@ -983,8 +983,50 @@ try {
             $look = Get-LoggedLook
             Assert ($look.Tone -eq $tone) "patch-$name`: the dock is $tone on it (logged: $($look.Tone))"
             Test-Patches $name $tone
+            if ($name -eq 'flat-light') {
+                # What changes while the dock shows.
+                Test-IconChanges 'patch-icon-changes' 'Light'
+                Find-ClockHere
+                Test-OtherWallpaper 'patch-wallpaper-outside-dark' 'Dark' { Set-Wallpaper $wallpapers['flat-dark'] }
+                Test-OtherWallpaper 'patch-wallpaper-outside-light' 'Light' { Set-Wallpaper $wallpapers['flat-light'] }
+                Test-HalfWallpaper 'patch-half-light-dark' '#F2F0EA' '#18181C'
+                Test-HalfWallpaper 'patch-half-dark-light' '#18181C' '#F2F0EA'
+            }
             Stop-Dock $dock $run.Process
             $run = $null
+        }
+        # A Scene's own wallpaper: the test build, with the made-up pictures
+        # beside it, a light one at Alt+4 and a dark one at Alt+6.
+        if ($BenchDir) {
+            # Filling the screen: with Windows' Fit a screen that isn't 16:9
+            # has a black bar right behind the dock.
+            Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+            [KaleoCi.Walls]::Set($wallpapers['flat-dark'], 4)
+            Start-Sleep -Seconds 1
+            $library = Join-Path $BenchDir 'wallpapers'
+            $pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test'
+            New-Item -ItemType Directory -Force -Path $library | Out-Null
+            Copy-Item (Join-Path $pictures '*.jpg'), (Join-Path $pictures 'library.json') $library -Force
+            $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+            Send-PointerTo 100 60
+            $script:lookAt = Get-LogLength
+            $run = Start-Dock $testBuild 'renderer-limit'
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
+                Start-Sleep -Seconds 4
+                Find-ClockHere
+                Test-OtherWallpaper 'patch-wallpaper-scene-light' 'Light' { Send-SceneKey 4 }
+                Test-OtherWallpaper 'patch-wallpaper-scene-dark' 'Dark' { Send-SceneKey 6 }
+                Send-SceneKey 0
+                Start-Sleep -Seconds 3
+            } catch {
+                Assert $false "patch-wallpaper-scene: $($_.Exception.Message)"
+            } finally {
+                Stop-Dock $testBuild $run.Process
+                $run = $null
+            }
+        } else {
+            Write-NotJudged 'patch-wallpaper-scene-light and -dark: KD-479, lane 2, the next run of this job with -BenchDir: they need the test build'
         }
     } finally {
         Set-Icons
