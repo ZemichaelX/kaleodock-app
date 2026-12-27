@@ -3603,6 +3603,18 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # text in such a button is told on its own as well.
         $off = $one.Off -or @($Faces | Where-Object { $_.Off -and $_.Left -le $one.Left + 2 -and $_.Right -ge $one.Right - 2 -and $_.Top -le $one.Top + 2 -and $_.Bottom -ge $one.Bottom - 2 }).Count -gt 0
         $limit = if ($sign -or $off -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
+        # Its letters may lie on something of their own colour that a box
+        # hides, a white i on a white document: then they count as that. Where
+        # what lies behind is known not to show, all that stands out is its own.
+        if ($worst[9] -lt $limit) {
+            $shows = [KaleoCi.Bars]::Through((Get-Cut $there $wide $one), (Get-Cut $away $wide $one))
+            if ($shows -gt 0 -and $shows -le 1.3) {
+                $again = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), [byte[]]::new(4 * ($one.Right - $one.Left) * ($one.Bottom - $one.Top)), $one.Right - $one.Left, $one.Bottom - $one.Top)
+                $letters = @($again | Where-Object { $_[2] -le 50 })
+                if ($letters.Count) { $again = $letters }
+                if ($again.Count) { $worst = $again | Sort-Object { $_[9] } -Descending:($one.Kind -ne 'Text') | Select-Object -First 1 }
+            }
+        }
         # A button's or a row's box has its sign and more in it.
         if ($one.Kind -eq 'Text') {
             $low = $null
@@ -5963,7 +5975,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                         # Alt+Tab over a window too; a toast's is told only
                         # (the core chat, 2026-12-27).
                         if ($tone -eq 'auto' -and $one.Kind -eq 'tooltip') { Write-SameTone $name $faces }
-                        if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper -Told:($one.Kind -eq 'toast') }
+                        if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper  }
                         foreach ($page in $pages.Keys) { Write-Faces $page $pages[$page] $page "$name-without"; $settled++ }
                         $cells++
                     } catch { Write-NotJudged "${name}: $_"; & $one.Shut; Send-PointerAside }
