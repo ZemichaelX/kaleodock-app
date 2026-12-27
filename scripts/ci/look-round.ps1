@@ -3262,13 +3262,15 @@ function Write-StartTexts([string]$Name, $Frames, [int]$Gone, $Texts, [string]$W
 }
 # In the film's own pixels: the search sign, and the bar between the last app
 # and the tray, where nothing stands.
-function Get-DockPlaces([int]$Top, $Cuts) {
+function Get-DockPlaces([int]$Top, [int]$Deep, $Cuts) {
     $texts = @(Get-DockTexts)
     $search = ($texts | Where-Object Name -eq 'search').Part
     $arrow = ($texts | Where-Object Name -eq 'arrow').Part
     $y = [int](($arrow.Top + $arrow.Height / 2 - $Top) / 2)
     @{
         Search = @{ Left = [int]($search.Left / 2); Right = [int]($search.Right / 2); Top = [int](($search.Top - $Top) / 2); Bottom = [int](($search.Bottom - $Top) / 2) }
+        # Beside the dock: Windows' bar, on its way out too, or the desk.
+        Corner = @{ Left = 2; Right = [int]((Get-DockGlassRect).Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
         Bar = @{ Left = [int]($Cuts | Measure-Object { $_.Right } -Maximum).Maximum + 12; Right = [int]($arrow.Left / 2) - 16; Top = $y - 8; Bottom = $y + 8 }
     }
 }
@@ -3276,7 +3278,7 @@ function Get-DockPlaces([int]$Top, $Cuts) {
 # 0.9 s later. From the first picture without Windows' bar on it has to have
 # the ink it stays with, by the search sign, and be as it settles within
 # 150 ms. Before that it still stands lower, over that bar's upper edge.
-function Write-FirstLook([string]$Name, $Frames, [int]$Gone, [int]$Wide, $Places) {
+function Write-FirstLook([string]$Name, $Frames, [int]$Wide, $Places) {
     $ink = {
         param($Pixels)
         $cut = Get-Cut $Pixels $Wide $Places.Search
@@ -3295,17 +3297,19 @@ function Write-FirstLook([string]$Name, $Frames, [int]$Gone, [int]$Wide, $Places
     $other = 0
     $most = 0.0
     $new = @($Frames | Where-Object New)
+    $corner = Get-Cut $last $Wide $Places.Corner
     for ($n = 0; $n -lt $new.Count; $n++) {
+        $alone = [KaleoCi.Bars]::Unlike((Get-Cut $new[$n].Pixels $Wide $Places.Corner), $corner) -lt 50
         $tone = & $ink $new[$n].Pixels
         $cut = Get-Cut $new[$n].Pixels $Wide $Places.Bar
         $sum = 0
         for ($i = 0; $i -lt $cut.Length; $i++) { if ($i % 4 -ne 3) { $sum += [Math]::Abs([int]$cut[$i] - [int]$settled[$i]) } }
         $off = $sum / ($cut.Length * 0.75)
-        if ($new[$n].Ms -ge $Gone -and $tone -ne '-' -and $tone -ne $stays) { $had += "$($new[$n].Ms) ms" }
-        if ($new[$n].Ms -ge $Gone -and $off -gt 12) { $other += $(if ($n + 1 -lt $new.Count) { $new[$n + 1].Ms } else { $new[$n].Ms }) - $new[$n].Ms; $most = [Math]::Max($most, $off) }
-        $said += "$($new[$n].Ms):$tone/$([int]$off)"
+        if ($alone -and $tone -ne '-' -and $tone -ne $stays) { $had += "$($new[$n].Ms) ms" }
+        if ($alone -and $off -gt 12) { $other += $(if ($n + 1 -lt $new.Count) { $new[$n + 1].Ms } else { $new[$n].Ms }) - $new[$n].Ms; $most = [Math]::Max($most, $off) }
+        $said += "$($new[$n].Ms):$(if ($alone) { '' } else { 'W/' })$tone/$([int]$off)"
     }
-    Write-Host "    by ms, the search sign's ink and how far the bar is from how it settles (of 255): $($said -join ' ')"
+    Write-Host "    by ms, the search sign's ink and how far the bar is from how it settles (of 255), W with Windows' bar: $($said -join ' ')"
     if ($had.Count) { Write-Wrong "FIRST LOOK ${Name}: the dock changes its tone once Windows' bar has gone: not $stays ink at $($had -join ', ') (KD-561)" } else { Write-Host "  FIRST LOOK ${Name}: $stays ink from the first picture without Windows' bar on" }
     if ($other -gt 150) { Write-Wrong "FIRST GLASS ${Name}: another glass than it settles with for $other ms after Windows' bar has gone, up to $([int]$most) of 255 off (at most 150 ms, KD-561)" } else { Write-Host "  FIRST GLASS ${Name}: as it settles within $other ms" }
 }
@@ -3341,7 +3345,7 @@ function Test-FirstStart {
                 Save-WithoutDock "first-start-$start-without"
                 $gone = Write-BothBars "first-start-$start" $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
                 Write-BarGaps "first-start-$start" $is.Before $is.Early $is.At $is.Frames $film.Width $film.Height (Get-DockGlassRect) $top
-                Write-FirstLook "first-start-$start" $is.Frames $gone $film.Width (Get-DockPlaces $top $cuts)
+                Write-FirstLook "first-start-$start" $is.Frames $film.Width (Get-DockPlaces $top $film.Height $cuts)
                 Write-StartTexts "first-start-$start" $is.Frames $gone @(Get-DockLines) "first-start-$start-without" $screen[0] $top
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
