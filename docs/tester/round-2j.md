@@ -2893,3 +2893,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **What I asked for:** a whole drawing of Next event and Month. They go from 88 to 93 % and are cut off in the drawing. If they look solid beside the rest, they stay at 88.
 - **'Memory' 3.7 is settled as the measure,** no change for it. Also closed: none of lane 4's timers has digits of unequal width.
 - #548 and #549: Checks and Desktop icons green.
+
+**21:55: the second build's installer is up,** run [52148488616](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148488616), commit 4ca2e367: artifact 17994985239, 20,020,753 bytes, sha256 60dfdb87c5ef2a1300ca63a74f2cb3dc7e11b863794cc44fe4dd60a05c344376. **Not offered**: nothing of it has been read on Windows yet. Lane 3 runs the Island (closed, hovered) and the icon beside a widget on it first.
+- **CPU, first build, 52151357242:** 0.39 and 0.13 % with a song and a timer over icons, 0.69 and 0.38 % without icons, all under 1 %. Lane 3 doesn't trust the figures, the same work came out five times apart (Windows counts in whole clock ticks). It counts the processor's cycles from now on; the baseline comes from the second build. NOT JUDGED until then.
+- [#550](https://github.com/ZemichaelX/kaleodock-app/pull/550) at 3f156602 ("Language settings", KD-539): Checks green (161264142703). Lane 5 may still add "Notification settings".
