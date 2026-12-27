@@ -143,6 +143,31 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// How far (of 255) the ground right round a text or a button, 3 to 7
+        /// pixels off it, is from the same over the bare desk: 0 on clear
+        /// glass, more where a box or a patch lies (KD-576). Where the desk
+        /// behind isn't bare it isn't counted; -1 where nothing is left.
+        /// </summary>
+        public static int Round(byte[] with, byte[] without, byte[] bareWith, byte[] bareWithout, int wide, int high, int left, int top, int right, int bottom)
+        {
+            var far = new List<int>();
+            for (int y = Math.Max(0, top - 7); y < Math.Min(high, bottom + 7); y++)
+                for (int x = Math.Max(0, left - 7); x < Math.Min(wide, right + 7); x++)
+                {
+                    if (x >= left - 3 && x < right + 3 && y >= top - 3 && y < bottom + 3) continue;
+                    int i = (y * wide + x) * 4, most = 0, here = 0;
+                    for (int c = 0; c < 3; c++)
+                    {
+                        most = Math.Max(most, Math.Abs(without[i + c] - bareWithout[i + c]));
+                        here = Math.Max(here, Math.Abs(with[i + c] - bareWith[i + c]));
+                    }
+                    if (most <= 6) far.Add(here);
+                }
+            far.Sort();
+            return far.Count < 20 ? -1 : far[far.Count / 2];
+        }
+
+        /// <summary>
         /// How much of what lies behind a glass shows through it, pixel by
         /// pixel (KD-570). Four pictures of one place: the glass over icons,
         /// the icons alone, the glass over the bare desk (a few, as its bars
@@ -271,23 +296,52 @@ namespace KaleoCi
             }
             if (boxes != null)
             {
+                // Letters and what else stands in a box take it apart: they are
+                // gone through, clear glass is not. Two pictures of the same
+                // are the same to the pixel, so 3 is enough here.
                 var one = new bool[all];
-                for (int i = 0; i < all; i++) one[i] = off[i] != null && Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8;
+                var pass = new bool[all];
+                for (int i = 0; i < all; i++)
+                {
+                    one[i] = off[i] != null && Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 3;
+                    int x = i % wide, y = i / wide;
+                    double dx = Math.Max(0, Math.Max(radius - x - 0.5, x + 0.5 - wide + radius)), dy = Math.Max(0, Math.Max(radius - y - 0.5, y + 0.5 - high + radius));
+                    bool inside = x >= 3 && y >= 3 && x < wide - 3 && y < high - 3 && dx * dx + dy * dy <= (radius - 3) * (radius - 3);
+                    if (!inside) continue;
+                    int size = 0, dot = 0, most = 0, differs = 0;
+                    for (int c = 0; c < 3; c++)
+                    {
+                        int behind = without[i * 4 + c] - bareWithout[i * 4 + c], here = with[i * 4 + c] - bareWith[0][i * 4 + c];
+                        size += behind * behind;
+                        dot += behind * here;
+                        most = Math.Max(most, Math.Abs(behind));
+                        differs = Math.Max(differs, Math.Abs(here));
+                    }
+                    // Between two boxes the clear glass is as over the bare
+                    // desk, or a name shows through it: no way across.
+                    pass[i] = one[i] || (most <= 6 ? differs > 3 || still[i] <= 0 : dot < 0.4 * size);
+                }
                 for (int first = 0; first < all; first++)
                 {
                     if (!one[first]) continue;
-                    one[first] = false;
+                    pass[first] = false;
                     var part = new List<int> { first };
-                    int l = wide, t = high, r = -1, b = -1;
+                    int l = wide, t = high, r = -1, b = -1, seen = 0;
                     for (int n = 0; n < part.Count; n++)
                     {
                         int x = part[n] % wide, y = part[n] / wide;
-                        l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y);
-                        for (int v = Math.Max(0, y - 2); v <= Math.Min(high - 1, y + 2); v++)
-                            for (int u = Math.Max(0, x - 2); u <= Math.Min(wide - 1, x + 2); u++)
-                                if (one[v * wide + u]) { one[v * wide + u] = false; part.Add(v * wide + u); }
+                        if (one[part[n]])
+                        {
+                            one[part[n]] = false;
+                            seen++;
+                            l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y);
+                        }
+                        for (int v = Math.Max(0, y - 1); v <= Math.Min(high - 1, y + 1); v++)
+                            for (int u = Math.Max(0, x - 1); u <= Math.Min(wide - 1, x + 1); u++)
+                                if (pass[v * wide + u]) { pass[v * wide + u] = false; part.Add(v * wide + u); }
                     }
-                    if (part.Count < 40) continue;
+                    // A line one or a few pixels wide is a rim, not a box.
+                    if (seen < 100 || r - l < 8 || b - t < 8) continue;
                     int its = 0;
                     for (int y = t; y <= b; y++)
                         for (int x = l; x <= r; x++)
@@ -296,7 +350,7 @@ namespace KaleoCi
                             for (int c = 0; c < 3; c++) sum += Math.Abs(without[(y * wide + x) * 4 + c] - bareWithout[(y * wide + x) * 4 + c]);
                             if (sum >= 60) its++;
                         }
-                    boxes.Add(new[] { l, t, r, b, part.Count, its });
+                    boxes.Add(new[] { l, t, r, b, seen, its });
                 }
             }
             shows.Sort();

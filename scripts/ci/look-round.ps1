@@ -4737,6 +4737,11 @@ function Test-WidgetNames {
             }
             $there = Get-Whole "$name-behind"
             $away = Get-Whole "$name-behind-alone"
+            $bare = Get-Whole "$name-bare"
+            $gone = Get-Whole "$name-bare-alone"
+            # What stands in the blocks no name reaches. Two boxes a hair apart
+            # may count as one, so these are asked for one by one as well.
+            $apart = @{ memory = '^(In use|Cached|Free)'; focus = '^(Round|Not started|Start|Skip)'; timer = '^(Not started|Start|Reset|\+1)'; todos = '^Add a' }
             foreach ($item in $items) {
                 $its = & $of_it $item
                 try {
@@ -4744,42 +4749,49 @@ function Test-WidgetNames {
                     $free = @($is.Boxes | Where-Object Icon -lt 6)
                     $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
                     $say = { param($These) if (@($These).Count) { ': ' + (@($These | ForEach-Object { "$($_.Left),$($_.Top) to $($_.Right),$($_.Bottom)" }) -join '; ') } }
-                    $line = "NAMES BEHIND $name, $($item.kind): $($is.Boxes.Count) boxes, $($free.Count) of them with nothing behind$(& $say $free) (at most 0); what stands out most behind a text $($loud[0].Stands), at '$($loud[0].Name)' (at most 1.3, KD-576)"
-                    if ($free.Count -or $loud[0].Stands -gt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
+                    $alone = @()
+                    if ($apart[$item.kind]) {
+                        $alone = @($its | Where-Object Name -match $apart[$item.kind] | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Ground = [KaleoCi.Bars]::Round($there, $away, $bare, $gone, $wide, [int]($there.Length / 4 / $wide), [int]$_.Left, [int]$_.Top, [int]$_.Right, [int]$_.Bottom) } })
+                        if (-not $alone.Count) { throw 'Windows was not told of what stands in its other blocks' }
+                    }
+                    $help = @($alone | Where-Object Ground -gt 3)
+                    $line = "NAMES BEHIND $name, $($item.kind): $($is.Boxes.Count) boxes, $($free.Count) of them with nothing behind$(& $say $free) (at most 0); of the $($alone.Count) texts and buttons no name reaches $($help.Count) stand on one$(if ($help.Count) { ': ' + (($help | ForEach-Object { "'$($_.Name)' $($_.Ground)" }) -join ', ') }) (at most 0); what stands out most behind a text $($loud[0].Stands), at '$($loud[0].Name)' (at most 1.3, KD-576)"
+                    if ($free.Count -or $help.Count -or $loud[0].Stands -gt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
                     $judged++
                 } catch { Write-NotJudged "$name, $($item.kind): $_ (KD-576)" }
                 Write-Faces "$name, $($item.kind), a name behind one block" $its "$name-behind" "$name-behind-alone"
             }
-            # One icon alone, left of the clock, whose cell alone reaches it.
-            & $pile
-            $item = $items[0]
-            $first = & $of_it $item | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
-            $at = @([int](($item.x - 41) * $script:scale), [int]($first.Top - 52 * $script:scale))
-            [KaleoCi.LookDesk]::SetOne($icons, 5, $at[0], $at[1])
-            Start-Sleep -Seconds 1
-            $told = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)) |
-                Where-Object { $b = $_.Current.BoundingRectangle; $b.Left -le $at[0] + 10 -and $b.Right -ge $at[0] + 10 -and $b.Top -le $at[1] + 10 -and $b.Bottom -ge $at[1] + 10 } | Select-Object -First 1
-            if (-not $told) { throw 'the icon left of the clock was not found by its place' }
-            $file = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) | Where-Object { $_.BaseName -eq $told.Current.Name -or $_.Name -eq $told.Current.Name } | Select-Object -First 1
-            if (-not $file) { throw 'the file of the icon left of the clock was not found' }
-            $were = $file.Name
-            $folder = $file.DirectoryName
-            $now = $were
+            # One icon alone, left of the clock, whose cell alone reaches it: a
+            # file made here, and the newest icon is the list's last.
+            $folder = [Environment]::GetFolderPath('Desktop')
+            $now = 'K.txt'
+            Set-Content -Path (Join-Path $folder $now) -Value 'A file for the look round.'
             try {
+                Start-Sleep -Seconds 3
+                & $pile
+                $count = [KaleoCi.LookDesk]::SetOut($icons, [int](600 * $script:scale), 0, 0, 19)
+                & $pile
+                $item = $items[0]
+                $first = & $of_it $item | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
+                $at = @([int](($item.x - 41) * $script:scale), [int]($first.Top - 52 * $script:scale))
+                [KaleoCi.LookDesk]::SetOne($icons, $count - 1, $at[0], $at[1])
+                Start-Sleep -Seconds 4
+                $label = @{ Left = [Math]::Max(0, $at[0] - [int](16 * $script:scale)); Right = $at[0] + [int](64 * $script:scale); Top = $first.Top - [int](4 * $script:scale); Bottom = $first.Top + [int](20 * $script:scale) }
                 $seen = @()
-                foreach ($step in @('short', 'K'), @('long', 'Quarterlybudgetsandplans'), @('short-again', 'K')) {
-                    $next = "$($step[1])$($file.Extension)"
-                    Rename-Item (Join-Path $folder $now) $next
-                    $now = $next
-                    Start-Sleep -Seconds 3
+                foreach ($step in @('short', 'K.txt'), @('long', 'Quarterlybudgetsandplans.txt'), @('short-again', 'K.txt')) {
+                    if ($step[1] -ne $now) { Rename-Item (Join-Path $folder $now) $step[1]; $now = $step[1]; Start-Sleep -Seconds 4 }
                     & $take $step[0]
                     $is = & $judge $item $step[0]
                     $seen += [pscustomobject]@{ Step = $step[0]; Boxes = $is.Boxes.Count; With = @($is.Boxes | Where-Object Icon -ge 6).Count; Behind = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut (Get-Whole "$name-$($step[0])") $wide $first), (Get-Cut (Get-Whole "$name-$($step[0])-alone") $wide $first)), 2) }
                 }
+                $other = { param($One, $Two) [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-$One-alone") $wide $label), (Get-Cut (Get-Whole "$name-$Two-alone") $wide $label), 20), 1) }
+                $turned = & $other 'short' 'long'
+                $back = & $other 'short' 'short-again'
+                if ($turned -lt 3 -or $back -gt 1) { throw "the icon left of the clock is not the one renamed, or it moved: its name's place $turned % unlike with the long one, $back % with the short one again" }
                 $line = "RENAMED ${name}: $(($seen | ForEach-Object { "$($_.Step) $($_.Boxes) boxes, $($_.With) over the icon, $($_.Behind) behind the line" }) -join '; ') (wanted 0, one over it, 0; KD-576)"
                 if ($seen[0].Boxes -or -not $seen[1].With -or $seen[1].Boxes -gt $seen[1].With -or $seen[2].Boxes) { Write-Wrong $line } else { Write-Host "  $line" }
                 $judged++
-            } finally { Rename-Item (Join-Path $folder $now) $were }
+            } finally { Remove-Item (Join-Path $folder 'K.txt'), (Join-Path $folder 'Quarterlybudgetsandplans.txt') -ErrorAction SilentlyContinue }
         } catch { Write-NotJudged "${name}: $_ (KD-576)" }
         finally { Reset-Dock; Write-Host '::endgroup::' }
     }
