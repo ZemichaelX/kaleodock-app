@@ -299,11 +299,23 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         Send-PointerTo ($glass.Left + 133) ([int](($glass.Top + $glass.Bottom) / 2))
         Start-Sleep -Milliseconds 700
         Save-Band "$Case-a-desktop"
+        $named = Test-FlyoutShown
         $script:lookAt = Get-LogLength
         $window = Open-ColourWindow $Colour $Ink
         $look = & $wait { param($look) $look.Tone -eq $Tone }
         Save-Band "$Case-b-window"
         Assert (Test-DockAtRest) "$Case`: the dock is still there"
+        # KD-488: the icon's name was read on the desktop. It goes when the
+        # window comes, and the next one is there again.
+        if ($named) {
+            Assert (-not (Test-FlyoutShown)) "$Case`: the window came and the icon's name, in the look for the desktop, is gone"
+            Send-PointerTo ($glass.Left + 260) ([int](($glass.Top + $glass.Bottom) / 2))
+            Start-Sleep -Milliseconds 900
+            Assert (Test-FlyoutShown) "$Case`: the pointer moves on to another icon and its name shows"
+            Save-Band "$Case-b-window-named"
+        } else {
+            Write-NotJudged "$Case`: KD-488, lane 2, the next run of this job: the icon's name when a window comes. No name showed over the desktop"
+        }
         if ($Ink) {
             Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the window came and the dock is $Tone, with glass over its words ($(& $said $look))"
         } else {

@@ -302,7 +302,14 @@ fn changed(app: &AppHandle) {
     }
     let now = behind::under(PLACE.get());
     let known = crate::glass::dock_under();
-    go_on(app, COMES.with_borrow_mut(|comes| comes.heard(known, now)));
+    let next = COMES.with_borrow_mut(|comes| comes.heard(known, now));
+    if next != Next::Nothing {
+        // The name over an icon took its look from what was there when it
+        // came, and can't be read again while it covers it: it goes, and
+        // the next one is right (KD-488).
+        crate::flyout::hide_tooltip();
+    }
+    go_on(app, next);
 }
 
 fn go_on(app: &AppHandle, next: Next) {
