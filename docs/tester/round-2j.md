@@ -2176,3 +2176,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **10:45: lane 2's picked-tone branch (3700e9ef) read.** KD-530, Start's smudge: right by the code. KD-533: right in kind but too little, the input language would still have about 4.1. Sent back.
 
 **10:45: this evening's branch, lane-4/build-28 at ded69b61, looked at.** The merges are the ones I read, except #494 and #511, which have newer heads; the panels (#506), #510, #513, #514 and the test switch are still missing. Asked of lane 4, also a check of the dock and the Island over Settings on Auto, which nothing measures yet.
+
+**10:46: KD-532, both bars at once at the start: cause found by the Lead, mend fb0a2b9d read line by line, no fault found. NOT JUDGED on Windows, run 52076876834.** Windows' taskbar was asked to go only after its auto-hide had been set, so it waited behind Explorer's own work on that. Now it is asked first, and once more after.
+- **Every way out:** the journal and the sign-in net are still written before the first change, and the restore is untouched.
+- **New by this order:** where Windows refuses auto-hide, the taskbar is away for about a second before it is given back; before, it never went. The dock is there meanwhile. A test of its own is asked for.
+- **It goes in only with:** both taskbar jobs green with the frozen Explorer judged, both bars for at most 105 ms in 6 of 6 starts, no picture without any bar, no taskbar coming back for a moment, and windows in full size as before. Otherwise after launch.
