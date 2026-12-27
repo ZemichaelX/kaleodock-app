@@ -876,7 +876,7 @@ function Test-FourSigns([string]$Tone, [string]$Desk) {
             for ($i = 0; $i -lt $places.Count -and $i -lt $strengths.Count; $i++) {
                 if ($places[$i] -ge $at.Left -and $places[$i] -le $at.Right) { $behind = if ($strengths[$i]) { 'a name behind it' } else { 'nothing behind it' } }
             }
-            $line = "$name, picked $Tone, ${Desk}: $($sign[0]) $([Math]::Round($is[0], 2)) to 1, $([Math]::Round($is[1], 2)) at its worst tenth ($($sign[2]) or more), $behind"
+            $line = "$name, picked $Tone, ${Desk}: $($sign[0]) $([Math]::Round($is[0], 2)) to 1, $([Math]::Round($is[1], 2)) at its worst tenth (a $(if ($sign[2] -eq 3) { 'sign, limit 3' } else { 'text, limit 4.5' })), $behind"
             if ($is[0] -ge $sign[2]) { Write-Host "  FOUR $line" } else { Write-Wrong "FOUR $line (KD-484)" }
         }
     } catch { Write-NotJudged "$name, search, arrow, language and clock ${Desk}: $_" }
@@ -986,6 +986,108 @@ function Test-PatchStarts {
     }
     Reset-Dock
     foreach ($order in $same.Keys) { Write-Host "PATCH STARTS, ${order}: after $($same[$order]) of 5 starts the bar has the colours it keeps, $($judged[$order]) were judged." }
+    Test-FirstPatches
+}
+# A patch is drawn only while the page is in its tone. So right after a start
+# and right after a Scene change a name could show through a text for a
+# moment. The bar is filmed, every 50 ms: until when is it off its lasting
+# colours, all of it but the apps' tiles, and at the search sign alone?
+function Test-FirstPatches {
+    $settled = 0
+    $judged = 0
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = 2 * [int](70 * $script:scale)
+    $top = [KaleoCi.Native]::GetSystemMetrics(1) - $high
+    foreach ($tone in 'light', 'dark', 'auto') {
+        $script:state = "first-patches-$tone"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
+            Start-State 'desktop'
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            [void](Set-IconsOut)
+            Stop-LookDock
+            foreach ($act in 'start-1', 'start-2', 'to-create', 'to-night', 'to-desktop') {
+                $name = "$script:state-$act"
+                $film = $null
+                try {
+                    Send-PointerBelowTray
+                    $film = if ($act -like 'start-*') {
+                        if ($script:run) { Stop-LookDock }
+                        Reset-Looks
+                        $script:startedAt = Get-LogLength
+                        [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock')
+                    } else {
+                        Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                        Start-Sleep -Milliseconds 700
+                        [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock')
+                    }
+                    $at = Get-LogLength
+                    $began = [Diagnostics.Stopwatch]::StartNew()
+                    Start-Sleep -Milliseconds 100
+                    $act0 = $began.Elapsed.TotalMilliseconds
+                    if ($act -like 'start-*') { $script:run = Start-Dock $script:Dock } else { Send-SceneKey ($act -replace '^to-') }
+                    Start-Sleep -Milliseconds 5000
+                    if (-not (Test-DockAtRest)) { throw 'the dock was not at rest 5 s later' }
+                    Write-BarSettles $name $film $top $act0 ($act -like 'start-*')
+                    Save-Picture "$name-after"
+                    Write-Patches $at
+                    $judged++
+                    if ($script:barOff -le 2500) { $settled++ }
+                    else { Write-Wrong "${name}: the bar is still off its lasting colours $($script:barOff) ms after $(if ($act -like 'start-*') { "the dock's first frame" } else { 'the key' }) (KD-514)" }
+                } catch { Write-NotJudged "${name}: $_" }
+                finally { if ($film) { $film.Dispose() } }
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "FIRST PATCHES: $settled of 15 starts and Scene changes have the bar's lasting colours within 2.5 s, $judged were judged."
+}
+function Write-BarSettles([string]$Name, $Film, [int]$Top, [double]$Begun, [bool]$Start) {
+    $all = @($Film.Cut())
+    $shots = @($all | Where-Object { $_.Pixels })
+    $wide = $Film.Width
+    # Of a start: from the dock's first frame. Of a change: from the key.
+    $zero = if ($Start) { @($all | Where-Object { $_.Dock.Seen })[0].At } else { $all[0].At + $Begun }
+    $glass = Get-DockGlassRect
+    $from = [int](($glass.Top + 4 - $Top) / 2)
+    $rows = [int](($glass.Bottom - $glass.Top - 8) / 2)
+    $cut = {
+        param($Pixels)
+        $bytes = [byte[]]::new($wide * 4 * $rows)
+        [Array]::Copy($Pixels, $from * $wide * 4, $bytes, 0, $bytes.Length)
+        , $bytes
+    }
+    $out = @(0, [int]($glass.Left / 2 + 4), [int]($glass.Right / 2 - 4), $wide)
+    $apps = @($out + @(Get-AppColumns | ForEach-Object { [int]($_ / 2) }))
+    $sign = Get-DockPoint '^Search$'
+    $search = @(0, [int](($sign[0] - 20 * $script:scale) / 2), [int](($sign[0] + 20 * $script:scale) / 2), $wide)
+    $last = & $cut $shots[$shots.Count - 1].Pixels
+    $script:barOff = 0
+    $signOff = 0
+    $lines = @()
+    $keep = @()
+    for ($n = 0; $n -lt $shots.Count; $n++) {
+        $until = if ($n + 1 -lt $shots.Count) { [int]($shots[$n + 1].At - $zero) } else { 0 }
+        $ms = [int]($shots[$n].At - $zero)
+        if ($until -lt 0) { continue }
+        $now = & $cut $shots[$n].Pixels
+        $bar = [KaleoCi.Bars]::Apart($now, $last, $wide, $rows, 0, 1.15, [int[]]$apps)
+        $one = [KaleoCi.Bars]::Apart($now, $last, $wide, $rows, 0, 1.15, [int[]]$search)
+        if ($bar[0] -gt 3) { $script:barOff = $until }
+        if ($one[0] -gt 1) { $signOff = $until }
+        $lines += "${ms}:$($bar[0])/$($one[0])"
+        $keep += [pscustomobject]@{ Ms = $ms; Pixels = $shots[$n].Pixels }
+    }
+    # The latest are the ones that count.
+    Save-Film @($keep | Select-Object -Last 14) $wide $Film.Height "$Name-film"
+    Write-Host "  ${Name}: the bar has its lasting colours $($script:barOff) ms after $(if ($Start) { "the dock's first frame" } else { 'the key' }), the search sign $signOff ms. By ms, the blocks more than 1.15 to 1 off, of the bar and of the sign:"
+    Write-Host "    $($lines -join ' ')"
 }
 function Write-Patches([long]$Since) {
     (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the patches' colours|the dock's look)|dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
