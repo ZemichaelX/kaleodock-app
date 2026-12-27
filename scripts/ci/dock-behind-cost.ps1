@@ -35,7 +35,7 @@ Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
+. "$PSScriptRoot\CostMeter.ps1"
 Add-Type -Namespace KaleoCi -Name CostKeys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
@@ -50,44 +50,6 @@ function Assert([bool]$Condition, [string]$What) {
 function Write-NotJudged([string]$What) {
     Write-Host "  NOT JUDGED: $What"
     $script:notJudged.Add($What)
-}
-
-# What Kaleo's processes used while $Work ran.
-function Measure-While([int]$RootId, [scriptblock]$Work) {
-    $tree = @(Get-DockProcessTree $RootId)
-    $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
-    $used = {
-        $sum = @{}
-        foreach ($id in $pids) {
-            $proc = Get-Process -Id $id -ErrorAction SilentlyContinue
-            if ($proc) { $sum[$id] = $proc.TotalProcessorTime.TotalMilliseconds }
-        }
-        $sum
-    }
-    $at = Get-LogLength
-    $before = & $used
-    $threads0 = [KaleoCi.Wakes]::Take($pids)
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    & $Work
-    $elapsed = $clock.Elapsed.TotalMilliseconds
-    $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
-    $after = & $used
-    $cpu = 0.0
-    foreach ($id in $after.Keys) { $cpu += $after[$id] - ($before[$id] ?? 0) }
-    $ended = @($pids | Where-Object { -not $after.ContainsKey($_) }).Count
-    $reads = @([regex]::Matches([string](Read-LogSince $at), "read the colours behind its texts again.*?\bms=([\d.]+)") | ForEach-Object { [double]$_.Groups[1].Value })
-    $own = @($threads | Where-Object Pid -eq $RootId)
-    return [pscustomobject]@{
-        Seconds = [math]::Round($elapsed / 1000, 1)
-        CpuPercent = [math]::Round(100 * $cpu / ($elapsed * [Environment]::ProcessorCount), 3)
-        WakesPerSecond = [math]::Round((($threads | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 1000), 1)
-        MegaCycles = [math]::Round((($threads | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
-        OwnMegaCycles = [math]::Round((($own | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
-        Reads = $reads.Count
-        ReadMs = if ($reads.Count) { [math]::Round(($reads | Measure-Object -Average).Average, 1) } else { 0 }
-        SlowestMs = if ($reads.Count) { [math]::Round(($reads | Measure-Object -Maximum).Maximum, 1) } else { 0 }
-        Ended = $ended
-    }
 }
 
 # Words of five letters at five keys a second, a new line after sixty.
