@@ -111,6 +111,8 @@ param(
     [switch]$LateIcons,
     [switch]$WordPlaces,
     [switch]$FrostWords,
+    # The small words on Auto over three plain greys, at four places (KD-510).
+    [switch]$GreyWords,
     [switch]$NameRoom,
     [switch]$NameGrid,
     # #548, widgets over icons without boxes: the field you type in, a song
@@ -2829,6 +2831,9 @@ function Test-PageFields([string[]]$Cases = @('window-dark', 'window-light', 'sm
         $page = $null
         Write-Host "::group::$name"
         try {
+            # The sign was black where Windows is dark too, and right on a dark
+            # wallpaper with Windows in light (KD-609).
+            if ($what -eq 'calendar') { Set-Mode 'dark' }
             [KaleoCi.Walls]::Set($script:own.$wall, 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             & $lay
@@ -2879,15 +2884,18 @@ function Test-PageFields([string[]]$Cases = @('window-dark', 'window-light', 'sm
                 $its = @(& $fields)
                 Write-Host "  its fields: $(($its | ForEach-Object { "'$($_.Name)' holds '$($_.Holds)'" }) -join ', ')"
                 if (-not $its.Count) { throw 'Windows is told of no field' }
-                foreach ($one in $its) { & $press $one; & $all; & $type '42' }
+                # Another number in each tone: Kaleo keeps what the case before typed.
+                $number = if ($wall -eq 'dark') { '42' } else { '57' }
+                foreach ($one in $its) { & $press $one; & $all; & $type $number }
                 Send-PointerAside
                 Start-Sleep -Milliseconds 1500
                 Save-Picture "$name-more"
                 $now = @(& $fields)
                 foreach ($n in 0..($its.Count - 1)) {
                     $holds = if ($n -lt $now.Count) { $now[$n].Holds } else { 'gone' }
-                    $line = "PAGE FIELDS ${name}: '$($its[$n].Name)' holds '$holds' after 42 was typed, $(& $moved $its[$n] "$name-first" "$name-more") % of its place changed (KD-608)"
-                    if ($holds -match '42') { Write-Host "  $line" } else { Write-Wrong $line }
+                    $new = & $moved $its[$n] "$name-first" "$name-more"
+                    $line = "PAGE FIELDS ${name}: '$($its[$n].Name)' holds '$holds' after $number was typed, $new % of its place changed (KD-608)"
+                    if ($holds -match $number -and $new -ge 1) { Write-Host "  $line" } else { Write-Wrong $line }
                 }
             } else {
                 $add = Get-Faces $title | Where-Object { $_.Name -match 'Add a to-do|Add to-do|New to-do' } | Select-Object -First 1
@@ -2910,6 +2918,7 @@ function Test-PageFields([string[]]$Cases = @('window-dark', 'window-light', 'sm
             Write-StillRuns
             Write-Ends ([string](Read-LogSince $script:startedAt))
             if ($page) { Close-Words }
+            if ($what -eq 'calendar') { Set-Mode 'light' }
             Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::'
         }
     }
@@ -6231,7 +6240,7 @@ $WidgetDips = @{ S = @(164, 164); M = @(344, 164); L = @(344, 344) }
 # Every text of 32 kinds in S and M and of 16 in L, by its letters as they are
 # on the screen: Dark over the light wallpaper, Light over the dark one, and
 # Auto over the light one beside them. None of them asks a service.
-function Test-WidgetSizes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '') {
+function Test-WidgetSizes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [string]$OnlySizes = 'S,M,L') {
     $title = 'Kaleo Dock widgets'
     $judged = 0
     $of = 0
@@ -6243,6 +6252,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto', [string]$Style = '
         Switch-DeskIcons $false
         foreach ($page in @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
             $size, $from, $many = $page
+            if ($size -notin ($OnlySizes -split ',')) { continue }
             $name = "$script:state-$size$(if ($page[0] -ne 'S') { "-$($from / $many + 1)" })$(if ($null -ne $script:collect) { "-at-$script:shift" })"
             $dip = $WidgetDips[$size]
             $across = if ($size -eq 'S') { 8 } else { 4 }
@@ -7162,10 +7172,10 @@ function Test-MoreTexts {
 # the screen's pixels. So every text of the widgets is drawn at four places, a
 # quarter of a pixel apart, and the middle of the four counts (KD Tester,
 # 2026-12-27): under 4.3 is red, 4.3 and 4.4 are a named exception.
-function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Lowest = 4.3) {
+function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Lowest = 4.3, [string]$Sizes = 'S,M,L') {
     $script:collect = [Collections.Generic.List[object]]::new()
     try {
-        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes $Tones $Style $Paper }
+        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes $Tones $Style $Paper $Sizes }
         $all = foreach ($one in $script:collect) {
             if ($one.Of -notmatch '^(.*)-at-(\d), (\w+)$') { continue }
             $page, $at, $kind = $Matches[1], [int]$Matches[2], $Matches[3]
@@ -7214,6 +7224,15 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
 # Island; and the densest two beside Focus, to be looked at. Clear and Auto on
 # the same places once, with each widget's figures and its glass printed, so
 # that two builds can be laid side by side: nothing may have changed there.
+# KD-510: on Auto and Clear, what a new user has, over a plain grey between
+# light and dark: the widgets' small words at four places, and how wide the
+# band of greys is.
+function Test-GreyWords {
+    foreach ($paper in '#808080', '#909090', '#707070') {
+        Write-Host "  GREY WORDS over $paper"
+        Test-WordsFourTimes 'auto' 'clear' $paper 4.3 'S,M'
+    }
+}
 function Test-FrostWords {
     $title = 'Kaleo Dock widgets'
     $island = 'Kaleo Dock Island'
@@ -8797,6 +8816,8 @@ try {
         Restart-Explorer
         Write-NameRoom
         Test-WidgetIcons 'dark' 'M' 'names-explorer-anew'
+    } elseif ($GreyWords) {
+        Test-GreyWords
     } elseif ($FrostWords) {
         Test-FrostWords
     } elseif ($WordPlaces) {
