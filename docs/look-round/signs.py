@@ -39,9 +39,37 @@ def judge(y, s, box, at, pad=4):
             if b.size > 11: out.append(np.quantile(cr(b, k), .1))
     b = a[grow(m > .12, 7) & ~mine]; q = np.quantile(b, [.05, .95])
     return min(out), (q[1]+.05) / (q[0]+.05), 'light' if c > 0 else 'dark'
+def find_all_over(y, s):
+    # For a picture that isn't the look round's: anywhere in it.
+    w = np.lib.stride_tricks.sliding_window_view(np.sqrt(y), s.shape); t = s - s.mean(); best = (0, 0, 0)
+    for r in range(0, w.shape[0]):
+        a = w[r] - w[r].mean((1, 2), keepdims=True); n = np.sqrt((a*a).sum((1, 2)) * (t*t).sum())
+        c = np.where(n > .05, (a*t).sum((1, 2)) / np.maximum(n, .05), 0); x = int(np.abs(c).argmax())
+        if abs(c[x]) > abs(best[0]): best = (c[x], x, r)
+    return best
+def small(s, by):
+    if by == 1: return s
+    h, w = s.shape
+    return np.asarray(Image.fromarray((s*255).astype('uint8')).resize((round(w*by), round(h*by)), Image.LANCZOS)).astype(float) / 255
+# signs.py <pictures> [part of a name] [--shapes <the look round's pictures>] [--scale 0.8]
+# With --shapes the pictures are another job's: a band or a whole screen, the
+# signs anywhere in them. The shapes are drawn at 125 %; --scale 0.8 is 100 %.
 if __name__ == '__main__':
-    where, part = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ''
-    shapes = [(n, shape(lum(f'{where}/{f}.jpg'), b), b, far) for n, f, b, far in SIGNS]
+    args = sys.argv[1:]
+    def option(name, other):
+        if name not in args: return other
+        i = args.index(name); v = args[i+1]; del args[i:i+2]; return v
+    other, by = option('--shapes', ''), float(option('--scale', '1'))
+    where, part = args[0], args[1] if len(args) > 1 else ''
+    shapes = [(n, shape(lum(f'{other or where}/{f}.jpg'), b), b, far) for n, f, b, far in SIGNS]
+    if other:
+        for f in sorted(glob.glob(f'{where}/*{part}*')):
+            y = lum(f); said = []
+            for n, s, b, far in shapes:
+                s = small(s, by); at = find_all_over(y, s); r = judge(y, s, (0, 0, s.shape[1], s.shape[0]), at) if abs(at[0]) > .55 else None
+                said.append(f'{n} not found ({abs(at[0]):.2f})' if r is None else f'{n} {r[2]} {r[0]:.2f} behind {r[1]:.2f} (like it {abs(at[0]):.2f}, at {at[1]},{at[2]})')
+            print(os.path.basename(f), '|', ' | '.join(said))
+        sys.exit()
     for f in sorted(glob.glob(f'{where}/*{part}*.jpg')):
         y = lum(f); said = []
         places = {n: find(y, s, b, far) for n, s, b, far in shapes}
