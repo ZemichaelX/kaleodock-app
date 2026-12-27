@@ -34,13 +34,13 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 | Surface | Light wallpaper | Dark wallpaper | Busy | Half light, half dark | Icon names behind | Light window | Dark window | Mixed window |
 |---|---|---|---|---|---|---|---|---|
 | **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-479, KD-499: words run through | **red**, KD-479, KD-499 | gap |
-| **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | gap. The app asks only 3 of a text's two ends there | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
+| **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | **red** in drawings, KD-506: 2.4 to 3.6 on Auto | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
 | **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | gap |
 | **Island, hovered** | gap | gap | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
 | **Island, open** | **red**, KD-485 (waiting tile), KD-502 (song on its way out) | **red**, KD-485, KD-502 | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
 | **Widgets** | **red**, KD-484: 2.01 with the tone picked against the wallpaper; matching 5.87 or more | **red**, KD-484: 2.60; matching 5.87 or more | gap | gap | gap. Clear 14.5 or more with their cover | not possible | not possible | not possible |
 | **Menus** | gap | gap | gap | gap | not judged, no blur there: a name stood out by 1.9 | not judged | not judged | gap |
-| **Tooltips, toasts** | gap | gap | gap | gap | gap | gap | gap | gap |
+| **Tooltips, toasts** | gap | gap | gap | gap | gap | gap | **red**, KD-507: 1.32, the dock's tooltip when the window comes while it shows | gap |
 | **Control Center** | **red**, KD-501 (waiting tile, 2.0 to 2.8 reckoned) | **red**, KD-501 (2.7 to 4.1 reckoned) | gap | gap | not judged | not judged | not judged | gap |
 | **Clock and calendar, hidden icons, search** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
 | **Alt+Tab, Edit panel** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
@@ -68,6 +68,8 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 | KD-484 | Lane 4, on top of #499, build B if it's ready in time |
 | KD-496 | #493 and #495, build B |
 | KD-485, KD-497 | #497 and #498, the build after B |
+| KD-506 | Lane 4, with KD-484's core rule |
+| KD-507 | Lane 4, with #471 (KD-448) |
 | KD-501, KD-502 | Lane 4, the build after B |
 
 ## What closes the gaps
