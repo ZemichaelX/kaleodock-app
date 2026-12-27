@@ -29,6 +29,16 @@
   text-shadow: var(--kd-halo);
 }
 
+/* On Auto over a mid grey a faint word has its contrast by its colour alone and
+   not once it is drawn in thin letters: it is in the full ink, and nothing is
+   added behind it (KD-510, kaleo_core::glass, Desk::in_full_ink). */
+[data-inked][data-inked] {
+  --kd-ink-secondary: var(--kd-ink-primary);
+  --kd-ink-tertiary: var(--kd-ink-primary);
+  --kd-accent-text: var(--kd-ink-primary);
+  --kd-accent-link: var(--kd-ink-primary);
+}
+
 /* The accent a step nearer to the ink. A well is the glass's own colour: a
    tint of the ink under letters in that ink takes from what they need. It is
    never less than can be seen as a well. The dock's page has no `data-tone`

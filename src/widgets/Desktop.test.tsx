@@ -188,6 +188,21 @@ describe("Desktop widgets", () => {
     expect(back.dataset).not.toHaveProperty("tone");
   });
 
+  it("draws a widget's faint words in the full ink where the core says so, and puts nothing behind them (KD-510)", async () => {
+    const [date] = base.items;
+    if (!date) throw new Error("no widget");
+    const fake = await mounted({ ...base, items: [{ ...date, look: { dark: false, guard: 17, inked: true } }] });
+    const widget = () => screen.getByRole("group", { name: "Date widget" });
+    expect(widget().dataset).toMatchObject({ inked: "", tone: "light" });
+    expect(widget().dataset).not.toHaveProperty("help");
+    expect(widget().style.getPropertyValue("--kd-guard")).toBe("17%");
+    expect(document.querySelectorAll(".kd-patches, .kd-covers")).toHaveLength(0);
+    act(() => {
+      fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 17 } }] });
+    });
+    expect(widget().dataset).not.toHaveProperty("inked");
+  });
+
   it("puts crisp panels behind a widget's blocks of texts where a tone picked by hand needs them, and nothing where it doesn't (KD-484)", async () => {
     document.documentElement.setAttribute("data-asked", "");
     const [date] = base.items;

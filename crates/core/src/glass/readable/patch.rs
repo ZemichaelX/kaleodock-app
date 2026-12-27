@@ -54,7 +54,7 @@ const BETWEEN: f64 = 5.0;
 /// have what it needs when it is measured there; and the fewer pixels a
 /// stroke has, the more. Measured with a DIP of the design at 1.25, 1, 0.97
 /// and 0.77 pixels.
-const FAINTER: f64 = 1.15;
+pub(super) const FAINTER: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
 /// A dark letter's edges come out fainter still, on a tile of the dock: so

@@ -1,5 +1,6 @@
 mod auto;
 mod clear;
+mod inks;
 mod names;
 mod patches;
 mod popups;

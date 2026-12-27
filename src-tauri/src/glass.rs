@@ -337,6 +337,8 @@ mod win {
         /// Its lines that read without the help the look has, on the screen
         /// (`Desk::read_alone`).
         pub alone: Vec<Rect>,
+        /// Its faint words are in the full ink (`Desk::in_full_ink`).
+        pub inked: bool,
     }
 
     struct Blurred {
@@ -1175,6 +1177,9 @@ mod win {
                     _ => desk.read_alone(widget, *look),
                 })
                 .collect();
+            let inked: Vec<_> = (placed.iter().zip(&looks))
+                .map(|(widget, look)| desk.in_full_ink(widget, *look))
+                .collect();
             let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
                 .filter(|(_, look)| look.guard.is_some())
                 .collect();
@@ -1193,12 +1198,14 @@ mod win {
                 .into_iter()
                 .zip(over)
                 .zip(alone)
-                .map(|((look, over), alone)| {
-                    (look != plain || over.is_some()).then_some(WidgetOn {
+                .zip(inked)
+                .map(|(((look, over), alone), inked)| {
+                    (look != plain || over.is_some() || inked).then_some(WidgetOn {
                         look,
                         backed: over.is_some(),
                         over: over.unwrap_or_default(),
                         alone,
+                        inked,
                     })
                 })
                 .collect()

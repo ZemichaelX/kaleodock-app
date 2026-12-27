@@ -2385,6 +2385,10 @@ pub struct WidgetLook {
     /// or isn't known, has the patch.
     #[specta(optional)]
     pub alone: Vec<[i32; 4]>,
+    /// Its faint words are in the full ink, with no more glass behind them
+    /// (`kaleo_core::glass::Desk::in_full_ink`).
+    #[specta(optional)]
+    pub inked: bool,
 }
 
 /// How the user's regional format counts the calendar.

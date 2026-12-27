@@ -117,6 +117,13 @@ impl Text {
         red.max(green).max(blue) - red.min(green).min(blue) > 24
     }
 
+    /// The word of a state, in a colour of its own (a fault, a warning, done):
+    /// it keeps that in the full ink too. The accent doesn't.
+    fn is_state(&self) -> bool {
+        let accent = |(link, text): &([u8; 4], [u8; 4])| [*link, *text].contains(&self.light.ink);
+        self.in_colour(Tone::Light) && !LINKS_ON_LIGHT.iter().any(accent)
+    }
+
     fn in_tone(&self, tone: Tone) -> Pair {
         match tone {
             Tone::Light => self.light,
@@ -677,6 +684,10 @@ enum What {
     /// The same in Frost in a tone the user picked: no help stands right
     /// behind them there.
     InFrost,
+    /// The texts alone in their own inks, with what a thin stroke loses on
+    /// the screen, in any tone, but for a state's, whose colour stays. It asks
+    /// for no glass ([`Desk::in_full_ink`]).
+    Thin,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
     All,
@@ -689,6 +700,7 @@ impl What {
     /// clear as it was (the core chat, 27 December).
     fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
         match self {
+            Self::Thin => patch::FAINTER,
             Self::InFullInk | Self::AsDrawn | Self::InFrost if picked => {
                 patch::fainter_picked(tone, drawn)
             }
@@ -857,7 +869,7 @@ fn reads_drawn(
             asked = asked.min(patch::fainter_on_wells(tone));
         }
         let needs = one.needs(text * asked);
-        has >= needs || (one.mark && what != What::All)
+        has >= needs || (one.mark && what != What::All) || (what == What::Thin && one.is_state())
     })
 }
 
@@ -1603,6 +1615,21 @@ impl Desk {
             Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_)
         );
         bare && self.shows_through(pictured) && super::names::behind(icons, &surface.text_boxes())
+    }
+
+    /// Whether the widget `surface` on Auto is drawn in the tone's full ink,
+    /// as one with help is: a faint line of it has its 4.5 on the glass of
+    /// `look` by its colour, but not once a thin letter is drawn in it (KD-510:
+    /// over a flat mid grey 'Memory' came out at 4.2). It changes the ink and
+    /// nothing else: on Auto the glass stays as clear as it is. In a tone the
+    /// user picked, more glass or a panel does it.
+    #[must_use]
+    pub fn in_full_ink(&self, surface: &Surface, look: TextLook) -> bool {
+        if self.picked(surface) || look.help > 0 || self.glass.style == GlassStyle::Solid {
+            return false;
+        }
+        let fill = patch::fill_in(self.glass.style, look);
+        self.with_reads(surface, |reads| !reads(fill, look.tone, What::Thin))
     }
 
     /// Whether `surface` has a tone the user picked. The dock has its own rule
