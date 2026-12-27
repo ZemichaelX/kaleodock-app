@@ -3148,3 +3148,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Trial over, started with Windows: the license window comes once, with the taskbar there. The next time Kaleo ends by itself after 5.2 s, no window, the taskbar as Windows has it. By hand or with a saved key the window comes as ever.
 - Limits: another build than the one to sell, whose own License job still has to say it. The restarts are the app started again as Windows would, not a real sign-in; that is for the owner's PC. The cases have never come out red yet; lane 5 is asked for a cheap way.
 - KD-510, lane 4: the band is a flat or nearly flat wallpaper of about grey 123 to 133, and a little beside it. A photo has it only in parts. The app counts the ink as a colour and not that small letters come out paler. The morning build has the same.
+
+**00:26: the dock over icon names on Hide Always is right on the second build** (run 52173357036, both tones, medium icons, 12 pictures, six opened by me at full size). This time it really was on Always: "hide always" is in the log, and the script stops otherwise.
+- Every one of the seven texts at the right end has a name or a document behind it. Behind the letters nothing of them is left, 14 of 14. Lowest contrast 8.3 in Light, 13.2 in Dark. The help is soft and only at the texts; between them pieces of the names stay, as decided.
+- With that the correction of 00:01 is settled for medium icons. On Never Windows itself keeps the icons above the dock. NOT JUDGED: large icons right behind the hiding dock.
