@@ -384,14 +384,17 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         $window = Open-ColourWindow $Colour $Ink
         Start-Sleep -Milliseconds 1000
         Save-Band "$Case-a-before"
-        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        # At the screen's edge, so that the dock stays, and beside Windows'
+        # taskbar buttons: over one of them its large preview opens, and a
+        # slow start read that for the window (run 52046190702).
+        Send-PointerTo ([int]($width * 0.77)) ($height - 1)
         $script:lookAt = Get-LogLength
         $run = Start-Dock $Program $Bench
         foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n"; Start-Sleep -Milliseconds 200 }
         Start-Sleep -Milliseconds 2500
         Save-Band "$Case-c-at-rest"
         $log = [string](Read-LogSince $script:lookAt)
-        @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|surfaces: web view built|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
         Assert $read.Success "$Case`: what is behind the dock was read as it started"
         # On a thread of its own, so the start doesn't wait for it.

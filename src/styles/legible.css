@@ -31,7 +31,7 @@
 /* The accent a step nearer to the ink. A well is the glass's own colour: a
    tint of the ink under letters in that ink takes from what they need. It is
    never less than can be seen as a well. The dock's page has no `data-tone`
-   of its own and follows its window's. */
+   until it is told its tone, and follows the desk's until then. */
 :root[data-help],
 [data-help][data-tone="light"] {
   --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 70%, var(--kd-ink-primary));

@@ -20,6 +20,7 @@
 //! Each page sets what it is told on its root (`src/glass/follow.ts`).
 
 use kaleo_core::glass::{GlassStyle, ToneChoice};
+use kaleo_core::tone::Tone;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
@@ -27,8 +28,8 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
-    dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are,
-    looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
+    dock_on_wallpaper, dock_read, dock_starts, dock_texts, dock_tone, dock_under, dock_well, icons,
+    icons_are, looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
     tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
@@ -60,6 +61,17 @@ impl From<GlassName> for GlassStyle {
             GlassName::Prism => Self::Prism,
             GlassName::Frost => Self::Frost,
             GlassName::Solid => Self::Solid,
+        }
+    }
+}
+
+/// What a surface is in, once that is known.
+impl From<Option<Tone>> for ToneName {
+    fn from(tone: Option<Tone>) -> Self {
+        match tone {
+            None => Self::Auto,
+            Some(Tone::Light) => Self::Light,
+            Some(Tone::Dark) => Self::Dark,
         }
     }
 }
@@ -103,6 +115,10 @@ pub struct GlassView {
     pub style: GlassName,
     /// The user picked the tone.
     pub asked: bool,
+    /// The dock's own tone, light or dark: the pages' colour scheme is the
+    /// desk's for all of them (`crate::tone`). Auto until it has one.
+    #[specta(optional)]
+    pub dock_tone: ToneName,
     /// How much of glass/guard's colour the dock needs, in percent; 0 is the
     /// style's own fill. Each widget (`WidgetLook`) and popup, the Island
     /// and the toast (`GlassLook`) say for themselves.
@@ -210,6 +226,7 @@ pub fn read_glass() -> GlassView {
         GlassView {
             style: GlassName::Clear,
             asked: false,
+            dock_tone: ToneName::Auto,
             guard_dock: 0,
             help_dock: 0,
             frost: 0,
@@ -462,6 +479,11 @@ mod win {
             GlassView {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
+                dock_tone: self
+                    .dock_look
+                    .map(|look| look.tone)
+                    .or_else(crate::tone::dock_starts)
+                    .into(),
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: self.dock_look.map_or(0, |look| look.help),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
@@ -709,13 +731,21 @@ mod win {
         if toned || before != after {
             info!(?look, tray, "glass: the dock's look");
         }
-        if before != after {
+        // Its first look is told also where nothing seems new: until then
+        // the page followed the desk's tone, which may have been another.
+        if toned || before != after {
             tell(app);
         }
         if let Some(patches) = patches {
             tell_patches(app, &patches);
         }
         toned
+    }
+
+    /// The dock starts in the ink it had last time
+    /// (`crate::tone::dock_starts`): its page is told. Main thread.
+    pub fn dock_starts(app: &AppHandle) {
+        tell(app);
     }
 
     /// The dock's page says where its texts are. What stands behind them.
