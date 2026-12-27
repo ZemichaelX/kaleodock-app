@@ -6631,7 +6631,70 @@ function Test-FrostWords {
             } finally { $script:collect = $null }
         }
     }
+    Test-CalendarForm
     Write-Host "FROST WORDS: $cells of 8 cells were judged (KD-582)."
+}
+# KD-582: the calendar's link form in Next event M: the red 'Remove' on its
+# button at four places, and the red line for a link that can't be read. The
+# calendar is this repository's own test file.
+function Test-CalendarForm {
+    $title = 'Kaleo Dock widgets'
+    $calendar = Join-Path $script:DataDir 'calendar.json'
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $ref = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
+    $script:state = 'frost-words-calendar'
+    Write-Host "::group::$script:state"
+    $middle = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)) }
+    $find = {
+        param([string]$Pattern)
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $all = @(Get-Faces $title)
+            $one = $all | Where-Object Name -match $Pattern | Select-Object -First 1
+            if (-not $one) { Start-Sleep -Milliseconds 500 }
+        } while (-not $one -and $watch.Elapsed.TotalSeconds -lt 15)
+        if (-not $one) { throw "nothing in it is called '$Pattern': $(($all | ForEach-Object Name) -join ' | ')" }
+        $one
+    }
+    try {
+        foreach ($at in 0..3) {
+            $name = "frost-words-calendar-at-$at"
+            try {
+                Set-StartSettings 'light' 'frost'
+                Set-Widgets @([pscustomobject]@{ id = 1; kind = 'nextEvent'; size = 'M'; x = 480 + $at; y = 240 })
+                @{ link = "https://raw.githubusercontent.com/$($env:GITHUB_REPOSITORY)/$ref/scripts/ci/half-hourly.ics" } | ConvertTo-Json -Compress | Set-Content $calendar
+                Set-FlatPaper $name '#121212' '#121212' 1
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $false
+                Start-LookDock
+                Send-PointerAside
+                Start-Sleep -Seconds 7
+                & $middle (& $find 'Change the calendar link')
+                [void](& $find '^Remove$')
+                Send-PointerAside
+                Start-Sleep -Seconds 1
+                $faces = @(Get-Faces $title)
+                Save-Picture $name
+                Save-Without "$name-without" @($title)
+                Write-Faces "$name (KD-582)" $faces $name "$name-without" -NoVerdict
+                foreach ($one in $faces | Where-Object Name -eq 'Remove') { Write-Faces "$name, Remove as a $($one.Kind)" @($one) $name "$name-without" -NoVerdict }
+                if ($at) { continue }
+                & $middle (& $find '^Secret iCal link$')
+                Start-Sleep -Milliseconds 400
+                Set-Clipboard 'https://example.invalid/a.ics'
+                foreach ($key in 0x41, 0x56) { [KaleoCi.LookDesk]::Key(0x11, $false); [KaleoCi.LookDesk]::Key([byte]$key, $false); [KaleoCi.LookDesk]::Key([byte]$key, $true); [KaleoCi.LookDesk]::Key(0x11, $true); Start-Sleep -Milliseconds 200 }
+                & $middle (& $find '^Connect$')
+                Send-PointerAside
+                Start-Sleep -Seconds 12
+                $faces = @(Get-Faces $title)
+                Save-Picture "$name-refused"
+                Save-Without "$name-refused-without" @($title)
+                Write-Faces "$name-refused (KD-582)" $faces "$name-refused" "$name-refused-without" -NoVerdict
+                foreach ($one in $faces | Where-Object Kind -eq 'Text') { Write-Faces "$name-refused, '$($one.Name)'" @($one) "$name-refused" "$name-refused-without" -NoVerdict }
+            } catch { Write-NotJudged "${name}: $_ (KD-582)" }
+            finally { Reset-Dock; Remove-Item $calendar -ErrorAction SilentlyContinue }
+        }
+    } finally { Write-Host '::endgroup::' }
 }
 # KD-582: 'Memory' was read as 3.7 where 'Focus' beside it, with the same ink
 # on the same ground, passed. The same words here at four places a quarter of
