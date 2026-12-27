@@ -97,6 +97,24 @@ pub struct Placed {
     pub whole: Rect,
 }
 
+impl Placed {
+    /// The room of both.
+    #[must_use]
+    pub fn with(self, other: Self) -> Self {
+        let both = |one: Rect, other: Rect| Rect {
+            left: one.left.min(other.left),
+            top: one.top.min(other.top),
+            right: one.right.max(other.right),
+            bottom: one.bottom.max(other.bottom),
+        };
+        Self {
+            picture: both(self.picture, other.picture),
+            name: both(self.name, other.name),
+            whole: both(self.whole, other.whole),
+        }
+    }
+}
+
 /// What of an icon lies behind a text, the least first (KD-479). A picture
 /// only takes from the text's contrast; a name is words behind words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -209,6 +227,30 @@ mod tests {
             ..CELLS
         };
         assert_eq!(large.place(10, 10), rect(10, 10, 266, 306));
+    }
+
+    #[test]
+    fn a_place_that_may_be_drawn_at_two_scales_holds_both() {
+        let small = Cells {
+            spacing: (96, 90),
+            icon: (48, 48),
+            line: 16,
+        };
+        let label = |width, height| Some(Label { width, height });
+        let (one, other) = (
+            small.placed(36, 2, label(50, 30)),
+            CELLS.placed(36, 2, label(62, 40)),
+        );
+        let both = one.with(other);
+        for (part, of) in [
+            (both.picture, [one.picture, other.picture]),
+            (both.name, [one.name, other.name]),
+            (both.whole, [one.whole, other.whole]),
+        ] {
+            assert!(of.iter().all(|at| at.intersection(&part) == Some(*at)));
+        }
+        // The same scale twice is that one.
+        assert_eq!(other.with(other), other);
     }
 
     /// The row of a dock 62 px high at the bottom: Start, search, a song,
