@@ -2140,3 +2140,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **10:32: read, no fault found, into this evening's build:** lane-2/paper-counts ce39f7cf with KD-522, KD-523 (a short dock is read again once its icons are small again) and KD-518 (the icons' places are asked for again once the taskbar has gone). It conflicts with KD-524's mend in two files; lane 2 makes one merge of the two. KD-527: while an app's icon is late its place will stay empty for up to 1 s, and only then a letter comes; own change, not here yet.
 
 **10:33: KD-516, [#509](https://github.com/ZemichaelX/kaleodock-app/pull/509) now f653b865: read, no fault found, into this evening's build.** My question about a slowly opening Settings had found a real gap: the dock and the Island could keep the old look if Settings drew late and Windows kept the focus elsewhere. Now they are told the moment Settings shows. The checks pick the tone by hand, so they hold with KD-449 too. NOT JUDGED on Windows.
+
+**10:35: the dock on every Scene's own wallpaper, tonight's build (lane 3's run 52074269286; numbers lane 3's, the Never pictures in Light and Dark and five of the Always ones opened by me).** Never and Always, Auto, Light and Dark, Desktop and seven Scenes, 48 cells. Signs: search, song, artist, arrow, network, time, day, date.
+- **Auto and a tone that fits the wallpaper: 34 of 34 green,** lowest 5.7 to 1.
+- **A tone picked against the wallpaper: 8 of 14 green.** Four are red by a little, KD-533. Two are NOT JUDGED, as the check found no ink where the picture shows it plainly.
+- **KD-529 is wider:** the tray letter is under 4.5 in 10 of the 14, 3.2 at the lowest. **KD-530:** 7 of 7 on Always, none on Never or Auto.
+- **Which measure counts, decided:** the letters as drawn on the screen, soft edges too. The pure ink colour would give 5.2 to 5.7 and turn KD-533 green, but the launch rule says measured from the screen, and the widgets' panels are built to the same measure.
+- Language and battery NOT JUDGED.
