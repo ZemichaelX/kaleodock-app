@@ -2448,3 +2448,5 @@ The Windows jobs go on.
 - **Missing, by itself later:** KD-507, the tooltip that is open while a window comes.
 - **The log line has a new word,** so lane 3's reader would have taken every menu and panel as clear. Tried, told lane 3 before the run.
 - My word for the second build holds once its Checks (161108489178) show only the 16 air lines.
+
+**14:57: the build of 289b4cc5 is there, run [52100548116](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52100548116), TEST BUILD, NOT OFFERED.** Installer artifact 17974680131, 19,993,659 bytes, sha256 5da5568b6698b6eacc4c5c3f6774b9dca4d1c7305413feb4eae411d6c1508ec1. Start check 52104934289 runs since 14:57, then the taskbar jobs.
