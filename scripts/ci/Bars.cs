@@ -2,6 +2,7 @@
 // KD-514): the median of 8 x 8 pixels is the ground, whatever letters stand
 // on it.
 using System;
+using System.Collections.Generic;
 
 namespace KaleoCi
 {
@@ -120,6 +121,103 @@ namespace KaleoCi
                 middle[part] = all[all.Length / 2];
             }
             return middle;
+        }
+
+        /// <summary>
+        /// How much of what lies behind a glass shows through it, pixel by
+        /// pixel (KD-570). Four pictures of one place: the glass over icons,
+        /// the icons alone, the glass over the bare desk (a few, as its bars
+        /// move) and the bare desk. What the glass itself draws is what it
+        /// draws over the bare desk; it and `near` pixels round it are left
+        /// out, for the clear part `reach` pixels. Says, in this order: pixels
+        /// known, how much shows through at its clearest (0 to 1), pixels on a
+        /// hard edge of a cover, those edges' left, top, right and bottom,
+        /// pixels known beyond `reach`, those of them that are covered, and
+        /// pixels in which an icon lies behind.
+        /// </summary>
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach)
+        {
+            int all = wide * high;
+            var middle = new int[3];
+            var one = new int[all];
+            for (int c = 0; c < 3; c++)
+            {
+                for (int i = 0; i < all; i++) one[i] = bareWith[0][i * 4 + c] - bareWithout[i * 4 + c];
+                Array.Sort(one);
+                middle[c] = one[all / 2];
+            }
+            var far = new int[all];
+            for (int i = 0; i < all; i++)
+            {
+                far[i] = 1 << 20;
+                foreach (var shot in bareWith)
+                    for (int c = 0; c < 3; c++)
+                        if (Math.Abs(shot[i * 4 + c] - bareWithout[i * 4 + c] - middle[c]) > 14) far[i] = 0;
+            }
+            // Pixels to what is drawn, a step in any direction being one.
+            for (int y = 0; y < high; y++)
+                for (int x = 0; x < wide; x++)
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = x + (d == 0 ? -1 : d - 2), ny = y - (d == 0 ? 0 : 1);
+                        if (nx >= 0 && nx < wide && ny >= 0) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
+                    }
+            for (int y = high - 1; y >= 0; y--)
+                for (int x = wide - 1; x >= 0; x--)
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = x + (d == 0 ? 1 : d - 2), ny = y + (d == 0 ? 0 : 1);
+                        if (nx >= 0 && nx < wide && ny < high) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
+                    }
+            // Through: an icon behind, how much of it shows. Off: the bare desk
+            // behind, how far the glass is from itself over the bare desk.
+            var through = new double[all];
+            var off = new int[all][];
+            var clear = new List<double>();
+            int icons = 0, known = 0;
+            for (int y = 0; y < high; y++)
+                for (int x = 0; x < wide; x++)
+                {
+                    int i = y * wide + x;
+                    through[i] = double.NaN;
+                    double dx = Math.Max(0, Math.Max(radius - x - 0.5, x + 0.5 - wide + radius)), dy = Math.Max(0, Math.Max(radius - y - 0.5, y + 0.5 - high + radius));
+                    // Its rim is part of its look, and outside it is no glass.
+                    if (x < 3 || y < 3 || x >= wide - 3 || y >= high - 3 || dx * dx + dy * dy > (radius - 3) * (radius - 3) || far[i] <= near) continue;
+                    int size = 0, most = 0, dot = 0, sum = 0;
+                    var is_ = new int[3];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        int behind = without[i * 4 + c] - bareWithout[i * 4 + c];
+                        is_[c] = with[i * 4 + c] - bareWith[0][i * 4 + c];
+                        size += behind * behind;
+                        dot += behind * is_[c];
+                        sum += Math.Abs(behind);
+                        most = Math.Max(most, Math.Abs(behind));
+                    }
+                    if (sum >= 90) { through[i] = (double)dot / size; icons++; known++; clear.Add(through[i]); }
+                    else if (most <= 6) { off[i] = is_; known++; }
+                }
+            clear.Sort();
+            double best = clear.Count == 0 ? 0 : clear[(int)(0.95 * (clear.Count - 1))];
+            int hard = 0, left = wide, top = high, right = -1, bottom = -1, beyond = 0, covered = 0;
+            for (int y = 1; y < high - 1; y++)
+                for (int x = 1; x < wide - 1; x++)
+                {
+                    int i = y * wide + x;
+                    bool edge = false;
+                    foreach (int step in new[] { 1, wide })
+                    {
+                        int a = i - step, b = i + step;
+                        if (!double.IsNaN(through[a]) && !double.IsNaN(through[b]) && best > 0.05) edge |= Math.Abs(through[a] - through[b]) >= 0.35 * best;
+                        if (off[a] != null && off[b] != null)
+                            for (int c = 0; c < 3; c++) edge |= Math.Abs(off[a][c] - off[b][c]) >= 9;
+                    }
+                    if (edge) { hard++; left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x); bottom = Math.Max(bottom, y); }
+                    if (far[i] <= reach) continue;
+                    if (!double.IsNaN(through[i])) { beyond++; if (through[i] < 0.75 * best) covered++; }
+                    else if (off[i] != null) { beyond++; if (Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8) covered++; }
+                }
+            return new[] { known, best, hard, left, top, right, bottom, beyond, covered, (double)icons };
         }
 
         /// <summary>

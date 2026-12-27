@@ -112,6 +112,8 @@ param(
     [switch]$PanelTimes,
     [switch]$NameCloses,
     [switch]$LoneDialog,
+    # KD-570: no second shape inside the Island over the desktop's icons.
+    [switch]$IslandShape,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -311,6 +313,21 @@ public static class LookDesk {
     public static void Arrange(IntPtr icons) {
         UIntPtr result;
         SendNumbers(icons, 0x1016, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
+    }
+    // Every icon at a place of ours, row by row, off Windows' grid: its rows
+    // `first`, `first` + `down` and so on from the screen's top.
+    public static int SetOut(IntPtr icons, int first, int across, int down, int inRow) {
+        UIntPtr result;
+        // LVM_SETEXTENDEDLISTVIEWSTYLE: no LVS_EX_SNAPTOGRID.
+        SendNumbers(icons, 0x1036, (UIntPtr)0x80000, IntPtr.Zero, 2, 5000, out result);
+        SendNumbers(icons, 0x1004, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
+        int count = (int)result.ToUInt32();
+        for (int n = 0; n < count; n++) {
+            int x = 20 + n % inRow * across, y = first + n / inRow * down;
+            // LVM_SETITEMPOSITION
+            SendNumbers(icons, 0x100F, (UIntPtr)n, (IntPtr)((y << 16) | (x & 0xFFFF)), 2, 5000, out result);
+        }
+        return count;
     }
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
@@ -1504,6 +1521,94 @@ function Test-SlowPicture {
 # KD-458: a dialog whose owner is hidden has no button on the taskbar, and
 # Windows' own Alt+Tab lists it. Kaleo's has to list it too, go back to it by its last use, and let it go when it closes. One
 # whose owner is on the screen is reached with that window.
+# KD-570: over a desk full of icons the Island is one glass, without a second
+# shape in it that cuts the icons off. Judged against the same Island over the
+# bare desk, pictures of which are taken before and after, as its bars and its
+# time move: pixels on a hard edge of a cover, and how much of its ground is
+# covered beyond 8 px from what it draws, where a soft shade is right.
+function Get-IslandPlace {
+    $said = [regex]::Matches((Read-LogSince $script:startedAt), 'island: surface spans=\[\((-?\d+), (-?\d+)\)\] top=(-?\d+) bottom=(-?\d+)') | Select-Object -Last 1
+    if (-not $said) { throw 'the log says no place of one Island' }
+    [Drawing.Rectangle]::FromLTRB([int]$said.Groups[1].Value, [int]$said.Groups[3].Value, [int]$said.Groups[2].Value, [int]$said.Groups[4].Value)
+}
+function Get-IslandSaid { "$([regex]::Matches((Read-LogSince $script:startedAt), 'dark=\w+ guard=\d+ help=\d+ shown=\w+ open=\w+ names=\w+ names_open=\w+') | Select-Object -Last 1)" }
+function Test-IslandShape {
+    $kinds = [ordered]@{ closed = { Send-PointerAside }; hovered = { Open-IslandHover }; open = { Open-Island } }
+    $judged = 0
+    $cells = 0
+    $rowAt = 7
+    foreach ($wall in 'dark', 'light') {
+        # The first row's pictures lie behind the closed Island's lines as
+        # Windows sets them out; higher by 37 px (at 125 %) their names do.
+        foreach ($what in 'pictures', 'names') {
+            $script:state = "island-shape-$wall-$what"
+            Write-Host "::group::$script:state"
+            try {
+                Set-StartSettings 'auto'
+                [KaleoCi.Walls]::Set($script:own.$wall, 4)
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $true
+                if ($what -eq 'names') { Write-Host "  $([KaleoCi.LookDesk]::SetOut((Get-Icons), $rowAt - [int](30 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons set out higher" }
+                else { [void](Set-IconsOut) }
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                Send-PointerAside
+                $shots = @{}
+                $said = @{}
+                foreach ($pass in 'bare-1', 'icons', 'bare-2') {
+                    Switch-DeskIcons ($pass -eq 'icons')
+                    Start-Sleep -Seconds 3
+                    foreach ($kind in $kinds.Keys) {
+                        $name = "$script:state-$kind$(if ($pass -ne 'icons') { "-$pass" })"
+                        try {
+                            & $kinds[$kind]
+                            Start-Sleep -Milliseconds 800
+                            Save-Picture $name
+                            $said["$kind $pass"] = "$(Get-IslandSaid)"
+                            $place = Get-IslandPlace
+                            $shots["$kind $pass"] = @(, (Get-Bytes $name $place))
+                            if ($pass -eq 'icons') { $shots["$kind place"] = $place }
+                            else { Start-Sleep -Milliseconds 230; Save-Picture "$name-b"; $shots["$kind $pass"] += , (Get-Bytes "$name-b" $place) }
+                        } catch { Write-Host "  ${name}: $_" }
+                        Send-Escape
+                        Send-PointerAside
+                        Start-Sleep -Milliseconds 1200
+                    }
+                    if ($pass -ne 'bare-2') { Save-Without "$script:state-$pass-alone" @('Kaleo Dock Island') }
+                }
+                foreach ($kind in $kinds.Keys) {
+                    $cells++
+                    $name = "$script:state-$kind"
+                    try {
+                        foreach ($pass in 'bare-1', 'icons', 'bare-2') { if (-not $shots["$kind $pass"]) { throw "no picture of it $pass" } }
+                        $place = $shots["$kind place"]
+                        $bare = [byte[][]]@($shots["$kind bare-1"] + $shots["$kind bare-2"])
+                        $with = $shots["$kind icons"][0]
+                        if (@($bare | Where-Object Length -ne $with.Length).Count) { throw 'it is not as large over the bare desk as over the icons' }
+                        $flag = if ($kind -eq 'closed') { 'names' } else { 'names_open' }
+                        if ("$($said["$kind bare-1"]) $($said["$kind bare-2"])" -match "\b$flag=true") { throw "it covers icons that aren't there: $($said["$kind bare-1"])" }
+                        $is = [KaleoCi.Bars]::Through($with, (Get-Bytes "$script:state-icons-alone" $place), $bare, (Get-Bytes "$script:state-bare-1-alone" $place), $place.Width, $place.Height, [int][Math]::Min($place.Height / 2, 36 * $script:scale), [int](2 * $script:scale), [int](8 * $script:scale))
+                        Write-Host "    ${name}: $($place.Width) x $($place.Height), its look over the icons $($said["$kind icons"]), over the bare desk $($said["$kind bare-1"])"
+                        if ($is[9] -lt 60 -or $is[7] -lt 60) { throw "too little of it to tell by: an icon behind $($is[9]) of its pixels, $($is[7]) away from what it draws" }
+                        $judged++
+                        $line = "ISLAND EDGE ${name}: $($is[2]) pixels on a hard edge inside it$(if ($is[2]) { ", from $($place.Left + $is[3]),$($place.Top + $is[4]) to $($place.Left + $is[5]),$($place.Top + $is[6])" }) (at most 12, KD-570)"
+                        if ($is[2] -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
+                        $share = [Math]::Round(100 * $is[8] / $is[7], 1)
+                        $line = "ISLAND CLEAR ${name}: $share % of its ground beside its texts is covered (at most 5); at its clearest $([Math]::Round(100 * $is[1])) % of an icon shows through (KD-570)"
+                        if ($share -gt 5) { Write-Wrong $line } else { Write-Host "  $line" }
+                    } catch { Write-NotJudged "${name}: $_ (KD-570)" }
+                }
+            } catch { Write-NotJudged "${script:state}: $_ (KD-570)" }
+            finally {
+                Reset-Dock
+                try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+                Write-Host '::endgroup::'
+            }
+        }
+    }
+    [void](Set-IconsOut)
+    Write-Host "ISLAND SHAPE: $judged of $cells cells were judged."
+}
 function Test-LoneDialog {
     $script:state = 'lone-dialog'
     $script:step = 0
@@ -6204,6 +6309,8 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($IslandShape) {
+        Test-IslandShape
     } elseif ($LoneDialog) {
         Test-LoneDialog
     } elseif ($NameCloses) {
