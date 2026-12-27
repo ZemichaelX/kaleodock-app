@@ -133,6 +133,19 @@ describe("what a widget's panels are made of", () => {
     if (!surface || !layer) throw new Error("nothing drawn");
     return panelsOf(surface, layer, GUARD, 26, alone).map(({ left, top, right, bottom }) => [left, top, right, bottom]);
   }
+
+  it("have the air of each line's own letters, not of the ones before it (KD-547)", () => {
+    // "a yard" stands in the first line and "sea" in the second.
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
+      const [first, second] = [new DOMRect(130, 90, 60, 20), new DOMRect(130, 110, 60, 20)];
+      const lines = this.startOffset >= 7 ? [second] : this.endOffset <= 6 ? [first] : [first, second];
+      return lines as unknown as DOMRectList;
+    });
+    const two = drawn('<span data-at="130 90 190 130" style="font-size: 10px">a yard sea</span>');
+    const one = drawn('<span data-at="130 90 190 130" style="font-size: 10px">a yard yes</span>');
+    // The tail of the y in the last line, and none where there is none.
+    expect((one[0]?.[3] ?? 0) - (two[0]?.[3] ?? 0)).toBeCloseTo(0.7);
+  });
   const words = (at: string, rest = "") => `<p style="font-size:16px;${rest}" data-at="${at}">Set your city</p>`;
 
   it("are the letters, from the widget's own corner", () => {

@@ -31,6 +31,28 @@
       "desktop": "#2857b2"
     }
   },
+  "letters": {
+    "_note": "Inks of small words, stronger than Figma's by what Windows takes from a thin letter when it draws it: at 125% about 0.81 of a dark letter's contrast is left and 0.89 of a light one's, read from its screen (KD-533, KD-537, KD-544). What is worked out for a text is what it has on the screen so. When Figma has them, take the next export and delete this.",
+    "light": {
+      "ink-tertiary": "#3d4147",
+      "state-up": "#0d5336",
+      "state-down": "#812414",
+      "state-warn": "#563607"
+    },
+    "dark": {
+      "ink-tertiary": "#c2beb8"
+    },
+    "accentTextOnLight": {
+      "game": "#852712",
+      "stream": "#34470d",
+      "night": "#5a3a0a",
+      "code": "#3e2f99",
+      "desktop": "#183e8c"
+    },
+    "accentTextOnDark": {
+      "game": "#ffa993"
+    }
+  },
   "dock": {
     "_note": "Figma has one dock size, with variants by screen width (391:20959). Values from get_design_context on 391:20658 (Screen=1440) and 475:28875 (pill).",
     "sizes": {

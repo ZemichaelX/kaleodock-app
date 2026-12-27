@@ -30,7 +30,7 @@ use crate::appbar::Rect;
 use crate::glass::names;
 use crate::glass::{
     GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, pill_look,
-    popup_look,
+    popup_look, popup_look_drawn,
 };
 use crate::tone::{Linear, Tone};
 
@@ -47,6 +47,9 @@ const CLOSED_HEIGHT: f64 = 46.0;
 /// may be. (Its shadow falls further and darkens a light window a little,
 /// not enough to change which ink is read.)
 const EDGE: f64 = 4.0;
+/// How many pixels a DIP has at the scale most screens are at: how much of a
+/// thin letter Windows leaves goes by it (`popup_look_drawn`).
+const DRAWN: f64 = 1.25;
 /// So far to its left and right it is looked for an edge behind it, in DIP:
 /// a button of a title bar is less than half of that.
 const BESIDE: f64 = 44.0;
@@ -321,13 +324,13 @@ impl By {
 
     /// [`By::guard`], and the least contrast its texts have there with it.
     fn glass(&self, tone: Tone, cells: &[Linear]) -> Glass {
-        Glass::of(&popup_look(
-            self.asking(tone),
-            cells,
-            self.apps_dark,
-            NAME,
-            self.scene,
-        ))
+        let (glass, dark, scene) = (self.asking(tone), self.apps_dark, self.scene);
+        // More only in a tone picked by hand: on Auto Clear stays as it was.
+        Glass::of(&if self.glass.tone == ToneChoice::Auto {
+            popup_look(glass, cells, dark, NAME, scene)
+        } else {
+            popup_look_drawn(glass, cells, dark, NAME, scene, DRAWN)
+        })
     }
 
     /// The closed pill where a window's edge runs behind it, so that one side
@@ -366,6 +369,7 @@ impl By {
             NAME,
             self.scene,
             open,
+            self.glass.tone != ToneChoice::Auto,
         ))
     }
 
@@ -714,7 +718,7 @@ mod tests {
             ..PILL
         };
         let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
-        assert_eq!(as_it_was(&sight, open), (Tone::Light, 88));
+        assert_eq!(as_it_was(&sight, open), (Tone::Light, 82));
 
         let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(DARK_RED));
         let plain = Look {

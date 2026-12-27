@@ -65,7 +65,34 @@ const FAINTER_IN_LIGHT: f64 = 1.15;
 /// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
 /// display's scale, and in the dock its size as well.
 pub(super) fn fainter(drawn: f64) -> f64 {
-    FAINTER * (1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER)
+    FAINTER * thinner(drawn)
+}
+
+/// What a stroke loses to having few pixels.
+fn thinner(drawn: f64) -> f64 {
+    1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER
+}
+
+/// In a tone the user picked against the wallpaper the letters of a widget and
+/// of the Island stand on a panel, and there Windows leaves less of them: of
+/// the lowest texts in 240 pictures of all widgets 0.82 of a light one's at a
+/// tenth, and 0.79 of a dark one's (KD-484). So 5.5 to 1 is worked out in Dark
+/// and 5.8 in Light. Only there: on Auto the glass and what lies behind a
+/// text stay as thin as they were.
+pub(super) fn fainter_picked(tone: Tone, drawn: f64) -> f64 {
+    thinner(drawn)
+        * match tone {
+            Tone::Light => 1.29,
+            Tone::Dark => 1.23,
+        }
+}
+
+/// The same for one on wells of its own, which can't have all of that.
+pub(super) fn fainter_on_wells(tone: Tone) -> f64 {
+    match tone {
+        Tone::Light => 1.24,
+        Tone::Dark => 1.15,
+    }
 }
 
 /// How deep the M dock is, in DIP: the size its texts are designed at.

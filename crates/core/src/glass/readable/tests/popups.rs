@@ -339,6 +339,8 @@ fn reads_over_anything(name: &str, css: &str, rules: [&str; 2]) {
 /// How much of the contrast worked out test Windows showed at least, in an
 /// app's menu and in the language list (27 December, 125 %).
 const COMES_OUT: f64 = 0.88;
+/// The same for a faint or coloured one on Light: "Language settings" had 4.3.
+const FAINT_COMES_OUT: f64 = 0.84;
 
 #[test]
 fn a_popups_texts_read_as_the_screen_shows_them() {
@@ -361,8 +363,11 @@ fn a_popups_texts_read_as_the_screen_shows_them() {
                         let on = least_contrast(drawn(style, look), look.tone, [value; 3], &one);
                         let at_best =
                             least_contrast(guard_at(look.tone, 100), look.tone, [value; 3], &one);
+                        let faint = look.tone == Tone::Light && text.light.is_faint_on_light();
+                        let enough =
+                            TEXT_CONTRAST / if faint { FAINT_COMES_OUT } else { COMES_OUT };
                         assert!(
-                            text.mark || on * COMES_OUT >= TEXT_CONTRAST || at_best < 5.2,
+                            text.mark || on >= enough || at_best < enough + 0.1,
                             "{case}: {on:.2}, {at_best:.2} at best"
                         );
                     }

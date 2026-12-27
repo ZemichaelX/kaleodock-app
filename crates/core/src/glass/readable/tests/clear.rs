@@ -16,7 +16,7 @@ const TONES: [ToneChoice; 4] = [
 ];
 
 /// Colours on a coarse grid of the whole cube.
-fn colours() -> Vec<[u8; 3]> {
+pub(super) fn colours() -> Vec<[u8; 3]> {
     grid(&[0, 64, 128, 192, 255])
 }
 
@@ -36,7 +36,7 @@ fn grid(steps: &[u8]) -> Vec<[u8; 3]> {
 }
 
 /// Pictures with detail: what no one tone reads on.
-fn busy() -> Vec<Ground> {
+pub(super) fn busy() -> Vec<Ground> {
     let checks = |x: f64, y: f64| (x * 24.0).floor() + (y * 14.0).floor();
     vec![
         wallpaper(|x, _| {
@@ -69,7 +69,7 @@ fn most(look: TextLook) -> bool {
 }
 
 /// One of each widget, in one place, and a few docks.
-fn each_widget() -> Vec<Surface> {
+pub(super) fn each_widget() -> Vec<Surface> {
     let kinds = WidgetKind::ALL.into_iter();
     let all = kinds.flat_map(|kind| {
         SIZES.map(|size| Surface {
@@ -80,7 +80,7 @@ fn each_widget() -> Vec<Surface> {
     apart(all.collect())
 }
 
-fn some_docks() -> Vec<Surface> {
+pub(super) fn some_docks() -> Vec<Surface> {
     let of = |kinds: &[WidgetKind], tray| Surface {
         shows: Shows::Dock(kinds.to_vec(), tray),
         area: DOCK,
@@ -119,7 +119,15 @@ fn looks_of(desk: &Desk, widgets: &[Surface]) -> Vec<(String, TextLook)> {
             ground.colours_in(area).unwrap_or_default()
         })
         .collect();
-    let island = desktop_look(desk.glass, &cells, false, "island", desk.scene, false);
+    let island = desktop_look(
+        desk.glass,
+        &cells,
+        false,
+        "island",
+        desk.scene,
+        false,
+        desk.glass.tone != ToneChoice::Auto,
+    );
     looks.push(("the closed Island".into(), island.look));
     looks
 }
@@ -128,8 +136,11 @@ fn looks_of(desk: &Desk, widgets: &[Surface]) -> Vec<(String, TextLook)> {
 fn assert_clear(desk: &Desk, widgets: &[Surface], on: &str) {
     for (name, look) in looks_of(desk, widgets) {
         assert!(most(look), "{name} {look:?} on {on}, {:?}", desk.glass);
+        // In a tone picked by hand a letter gets what Windows takes from it
+        // (KD-484); on Auto there is no help before the glass is all it may be.
+        let picked = desk.glass.tone != ToneChoice::Auto;
         let full = look.guard == Some(DESKTOP_MOST);
-        assert!(full || look.help == 0, "{name} {look:?} on {on}");
+        assert!(picked || full || look.help == 0, "{name} {look:?} on {on}");
     }
     let docks = some_docks();
     for surface in widgets.iter().chain(&docks) {
@@ -141,12 +152,19 @@ fn assert_clear(desk: &Desk, widgets: &[Surface], on: &str) {
             } else {
                 What::Texts
             };
-            let glass = f64::from(look.guard.unwrap_or(0));
+            let glass = f64::from(
+                look.guard
+                    .unwrap_or_else(|| above(fill_of(desk.glass.style.fills(), look.tone))),
+            );
             let behind = glass + (100.0 - glass) * f64::from(look.help) / 100.0;
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let fill = match look.guard {
-                None => fill_of(desk.glass.style.fills(), look.tone),
-                Some(_) => guard_at(look.tone, behind.ceil() as u8),
+            let fill = match look {
+                TextLook {
+                    guard: None,
+                    help: 0,
+                    ..
+                } => fill_of(desk.glass.style.fills(), look.tone),
+                _ => guard_at(look.tone, behind.ceil() as u8),
             };
             let reads = desk.with_reads(surface, |reads| reads(fill, look.tone, what));
             assert!(
@@ -318,7 +336,15 @@ fn a_closed_island_reads_as_little_glass_as_it_takes() {
         tone: ToneChoice::Auto,
     };
     let beige = [Linear::from_rgb([226, 212, 190])];
-    let look = desktop_look(glass, &beige, false, "island", "desktop", false);
+    let look = desktop_look(
+        glass,
+        &beige,
+        false,
+        "island",
+        "desktop",
+        false,
+        glass.tone != ToneChoice::Auto,
+    );
     assert_eq!(look.look.tone, Tone::Light);
     assert!(most(look.look), "{:?}", look.look);
 }
@@ -387,4 +413,92 @@ fn the_page_can_draw_all_the_help_there_is() {
             }
         }
     }
+}
+
+/// The least contrast one of `texts` has on `grey` as Windows draws it at
+/// [`DRAWN`], under `look`.
+fn as_drawn(texts: &[Text], look: TextLook, style: GlassStyle, grey: u8) -> f64 {
+    let own = look.guard.map_or_else(
+        || fill_of(style.fills(), look.tone),
+        |guard| guard_at(look.tone, guard),
+    );
+    let glass = over(own, [f64::from(grey); 3]);
+    let help = f64::from(look.help) / 100.0;
+    let guard = patch::full(look.tone);
+    let behind = [0, 1, 2].map(|at| glass[at] + (guard[at] - glass[at]) * help);
+    // Read from Windows' screen: what is left of a thin letter's contrast.
+    let left = if look.tone.is_dark() { 0.82 } else { 0.79 };
+    texts
+        .iter()
+        .map(|text| (text, text.in_tone(look.tone)))
+        .filter(|(text, pair)| !text.mark && !pair.has_ground())
+        // One on three wells has 5.4 at the most: 4.43 as it is drawn.
+        .filter(|(_, pair)| {
+            look.help > 0 || contrast(*pair, guard) * left > TEXT_CONTRAST + 0.03 || {
+                assert!(contrast(*pair, guard) * left > 4.4, "{pair:?}");
+                false
+            }
+        })
+        .map(|(_, pair)| {
+            let pair = if look.help > 0 {
+                pair.in_full_ink(look.tone)
+            } else {
+                pair
+            };
+            contrast(pair, behind) * left
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// In a tone picked by hand every text of a widget has 4.5 as Windows draws
+/// it, on every grey there is, with help and without (KD-484).
+#[test]
+fn a_picked_tone_reads_as_windows_draws_it_on_every_grey() {
+    let widgets = each_widget();
+    let mut helped = [0_u32; 2];
+    for value in 0..=255 {
+        let mut ground = wallpaper(|_, _| [value; 3]);
+        ground.scale = DRAWN;
+        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+            for choice in [ToneChoice::Light, ToneChoice::Dark] {
+                let desk = desk(&ground, style, choice, "desktop");
+                for surface in &widgets {
+                    let look = desk.look(surface);
+                    helped[usize::from(look.help > 0)] += 1;
+                    let texts = surface.shows.texts("desktop");
+                    let least = as_drawn(&texts, look, style, value);
+                    assert!(
+                        least >= TEXT_CONTRAST - 0.02,
+                        "{:?} {look:?} on {value}: {least:.2}",
+                        surface.shows
+                    );
+                }
+            }
+        }
+    }
+    assert!(helped.iter().all(|times| *times > 1000), "{helped:?}");
+}
+
+/// The same of the Island over the bare desktop, closed and open.
+#[test]
+fn a_picked_tone_reads_in_the_island_on_every_grey() {
+    let texts = in_scene("desktop", of_popup("island"));
+    let mut helped = [0_u32; 2];
+    for value in 0..=255 {
+        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+            for tone in [ToneChoice::Light, ToneChoice::Dark] {
+                for open in [false, true] {
+                    let cells = [Linear::from_rgb([value; 3])];
+                    let glass = GlassSettings { style, tone };
+                    let look =
+                        desktop_look(glass, &cells, false, "island", "desktop", open, true).look;
+                    helped[usize::from(look.help > 0)] += 1;
+                    let least = as_drawn(&texts, look, style, value);
+                    let case = format!("open {open} {look:?} on {value}: {least:.2}");
+                    assert!(least >= TEXT_CONTRAST - 0.02, "{case}");
+                }
+            }
+        }
+    }
+    assert!(helped.iter().all(|times| *times > 100), "{helped:?}");
 }
