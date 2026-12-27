@@ -354,6 +354,9 @@ mod win {
         unread: Option<(Tone, bool)>,
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
+        /// Where all the windows behind it are: only a text over one of them
+        /// has a patch for it (KD-563).
+        windows: Vec<Rect>,
         widgets: Looks<Vec<InTone>>,
         /// Where the desktop's icons are, as far as Windows has said (KD-462).
         icons: Known,
@@ -397,6 +400,7 @@ mod win {
         dock_plain: None,
         unread: None,
         behind: Behind::Wallpaper,
+        windows: Vec::new(),
         widgets: Looks::new(),
         icons: Known::Asked,
         widgets_backed: 0,
@@ -581,6 +585,7 @@ mod win {
                     let over = crate::desktop_names::may_be_behind_dock();
                     let under = PatchUnder {
                         behind: &self.behind,
+                        windows: &self.windows,
                         now: self.now.as_ref(),
                         pictured: self.picture.is_some(),
                         icons: if over { self.icons.placed() } else { Some(&[]) },
@@ -776,7 +781,9 @@ mod win {
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
         let before = view();
         crate::dock_behind::take_found();
+        let windows = windows_behind();
         let (after, look, toned, tray, patches) = with(|state| {
+            state.windows = windows;
             if let Some(docked) = docked {
                 state.docked = docked;
             }
@@ -844,13 +851,25 @@ mod win {
     /// The window behind the dock was read again while the user does
     /// something there. Main thread.
     pub fn dock_now(app: &AppHandle, ground: Ground) {
+        let windows = windows_behind();
         let patches = with(|state| {
+            state.windows = windows;
             state.now = Some(ground);
             state.patch()
         });
         if let Some(patches) = patches {
             tell_patches(app, &patches);
         }
+    }
+
+    /// Where the windows behind the dock are; Windows is asked only where
+    /// there is one. Not within [`with`].
+    fn windows_behind() -> Vec<Rect> {
+        let area = with(|state| {
+            let area = state.dock_area;
+            state.behind.under().map(|_| area)
+        });
+        area.map_or_else(Vec::new, kaleo_core::win::behind::all_solid)
     }
 
     /// Half a second after `patches` the ones before them, for the same

@@ -60,7 +60,9 @@ use super::peek_scene::frame_bounds;
 use super::popup;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
-use crate::glass::stands::{Asked, Layer, News, Whose, behind, is_news, lets_through, stands};
+use crate::glass::stands::{
+    self, Asked, Layer, News, Whose, behind, is_news, lets_through, stands,
+};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -332,6 +334,13 @@ pub fn place_of(hwnd: HWND) -> Option<Rect> {
 pub fn solid(place: Rect) -> Option<(isize, Rect)> {
     let windows = windows_over_desktop().into_iter();
     behind(windows.map(|hwnd| (hwnd.0 as isize, Shown(hwnd))), place)
+}
+
+/// The frames of all the windows [`solid`] could name at `place`, whichever
+/// lies over the others: next to the topmost one another may show.
+#[must_use]
+pub fn all_solid(place: Rect) -> Vec<Rect> {
+    stands::all_behind(windows_over_desktop().into_iter().map(Shown), place)
 }
 
 /// Whether the window `named` by [`solid`] is in full size. `false` for a

@@ -789,6 +789,9 @@ pub struct Ground {
     /// The colour of what the words there stand on, for each pixel along the
     /// dock, where that is known by itself ([`Ground::on_paper`]).
     paper: Option<Arc<[[u8; 3]]>>,
+    /// The same without its words, where one colour for each pixel along the
+    /// dock doesn't say it ([`Ground::without_words`]).
+    bare: Option<Arc<Ground>>,
 }
 
 /// How far a look has to stand out from what is around it (the 16 DIP
@@ -932,6 +935,7 @@ impl Ground {
             scale,
             seen: false,
             paper: None,
+            bare: None,
         }
     }
 
@@ -958,6 +962,15 @@ impl Ground {
     pub(super) fn on_paper(self, paper: &[[u8; 3]]) -> Self {
         Self {
             paper: Some(paper.into()),
+            ..self
+        }
+    }
+
+    /// The same, and `bare` is what its words stand on.
+    #[must_use]
+    pub(super) fn without_words(self, bare: Self) -> Self {
+        Self {
+            bare: Some(Arc::new(bare)),
             ..self
         }
     }
