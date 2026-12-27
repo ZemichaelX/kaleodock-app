@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NamesBehind } from "./Covers";
+import { NamesBehind, Panels, Patches } from "./Covers";
 import { NAMED } from "./named";
 
 /** jsdom lays nothing out: a line is as wide as its digits and letters, ten px each. */
@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
     const words = this.startContainer.textContent ?? "";
     measured.push(words);
+    if (measured.length > 500) throw new Error("measured without end");
     return [new DOMRect(20, words.includes(":") ? 60 : 20, words.length * LETTER, 16)] as unknown as DOMRectList;
   });
 });
@@ -122,5 +123,28 @@ describe("what lies behind a surface's words", () => {
         rerender(timer("10:56", "Pasta"));
       }),
     ).toEqual(["10:56"]);
+  });
+
+  it.each([
+    ["patches", Patches],
+    ["panels", Panels],
+  ])("comes to rest beside its %s, with words in a field", async (_, Help) => {
+    // Each measures a field's words by setting them again in its own layer. To the
+    // other that was news: they woke each other for good, and the page stood still.
+    const { container } = render(
+      <div className="kd-widget">
+        <p>Notes</p>
+        {/* On the glass itself, as a to-do's field is in Dark. */}
+        <input defaultValue="buy a new lamp" style={{ background: "none transparent", backgroundImage: "none", backgroundColor: "transparent" }} />
+        <NamesBehind names={NAMES} from={from} />
+        <Help />
+      </div>,
+    );
+    const typed = await after(() => {
+      fireEvent.input(container.querySelector("input") ?? container, { target: { value: "buy a new lamp today" } });
+    });
+    for (let turn = 0; turn < 300; turn += 1) await Promise.resolve();
+    expect(typed).toContain("buy a new lamp today");
+    expect(typed.length).toBeLessThan(20);
   });
 });
