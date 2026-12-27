@@ -2699,3 +2699,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-570 once more:** a widget further down the desktop gives the hovered card its whole block over bare wallpaper. To lane 4.
 - **KD-574, new (S4, after launch, lane 4):** after Next the cover in the hovered Island doesn't fade to half, as it does elsewhere.
 - **KD-539**, [#541](https://github.com/ZemichaelX/kaleodock-app/pull/541) 0f2a2a58 read: right in its idea, but it clashes with #527 in five files. The link is done in #527; the preview's title comes on that base for the second build of the 28th, by 10:00.
+
+**18:00: the core chat's word of 17:57.** The open Island's own tiles stay for the launch unless the owner says otherwise. KD-570 is drawn first, two versions over the pictures of 52122848548, closed and hovered, light and dark: A, the soft patch behind each line that needs it; B, no patch and no inner shape, the whole glass evenly a little denser. The core chat picks from the sheet tonight; lane 4 builds after that. In both nothing where no icon or name lies behind the words.
