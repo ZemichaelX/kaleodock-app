@@ -5,14 +5,18 @@
 # the dock over a dark or a light window (dock-over-windows.ps1) and the
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
 # size but at that place, in screen pixels. With -NoMinimize it has no
-# minimise button, as a dialog hasn't. Runs in its own process so it keeps
+# minimise button, as a dialog hasn't. With -NoButton the taskbar doesn't
+# show it, as it doesn't a dialog, and with -Behind it comes without being in
+# front. Runs in its own process so it keeps
 # painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
     [string]$Title = 'Kaleo CI window',
     [string]$Box = '',
-    [switch]$NoMinimize
+    [switch]$NoMinimize,
+    [switch]$NoButton,
+    [switch]$Behind
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -25,7 +29,7 @@ Add-Type -AssemblyName System.Drawing
 $form = New-Object Windows.Forms.Form
 $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
-$form.ShowInTaskbar = $true
+$form.ShowInTaskbar = -not $NoButton
 $form.MinimizeBox = -not $NoMinimize
 $form.StartPosition = 'Manual'
 if ($Box) {
@@ -65,5 +69,7 @@ if ($Ink) {
 # The caller starts this process hidden, for its console's sake, and Windows
 # gives that word to the first window it shows: one with -Box stayed hidden
 # (job 160662463750, section 8). Shown again, it is there.
-if ($Box) { $form.add_Shown({ [void][KaleoCi.ColourDpi]::ShowWindow($form.Handle, 5) }) }
+# 8 shows it as it is, 5 brings it to the front.
+$how = if ($Behind) { 8 } else { 5 }
+if ($Box) { $form.add_Shown({ [void][KaleoCi.ColourDpi]::ShowWindow($form.Handle, $how) }) }
 [Windows.Forms.Application]::Run($form)

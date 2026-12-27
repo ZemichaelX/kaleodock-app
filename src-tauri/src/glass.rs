@@ -27,8 +27,9 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made,
-    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons, icons_are, looked, scene, scene_on,
-    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
+    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons, icons_are, looked, only_wallpaper,
+    scene, scene_on, settings, settle_dock, shows_names, start, tray_begins, wallpaper_in,
+    widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -182,6 +183,7 @@ mod win {
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
+    use kaleo_core::glass::beside::{self, Shot};
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::Known;
     use kaleo_core::glass::{
@@ -336,6 +338,16 @@ mod win {
     }
 
     impl State {
+        /// A gadget that is clear at the dock's place is no window behind it
+        /// (KD-496): held against the wallpaper and the icons each time one
+        /// of the three is news.
+        fn see_through(&mut self) {
+            if let Some((desk, _)) = &self.desk {
+                let was = std::mem::replace(&mut self.behind, Behind::Wallpaper);
+                self.behind = desk.seen_through(was, self.icons.places());
+            }
+        }
+
         fn view(&self) -> GlassView {
             GlassView {
                 style: self.settings.style.into(),
@@ -462,6 +474,7 @@ mod win {
                 state.widgets.forget();
             }
             state.desk = Some((desk, source));
+            state.see_through();
             let moved = state.dock_area != dock;
             state.dock_area = dock;
             (before, state.view(), changed || moved)
@@ -561,10 +574,24 @@ mod win {
     pub fn dock_behind(change: impl FnOnce(Behind) -> Behind) -> bool {
         with(|state| {
             let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
-            let now = change(was.clone());
-            let news = now != was;
-            state.behind = now;
-            news
+            state.behind = change(was.clone());
+            state.see_through();
+            state.behind != was
+        })
+    }
+
+    /// Whether `shot`, taken while the dock is there as `shown`, has nothing
+    /// but the wallpaper and the desktop's icons in it at the window `under`
+    /// the dock (KD-496).
+    pub fn only_wallpaper(shown: &beside::Shown, shot: Shot<'_>, under: Rect) -> bool {
+        with(|state| {
+            let ground = state
+                .desk
+                .as_ref()
+                .and_then(|(desk, _)| desk.ground.as_ref());
+            ground
+                .zip(state.icons.places())
+                .is_some_and(|(ground, icons)| shown.only_wallpaper(shot, under, ground, icons))
         })
     }
 
@@ -710,7 +737,11 @@ mod win {
     /// Windows said where the desktop's icons are, or didn't (`None`).
     /// `true` if that is news.
     pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
-        with(|state| state.icons.hear(icons))
+        with(|state| {
+            let news = state.icons.hear(icons);
+            state.see_through();
+            news
+        })
     }
 
     /// The places of the desktop's icons (`names::behind`). A copy: a caller

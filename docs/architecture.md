@@ -1037,6 +1037,13 @@ windows is read on what the screen shows at its place
   the middle of the glass, with none around it, until the next reveal.
   A new wallpaper while it shows: what was read of the bare desktop is
   dropped.
+- **A clear gadget** (KD-496). A window blended pixel by pixel that doesn't
+  fill the screen counts, and Windows doesn't say where it is clear. So what
+  was read is held against the wallpaper, square by square and without the
+  icons' places (`Desk::seen_through`, `beside::Shown::only_wallpaper`): where
+  it is the wallpaper the desktop is bare. Such a window is named together
+  with what is under it (`stands::behind`), so what comes and goes there is
+  still news. Missed: a few words it draws on a wallpaper that is as busy.
 - **Under the desktop** a window is behind nothing. Win+D and the like lift
   the desktop over the windows and leave them where they are, so whoever asks
   what is behind the dock, in its way or under the Island goes through the
