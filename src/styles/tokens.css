@@ -280,7 +280,7 @@
   --kd-accent-on: #f4f1ea;
   --kd-accent-soft: #2d62c92e;
   --kd-accent-glow: #b4ccff8c;
-  --kd-accent-text-on-light: #1d4ba8;
+  --kd-accent-text-on-light: #183e8c;
   --kd-accent-text-on-dark: #b4ccff;
   --kd-accent-chip: #2a5bba;
   --kd-rim-prism-side: #b4ccff4d;
@@ -292,7 +292,7 @@
 :root {
   --kd-ink-primary: #16181b;
   --kd-ink-secondary: #2a2e33;
-  --kd-ink-tertiary: #4a4f56;
+  --kd-ink-tertiary: #3d4147;
   --kd-fill-well: #fbfaf76b;
   --kd-fill-well-strong: #16181b1a;
   --kd-fill-track: #16181b1f;
@@ -307,8 +307,8 @@
   --kd-shadow-drop: #16181b1f;
   --kd-control-knob: #fbfaf7;
   --kd-control-selected: #fbfaf7c7;
-  --kd-state-up: #0f6340;
-  --kd-state-down: #9a2b18;
+  --kd-state-up: #0d5336;
+  --kd-state-down: #812414;
   --kd-accent-text: var(--kd-accent-text-on-light);
   --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
@@ -316,7 +316,7 @@
   --kd-github-level-2: #40c463;
   --kd-github-level-3: #30a14e;
   --kd-github-level-4: #216e39;
-  --kd-state-warn: #6a4208;
+  --kd-state-warn: #563607;
   --kd-chip-base: #fbfaf7b8;
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
@@ -342,7 +342,7 @@
   :root {
     --kd-ink-primary: #f4f1ea;
     --kd-ink-secondary: #e2ded6;
-    --kd-ink-tertiary: #b5b1a9;
+    --kd-ink-tertiary: #c2beb8;
     --kd-fill-well: #f4f1ea14;
     --kd-fill-well-strong: #f4f1ea24;
     --kd-fill-track: #f4f1ea2e;
@@ -420,8 +420,8 @@
   --kd-accent-on: #1c1210;
   --kd-accent-soft: #ff5a3633;
   --kd-accent-glow: #ff9b828c;
-  --kd-accent-text-on-light: #9e2e15;
-  --kd-accent-text-on-dark: #ff9b82;
+  --kd-accent-text-on-light: #852712;
+  --kd-accent-text-on-dark: #ffa993;
   --kd-accent-chip: #c0381a;
   --kd-rim-prism-side: #ff9b824d;
   --kd-rim-prism-bottom: #ff9b820f;
@@ -435,7 +435,7 @@
   --kd-accent-on: #16200a;
   --kd-accent-soft: #9cc72f33;
   --kd-accent-glow: #c6f24e8c;
-  --kd-accent-text-on-light: #3f5610;
+  --kd-accent-text-on-light: #34470d;
   --kd-accent-text-on-dark: #c6f24e;
   --kd-accent-chip: #4f6d0e;
   --kd-rim-prism-side: #c6f24e4d;
@@ -465,7 +465,7 @@
   --kd-accent-on: #1e1608;
   --kd-accent-soft: #f2b45a33;
   --kd-accent-glow: #ffd99a8c;
-  --kd-accent-text-on-light: #6e470c;
+  --kd-accent-text-on-light: #5a3a0a;
   --kd-accent-text-on-dark: #ffd99a;
   --kd-accent-chip: #8a5a10;
   --kd-rim-prism-side: #ffd99a4d;
@@ -480,7 +480,7 @@
   --kd-accent-on: #14102e;
   --kd-accent-soft: #8b7cf633;
   --kd-accent-glow: #cfc8ff8c;
-  --kd-accent-text-on-light: #4a39b8;
+  --kd-accent-text-on-light: #3e2f99;
   --kd-accent-text-on-dark: #cfc8ff;
   --kd-accent-chip: #8d7ef6;
   --kd-rim-prism-side: #cfc8ff4d;
@@ -510,7 +510,7 @@
   --kd-accent-on: #f4f1ea;
   --kd-accent-soft: #2d62c92e;
   --kd-accent-glow: #b4ccff8c;
-  --kd-accent-text-on-light: #1d4ba8;
+  --kd-accent-text-on-light: #183e8c;
   --kd-accent-text-on-dark: #b4ccff;
   --kd-accent-chip: #2a5bba;
   --kd-rim-prism-side: #b4ccff4d;
@@ -522,7 +522,7 @@
 [data-tone="light"] {
   --kd-ink-primary: #16181b;
   --kd-ink-secondary: #2a2e33;
-  --kd-ink-tertiary: #4a4f56;
+  --kd-ink-tertiary: #3d4147;
   --kd-fill-well: #fbfaf76b;
   --kd-fill-well-strong: #16181b1a;
   --kd-fill-track: #16181b1f;
@@ -537,8 +537,8 @@
   --kd-shadow-drop: #16181b1f;
   --kd-control-knob: #fbfaf7;
   --kd-control-selected: #fbfaf7c7;
-  --kd-state-up: #0f6340;
-  --kd-state-down: #9a2b18;
+  --kd-state-up: #0d5336;
+  --kd-state-down: #812414;
   --kd-accent-text: var(--kd-accent-text-on-light);
   --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
@@ -546,7 +546,7 @@
   --kd-github-level-2: #40c463;
   --kd-github-level-3: #30a14e;
   --kd-github-level-4: #216e39;
-  --kd-state-warn: #6a4208;
+  --kd-state-warn: #563607;
   --kd-chip-base: #fbfaf7b8;
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
@@ -571,7 +571,7 @@
 [data-tone="dark"] {
   --kd-ink-primary: #f4f1ea;
   --kd-ink-secondary: #e2ded6;
-  --kd-ink-tertiary: #b5b1a9;
+  --kd-ink-tertiary: #c2beb8;
   --kd-fill-well: #f4f1ea14;
   --kd-fill-well-strong: #f4f1ea24;
   --kd-fill-track: #f4f1ea2e;
