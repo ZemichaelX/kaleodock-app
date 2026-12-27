@@ -128,6 +128,11 @@ pub struct GlassView {
     /// The help the dock's texts need (`WidgetLook::help`).
     #[specta(optional)]
     pub help_dock: u8,
+    /// The dock's look isn't known yet: what lies behind it is still being
+    /// read as Kaleo starts. Its page draws nothing until then, for a second
+    /// at most, as the first look stood there in the wrong tone (KD-525).
+    #[specta(optional)]
+    pub dock_waits: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -242,6 +247,7 @@ pub fn read_glass() -> GlassView {
             dock_tone: ToneName::Auto,
             guard_dock: 0,
             help_dock: 0,
+            dock_waits: false,
             frost: 0,
         }
     }
@@ -532,6 +538,7 @@ mod win {
                     .into(),
                 guard_dock: look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: look.map_or(0, |look| look.help),
+                dock_waits: self.dock_look.is_none() || crate::dock_behind::first_is_open(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -767,8 +774,9 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned, tray, patches) = with(|state| {
-            let before = state.view();
+        let before = view();
+        crate::dock_behind::take_found();
+        let (after, look, toned, tray, patches) = with(|state| {
             if let Some(docked) = docked {
                 state.docked = docked;
             }
@@ -797,7 +805,7 @@ mod win {
             let patches = state.patch();
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned, state.tray, patches)
+            (state.view(), look, toned, state.tray, patches)
         });
         if toned || before != after {
             info!(?look, tray, "glass: the dock's look");

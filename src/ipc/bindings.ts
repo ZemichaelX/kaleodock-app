@@ -3289,6 +3289,12 @@ export type GlassView = {
 	guardDock: number,
 	/**  The help the dock's texts need (`WidgetLook::help`). */
 	helpDock?: number,
+	/**
+	 *  The dock's look isn't known yet: what lies behind it is still being
+	 *  read as Kaleo starts. Its page draws nothing until then, for a second
+	 *  at most, as the first look stood there in the wrong tone (KD-525).
+	 */
+	dockWaits?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
