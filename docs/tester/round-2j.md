@@ -3304,3 +3304,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-613 would end the money words on Focus and Game (54 places to 49) and take their green and red away there. Not in the candidate; the core chat decides.
 - Cause of the rest: the app stops helping at 4.5 by colour and Windows draws it at about 0.84 of that. After launch: aim at about 5.4, ink first, then the soft patch, no more glass.
 - For Windows' own pictures only the counts are known, no names. Reckoned, not measured.
+
+**02:26: the rest of the texts in all four glasses, as on the second build** (more-texts, run 52187217957 on the morning installer, 36 of 36 cells, each at one place). The dock's lowest 4.5 in all four. Open: Focus S 'of 25 min' 4.0 on Auto where a half and half wallpaper's edge runs through the widget, as on the second build; it's drawn at four places right after rest-texts. Named: the closed Island's artist 4.4 there, 'No city' 4.3, 'Sun Dec 27' 4.4.
