@@ -5,8 +5,7 @@
 //! always on top: a page it opens in the browser comes in front.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
@@ -35,8 +34,9 @@ const SHOWN_WITHIN: Duration = Duration::from_secs(2);
 const SHOW_TIMER: usize = 0x4B44_5354;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-/// The tone picked for the open window.
-static DARK: AtomicBool = AtomicBool::new(false);
+/// One word to the page at a time, so that the last one it hears is what
+/// was there last.
+static TELLING: Mutex<()> = Mutex::new(());
 
 /// What the open window needs on the main thread.
 #[derive(Default)]
@@ -68,6 +68,14 @@ fn window() -> Option<(WebviewWindow, HWND)> {
     Some((window, hwnd))
 }
 
+/// Whether the window is Dark: as the user asked, and on Auto as the
+/// wallpaper is, like the widgets. Not what lies behind it (KD-449): a white
+/// window there made it Light over a dark wallpaper, and the Glass page says
+/// "dark on a dark one". Its cover reads over anything (docs/architecture.md).
+fn dark() -> bool {
+    crate::glass::ask_dark().unwrap_or_else(|| crate::tone::current().is_dark())
+}
+
 /// The settings as they are now.
 pub fn view() -> Option<SettingsView> {
     let settings = crate::settings_write::read()
@@ -75,7 +83,7 @@ pub fn view() -> Option<SettingsView> {
         .ok()?;
     let clock = kaleo_core::win::clock::format();
     Some(SettingsView {
-        dark: crate::glass::ask_dark().unwrap_or_else(|| DARK.load(Ordering::SeqCst)),
+        dark: dark(),
         hide: settings.dock.hide.into(),
         island: settings.dock.island.into(),
         edge: settings.dock.edge.into(),
@@ -105,6 +113,7 @@ pub fn tell() {
     if app.get_webview_window(LABEL).is_none() {
         return;
     }
+    let _one = TELLING.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(view) = view()
         && let Err(err) = SettingsChanged(view).emit_to(app, LABEL)
     {
@@ -118,6 +127,18 @@ pub fn windows_changed() {
     if OPEN.with_borrow(|open| open.made.is_some()) {
         tauri::async_runtime::spawn_blocking(tell);
     }
+}
+
+/// The wallpaper, a Scene's or the user's, gave the desk another tone: the
+/// open window takes it. Main thread.
+pub fn tone_changed() {
+    if OPEN.with_borrow(|open| open.made.is_none()) {
+        return;
+    }
+    info!(dark = dark(), "settings window: takes the desk's tone");
+    crate::popup_blur::outdated(crate::popup_blur::SETTINGS);
+    shade();
+    tauri::async_runtime::spawn_blocking(tell);
 }
 
 /// Follows settings.json from the first time the window opens. The thread
@@ -320,8 +341,7 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
     let scale = crate::page_scale::on(LABEL, scale, area);
     let rect = middle(area, scale);
     // Read before the window is there, so it isn't what is read.
-    let look = crate::tone::look_behind(rect, scale, "settings");
-    DARK.store(look.dark, Ordering::SeqCst);
+    crate::tone::look_behind_toned(rect, scale, "settings", dark());
     let builder = crate::surfaces::builder(
         app,
         LABEL,
@@ -425,7 +445,7 @@ fn shade() {
         right: at.x + i32::try_from(size.width).unwrap_or(0),
         bottom: at.y + i32::try_from(size.height).unwrap_or(0),
     };
-    let dark = DARK.load(Ordering::SeqCst);
+    let dark = dark();
     OPEN.with_borrow_mut(|open| {
         open.shadow
             .show(hwnd, rect, RADIUS, crate::page_scale::at(LABEL, hwnd), dark);
