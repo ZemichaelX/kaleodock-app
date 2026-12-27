@@ -4368,7 +4368,6 @@ function Test-FirstInk {
                     $shots = @($film.Cut())
                     $wide = $film.Width
                     $deep = $film.Height
-                    $glass = Get-DockGlassRect
                     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
                     # Windows can be told of the clock later than it is drawn; the
                     # film above is cut already, so waiting hides nothing.
@@ -4384,6 +4383,9 @@ function Test-FirstInk {
                     }
                     if (-not $clock) { throw 'the dock tells Windows of no clock 7 s after its start; the picture no-clock-yet shows if it was drawn' }
                     if ($late) { Write-Host "    to look at: Windows was told of the clock only $($told.ElapsedMilliseconds) ms after the dock was at rest; the picture no-clock-yet shows if it was drawn" }
+                    # Told of no sooner than the clock (run 52089295975).
+                    $glass = Get-DockGlassRect
+                    if (-not $glass) { throw 'the dock tells Windows of no glass' }
                     $r = $clock.Current.BoundingRectangle
                     $letters = @{ Left = [int]($r.Left / 2); Right = [int](($r.Left + $r.Width / 2) / 2); Top = [int](($r.Top + $r.Height / 4 - $top) / 2); Bottom = [int](($r.Bottom - $r.Height / 4 - $top) / 2) }
                     $icons = @{ Left = [int](($glass.Left + 14 * $script:scale) / 2); Right = [int](($glass.Left + 330 * $script:scale) / 2); Top = $letters.Top; Bottom = $letters.Bottom }
@@ -4420,6 +4422,12 @@ function Test-FirstInk {
                     Write-Host "  ${name}: $($frames.Count) frames from the dock's first, $([int][KaleoCi.Film]::LongestGap($shots)) ms between two at most. By ms, the bar, the icons and the time drawn:"
                     Write-Host "    $(($frames | Where-Object { $_.Ms -le 1500 } | ForEach-Object { "$($_.Ms):$($_.Bar)/$([int](100 * $_.Icons))%/$([int](100 * $_.Letters))%" }) -join ' ')"
                     Write-Host "  ICONS ${name}: $(Get-Letters $frames $wide $before @(Get-AppCuts $top))"
+                    # A place kept empty until its icon comes is no letter, and
+                    # no icon either.
+                    $apps = @(Get-AppCuts $top | Where-Object { [KaleoCi.Bars]::Colourful((Get-Cut $last $wide $_)) -ge 8 } | ForEach-Object { [pscustomobject]@{ Cut = $_; Has = [KaleoCi.Bars]::Colourful((Get-Cut $last $wide $_)) } })
+                    $all = $frames | Where-Object { $frame = $_; $_.New -and @($apps | Where-Object { [KaleoCi.Bars]::Colourful((Get-Cut $frame.Pixels $wide $_.Cut)) -lt $_.Has / 3 }).Count -eq 0 } | Select-Object -First 1
+                    $came = $frames | Where-Object { $_.Bar -and [Math]::Abs($_.Letters) -ge 0.5 } | Select-Object -First 1
+                    Write-Host "    ICONS THERE ${name}: all $($apps.Count) with a colour from $(if ($all) { "$($all.Ms) ms" } else { 'never in this film' }), the time's letters from $(if ($came) { "$($came.Ms) ms" } else { 'never' })"
                     Write-DockLines $script:startedAt
                     # KD-525: a wrong first frame that turns later can be a
                     # wallpaper not read yet as the dock was drawn.
