@@ -117,6 +117,12 @@
   --kd-patch-dense: rgb(from var(--kd-glass-guard) r g b / var(--kd-patch-share));
 }
 
+/* The square of an app's icon without a picture would be a second box in the
+   tray's. Its letter reads there as the clock does. */
+.dock:has(> .dock-patches[data-tray]) .mirror-blank {
+  background: none;
+}
+
 /* Its tile is there and lies over this. */
 .dock-patches > i[data-tile="own"] {
   border: 0;

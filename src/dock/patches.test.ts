@@ -188,9 +188,12 @@ describe("the patches behind the dock's texts", () => {
       ]);
       expect((layer.children[1] as HTMLElement).style.getPropertyValue("--kd-patch-share")).toBe("29%");
       expect([search, sound, clock].every((one) => one.hasAttribute("data-backed"))).toBe(true);
+      // An icon without a picture has no square of its own on it (patches.css).
+      expect(layer.hasAttribute("data-tray")).toBe(true);
       // All of the tray reads: nothing there, and search has its own still.
       tell({ nth: 1, patches: [null, tile, null, null] });
       expect(drawn(layer)).toHaveLength(1);
+      expect(layer.hasAttribute("data-tray")).toBe(false);
       expect([search, sound, clock].map((one) => one.hasAttribute("data-backed"))).toEqual([true, false, false]);
     });
 
