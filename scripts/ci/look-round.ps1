@@ -7244,15 +7244,21 @@ function Test-GreyWords {
 }
 # KD-510: the widgets that lie worst on Kaleo's own pictures by lane 4's
 # reckoning, on Auto and Clear, each word at four places. Picture, kind, size
-# and place in Kaleo's own units on 1536 x 864.
+# and place in Kaleo's own units on 1536 x 864, one at a time: they share the
+# place under the Scene's own two widgets. None of these asks online: the
+# three that would (exchange rates, on this day, UV) are not drawn here.
 $WallWords = @(
+    , @('focus', 'contrastChecker', 'M', 1168, 384)
+    , @('focus', 'rssFeed', 'S', 1348, 384)
+    , @('chill', 'screenTime', 'L', 1168, 384)
+    , @('chill', 'focus', 'L', 1168, 384)
 )
 function Test-WallWords {
     $title = 'Kaleo Dock widgets'
-    foreach ($group in $WallWords | Group-Object { $_[0] }) {
-        $scene = $group.Name
+    foreach ($cell in $WallWords) {
+        $scene = $cell[0]
         $file = if ($scene -match '[\\]') { Join-Path $env:SystemRoot $scene } else { Copy-Wallpaper $scene "own-words-$scene" }
-        $short = "wall-words-$(($scene -split '[\\]')[-1] -replace '[^\w]', '')"
+        $short = "own-words-$(($scene -split '[\\]')[-1] -replace '[^\w]', '')-$($cell[1])-$($cell[2])"
         Test-WordsFourTimes -Draw {
             $script:state = $short
             $name = "$short-at-$script:shift"
@@ -7262,8 +7268,8 @@ function Test-WallWords {
                 foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                 Switch-DeskIcons $false
                 Set-StartSettings 'auto'
-                $n = 0
-                Set-Widgets @($group.Group | ForEach-Object { $n++; [pscustomobject]@{ id = $n; kind = $_[1]; size = $_[2]; x = $_[3] + $script:shift; y = $_[4] } })
+                $n = 1
+                Set-Widgets @([pscustomobject]@{ id = 1; kind = $cell[1]; size = $cell[2]; x = $cell[3] + $script:shift; y = $cell[4] })
                 Start-LookDock
                 Start-Sleep -Seconds 6
                 [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
