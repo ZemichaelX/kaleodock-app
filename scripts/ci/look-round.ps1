@@ -1850,7 +1850,9 @@ function Test-FirstInk {
 # The same second of the four widgets, with the window from right below them
 # down, so that it lies behind the dock alone. Their letters are looked for
 # where the last frame has them and the wallpaper had none. Red: a widget
-# whose letters were there and go again.
+# that is there for more than 300 ms before its letters are as they stay (in
+# build 4e59f52e they came in the other tone's ink and stood so for 0.9 s),
+# or whose letters go again.
 function Test-FirstWidgets($Plan) {
     $name = "first-ink-of-the-widgets-$($Plan.Name)-window-below"
     $script:state = $name
@@ -1878,6 +1880,8 @@ function Test-FirstWidgets($Plan) {
         $first = @($shots | Where-Object { $_.Dock.Seen })[0].At
         $cards = [ordered]@{ 'Now playing' = @($script:near, 24); Focus = @($script:far, 24); Clock = @($script:near, 204); Memory = @($script:far, 204) }
         $were = @{}
+        $came = @{}
+        $right = @{}
         $faults = @()
         foreach ($shot in $new) {
             $shares = foreach ($card in $cards.Keys) {
@@ -1886,8 +1890,25 @@ function Test-FirstWidgets($Plan) {
                 $half = [int]($side / 2)
                 $box = @{ Left = $x + 6; Right = [Math]::Min($x + $half - 6, $film.Width); Top = $y + 6; Bottom = [Math]::Min($y + $half - 6, $film.Height) }
                 $share = Get-Part $shot.Pixels $film.Width $last $bare $box
+                if (-not $came.ContainsKey($card)) {
+                    $other = 0
+                    $all = 0
+                    for ($py = $box.Top; $py -lt $box.Bottom; $py += 3) {
+                        for ($px = $box.Left; $px -lt $box.Right; $px += 3) {
+                            $all++
+                            $i = 4 * ($py * $film.Width + $px) + 1
+                            if ([Math]::Abs([int]$shot.Pixels[$i] - [int]$bare[$i]) -ge 6) { $other++ }
+                        }
+                    }
+                    if ($other -ge 0.05 * $all) { $came[$card] = $shot.At }
+                }
+                # Eight in ten: the song's cover and a new minute aside.
+                if ($share -ge 0.8) { if (-not $right.ContainsKey($card)) { $right[$card] = $shot.At } }
+                elseif ($share -ge 0 -and $right.ContainsKey($card)) {
+                    $faults += "$card's letters go again at $([int]($shot.At - $first)) ms"
+                    $right.Remove($card)
+                }
                 if ($share -ge 0.7) { $were[$card] = $true }
-                if ($share -ge 0 -and $share -lt 0.5 -and $were[$card]) { $faults += "$card's letters go again at $([int]($shot.At - $first)) ms" }
                 "$([int](100 * $share))%"
             }
             Write-Host "    $([int]($shot.At - $first)) ms from the dock's first frame: $(@($cards.Keys) -join ', ') $($shares -join ' ')"
@@ -1897,8 +1918,14 @@ function Test-FirstWidgets($Plan) {
         Write-DockLines $script:startedAt
         $unseen = @($cards.Keys | Where-Object { -not $were[$_] })
         if ($unseen.Count) { throw "no letters of these widgets stood out: $($unseen -join ', ')" }
+        foreach ($card in $cards.Keys) {
+            if (-not $right.ContainsKey($card) -or -not $came.ContainsKey($card)) { throw "$card was not seen to come" }
+            $late = [int]($right[$card] - $came[$card])
+            Write-Host "    ${card}: there at $([int]($came[$card] - $first)) ms, its letters as they stay $late ms later"
+            if ($late -gt 300) { $faults += "$card stands $late ms before its letters are as they stay" }
+        }
         if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
-        else { Write-Host "  FIRST INK ${name}: every widget's letters stay once they are there" }
+        else { Write-Host "  FIRST INK ${name}: every widget's letters come as they stay" }
     } catch { Write-NotJudged "${name}: $_" }
     finally {
         if ($film) { $film.Dispose() }
