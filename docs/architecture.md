@@ -937,6 +937,16 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
    scheme), so the CSS is unchanged, and to the native shadow.
 
+**A new wallpaper's look is worked out before it is up (KD-444).** Kaleo's
+own picture is read on a thread of its own while Windows puts it up, from
+the copy in the size of the screens (docs/wallpapers.md), and what the texts
+over it are judged on is made there too (`glass::read_ahead`). The moment
+Windows names the picture the tone thread picks the look from that, before
+the journal is written a second time. One line in the log says how long each
+step of a change took, from the click on (`wallpapers: a change, step by
+step`): `steps` until Windows named it, `ink` until our windows had the look.
+It can't see when Windows paints; `scripts/ci/wallpaper.ps1` films that.
+
 **The ink is kept from one start to the next (KD-357).** A run's first read
 of the wallpaper's pixels takes about a second while the web view starts
 (`pixels_read=1169` of `picture_ms=1171`, run 51843048295), and until it
