@@ -2136,3 +2136,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-525, seen for the first time, now S3 and a launch item (lane 2):** once the taskbar has gone, time, date, search and network stand in dark ink on the dark wallpaper for 0.3 to 0.6 s. The first read of the wallpaper took 3.45 s. The next start is right. Seen once, with film and log.
 - **KD-532:** both bars at once for about 0.85 s at the very first start.
 - Does a real PC do this too? Probably: the reads are cold on every new install.
+
+**10:40: read, no fault found, into this evening's build:** lane-2/paper-counts ce39f7cf with KD-522, KD-523 (a short dock is read again once its icons are small again) and KD-518 (the icons' places are asked for again once the taskbar has gone). It conflicts with KD-524's mend in two files; lane 2 makes one merge of the two. KD-527: while an app's icon is late its place will stay empty for up to 1 s, and only then a letter comes; own change, not here yet.
