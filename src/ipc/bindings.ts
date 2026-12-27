@@ -3295,6 +3295,12 @@ export type GlassView = {
 	 *  at most, as the first look stood there in the wrong tone (KD-525).
 	 */
 	dockWaits?: boolean,
+	/**
+	 *  And that is because the wallpaper's picture is being read for the
+	 *  first time ever, with Windows' own taskbar still there: that has
+	 *  taken 2.7 seconds, and its page waits longer for it (KD-561).
+	 */
+	dockReads?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };

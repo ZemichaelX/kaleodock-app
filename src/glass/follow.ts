@@ -31,6 +31,13 @@ const SETTLED_MS = 100;
  */
 export const WAITS_MS = 1000;
 
+/**
+ * And how long while the core reads the wallpaper's picture for the first
+ * time ever: that took 2.7 s, and the dock came Light and milky and turned
+ * Dark 0.9 s later (KD-561). The core says so only with Windows' taskbar there.
+ */
+export const READS_MS = 4000;
+
 /** Whether the dock's page still waits for them (dock/Dock.css). */
 export function dockWaits(root: HTMLElement = document.documentElement): boolean {
   return root.hasAttribute("data-waits");
@@ -48,7 +55,8 @@ export function dockPlaced(root: HTMLElement = document.documentElement): void {
 }
 
 /** Has the page wait until its look and its place are known, once: it never goes again. */
-function waiting(root: HTMLElement): (waits: boolean) => void {
+function waiting(root: HTMLElement): (waits: boolean, reads: boolean) => void {
+  const began = performance.now();
   let over = false;
   let looks = false;
   let late: number | undefined;
@@ -60,7 +68,7 @@ function waiting(root: HTMLElement): (waits: boolean) => void {
   oncePlaced.set(root, () => {
     if (looks && !over) end();
   });
-  return (waits) => {
+  return (waits, reads) => {
     if (over) return;
     looks = !waits;
     if (looks && placed.has(root)) {
@@ -68,7 +76,8 @@ function waiting(root: HTMLElement): (waits: boolean) => void {
       return;
     }
     root.setAttribute("data-waits", "");
-    late ??= window.setTimeout(end, WAITS_MS);
+    window.clearTimeout(late);
+    late = window.setTimeout(end, Math.max(0, began + (reads ? READS_MS : WAITS_MS) - performance.now()));
   };
 }
 
@@ -134,7 +143,7 @@ export async function followGlass(
       percent("data-guarded", "--kd-guard", glass.guardDock);
       percent("data-help", "--kd-help", glass.helpDock ?? 0);
       // Last: it shows with all of the above.
-      wait(glass.dockWaits ?? false);
+      wait(glass.dockWaits ?? false, glass.dockReads ?? false);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;

@@ -133,6 +133,11 @@ pub struct GlassView {
     /// at most, as the first look stood there in the wrong tone (KD-525).
     #[specta(optional)]
     pub dock_waits: bool,
+    /// And that is because the wallpaper's picture is being read for the
+    /// first time ever, with Windows' own taskbar still there: that has
+    /// taken 2.7 seconds, and its page waits longer for it (KD-561).
+    #[specta(optional)]
+    pub dock_reads: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -248,6 +253,7 @@ pub fn read_glass() -> GlassView {
             guard_dock: 0,
             help_dock: 0,
             dock_waits: false,
+            dock_reads: false,
             frost: 0,
         }
     }
@@ -539,6 +545,9 @@ mod win {
                 guard_dock: look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: look.map_or(0, |look| look.help),
                 dock_waits: self.dock_look.is_none() || crate::dock_behind::first_is_open(),
+                dock_reads: self.dock_look.is_none()
+                    && self.unread.is_some()
+                    && crate::dock_behind::over_the_taskbar(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
