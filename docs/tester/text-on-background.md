@@ -29,7 +29,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-**Measured so far:** Clear glass, the dock, its tiles, the closed Island and the small texts of the widgets on the wallpapers of seven Scenes. Prism, Frost and Solid: not measured anywhere, a gap in every row.
+**Measured so far, Clear glass only:** the dock's signs without a tile in all 315 pictures of the round; the texts in the dock's tiles and on the closed Island only in Night, Chill and Focus, with a tone picked against the wallpaper and on Auto; the widgets' small texts in eight pictures against the wallpaper and a few that match. Prism, Frost and Solid: not measured anywhere, a gap in every row.
 
 | Surface | Light wallpaper | Dark wallpaper | Busy | Half light, half dark | Icon names behind | Light window | Dark window | Mixed window |
 |---|---|---|---|---|---|---|---|---|
