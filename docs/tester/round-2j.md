@@ -1812,3 +1812,13 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-506:** over the edge of a half light, half dark wallpaper the clock and the date may take KD-484's pill, on Auto too, only where a text there falls under its limit. Lanes 2 and 4, one rule. Doesn't hold up tonight's build.
 - KD-508 after launch. The morning build may still go on the owner's PC, KD-478 noted as known.
 - **The small square under the "A" in the dock, asked about:** no fault, no patch and not the language. It is another program's tray icon that gives no picture; the dock shows its first letter on a small square, in both tones, since 14 December. The language stands beside it as "ENG US". Lane 2 looks that the square isn't a second box inside the pill.
+
+**07:56: KD-484, widgets and Island ([#504](https://github.com/ZemichaelX/kaleodock-app/pull/504) at 97844ed8). Drawings looked at and code read, not run on Windows.**
+- **It reads:** a soft patch behind each line, where a tone picked by hand goes against the wallpaper. Lane 4's figures: lowest small text 4.58 to 4.89 (before 2.19 to 2.95), the Island 4.99 and more. On Auto over Night and Code nothing changes. It may go in tonight's last build.
+- **How it looks, my view:** fine on the clock and the song, like smudges on the full widgets (calendar, forecast, GPU, quote), 2.6 to 1 between patch and glass. The core chat is asked, with pictures. Lane 4 draws a crisp version meanwhile.
+- **KD-510, new (S4, before launch, lane 4):** on Auto over a flat mid grey the label "Focus" measures 4.39 to 4.43 at 100 percent, under 4.5.
+- **Asked of lane 4:** no tile on Auto where nothing is added (Code, the clock at one dock width); no patch in the Island for a line that reads; a cost measurement with a clock with seconds and a song playing.
+- **What it could make worse:** more to work out each second while a clock or a song changes; visible glow on flat wallpapers.
+- **NOT JUDGED until Windows shows it:** all of it.
+
+**Also:** the start check's new tone part is red on build A as it has to be (52058083837, 1 of 4 right, 5 of 5 starts sound). Its widget part judged nothing there, its window wasn't on the screen; mended, runs again on A (52059174273).
