@@ -2253,5 +2253,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-539 (S3, launch cell, lane 4):** small words in the dock's panels just under 4.5 as drawn. "Language settings" 3.8 to 4.0 in Light, on Auto over a light wallpaper too; "Recent" 4.0 and 4.1 in Dark over light; the bell's "Do not disturb" 4.3 in Light over a dark window; preview titles in Dark over light about 4.2 to 4.4, my own measure. Same cause as KD-533.
 - **KD-448, now red on Windows:** the dock Dark, seven of nine panels Light. In the first ten minutes of every buyer, so [#471](https://github.com/ZemichaelX/kaleodock-app/pull/471) goes second in the order for the 28th.
 - **KD-540 (S4, lane 2):** Edit dock's switched-off Undo 1.9 to 2.9, agreed is 3. 15 of 15. In only if done and read in time.
-- Everything else measured reads: lowest 4.5. **Not judged:** Auto over a bare wallpaper (Notepad was open behind), panels with blur (no graphics card here), a filled bell, battery.
-- The check let small words on buttons pass at 3; mended for tonight by lane 3.
+- Everything else measured reads: lowest 4.5. **Not judged:** the two app names in search (2.6 to 4.4, the number mixes in the app's icon; they look right in the pictures), Auto over a bare wallpaper (Notepad was open behind), panels with blur (no graphics card here), a filled bell, battery.
+- The check let small words on buttons pass at 3; lane 3 is asked to mend that for tonight.
