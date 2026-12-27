@@ -4822,6 +4822,14 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # (the analog clock's 9:41 in run 52089326997).
         $letters = @($lines | Where-Object { $_[2] -le 50 })
         if ($letters.Count) { $lines = $letters }
+        # A big number fills its box: its ink is taken for the ground, and a
+        # bright spot above it for a line of its own ('0', '20' and '50' at
+        # 1.1 to 1.3 in run 52183716269, plain and dark in the pictures; lane
+        # 4's mend). A number is one line, the tallest.
+        if ($one.Kind -eq 'Text' -and $one.Name -match '^\d{1,3}$' -and $lines.Count -gt 1) {
+            $tall = $lines | Sort-Object { $_[1] } -Descending | Select-Object -First 1
+            if ($tall[1] -ge 18 * $script:scale) { $lines = @(, $tall) }
+        }
         if (-not $lines.Count) { $unseen += $one.Name; continue }
         # A text's worst line; a button's words or sign are what stands out
         # most in it, not a rim. The letters as they are drawn judge, soft
