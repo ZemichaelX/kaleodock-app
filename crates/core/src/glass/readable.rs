@@ -1389,6 +1389,28 @@ impl Desk {
         }
     }
 
+    /// The look of the dock `surface` before the wallpaper was read, in
+    /// Windows' tone or the one the user picked: with the glass that reads
+    /// over anything, as a PC's first read of a picture takes seconds
+    /// (KD-525).
+    #[must_use]
+    pub fn before_a_look(
+        glass: GlassSettings,
+        tone: Tone,
+        solid: bool,
+        scene: &'static str,
+        surface: &Surface,
+    ) -> TextLook {
+        let desk = Self {
+            glass,
+            tone,
+            solid,
+            ground: None,
+            scene,
+        };
+        desk.dock_look(&Behind::Unread((0, surface.area)), surface, false)
+    }
+
     /// The look of the dock `surface` with `behind` it (KD-404). With no
     /// window there it is the desktop's: the wallpaper alone, and Clear
     /// stays clear (KD-443). Over a window its own rule on what is there, so

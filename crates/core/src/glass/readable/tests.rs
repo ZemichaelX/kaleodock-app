@@ -966,6 +966,45 @@ fn a_dock_over_a_window_it_cannot_read_reads_over_anything() {
     }
 }
 
+/// The first start on a PC, filmed on 27 December: Windows in Light, a dark
+/// blue wallpaper that took 3.4 s to read, and dark texts on it until then
+/// (KD-525).
+#[test]
+fn a_dock_whose_wallpaper_was_never_read_reads_over_anything() {
+    for (tone, style) in [Tone::Light, Tone::Dark]
+        .into_iter()
+        .flat_map(|tone| STYLES.map(|style| (tone, style)))
+    {
+        let glass = GlassSettings {
+            style,
+            tone: ToneChoice::Auto,
+        };
+        for dock in docks() {
+            let look = |solid| Desk::before_a_look(glass, tone, solid, "desktop", &dock);
+            assert_eq!(look(true).guard, None, "{style:?}");
+            let look = look(false);
+            assert_eq!(look.tone, tone, "{style:?}");
+            if style == GlassStyle::Solid {
+                assert_eq!(look.guard, None);
+                continue;
+            }
+            for colour in [[14, 52, 160], [255; 3], [0; 3], [128; 3]] {
+                let there = desk(
+                    &wallpaper(|_, _| colour),
+                    style,
+                    ToneChoice::Auto,
+                    "desktop",
+                );
+                let least = faintest(&there, &dock, look);
+                assert!(
+                    least >= 1.0,
+                    "{tone:?} {style:?} over {colour:?}: {least:.2}"
+                );
+            }
+        }
+    }
+}
+
 /// On the wallpaper, and with what was read for another place, the dock is
 /// read exactly as it always was.
 #[test]
