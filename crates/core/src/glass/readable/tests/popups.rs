@@ -20,7 +20,7 @@ fn grey(value: u8) -> Linear {
 
 /// The least contrast a text of `popup` has on `fill`, over any of `cells`.
 fn faintest(popup: &str, tone: Tone, fill: [u8; 4], cells: &[[u8; 3]]) -> f64 {
-    let texts = in_scene("desktop", of_popup(popup));
+    let texts = popup_texts("desktop", popup);
     let each = cells
         .iter()
         .map(|cell| least_contrast(fill, tone, *cell, &texts));
@@ -168,6 +168,30 @@ fn a_tone_the_user_picked_stays_whatever_it_opens_from() {
         for dock in [Tone::Light, Tone::Dark] {
             assert_eq!(glass.opened_from(dock), glass);
         }
+    }
+}
+
+/// A preview's title is drawn lighter than the plain ink, to read better on
+/// the glass there is, not on less of it (KD-539).
+#[test]
+fn a_stronger_ink_takes_no_glass_away() {
+    let plain: Vec<Text> = TEXTS[0].iter().copied().filter(Text::is_plain).collect();
+    assert_eq!(plain.len(), 1);
+    let own = in_scene("desktop", of_popup("previews"));
+    let dark = |texts: &[Text], fill| least_contrast(fill, Tone::Dark, [250; 3], texts);
+    let glass = GlassSettings::default().opened_from(Tone::Dark);
+    for scale in [1.0, 1.25, 1.5] {
+        let look = popup_look_drawn(glass, &[grey(250)], true, "previews", "desktop", scale).look;
+        let fill = drawn(GlassStyle::Clear, look);
+        let (usual, title) = (dark(&plain, fill), dark(&own, fill));
+        assert!(
+            usual >= TEXT_CONTRAST * patch::fainter(scale),
+            "{scale}: {usual}"
+        );
+        assert!(
+            title >= usual * 1.07,
+            "{scale}: {title}, {usual} in the plain ink"
+        );
     }
 }
 

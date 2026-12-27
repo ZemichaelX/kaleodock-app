@@ -31,6 +31,23 @@
       "desktop": "#2857b2"
     }
   },
+  "linksOnLight": {
+    "_note": "accent/link, per Scene in the light tone: the ink of \"Language settings\", accent/text with 0.15 more of its contrast. The glass of a popup is as thin as its faintest text allows, which is this one, and the screen leaves about 0.85 of a thin letter's contrast: it had 4.3 on test Windows (KD-539). When Figma has them, take the next export and delete this.",
+    "link": {
+      "focus": "#0c3f38",
+      "game": "#8e2912",
+      "stream": "#384c0d",
+      "chill": "#64200c",
+      "night": "#623f09",
+      "code": "#4232a5",
+      "create": "#6a1836",
+      "desktop": "#194297"
+    }
+  },
+  "strongInk": {
+    "_note": "ink/strong, a preview's title: ink/primary, and in the dark tone paper/50, the lightest there is. It had 4.4 on test Windows over a light window (KD-539).",
+    "dark": "#fbfaf7"
+  },
   "dock": {
     "_note": "Figma has one dock size, with variants by screen width (391:20959). Values from get_design_context on 391:20658 (Screen=1440) and 475:28875 (pill).",
     "sizes": {

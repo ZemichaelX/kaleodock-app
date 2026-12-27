@@ -288,6 +288,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #2857b2;
   --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #194297;
 }
 
 :root {
@@ -337,6 +338,8 @@
   --kd-badge-fill: #9a2b18;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-accent-link: var(--kd-accent-link-on-light);
+  --kd-ink-strong: var(--kd-ink-primary);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -387,6 +390,8 @@
     --kd-badge-fill: #ffb3a3;
     --kd-badge-text: var(--kd-page-raised);
     --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+    --kd-accent-link: var(--kd-accent-text);
+    --kd-ink-strong: #fbfaf7;
   }
 }
 
@@ -414,6 +419,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #1a665a;
   --kd-accent-tile-on-light: #1a665a;
+  --kd-accent-link-on-light: #0c3f38;
 }
 
 [data-scene="game"] {
@@ -430,6 +436,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #b51322;
   --kd-accent-tile-on-light: #a83015;
+  --kd-accent-link-on-light: #8e2912;
 }
 
 [data-scene="stream"] {
@@ -446,6 +453,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #48630c;
   --kd-accent-tile-on-light: #48630c;
+  --kd-accent-link-on-light: #384c0d;
 }
 
 [data-scene="chill"] {
@@ -462,6 +470,7 @@
   --kd-accent-on-chip: #1c1210;
   --kd-accent-mark-on-light: #96421a;
   --kd-accent-tile-on-light: #de6e4f;
+  --kd-accent-link-on-light: #64200c;
 }
 
 [data-scene="night"] {
@@ -478,6 +487,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #805109;
   --kd-accent-tile-on-light: #7e520e;
+  --kd-accent-link-on-light: #623f09;
 }
 
 [data-scene="code"] {
@@ -494,6 +504,7 @@
   --kd-accent-on-chip: #14102e;
   --kd-accent-mark-on-light: #5845c8;
   --kd-accent-tile-on-light: #8d7ef6;
+  --kd-accent-link-on-light: #4232a5;
 }
 
 [data-scene="create"] {
@@ -510,6 +521,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #a52a5d;
   --kd-accent-tile-on-light: #a42c5e;
+  --kd-accent-link-on-light: #6a1836;
 }
 
 [data-scene="desktop"] {
@@ -526,6 +538,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #2857b2;
   --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #194297;
 }
 
 [data-tone="light"] {
@@ -575,6 +588,8 @@
   --kd-badge-fill: #9a2b18;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-accent-link: var(--kd-accent-link-on-light);
+  --kd-ink-strong: var(--kd-ink-primary);
 }
 
 [data-tone="dark"] {
@@ -624,6 +639,8 @@
   --kd-badge-fill: #ffb3a3;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-accent-link: var(--kd-accent-text);
+  --kd-ink-strong: #fbfaf7;
 }
 
 [data-surface="glass"], [data-surface="glass"] [data-tone] {

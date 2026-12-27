@@ -130,6 +130,31 @@ function painted(body: string, property: string): string {
 
 const TONES: Tone[] = ["light", "dark"];
 
+/** A ground, as a luminance, on which `ink` has just `contrast`. */
+const groundFor = (ink: Rgba, contrast: number, tone: Tone) =>
+  tone === "light" ? (luminance(ink) + 0.05) * contrast - 0.05 : (luminance(ink) + 0.05) / contrast - 0.05;
+
+describe("the faintest texts of the popups (KD-539)", () => {
+  // The glass is as thin as its faintest text allows: that one has 4.5 to 1
+  // and 0.15 more of it (kaleo_core::glass, popup_look_drawn at 125%). On
+  // test Windows the letters kept so much of that, at 125%.
+  const LEAVES = 4.5 * 1.15;
+  const AIM = 4.7;
+
+  it.each([
+    ["Language settings", "src/language/language.css", "\n.language-settings", "light", "--kd-accent-text", 0.83],
+    ["a preview's title", "src/preview/Previews.css", "\n.preview-title", "dark", "--kd-ink-primary", 0.86],
+  ] as const)("%s reads as the screen shows it, in every Scene", (_, file, selector, tone, faintest, kept) => {
+    for (const scene of SCENES) {
+      const map = tokens(tone, scene);
+      const ground = groundFor(resolve(map, `var(${faintest})`), LEAVES, tone);
+      const ink = luminance(resolve(map, painted(rule(file, selector), "color")));
+      const [hi, lo] = [ink, ground].sort((x, y) => y - x) as [number, number];
+      expect(((hi + 0.05) / (lo + 0.05)) * kept, scene).toBeGreaterThanOrEqual(AIM);
+    }
+  });
+});
+
 describe("states stay easy to see", () => {
   it("working hours stand out from the others in Time zones (KD-248)", () => {
     const seen = (state: string, tone: Tone, scene: Scene, ground: Rgba) => {

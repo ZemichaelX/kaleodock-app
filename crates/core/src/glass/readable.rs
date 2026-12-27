@@ -74,7 +74,8 @@ pub struct Text {
 impl Text {
     /// In the full ink, with nothing between it and the glass.
     fn is_plain(&self) -> bool {
-        self.light.ink == INK_LIGHT && self.light.ground[3] == 0 && !self.mark
+        let in_ink = self.light.ink == INK_LIGHT && self.dark.ink == INK_DARK;
+        in_ink && self.light.ground[3] == 0 && !self.mark
     }
 
     /// The contrast it needs where a text needs `text`: a mark needs
@@ -166,6 +167,18 @@ fn in_scene(scene: &str, nths: &[usize]) -> Vec<Text> {
     TEXTS[scenes]
         .iter()
         .flat_map(|texts| nths.iter().map(|nth| texts[*nth]))
+        .collect()
+}
+
+/// The texts of the popup `name`, and beside them one in the tone's plain
+/// ink. A text drawn stronger than that, as a preview's title is, then reads
+/// better on the same glass; without it the glass got thinner by as much, and
+/// nothing was won (KD-539).
+fn popup_texts(scene: &str, name: &str) -> Vec<Text> {
+    let plain = TEXTS[0].iter().copied().filter(Text::is_plain);
+    in_scene(scene, of_popup(name))
+        .into_iter()
+        .chain(plain)
         .collect()
 }
 
@@ -437,7 +450,7 @@ pub fn popup_look_drawn(
     } else {
         once(cells.iter().map(Linear::to_rgb))
     };
-    let texts = in_scene(scene, of_popup(name));
+    let texts = popup_texts(scene, name);
     let needs = TEXT_CONTRAST * patch::fainter(drawn);
     // One that never has so much, on a ground of its own, has what it had.
     let gains = |text: &&Text| {
@@ -506,7 +519,7 @@ fn popup_look_on(
     } else {
         UNREAD.to_vec()
     };
-    let texts = in_scene(scene, of_popup(name));
+    let texts = popup_texts(scene, name);
     let look = text_look_on(on, glass, tone, &cells, &texts);
     let fill = look.guard.map_or_else(
         || fill_of(fills, look.tone),
