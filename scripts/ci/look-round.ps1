@@ -1410,11 +1410,19 @@ function Test-NameCloses {
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
             $high = [KaleoCi.Native]::GetSystemMetrics(1)
             $top = [int](400 * $script:scale)
-            foreach ($what in @('app', ', not running\b'), @('search', '^Search$')) {
+            foreach ($what in @('start', '^Start$'), @('search', '^Search$')) {
                 $name = "$script:state-$($what[0])"
                 $film = $null
                 try {
                     Send-PointerAside
+                    # There before the name is, and hidden: starting it takes
+                    # seconds, and the name was gone by then (run 52108787020).
+                    $page = "Fieldnote comes, $($plan.Page.Name)"
+                    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Page.Colour, '-Ink', $plan.Page.Ink, '-Title', "`"$page`"", '-Box', "0,$top,$wide,$($high - $top)"
+                    Wait-Until -TimeoutMs 20000 -What "the window $page" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $page) -ne [IntPtr]::Zero } | Out-Null
+                    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $page)
+                    Start-Sleep -Milliseconds 1500
+                    [void][KaleoCi.Native]::ShowWindow($hwnd, 0)
                     Start-Sleep -Seconds 1
                     $point = Get-DockPoint $what[1]
                     Send-PointerTo $point[0] $point[1]
@@ -1424,10 +1432,6 @@ function Test-NameCloses {
                     $from = $box.Top - 8
                     $film = [KaleoCi.Film+Camera]::new(0, $from, $wide, 2 * [int](($high - $from) / 2), $title, 'Kaleo Dock')
                     Start-Sleep -Milliseconds 200
-                    $page = "Fieldnote comes, $($plan.Page.Name)"
-                    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Page.Colour, '-Ink', $plan.Page.Ink, '-Title', "`"$page`"", '-Box', "0,$top,$wide,$($high - $top)"
-                    Wait-Until -TimeoutMs 20000 -What "the window $page" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $page) -ne [IntPtr]::Zero } | Out-Null
-                    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $page)
                     if (-not (& $shown)) { throw 'the name had gone before the window came' }
                     [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
                     [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
