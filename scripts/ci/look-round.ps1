@@ -1602,6 +1602,7 @@ function Test-IslandBeside([hashtable]$Kinds) {
                 $place = Get-IslandPlace
                 Send-Escape
                 Send-PointerAside
+                Start-Sleep -Milliseconds 1200
                 $said = @{}
                 foreach ($pass in 'bare', 'icons') {
                     if ($pass -eq 'icons') {
