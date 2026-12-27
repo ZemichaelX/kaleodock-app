@@ -227,7 +227,8 @@ impl Surface {
 
     /// Where its texts are on the screen: each line of a widget, and the
     /// whole glass of the dock.
-    fn text_boxes(&self) -> Vec<Rect> {
+    #[must_use]
+    pub fn text_boxes(&self) -> Vec<Rect> {
         match &self.shows {
             Shows::Dock(..) => vec![self.area],
             Shows::Widget(_, size) => {

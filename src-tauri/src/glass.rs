@@ -29,6 +29,7 @@ pub use win::{
     ask_dark, backed, choose_style, choose_tone, dock_area, dock_behind, dock_made,
     dock_on_wallpaper, dock_tone, dock_under, dock_well, icons, icons_are, looked, scene, scene_on,
     settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
+    widget_texts,
 };
 
 /// A glass style, as the pages name it.
@@ -246,6 +247,8 @@ mod win {
         /// of so many widgets.
         dock_backed: bool,
         widgets_backed: usize,
+        /// Where the texts of the widgets on the desktop are.
+        widget_texts: Vec<Rect>,
         /// The widgets with more glass than the style's own, as last logged.
         thicker: Vec<(Surface, TextLook)>,
     }
@@ -275,6 +278,7 @@ mod win {
         icons: Known::Asked,
         dock_backed: false,
         widgets_backed: 0,
+        widget_texts: Vec::new(),
         thicker: Vec::new(),
     });
 
@@ -579,6 +583,7 @@ mod win {
     /// desktop icon's name lies behind a text of it.
     pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<(TextLook, bool)>> {
         with(|state| {
+            state.widget_texts = widgets.iter().flat_map(Surface::text_boxes).collect();
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
             };
@@ -636,6 +641,13 @@ mod win {
     /// waited for itself for ever (run 51985324134).
     pub fn icons() -> Option<Vec<Rect>> {
         with(|state| state.icons.places().map(<[Rect]>::to_vec))
+    }
+
+    /// Where the texts of the widgets on the desktop are, in physical
+    /// pixels: what may run through the Island's (KD-497). A copy, as
+    /// [`icons`].
+    pub fn widget_texts() -> Vec<Rect> {
+        with(|state| state.widget_texts.clone())
     }
 
     /// Whether the dock covers a name, and how many widgets do.
