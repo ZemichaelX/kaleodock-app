@@ -2623,3 +2623,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-573, new number (S4, after launch):** where a window ends in the middle behind the dock, a patch has the colour of its lower half and shows as a soft grey or white spot in the upper one. Everything reads.
 - **KD-572:** lane 3 confirms it from the film: that start had used up its whole second of waiting. The shadow without a dock in the same start was the "Starting Kaleo Dock." card's own, no fault.
 - KD-571 not seen in these 16 starts. The second start check runs (52120526040).
+
+**17:11: the very first starts on the second build read (52120164950, job 161162956081), all films opened by me.**
+- **KD-561 is right on test Windows:** 6 of 6 very first starts come in their own look, 1 of 3 did not on the first build. Two on a fresh Windows, four with the wallpaper's first read held up by 2.6 s and by 9 s, light and dark. With 9 s the dock comes after 4.2 s with Windows' taskbar until then, in thicker grey glass, and turns clear at about 8.6 s; all 11 texts read in every picture. A read of 9 s is the test's own.
+- The job's one red is KD-532, both bars at once for 199 ms (after launch).
+- Known, after launch: Edit dock's third opening shows 21 letters in place of pictures at 0.3 s, the pictures are there at 1 s.
+- **KD-571, counted by lane 3 on the saved pictures:** 1 of 28 starts, on a slow machine. Its line is red for that start in both pictures (song 1.4 to 1, artist not found) and green for the other 27 (lowest 5.0). It goes into the start check, the ten starts and the very first starts.
