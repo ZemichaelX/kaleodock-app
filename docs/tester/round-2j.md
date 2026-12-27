@@ -2046,3 +2046,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 
 **09:48: the next build for the owner's PC runs** (52070893997, da623eb6; [#508](https://github.com/ZemichaelX/kaleodock-app/pull/508) is lane 2's draft for its two mends).
 - **KD-524, lane 2's plan read and agreed, if Windows shows the fault:** on Never the dock listens to the same Windows events as with the other two settings and reads nothing as long as no window reaches the glass. Asked for: at least 8 pixels before it turns, a readable text also where a window lies under only a part of the bar, not one turn of the ink at a normal start, and the cost at rest before and after. For the build of the 28th.
+
+**09:56: the start check may judge.** On the stopped small build it is red in 8 of 8 starts (52070620791, 161004388100, check 369bfc27): six signs each, none in the window's ink, counted by me in the log. Both returns after a slide read, 6 of 6 signs each.
+- **KD-511** (S4): over a low dark window the dock stays Light, and its texts read there all the same, 6.6 to 9.3 to 1. The look only.
+- **KD-526:** always the third start over the dark window, in both runs, so not chance.
+- **KD-525:** not seen in six starts.
