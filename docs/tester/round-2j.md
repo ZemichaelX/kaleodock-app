@@ -2248,3 +2248,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **All jobs of run 52070893997 are in.** Red by the app: widgets (KD-482), start check (KD-511, one start not judged), over Settings (KD-516). Still missing for a pass: a second start check, the film with the moving pointer, the look round.
 
 **11:23: this evening's branch.** Lane 2's joined head a4f385cb holds the eight heads I read and nothing else. lane-4/build-28 at 240d6220: six merges, clean. **The Island's panel, #506 937548b3, read, no fault:** closed, one panel as round as the pill where Light or Dark is picked against the wallpaper, on Auto nothing. Nothing of it on Windows yet.
+
+**11:26: the panels' texts on the next PC build (52077551923, job 161026342194), 165 pictures with panels opened.** Search, app menu, previews, Edit dock, Control Center, clock, hidden icons, language, bell, Island hovered and open; Auto, Light, Dark; three wallpapers, a light and a dark window. The job says 39 WRONG; most are spoken names that nobody sees (cover, thumbnail, icon). Left after opening them:
+- **KD-539 (S3, launch cell, lane 4):** small words in the dock's panels just under 4.5 as drawn. "Language settings" 3.8 to 4.0 in Light, on Auto over a light wallpaper too; "Recent" 4.0 and 4.1 in Dark over light; the bell's "Do not disturb" 4.3 in Light over a dark window; preview titles in Dark over light about 4.2 to 4.4, my own measure. Same cause as KD-533.
+- **KD-448, now red on Windows:** the dock Dark, seven of nine panels Light. In the first ten minutes of every buyer, so [#471](https://github.com/ZemichaelX/kaleodock-app/pull/471) goes second in the order for the 28th.
+- **KD-540 (S4, lane 2):** Edit dock's switched-off Undo 1.9 to 2.9, agreed is 3. 15 of 15. In only if done and read in time.
+- Everything else measured reads: lowest 4.5. **Not judged:** Auto over a bare wallpaper (Notepad was open behind), panels with blur (no graphics card here), a filled bell, battery.
+- The check let small words on buttons pass at 3; mended for tonight by lane 3.
