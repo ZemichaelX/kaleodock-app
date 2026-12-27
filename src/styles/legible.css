@@ -184,20 +184,42 @@
 .kd-patches.kd-panels > i {
   box-sizing: border-box;
   border: 1px solid var(--kd-rim-edge);
-  background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 2%));
+  background: rgb(from var(--kd-glass-guard) r g b / var(--kd-help-drawn));
 }
 
-/* A thin letter is drawn a little fainter than its ink: those 2% are for that.
-   At 100% it is less than a pixel wide and loses more, a dark one on a light
-   panel most, and a single letter over a column of days has to be bold.
-   Measured on every widget, at 100% and 125%: 4.5 to 1 at least. */
+/* `--kd-help` gives 4.5 to 1 by the ink's own colour, and Windows draws a thin
+   letter fainter than its ink: with 0.81 of that contrast where it is dark and
+   0.89 where it is light, read from its screen at 125%. So much of what is
+   still open is filled too, that 4.5 is left of it. At 100% a letter is less
+   than a pixel wide and loses an eighth more (readable/patch.rs, `fainter`),
+   and a single one over a column of days has to be bold. */
+[data-panels],
+:root[data-asked] .island-content {
+  --kd-help-drawn: calc(var(--kd-help) + (100% - var(--kd-help)) * var(--kd-fainter));
+}
+
+:root,
+[data-tone="light"] {
+  --kd-fainter: 0.14;
+}
+
+[data-tone="dark"] {
+  --kd-fainter: 0.1;
+}
+
+/* The open Island has no panel, and its texts lose as much: its soft patch. */
+:root[data-asked] .island-content > .kd-patches:not(.kd-panels) {
+  opacity: calc(var(--kd-help-drawn) * 1.18 + 1%);
+}
+
 @media (max-resolution: 1.1dppx) {
-  .kd-patches.kd-panels > i {
-    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 4%));
+  :root,
+  [data-tone="light"] {
+    --kd-fainter: 0.22;
   }
 
-  [data-tone="light"] .kd-patches.kd-panels > i {
-    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 8%));
+  [data-tone="dark"] {
+    --kd-fainter: 0.18;
   }
 
   [data-patched][data-panels] :is(.kl-month > span:not(.kl-month-day), .kd-date-names) {
