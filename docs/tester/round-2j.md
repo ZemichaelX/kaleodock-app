@@ -2548,3 +2548,7 @@ KD-564: 2.9 at the worst letters by lane 3's measure (mine 3.2 and 3.4). It coun
 The pictures of the job "The widgets stay on the desktop" show Solid, as the runner has no graphics card and the job doesn't switch the glass on (KD-071): no word on Clear from them.
 
 **15:36: KD-507 PASSED on test Windows.** The check is red 4 of 4 on 711c44a1, which lacks the mend (52109157226), and green 4 of 4 on 289b4cc5 (52109092407).
+
+**15:38: KD-557 read ([#533](https://github.com/ZemichaelX/kaleodock-app/pull/533), 141aeff9), and my go for the second build of the day.** The closed Island looks right beside itself for a window's edge; only where one runs behind it, it takes as much glass as its own lines need, 71 to 78 %. Without an edge it is as before, with a test for a light and a dark window with words. The glass goes in the same look that finds the edge gone (window moved, sized, minimised, closed), again half a second later. Drawn: 1.0 at the worst line before, 5.2 after. Not on Windows yet.
+**KD-567, new (S4, lane 4, after launch):** what a window changes inside itself (a page scrolled, dark mode switched on) raises no notice, so the Island's glass and tone stay until the next one.
+**The build:** fbce970f + KD-563 + KD-561 + KD-557, all four clean together. It holds KD-448, 557, 559, 560, 561, 563. KD-550 for a slow PC and KD-565 follow on the 28th.
