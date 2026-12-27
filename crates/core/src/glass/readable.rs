@@ -1837,6 +1837,54 @@ impl Desk {
             })
     }
 
+    /// The lowest a word of the widget `surface` can have in `look` by its
+    /// colour, put so that 4.5 is always its limit, and the same once the plain
+    /// words have the full ink. Where the widget has help, its plain words have
+    /// that ink already and a patch where it isn't enough; a state's word keeps
+    /// its colour. Only for `examples/windows_pictures.rs`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn lowest_word(&self, surface: &Surface, look: TextLook) -> Option<(f64, f64)> {
+        let ground = self.ground.as_ref()?;
+        let blurred = self.glass.style == GlassStyle::Frost && !ground.seen;
+        let fill = patch::fill_in(self.glass.style, look);
+        let alone = if look.help > 0 {
+            self.read_alone(surface, look)
+        } else {
+            Vec::new()
+        };
+        let is_accent = |text: &Text| {
+            let of = |(link, on): &([u8; 4], [u8; 4])| [*link, *on].contains(&text.light.ink);
+            LINKS_ON_LIGHT.iter().any(of)
+        };
+        let mut lowest: Option<(f64, f64)> = None;
+        for (nths, line) in surface.lines(ground.scale) {
+            if look.help > 0 && !alone.contains(&line) {
+                continue;
+            }
+            let texts = in_scene(self.scene, &nths);
+            for (on, (_, needs)) in ground.behind_line(line, blurred).iter().zip(SPOTS) {
+                for (one, has) in contrasts(fill, look.tone, *on, &texts, What::Texts) {
+                    if one.mark {
+                        continue;
+                    }
+                    let inked = one.in_tone(look.tone).in_full_ink(look.tone);
+                    let in_ink = contrast(inked, over(fill, on.map(f64::from))).max(has);
+                    let is_state = one.in_colour(Tone::Light) && !is_accent(one);
+                    let (now, then) = match (is_state, look.help > 0) {
+                        (true, _) => (has, has),
+                        (false, true) => (in_ink, in_ink),
+                        (false, false) => (has, in_ink),
+                    };
+                    let as_text = TEXT_CONTRAST / needs;
+                    let (a, b) = lowest.unwrap_or((f64::INFINITY, f64::INFINITY));
+                    lowest = Some((a.min(now * as_text), b.min(then * as_text)));
+                }
+            }
+        }
+        lowest
+    }
+
     /// Gives `work` the rule for `surface`: whether what stands on it reads
     /// through a fill in a tone.
     fn with_reads<T>(
