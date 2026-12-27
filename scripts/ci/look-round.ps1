@@ -3927,30 +3927,35 @@ function Test-RunningRing {
 # below them, or the other way round, with the edge through the middle of a
 # line of its text: the half above and the half below are each judged by the
 # letters as they are drawn. A text taken as a whole reads by its better half.
-function Write-Halves([string]$Name, $One, [string]$With, [string]$Without) {
+function Write-Halves([string]$Name, $One, $Letters, [int]$At, [string]$With, [string]$Without) {
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
-    $box = @{ Left = $One.Left - 3; Right = $One.Right + 3; Top = $One.Top; Bottom = $One.Bottom }
-    $across = $box.Right - $box.Left
-    $away = Get-Cut (Get-Whole $Without) $wide $box
+    $across = $One.Right - $One.Left + 6
+    $top = $One.Top + $Letters[0]
+    $foot = $top + $Letters[1]
     # Where the edge really is, from the picture without the Island.
+    $box = @{ Left = $One.Left - 3; Right = $One.Right + 3; Top = $At - 12; Bottom = $At + 12 }
+    $away = Get-Cut (Get-Whole $Without) $wide $box
     $row = { param($y) $n = ($y * $across + 1) * 4; 0.2126 * $away[$n + 2] + 0.7152 * $away[$n + 1] + 0.0722 * $away[$n] }
     $edge = 0
     $jump = 0
-    for ($y = 1; $y -lt $box.Bottom - $box.Top; $y++) {
+    for ($y = 1; $y -lt 24; $y++) {
         $is = [Math]::Abs((& $row $y) - (& $row ($y - 1)))
-        if ($is -gt $jump) { $jump = $is; $edge = $y }
+        if ($is -gt $jump) { $jump = $is; $edge = $box.Top + $y }
     }
-    if ($jump -lt 100) { Write-NotJudged "HALVES ${Name}: no edge lies behind '$($One.Name)' (KD-557)"; return }
+    if ($jump -lt 100) { Write-NotJudged "HALVES ${Name}: no edge lies at row $At (KD-557)"; return }
+    $halves = if ($edge -le $top + 1) { , @{ Name = 'all of it below the edge'; Top = [Math]::Max($top - 2, $edge + 1); Bottom = $foot + 2 } }
+    elseif ($edge -ge $foot - 1) { , @{ Name = 'all of it above the edge'; Top = $top - 2; Bottom = [Math]::Min($foot + 2, $edge - 1) } }
+    else { @{ Name = 'above the edge'; Top = $top - 2; Bottom = $edge - 1 }, @{ Name = 'below the edge'; Top = $edge + 1; Bottom = $foot + 2 } }
     $said = @()
     $faint = $false
-    foreach ($half in @{ Name = 'above'; Top = $box.Top; Bottom = $box.Top + $edge - 1 }, @{ Name = 'below'; Top = $box.Top + $edge + 1; Bottom = $box.Bottom }) {
-        $part = @{ Left = $box.Left; Right = $box.Right; Top = $half.Top; Bottom = $half.Bottom }
+    foreach ($half in $halves) {
+        $part = @{ Left = $One.Left - 3; Right = $One.Right + 3; Top = $half.Top; Bottom = $half.Bottom }
         $deep = $part.Bottom - $part.Top
-        if ($deep -lt 6) { Write-NotJudged "HALVES ${Name}: only $deep rows of '$($One.Name)' lie $($half.Name) the edge (KD-557)"; return }
-        $lines = @([KaleoCi.Bars]::Lines((Get-Cut (Get-Whole $With) $wide $part), (Get-Cut (Get-Whole $Without) $wide $part), $across, $deep) | Where-Object { $_[2] -le 60 })
+        if ($deep -lt 6) { Write-NotJudged "HALVES ${Name}: only $deep rows of '$($One.Name)' lie $($half.Name) (KD-557)"; return }
+        $lines = @([KaleoCi.Bars]::Lines((Get-Cut (Get-Whole $With) $wide $part), (Get-Cut (Get-Whole $Without) $wide $part), $across, $deep) | Where-Object { $_[2] -le 70 })
         # What stands out by less than Lines sees is not there for an eye.
         $has = if ($lines.Count) { [Math]::Round(($lines | ForEach-Object { $_[9] } | Measure-Object -Maximum).Maximum, 1) } else { 1 }
-        $said += "$($half.Name) the edge $has"
+        $said += "$($half.Name) $has"
         if ($has -lt 4.5) { $faint = $true }
     }
     $line = "HALVES ${Name}, '$($One.Name)': $($said -join ', ') to 1 (limit 4.5, KD-557)"
@@ -3990,11 +3995,17 @@ function Test-MixedWindow {
             Save-Without "$script:state-before-without" @('Kaleo Dock Island')
             $there = Get-Whole "$script:state-before"
             $away = Get-Whole "$script:state-before-without"
-            $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and [KaleoCi.Bars]::Lines((Get-Cut $there $wide $_), (Get-Cut $away $wide $_), $_.Right - $_.Left, $_.Bottom - $_.Top).Count })
+            # Where in its place each one's letters stand, by its place's top.
+            $letters = @{}
+            $faces = @(foreach ($one in Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text') {
+                    $line = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top) | Sort-Object { $_[1] } -Descending | Select-Object -First 1
+                    if ($line) { $letters[$one.Top] = @([int]$line[0], [int]$line[1]); $one }
+                })
             if (-not $faces.Count) { throw 'no text of the closed Island was seen' }
             Write-Host "  the closed Island's texts: $(($faces | ForEach-Object { "'$($_.Name)' at $($_.Left),$($_.Top)-$($_.Right),$($_.Bottom)" }) -join '; ')"
-            # One edge for each line of text: two texts in one line share it.
-            $rows = @($faces | Group-Object { [int](($_.Top + $_.Bottom) / 2) } | ForEach-Object { [int]$_.Name })
+            # One edge through the middle of each line's letters: two texts in
+            # one line share it.
+            $rows = @($faces | Group-Object Top | ForEach-Object { $its = $letters[[int]$_.Name]; [int]$_.Name + $its[0] + [int]($its[1] / 2) })
             foreach ($pair in @('light over dark', '#18181C', '#F3F3F3'), @('dark over light', '#FAFAF8', '#202020')) {
                 foreach ($at in $rows) {
                     $name = "$script:state-$($pair[0] -replace ' ', '-')-at-$at"
@@ -4007,12 +4018,12 @@ function Test-MixedWindow {
                         [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
                         Send-PointerAside
                         Start-Sleep -Seconds 5
-                        # The time runs, and the texts may have moved: as they are now.
-                        $now = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and $_.Top + 6 -lt $at -and $_.Bottom - 6 -gt $at })
+                        # The time runs: the texts as they are now.
+                        $now = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and $letters[$_.Top] })
                         Save-Picture $name
                         Save-Without "$name-without" @('Kaleo Dock Island')
-                        if (-not $now.Count) { throw 'no text of the Island lies over the edge' }
-                        foreach ($one in $now) { Write-Halves $name $one $name "$name-without"; $judged++ }
+                        if (-not $now.Count) { throw 'no text of the Island is where it was' }
+                        foreach ($one in $now) { Write-Halves $name $one $letters[$one.Top] $at $name "$name-without"; $judged++ }
                     } catch { Write-NotJudged "${name}: $_ (KD-557)" }
                     finally { Close-Words; Start-Sleep -Seconds 1 }
                 }
