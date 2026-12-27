@@ -346,6 +346,28 @@ describe.each(SCENES)("marks over a light wallpaper in %s", (scene) => {
   });
 });
 
+// A tile's ring or bar in the dock while its texts have help (KD-545): its
+// track was the glass's own colour, on a tile of that colour. The grounds are
+// what test Windows showed there.
+describe.each(SCENES)("a dock tile's track where the texts have help, in %s", (scene) => {
+  const css = readFileSync("src/dock/DockWidgets.css", "utf8");
+  const share = /:root\[data-help\] \.dock-w\.dock-w \{[^}]*--kd-fill-track: rgb\(from var\(--kd-ink-primary\) r g b \/ (\d+)%\)/.exec(css);
+
+  it.each<[Tone, Rgba, number, string]>([
+    ["dark", [13, 19, 31, 1], 2.5, "--kd-accent-hi"],
+    ["light", [223, 213, 186, 1], 1.95, "--kd-accent-mark-on-light"],
+  ])("%s", (tone, tile, seen, accent) => {
+    const map = tokens(tone, scene);
+    const ink = resolve(map, "var(--kd-ink-primary)");
+    const track = over([ink[0], ink[1], ink[2], Number(share?.[1] ?? 0) / 100], tile);
+    expect(ratio(track, tile), "an empty ring").toBeGreaterThanOrEqual(seen);
+    // legible.css has the accent a step nearer to the ink there.
+    const own = resolve(map, `var(${accent})`);
+    const mark = over([own[0], own[1], own[2], 0.7], ink);
+    expect(ratio(mark, track), "what is filled").toBeGreaterThanOrEqual(3);
+  });
+});
+
 /** A colour in CIELAB, under daylight (D65). */
 function lab([r, g, b]: Rgba): [number, number, number] {
   const [lr, lg, lb] = [r, g, b].map((c) => {
