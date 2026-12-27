@@ -138,7 +138,9 @@
   --kd-off-words: 66%;
 }
 
-:root
+/* Twice :root, so that it weighs more than a button's own accent in a sheet
+   that loads later (Settings' and the widgets'). */
+:root:root
   :is(
     .kd-wbtn,
     .kd-ibtn,
