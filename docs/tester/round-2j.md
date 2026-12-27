@@ -2112,3 +2112,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-531 (S4, after launch):** leaving Night, Do not disturb goes off 3 s and more later; the moon beside the date goes then, and the signs left of it move 13 px.
 - **Correction:** the input language hasn't been measured on tonight's build. "48 of 48 signs" was search, song, arrow, network, time and date. Language and battery are NOT JUDGED until lane 3 has them in.
 - Twenty starts, Dark on Create: 19 of 19 measured are right, 4.7 to 6 to 1, no light tile, no black patch.
+
+**10:24: KD-487's mend read ([#512](https://github.com/ZemichaelX/kaleodock-app/pull/512) c4e139ae), no fault found.** The first Edit dock after a start no longer waits for React's 300 ms, the same way as the panels of KD-334. In lane 5's page test 326 ms before and 26 ms after. Into this evening's build; on Windows it has to be under 200 ms in ten starts.
