@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
 import type { MenuApp, MenuCore, MenuIcon, MenuItem, MenuSection, MenuView, MenuWidget } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import "./Menu.css";
 
 /**
@@ -46,27 +47,7 @@ function leastHeight(sections: MenuSection[], divider: boolean): number {
 /** The menu from the core, and the latest one only. */
 function useMenu(core: MenuCore): MenuView | null {
   const [menu, setMenu] = useState<MenuView | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onMenu((next) => {
-        heard = true;
-        if (active) setMenu(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getMenu().then((current) => {
-      if (active && !heard) setMenu(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onMenu, core.getMenu, setMenu), [core]);
   return menu;
 }
 

@@ -3,6 +3,7 @@ import type { Ref } from "react";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
 import type { GlassLook, SwitcherBox, SwitcherCore, SwitcherView } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import "./Switcher.css";
 
 /** Said by Narrator only: the card itself has no line of instructions. */
@@ -198,26 +199,12 @@ function useSwitcher(core: SwitcherCore) {
   const [view, setView] = useState<SwitcherView | null>(null);
   const heardAt = useRef(0);
   useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onSwitcher((next) => {
-        heard = true;
+    const on = (listener: (view: SwitcherView | null) => void) =>
+      core.onSwitcher((next) => {
         heardAt.current = performance.now();
-        if (active) setView(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
+        listener(next);
       });
-    void core.getSwitcher().then((current) => {
-      if (active && !heard) setView(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
+    return followLatest(on, core.getSwitcher, setView);
   }, [core]);
   return { view, heardAt };
 }
