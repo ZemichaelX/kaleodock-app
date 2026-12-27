@@ -2340,7 +2340,7 @@ jobs:
   # it stayed away in 3 of 128. The run named in look_round may be one from
   # before the mend: then it has to be red.
   first-hide:
-    name: Dock away and back after 80 starts (machine ${{ matrix.machine }}, ${{ matrix.scenes }} in ${{ matrix.tone }})
+    name: Dock away and back after 120 starts (machine ${{ matrix.machine }}, ${{ matrix.scenes }} in ${{ matrix.tone }})
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only == 'first-hide' }}
     runs-on: windows-2025
     timeout-minutes: 90
@@ -2355,8 +2355,6 @@ jobs:
           - { machine: 1, tone: light, scenes: 'chill,code' }
           - { machine: 2, tone: dark, scenes: 'focus' }
           - { machine: 3, tone: light, scenes: 'code,chill' }
-          - { machine: 4, tone: dark, scenes: 'focus' }
-          - { machine: 5, tone: light, scenes: 'chill,code' }
     steps:
       - uses: actions/checkout@v4
       - name: Nothing of Windows' own on the desk
@@ -2374,14 +2372,14 @@ jobs:
           path: bench-build
           run-id: ${{ inputs.look_round }}
           github-token: ${{ github.token }}
-      - name: 80 starts on the look round's desk, two hides of each
+      - name: 120 starts on the look round's desk, two hides of each
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.look_round }}
         run: |
           Write-Host "The test build of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Scenes '${{ matrix.scenes }}' -Tone '${{ matrix.tone }}' -Aways 80
+          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Scenes '${{ matrix.scenes }}' -Tone '${{ matrix.tone }}' -Aways 120
 
   look-round:
     name: Look round (${{ matrix.name }})
