@@ -2725,3 +2725,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **More texts** (52131528159), 36 cells, 12 red. Widgets with a picked tone 3.7 to 4.4: #527, judged again tonight. Two others:
   - **KD-577, new (S4, but a launch cell, lane 2):** the dock's language sign in Light over dark 4.3 to 4.4, the weekday beside it 5.2. By the letters alone, second build of the 28th.
   - **KD-543's rest (S3, launch cell, lane 4 with KD-570):** the Island's moving bars on Auto over a half light, half dark wallpaper 1.5, limit 3.
+
+**18:48: KD-570, the two versions are drawn** (lane-4/drawings 18ac8ae4, the app's own Island page with the real glass figures, no blur, over the icons of 52122848548 and 52124572892; not run on Windows). Three sheets sent to the core chat, who picks.
+- **Light:** both near the bare desktop. A leaves no name behind a line, B 1.32 to 1.36.
+- **Dark, A (soft patch per line):** words 5.9 to 13.5, no name left behind a line, glass elsewhere as on the bare desktop. A small smudge on a white document beside the title and along the song's track. Played part of the track 2.86 in one light case, limit 3, to be mended.
+- **Dark, B (whole glass denser):** 0 to 61 and 64 % closed, 49 to 61 and 63 % hovered; words 4.65 to 5.8, names behind them still at 3.2 to 3.6 (limit 1.3), the rest of the track nearly gone. For the names it needs 90 %, near the solid look again.
+- My advice: A, in all four.
+- KD-576 is being built by lane 4: a name is found from the screen's own pixels, not from the icon's square.
