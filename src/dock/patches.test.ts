@@ -21,16 +21,17 @@ function put(element: HTMLElement, left: number, width: number, top = 11, height
 function dock() {
   document.body.innerHTML = `<nav class="dock"><span class="dock-patches"></span>
     <button class="app app-start"></button><button class="app app-search"></button><button class="app"></button>
-    <button class="tile tile-sound"></button><button class="tile tile-clock"></button></nav>`;
+    <button class="tile tile-sound"></button><button class="tile tile-clock">00:56</button></nav>`;
   const one = (selector: string) => {
     const found = document.querySelector<HTMLElement>(selector);
     if (!found) throw new Error(selector);
     return found;
   };
-  const [glass, layer, search, sound, clock] = [".dock", ".dock-patches", ".app-search", ".tile-sound", ".tile-clock"].map(one);
-  if (!glass || !layer || !search || !sound || !clock) throw new Error("the dock");
+  const [glass, layer, start, search, sound, clock] = [".dock", ".dock-patches", ".app-start", ".app-search", ".tile-sound", ".tile-clock"].map(one);
+  if (!glass || !layer || !start || !search || !sound || !clock) throw new Error("the dock");
   for (const element of glass.children)
     Object.defineProperty(element, "offsetParent", { configurable: true, value: glass });
+  put(start, 12, 44, 9, 44);
   put(search, 60, 44, 9, 44);
   put(sound, 300, 150);
   put(clock, 456, 118);
@@ -78,7 +79,7 @@ describe("the patches behind the dock's texts", () => {
     vi.unstubAllGlobals();
   });
 
-  it("tells the core where each text is, in the screen's pixels, and leaves the apps' pictures out", async () => {
+  it("tells the core where each text is, in the screen's pixels, and leaves the apps' own pictures out", async () => {
     const { glass, layer } = dock();
     const { core, said } = fake(() => []);
     drawPatches(core, glass, layer, false);
@@ -89,17 +90,19 @@ describe("the patches behind the dock's texts", () => {
         side: false,
         scale: 1.25,
         boxes: [
+          [15, 11, 70, 66],
           [75, 11, 130, 66],
           [375, 14, 563, 64],
           [570, 14, 718, 64],
         ],
+        kinds: ["start", "sign", "sign", "own"],
       },
     ]);
   });
 
   it("draws one behind the clock alone when a name lies there, and takes it away at once", async () => {
     const { glass, layer, search, sound, clock } = dock();
-    const { core, tell } = fake(() => [null, null, view()]);
+    const { core, tell } = fake(() => [null, null, null, view()]);
     drawPatches(core, glass, layer, false);
     await settled();
     expect(layer.children).toHaveLength(1);
@@ -108,7 +111,7 @@ describe("the patches behind the dock's texts", () => {
     expect(patch?.style.getPropertyValue("--kd-patch-5")).toBe("#142434");
     expect(clock.dataset).toMatchObject({ backed: "", help: "" });
     for (const other of [search, sound, glass]) expect(other.dataset).not.toHaveProperty("backed");
-    tell({ nth: 1, patches: [null, null, null] });
+    tell({ nth: 1, patches: [null, null, null, null] });
     expect(layer.children).toHaveLength(0);
     expect(clock.dataset).not.toHaveProperty("backed");
     expect(clock.dataset).not.toHaveProperty("help");
@@ -116,20 +119,20 @@ describe("the patches behind the dock's texts", () => {
 
   it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {
     const { glass, layer } = dock();
-    const { core, tell } = fake(() => [view(), view(), view()]);
+    const { core, tell } = fake(() => [view(), view(), view(), view()]);
     drawPatches(core, glass, layer, false);
     await settled();
     const before = [...layer.children];
-    expect(before).toHaveLength(3);
+    expect(before).toHaveLength(4);
     const other = view({ colours: ["#a0a0a0", "#a1a1a1", "#a2a2a2", "#a3a3a3", "#a4a4a4"] });
-    tell({ nth: 1, patches: [other, other, other] });
+    tell({ nth: 1, patches: [other, other, other, other] });
     expect([...layer.children]).toEqual(before);
     expect((before[0] as HTMLElement).style.getPropertyValue("--kd-patch-1")).toBe("#a0a0a0");
   });
 
   it("reaches over a name's line where the core says so, and is thinner over a picture", async () => {
     const { glass, layer } = dock();
-    const { core } = fake(() => [view({ down: 10 }), view({ strength: 60 }), null]);
+    const { core } = fake(() => [null, view({ down: 10 }), view({ strength: 60 }), null]);
     drawPatches(core, glass, layer, false);
     await settled();
     const [search, sound] = layer.children as HTMLCollectionOf<HTMLElement>;
@@ -148,18 +151,18 @@ describe("the patches behind the dock's texts", () => {
     clock.remove();
     await settled();
     expect(said.map(({ nth, boxes }) => [nth, boxes.length])).toEqual([
-      [1, 3],
-      [2, 2],
+      [1, 4],
+      [2, 3],
     ]);
-    expect((layer.children[1] as HTMLElement).style.left).toBe("260px");
-    expect(layer.children).toHaveLength(2);
-    tell({ nth: 1, patches: [null, null, null] });
-    expect(layer.children).toHaveLength(2);
+    expect((layer.children[2] as HTMLElement).style.left).toBe("260px");
+    expect(layer.children).toHaveLength(3);
+    tell({ nth: 1, patches: [null, null, null, null] });
+    expect(layer.children).toHaveLength(3);
   });
 
   it("leaves nothing behind when the dock's page goes", async () => {
     const { glass, layer, clock } = dock();
-    const { core } = fake(() => [view(), view(), view()]);
+    const { core } = fake(() => [view(), view(), view(), view()]);
     const end = drawPatches(core, glass, layer, false);
     await settled();
     end();

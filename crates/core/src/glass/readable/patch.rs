@@ -5,16 +5,17 @@
 //! - Over a window every text has one, all of them together. The window may
 //!   be scrolled to other words at any time, and Windows doesn't say so: the
 //!   patches don't go by its words, only by its being there.
-//! - On the bare desktop only a text that lies on an icon has one, the whole
-//!   of it over the icon's name and a share of it over its picture.
+//! - On the bare desktop only a text that lies on an icon has one: the whole
+//!   of it over the icon's name, and over its picture a share of it, only
+//!   where the text would be too faint without.
 //!
 //! Boxes and a picture in, patches out; the page draws them
 //! (`src/dock/patches.ts`).
 
 use super::super::names::{Behind as Icon, Placed, behind_each};
 use super::{
-    Behind, Desk, Ground, Pair, Shows, Surface, TextLook, contrast, fill_of, guard_at, looks_in,
-    luminance, over,
+    Behind, Desk, GLYPH_CONTRAST, Ground, Pair, Place, Shows, Surface, TextLook, What, contrast,
+    fill_of, guard_at, in_scene, looks_in, luminance, of, over, reads_at,
 };
 use crate::appbar::{Rect, to_px};
 use crate::tokens::{INK_DARK, INK_LIGHT};
@@ -35,6 +36,24 @@ const RIM: f64 = 4.0;
 const SOFT: f64 = 3.0;
 /// How far it reaches at most towards the next text on a side dock, in DIP.
 const BETWEEN: f64 = 5.0;
+
+/// Beyond these percentiles of what a picture shows behind a text it is a
+/// speck.
+const ENDS: [usize; 2] = [5, 95];
+
+/// What one of the dock's texts is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Start: a picture itself, so another one behind it takes nothing from
+    /// it. Words do.
+    Start,
+    /// A sign alone, in the full ink.
+    Sign,
+    /// Of the dock's own: the clock, the language.
+    Own,
+    /// A widget's, which may have fainter lines.
+    Widget,
+}
 
 /// What stands behind one of the dock's texts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +78,9 @@ pub struct Under<'a> {
     pub pictured: bool,
     /// The desktop's icons; `None` where Windows never said where they are.
     pub icons: Option<&'a [Placed]>,
+    /// The bare desktop as the screen showed it at the dock's place, with
+    /// its icons' pictures, where it was read since they last changed.
+    pub desktop: Option<&'a Ground>,
 }
 
 impl Desk {
@@ -72,7 +94,7 @@ impl Desk {
         look: TextLook,
         under: &Under<'_>,
         (side, scale): (bool, f64),
-        texts: &[Rect],
+        texts: &[(Rect, Kind)],
     ) -> Vec<Option<Patch>> {
         if !self.shows_through(under.pictured) || !matches!(surface.shows, Shows::Dock(..)) {
             return vec![None; texts.len()];
@@ -81,7 +103,8 @@ impl Desk {
         let icons = if window {
             vec![Some(Icon::Name); texts.len()]
         } else {
-            behind_each(under.icons, texts)
+            let boxes: Vec<_> = texts.iter().map(|(text, _)| *text).collect();
+            behind_each(under.icons, &boxes)
         };
         let read = self
             .behind_dock(under.behind, surface.area, under.pictured)
@@ -94,8 +117,13 @@ impl Desk {
         icons
             .into_iter()
             .zip(texts)
-            .map(|(icon, text)| {
+            .map(|(icon, (text, kind))| {
                 let icon = icon?;
+                if icon == Icon::Picture
+                    && self.reads_on_picture(surface, look, under, *text, *kind)
+                {
+                    return None;
+                }
                 let reads = |colour: [u8; 3]| match icon {
                     Icon::Name => ink_on(look.tone, colour.map(f64::from)) >= ON_PATCH,
                     // Over the darkest and the brightest there is.
@@ -131,6 +159,69 @@ impl Desk {
             })
             .collect()
     }
+
+    /// Whether a text of the dock reads as it is over the icons' pictures
+    /// behind it: all of it, at what a text needs, a sign at what a sign
+    /// needs. `false` where nobody knows what the pictures show.
+    fn reads_on_picture(
+        &self,
+        surface: &Surface,
+        look: TextLook,
+        under: &Under<'_>,
+        text: Rect,
+        kind: Kind,
+    ) -> bool {
+        if kind == Kind::Start {
+            return true;
+        }
+        let Some(desktop) = under
+            .desktop
+            .filter(|desktop| desktop.covers() == surface.area)
+        else {
+            return false;
+        };
+        let texts = match kind {
+            Kind::Start | Kind::Sign => Vec::new(),
+            Kind::Own => in_scene(self.scene, of(None, Place::Dock)),
+            Kind::Widget => surface.shows.texts(self.scene),
+        };
+        let what = if look.help > 0 {
+            What::InFullInk
+        } else {
+            What::Texts
+        };
+        let fill = look.guard.map_or_else(
+            || fill_of(self.glass.style.fills(), look.tone),
+            |guard| guard_at(look.tone, guard),
+        );
+        let helped = |seen: [u8; 3]| {
+            let bar = over(fill, seen.map(f64::from));
+            over(guard_at(look.tone, look.help), bar)
+        };
+        let reads = |seen: [u8; 3]| {
+            let on = helped(seen);
+            let least = if kind == Kind::Sign {
+                GLYPH_CONTRAST
+            } else {
+                TEXT_CONTRAST
+            };
+            ink_on(look.tone, on) >= least
+                && reads_at([0; 4], look.tone, on.map(byte), &texts, what, TEXT_CONTRAST)
+        };
+        under
+            .icons
+            .into_iter()
+            .flatten()
+            .filter_map(|icon| {
+                icon.picture
+                    .intersection(&text)?
+                    .intersection(&surface.area)
+            })
+            .all(|picture| {
+                let ends = desktop.ends_in(picture);
+                !ends.is_empty() && ends.into_iter().all(reads)
+            })
+    }
 }
 
 impl Behind {
@@ -145,11 +236,11 @@ impl Behind {
 }
 
 impl Ground {
-    /// Its colour in `area` as a plain one. Of the wallpaper the average; of
-    /// what was read off the screen the middle one, which is the paper there
-    /// and not its letters.
-    fn plain_in(&self, area: Rect) -> Option<[u8; 3]> {
-        let area = area.intersection(&self.monitor)?;
+    /// Every look at it in `area`, the darkest first.
+    fn all_in(&self, area: Rect) -> Vec<[u8; 3]> {
+        let Some(area) = area.intersection(&self.monitor) else {
+            return Vec::new();
+        };
         let grid = self.fine.as_deref().unwrap_or(&self.grid);
         let on = self.monitor;
         let across = looks_in(area.left, area.right, on.left, on.right, grid.width);
@@ -158,10 +249,25 @@ impl Ground {
             .flat_map(|y| across.clone().map(move |x| y * grid.width + x))
             .filter_map(|at| grid.rgb.get(usize::try_from(at).ok()?).copied())
             .collect();
+        looks.sort_by_cached_key(|look| luminance(look.map(f64::from)).to_bits());
+        looks
+    }
+
+    /// The darkest and the brightest of it in `area`, but for specks.
+    fn ends_in(&self, area: Rect) -> Vec<[u8; 3]> {
+        let looks = self.all_in(area);
+        let last = looks.len().saturating_sub(1);
+        ENDS.into_iter()
+            .filter_map(|percent| looks.get((last * percent + 50) / 100).copied())
+            .collect()
+    }
+
+    /// Its colour in `area` as a plain one. Of the wallpaper the average; of
+    /// what was read off the screen the middle one, which is the paper there
+    /// and not its letters.
+    fn plain_in(&self, area: Rect) -> Option<[u8; 3]> {
+        let looks = self.all_in(area);
         if self.seen {
-            looks.sort_by(|one, two| {
-                luminance(one.map(f64::from)).total_cmp(&luminance(two.map(f64::from)))
-            });
             return looks.get(looks.len() / 2).copied();
         }
         let count = u32::try_from(looks.len()).ok().filter(|count| *count > 0)?;

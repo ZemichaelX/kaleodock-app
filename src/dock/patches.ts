@@ -5,7 +5,7 @@
 // texts are and draws the patches under them.
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
-import type { DockPatches, DockTexts, PatchView } from "../ipc/bindings";
+import type { DockPatches, DockTextKind, DockTexts, PatchView } from "../ipc/bindings";
 import "./patches.css";
 
 export interface PatchCore {
@@ -16,11 +16,19 @@ export interface PatchCore {
 
 /**
  * What has a text or a sign in the ink: the search button, "More apps", the
- * arrow and the tiles. An app's own picture needs nothing behind it.
+ * arrow and the tiles; and Start, which stands on words as they do. An app's
+ * own picture needs nothing behind it.
  */
-const TEXTS = ".app-search, .app-more, .overflow, .tile";
+const TEXTS = ".app-start, .app-search, .app-more, .overflow, .tile";
 /** Signs alone, in a slot bigger than they are: their patch is as wide as it. */
 const SIGN = ".app, .overflow";
+
+/** What it is, which says how strong it has to be on an icon's picture. */
+function kindOf(element: HTMLElement): DockTextKind {
+  if (element.matches(".app-start")) return "start";
+  if (element.matches(".dock-w")) return "widget";
+  return element.textContent.trim() ? "own" : "sign";
+}
 
 interface Place {
   left: number;
@@ -91,7 +99,9 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
         opacity: String(view.strength / 100),
       };
       for (const [name, value] of Object.entries(styles)) patch.style.setProperty(name, value);
-      view.colours.forEach((colour, step) => patch.style.setProperty(`--kd-patch-${String(step + 1)}`, colour));
+      view.colours.forEach((colour, step) => {
+        patch.style.setProperty(`--kd-patch-${String(step + 1)}`, colour);
+      });
       patch.toggleAttribute("data-reaches", view.up > 0 || view.down > 0);
     }
   };
@@ -122,7 +132,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
       px(place.left + place.width, glass.clientLeft),
       px(place.top + place.height, glass.clientTop),
     ]);
-    void core.reportTexts({ nth, side, scale, boxes }).then(hear, () => undefined);
+    void core.reportTexts({ nth, side, scale, boxes, kinds: now.map(({ element }) => kindOf(element)) }).then(hear, () => undefined);
   };
 
   const sizes = new ResizeObserver(measure);

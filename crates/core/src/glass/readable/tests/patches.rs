@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::glass::names::{Known, Placed};
-use crate::glass::readable::patch::{OVER_PICTURE, Patch, Under as Now};
+use crate::glass::readable::patch::{Kind, OVER_PICTURE, Patch, Under as Now};
 
 /// The search sign, a widget, the sound and the clock, as they stand in
 /// [`DOCK`]'s row.
@@ -54,6 +54,34 @@ impl Case {
         now: Option<&Ground>,
         icons: Option<&[Placed]>,
     ) -> Vec<Option<Patch>> {
+        self.over_seen(behind, now, icons, None)
+    }
+
+    fn over_seen(
+        &self,
+        behind: &Behind,
+        now: Option<&Ground>,
+        icons: Option<&[Placed]>,
+        desktop: Option<&Ground>,
+    ) -> Vec<Option<Patch>> {
+        let [search, song, sound, clock] = texts();
+        let texts = [
+            (search, Kind::Sign),
+            (song, Kind::Widget),
+            (sound, Kind::Sign),
+            (clock, Kind::Own),
+        ];
+        self.over_texts(behind, now, icons, desktop, &texts)
+    }
+
+    fn over_texts(
+        &self,
+        behind: &Behind,
+        now: Option<&Ground>,
+        icons: Option<&[Placed]>,
+        desktop: Option<&Ground>,
+        texts: &[(Rect, Kind)],
+    ) -> Vec<Option<Patch>> {
         let desk = desk(&self.ground, self.style, self.tone, "desktop");
         let dock = Surface {
             shows: Shows::Dock(vec![WidgetKind::Weather], None),
@@ -64,9 +92,10 @@ impl Case {
             now,
             pictured: self.style == GlassStyle::Frost,
             icons,
+            desktop,
         };
         let look = desk.dock_look(behind, &dock, under.pictured);
-        desk.dock_patches(&dock, look, &under, (self.side, 1.0), &texts())
+        desk.dock_patches(&dock, look, &under, (self.side, 1.0), texts)
     }
 }
 
@@ -84,15 +113,13 @@ fn strengths(patches: &[Option<Patch>]) -> Vec<u8> {
     patches.iter().map(strength).collect()
 }
 
-/// A window's page: rows of dark words on `paper`, as the screen shows it at
-/// the dock's place.
-fn page(paper: impl Fn(i32) -> [u8; 3]) -> Ground {
+/// The screen at the dock's place, as it was read.
+fn shown(colour: impl Fn(i32, i32) -> [u8; 3]) -> Ground {
     let (width, height) = (DOCK.width(), DOCK.height());
     let bgra: Vec<u8> = (0..height)
         .flat_map(|y| (0..width).map(move |x| (x, y)))
         .flat_map(|(x, y)| {
-            let word = y % 20 < 10 && x % 7 < 2;
-            let [red, green, blue] = if word { [20; 3] } else { paper(x) };
+            let [red, green, blue] = colour(x, y);
             [blue, green, red, 255]
         })
         .collect();
@@ -103,6 +130,14 @@ fn page(paper: impl Fn(i32) -> [u8; 3]) -> Ground {
         height: size(height),
     };
     Ground::seen(small, DOCK, 1.0)
+}
+
+/// A window's page: rows of dark words on `paper`.
+fn page(paper: impl Fn(i32) -> [u8; 3]) -> Ground {
+    shown(|x, y| {
+        let word = y % 20 < 10 && x % 7 < 2;
+        if word { [20; 3] } else { paper(x) }
+    })
 }
 
 const WINDOW: Under = (0x50, MONITOR);
@@ -252,6 +287,117 @@ fn every_text_reads_on_its_patch() {
                         );
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The bare desktop as the screen shows it at the dock's place: `picture`
+/// between the text's edges and `paper` beside.
+fn desktop(paper: [u8; 3], picture: [u8; 3]) -> Ground {
+    shown(|x, _| {
+        let on = |text: Rect| (within(text).left..within(text).right).contains(&(DOCK.left + x));
+        if texts().into_iter().any(on) {
+            picture
+        } else {
+            paper
+        }
+    })
+}
+
+/// A picture right behind each text, and its name below the screen.
+fn pictures() -> [Placed; 4] {
+    texts().map(|text| Placed {
+        picture: within(text),
+        name: within(text).offset(0, 200),
+    })
+}
+
+const FOLDER: [u8; 3] = [240, 190, 80];
+
+/// An icon's picture asks for a patch only where the text on it would be too
+/// faint without one (KD-479): the bar stays as clear as it can.
+#[test]
+fn over_a_picture_only_a_text_that_would_not_read_has_one() {
+    let over = |tone: ToneChoice, picture: [u8; 3], icons: &[Placed]| {
+        let paper = match tone {
+            ToneChoice::Dark => [24, 28, 44],
+            _ => [220, 228, 230],
+        };
+        let case = Case {
+            ground: wallpaper(move |_, _| paper),
+            tone,
+            ..clear()
+        };
+        let desktop = desktop(paper, picture);
+        let bare = Behind::Seen(desktop.clone(), None);
+        strengths(&case.over_seen(&bare, None, Some(icons), Some(&desktop)))
+    };
+    let (light, dark) = (ToneChoice::Light, ToneChoice::Dark);
+    let (pale, black) = ([250; 3], [16, 18, 22]);
+    assert_eq!(over(light, FOLDER, &pictures()), [0; 4], "a yellow folder");
+    assert_eq!(over(light, pale, &pictures()), [0; 4]);
+    assert_eq!(over(dark, black, &pictures()), [0; 4]);
+    assert_eq!(over(dark, FOLDER, &pictures()), [OVER_PICTURE; 4]);
+    assert_eq!(over(dark, pale, &pictures()), [OVER_PICTURE; 4]);
+    assert_eq!(over(light, black, &pictures()), [OVER_PICTURE; 4]);
+    // A name there too: the whole patch, whatever the picture is.
+    let [_, _, sound, _] = pictures();
+    let named = icon(within(texts()[2]));
+    assert_eq!(over(light, FOLDER, &[sound, named]), [0, 0, 100, 0]);
+    // The last known of another place tells nothing here, and nobody knows:
+    // to read comes first.
+    let elsewhere = Ground {
+        monitor: DOCK.offset(0, -300),
+        ..desktop([220, 228, 230], FOLDER)
+    };
+    let case = Case {
+        ground: wallpaper(|_, _| [220, 228, 230]),
+        tone: light,
+        ..clear()
+    };
+    for known in [Some(&elsewhere), None] {
+        let icons = pictures();
+        let over = case.over_seen(&Behind::Wallpaper, None, Some(&icons), known);
+        assert_eq!(strengths(&over), [OVER_PICTURE; 4]);
+    }
+}
+
+/// Start's own logo is a picture: it stands out from another one, and not
+/// from words.
+#[test]
+fn start_has_one_over_a_name_and_over_a_window_only() {
+    let case = clear();
+    let start = [(texts()[0], Kind::Start)];
+    let over = |behind: &Behind, icon: Placed| {
+        strengths(&case.over_texts(behind, None, Some(&[icon]), None, &start))
+    };
+    let [picture, ..] = pictures();
+    let named = icon(within(texts()[0]));
+    assert_eq!(over(&Behind::Wallpaper, picture), [0]);
+    assert_eq!(over(&Behind::Wallpaper, named), [100]);
+    assert_eq!(over(&Behind::Unread(WINDOW), picture), [100]);
+}
+
+/// Long names, of one word or of three lines, anywhere behind the dock: the
+/// patch that covers their lines never leaves the glass.
+#[test]
+fn it_never_leaves_the_glass() {
+    for side in [false, true] {
+        let case = Case { side, ..clear() };
+        for (top, height, wide) in (-70..70).flat_map(|top| [(top, 48, 0), (top, 16, 60)]) {
+            let on = within(texts()[3]);
+            let name = Rect {
+                left: on.left - wide,
+                top: DOCK.top + top,
+                right: on.right + wide,
+                bottom: DOCK.top + top + height,
+            };
+            let patches = case.over(&Behind::Wallpaper, Some(&[icon(name)]));
+            for (patch, text) in patches.iter().zip(texts()) {
+                let Some(patch) = patch else { continue };
+                assert!(patch.up >= 0 && text.top - patch.up >= DOCK.top + 4);
+                assert!(patch.down >= 0 && text.bottom + patch.down <= DOCK.bottom - 4);
             }
         }
     }

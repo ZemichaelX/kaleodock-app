@@ -1075,9 +1075,13 @@ are (`report_dock_texts`), the core which have one:
 - Over a window all of them, in the same turn, and none once it is gone.
 - On the bare desktop only the text that lies on an icon. Over the icon's
   name the patch is whole and reaches past the text as far as the bar goes, so
-  no line is cut through its letters. Over its picture it is 60%
-  (`OVER_PICTURE`): that has no words to hide, and signs keep 3:1 and texts
-  4.5:1 on any picture.
+  no line is cut through its letters. Over its picture there is one only
+  where the text would have under 4.5:1 (a sign 3:1) without, and then of 60%
+  (`OVER_PICTURE`): a picture has no words to hide. What the picture shows is
+  read off the screen before the dock comes in, with the rest of that strip;
+  the darkest and the brightest of it under the text decide, once for each
+  icon, wallpaper, tone and place. Until it was read there is a patch: to
+  read comes first. Start has none over a picture, it is one.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
 

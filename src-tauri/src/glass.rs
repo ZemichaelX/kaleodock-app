@@ -127,6 +127,22 @@ pub struct DockTexts {
     /// Left, top, right and bottom from the corner of the dock's glass, in
     /// physical pixels.
     pub boxes: Vec<(i32, i32, i32, i32)>,
+    /// What each of them is.
+    pub kinds: Vec<DockTextKind>,
+}
+
+/// `kaleo_core::glass::PatchKind` for the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DockTextKind {
+    /// Start, a picture itself.
+    Start,
+    /// A sign alone.
+    Sign,
+    /// One of the dock's own texts.
+    Own,
+    /// A widget's.
+    Widget,
 }
 
 /// What stands right behind each of them.
@@ -223,8 +239,9 @@ mod win {
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::{
-        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Patch, PatchUnder,
-        Shows, Small, Surface, TextLook, ToneChoice, Under, Well, fine_size, frost, together,
+        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Patch, PatchKind,
+        PatchUnder, Shows, Small, Surface, TextLook, ToneChoice, Under, Well, fine_size, frost,
+        together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Linear, Placement, Tone};
@@ -236,7 +253,8 @@ mod win {
     use tracing::{debug, info, warn};
 
     use super::{
-        DockPatches, DockPatchesChanged, DockTexts, FrostView, GlassChanged, GlassView, PatchView,
+        DockPatches, DockPatchesChanged, DockTextKind, DockTexts, FrostView, GlassChanged,
+        GlassView, PatchView,
     };
 
     /// What the wallpaper's cells and Frost's picture were made from: the
@@ -290,6 +308,10 @@ mod win {
         /// The window behind the dock as it was read last, where it may have
         /// scrolled since: for the patches' colours alone.
         now: Option<Ground>,
+        /// The bare desktop as it was read last at the dock's place, with
+        /// its icons' pictures: whether a text reads on one. Not kept once
+        /// an icon or the wallpaper changed.
+        desktop: Option<Ground>,
         /// The widgets with more glass than the style's own, as last logged.
         thicker: Vec<(Surface, TextLook)>,
     }
@@ -323,12 +345,14 @@ mod win {
             side: false,
             scale: 1.0,
             boxes: Vec::new(),
+            kinds: Vec::new(),
         },
         patches: DockPatches {
             nth: 0,
             patches: Vec::new(),
         },
         now: None,
+        desktop: None,
         thicker: Vec::new(),
     });
 
@@ -410,11 +434,21 @@ mod win {
                     let boxes: Vec<_> = texts
                         .boxes
                         .iter()
-                        .map(|(left, top, right, bottom)| Rect {
-                            left: self.dock_area.left + left,
-                            top: self.dock_area.top + top,
-                            right: self.dock_area.left + right,
-                            bottom: self.dock_area.top + bottom,
+                        .enumerate()
+                        .map(|(nth, (left, top, right, bottom))| {
+                            let place = Rect {
+                                left: self.dock_area.left + left,
+                                top: self.dock_area.top + top,
+                                right: self.dock_area.left + right,
+                                bottom: self.dock_area.top + bottom,
+                            };
+                            let kind = match texts.kinds.get(nth) {
+                                Some(DockTextKind::Start) => PatchKind::Start,
+                                Some(DockTextKind::Sign) => PatchKind::Sign,
+                                Some(DockTextKind::Own) => PatchKind::Own,
+                                Some(DockTextKind::Widget) | None => PatchKind::Widget,
+                            };
+                            (place, kind)
                         })
                         .collect();
                     // With Hide on Never Windows keeps the icons clear of it.
@@ -424,6 +458,7 @@ mod win {
                         now: self.now.as_ref(),
                         pictured: self.picture.is_some(),
                         icons: if over { self.icons.placed() } else { Some(&[]) },
+                        desktop: self.desktop.as_ref(),
                     };
                     let place = (texts.side, texts.scale);
                     desk.dock_patches(&dock, look, &under, place, &boxes)
@@ -559,6 +594,7 @@ mod win {
                 .as_ref()
                 .is_some_and(|(known, _)| known.ground != desk.ground);
             if repainted {
+                state.desktop = None;
                 let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
                 state.behind = was.after_wallpaper(state.dock_area);
             }
@@ -740,6 +776,11 @@ mod win {
             if news {
                 state.now = None;
             }
+            if let Behind::Seen(ground, None) = &now
+                && news
+            {
+                state.desktop = Some(ground.clone());
+            }
             state.behind = now;
             news
         })
@@ -824,7 +865,13 @@ mod win {
     /// Windows said where the desktop's icons are, or didn't (`None`).
     /// `true` if that is news.
     pub fn icons_are(icons: Option<Vec<Placed>>) -> bool {
-        with(|state| state.icons.hear(icons))
+        with(|state| {
+            let news = state.icons.hear(icons);
+            if news {
+                state.desktop = None;
+            }
+            news
+        })
     }
 
     /// The places of the desktop's icons (`names::behind`). A copy: a caller
