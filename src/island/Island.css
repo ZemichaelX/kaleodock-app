@@ -458,8 +458,12 @@
   opacity: 0.16;
 }
 
-:is(.island-round, .island-pill-button):disabled {
-  opacity: 0.4;
+.island-round:disabled {
+  opacity: var(--kd-off-signs);
+}
+
+.island-pill-button:disabled {
+  opacity: var(--kd-off-words);
 }
 
 :is(.island-round, .island-pill-button):disabled::after {

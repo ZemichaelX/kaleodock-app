@@ -116,6 +116,47 @@
   text-shadow: none;
 }
 
+/* What can't be used now is weaker and can still be read, 3 to 1 as the screen
+   shows it (KD-546). Faded with its own ground a button's words had 1.8 to 2.7.
+   So its ground goes but for a trace, which also tells it from one that works,
+   and its ink is let through by no more than there is to give: little on glass,
+   where the ink may have just 4.5, more in the windows with paper behind. */
+:root {
+  --kd-off-words: 84%;
+  --kd-off-signs: 74%;
+}
+
+:root,
+[data-tone] {
+  --kd-off-ground: rgb(from var(--kd-ink-primary) r g b / 4%);
+}
+
+/* Not all of Settings: the library shows widgets as they are on the desktop. */
+.kd-set-button,
+.kd-lic-action,
+.kd-lic-secondary {
+  --kd-off-words: 66%;
+}
+
+/* Twice :root, so that it weighs more than a button's own accent in a sheet
+   that loads later (Settings' and the widgets'). */
+:root:root
+  :is(
+    .kd-wbtn,
+    .kd-ibtn,
+    .kd-set-button,
+    .kd-lic-action,
+    .kd-lic-secondary,
+    .shelf-button,
+    .kl-chip-button,
+    .island-round,
+    .island-pill-button
+  ):is(:disabled, [aria-disabled="true"]) {
+  background: var(--kd-off-ground);
+  box-shadow: none;
+  color: var(--kd-ink-primary);
+}
+
 /* The name of a desktop icon lies behind a text (KD-462), or that isn't
    known: Windows draws it sharp behind the glass. Then what is right behind
    the text covers the name, whatever the picture. In the dock each text has a
@@ -255,20 +296,6 @@
 /* The line of a graph is thin, and the wash under it takes from it. */
 [data-panels] .kd-spark-area {
   opacity: 0.1;
-}
-
-/* What can't be used now is weaker, and can still be read: 3 to 1. */
-[data-panels] :is(button, [role="button"], [role="checkbox"]):is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.75;
-}
-
-/* With a ground of its own it has more to give. */
-[data-panels] :is(.kd-wbtn, .kd-ibtn):is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.6;
-}
-
-[data-panels] .kl-chip-button:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.5;
 }
 
 /* Claude Code's orange is its own, too near to a track: a line in the ink
