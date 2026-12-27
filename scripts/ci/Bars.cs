@@ -508,6 +508,47 @@ namespace KaleoCi
             return 400.0 * many / picture.Length;
         }
 
+        /// <summary>
+        /// A ring near the middle of a square picture (up to 3 pixels off): in
+        /// 72 directions what stands out most within 1.5 pixels of its radius,
+        /// against the middle colour inside it. The contrast that half of them
+        /// have, and the one that nine tenths have.
+        /// </summary>
+        public static double[] Ring(byte[] picture, int side, double radius)
+        {
+            var best = new double[] { 1, 1 };
+            for (int down = -3; down <= 3; down++)
+                for (int right = -3; right <= 3; right++)
+                {
+                    double[] one = RingAt(picture, side, radius, (side - 1) / 2.0 + right, (side - 1) / 2.0 + down);
+                    if (one[0] > best[0]) best = one;
+                }
+            return best;
+        }
+        static double[] RingAt(byte[] picture, int side, double radius, double cx, double cy)
+        {
+            Func<int, double> light = n => 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+            var inside = new System.Collections.Generic.List<double>();
+            for (int y = 0; y < side; y++)
+                for (int x = 0; x < side; x++)
+                    if (Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) < radius - 4) inside.Add(light(y * side + x));
+            inside.Sort();
+            double ground = inside[inside.Count / 2];
+            var stands = new double[72];
+            for (int a = 0; a < 72; a++)
+            {
+                double way = a * Math.PI / 36;
+                stands[a] = 1;
+                for (double r = radius - 1.5; r <= radius + 1.5; r += 0.5)
+                {
+                    int x = (int)Math.Round(cx + r * Math.Cos(way)), y = (int)Math.Round(cy + r * Math.Sin(way));
+                    if (x >= 0 && y >= 0 && x < side && y < side) stands[a] = Math.Max(stands[a], To(light(y * side + x), ground));
+                }
+            }
+            Array.Sort(stands);
+            return new[] { stands[36], stands[7] };
+        }
+
         static double To(double a, double b)
         {
             a = Math.Abs(a);
