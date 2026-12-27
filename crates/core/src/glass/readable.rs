@@ -905,6 +905,13 @@ impl Ground {
         Linear(sum)
     }
 
+    /// Its colour in `area` taken together, as finely as it was looked at;
+    /// `None` where `area` is not on it.
+    pub(super) fn average_in(&self, area: Rect) -> Option<[u8; 3]> {
+        let Mixed { parts, .. } = self.mixed_in(area)?;
+        Some(parts.map(|(part, _)| u8::try_from(whole(part)).unwrap_or(u8::MAX)))
+    }
+
     /// Its colours in `area`, cell by cell; `None` where `area` is on
     /// another screen.
     #[must_use]
@@ -1196,6 +1203,15 @@ impl Behind {
             Self::Seen(_, under) => *under,
             Self::Unread(under) | Self::Clear(under) => Some(*under),
         }
+    }
+
+    /// Whether it is read again now that `icons` of the dock are magnified
+    /// where `were` before: once they are back, where nothing could be read
+    /// while they covered next to all of a short dock (KD-523). Windows says
+    /// nothing of that.
+    #[must_use]
+    pub const fn once_icons_are_back(&self, were: usize, icons: usize) -> bool {
+        matches!(self, Self::Unread(_)) && were > 0 && icons == 0
     }
 
     /// What the dock is read on once Windows says something changed behind
