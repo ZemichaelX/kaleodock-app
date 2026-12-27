@@ -1908,3 +1908,11 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-514 has a check now:** the bar in 01, 02 and 04 against 07; create-dark 436 blocks off in all three, the 02 and 04 of the other five states tried 0 to 4.
 - **The very first picture is a little off in six more** (88 to 117 blocks: chill, focus in Dark; code, game, night, stream in Light). Looked at: an icon's name shows slightly more through Start and search, from 02 on it doesn't. By the script the round itself moves the icons after the dock is out, so by my reading this is KD-509. No number unless it stays when the icons are in place before the start; then it holds tonight's last build.
 - **The same order came before KD-514's black patches.** Ten starts of Create in Dark run on build B, five with still icons, five in the old order.
+
+**08:40: lane 2's head for tonight's last build, cbc1e271, read: right by the code. Not run on Windows.**
+- **Patches only in the tone the dock has (the core chat's must):** each set of patches says its tone, the page draws them only while it is in that one, whichever message comes first. Test red without it.
+- **KD-514, a likely cause:** an answer worked out on the old, dark wallpaper came after the new colours and stayed. Messages now count up and the page drops an older one. Test red without it. Fits the colours seen; mended only once Windows has shown it.
+- **KD-512:** the Scene cases set Auto themselves and run twice each way.
+- **What it could make worse:** a patch whose tone doesn't fit the page's isn't drawn at all, so a name could show through right after a start or a Scene change. Lane 3 looks for that.
+- **Next:** the Lead joins it with 8ae40b82 and 3b79f969, and the Windows build starts at once if all is green. KD-517 stays open.
+- **KD-482 (lane 2):** one of its two causes found, a returning window comes back at the very bottom first, under the widgets. The second isn't explained. Not in tonight's build.
