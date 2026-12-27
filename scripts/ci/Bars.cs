@@ -564,10 +564,19 @@ namespace KaleoCi
             Array.Sort(a);
             Array.Sort(b);
             int ground = a[a.Length / 2], before = b[b.Length / 2];
+            // How much of what lies behind the glass lets through, 0 to 1: a
+            // light letter over a white document is Kaleo's own, though the
+            // place was as light without it ("Default" in Alt+Tab, 3.0 where
+            // it has 7; run 52147527286). Where nothing much lies behind there
+            // is nothing to tell it by, and nothing to take off.
+            var shares = new System.Collections.Generic.List<double>();
+            for (int n = 0; n < now.Length; n++) if (Math.Abs(was[n] - before) >= 40) shares.Add((double)(now[n] - ground) / (was[n] - before));
+            shares.Sort();
+            double through = shares.Count < 20 ? 1 : Math.Max(0, Math.Min(1, shares[shares.Count / 2]));
             var off = new double[now.Length];
             for (int n = 0; n < now.Length; n++)
             {
-                int far = lightInk ? now[n] - ground : ground - now[n], had = lightInk ? was[n] - before : before - was[n];
+                double far = lightInk ? now[n] - ground : ground - now[n], had = through * (lightInk ? was[n] - before : before - was[n]);
                 if (far >= 24 && far - had >= 16) off[n] = far;
             }
             return off;
