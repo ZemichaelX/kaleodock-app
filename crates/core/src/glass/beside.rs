@@ -319,8 +319,9 @@ impl Shown {
     }
 
     /// `piece` as it is on the screen, as far as the window `under` the dock
-    /// reaches: rows of pixels, `None` where it reaches none of it.
-    fn cut(&self, piece: Piece, shot: Shot<'_>, under: Rect) -> Option<Vec<Vec<[u8; 3]>>> {
+    /// reaches: where that begins along the dock, and rows of pixels. `None`
+    /// where it reaches none of it.
+    fn cut(&self, piece: Piece, shot: Shot<'_>, under: Rect) -> Option<(i32, Vec<Vec<[u8; 3]>>)> {
         let seen = |along: i32, deep: i32| {
             let (x, y) = self.on_screen(along, deep);
             shot.at(x, y).filter(|_| under.contains(x, y))
@@ -332,7 +333,8 @@ impl Shown {
         let rows: Vec<Vec<_>> = (piece.deep.0..piece.deep.1)
             .filter_map(|deep| columns.iter().map(|along| seen(*along, deep)).collect())
             .collect();
-        (!columns.is_empty() && !rows.is_empty()).then_some(rows)
+        let first = *columns.first()?;
+        (!rows.is_empty()).then_some((first, rows))
     }
 
     /// The part of the glass `under` covers, as a piece of it.
@@ -460,10 +462,10 @@ impl Shown {
         }
         let around = self.around().into_iter();
         let words = around
-            .filter_map(|piece| Some((piece, self.cut(piece, shot, under)?)))
+            .filter_map(|piece| self.cut(piece, shot, under))
             .filter(|(_, rows)| has_words(rows, self.scale));
-        for (piece, words) in words {
-            write(&mut rows, &words, piece.along.0);
+        for (along, words) in words {
+            write(&mut rows, &words, along);
         }
         if let Some((piece, wallpaper)) = past.zip(wallpaper) {
             self.lay(&mut rows, piece, wallpaper)?;
@@ -1680,6 +1682,14 @@ mod tests {
                 let seen = shown
                     .behind(Shot { bgra: &bgra, area }, frame, Some(&beyond))
                     .unwrap();
+                // The words above the window's part of the dock stay there, and
+                // the bar takes no glass for them where none are.
+                let bare = Rect {
+                    left: if from > 0 { 460 } else { 1100 },
+                    right: if from > 0 { 900 } else { 1460 },
+                    ..glass(Edge::Bottom)
+                };
+                assert_eq!(seen.average_in(bare), Some(paper), "{from} to {to}");
                 let behind = Behind::Seen(seen, Some((1, frame)));
                 let look = desk.dock_look(&behind, &dock, false);
                 let made = desk.dock_made(look, false).unwrap().at(Edge::Bottom, 30.0);
