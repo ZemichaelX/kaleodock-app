@@ -87,6 +87,16 @@ pub(super) fn fainter_picked(tone: Tone, drawn: f64) -> f64 {
         }
 }
 
+/// How much more than [`fainter_picked`] a plain word is asked for in Frost,
+/// where it keeps its own ink. Of a dark one's contrast 0.72 is left on the
+/// screen: 'of 25 min' had 4.3 on what was worked out as 6.0 (KD-582).
+pub(super) fn fainter_in_frost(tone: Tone) -> f64 {
+    match tone {
+        Tone::Light => 1.1,
+        Tone::Dark => 1.0,
+    }
+}
+
 /// The same for one on wells of its own, which can't have all of that.
 pub(super) fn fainter_on_wells(tone: Tone) -> f64 {
     match tone {
