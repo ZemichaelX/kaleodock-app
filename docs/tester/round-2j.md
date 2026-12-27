@@ -2098,3 +2098,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
   - **KD-528, new (S3, lane 2):** after Explorer has started again, Win+D makes the widgets' window always on top, 2 of 2 cases. Build B passed both. Guess: the widgets are put next to a window of that kind. What a user sees of it is not known yet; the pictures look right.
   - One is the check: Windows took nearly 2 s to answer Win+D, and the check looked in the moment before the widgets were there. The picture 0.2 s later is right.
 - **KD-513's rework read (93296d71):** the Island and the widgets wait until the taskbar has gone, one after another. Right by the code. Run 52074058478 measures both builds.
+
+**10:20: lane 5's list for the build of the 28th.**
+- **KD-449, [#464](https://github.com/ZemichaelX/kaleodock-app/pull/464), as 92470a5b on the next build's head: read, no fault found.** Settings on Auto takes the wallpaper's tone, as its own page says, no longer the one of the window behind it. In a buyer's first minutes, so it goes into this evening's build. Its cases first run on tonight's build, where they have to be red.
+- **KD-481, #487 dc1d81eb:** into the same build, with a Songs run.
+- **KD-406, memory at rest: go given.** Three times half an hour untouched: no widgets, 21 widgets, 21 widgets with a paused timer, on tonight's installer (52065754195). Over 150 MB is red. The test machine has no graphics card, so the owner's PC has the last word.
