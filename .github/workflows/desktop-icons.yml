@@ -1,0 +1,72 @@
+name: Desktop icons
+
+# Whether Kaleo learns where the desktop's icons are (KD-471), asked on a real
+# Windows desktop with the core crate alone. Small, so it runs on every pull
+# request that touches the code that asks.
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths:
+      - crates/core/src/win/desktop_icons.rs
+      - crates/core/src/win/desktop_icons/**
+      - crates/core/src/glass/names.rs
+      - crates/core/examples/desktop_icons.rs
+      - scripts/ci/desktop-icons.ps1
+      - .github/workflows/desktop-icons.yml
+  pull_request:
+    paths:
+      - crates/core/src/win/desktop_icons.rs
+      - crates/core/src/win/desktop_icons/**
+      - crates/core/src/glass/names.rs
+      - crates/core/examples/desktop_icons.rs
+      - scripts/ci/desktop-icons.ps1
+      - .github/workflows/desktop-icons.yml
+
+concurrency:
+  group: desktop-icons-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    name: Desktop icons (Kaleo learns where they are)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - run: cargo build -p kaleo-core --example desktop_icons
+      - name: Ask through the app's own code
+        shell: pwsh
+        run: ./scripts/ci/desktop-icons.ps1 -Asks target/debug/examples/desktop_icons.exe
+      # The check has to see the fault: the file as it was before KD-471 gets
+      # no answer. It is built in the crate as KD-471 left it, not in today's,
+      # which has gone on without it (KD-479: an icon's picture and its name
+      # apart).
+      - name: The code as it was gets no answer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git fetch --depth 1 origin ca060502fdd7c1ee76648c0f3d3d33af2bafd24c
+          git checkout FETCH_HEAD -- crates/core
+          git fetch --depth 1 origin fe5c6f50f0f22595f0073ad291223d2fb3a8950e
+          git checkout FETCH_HEAD -- crates/core/src/win/desktop_icons.rs
+          cargo build -p kaleo-core --example desktop_icons
+          ./scripts/ci/desktop-icons.ps1 -Asks target/debug/examples/desktop_icons.exe -Refused
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-icons
+          path: desktop-icons
+          retention-days: 14

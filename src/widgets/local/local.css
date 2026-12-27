@@ -169,7 +169,7 @@
 }
 
 .kl-plain:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 .kl-plain:focus-visible,
@@ -3002,7 +3002,7 @@ button.kl-swatch:focus-visible {
 
 .kl-chip-button:is(:disabled, [aria-disabled="true"]) {
   filter: none;
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 /* Mini player */
@@ -3840,7 +3840,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-tick:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 /* Search (Figma 213:2677). */
@@ -4432,7 +4432,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-clip-do:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-signs);
 }
 
 .kl-clip-do[data-asks] {

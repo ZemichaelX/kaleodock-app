@@ -131,6 +131,123 @@ pub fn across(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     f64::from(px.max(0)) / scale
 }
 
+/// An open panel's window and its card in it. The window takes all the room
+/// beside the dock when the panel opens and stays put until it has closed;
+/// only the card in it changes size. Resizing the window instead moved its
+/// top left, and what was drawn moved with it before the page could draw
+/// anew: the old card stood at the top of the new place for a frame
+/// (KD-416). In physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelFrame {
+    /// The window on the screen.
+    pub window: Rect,
+    /// From the card's bottom edge to the window's, less where the card
+    /// needs that room itself. As much as the window is tall holds the card
+    /// at the top.
+    pub foot: i32,
+}
+
+impl PanelFrame {
+    /// For a panel that opens at `placed` ([`place`]) in `window`, with the
+    /// dock on `edge`: its edge at the dock stays where it is, and beside a
+    /// side dock its bottom edge does.
+    #[must_use]
+    pub fn new(edge: Edge, window: Rect, placed: Rect) -> Self {
+        let foot = match edge {
+            Edge::Bottom => 0,
+            Edge::Top => window.height(),
+            Edge::Left | Edge::Right => (window.bottom - placed.bottom).max(0),
+        };
+        Self { window, foot }
+    }
+
+    /// Where a card of `size` is on the screen: never past the window.
+    #[must_use]
+    pub fn card(&self, (width, height): (i32, i32)) -> Rect {
+        let Self { window, foot } = *self;
+        let width = width.min(window.width());
+        let height = height.min(window.height());
+        let bottom = window.bottom - foot.min(window.height() - height);
+        Rect {
+            left: window.left,
+            top: bottom - height,
+            right: window.left + width,
+            bottom,
+        }
+    }
+
+    /// `card` in the window's own pixels.
+    #[must_use]
+    pub fn inside(&self, card: Rect) -> Rect {
+        let (x, y) = (self.window.left, self.window.top);
+        Rect {
+            left: card.left - x,
+            top: card.top - y,
+            right: card.right - x,
+            bottom: card.bottom - y,
+        }
+    }
+}
+
+/// The smallest rectangle around both.
+#[must_use]
+pub fn around(a: Rect, b: Rect) -> Rect {
+    Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}
+
+/// A card gliding from one size to another, `part` (0 to 1) of its time in:
+/// the page's own curve (`--kd-ease-standard`), so its glass and shadow
+/// keep step with what the page draws.
+#[must_use]
+pub fn glide(from: Rect, to: Rect, part: f64) -> Rect {
+    let along = ease_standard(part);
+    let at = |from: i32, to: i32| {
+        let at = f64::from(from) + f64::from(to - from) * along;
+        // Between two pixels on the screen.
+        #[allow(clippy::cast_possible_truncation)]
+        let at = at.round() as i32;
+        at
+    };
+    Rect {
+        left: at(from.left, to.left),
+        top: at(from.top, to.top),
+        right: at(from.right, to.right),
+        bottom: at(from.bottom, to.bottom),
+    }
+}
+
+/// CSS `cubic-bezier(0.2, 0.8, 0.2, 1)`.
+fn ease_standard(part: f64) -> f64 {
+    const X: (f64, f64) = (0.2, 0.2);
+    const Y: (f64, f64) = (0.8, 1.0);
+    if !part.is_finite() || part >= 1.0 {
+        return 1.0;
+    }
+    if part <= 0.0 {
+        return 0.0;
+    }
+    let curve = |(a, b): (f64, f64), t: f64| {
+        let left = 1.0 - t;
+        3.0 * left * left * t * a + 3.0 * left * t * t * b + t * t * t
+    };
+    // The curve's x only grows: halving finds where it is `part`.
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..24 {
+        let middle = f64::midpoint(low, high);
+        if curve(X, middle) < part {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    curve(Y, f64::midpoint(low, high))
+}
+
 /// Where the dragged tile and its label go, a window of `size` physical
 /// pixels with the pointer at `pointer`: the tile is centred at the top of
 /// the window (the room for the label's shadow is the same on both sides)
@@ -175,8 +292,135 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
+/// What a panel that is drawn but still hidden waits for: the screen behind
+/// it is read while its page draws it in a guessed look, and it shows once
+/// both are done and the page has drawn it in the look that was read
+/// (KD-428). Times are from the panel's opening.
+#[derive(Debug, Clone, Copy)]
+pub struct Unseen<L> {
+    look: L,
+    read: Option<Duration>,
+    drawn: Option<(Duration, L)>,
+    relooked: bool,
+}
+
+impl<L: Copy + PartialEq> Unseen<L> {
+    /// In the look `guess` until what is behind it has been read.
+    pub fn guessed(guess: L) -> Self {
+        Self {
+            look: guess,
+            read: None,
+            drawn: None,
+            relooked: false,
+        }
+    }
+
+    /// In `look`, whatever is behind it.
+    pub fn known(look: L) -> Self {
+        Self {
+            read: Some(Duration::ZERO),
+            ..Self::guessed(look)
+        }
+    }
+
+    pub fn look(&self) -> L {
+        self.look
+    }
+
+    /// Nothing behind it has been read yet: its look is a guess.
+    pub fn is_guess(&self) -> bool {
+        self.read.is_none()
+    }
+
+    /// It takes `look` for another reason. `true`: the page has to hear it.
+    pub fn take(&mut self, look: L) -> bool {
+        let other = self.look != look;
+        self.look = look;
+        other
+    }
+
+    /// The screen behind it was read, `after` its opening, and asks for
+    /// `look`. `true`: not the guess, so the page has to hear it. Only the
+    /// first reading counts.
+    pub fn was_read(&mut self, after: Duration, look: L) -> bool {
+        if !self.is_guess() {
+            return false;
+        }
+        self.read = Some(after);
+        self.relooked = self.take(look);
+        self.relooked
+    }
+
+    /// The page has drawn it in `look`, `after` its opening.
+    pub fn was_drawn(&mut self, after: Duration, look: L) {
+        let first = self.drawn.map_or(after, |(first, _)| first);
+        self.drawn = Some((first, look));
+    }
+
+    /// It may show: nothing of it can be seen in another look than its own.
+    pub fn may_show(&self) -> bool {
+        !self.is_guess() && self.drawn.is_some_and(|(_, look)| look == self.look)
+    }
+
+    /// When the reading and the first drawing were done, and whether the
+    /// guess was wrong: for the log.
+    pub fn parts(&self) -> (Option<Duration>, Option<Duration>, bool) {
+        (self.read, self.drawn.map(|(first, _)| first), self.relooked)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_panel_shows_once_it_is_read_and_drawn_in_that_look() {
+        let ms = Duration::from_millis;
+        // The guess holds: whichever comes last shows it.
+        let mut panel = Unseen::guessed("light");
+        assert!(!panel.was_read(ms(40), "light"));
+        assert!(!panel.may_show());
+        panel.was_drawn(ms(50), "light");
+        assert!(panel.may_show());
+        let mut panel = Unseen::guessed("light");
+        panel.was_drawn(ms(50), "light");
+        assert!(!panel.may_show(), "still a guess");
+        assert!(!panel.was_read(ms(60), "light"));
+        assert!(panel.may_show());
+        assert_eq!(panel.parts(), (Some(ms(60)), Some(ms(50)), false));
+    }
+
+    #[test]
+    fn a_wrong_guess_is_never_shown() {
+        let ms = Duration::from_millis;
+        for drawn_first in [false, true] {
+            let mut panel = Unseen::guessed("light");
+            if drawn_first {
+                panel.was_drawn(ms(30), "light");
+            }
+            assert!(panel.was_read(ms(40), "dark"), "the page has to hear it");
+            assert!(!panel.may_show());
+            // The page's word from before it heard.
+            panel.was_drawn(ms(41), "light");
+            assert!(!panel.may_show());
+            panel.was_drawn(ms(45), "dark");
+            assert!(panel.may_show());
+            assert_eq!(panel.look(), "dark");
+            // A second reading, too late, changes nothing.
+            assert!(!panel.was_read(ms(90), "light"));
+            assert!(panel.may_show());
+        }
+    }
+
+    #[test]
+    fn a_panel_with_nothing_to_read_waits_for_its_page_alone() {
+        let mut panel = Unseen::known("solid");
+        assert!(!panel.is_guess() && !panel.may_show());
+        panel.was_drawn(Duration::from_millis(30), "solid");
+        assert!(panel.may_show());
+        // It turned solid, or back, while it was drawn.
+        assert!(panel.take("glass"));
+        assert!(!panel.may_show());
+    }
+
     use super::*;
 
     const MONITOR: Rect = Rect {
@@ -191,6 +435,109 @@ mod tests {
         right: 1300,
         bottom: 1178,
     };
+
+    fn sized(edge: Edge, center: (i32, i32), height: f64) -> Rect {
+        place(edge, GLASS, MONITOR, center, (380.0, height), 1.0)
+    }
+
+    /// The window of a panel that opened `height` tall, and its frame.
+    fn opened(edge: Edge, center: (i32, i32), height: f64) -> PanelFrame {
+        let window = sized(edge, center, room(edge, GLASS, MONITOR, 1.0));
+        PanelFrame::new(edge, window, sized(edge, center, height))
+    }
+
+    #[test]
+    fn a_panel_opens_where_it_always_did_in_a_window_that_takes_the_room() {
+        for edge in [Edge::Bottom, Edge::Left, Edge::Right] {
+            for center in [(700, 60), (900, 640), (1900, 1190)] {
+                for height in [120.0, 480.0, 900.0] {
+                    let frame = opened(edge, center, height);
+                    let placed = sized(edge, center, height);
+                    let card = frame.card((placed.width(), placed.height()));
+                    assert_eq!(card, placed, "{edge:?} {center:?} {height}");
+                    assert_eq!(around(frame.window, card), frame.window);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_panel_that_changes_size_keeps_its_edge_at_the_dock() {
+        let up = opened(Edge::Bottom, (900, 1139), 200.0);
+        let (short, tall) = (up.card((380, 200)), up.card((380, 700)));
+        assert_eq!(short.bottom, GLASS.top - 12);
+        assert_eq!((tall.bottom, tall.left), (short.bottom, short.left));
+        assert_eq!(tall.top, short.top - 500);
+
+        let top = Rect {
+            left: 600,
+            top: 22,
+            right: 1300,
+            bottom: 100,
+        };
+        let window = Rect {
+            left: 760,
+            top: 112,
+            right: 1140,
+            bottom: 1192,
+        };
+        let down = PanelFrame::new(
+            Edge::Top,
+            window,
+            place(Edge::Top, top, MONITOR, (950, 60), (380.0, 200.0), 1.0),
+        );
+        assert_eq!(down.card((380, 200)).top, 112);
+        assert_eq!(down.card((380, 700)).top, 112);
+        assert_eq!(down.card((380, 700)).bottom, 812);
+    }
+
+    #[test]
+    fn beside_a_side_dock_the_bottom_edge_stays_while_there_is_room_above() {
+        let side = opened(Edge::Left, (30, 600), 200.0);
+        assert_eq!(side.card((380, 200)).bottom, 700);
+        assert_eq!(side.card((380, 500)).bottom, 700);
+        // 8 px from the top is as far as it goes: then it grows down.
+        assert_eq!(side.card((380, 900)).top, 8);
+        assert_eq!(side.card((380, 900)).bottom, 908);
+        assert_eq!(side.card((380, 200)).bottom, 700);
+    }
+
+    #[test]
+    fn a_card_never_leaves_its_window() {
+        let frame = opened(Edge::Bottom, (900, 1139), 200.0);
+        assert_eq!(frame.card((9000, 9000)), frame.window);
+        let inside = frame.inside(frame.card((380, 200)));
+        assert_eq!(inside.bottom, frame.window.height());
+        assert_eq!((inside.left, inside.height()), (0, 200));
+    }
+
+    #[test]
+    fn a_glide_goes_one_way_with_its_bottom_still() {
+        let frame = opened(Edge::Bottom, (900, 1139), 200.0);
+        let (from, to) = (frame.card((380, 200)), frame.card((380, 700)));
+        assert_eq!(glide(from, to, 0.0), from);
+        assert_eq!(glide(from, to, 1.0), to);
+        assert_eq!(glide(from, to, f64::NAN), to);
+        let mut top = from.top;
+        for step in 1..=100 {
+            let at = glide(from, to, f64::from(step) / 100.0);
+            assert!(at.top <= top && at.top >= to.top, "{step}");
+            assert_eq!(
+                (at.bottom, at.left, at.right),
+                (from.bottom, from.left, from.right)
+            );
+            top = at.top;
+        }
+        // Past the middle of its way well before the middle of its time,
+        // as the page's curve is: 0.95 of the way at half time.
+        assert!((ease_standard(0.5) - 0.95).abs() < 0.02);
+    }
+
+    #[test]
+    fn the_glide_is_the_pages_own_curve() {
+        let tokens = include_str!("../../../src/styles/tokens.css");
+        assert!(tokens.contains("--kd-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);"));
+    }
 
     #[test]
     fn start_search_lines_up_with_the_start_button() {

@@ -28,6 +28,8 @@
      shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
   --panel-in: var(--kd-dur-island-new-content-in);
   --panel-out: var(--kd-dur-island-old-content-out);
+  /* A card that changes size while it shows (panelSize.ts). */
+  --panel-glide: var(--kd-dur-dock-placement-change);
   /* It starts 8 px toward the dock, whichever edge that is on. */
   --panel-from-x: 0px;
   --panel-from-y: 8px;
@@ -75,6 +77,16 @@
   width: 296px;
   padding: 0;
   border-radius: 20px;
+}
+
+/* Still invisible, and its look may change before it shows (KD-428): at
+   once, or its colours would still be on their way as it fades in. Start
+   search too, which is no .cc. */
+[data-stage="prepare"],
+[data-stage="prepare"] *,
+[data-stage="prepare"] *::before,
+[data-stage="prepare"] *::after {
+  transition: none !important;
 }
 
 .cc[data-stage="show"] {
@@ -184,19 +196,25 @@
   color: inherit;
 }
 
-/* Waiting for Windows (Do Not Disturb): neither on nor off. The glyph and
-   the words breathe in opacity until Windows answers. */
-.cc-tile[data-pending] > * {
+/* Waiting for Windows (Do Not Disturb): neither on nor off, for up to some
+   minutes. The words are in the quietest ink and stay as they are; only the
+   glyph breathes, never under 3:1. Faded with it, the words couldn't be read
+   (KD-501). */
+.cc-tile[data-pending] :is(.cc-tile-name, .cc-tile-detail) {
+  color: var(--kd-ink-tertiary);
+}
+
+.cc-tile[data-pending] > svg {
   animation: cc-tile-waiting 1.6s var(--kd-ease-standard) infinite alternate;
 }
 
 @keyframes cc-tile-waiting {
   from {
-    opacity: 0.9;
+    opacity: 1;
   }
 
   to {
-    opacity: 0.45;
+    opacity: 0.6;
   }
 }
 
@@ -415,7 +433,7 @@
     transition: none;
   }
 
-  .cc-tile[data-pending] > * {
+  .cc-tile[data-pending] > svg {
     animation: none;
     opacity: 0.6;
   }
@@ -423,6 +441,7 @@
   /* Still a fade, never a pop; no movement. */
   .cc,
   .cc[data-stage] {
+    --panel-glide: 0ms;
     transform: none;
   }
 

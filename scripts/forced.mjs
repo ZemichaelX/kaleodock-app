@@ -46,6 +46,7 @@ const SAID = new Set([
   "data-primary", // the button we'd press, by its words
   "data-empty", // "Write a note"
   "data-guarded", // how see-through our glass is
+  "data-help", // how much of it is right behind the texts
 ]);
 /** Shows a colour of the user's, or how warm a light is. */
 const COLOURS = /^\.kl-(?:swatch|slider)\b/;

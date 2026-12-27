@@ -1,0 +1,20 @@
+/* What covers a desktop icon's name behind a line of words (named.ts, KD-570):
+   the glass's own colour at that place, so only the name is missing. Its edge
+   is soft, and it lies under whatever helps the words. Its surface has to be
+   a layer of its own, as the Island's contents are. */
+.kd-named {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.kd-named > i {
+  position: absolute;
+  filter: blur(3px);
+}
+
+/* Behind a song's line and its times: no wider than they are. */
+.kd-named > i[data-fine] {
+  filter: blur(1px);
+}

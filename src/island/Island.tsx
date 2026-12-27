@@ -11,7 +11,9 @@ import {
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
-import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
+import { useAsked } from "../glass/asked";
+import { NamesBehind, Patches, PillPanel } from "../glass/Covers";
+import type { IslandGlass, IslandName, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -89,6 +91,9 @@ import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 import { lengthText } from "./length";
+import { isChanging, songOf, type Way } from "./aside";
+import { useAside, type AsideCore } from "./useAside";
+import { followLatest } from "../ipc/latest";
 
 export { timerCaption } from "./timer";
 
@@ -123,6 +128,8 @@ const VOLUME_ROW_MS = 1500;
 const VOLUME_STEP = 2;
 /** Once the surface rests: how long the core has to say the pointer is on it. */
 const REST_WAIT_MS = 100;
+/** How long the Island takes to fade as it steps aside for a window (KD-419). */
+const ASIDE_MS = 200;
 /** A tap's hover level closes this long after the last touch: a finger has no "leave". */
 const TAP_HOLD_MS = 4000;
 
@@ -205,7 +212,7 @@ export interface IslandControls {
   timers?: FocusTimers;
 }
 
-export interface IslandCore extends IslandSourcesCore {
+export interface IslandCore extends IslandSourcesCore, AsideCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen">;
   /** Something live is drawn (`true`) or the Island has closed: the window shows or hides. */
   live: (live: boolean) => Promise<void>;
@@ -217,7 +224,9 @@ export interface IslandCore extends IslandSourcesCore {
    * programs' windows, so the dock's tone (from the wallpaper) is not its
    * own. Without it the page keeps the tone the window was given.
    */
-  onLook?: (listener: (look: GlassLook) => void) => Promise<() => void>;
+  onLook?: (listener: (look: IslandGlass) => void) => Promise<() => void>;
+  /** The look the core told last, for the page once it listens; null: none yet. */
+  getLook?: () => Promise<IslandGlass | null>;
   /** The page has drawn with the look it was last told: the window may show. */
   lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
@@ -261,6 +270,19 @@ const LEVELS: readonly StateLevel[] = ["compact", "hover", "split"];
 const LASTING: readonly Kind[] = ["music", "timer", "event", "quiet"];
 /** Two capsules sit this far apart (Figma Level=Split 729:74122). */
 const SPLIT_GAP = 6;
+const NO_NAMES: readonly IslandName[] = [];
+/** What shows of the split Island: how wide one half is says where the other rests. */
+const HALVES = '.island-content[data-level="split"][data-live="true"]';
+
+/** Where the left edge of `content` rests in the window: in its middle, or as a half of the split Island beside the other one. */
+function restsAt(content: HTMLElement): number {
+  const wide = content.offsetWidth;
+  const middle = (STAGE.width - wide) / 2;
+  if (content.dataset.level !== "split" || content.dataset.live !== "true") return middle;
+  const second = content.closest(".island-second") !== null;
+  const other = [...(content.closest(".island")?.querySelectorAll<HTMLElement>(HALVES) ?? [])].find((half) => (half.closest(".island-second") !== null) !== second);
+  return middle + ((second ? 1 : -1) * (SPLIT_GAP + (other?.offsetWidth ?? 0))) / 2;
+}
 
 /**
  * The live states in the order they became live, oldest first: `was`
@@ -510,6 +532,8 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  */
 const FRAME_WAIT_MS = 60;
 
+const noLook = () => Promise.resolve(null);
+
 /**
  * The look the core picked from what is behind the Island. Each one is
  * drawn (the attributes are on the root and a frame has passed) before the
@@ -521,27 +545,21 @@ const FRAME_WAIT_MS = 60;
  * as old as the hide. `fresh` reads the time again, in the same draw as
  * the look, and the show then waits for that draw too (KD-335: a timer
  * came back reading 19:03 where 16:30 was left, then jumped).
+ *
+ * And once it listens it asks for the look: one told before that was lost,
+ * and the core tells the same one only once (KD-571).
  */
-function useLook(core: IslandCore, fresh: RefObject<() => void>): GlassLook | null {
-  const [look, setLook] = useState<GlassLook | null>(null);
-  const { onLook, lookDrawn } = core;
+function useLook(core: IslandCore, fresh: RefObject<() => void>): IslandGlass | null {
+  const [look, setLook] = useState<IslandGlass | null>(null);
+  const { onLook, getLook = noLook, lookDrawn } = core;
   useEffect(() => {
     if (!onLook) return;
-    let live = true;
-    let stop: (() => void) | null = null;
-    void onLook((next) => {
-      if (!live) return;
+    return followLatest<IslandGlass | null>(onLook, getLook, (next) => {
+      if (!next) return;
       fresh.current();
       setLook(next);
-    }).then((unlisten) => {
-      if (live) stop = unlisten;
-      else unlisten();
     });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [onLook, fresh]);
+  }, [onLook, getLook, fresh]);
   useEffect(() => {
     if (!look || !lookDrawn) return;
     let said = false;
@@ -782,6 +800,11 @@ interface Engine {
   panelHeight: number;
   /** How far the surface sits from the centre: left of it while split. */
   shift: Track;
+  /**
+   * How far the whole Island is up out of the way, in its own heights: 1
+   * once it has stepped aside for a window (KD-419), 0 where it rests.
+   */
+  lift: Track;
   /** The second capsule (Level=Split): its width, its centre from the window's, itself and its content. */
   secondWidth: Track;
   secondX: Track;
@@ -816,6 +839,7 @@ function newEngine(): Engine {
     panel: still(0, OPACITY),
     panelHeight: 0,
     shift: still(0),
+    lift: still(0),
     secondWidth: still(MIN),
     secondX: still(0),
     second: still(0, OPACITY),
@@ -842,6 +866,7 @@ function everyTrack(state: Engine): Track[] {
     state.ghost,
     state.panel,
     state.shift,
+    state.lift,
     state.secondWidth,
     state.secondX,
     state.second,
@@ -874,8 +899,11 @@ export function Island({
   core,
   fixedNow,
   fixedMusic,
+  fixedWay,
 }: {
   core: IslandCore;
+  /** Tests: what the app says of the Island's place (KD-419), instead of the core's. */
+  fixedWay?: Way | undefined;
   /** Tests: a fixed time, and no ticking. */
   fixedNow?: number | undefined;
   /** Tests: what plays, instead of the core's. */
@@ -906,23 +934,60 @@ export function Island({
   useSceneTimer(core, controls?.timers);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
-  const kind = chooseKind({
-    charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
-    launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
-    timer: timer.running !== null || (hold === "timer" && timer.last !== null),
-    done: timer.done !== null,
-    music: music.live || (hold === "music" && music.named),
-    quiet: sources.quiet,
-    event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
-  });
+  // With a window under it the Island steps aside (KD-419, aside.ts): its
+  // lasting states show only for the few seconds one of them calls it, or
+  // while the user holds it: the pointer or the keyboard on it, its hover
+  // level or its panel open.
+  const [keysIn, setKeysIn] = useState(false);
+  const ticking = timer.running?.running ? timer.running : null;
+  const aside = useAside(
+    core,
+    {
+      song: music.live ? songOf(music.view) : null,
+      timer: ticking ? `${ticking.kind}:${ticking.key}` : null,
+      quiet: sources.quiet,
+      timerEndsAt: ticking?.endsAt ?? null,
+      eventStartsAt: next.event?.startMs ?? null,
+    },
+    intent !== "idle" || panel || keysIn,
+    readAgain,
+    fixedNow,
+    fixedWay,
+  );
+  // "Island" is off in Settings: nothing shows. A timer that ends still
+  // has its toast, which is the core's.
+  const off = aside.mode === "off";
+  const kind = off
+    ? null
+    : chooseKind({
+        charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
+        launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
+        timer: (timer.running !== null && aside.shows.timer) || (hold === "timer" && timer.last !== null),
+        done: timer.done !== null,
+        music: (music.live && aside.shows.music) || (hold === "music" && music.named),
+        quiet: sources.quiet && aside.shows.quiet,
+        event:
+          next.event && aside.shows.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
+      });
   // What stays live, in the order it became live.
   const lasting = LASTING.filter(
     (each) =>
-      (each === "music" && music.live) ||
-      (each === "timer" && timer.running !== null) ||
-      (each === "event" && next.event !== null) ||
-      (each === "quiet" && sources.quiet),
+      !off &&
+      ((each === "music" && music.live && aside.shows.music) ||
+        (each === "timer" && timer.running !== null && aside.shows.timer) ||
+        (each === "event" && next.event !== null && aside.shows.event) ||
+        (each === "quiet" && sources.quiet && aside.shows.quiet)),
   );
+  // Something lasting is live, shown or not: only then does the app watch
+  // for windows under the Island.
+  const waiting = music.live || timer.running !== null || next.event !== null || sources.quiet;
+  const tellWaits = core.waits;
+  useEffect(() => {
+    void tellWaits?.(waiting).catch(() => undefined);
+  }, [tellWaits, waiting]);
+  // It has nothing to show while something lasting is live: it stepped
+  // aside, and goes up out of the way instead of closing to a circle.
+  const stepsAside = waiting && !off;
   const [order, setOrder] = useState<Kind[]>([]);
   const ordered = liveOrder(order, lasting);
   if (ordered.length !== order.length || ordered.some((each, at) => each !== order[at]))
@@ -1112,6 +1177,10 @@ export function Island({
     // whole screen pixels, that seam stays on a pixel and never shows.
     const whole = (value: number) => Math.round(value * ratio) / ratio;
     draw("shift", at.shift, "transform", `translateX(${String(whole(state.shift.spring.value))}px)`);
+    // Stepped aside: the whole Island up by its own height. Its window
+    // begins at its top, so that is out of sight.
+    const lift = Math.max(0, state.lift.spring.value);
+    draw("lift", root.current, "transform", lift === 0 ? "none" : `translateY(${String(-whole(lift * shape.height))}px)`);
     const second = state.second.spring.value;
     draw("second", at.second, "opacity", String(second));
     if (second > 0) {
@@ -1207,6 +1276,7 @@ export function Island({
       state.ghost = move(state.ghost);
       state.panel = move(state.panel);
       state.shift = move(state.shift);
+      state.lift = move(state.lift);
       state.secondWidth = move(state.secondWidth);
       state.secondX = move(state.secondX);
       state.second = move(state.second);
@@ -1261,6 +1331,7 @@ export function Island({
       nextLevel: Level,
       shape: Shape,
       second: { kind: Kind; width: number } | null = null,
+      aside = false,
     ) => {
       const state = engine.current;
       if (!state) return;
@@ -1301,14 +1372,22 @@ export function Island({
         state.target = null;
         state.targetShift = 0;
         hide();
-        if (wasSplit) merge(MIN, reduced ? 0 : delays.shapeAfterContentOut);
-        state.shift = reduced ? still(0) : aim(state.shift, 0, springs.close, now, 0);
-        const after = reduced ? 0 : delays.shapeAfterContentOut;
-        state.surface = aim(state.surface, 0, fadeOut, now, after);
-        if (!reduced) {
-          state.width = aim(state.width, MIN, springs.close, now, after);
-          state.height = aim(state.height, COMPACT.height, springs.close, now, after);
-          state.radius = aim(state.radius, COMPACT.radius, springs.close, now, after);
+        if (wasSplit) merge(MIN, reduced || aside ? 0 : delays.shapeAfterContentOut);
+        if (aside && !reduced) {
+          // It steps aside for a window (KD-419): up out of the way by its
+          // own height and fading, in 200 ms, at the size it has. Under
+          // reduced motion it only fades, as any close does.
+          state.lift = aim(state.lift, 1, springs.close, now, 0);
+          state.surface = aim(state.surface, 0, { fade: ASIDE_MS }, now, 0);
+        } else {
+          state.shift = reduced ? still(0) : aim(state.shift, 0, springs.close, now, 0);
+          const after = reduced ? 0 : delays.shapeAfterContentOut;
+          state.surface = aim(state.surface, 0, fadeOut, now, after);
+          if (!reduced) {
+            state.width = aim(state.width, MIN, springs.close, now, after);
+            state.height = aim(state.height, COMPACT.height, springs.close, now, after);
+            state.radius = aim(state.radius, COMPACT.radius, springs.close, now, after);
+          }
         }
       } else {
         const opening = !state.open && state.surface.spring.value === 0;
@@ -1334,11 +1413,20 @@ export function Island({
           }
         }
         if (opening) {
-          // From a circle, or under reduced motion at its size at once.
-          state.width = still(reduced ? shape.width : MIN);
-          state.height = still(reduced ? shape.height : COMPACT.height);
-          state.radius = still(reduced ? shape.radius : COMPACT.radius);
+          // It had stepped aside: it comes back down as it went, at its
+          // size. Else from a circle, or under reduced motion at its size
+          // at once.
+          const lifted = !reduced && state.lift.spring.value > 0;
+          state.width = still(reduced || lifted ? shape.width : MIN);
+          state.height = still(reduced || lifted ? shape.height : COMPACT.height);
+          state.radius = still(reduced || lifted ? shape.radius : COMPACT.radius);
+          state.lift = lifted ? aim(state.lift, 0, springs.open, now, 0) : still(0);
           void core.live(true).catch(() => undefined);
+        } else if (state.lift.spring.target !== 0) {
+          // Called again while it was still on its way out of the way: it
+          // comes back down from where it is. Its lift was aimed only when
+          // it opened anew, and it stood there cut off by the screen's edge.
+          state.lift = reduced ? still(0) : aim(state.lift, 0, springs.open, now, 0);
         }
         const moves =
           state.width.spring.target !== shape.width ||
@@ -1461,7 +1549,7 @@ export function Island({
     const state = engine.current;
     if (!first || !layer) {
       if (state && (state.kind !== null || state.open))
-        retarget(null, "compact", { width: MIN, ...COMPACT });
+        retarget(null, "compact", { width: MIN, ...COMPACT }, null, stepsAside);
       return undefined;
     }
     // The panel is 400 wide and as tall as what is live; a state's own
@@ -1490,7 +1578,7 @@ export function Island({
     return () => {
       observer.disconnect();
     };
-  }, [kind, level, older, newer, retarget]);
+  }, [kind, level, older, newer, retarget, stepsAside]);
 
   // Hover intent: the pointer on the surface, steady for 150 ms, opens
   // the hover level; 250 ms after it leaves, it closes.
@@ -2043,6 +2131,24 @@ export function Island({
   const shownKind = level === "split" && older ? older : kind;
   const quietView = sources.tray?.quiet ?? null;
 
+  // Where a desktop icon's name runs behind a line of its words, that line
+  // has a soft patch in the glass's own colour (KD-570), and no other line.
+  const names = look?.names ?? NO_NAMES;
+  // Where the bare desktop calls for more than its glass may have, each
+  // text has the rest right behind it (KD-484): a soft patch, and closed one
+  // crisp panel as round as the pill where the tone was picked by hand. Open
+  // its glass is twice as strong and needs next to nothing more: a panel
+  // there would be a rim round nothing.
+  const helped = (look?.help ?? 0) > 0;
+  const asked = useAsked();
+  const crisp = (at: Level) => asked && (at === "compact" || at === "split");
+  const backing = (at: Level) => (helped ? { "data-patched": "", ...(crisp(at) ? { "data-panels": "" } : {}) } : {});
+  const beneath = (at: Level) => (
+    <>
+      {names.length > 0 ? <NamesBehind key={at === "split" ? `${level} ${newer ?? ""}` : at} names={names} from={restsAt} beside={HALVES} /> : null}
+      {!helped ? null : crisp(at) ? <PillPanel /> : <Patches />}
+    </>
+  );
   return (
     <div
       className="island"
@@ -2053,6 +2159,13 @@ export function Island({
       data-kind={kind ?? "none"}
       data-level={level}
       data-live={several}
+      data-changing={isChanging(view) || undefined}
+      onFocus={() => {
+        setKeysIn(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeysIn(false);
+      }}
       ref={root}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -2071,12 +2184,14 @@ export function Island({
               data-level="split"
               data-kind={kindOf}
               data-live={level === "split" && newer === kindOf}
+              {...backing("split")}
               data-playing={kindOf === "music" ? view?.playing : undefined}
               ref={(element) => {
                 secondLayers.current[kindOf] = element;
               }}
             >
               <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
+              {beneath("split")}
             </div>
           ),
         )}
@@ -2144,6 +2259,7 @@ export function Island({
                         data-level={each}
                         data-kind={kindOf}
                         data-live={level === each && shownKind === kindOf}
+                        {...backing(each)}
                         data-playing={kindOf === "music" ? view?.playing : undefined}
                         aria-hidden={!(level === each && shownKind === kindOf)}
                         ref={(element) => {
@@ -2154,6 +2270,7 @@ export function Island({
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
+                        {beneath(each)}
                       </div>
                     ),
                   ),
@@ -2162,6 +2279,7 @@ export function Island({
                   className="island-content island-panel"
                   data-level="panel"
                   data-live={level === "panel"}
+                  {...backing("panel")}
                   role="group"
                   aria-label="Live now and quick controls"
                   aria-hidden={level !== "panel"}
@@ -2182,6 +2300,7 @@ export function Island({
                       actions={actions}
                     />
                   </Guarded>
+                  {beneath("panel")}
                 </div>
               </div>
             </div>

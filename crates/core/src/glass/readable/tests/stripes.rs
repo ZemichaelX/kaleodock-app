@@ -135,7 +135,14 @@ fn surfaces(every: usize) -> Vec<Surface> {
 /// `surface` has, judged as the tester does: by how bright each pixel under it
 /// is on the screen, through the glass. The middle needs 4.5:1, the 5th and
 /// the 95th percentile 3:1; a mark in the accent 3:1 at all three.
+///
+/// On the desktop (KD-443) a mark asks for no glass, and a line whose surface
+/// has all it may have there is not judged.
 fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: TextLook) -> f64 {
+    assert!(look.guard.is_none_or(|guard| guard <= DESKTOP_MOST));
+    if look.guard == Some(DESKTOP_MOST) {
+        return f64::INFINITY;
+    }
     let fill = look.guard.map_or_else(
         || fill_of(glass.style.fills(), look.tone),
         |percent| guard_at(look.tone, percent),
@@ -151,7 +158,8 @@ fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: Te
         let (end, middle) = (pixels.len() / 20, pixels.len() / 2);
         let light = pixels.len() - 1 - end;
         for (nth, needs) in [(end, 3.0), (middle, 4.5), (light, 3.0)] {
-            for text in in_scene("desktop", &nths) {
+            let texts = in_scene("desktop", &nths);
+            for text in texts.into_iter().filter(|text| !text.mark) {
                 let pair = if look.tone.is_dark() {
                     text.dark
                 } else {
@@ -169,6 +177,7 @@ fn bare(desk: &Desk) -> TextLook {
     TextLook {
         tone: desk.tone,
         guard: None,
+        help: 0,
     }
 }
 
@@ -394,4 +403,108 @@ fn a_tiled_and_a_centred_picture_are_looked_at_where_they_are_shown() {
     assert_eq!(seen(Fit::Center, 20, 20), [[90; 3]; 4]);
     assert_eq!(seen(Fit::Center, 880, 530), [LIGHT; 4]);
     assert_eq!(seen(Fit::Center, 980, 530), [DARK; 4]);
+}
+
+const GADGET: Under = (
+    0x90,
+    Rect {
+        top: 900,
+        bottom: 1060,
+        ..DOCK
+    },
+);
+/// One of the desktop's icons, with its name behind the dock.
+const ICON: Rect = Rect {
+    left: DOCK.left + 300,
+    right: DOCK.left + 390,
+    ..DOCK
+};
+
+/// What the screen shows at the dock's place over the wallpaper `at`, read
+/// in colours a little off, with ICON's name, and `extra` over all of it.
+fn screen(at: &Pattern, extra: impl Fn(i32, i32) -> Option<[u8; 3]>) -> Ground {
+    screen_by_pixel(|x, y| {
+        let along = |part: u32| i32::try_from(part).unwrap_or(0);
+        let (x, y) = (DOCK.left + along(x), DOCK.top + along(y));
+        let letter = (ICON.left..ICON.right).contains(&x) && x % 5 < 2;
+        extra(x, y).unwrap_or_else(|| {
+            if letter {
+                [250; 3]
+            } else {
+                at(x, y).map(|part| part.saturating_add(3))
+            }
+        })
+    })
+}
+
+/// A gadget or a helper that is clear where the dock lies (KD-496): what the
+/// screen shows there is the wallpaper and an icon's name, so the desktop is
+/// bare and Clear stays clear.
+#[test]
+fn a_window_that_is_clear_at_the_dock_is_none() {
+    for (name, at) in patterns().into_iter().chain(boards()) {
+        let ground = ground(&at);
+        let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+        let dock = docks().remove(0);
+        let bare = Behind::Seen(screen(&at, |_, _| None), Some(GADGET));
+        let clear = desk.seen_through(bare.clone(), Some(&[ICON]));
+        assert!(clear == Behind::Clear(GADGET), "{name}: it is a window");
+        assert_eq!(desk.dock_look(&clear, &dock, false), desk.look(&dock));
+        let guard = |behind: &Behind| guard_of(desk.dock_look(behind, &dock, false));
+        assert!(guard(&clear) <= DESKTOP_MOST, "{name}");
+        assert!(guard(&bare) > DESKTOP_MOST, "{name}: as it was");
+        // One that draws something there is a window, however little.
+        let bar = |x, _| (x > DOCK.right - 60).then_some([120, 40, 160]);
+        let flat = |colour: [u8; 3]| screen(&at, move |_, _| Some(colour));
+        let greys = [flat([60, 62, 68]), flat([128; 3]), flat([170, 168, 160])];
+        for grey in greys {
+            let window = Behind::Seen(grey, Some(GADGET));
+            let still = desk.seen_through(window.clone(), Some(&[ICON]));
+            assert!(still == window, "{name}: a flat window");
+        }
+        let window = Behind::Seen(screen(&at, bar), Some(GADGET));
+        let still = desk.seen_through(window.clone(), Some(&[ICON]));
+        assert!(still == window, "{name}: nobody sees it");
+        // Nobody knows where the icons are, or what the wallpaper is.
+        assert!(desk.seen_through(bare.clone(), None) == bare, "{name}");
+        let unread = Desk {
+            ground: None,
+            ..desk.clone()
+        };
+        let still = unread.seen_through(bare.clone(), Some(&[ICON]));
+        assert!(still == bare, "{name}");
+    }
+}
+
+/// Words on nothing are a window too, on any wallpaper that isn't as busy as
+/// they are.
+#[test]
+fn words_on_a_clear_window_are_seen() {
+    for paper in [[238, 236, 230], [18, 22, 30], [120, 130, 140]] {
+        let at: Pattern = Box::new(move |x, _| paper.map(|part| part - u8::from(x % 200 < 100)));
+        let ground = ground(&at);
+        let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+        for ink in [[250; 3], [20; 3], [250, 30, 30]] {
+            let words = |x, y| (x % 9 < 3 && (y - DOCK.top) % 20 < 12).then_some(ink);
+            let seen = Behind::Seen(screen(&at, words), Some(GADGET));
+            let window = desk.seen_through(seen.clone(), Some(&[ICON])) == seen;
+            // Light words on a light wallpaper: nobody sees those either.
+            let apart = (0..3).any(|part: usize| ink[part].abs_diff(paper[part]) > 90);
+            assert!(window || !apart, "{ink:?} on {paper:?}");
+        }
+    }
+}
+
+/// It stays none while nothing changes there: Windows' next word is about
+/// the same window.
+#[test]
+fn a_clear_window_stays_clear_until_it_moves_or_goes() {
+    let clear = Behind::Clear(GADGET);
+    assert_eq!(clear.under(), Some(GADGET));
+    assert_eq!(clear.clone().after_change(Some(GADGET)), clear);
+    assert_eq!(clear.clone().after_change(None), Behind::Wallpaper);
+    let moved = (GADGET.0, DOCK);
+    let now = clear.clone().after_change(Some(moved));
+    assert_eq!(now, Behind::Unread(moved));
+    assert_eq!(clear.clone().after_wallpaper(DOCK), clear);
 }

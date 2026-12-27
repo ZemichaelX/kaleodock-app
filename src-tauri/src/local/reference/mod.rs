@@ -230,7 +230,7 @@ fn may_be_picture(path: &Path) -> bool {
 }
 
 #[cfg(windows)]
-pub use act::{drop_here, hold, pick, set, thumb, wanted};
+pub use act::{drop_here, hold, pick, rest, set, thumb, wanted};
 
 #[cfg(windows)]
 mod act {
@@ -255,6 +255,15 @@ mod act {
             widget_key(WidgetKey::Reference, None);
         }
         window::follow(app);
+    }
+
+    /// The widget was taken out of the dock: the picture is off the screen,
+    /// and there again with the next one.
+    pub fn rest(app: &AppHandle) {
+        if NOW.rest() {
+            widget_key(WidgetKey::Reference, None);
+            window::follow(app);
+        }
     }
 
     fn changed(app: &AppHandle) {
