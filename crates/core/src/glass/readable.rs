@@ -436,7 +436,7 @@ pub fn popup_look_drawn(
         once(cells.iter().map(Linear::to_rgb))
     };
     let texts = in_scene(scene, of_popup(name));
-    let needs = TEXT_CONTRAST * patch::fainter(drawn);
+    let needs = TEXT_CONTRAST * patch::fainter_on_a_popup(drawn, tone);
     // One that never has so much, on a ground of its own, has what it had.
     let gains = |text: &&Text| {
         let one = std::slice::from_ref(*text);
