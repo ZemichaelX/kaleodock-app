@@ -2718,3 +2718,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - It hangs on neither version of KD-570, so it is a commit of its own, for both, without touching a layout. A name that really runs behind a line must still be found (KD-462, KD-497).
 - "Plenty free" 3.9 and "Online" 4.4 in L over icons in Light were red again; judged anew on tonight's build.
 - Corrected by lane 3: Build A has KD-570 too, so the measure for version B has no right picture from Windows yet. A hole in the check is closed: a whole Island at 93 % glass over icons passed there.
+
+**18:45: three more rounds on the second build, read, red pictures opened.**
+- **A window comes while a hover name shows** (52131507616, KD-507, 566): 4 of 4, all texts read 99 to 364 ms after it stands still, limit 500. In the run before Start's name went by itself once in 8, the pointer still on it: watched.
+- **The dock on the left, right and top** (52130346364): S, M and L, all tones, every judged cell reads, lowest 4.6. Two not judged, right in the picture.
+- **More texts** (52131528159), 36 cells, 12 red. Widgets with a picked tone 3.7 to 4.4: #527, judged again tonight. Two others:
+  - **KD-577, new (S4, but a launch cell, lane 2):** the dock's language sign in Light over dark 4.3 to 4.4, the weekday beside it 5.2. By the letters alone, second build of the 28th.
+  - **KD-543's rest (S3, launch cell, lane 4 with KD-570):** the Island's moving bars on Auto over a half light, half dark wallpaper 1.5, limit 3.
