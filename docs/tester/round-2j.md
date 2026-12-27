@@ -2114,3 +2114,9 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Twenty starts, Dark on Create: 19 of 19 measured are right, 4.7 to 6 to 1, no light tile, no black patch.
 
 **10:24: KD-487's mend read ([#512](https://github.com/ZemichaelX/kaleodock-app/pull/512) c4e139ae), no fault found.** The first Edit dock after a start no longer waits for React's 300 ms, the same way as the panels of KD-334. In lane 5's page test 326 ms before and 26 ms after. Into this evening's build; on Windows it has to be under 200 ms in ten starts.
+
+**10:26: tonight's test build, full screen and wallpaper read.**
+- **Full screen green (161012302267):** nothing failed on the build itself. The FAIL lines in it come from the bench build with the old fault put back on purpose. The second screen stays NOT JUDGED, as known. No UI stall over 250 ms.
+- **Wallpaper red, 2 cases, both the check's own (161012302265).** In 2 of the changes the text's colour seemed to come 48 and 63 ms before the picture. The check reads the picture first and the ink after it in the same look, so a picture that comes between the two looks like that. Lane 5 mends the check. What came after the first red in the two cases was NOT JUDGED.
+- **KD-483 PASSED on test Windows:** with no wallpapers in the build, a Scene says nothing of one.
+- **KD-444, sharpness PASSED on test Windows** at 1920 x 1080: 33.4 with the file, 36.3 with the copy, 21.6 with a copy too small on purpose; pictures opened. The owner's own screen stays open (line 99).
