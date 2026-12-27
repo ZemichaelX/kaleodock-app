@@ -67,7 +67,9 @@ param(
     # Only Edit dock, opened three times after each of four starts.
     [switch]$EditDock,
     # Only the dock's tone after a Scene change on Auto, 32 of them.
-    [switch]$SceneTones
+    [switch]$SceneTones,
+    # Only the bar's own colours after ten starts in Dark (KD-514).
+    [switch]$PatchStarts
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -75,6 +77,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Film.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Bars.cs')
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -740,6 +743,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
         Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
         Step 'both-closed' { Hide-Dock; Close-Words; Start-Sleep -Seconds 1; Show-Dock }
+        Test-SameBar $Name
         Step 'win-d' { Hide-Dock; Send-WinD; Start-Sleep -Seconds 2; Show-Dock }
         Step 'all-minimised' {
             Hide-Dock
@@ -781,6 +785,87 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
         Write-Host '::endgroup::'
     }
+}
+
+# KD-514: after one start of 14 the patches behind Start, search and the
+# tiles were nearly black on a pink bar, and stayed so until a window had
+# come and gone. So the same bar on the same wallpaper has to have the same
+# colours: any place more than 1.15 to 1 apart is red. The apps' tiles are
+# left out, the one in front is lit. On test Windows 0 to 6 blocks of 8 x 8
+# were apart in 15 states, 436 in the faulty one.
+function Get-AppColumns {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $columns = foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
+        $at = $one.Current.BoundingRectangle
+        if ($at.Width -gt 0 -and $one.Current.Name -match ', \d+ windows?$') { [int]$at.Left; [int]$at.Right }
+    }
+    return [int[]]@($columns)
+}
+function Get-Bytes([string]$Name, $Part) {
+    $picture = [Drawing.Bitmap]::new((Join-Path $OutDir "$Name.png"))
+    try {
+        $lock = $picture.LockBits($Part, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+        $bytes = [byte[]]::new($lock.Stride * $Part.Height)
+        [Runtime.InteropServices.Marshal]::Copy($lock.Scan0, $bytes, 0, $bytes.Length)
+        $picture.UnlockBits($lock)
+        return , $bytes
+    } finally { $picture.Dispose() }
+}
+function Get-BarsApart([string]$One, [string]$Settled) {
+    $glass = Get-DockGlassRect
+    $part = [Drawing.Rectangle]::new($glass.Left + 8, $glass.Top + 4, $glass.Right - $glass.Left - 16, $glass.Bottom - $glass.Top - 8)
+    return [KaleoCi.Bars]::Apart((Get-Bytes $One $part), (Get-Bytes $Settled $part), $part.Width, $part.Height, $part.Left, 1.15, (Get-AppColumns))
+}
+function Test-SameBar([string]$State) {
+    try {
+        $settled = "$State-07-both-closed"
+        foreach ($name in "$State-01-start", "$State-02-away-and-back-1", "$State-04-away-and-back-3") {
+            $apart = Get-BarsApart $name $settled
+            $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
+            if ($apart[0] -le 12) { Write-Host "  BAR $said" }
+            # The icons are set right after the dock is out in the first one.
+            else { Write-Wrong "$said ($(if ($name -like '*-start') { 'KD-509 or KD-514' } else { 'KD-514' }))" }
+        }
+    } catch { Write-NotJudged "${State}: whether its bar keeps its colours: $_" }
+}
+function Test-PatchStarts {
+    $script:state = 'patch-starts-create-dark'
+    $script:step = 0
+    $same = 0
+    $names = @()
+    try {
+        Set-StartSettings 'dark'
+        $script:paper = 'light'
+        foreach ($n in 1..10) {
+            Write-Host "::group::$script:state, start $n"
+            try {
+                if ($n -eq 1) { Start-State 'create' } else { Stop-LookDock; Start-LookDock }
+                Set-Icons
+                Show-Dock
+                Start-Sleep -Seconds 4
+                Save-Picture "$script:state-$n"
+                $names += "$script:state-$n"
+                (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the dock's look)|dock: read |tone: |startup dock_visible|step=`"drawn_on_screen" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+            } catch { Write-NotJudged "${script:state}, start ${n}: $_" }
+            Write-Host '::endgroup::'
+        }
+        Hide-Dock
+        Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'
+        Show-Dock
+        Hide-Dock
+        Close-Words
+        Start-Sleep -Seconds 1
+        Show-Dock
+        Start-Sleep -Seconds 4
+        Save-Picture "$script:state-settled"
+        foreach ($name in $names) {
+            $apart = Get-BarsApart $name "$script:state-settled"
+            $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
+            if ($apart[0] -le 12) { Write-Host "  BAR $said"; $same++ } else { Write-Wrong "$said (KD-514)" }
+        }
+    } catch { Write-NotJudged "${script:state}: $_" }
+    finally { Close-Words; Reset-Dock }
+    Write-Host "PATCH STARTS: after $same of 10 starts the bar has the colours it keeps, $($names.Count) were judged."
 }
 
 # A Scene with all of Kaleo on the desktop's icons and names.
@@ -856,6 +941,23 @@ function Test-Sides([string]$Tone) {
                 Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                 Start-Sleep -Milliseconds 1500
                 Write-SignPlaces
+            } catch { Reset-Dock; throw }
+        }
+        Reset-Dock
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+    }
+    # A dock that is always there takes its room, and the widgets give way:
+    # here nothing of them may lie under it.
+    foreach ($edge in 'right', 'top') {
+        Step "$edge-always-there" {
+            try {
+                Edit-Settings { param($settings) $settings.dock.edge = $edge; $settings.dock.hide = 'never' }
+                Start-State 'desktop'
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Set-Icons
+                Send-PointerTo ([int]($wide / 2)) $middle
+                Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                Start-Sleep -Seconds 4
             } catch { Reset-Dock; throw }
         }
         Reset-Dock
@@ -1825,6 +1927,17 @@ function Test-EditDock {
                     $ms = [regex]::Match($said, 'panels: shown.* kind=Edit\b.* ms=(\d+)').Groups[1].Value
                     Write-Host "  EDIT DOCK ${name}: on screen $ms ms after the choice; $had"
                     $came++
+                    if ($asked -eq 1) {
+                        # Kaleo has never run here before: when are all of the
+                        # apps' icons there (KD-515)?
+                        $open = [Diagnostics.Stopwatch]::StartNew()
+                        foreach ($when in 300, 1000, 2000, 4000, 8000) {
+                            while ($open.ElapsedMilliseconds -lt $when) { Start-Sleep -Milliseconds 20 }
+                            $began = $open.ElapsedMilliseconds
+                            Save-Picture "$script:state-$n-after-$when-ms"
+                            Write-Host "  taken $began ms after the panel was there"
+                        }
+                    }
                     Save-Picture "$script:state-$n"
                     Start-Sleep -Milliseconds 1200
                     Save-Picture "$script:state-$n-open"
@@ -1938,7 +2051,9 @@ try {
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($SceneTones) {
+    if ($PatchStarts) {
+        Test-PatchStarts
+    } elseif ($SceneTones) {
         Test-SceneTones
     } elseif ($EditDock) {
         Test-EditDock
