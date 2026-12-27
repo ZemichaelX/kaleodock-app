@@ -167,7 +167,9 @@ function Clear-Timers {
     } | Out-Null
 }
 
-function Read-Case($Case) {
+# With -Look the case is only set up, up to its running timer, and nothing
+# is read.
+function Read-Case($Case, [switch]$Look) {
     if ($LikeOwner) { Clear-Timers }
     $settings = $settingsWere | ConvertFrom-Json
     $layout = if ($Case.Widgets) { Get-CaseWidgets } else { [pscustomobject]@{ items = @(); dock = @() } }
@@ -183,13 +185,17 @@ function Read-Case($Case) {
             $waiting = Get-WaitingWidgets
             if ($waiting) { throw "$waiting of the $count widgets wait for room and aren't drawn" }
         }
-        if ((Read-LogSince $offset) -match 'surfaces solid') { throw 'the surfaces are solid here, not glass' }
+        $surfaces = [regex]::Matches((Read-LogSince $offset), 'transparency effects.*(surfaces (?:glass|solid))') | Select-Object -Last 1
+        $surfaces = if ($surfaces) { $surfaces.Groups[1].Value } else { 'the log does not say what the surfaces are' }
+        Write-Host "KALEO_REST_SURFACES $($Case.Name) | $surfaces"
+        if ($surfaces -ne 'surfaces glass') { throw "not glass: $surfaces" }
         # What the runner's own windows cover isn't drawn.
         (New-Object -ComObject Shell.Application).MinimizeAll()
         if ($LikeOwner) { Confirm-Names $offset $Case.Names }
         Use-Dock
         if ($Case.Timer) { Use-FocusTimer }
         Move-Pointer 0 0
+        if ($Look) { Write-Host "KALEO_REST_LOOK $($Case.Name) | set up as it says"; return }
         $rested = Get-LogLength
         $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ownersFile -Rest -NoQuestions -RestFor $Minutes -Exe $dock 2>&1 | ForEach-Object { "$_" }
         $code = $LASTEXITCODE
@@ -262,6 +268,14 @@ try {
     # As in measure.ps1: the runner's own zone names no city for Weather.
     tzutil /s 'Eastern Standard Time'
     if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
+    # Both cases set up once, about a minute each, before the long reading: a
+    # build or a machine that doesn't show what is to be read ends here.
+    if ($LikeOwner) {
+        foreach ($case in $cases) {
+            Write-Host "== looked at first: $($case.Name)"
+            Read-Case $case -Look
+        }
+    }
     foreach ($case in $cases) {
         Write-Host "== $($case.Name), screen $($screen.Width) x $($screen.Height)"
         try { Read-Case $case } catch {
