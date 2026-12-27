@@ -60,6 +60,33 @@ pub trait Asked {
     fn whose(&self) -> Whose;
 }
 
+/// What Windows tells about a window, as far as it matters here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    /// It moved, changed its size, was hidden or closed.
+    Moved,
+    /// It was shown.
+    Shown,
+    /// It came to the front, was minimised or restored, went to another
+    /// virtual desktop or back, or was let go of after a move by hand.
+    Changed,
+}
+
+/// Whether `news` of a window can change what lies behind a glass.
+/// `followed`: it is one of those the glass follows. Settings and the
+/// license window are heard as any app's window is (KD-516); the dock, the
+/// Island and the other surfaces of Kaleo never stand behind a glass, so
+/// nothing of theirs is news. Another program's window that is shown gets
+/// here by another way ([`crate::win::behind`]).
+pub fn is_news(news: News, followed: bool, whose: impl FnOnce() -> Whose) -> bool {
+    followed
+        || match news {
+            News::Moved => false,
+            News::Shown => whose() == Whose::OursOpen,
+            News::Changed => whose() != Whose::Ours,
+        }
+}
+
 /// A menu or a name label: there for a moment, and gone before the dock
 /// could take another look.
 fn passes_by(class: &str) -> bool {
@@ -390,5 +417,32 @@ mod tests {
         };
         assert!(!elsewhere.counts());
         assert_eq!(*elsewhere.asked.borrow(), ["shown", "frame"]);
+    }
+
+    /// Settings that came under the Island was never heard: the Island kept
+    /// the bare desktop's look over it (KD-516).
+    #[test]
+    fn settings_and_the_license_window_are_heard_as_an_apps_window_is() {
+        for whose in [Whose::Another, Whose::OursOpen] {
+            assert!(is_news(News::Changed, false, || whose), "{whose:?}");
+        }
+        assert!(is_news(News::Shown, false, || Whose::OursOpen));
+        for news in [News::Moved, News::Shown, News::Changed] {
+            // Minimised it is no open window any more, and heard all the same.
+            assert!(is_news(news, true, || Whose::Ours), "{news:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_the_island_and_the_menus_are_never_news() {
+        for news in [News::Moved, News::Shown, News::Changed] {
+            assert!(!is_news(news, false, || Whose::Ours), "{news:?}");
+        }
+    }
+
+    /// Those are many, and most of them lie nowhere near the glass.
+    #[test]
+    fn a_move_of_a_window_that_is_not_followed_asks_windows_nothing() {
+        assert!(!is_news(News::Moved, false, || unreachable!()));
     }
 }

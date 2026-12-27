@@ -42,6 +42,11 @@
 # moves away, comes back and is hidden. And a gadget that is clear where the
 # dock lies: over the bare desktop the dock stays as it is there, and an app's
 # window that comes under the gadget is still seen.
+# And Kaleo's own Settings (KD-516), dragged behind it and away with the
+# mouse, minimised, opened again and closed, in Light over a dark wallpaper
+# and in Dark over a pale one, both picked by hand. It is not in the dock's
+# way, so on "When a window is in the way" the dock shows over it all the
+# time. Before the mend (922ede1a) the dock kept the wallpaper's look.
 #
 # First of all, on a dark wallpaper, Win+D (KD-461): Windows lifts the
 # desktop over a light window, and the window is still there under it. The
@@ -81,6 +86,7 @@ param(
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
 . "$PSScriptRoot\DockPatches.ps1"
+. "$PSScriptRoot\SettingsWindow.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -293,10 +299,10 @@ function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [
 # The last look the dock logged since $script:lookAt: its tone and its
 # guard ('' where it has none).
 function Get-LoggedLook {
-    $looks = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))")
-    if (-not $looks.Count) { return [pscustomobject]@{ Tone = ''; Guard = '' } }
+    $looks = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))(?:, help: (\d+))?")
+    if (-not $looks.Count) { return [pscustomobject]@{ Tone = ''; Guard = ''; Help = 0 } }
     $last = $looks[$looks.Count - 1]
-    return [pscustomobject]@{ Tone = $last.Groups[1].Value; Guard = $last.Groups[3].Value }
+    return [pscustomobject]@{ Tone = $last.Groups[1].Value; Guard = $last.Groups[3].Value; Help = [int]"0$($last.Groups[4].Value)" }
 }
 
 # The middle of an app on the dock that has no window, so that its name shows
@@ -578,6 +584,63 @@ function Test-Small([string]$Case, [string]$Colour, [string]$Tone, [string]$Unde
             if ($one -and -not $one.HasExited) { $one | Stop-Process -Force -ErrorAction SilentlyContinue }
         }
         Start-Sleep -Milliseconds 1200
+    }
+}
+
+# KD-516, with $Tone picked by hand and a wallpaper that goes against it: on
+# the desktop the dock's texts have help, over Settings none (SettingsWindow.ps1).
+function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
+    $case = "settings-$($Tone.ToLowerInvariant())"
+    Write-Host "== $case"
+    $wasLookAt = $script:lookAt
+    $said = { param($look) "logged last: $($look.Tone), guard '$($look.Guard)', help $($look.Help)" }
+    $onDesktop = { param($look) $look.Tone -eq $Tone -and $look.Help -gt 0 }
+    $overIt = { param($look) $look.Tone -eq $Tone -and $look.Help -eq 0 }
+    try {
+        Set-Wallpaper $Wallpaper
+        $script:run = $run = Start-Styled 'clear' 'inTheWay' -Tone $Tone.ToLowerInvariant()
+        Wait-Until -TimeoutMs 8000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+        $look = Wait-Look $onDesktop
+        if (-not (& $onDesktop $look)) { throw "the check itself: $Tone against this wallpaper has to have help on the desktop, and has none ($(& $said $look))" }
+        [void](Open-Settings)
+        Send-PointerTo 100 60
+        Start-Sleep -Milliseconds 300
+        if ((Test-SettingsDark) -ne ($Tone -eq 'Dark')) { throw "the check itself: Settings has to be $Tone here, and is not" }
+        $script:settingsOver = $null
+        Wait-Until -TimeoutMs 8000 -What "the dock's glass" -Condition { $script:settingsOver = Get-DockGlassRect; $null -ne $script:settingsOver } | Out-Null
+        $glass = $script:settingsOver
+        $r = Get-WindowRect (Get-SettingsWindow)
+        if ($r.Left -gt $glass.Left -or $r.Right -lt $glass.Right) { throw "the check itself: Settings ($($r.Left) to $($r.Right)) has to reach past the dock ($($glass.Left) to $($glass.Right)), and does not" }
+        $away = [int](60 * (Get-DisplayScale))
+        $behind = $glass.Top - [int](300 * (Get-DisplayScale))
+        if ($away + $r.Bottom - $r.Top -gt $glass.Top) { throw 'the check itself: there is no room for Settings clear of the dock on this screen' }
+        $steps = @(
+            [pscustomobject]@{ Name = 'dragged clear of it'; Over = $false; Do = { Move-SettingsTo $away } }
+            [pscustomobject]@{ Name = 'dragged behind it'; Over = $true; Do = { Move-SettingsTo $behind } }
+            [pscustomobject]@{ Name = 'dragged away again'; Over = $false; Do = { Move-SettingsTo $away } }
+            [pscustomobject]@{ Name = 'dragged back'; Over = $true; Do = { Move-SettingsTo $behind } }
+            [pscustomobject]@{ Name = 'minimised'; Over = $false; Do = { Invoke-SettingsButton 'Minimise' } }
+            [pscustomobject]@{ Name = 'opened again where it was'; Over = $true; Do = { [void](Open-Settings) } }
+            [pscustomobject]@{ Name = 'closed'; Over = $false; Do = { Invoke-SettingsButton 'Close' } }
+        )
+        foreach ($step in $steps) {
+            & $step.Do
+            Send-PointerTo 100 60
+            $want = if ($step.Over) { $overIt } else { $onDesktop }
+            $look = Wait-Look $want 4000
+            Save-Band "$case-$($step.Name -replace ' ', '-')"
+            Assert (Test-DockAtRest) "$case`: Settings $($step.Name) and the dock is there"
+            Assert (& $want $look) "$case`: Settings $($step.Name) and the dock has the look for $(if ($step.Over) { 'it' } else { 'the bare desktop' }) ($(& $said $look))"
+            Assert-InInk "$case, $($step.Name)" 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
+        }
+    } catch {
+        Assert $false "$case`: $($_.Exception.Message)"
+    } finally {
+        Close-OwnWindow 'Kaleo Dock settings'
+        Send-PointerTo 100 60
+        Start-Sleep -Milliseconds 800
+        if ($run) { Stop-Dock $script:dock $run.Process; $script:run = $null }
+        $script:lookAt = $wasLookAt
     }
 }
 
@@ -976,6 +1039,14 @@ try {
     Test-Small 'small-light-over-dark-app' $light 'Light' $dark
     Stop-Dock $dock $run.Process
     $run = $null
+    # A small dock: Settings has to reach past both its ends.
+    Set-DockSize 'S'
+    $paleWall = New-PlainWallpaper '#F2F0EA'
+    $darkWall = New-PlainWallpaper '#16181D' 'dark'
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Test-SettingsBehind 'Light' $darkWall
+    Test-SettingsBehind 'Dark' $paleWall
+    Set-DockSize 'M'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Over a window without a slide (KD-478), on the light wallpaper and on
     # the dark one, so that the wallpaper's look is always the wrong one.
