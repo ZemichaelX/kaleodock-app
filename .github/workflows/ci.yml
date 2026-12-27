@@ -64,7 +64,7 @@ on:
         type: string
         default: ""
       memory_like_owner:
-        description: "With memory_rest: two widgets and a running Focus timer instead, 12 minutes. memory_rest then names one run or more, with commas"
+        description: "With memory_rest: two widgets and a running Focus timer instead, 12 minutes each, over an empty desk and over icons. memory_rest then names one run or more, with commas"
         type: boolean
         default: false
       update_only:

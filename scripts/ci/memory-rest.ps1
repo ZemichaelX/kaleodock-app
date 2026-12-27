@@ -18,9 +18,10 @@
 # still rises at the end is the question, so it is printed in the first
 # lines and has no limit until it has been seen once.
 #
-# With -LikeOwner one case instead, as the owner's PC had it (KD-603): two
-# widgets out and a Focus timer that goes on running, for two builds side by
-# side. It says after the last reading, too, what the pointer on the dock and
+# With -LikeOwner two cases instead, as the owner's PC had it (KD-603): two
+# widgets out and a Focus timer that goes on running, over an empty desk and
+# over the names of a hundred files, for two builds side by side. What Kaleo
+# lays over names behind a widget's words is the second one's share. It says after the last reading, too, what the pointer on the dock and
 # away again gives back: that much was only not trimmed, not held.
 #
 # About 35 minutes a case. No graphics card here.
@@ -49,7 +50,12 @@ $cases = @(
     [pscustomobject]@{ Name = '21 widgets'; Widgets = $true; Timer = $false }
     [pscustomobject]@{ Name = '21 widgets, a Focus timer paused'; Widgets = $true; Timer = $true }
 )
-if ($LikeOwner) { $cases = @([pscustomobject]@{ Name = 'two widgets, a Focus timer running'; Widgets = $true; Timer = $true }) }
+if ($LikeOwner) {
+    $cases = @(
+        [pscustomobject]@{ Name = 'two widgets, a Focus timer running'; Widgets = $true; Timer = $true; Names = $false }
+        [pscustomobject]@{ Name = 'the same over names of icons'; Widgets = $true; Timer = $true; Names = $true }
+    )
+}
 # How many widgets are to be loaded, and drawn.
 $count = if ($LikeOwner) { 2 } else { 21 }
 function Get-CaseWidgets {
@@ -106,6 +112,35 @@ function Use-FocusTimer {
     Push-FocusTile 'Pause' 'Start'
 }
 
+Add-Type -Namespace KaleoCi -Name DeskTold -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int what, uint flags, IntPtr one, IntPtr two);'
+$deskFiles = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kaleo rest *.txt'
+# A hundred files on the desk, or none of them. The runner's own few icons
+# stand in the first column, where neither widget is.
+function Set-DeskFiles([bool]$There) {
+    if ($There) { foreach ($n in 1..100) { Set-Content -Path ($deskFiles -replace '\*', "$n") -Value 'For the memory check.' } }
+    else { Remove-Item $deskFiles -ErrorAction SilentlyContinue }
+    [KaleoCi.DeskTold]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+# How many widgets have a name behind their words, as the dock last said;
+# nothing from a build that doesn't look for names yet.
+function Get-WidgetsOverNames([long]$Since) {
+    $said = [regex]::Matches((Read-LogSince $Since), 'desktop icons: asked where they are.*\bwidgets=(\d+)') | Select-Object -Last 1
+    if ($said) { [int]$said.Groups[1].Value }
+}
+# With the dock running, so Explorer tells it and it says what it found.
+function Confirm-Names([long]$Since, [bool]$Names) {
+    if ($Names) {
+        $from = Get-LogLength
+        Set-DeskFiles $true
+        if ((Read-LogSince $Since) -match 'desktop icons: ') {
+            Wait-Until -TimeoutMs 30000 -What 'a name behind a widget''s words' -Condition { (Get-WidgetsOverNames $from) -ge 1 } | Out-Null
+        } else { Start-Sleep -Seconds 10 }
+    }
+    $over = Get-WidgetsOverNames $Since
+    if (-not $Names -and $over) { throw "$over widgets have a name behind them on the empty desk" }
+    Write-Host "KALEO_REST_NAMES widgets with a name behind their words: $(if ($null -eq $over) { 'this build does not look for them' } else { $over })"
+}
+
 # Every process now, the largest first, as one line.
 function Get-RestRow([int]$RootId) {
     $rows = @(Get-MemoryRows $RootId | Sort-Object PrivateWsMB -Descending)
@@ -129,6 +164,7 @@ function Read-Case($Case) {
             $waiting = Get-WaitingWidgets
             if ($waiting) { throw "$waiting of the $count widgets wait for room and aren't drawn" }
         }
+        if ($LikeOwner) { Confirm-Names $offset $Case.Names }
         Use-Dock
         if ($Case.Timer) { Use-FocusTimer }
         Move-Pointer 0 0
@@ -178,6 +214,7 @@ function Read-Case($Case) {
         }
     } finally {
         Stop-Dock $dock $run.Process
+        if ($LikeOwner) { Set-DeskFiles $false }
         Start-Sleep -Seconds 2
     }
 }
