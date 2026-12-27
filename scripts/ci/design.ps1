@@ -3216,6 +3216,13 @@ function Test-Widgets {
                                 Assert ([Math]::Abs($middle - [int](($screen.Left + $screen.Right) / 2)) -le 2) "$script:prefix the Island centred on the screen (middle $middle)"
                                 Start-Sleep -Milliseconds 700
                                 Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-timer"
+                                # The S stopwatch lies under it, and its name
+                                # ran through the second line (KD-497): it is
+                                # covered right behind the Island's words, and
+                                # the glass beside them stays clear.
+                                $told = @((Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'island: look' })[-1]
+                                Assert ("$told" -match ' names=true') "$script:prefix a widget's text under the Island is covered behind its words ($("$told".Trim()))"
+                                Assert ("$told" -match 'guard=([0-9]|[12][0-9]|30) ') "$script:prefix over the widget the Island's glass stays clear, 30 % at most"
                                 # It is drawn, not an empty window: the pill's
                                 # middle (where the time is) differs from the
                                 # same pixels once the Island has closed.

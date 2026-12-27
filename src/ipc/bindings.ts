@@ -3446,7 +3446,7 @@ export type IslandChoice = "automatic" | "always" | "off";
 
 /**
  *  As [`GlassLook`], and where the Island's texts cover the name of a
- *  desktop icon behind them (`kaleo_core::island::look::Names`).
+ *  desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
  */
 export type IslandGlass = {
 	dark: boolean,
