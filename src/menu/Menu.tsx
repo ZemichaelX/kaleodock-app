@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
 import type { MenuApp, MenuCore, MenuIcon, MenuItem, MenuSection, MenuView, MenuWidget } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import "./Menu.css";
 
 /**
@@ -46,27 +47,7 @@ function leastHeight(sections: MenuSection[], divider: boolean): number {
 /** The menu from the core, and the latest one only. */
 function useMenu(core: MenuCore): MenuView | null {
   const [menu, setMenu] = useState<MenuView | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onMenu((next) => {
-        heard = true;
-        if (active) setMenu(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getMenu().then((current) => {
-      if (active && !heard) setMenu(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onMenu, core.getMenu, setMenu), [core]);
   return menu;
 }
 
@@ -84,6 +65,12 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   else return false;
   rows[next]?.focus({ focusVisible: true });
   return true;
+}
+
+/** The page has the window this menu is drawn in, not the last popup's. */
+function hasWindow({ width, height }: MenuView): boolean {
+  const scale = window.devicePixelRatio || 1;
+  return Math.abs(window.innerWidth - width / scale) <= 1 && Math.abs(window.innerHeight - height / scale) <= 1;
 }
 
 interface MenuProps {
@@ -121,17 +108,26 @@ export function Menu({ core }: MenuProps) {
     else element.focus({ preventScroll: true });
   }, [menu]);
 
+  // Painted, and in its own window: in the shorter one of the menu before,
+  // the files give way and the rows below them stand elsewhere (KD-438). If
+  // the window's size never comes, the core reveals the menu as it is.
   useEffect(() => {
     if (!menu) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        void core.menuDrawn(menu.seq);
+    let frame = 0;
+    const report = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          // Else `resize` asks again.
+          if (hasWindow(menu)) void core.menuDrawn(menu.seq);
+        });
       });
-    });
+    };
+    report();
+    window.addEventListener("resize", report);
     return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
+      window.removeEventListener("resize", report);
+      cancelAnimationFrame(frame);
     };
   }, [core, menu]);
 

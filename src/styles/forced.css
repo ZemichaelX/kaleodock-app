@@ -37,6 +37,7 @@
     --kd-accent-hi: var(--hc-pick) !important;
     --kd-accent-chip: var(--hc-pick) !important;
     --kd-accent-mark: var(--hc-pick) !important;
+    --kd-accent-mark-on-light: var(--hc-pick) !important;
     --kd-accent-tile: var(--hc-pick) !important;
     --kd-accent-on: var(--hc-on-pick) !important;
     --kd-accent-on-chip: var(--hc-on-pick) !important;
@@ -52,8 +53,11 @@
     --kd-brand-claude: var(--hc-pick) !important;
     --kd-brand-spotify: var(--hc-pick) !important;
     --kd-state-up: var(--hc-ink) !important;
+    --kd-state-up-plain: var(--hc-ink) !important;
     --kd-state-down: var(--hc-ink) !important;
+    --kd-state-down-plain: var(--hc-ink) !important;
     --kd-state-warn: var(--hc-ink) !important;
+    --kd-state-warn-plain: var(--hc-ink) !important;
     --kd-paper-50: var(--hc-ink) !important;
     --kd-fill-well: var(--hc-well) !important;
     --kd-fill-well-strong: var(--hc-press) !important;
@@ -195,7 +199,8 @@
     outline-offset: 1px;
   }
 
-  .preview-close {
+  .preview-close,
+  .switcher-close {
     background: var(--hc-ground) !important;
     box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
   }
@@ -229,6 +234,11 @@
   .kl-scrub-knob {
     background: var(--hc-ink) !important;
     box-shadow: 0 0 0 2px var(--hc-ground) !important;
+  }
+
+  /* The hours one works in: the lighter half of the pick has 2.7:1 on Desert. */
+  .kl-hours > span[data-state="work"] {
+    background: color-mix(in srgb, var(--hc-pick) 65%, var(--hc-ground)) !important;
   }
 
   /* Off, over, or of another month: as Windows shows what is off. */
@@ -273,6 +283,11 @@
   /* An icon's lighter half, and the battery's wave. */
   .kd-icon path[opacity] {
     opacity: 0.7 !important;
+  }
+
+  /* Off has a fainter colour, so that half needs more of it. */
+  :is(button, [role]):is(:disabled, [aria-disabled="true"]) .kd-icon path[opacity] {
+    opacity: 0.85 !important;
   }
 
   .kd-batt-wave {
