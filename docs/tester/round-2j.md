@@ -2970,3 +2970,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The eleventh, comes-dark-flat, is NOT JUDGED:** the check looked for the dock's glass once, 0.34 s after the case began, and got nothing; 1.2 s later the next case found the dock whole. No picture of that moment. To be judged in the trial's own In the way job.
 - After the page is drawn again out of sight (unseen-page-drawn-again) the dock is dark over a dark document; on the first build it stood there pale. That was a launch cell, and it is right on test Windows now.
 - **KD-594 (S4, lane 2, after launch):** over a dark document the soft patch left of the bell is tinted dark blue, about 390 pixels, the same on the first build. It seems to take the colour of a letter's coloured edge (a guess); the rule is the bar's own colour.
+
+**22:41: lane 3's widget rounds.**
+- **Second build, an icon beside a widget (KD-576), run 52158998335: right in 156 of 160** (14 of 160 before). Four small reds left, 60 to 172 pixels, all Light; lane 3 opens them.
+- **Test installer with #548, run 52159251606:** the gap the track's patch cuts into a document is version A as picked, named, not red. **KD-595 (S3, lane 4, part of #548):** the Analog clock's patch is square and cuts the folders beside its round dial, where nothing of the clock stands. Red until it follows the dial.
+- **KD-591, the likely cause (a guess until lane 3's next run):** Kaleo measures the names at 100 % on a 125 % screen, because the test machine's scale was changed after sign-in. Then a PC that signed in at its scale would be right. Red for both builds until that is read.
