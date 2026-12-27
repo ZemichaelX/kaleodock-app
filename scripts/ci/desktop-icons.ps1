@@ -47,7 +47,7 @@ $desktop = [Environment]::GetFolderPath('Desktop')
 $files = 1..6 | ForEach-Object { Join-Path $desktop "Kaleo check, a file with a long name $_.txt" }
 $files += 'K.txt', 'Fieldnote draft 80.txt', 'Invoice 35.txt' | ForEach-Object { Join-Path $desktop $_ }
 $wrong = 0
-$right = 0
+$good = 0
 $tag = if ($Scale) { "-$Scale" } else { '' }
 try {
     if (-not $Refused) {
@@ -88,7 +88,8 @@ try {
         $draw = [Drawing.Graphics]::FromImage($picture)
         $draw.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
         # Before anything is drawn on it: the letters of each name. They are
-        # under a picture of 48 at 100 %, in the middle 74 of its cell.
+        # under a picture of 48 at 100 %, in the middle 74 of its cell; a
+        # shortcut's arrow ends 2 below the picture, the letters begin 10 below.
         $boxes = @{}
         foreach ($what in 'name', 'picture') {
             $boxes[$what] = @($said -match "^$what -?\d" | ForEach-Object { , [int[]](-split $_)[1..4] })
@@ -102,12 +103,12 @@ try {
             $middle = $at[0] + 24 * $by
             $next = $boxes.picture | Where-Object { $_[0] -eq $at[0] -and $_[1] -gt $at[1] } | ForEach-Object { $_[1] } | Sort-Object | Select-Object -First 1
             $end = [Math]::Min($low, $(if ($next) { $next } else { $at[1] + 112 * $by }))
-            $seen = [Letters]::In($picture, [int]($middle - 37 * $by), [int]($at[1] + 48 * $by + 2), [int]($middle + 37 * $by), [int]$end, $box)
+            $seen = [Letters]::In($picture, [int]($middle - 37 * $by), [int]($at[1] + 55 * $by), [int]($middle + 37 * $by), [int]$end, $box)
             if ($seen[0] -eq 0) { continue }
             $line = "a name's letters at $($seen[1..4] -join ' '), its room $($box -join ' ')"
-            if ($seen[5] -gt 0) { $wrong++; Write-Host "FAIL  $line`: $($seen[5]) of $($seen[0]) pixels are outside" } else { $right++; Write-Host "PASS  $line" }
+            if ($seen[5] -gt 0) { $wrong++; Write-Host "FAIL  $line`: $($seen[5]) of $($seen[0]) pixels are outside" } else { $good++; Write-Host "PASS  $line" }
         }
-        if ($right + $wrong -lt 9) { $wrong++; Write-Host "FAIL  only $($right + $wrong) names were seen, so this judged nothing" }
+        if ($good + $wrong -lt 9) { $wrong++; Write-Host "FAIL  only $($good + $wrong) names were seen, so this judged nothing" }
         foreach ($line in $said -match '^(place|name) -?\d') {
             $what, $left, $top, $right, $bottom = -split $line
             $left, $top, $right, $bottom = [int]$left, [int]$top, [int]$right, [int]$bottom
@@ -133,7 +134,7 @@ if ($code -ne 0) {
     exit 1
 }
 if ($wrong) {
-    Write-Host "::error::Desktop icons: $wrong name(s) have letters outside of the room Kaleo reckons with, $right have not (KD-591)"
+    Write-Host "::error::Desktop icons: $wrong name(s) have letters outside of the room Kaleo reckons with, $good have not (KD-591)"
     exit 1
 }
-Write-Host $(if ($Refused) { 'Desktop icons: 1 check passed, no answer from the code as it was' } else { "Desktop icons: $(@($said -match '^PASS').Count + $right) check(s) passed, 0 failed, 0 judged nothing" })
+Write-Host $(if ($Refused) { 'Desktop icons: 1 check passed, no answer from the code as it was' } else { "Desktop icons: $(@($said -match '^PASS').Count + $good) check(s) passed, 0 failed, 0 judged nothing" })
