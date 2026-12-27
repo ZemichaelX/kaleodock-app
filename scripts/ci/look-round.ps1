@@ -110,6 +110,7 @@ param(
     [switch]$StartLabel,
     [switch]$TenStarts,
     [switch]$PanelTimes,
+    [switch]$NameCloses,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -1382,6 +1383,90 @@ function Test-NameAfterWindow([string]$Tone) {
         Test-PatchColour 'the pointer on the clock, 2.5 s later'
     } catch { Write-NotJudged "$script:state, a name after a window came: $_ (KD-517)" }
     finally { Close-Words; Send-PointerAside }
+}
+# KD-507: an icon's name is up, the pointer lies still, and a window of the
+# other tone comes behind the dock, as Alt+Tab brings one. Its look was
+# picked for what lay there before, so it closes (KD-488). For how long is it
+# still there, and if it stays, does it read? The dock never hides here, and
+# the window is not in full size, or it would end above the dock.
+function Test-NameCloses {
+    $title = 'Kaleo Dock tooltip'
+    $shown = { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) }
+    foreach ($plan in @{ Page = $Pages[1]; Paper = 'light' }, @{ Page = $Pages[0]; Paper = 'dark' }) {
+        $script:state = "name-closes-$($plan.Page.Name)-window"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            $script:paper = $plan.Paper
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Send-PointerAside
+            Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { (Test-DockAtRest) -and (Get-DockGlassRect) } | Out-Null
+            Start-Sleep -Seconds 4
+            $glass = Get-DockGlassRect
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $high = [KaleoCi.Native]::GetSystemMetrics(1)
+            $top = [int](400 * $script:scale)
+            foreach ($what in @('app', ', not running\b'), @('search', '^Search$')) {
+                $name = "$script:state-$($what[0])"
+                $film = $null
+                try {
+                    Send-PointerAside
+                    Start-Sleep -Seconds 1
+                    $point = Get-DockPoint $what[1]
+                    Send-PointerTo $point[0] $point[1]
+                    Wait-Until -TimeoutMs 4000 -What "the name of $($what[0])" -Condition $shown | Out-Null
+                    Start-Sleep -Milliseconds 600
+                    $box = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
+                    $from = $box.Top - 8
+                    $film = [KaleoCi.Film+Camera]::new(0, $from, $wide, 2 * [int](($high - $from) / 2), $title, 'Kaleo Dock')
+                    Start-Sleep -Milliseconds 200
+                    $page = "Fieldnote comes, $($plan.Page.Name)"
+                    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Page.Colour, '-Ink', $plan.Page.Ink, '-Title', "`"$page`"", '-Box', "0,$top,$wide,$($high - $top)"
+                    Wait-Until -TimeoutMs 20000 -What "the window $page" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $page) -ne [IntPtr]::Zero } | Out-Null
+                    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $page)
+                    if (-not (& $shown)) { throw 'the name had gone before the window came' }
+                    [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
+                    [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
+                    $clock = [Diagnostics.Stopwatch]::StartNew()
+                    $closed = -1
+                    while ($clock.ElapsedMilliseconds -lt 4000) {
+                        if (-not (& $shown)) { $closed = $clock.ElapsedMilliseconds; break }
+                        Start-Sleep -Milliseconds 15
+                    }
+                    Start-Sleep -Seconds 1
+                    Save-Picture "$name-after"
+                    $front = [KaleoCi.Native]::GetForegroundWindow() -eq $hwnd
+                    $shots = @($film.Cut() | Where-Object Pixels)
+                    # The last ones: the page comes, the dock turns, the name goes.
+                    $its = @($shots | Select-Object -Last 14 | ForEach-Object { [pscustomobject]@{ Ms = [int]$_.At; Pixels = $_.Pixels } })
+                    if ($its.Count) { Save-Film $its $film.Width $film.Height "$name-film" }
+                    $line = "NAME CLOSES ${name}: $(if ($closed -ge 0) { "gone $closed ms after the window came" } else { 'still there after 4 s' }) (at most 1500, KD-507)$(if (-not $front) { '; the window did not take the front' })"
+                    if ($closed -ge 0 -and $closed -le 1500) { Write-Host "  $line" }
+                    else {
+                        Write-Wrong $line
+                        if (& $shown) {
+                            Save-Without "$name-without" @($title)
+                            Write-Faces $name @([pscustomobject]@{ Name = 'the name'; Kind = 'Text'; Left = $box.Left; Top = $box.Top; Right = $box.Right; Bottom = $box.Bottom }) "$name-after" "$name-without"
+                        }
+                    }
+                } catch { Write-NotJudged "NAME CLOSES ${name}: $_ (KD-507)" }
+                finally {
+                    if ($film) { $film.Dispose() }
+                    Close-Words
+                    Start-Sleep -Seconds 2
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-507)" }
+        finally {
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
 }
 # KD-517, whose fault is it: the window that comes, or a jump from Start,
 # large under the pointer, to where the app stood before? There may be a gap
@@ -5784,6 +5869,8 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($NameCloses) {
+        Test-NameCloses
     } elseif ($PanelTimes) {
         # Each time on a dock that has just started, as in the start check.
         foreach ($n in 1..4) { Test-Panels }
