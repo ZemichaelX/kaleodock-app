@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { dockPlaced } from "../glass/follow";
 import type { DockCore, DockPlacement } from "../ipc/core";
 import { followLatest } from "../ipc/latest";
 
@@ -21,6 +22,13 @@ const initial: DockPlacement = {
 /** The dock's placement, kept in sync with the core's single copy. */
 export function usePlacement(core: DockCore): DockPlacement {
   const [placement, setPlacement] = useState(initial);
+
+  // Drawn in its place by now. A core that hasn't placed the dock yet
+  // answers with a window of no size.
+  const known = placement.windowWidthPx > 0;
+  useLayoutEffect(() => {
+    if (known) dockPlaced();
+  }, [known]);
 
   useEffect(() => followLatest(core.onPlacement, core.getPlacement, setPlacement, { early: true }), [core]);
 

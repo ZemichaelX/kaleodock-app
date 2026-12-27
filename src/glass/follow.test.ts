@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { dockWaits, followGlass, WAITS_MS } from "./follow";
+import { dockPlaced, dockWaits, followGlass, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -28,6 +28,7 @@ function fake(now = clear, frost: FrostView | null = picture) {
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div");
+  dockPlaced(root);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -63,6 +64,33 @@ describe("the glass on a page's root", () => {
     expect(root.dataset).toMatchObject({ tone: "light", guarded: "" });
     heard.tell({ ...clear, dockWaits: true });
     expect(dockWaits(root)).toBe(false);
+  });
+
+  it("shows the dock only once its place is known as well, or after the same second (KD-560)", async () => {
+    vi.useFakeTimers();
+    const fresh = document.createElement("div");
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, fresh);
+    heard.tell({ ...clear, dockTone: "light", dockWaits: false });
+    expect(dockWaits(fresh)).toBe(true);
+    dockPlaced(fresh);
+    expect(dockWaits(fresh)).toBe(false);
+
+    // The place first, then the look.
+    const other = document.createElement("div");
+    await followGlass(source, { over: "dock" }, other);
+    dockPlaced(other);
+    expect(dockWaits(other)).toBe(true);
+    heard.tell({ ...clear, dockTone: "light", dockWaits: false });
+    expect(dockWaits(other)).toBe(false);
+
+    // The place never comes.
+    const lost = document.createElement("div");
+    await followGlass(fake().source, { over: "dock" }, lost);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    expect(dockWaits(lost)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(lost)).toBe(false);
   });
 
   it("shows the dock after a second at the latest, whatever the core says", async () => {
