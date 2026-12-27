@@ -2255,3 +2255,11 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-540 (S4, lane 2):** Edit dock's switched-off Undo 1.9 to 2.9, agreed is 3. 15 of 15. In only if done and read in time.
 - Everything else measured reads: lowest 4.5. **Not judged:** the two app names in search (2.6 to 4.4, the number mixes in the app's icon; they look right in the pictures), Auto over a bare wallpaper (Notepad was open behind), panels with blur (no graphics card here), a filled bell, battery.
 - The check let small words on buttons pass at 3; lane 3 is asked to mend that for tonight.
+
+**11:33: this evening's branches joined.** lane-2/evening-in-28 377c7fc9 is lane 4's 240d6220 plus lane 2's a4f385cb, full check green, only one name list by hand, no name lost. Still to come on top: the Island's panel (937548b3), KD-537, KD-539, KD-532 on my word.
+
+**11:33: KD-532's build (52077023442), first taskbar job (161036662753) green, 38 of 38, log read:** quit, crash, panic, kill, both processes killed, Explorer restarted and Explorer frozen (at the end, at Quit and at uninstall) all judged. The job beside TranslucentTB still runs. Conditions 2 to 4 (both bars at once, the film, the window's end) come from lane 3.
+
+**11:33: what the patches cost, tonight's test build (161025817612, red).**
+- Dock over a window: right. 0.046 % CPU untouched over ten minutes, 0.267 % while typing.
+- **KD-541, NOT JUDGED, lane 4: nine widgets with a song playing, 1.42 % in Light and 1.33 % on Auto, limit 1.** The patches make 0.09 % of it. But the check wrote half numbers for the widgets' places, so the app piled all nine up in three heaps; nobody's desk looks like that. And this machine draws without a graphics card. Again tonight with the widgets side by side, and once without the song. The app at rest is another matter: 0.10 to 0.17 % in the runs before.
