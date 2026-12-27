@@ -3239,3 +3239,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - S4: KD-454 (#473), KD-243 (#475), KD-458 (#535). A wish: KD-464, the bar's corners (#465).
 
 **01:33: License green on the morning build** (161356138763, log read by me): 85 cases, none red, none NOT JUDGED. So KD-584, Start with Windows, is right on test Windows in the build to sell; a real sign-in stays open (line 123).
+
+**01:34: the missing jobs run now:** 52181846179, head 1983f149, the code of the build to sell plus a run-only ci.yml (checked: nothing else differs, no tag). Design shots, Scenes, Do Not Disturb and with Windows stalling, Smoke, Edit dock, First start, Starting card, Clipboard, Performance, Apps in the dock, taskbar tile, Songs, Dock behaviour matrix, Memory beside recycle, both Glitch watchers, Drag magnify, Page process recycle, License path. The eight kinds read in 52172500922 are left out; the memory soaks, the Update job and what the dock over a window costs are not in it. Last job expected about 04:45. Its installer is for tests only.
