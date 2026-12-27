@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { DockCore } from "../ipc/core";
 import { DESKTOP_TOOLTIP_KEY, TOOLTIP_DWELL_MS, slotPx } from "./usePreviewTrigger";
+import { useEditing } from "./editing";
 import "./ShowDesktop.css";
 
 interface ShowDesktopProps {
@@ -32,6 +33,7 @@ export function ShowDesktop({ core }: ShowDesktopProps) {
     <button
       type="button"
       className="show-desktop"
+      inert={useEditing() !== null}
       aria-label="Show desktop"
       onPointerEnter={(event) => {
         const strip = event.currentTarget;

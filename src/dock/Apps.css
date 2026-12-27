@@ -224,14 +224,23 @@
   color: var(--kd-ink-primary);
 }
 
-/* No icon from Windows (yet): the app's first letter on a well. */
+/* No icon from Windows: the app's first letter on a well. A second late, as
+   Windows' answer can come after the dock's first frame, and a row of
+   letters that turn into icons looks broken. */
 .app-icon-blank {
+  animation: app-letter 0s 1s both;
   display: grid;
   place-items: center;
   border-radius: calc(8px * var(--app-unit));
   background: var(--kd-fill-well);
   font-size: calc(13px * var(--app-unit));
   font-weight: 500;
+}
+
+@keyframes app-letter {
+  from {
+    visibility: hidden;
+  }
 }
 
 /* Running: a 4 px dot 3 px outside the slot, on the screen-edge side. */
@@ -328,6 +337,14 @@
   animation: app-starting 1.2s var(--kd-ease-standard) infinite;
 }
 
+/* A letter keeps its own wait: it would start over, and hide, once the
+   app has its window. */
+.app[data-starting] .app-icon-blank {
+  animation:
+    app-letter 0s 1s both,
+    app-starting 1.2s var(--kd-ease-standard) infinite;
+}
+
 @keyframes app-starting {
   50% {
     opacity: 0.45;
@@ -338,5 +355,9 @@
   .app[data-starting] .app-icon {
     animation: none;
     opacity: 0.6;
+  }
+
+  .app[data-starting] .app-icon-blank {
+    animation: app-letter 0s 1s both;
   }
 }

@@ -144,10 +144,7 @@ pub fn init(hwnd: HWND) {
                 seq: 0,
                 shown: None,
                 painted: false,
-                look: GlassLook {
-                    dark: crate::tone::current().is_dark(),
-                    guard: 0,
-                },
+                look: crate::tone::OpensFrom::Dock.bare(),
                 shadow: SurfaceShadow::default(),
             });
         }
@@ -529,7 +526,7 @@ impl Flyout {
         } else {
             "tooltip"
         };
-        self.look = crate::tone::look_behind(room, scale, what);
+        self.look = crate::tone::look_behind(room, scale, what, crate::tone::OpensFrom::Dock);
     }
 
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {

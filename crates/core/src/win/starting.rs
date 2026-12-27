@@ -90,6 +90,16 @@ pub fn dock_edge(edge: Edge) {
     *EDGE.lock().unwrap_or_else(PoisonError::into_inner) = edge;
 }
 
+/// The card's window, while there is one.
+static CARD: Mutex<Option<isize>> = Mutex::new(None);
+
+/// Where the card is on the screen, its shadow with it, while it shows.
+#[must_use]
+pub fn card() -> Option<Rect> {
+    let hwnd = (*CARD.lock().unwrap_or_else(PoisonError::into_inner))?;
+    super::behind::place_of(HWND(hwnd as *mut core::ffi::c_void))
+}
+
 /// The dock is there, or it won't come: the card goes, or never shows.
 pub fn over() {
     if let Some(Over(event)) = *OVER.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -272,6 +282,7 @@ impl Window {
         // SAFETY: our live window, shown without taking the keyboard. The
         // return value is the old visibility.
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        *CARD.lock().unwrap_or_else(PoisonError::into_inner) = Some(hwnd.0 as isize);
         // SAFETY: our live window; tells screen readers to say its name.
         unsafe {
             NotifyWinEvent(
@@ -324,6 +335,7 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        *CARD.lock().unwrap_or_else(PoisonError::into_inner) = None;
         // SAFETY: our window, destroyed once, on the thread that made it.
         let _ = unsafe { DestroyWindow(self.hwnd) };
     }

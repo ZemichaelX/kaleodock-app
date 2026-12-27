@@ -6,6 +6,11 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
+import type { Box } from "../glass/cover";
+import { NAMED, namedOf } from "../glass/named";
+import { drawPanels } from "../glass/panel";
+import { drawPatches, PANELS, PATCHES } from "../glass/patch";
+import { airOn } from "./air";
 import { heldStates, hold } from "./held";
 import { laid, signOf, titled, worded } from "./layout";
 import type { Fault } from "./layout";
@@ -39,7 +44,7 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][]; help: (percent: number, tone: "light" | "dark", crisp: boolean) => void; air: () => { seen: number; faults: string[] }[]; arrives: (picture: string) => Promise<{ words: string; share: number }[][]> };
   }
 }
 
@@ -176,4 +181,166 @@ const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("siz
 /** The sign beside each widget's title. */
 const signs = () => drawn.map((face) => ("size" in face.dataset ? signOf(face) : null));
 
-window.readable = { draw, read, stand, lay, signs };
+/** What is to be seen of `words` at `line`, on the screen: past where they are cut off there is nothing to read. */
+function cutTo(face: Element): (words: string, line: Box) => Box {
+  const cuts = [face, ...face.querySelectorAll("*")].filter((one) => getComputedStyle(one).overflow !== "visible");
+  return (words, line) => {
+    const seen = { ...line };
+    for (const cut of cuts) {
+      const rect = cut.getBoundingClientRect();
+      if (rect.left > line.right || rect.right < line.left || rect.top > line.bottom || rect.bottom < line.top || !cut.textContent.includes(words)) continue;
+      seen.left = Math.max(seen.left, rect.left);
+      seen.right = Math.min(seen.right, rect.right);
+      seen.top = Math.max(seen.top, rect.top);
+      seen.bottom = Math.min(seen.bottom, rect.bottom);
+    }
+    return seen;
+  };
+}
+
+const NAME = { colour: [128, 128, 128] as [number, number, number], strength: 100, seen: null };
+
+/**
+ * The words of each widget that have no patch behind all of them where an
+ * icon's name runs behind them (KD-462, KD-570), and what has one where none does.
+ */
+function bare(): string[][] {
+  return drawn.map((face) => {
+    if (!("size" in face.dataset)) return [];
+    const layer = document.createElement("span");
+    layer.className = NAMED;
+    face.append(layer);
+    const own = face.getBoundingClientRect();
+    const patches = (at: Box) => namedOf(face, layer, [{ ...NAME, ...at }], 0);
+    const all = patches({ left: 0, top: 0, right: own.width, bottom: own.height });
+    // A field doesn't say how far along it the typed words go.
+    const fields = [...face.querySelectorAll("input, textarea")].map((one) => one.getBoundingClientRect());
+    const typed = (line: Box) => fields.some((field) => Math.abs(field.left - own.left - line.left) < 1 && Math.abs(field.top - own.top - line.top) < 1);
+    // One line of words over its whole width, by one patch or by those side by side.
+    const under = (line: Box, those: readonly Box[]) => {
+      if (typed(line)) return those.some((one) => one.left < line.right && one.right > line.left && one.top < line.bottom && one.bottom > line.top);
+      let to = line.left;
+      // The letters, without the air above and below them.
+      const air = (line.bottom - line.top) * 0.2;
+      const beside = those.filter((one) => one.top <= line.top + air && one.bottom >= line.bottom - air).sort((one, other) => one.left - other.left);
+      for (const one of beside) if (one.left <= to + 1) to = Math.max(to, one.right);
+      return to >= line.right - 1;
+    };
+    const cut = cutTo(face);
+    const lines = texts(face)
+      // On a ground of its own nothing shows through under it.
+      .filter(({ pictured, ground }) => !pictured && ground[3] < 0.9)
+      .flatMap(({ words, at }) =>
+        // What it is drawn on, without the room a longer one has.
+        at.slice(0, 1).flatMap((line) => {
+          const [x, y] = [own.left + line.x, own.top + line.y];
+          const { left, top, right, bottom } = cut(words, { left: x, top: y, right: x + line.width, bottom: y + line.height });
+          const seen = { left: Math.max(left - own.left, 0), top: Math.max(top - own.top, 0), right: Math.min(right - own.left, own.width), bottom: Math.min(bottom - own.top, own.height) };
+          return seen.right > seen.left && seen.bottom > seen.top ? [{ words, seen }] : [];
+        }),
+      );
+    const missed = lines.filter(({ seen }) => !under(seen, all)).map(({ words }) => words);
+    // A name behind one line alone.
+    const alone = lines.filter(({ seen }) => !under(seen, patches(seen))).map(({ words }) => `${words} (a name behind it alone)`);
+    const beside = [
+      { left: -120, top: 0, right: -8, bottom: own.height },
+      { left: own.width + 8, top: 0, right: own.width + 120, bottom: own.height },
+    ].flatMap(patches);
+    layer.remove();
+    return [...missed, ...alone, ...(beside.length > 0 ? ["(a patch for an icon beside it)"] : [])];
+  });
+}
+
+/** The hardest ground for each tone, and the lines of each face on it. */
+const HARD = { light: [0, 0, 0], dark: [255, 255, 255] } as const;
+let shown: { tone: "light" | "dark"; lines: { words: string; left: number; top: number; right: number; bottom: number }[][] } = { tone: "light", lines: [] };
+
+/** Every widget as it is with `percent` help behind its texts (`crisp`: panels, as for a tone picked by hand; else the soft patches of Auto), without glass and letters: only the help is left to see. */
+function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
+  document.getElementById("help")?.remove();
+  for (const face of drawn) {
+    face.dataset.tone = tone;
+    Object.assign(face.dataset, { help: "", patched: "" });
+    face.toggleAttribute("data-panels", crisp);
+    face.style.setProperty("--kd-help", `${String(percent)}%`);
+    face.querySelector(`:scope > .${PATCHES}`)?.remove();
+  }
+  shown = {
+    tone,
+    lines: drawn.map((face) => {
+      const own = face.getBoundingClientRect();
+      const cut = cutTo(face);
+      // A field doesn't say where in it the typed words are.
+      const fields = [...face.querySelectorAll("input, textarea")].map((one) => one.getBoundingClientRect());
+      return texts(face)
+        .filter(({ pictured, ground }) => !pictured && ground[3] < 0.01)
+        .flatMap(({ words, at }) => {
+          const line = at[0];
+          if (!line) return [];
+          const [x, y] = [own.left + line.x, own.top + line.y];
+          if (fields.some((field) => Math.abs(field.left - x) < 1 && Math.abs(field.top - y) < 1)) return [];
+          // The letters, without the air above and below them.
+          const { left, right, top, bottom } = cut(words, { left: x, right: x + line.width, top: y + line.height * 0.2, bottom: y + line.height * 0.8 });
+          return right - left > 2 && bottom - top > 2 ? [{ words, left, top, right, bottom }] : [];
+        });
+    }),
+  };
+  // Now that the texts are read: a patch would count as the ground of one.
+  for (const face of drawn) {
+    const layer = document.createElement("span");
+    layer.className = crisp ? `${PATCHES} ${PANELS}` : PATCHES;
+    face.append(layer);
+    (crisp ? drawPanels : drawPatches)(face, layer, []);
+  }
+  const bare = document.createElement("style");
+  bare.id = "help";
+  bare.textContent = `
+    html, body { background: rgb(${HARD[tone].join(" ")}) !important; }
+    .face, .face::before, .face::after { background: none !important; box-shadow: none !important; border-color: transparent !important; backdrop-filter: none !important; }
+    .face, .face *:not(.${PATCHES}, .${PATCHES} *) { color: transparent !important; -webkit-text-fill-color: transparent !important; }
+    .face :is(svg, img, canvas) { visibility: hidden !important; }
+  `;
+  document.head.append(bare);
+}
+
+/** How much of the glass's own colour is behind each line of `help`, in percent, at the place with the least: read off a picture of the page. */
+async function arrives(picture: string) {
+  const image = new Image();
+  image.src = `data:image/png;base64,${picture}`;
+  await image.decode();
+  const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+  const brush = canvas.getContext("2d", { willReadFrequently: true });
+  if (!brush) throw new Error("no canvas");
+  brush.drawImage(image, 0, 0);
+  const ground = HARD[shown.tone];
+  return drawn.map((face, nth) => {
+    const layer = face.querySelector(`:scope > .${PATCHES}`);
+    const guard = parse(layer ? getComputedStyle(layer).color : "");
+    return (shown.lines[nth] ?? []).map(({ words, left, top, right, bottom }) => {
+      const [x, y] = [Math.round(left), Math.round(top)];
+      const { data } = brush.getImageData(x, y, Math.max(1, Math.round(right) - x), Math.max(1, Math.round(bottom) - y));
+      let share = 100;
+      for (let at = 0; at < data.length; at += 4) {
+        const green = data[at + 1] ?? 0;
+        share = Math.min(share, ((green - ground[1]) / (guard[1] - ground[1])) * 100);
+      }
+      return { words, share };
+    });
+  });
+}
+
+/** The air on the panels of each widget. */
+function air() {
+  return drawn.map((face) => {
+    if (!("size" in face.dataset)) return { seen: 0, faults: [] };
+    Object.assign(face.dataset, { help: "", patched: "", panels: "" });
+    const layer = document.createElement("span");
+    layer.className = `${PATCHES} ${PANELS}`;
+    face.append(layer);
+    const found = airOn(face, layer);
+    layer.remove();
+    return found;
+  });
+}
+
+window.readable = { draw, read, stand, lay, signs, bare, help, arrives, air };
