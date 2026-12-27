@@ -1205,27 +1205,31 @@ function Test-Panels {
 # both ways round. The starts above can't show that: their tone is picked by
 # hand. So a dark window full of words on the light wallpaper and a light one
 # on the dark, each on a dock that starts under the pointer and on one that
-# comes back to it. Judged on the screen 4 s after it is out: a clear bar is
-# at most $ToneOff from the window's brightness (right: 5, turned: 163).
+# comes back to it. Judged on the screen from 0.3 s after it is out until
+# 4 s: a clear bar is at most $ToneOff from the window's brightness all the
+# while (right: 7, turned: 163). A dock that turns and turns back is wrong.
 $ToneOff = 60
-function Get-Middle([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
+function Get-Middle([int]$Left, [int]$Top, [int]$Width, [int]$Height, [int]$Down = 1) {
     $bitmap = Get-ScreenBitmap $Left $Top $Width $Height
     try {
-        $all = for ($y = 0; $y -lt $Height; $y++) { for ($x = 0; $x -lt $Width; $x += 2) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
+        $all = for ($y = 0; $y -lt $Height; $y += $Down) { for ($x = 0; $x -lt $Width; $x += 4) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
     } finally { $bitmap.Dispose() }
     $sorted = @($all | Sort-Object)
     return $sorted[[int]($sorted.Count / 2)]
 }
-# The bar where it draws nothing, in its top margin between its round ends,
-# and the window well above it, out of the bar's shadow.
-function Get-BarAndWindow {
+# The bar where it draws nothing: its top margin, between its round ends.
+function Get-Margin {
     $glass = Get-DockGlassRect
     if (-not $glass) { throw 'the dock has no place on screen' }
     $inset = [int](24 * $script:scale)
-    $left = $glass.Left + $inset
     $width = $glass.Right - $glass.Left - 2 * $inset
     if ($width -lt 100) { throw "the dock is only $($glass.Right - $glass.Left) px wide" }
-    return [pscustomobject]@{ Bar = Get-Middle $left ($glass.Top + 3) $width 5; Window = Get-Middle $left ($glass.Top - [int](90 * $script:scale)) $width ([int](40 * $script:scale)) }
+    return [pscustomobject]@{ Left = $glass.Left + $inset; Top = $glass.Top; Width = $width }
+}
+function Get-Bar($Margin) { Get-Middle $Margin.Left ($Margin.Top + 3) $Margin.Width 5 }
+# At the edge below the tray, where no app's preview opens over the dock.
+function Send-PointerBelowTray {
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.77)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
 }
 function Test-Tones {
     $right = 0
@@ -1248,31 +1252,43 @@ function Test-Tones {
                 $name = "$script:state-$way"
                 try {
                     if ($way -eq 'as-it-starts') {
-                        Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+                        Send-PointerBelowTray
                         Reset-Looks
                         $script:startedAt = Get-LogLength
                         $script:run = Start-Dock $script:Dock
                     } else {
                         Hide-Dock
-                        Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+                        Send-PointerBelowTray
                     }
                     $at = $script:looksAt
                     Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                     $out = [Diagnostics.Stopwatch]::StartNew()
                     $outAt = [DateTime]::UtcNow
-                    $first = Get-BarAndWindow
+                    $margin = Get-Margin
+                    $bars = [Collections.Generic.List[object]]::new()
+                    $bars.Add(@(0, (Get-Bar $margin)))
                     Save-Picture "$name-out"
-                    while ($out.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 100 }
+                    $between = $false
+                    while ($out.ElapsedMilliseconds -lt 4000) {
+                        $ms = [int]$out.ElapsedMilliseconds
+                        $bars.Add(@($ms, (Get-Bar $margin)))
+                        if (-not $between -and $ms -ge 800) { Save-Picture "$name-between"; $between = $true }
+                        Start-Sleep -Milliseconds 100
+                    }
                     if (-not (Test-DockAtRest)) { throw 'the dock did not stay while the pointer was at the edge' }
-                    $then = Get-BarAndWindow
+                    $bars.Add(@([int]$out.ElapsedMilliseconds, (Get-Bar $margin)))
+                    # Well above the bar, out of its shadow.
+                    $window = Get-Middle $margin.Left ($margin.Top - [int](90 * $script:scale)) $margin.Width ([int](40 * $script:scale)) 4
                     Save-Picture "$name-4-s"
                     Write-Host "  ${name}: out at $($outAt.ToString('HH:mm:ss.fff')) UTC, looked at again until $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')). What the log has of it:"
                     (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
                     Write-Looks "$name-4-s"
-                    if ([Math]::Abs($then.Window - $(if ($plan.Name -eq 'dark') { 24 } else { 249 })) -gt 20) { throw "the $($plan.Name) window is not what lies above the dock (brightness $($then.Window))" }
+                    if ([Math]::Abs($window - $(if ($plan.Name -eq 'dark') { 25 } else { 249 })) -gt 20) { throw "the $($plan.Name) window is not what lies above the dock (brightness $window)" }
                     $judged++
-                    $said = "4 s after it was out the bar has $($then.Bar) and the $($plan.Name) window $($then.Window) (as it came out: $($first.Bar) and $($first.Window))"
-                    if ([Math]::Abs($then.Bar - $then.Window) -gt $ToneOff) { Write-Wrong "${name}: $said, more than $ToneOff apart: the wrong tone (KD-478)" }
+                    Write-Host "    the bar's brightness by ms after it was out: $(($bars | ForEach-Object { "$($_[0]):$($_[1])" }) -join ' ')"
+                    $off = @($bars | Where-Object { $_[0] -ge 300 -and [Math]::Abs($_[1] - $window) -gt $ToneOff })
+                    $said = "the $($plan.Name) window has $window, the bar $($bars[0][1]) as it came out and $($bars[$bars.Count - 1][1]) 4 s later"
+                    if ($off.Count) { Write-Wrong "${name}: $said; more than $ToneOff apart in $($off.Count) of $($bars.Count) looks, from $($off[0][0]) to $($off[$off.Count - 1][0]) ms (up to $(($off | ForEach-Object { [Math]::Abs($_[1] - $window) } | Measure-Object -Maximum).Maximum)): the wrong tone (KD-478)" }
                     else { Write-Host "  TONE ${name}: $said"; $right++ }
                 } catch {
                     Write-NotJudged "${name}: $_"
@@ -1288,7 +1304,110 @@ function Test-Tones {
             Write-Host '::endgroup::'
         }
     }
-    Write-Host "TONES: $right of $($plans.Count * 2) are the window's 4 s after the dock is out, $judged were judged."
+    Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, $judged were judged."
+    Test-Beside
+}
+# All of Kaleo's pages share one light or dark in WebView2 (KD-478). So a
+# window that comes behind the dock alone, and goes again, may turn the dock
+# and nothing else: the widgets on the desktop and the Settings window beside
+# it look as before. Of their pixels at most $OthersOff % may be another
+# brightness, by more than 40: a clock and a graph go on, a tone does not.
+$OthersOff = 15
+function Get-Greys([int]$Left, [int]$Top, [int]$Right, [int]$Bottom) {
+    $bitmap = Get-ScreenBitmap $Left $Top ($Right - $Left) ($Bottom - $Top)
+    try {
+        $all = for ($y = 0; $y -lt $bitmap.Height; $y += 5) { for ($x = 0; $x -lt $bitmap.Width; $x += 5) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
+    } finally { $bitmap.Dispose() }
+    return , @($all)
+}
+function Get-Off($Before, $After) {
+    if ($Before.Count -ne $After.Count) { return 100 }
+    $off = 0
+    for ($i = 0; $i -lt $Before.Count; $i++) { if ([Math]::Abs($Before[$i] - $After[$i]) -gt 40) { $off++ } }
+    return [int](100 * $off / [Math]::Max(1, $Before.Count))
+}
+function Get-Beside {
+    $settings = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings'))
+    $in = [int](8 * $script:scale)
+    # The widgets of the right column: Settings may lie over the other one.
+    return [pscustomobject]@{
+        Bar = Get-Bar (Get-Margin)
+        Widgets = Get-Greys ([int]($script:far * $script:scale) + $in) ([int](24 * $script:scale) + $in) ([int](($script:far + 164) * $script:scale) - $in) ([int](368 * $script:scale) - $in)
+        Settings = Get-Greys ($settings.Left + $in) ($settings.Top + $in) ([Math]::Min($settings.Right, [int]($script:near * $script:scale)) - $in) ([Math]::Min($settings.Bottom, (Get-DockGlassRect).Top - [int](80 * $script:scale)) - $in)
+    }
+}
+function Test-Beside {
+    $right = 0
+    $judged = 0
+    $plans = @(
+        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
+        @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
+    )
+    foreach ($plan in $plans) {
+        $name = "beside-a-$($plan.Name)-window"
+        $script:state = $name
+        $script:step = 0
+        Write-Host "::group::$name"
+        try {
+            if ($script:hangs) { throw 'a start hung, so nothing was looked at' }
+            Set-StartSettings 'auto'
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            Show-Dock
+            $point = Get-DockEmptyPoint
+            [void](Open-ContextMenu $point.X $point.Y)
+            Invoke-MenuItem 'Settings'
+            Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition {
+                $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
+                $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+            } | Out-Null
+            Start-Sleep -Seconds 2
+            Show-Dock
+            Send-PointerBelowTray
+            Start-Sleep -Seconds 1
+            $before = Get-Beside
+            Save-Picture "$name-1-before"
+            if ([Math]::Abs($before.Bar - $plan.Has) -le $ToneOff) { throw "the bar has $($before.Bar) before the $($plan.Name) window comes, so it has nothing to turn to" }
+            # Its title bar and a line of words show above the dock.
+            $top = (Get-DockGlassRect).Top - [int](60 * $script:scale)
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $title = "Fieldnote below, $($plan.Name)"
+            $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "`"0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)`""
+            Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+            Start-Sleep -Seconds 4
+            if (-not (Test-DockAtRest)) { throw 'the dock did not stay as the window came' }
+            $with = Get-Beside
+            Save-Picture "$name-2-with-it"
+            Close-Words
+            Start-Sleep -Seconds 4
+            if (-not (Test-DockAtRest)) { throw 'the dock did not stay as the window went' }
+            $after = Get-Beside
+            Save-Picture "$name-3-gone"
+            Write-Looks "$name-3-gone"
+            $judged++
+            $off = [ordered]@{
+                'the widgets with it' = Get-Off $before.Widgets $with.Widgets; 'the widgets after it' = Get-Off $before.Widgets $after.Widgets
+                'Settings with it' = Get-Off $before.Settings $with.Settings; 'Settings after it' = Get-Off $before.Settings $after.Settings
+            }
+            $said = "the bar has $($before.Bar) before, $($with.Bar) with the $($plan.Name) window ($($plan.Has)), $($after.Bar) after it; changed: $(($off.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value) %" }) -join ', ')"
+            $faults = @($off.GetEnumerator() | Where-Object Value -gt $OthersOff | ForEach-Object { "$($_.Key) changed by $($_.Value) %, at most $OthersOff" })
+            if ([Math]::Abs($with.Bar - $plan.Has) -gt $ToneOff) { $faults += 'the dock did not take the tone of the window' }
+            if ([Math]::Abs($after.Bar - $before.Bar) -gt $ToneOff) { $faults += 'the dock did not find back to its own tone' }
+            if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478). $said" }
+            else { Write-Host "  BESIDE ${name}: $said"; $right++ }
+        } catch {
+            Write-NotJudged "${name}: $_"
+            Send-Escape
+        } finally {
+            Close-Words
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "BESIDE: with $right of $($plans.Count) windows behind it the dock alone turned, $judged were judged."
 }
 # Edit dock from the dock's menu, three times after each of six fresh
 # starts, closed with Done in between: is it opened every time its row is
