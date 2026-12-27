@@ -438,7 +438,7 @@ describe("Previews", () => {
     expect(tokens).toContain('[data-surface="solid"], [data-surface="solid"] [data-tone] {');
     // Guard and solid swap the fill, solid last so it wins.
     const glass = stylesheet("../styles/glass.css");
-    const guard = glass.indexOf("--kd-glass-fill: var(--kd-glass-guard)");
+    const guard = glass.indexOf("--kd-glass-fill: rgb(from var(--kd-glass-guard)");
     const solid = glass.indexOf("--kd-glass-fill: var(--kd-surface-cover)");
     expect(guard).toBeGreaterThan(0);
     expect(solid).toBeGreaterThan(guard);

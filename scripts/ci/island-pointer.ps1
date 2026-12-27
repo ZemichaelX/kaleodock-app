@@ -68,7 +68,10 @@
 # Island shows two capsules, 6 DIP apart. The gap is not the Island's. The
 # pointer comes onto the left capsule and moves into the middle of the gap
 # (resting on a capsule would open the panel over the gap). All five, page
-# alive and page hung.
+# alive and page hung. Each case starts from the two capsules at rest, and
+# the pointer is on the capsule for less than the 150 ms the app waits
+# before it opens: how long is measured, and a pass that took longer says
+# nothing of the app and is made again, three times in all (KD-491).
 #
 # -Lowered: the dock as a program not run as administrator. It is started
 # with a token Windows itself calls not elevated (the run fails if it does
@@ -471,6 +474,7 @@ function Get-GapPoints($Surface) {
         AwayX = [int][math]::Round($gapX)
         AwayY = $Surface.Bottom + [int][math]::Round(260 * (Get-DisplayScale))
         GapPx = $Surface.Spans[1].Left - $Surface.Spans[0].Right
+        Bottom = $Surface.Bottom
         Points = @([pscustomobject]@{ Name = 'gap'; X = [int][math]::Round($gapX); Y = [int][math]::Round($cy); Dx = 0.0; Dy = 1.0 })
     }
 }
@@ -574,14 +578,18 @@ function Add-Check([string]$Case, [string]$Point, [string]$Action, [string[]]$Pr
     if ($Problems.Count) {
         $failures.Add("$($script:percent)% ${Case}, $Point, ${Action}: $result")
         Write-Host "  FAIL $($script:percent)% ${Case}, $Point, ${Action}: $result"
+        if ($script:steps) { $script:steps | ForEach-Object { Write-Host "      $_" }; Write-Host "      the app's log, in the same clock:" }
         if ($script:checkOffset) { Get-IslandLog $script:checkOffset | ForEach-Object { Write-Host "      $_" } }
     }
 }
 
 # One check: hover (unless `$Hover` is off), move to the point, do the
 # thing, judge what the window behind got. `$RestMs`: how long the pointer
-# rests on the surface first, long enough for the hover level to open.
+# rests on the surface first, long enough for the hover level to open; 0:
+# it only passes over, and the hover level must not open.
 function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover = $true, [int]$RestMs = 500) {
+    $script:steps = $null
+    if ($Hover -and $RestMs -eq 0) { Test-Pass $Case $Set $Point $Action; return }
     Move-Pointer $Set.AwayX $Set.AwayY
     Start-Sleep -Milliseconds 350
     $offset = Get-LogLength
@@ -623,6 +631,82 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
     Add-Check $Case $Point.Name $Action $problems $lines $ms
 }
 
+# How long the pointer may be on the surface before the app opens it
+# (src/island/island-motion.json, "openAfter").
+$openAfterMs = 150
+
+# The two capsules at rest with the pointer away, read anew: the event's
+# minutes change their width as they pass. Nothing if they did not come.
+function Wait-Capsules($Set) {
+    Move-Pointer $Set.AwayX $Set.AwayY
+    $atRest = {
+        $now = Get-Surface $script:logStart
+        $null -ne $now -and $now.Spans.Count -eq 2 -and [math]::Abs($now.Bottom - $Set.Bottom) -le 1
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 3000 -and -not (& $atRest)) { Start-Sleep -Milliseconds 50 }
+    # A panel a click has opened stays until Esc.
+    if (-not (& $atRest)) { [KaleoCi.Inject]::Key(0x1B); Start-Sleep -Milliseconds 1500 }
+    # Longer than the 250 ms after which a hover closes, so nothing is left
+    # of the case before.
+    Start-Sleep -Milliseconds 400
+    if (& $atRest) { return Get-GapPoints (Get-Surface $script:logStart) }
+}
+
+# One check of a pointer that only passes over a capsule on its way to the
+# point. Every step's time is kept, for a check that failed.
+function Test-Pass([string]$Case, $Set, $Point, [string]$Action) {
+    foreach ($try in 1..3) {
+        $now = Wait-Capsules $Set
+        if ($null -eq $now) {
+            Add-Check $Case $Point.Name $Action @('the check itself: the two capsules were not at rest before it') @() -1
+            return
+        }
+        $Set = $now; $Point = $now.Points[0]
+        $offset = $script:checkOffset = Get-LogLength
+        $before = (Get-Events).Count
+        $steps = [Collections.Generic.List[string]]::new()
+        $step = { param([string]$What) $steps.Add("$([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) $What") }
+        $on = [Diagnostics.Stopwatch]::StartNew()
+        & $step 'the pointer goes onto the left capsule'
+        Send-PointerTo ($Set.HoverX - 8) $Set.HoverY
+        Start-Sleep -Milliseconds 15
+        Send-PointerTo $Set.HoverX $Set.HoverY
+        $took = Wait-Log $offset 'island: the pointer is on the surface' $openAfterMs
+        Send-PointerTo $Point.X $Point.Y
+        $onMs = [int]$on.ElapsedMilliseconds
+        & $step "it is in the gap, after $onMs ms at most on the capsule"
+        if ($onMs -lt $openAfterMs) { break }
+        Write-Host "  $($script:percent)% ${Case}, $($Point.Name), ${Action}: try $try had the pointer on the capsule for $onMs ms, and the app opens after ${openAfterMs}: not a pass over it"
+    }
+    if ($onMs -ge $openAfterMs) {
+        Add-Check $Case $Point.Name $Action @("the check itself: three times the pointer was on the capsule for $openAfterMs ms or more ($onMs ms the last time$(if (-not $took) { ', and the sensor never had it' }))") @() -1
+        return
+    }
+    Start-Sleep -Milliseconds 30
+    & $step "the mouse: $Action"
+    $clock = Invoke-Action $Action $Point
+    $ms = -1
+    while ($clock.ElapsedMilliseconds -lt 1000) {
+        if ((Get-Events).Count -gt $before) { $ms = [int]$clock.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 5
+    }
+    Start-Sleep -Milliseconds 400
+    $new = Get-EventsSince $before
+    $log = Read-LogSince $offset
+    $script:steps = $steps
+
+    $problems = @()
+    if (-not $took) { $problems += 'the sensor never had the pointer on the surface (the hover did not start)' }
+    $problems += @(Get-Problems $Action $new.Mouse $Point)
+    if ($Action -eq 'left' -and $ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
+    if ($took -and $log -notmatch 'island: the pointer left the surface') { $problems += 'the log has no "the pointer left the surface"' }
+    if ($log -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
+    if ($new.Keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($new.Keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
+    $script:passMs = [math]::Max($script:passMs, $onMs)
+    Add-Check $Case $Point.Name $Action $problems $new.Mouse $ms
+}
+
 function Test-Points([string]$Case, $Set, $Points, [bool]$Hover = $true, [int]$RestMs = 500) {
     foreach ($point in $Points) {
         foreach ($action in $actions) { Test-Point $Case $Set $point $action $Hover $RestMs }
@@ -635,10 +719,28 @@ function Get-HoveredPoints([long]$LogStart) {
     $compact = Get-Points (Get-Surface $LogStart)
     Move-Pointer $compact.AwayX $compact.AwayY
     Start-Sleep -Milliseconds 350
-    Send-PointerTo ($compact.HoverX - 4) $compact.HoverY
-    Start-Sleep -Milliseconds 50
+    # In as a hand comes, over more than the 4 DIP the app asks of a pointer
+    # that lay where the Island came (KD-419): after the recycle it lay at
+    # this very point, and a shorter way than that opened nothing at 125,
+    # 150 and 175% (job 160662463750).
+    foreach ($back in 16, 8) {
+        Send-PointerTo ($compact.HoverX - [int][math]::Round($back * (Get-DisplayScale))) $compact.HoverY
+        Start-Sleep -Milliseconds 50
+    }
     Send-PointerTo $compact.HoverX $compact.HoverY
-    Start-Sleep -Milliseconds 1200
+    # Read once the hover level is there, however long the page takes: read
+    # too early these are the pill's points, and the one beside the pill's
+    # right end lies on the card's "Turn off". A page with no hover level
+    # keeps the pill's.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $openAfter = $null
+    while ($clock.ElapsedMilliseconds -lt 5000) {
+        $now = Get-Surface $LogStart
+        if ($null -ne $now -and $now.Bottom -gt ($compact.Points[3].Y - $outside) + 8) { $openAfter = $clock.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 20
+    }
+    Note "$($script:percent)%: the hover level is open $(if ($null -eq $openAfter) { 'never (5 s waited)' } else { "$openAfter ms after the pointer came to rest" })"
+    if ($clock.ElapsedMilliseconds -lt 1200) { Start-Sleep -Milliseconds (1200 - $clock.ElapsedMilliseconds) }
     $set = Get-Points (Get-Surface $LogStart)
     Move-Pointer $set.AwayX $set.AwayY
     Start-Sleep -Milliseconds 800
@@ -646,9 +748,9 @@ function Get-HoveredPoints([long]$LogStart) {
 }
 
 # What the app's log says of the Island since `$Offset`, for a check that
-# failed: the last lines, without their dates.
+# failed: the last lines, with their times and without their dates.
 function Get-IslandLog([long]$Offset) {
-    $lines = @((Read-LogSince $Offset) -split "`n" | Where-Object { $_ -match 'island:|toast:|bench' } | ForEach-Object { ($_ -replace '^\S+\s+', '').Trim() })
+    $lines = @((Read-LogSince $Offset) -split "`n" | Where-Object { $_ -match 'island:|toast:|bench' } | ForEach-Object { ($_ -replace '^\S*T(\d\d:\d\d:\d\d\.\d{3})\S*\s+', '$1 ').Trim() })
     if ($lines.Count -gt 30) { $lines = @('...') + @($lines[-30..-1]) }
     return $lines
 }
@@ -1572,13 +1674,16 @@ try {
             if ($Gap) {
                 $set = Get-GapPoints (Get-Surface $logStart)
                 Note "$percent%: the gap is $($set.GapPx) px wide, its middle at $($set.Points[0].X),$($set.Points[0].Y)."
+                $script:passMs = 0
                 Test-Point 'gap at rest' $set $set.Points[0] 'left' $false
                 Test-Points 'gap, page alive' $set $set.Points $true 0
-                Start-Sleep -Seconds 1
+                # At rest before the page hangs: hung, it can close nothing.
+                [void](Wait-Capsules $set)
                 $hang = [Diagnostics.Stopwatch]::StartNew()
                 Send-Bench 'KaleoBenchIslandHang'
                 Start-Sleep -Seconds 1
                 Test-Points 'gap, page hung' $set $set.Points $true 0
+                Note "$percent%: the pointer was on the capsule for $($script:passMs) ms at the longest; the app opens after $openAfterMs."
                 if ($hang.ElapsedMilliseconds -gt 28000) { $failures.Add("$percent% gap, page hung: the checks ran past the hang") }
                 while ($hang.ElapsedMilliseconds -lt 32000) { Start-Sleep -Milliseconds 200 }
                 if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }

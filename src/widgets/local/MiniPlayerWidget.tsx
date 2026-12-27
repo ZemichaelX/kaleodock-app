@@ -86,7 +86,7 @@ function Cover({ view, px }: { view: NowPlayingView | null; px: number }) {
   if (view?.art) return <img className="kl-cover" src={view.art} alt="" width={px} height={px} />;
   return (
     <span className="kl-cover" style={{ width: px, height: px }}>
-      <Glyph name="music" size={20} />
+      {view?.appIcon ? <img src={view.appIcon} alt="" width={px / 2} height={px / 2} /> : <Glyph name="music" size={20} />}
     </span>
   );
 }

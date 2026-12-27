@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::{Background, Screen, Slides, Walls, same};
+use crate::steps::step;
 
 /// How long Windows gets to take a change over. It needs about 300 ms on
 /// GitHub's Windows Server 2025, and says it is done before that.
@@ -166,22 +167,27 @@ impl Walls for WindowsWalls {
             .as_ref()
             .map_or(PCWSTR::null(), |id| PCWSTR(id.as_ptr()));
         // SAFETY: both strings outlive the call; no id means every screen.
-        unsafe { self.0.SetWallpaper(id, &HSTRING::from(file)) }?;
-        came(until(|| Ok(!self.has_slides()? && !self.changing()?))?)
+        step("set", || unsafe {
+            self.0.SetWallpaper(id, &HSTRING::from(file))
+        })?;
+        let named = step("named", || {
+            until(|| Ok(!self.has_slides()? && !self.changing()?))
+        });
+        came(named?)
     }
 
     fn show_colour(&self) -> io::Result<()> {
         // The object has no call for it. This one is documented: an empty
         // name removes the wallpaper.
         // SAFETY: a static, NUL-terminated string that Windows only reads.
-        unsafe {
+        step("set", || unsafe {
             SystemParametersInfoW(
                 SPI_SETDESKWALLPAPER,
                 0,
                 Some(w!("").as_ptr().cast_mut().cast()),
                 SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
             )
-        }?;
+        })?;
         Ok(())
     }
 
@@ -194,7 +200,7 @@ impl Walls for WindowsWalls {
     fn start_slides(&self, slides: &Slides) -> io::Result<()> {
         let list = listed(&slides.items)?;
         // SAFETY: a live list, which the object keeps for itself.
-        unsafe { self.0.SetSlideshow(&list) }?;
+        step("set", || unsafe { self.0.SetSlideshow(&list) })?;
         let options = DESKTOP_SLIDESHOW_OPTIONS(if slides.shuffle {
             DSO_SHUFFLEIMAGES.0
         } else {

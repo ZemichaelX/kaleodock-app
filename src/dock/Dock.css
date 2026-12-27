@@ -8,6 +8,11 @@
   height: 100%;
 }
 
+/* As Kaleo starts: its look or its place isn't known yet (glass/follow.ts). */
+:root[data-waits] .dock-band {
+  visibility: hidden;
+}
+
 .dock {
   position: absolute;
   box-sizing: border-box;
