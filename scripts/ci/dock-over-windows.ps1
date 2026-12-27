@@ -396,8 +396,14 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         } else {
             Assert ($look.Tone -eq $Tone -and $look.Guard -eq '') "$Case`: the window came and the dock is $Tone, as clear as before ($(& $said $look))"
         }
-        $changes = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=[^\n]*")
-        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^.*tone: (\w+), guard: ([^,}]+).*$', '$1 $2' }) -join ', '))"
+        # With the time of each, and of what it was read from: how long the
+        # first of two stood there says whether anybody can see it.
+        $since = Read-LogSince $script:lookAt
+        $changes = [regex]::Matches($since, "[^\n]*glass: the dock's look look=[^\n]*")
+        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^\s*\S*T([\d:]+\.\d{3})\S*.*tone: (\w+), guard: ([^,}]+).*$', '$2 $3 at $1' }) -join ', '))"
+        if ($changes.Count -ne 1) {
+            [regex]::Matches($since, "[^\n]*(dock: read |another window is behind|glass: the dock's look)[^\n]*") | ForEach-Object { Write-Host "  log | $($_.Value.Trim())" }
+        }
         Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
         $script:lookAt = Get-LogLength
         $window | Stop-Process -Force
@@ -674,6 +680,7 @@ function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
         if ($r.Left -gt $glass.Left -or $r.Right -lt $glass.Right) { throw "the check itself: Settings ($($r.Left) to $($r.Right)) has to reach past the dock ($($glass.Left) to $($glass.Right)), and does not" }
         $away = [int](60 * (Get-DisplayScale))
         $behind = $glass.Top - [int](300 * (Get-DisplayScale))
+        Write-Host "  Settings is $($r.Right - $r.Left) by $($r.Bottom - $r.Top), the glass begins at $($glass.Top)"
         if ($away + $r.Bottom - $r.Top -gt $glass.Top) { throw 'the check itself: there is no room for Settings clear of the dock on this screen' }
         $steps = @(
             [pscustomobject]@{ Name = 'dragged clear of it'; Over = $false; Do = { Move-SettingsTo $away } }
@@ -1096,8 +1103,20 @@ try {
     $paleWall = New-PlainWallpaper '#F2F0EA'
     $darkWall = New-PlainWallpaper '#16181D' 'dark'
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    Test-SettingsBehind 'Light' $darkWall
-    Test-SettingsBehind 'Dark' $paleWall
+    # And it has to stand clear above it: the machine's own screen, 1024 by
+    # 768, is too low for that.
+    $wasScreen = Get-DisplayResolution
+    $answer = Set-DisplayResolution 1280 1024
+    Start-Sleep -Seconds 3
+    $now = Get-DisplayResolution
+    Write-Host "  the screen: 1280 x 1024 asked for (Windows answered $answer), $($now.Width) x $($now.Height) now"
+    try {
+        Test-SettingsBehind 'Light' $darkWall
+        Test-SettingsBehind 'Dark' $paleWall
+    } finally {
+        [void](Set-DisplayResolution $wasScreen.Width $wasScreen.Height)
+        Start-Sleep -Seconds 3
+    }
     Set-DockSize 'M'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Over a window without a slide (KD-478), on the light wallpaper and on
@@ -1128,6 +1147,8 @@ try {
         $window = Open-ColourWindow $dark $darkInk
         try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+            # The start on Never above leaves that in the settings.
+            Edit-Settings { param($settings) $settings.dock.hide = 'always' }
             $script:lookAt = Get-LogLength
             $run = Start-Dock $testBuild 'renderer-limit,recycle-now'
             Start-Sleep -Seconds 8
