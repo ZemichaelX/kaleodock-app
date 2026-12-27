@@ -3923,8 +3923,9 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
             # Not where what lies behind isn't known, and not a tenth or so.
             if ($low -and $low[2] -le 3 -and $low[0] -lt $limit -and $worst[9] - $low[0] -ge 0.2 -and $worst[9] -ge $limit) { $seams += [pscustomobject]@{ Name = $one.Name; Contrast = $low[0]; Line = $worst[9]; X = $one.Left + $low[1]; Miss = $low[2] } }
         }
-        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
+        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Left = $one.Left; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
+    if ($null -ne $script:collect) { foreach ($one in $reads) { $script:collect.Add([pscustomobject]@{ Of = $Name; Read = $one }) } }
     # A calendar's days: a single thin 1 has too few pixels to tell by, so a
     # row of them is read as one, by its middle day. One whose own colour is
     # too near its ground stays on its own.
@@ -3944,7 +3945,7 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     if (-not $reads.Count) { Write-NotJudged "FACES ${Name}: none of its $(@($Faces).Count) texts stands out from what is behind it" }
     elseif ($EveryOne -and $unseen.Count) { Write-Wrong "FACES ${Name}: $($unseen -join ', ') can't be told from what is behind it; the others: $(& $say $reads) to 1" }
     elseif ($NoVerdict) { Write-Host "  FACES $said (no blur here, a number and no verdict)" }
-    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
+    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)$(if (-not @($faint | Where-Object { $_.Limit -ne 4.5 -or $_.Contrast -lt 4.3 }).Count) { ' (KD-582, named exception: 4.3 and 4.4)' })" }
     else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
     if ($between.Count) { Write-Host "    to look at, signs and large ones between 3 and 4.5: $(& $say $between)" }
     if ($seams.Count) { Write-Host "    PIECES ${Name}: $($seams.Count) read as a line and not in their worst 8 pixels: $(($seams | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $([Math]::Round($_.Contrast, 1)) at x $($_.X) ($([Math]::Round($_.Line, 1)) as a line, what is behind known to $([Math]::Round($_.Miss, 1)))" }) -join ', ') (no verdict, KD-564)" }
@@ -5266,7 +5267,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
         Switch-DeskIcons $false
         foreach ($page in @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
             $size, $from, $many = $page
-            $name = "$script:state-$size$(if ($page[0] -ne 'S') { "-$($from / $many + 1)" })"
+            $name = "$script:state-$size$(if ($page[0] -ne 'S') { "-$($from / $many + 1)" })$(if ($null -ne $script:collect) { "-at-$script:shift" })"
             $dip = $WidgetDips[$size]
             $across = if ($size -eq 'S') { 8 } else { 4 }
             $kinds = $WidgetKinds[$from..($from + $many - 1)]
@@ -5274,7 +5275,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
             try {
                 Set-StartSettings $tone
                 Set-Widgets (0..($kinds.Count - 1) | ForEach-Object {
-                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + ($dip[0] + 16) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
+                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + $script:shift + ($dip[0] + 16) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
                     })
                 Start-LookDock
                 Start-Sleep -Seconds 6
@@ -5300,13 +5301,13 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
                 Save-Picture $name
                 Save-Without "$name-without" @($title)
                 # On Auto nothing goes against the wallpaper: no panels there.
-                if ($tone -ne 'auto') { Test-PanelSpaces $name $faces }
+                if ($tone -ne 'auto' -and $null -eq $script:collect) { Test-PanelSpaces $name $faces }
                 # Where Kaleo has them: one that had no room lies elsewhere.
                 foreach ($item in (Read-Settings).widgets.items) {
                     $its = @(& $of_it $item)
                     if (-not $its.Count -and $item.kind -eq 'analogClock' -and $size -eq 'S') { $judged++; Write-Host "  $name, analogClock: a dial, it has no text"; continue }
                     if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
-                    Write-Faces "$name, $($item.kind)" $its $name "$name-without"
+                    Write-Faces "$name, $($item.kind)" $its $name "$name-without" -NoVerdict:($null -ne $script:collect)
                     $judged++
                 }
             } catch { Write-NotJudged "${name}: $_" }
@@ -6180,6 +6181,46 @@ function Test-MoreTexts {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "MORE TEXTS: $cells of $of cells were judged: the dock's lines, four widgets in S and the closed Island."
+}
+# KD-582: a word's figure moves by up to 1.1 with where its strokes fall on
+# the screen's pixels. So every text of the widgets is drawn at four places, a
+# quarter of a pixel apart, and the middle of the four counts (KD Tester,
+# 2026-12-27): under 4.3 is red, 4.3 and 4.4 are a named exception.
+function Test-WordsFourTimes {
+    $script:collect = [Collections.Generic.List[object]]::new()
+    try {
+        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes }
+        $all = foreach ($one in $script:collect) {
+            if ($one.Of -notmatch '^(.*)-at-(\d), (\w+)$') { continue }
+            $page, $at, $kind = $Matches[1], [int]$Matches[2], $Matches[3]
+            [pscustomobject]@{ Key = "$page|$kind|$($one.Read.Name -replace '\d', '#')|$($one.Read.Top)"; At = $at; Page = $page; Kind = $kind; Read = $one.Read }
+        }
+        # Two of a name in one row, a calendar's letters: by their turn.
+        $all = foreach ($same in $all | Group-Object Key, At) {
+            $turn = 0
+            foreach ($one in $same.Group | Sort-Object { $_.Read.Left }) { $one.Key += "|$turn"; $turn++; $one }
+        }
+        $words = 0; $named = 0; $faint = 0; $few = 0
+        foreach ($group in $all | Group-Object Key) {
+            $words++
+            $its = @($group.Group | Sort-Object { $_.Read.Contrast })
+            $first = $its[0]
+            $limit = $first.Read.Limit
+            if ($first.Read.Contrast -ge $limit) { continue }
+            $figures = ($group.Group | Sort-Object At | ForEach-Object { $_.Read.Contrast }) -join ', '
+            $said = "WORD $($first.Page), $($first.Kind), '$($first.Read.Name.Substring(0, [Math]::Min(28, $first.Read.Name.Length)))': $figures at $($its.Count) places, $(($group.Group | ForEach-Object { $_.Read.Own } | Measure-Object -Average).Average.ToString('0.0')) by its own colour"
+            if ($its.Count -ne 4) {
+                $few++
+                if ($first.Read.Contrast -lt [Math]::Min(4.3, $limit)) { Write-NotJudged "${said}: not drawn at four places (KD-582)" } else { Write-Host "  $said, not drawn at four places" }
+                continue
+            }
+            $middle = [Math]::Round(($its[1].Read.Contrast + $its[2].Read.Contrast) / 2, 2)
+            if ($middle -ge $limit) { Write-Host "  $said; the middle is $middle and reads" }
+            elseif ($limit -eq 4.5 -and $middle -ge 4.3) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
+            else { $faint++; Write-Wrong "$said; the middle is $middle (limit $limit, KD-582)" }
+        }
+        Write-Host "WORDS AT FOUR PLACES: $words texts; faint $faint, named exceptions $named, under their limit once and not drawn four times $few."
+    } finally { $script:collect = $null; $script:shift = 0 }
 }
 # KD-582: 'Memory' was read as 3.7 where 'Focus' beside it, with the same ink
 # on the same ground, passed. The same words here at four places a quarter of
@@ -7600,6 +7641,7 @@ try {
         Test-LateIcons
     } elseif ($WordPlaces) {
         Test-WordPlaces
+        Test-WordsFourTimes
     } elseif ($WidgetCases) {
         Test-WidgetCases
     } elseif ($WidgetCpu) {
