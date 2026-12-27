@@ -2350,3 +2350,5 @@ The Windows jobs go on.
 **12:56: KD-482 PASSED on test Windows for 8f734e87** (job 161068410147, log read): 14 of 15 widget cases, among them Win+M twenty-two times, no widget over a window as they come back; the same job was red on every earlier build. Win+comma NOT JUDGED as known. No stall.
 
 **12:58: KD-548's mend, [#525](https://github.com/ZemichaelX/kaleodock-app/pull/525) c837237d (on #524), read, its before and after picture opened, no fault found.** Accents behind words in Light aim at 6.0, in all eight Scenes; Game stays red, Create pink. A drawing, not Windows. For tonight's build with #520, KD-549 and lane 4's head; the build starts at 18:00 with what is read by then.
+
+**13:04: full screen on 8f734e87 green** (161068410123, log read): 15 of 15 and 4 of 4, every fault put back was caught, no stall; the second screen NOT JUDGED as known. **#524's own Checks (161063867553):** only the 17 known lines are red, all Rust and page tests green. KD-538 is a draft, #526, for after launch.
