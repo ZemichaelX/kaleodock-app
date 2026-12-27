@@ -2108,7 +2108,9 @@ function Get-Faces([string]$Title) {
     # said to a screen reader and not drawn (the Island's pill).
     foreach ($one in $all) {
         $holds = @($all | Where-Object { $_ -ne $one -and $_.Left -ge $one.Left -and $_.Right -le $one.Right -and $_.Top -ge $one.Top -and $_.Bottom -le $one.Bottom }).Count
-        if ($one.Kind -ne 'Text' -or $holds -lt 2) { $one }
+        # The Island's song is a button too: its texts lie in it.
+        $spoken = $one.Kind -eq 'Text' -or $one.Name -match '^Music, '
+        if (-not $spoken -or $holds -lt 2) { $one }
     }
 }
 function Get-AllFaces([string]$Title) {
@@ -2947,14 +2949,26 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
                 $island = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
                 [void][KaleoCi.Native]::ShowWindow($island, 0)
                 Start-Sleep -Seconds 1
-                $faces = @(Get-Faces $title)
+                # Windows is told of a page's texts only once it has asked, and
+                # with many widgets it takes a while: until each has said one.
+                $of_it = {
+                    param($item)
+                    $left = $item.x * $script:scale
+                    $top = $item.y * $script:scale
+                    $faces | Where-Object { $_.Left -ge $left - 2 -and $_.Top -ge $top - 2 -and $_.Right -le $left + $dip[0] * $script:scale + 2 -and $_.Bottom -le $top + $dip[1] * $script:scale + 2 }
+                }
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                do {
+                    $faces = @(Get-Faces $title)
+                    $silent = @((Read-Settings).widgets.items | Where-Object { -not @(& $of_it $_).Count })
+                    if ($silent.Count) { Start-Sleep -Milliseconds 700 }
+                } while ($silent.Count -and $watch.Elapsed.TotalSeconds -lt 20)
+                Write-Host "  ${name}: $($faces.Count) texts and buttons after $([int]$watch.Elapsed.TotalMilliseconds) ms, $($silent.Count) widgets without one"
                 Save-Picture $name
                 Save-Without "$name-without" @($title)
                 # Where Kaleo has them: one that had no room lies elsewhere.
                 foreach ($item in (Read-Settings).widgets.items) {
-                    $left = $item.x * $script:scale
-                    $top = $item.y * $script:scale
-                    $its = @($faces | Where-Object { $_.Left -ge $left - 2 -and $_.Top -ge $top - 2 -and $_.Right -le $left + $dip[0] * $script:scale + 2 -and $_.Bottom -le $top + $dip[1] * $script:scale + 2 })
+                    $its = @(& $of_it $item)
                     if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
                     Write-Faces "$name, $($item.kind)" $its $name "$name-without"
                     $judged++
@@ -3241,6 +3255,13 @@ function Write-Surfaces([string]$Name) {
     [void](Test-StartSquare $Name $Name)
     if ($widgets.Count) { Write-Faces "$Name, its widgets" $widgets $Name "$Name-without" }
     if ($island.Count) { Write-Faces "$Name, the closed Island" $island $Name "$Name-without" }
+    # The song's moving bars are a sign with no name of their own: the last 42
+    # DIP of the pill, when it holds the song alone.
+    $song = @(try { Get-AllFaces 'Kaleo Dock Island' } catch { }) | Where-Object { $_.Name -match '^Music, .*playing$' } | Select-Object -First 1
+    if ($song) {
+        $bars = [pscustomobject]@{ Name = 'the moving bars'; Kind = 'Button'; Left = [int]($song.Right - 42 * $script:scale); Top = $song.Top; Right = $song.Right; Bottom = $song.Bottom }
+        Write-Faces "$Name, the closed Island's bars" @($bars) $Name "$Name-without"
+    }
 }
 # A wallpaper of two flat colours with its edge at $X, or of one.
 function Set-FlatPaper([string]$Name, [string]$Left, [string]$Right, [int]$X) {
