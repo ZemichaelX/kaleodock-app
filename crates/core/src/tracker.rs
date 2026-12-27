@@ -124,10 +124,16 @@ pub enum Drift {
     Gone(u64),
 }
 
+/// How many windows without a button on the taskbar are remembered as used.
+const OTHERS: usize = 16;
+
 #[derive(Debug, Default)]
 pub struct Tracker {
     /// Oldest first.
     windows: Vec<Tracked>,
+    /// Those that were in front and have no button on the taskbar, and when,
+    /// as [`Tracked::used`]: the switcher lists some of them (KD-458).
+    others: Vec<(u64, u64)>,
     front: Option<Front>,
     /// The last window of another program that had the keyboard: where the
     /// keyboard goes back to from the dock.
@@ -201,6 +207,7 @@ impl Tracker {
             known.minimized = seen.minimized;
             return changed;
         }
+        self.others.retain(|(other, _)| *other != seen.id);
         let used = if self.front == Some(Front::Window(seen.id)) {
             self.tick()
         } else {
@@ -258,9 +265,15 @@ impl Tracker {
             self.last_window = Some(id);
             self.own_window = None;
             let used = self.tick();
+            self.others.retain(|(other, _)| *other != id);
             if let Some(window) = self.find_mut(id) {
                 window.used = used;
                 changed |= std::mem::take(&mut window.attention);
+            } else {
+                if self.others.len() == OTHERS {
+                    self.others.remove(0);
+                }
+                self.others.push((id, used));
             }
         }
         changed
@@ -289,6 +302,26 @@ impl Tracker {
         };
         self.find_mut(id)
             .is_some_and(|window| std::mem::take(&mut window.attention))
+    }
+
+    /// How often a window came to the front so far: [`Self::last_used`] is
+    /// as it was while this stays the same.
+    #[must_use]
+    pub fn uses(&self) -> u64 {
+        self.clock
+    }
+
+    /// The windows that have been in front since the dock started, the one
+    /// used last first, with those that have no button on the taskbar.
+    #[must_use]
+    pub fn last_used(&self) -> Vec<u64> {
+        let tracked = self.windows.iter().map(|window| (window.id, window.used));
+        let mut used: Vec<(u64, u64)> = tracked
+            .chain(self.others.iter().copied())
+            .filter(|(_, used)| *used > 0)
+            .collect();
+        used.sort_by_key(|(_, used)| std::cmp::Reverse(*used));
+        used.into_iter().map(|(id, _)| id).collect()
     }
 
     fn tick(&mut self) -> u64 {
@@ -747,6 +780,48 @@ mod tests {
         tracker.upsert(seen(3));
         assert_eq!(tracker.shown_front(), Some(3));
         assert!(tracker.windows()[0].used > 0);
+    }
+
+    #[test]
+    fn the_window_used_last_is_first() {
+        let mut tracker = Tracker::default();
+        for id in 1..=4 {
+            tracker.upsert(seen(id));
+        }
+        assert!(tracker.last_used().is_empty());
+        for id in [1, 2, 3, 1] {
+            tracker.set_front(Front::Window(id));
+        }
+        // The dock having the keyboard is no use of a window.
+        let uses = tracker.uses();
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.uses(), uses);
+        // Never in front: 4 isn't in it.
+        assert_eq!(tracker.last_used(), [1, 3, 2]);
+        tracker.remove(3);
+        assert_eq!(tracker.last_used(), [1, 2]);
+    }
+
+    #[test]
+    fn a_window_without_a_button_keeps_its_place_by_last_use() {
+        // A dialog with a hidden owner (9) between two apps (KD-458).
+        let mut tracker = Tracker::default();
+        tracker.upsert(seen(1));
+        tracker.upsert(seen(2));
+        for id in [1, 9, 2] {
+            tracker.set_front(Front::Window(id));
+        }
+        assert_eq!(tracker.last_used(), [2, 9, 1]);
+        tracker.set_front(Front::Window(9));
+        assert_eq!(tracker.last_used(), [9, 2, 1]);
+        // With a button after all, it is in it once.
+        tracker.upsert(seen(9));
+        assert_eq!(tracker.last_used(), [9, 2, 1]);
+        // Not for ever: the last ones only.
+        for id in 100..200 {
+            tracker.set_front(Front::Window(id));
+        }
+        assert_eq!(tracker.last_used().len(), 3 + OTHERS);
     }
 
     #[test]

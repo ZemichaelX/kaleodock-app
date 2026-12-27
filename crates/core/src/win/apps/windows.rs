@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -16,9 +16,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
@@ -125,7 +126,7 @@ fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
     ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
 }
 
-fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
         return false;
@@ -152,6 +153,32 @@ pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
             && !is_shell_pane(&class_name(*hwnd))
     });
     windows
+}
+
+/// Whether `hwnd` is a layered window blended at nothing: all of it is
+/// clear, and there is nothing of it to be under (KD-419, the Island's
+/// rule only). One that draws its own alpha per pixel can't be asked, and
+/// counts as something to see.
+pub fn wholly_clear(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    let mut key = COLORREF::default();
+    let mut alpha = u8::MAX;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    // SAFETY: valid out-pointers for the call, which fails for a window
+    // with an alpha of its own per pixel.
+    let read = unsafe {
+        GetLayeredWindowAttributes(
+            hwnd,
+            Some(&raw mut key),
+            Some(&raw mut alpha),
+            Some(&raw mut flags),
+        )
+    };
+    read.is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
 }
 
 /// Whether a top-level window of this class is a pane Windows opens over the
@@ -239,7 +266,9 @@ fn is_top_level(hwnd: HWND) -> bool {
     root == hwnd
 }
 
-fn is_minimized(hwnd: HWND) -> bool {
+/// Whether the window is minimised now.
+#[must_use]
+pub fn is_minimized(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle.
     unsafe { IsIconic(hwnd) }.as_bool()
 }
@@ -326,6 +355,40 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
         // its core window is on its own only while starting or suspended.
             | "Windows.UI.Core.CoreWindow"
     )
+}
+
+/// The title of a dialog no window on the screen owns, which the taskbar has
+/// no button for and Windows' own Alt+Tab lists
+/// ([`crate::alt_tab::stands_alone`]). `None` for any other window.
+pub fn lone_dialog(hwnd: HWND, own_pid: u32) -> Option<String> {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return None;
+    }
+    let owner = |hwnd: HWND| {
+        // SAFETY: as above.
+        unsafe { GetWindow(hwnd, GW_OWNER) }
+            .ok()
+            .filter(|owner| !owner.is_invalid())
+    };
+    // Windows doesn't let owners go round; a handle used again meanwhile
+    // could, so not for ever.
+    let owners = std::iter::successors(owner(hwnd), |hwnd| owner(*hwnd)).take(16);
+    // SAFETY: as above.
+    let shown = owners.map(|owner| unsafe { IsWindowVisible(owner) }.as_bool());
+    if !crate::alt_tab::stands_alone(shown) || is_cloaked(hwnd) || !is_top_level(hwnd) {
+        return None;
+    }
+    // SAFETY: as above.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    // Extended styles live in the low 32 bits.
+    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || window_pid(hwnd) == own_pid {
+        return None;
+    }
+    let title = window_text(hwnd);
+    let title = title.trim();
+    (!title.is_empty()).then(|| title.to_owned())
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {
@@ -481,6 +544,11 @@ impl Drop for Process {
         // SAFETY: the handle came from OpenProcess and is closed only here.
         let _ = unsafe { CloseHandle(self.0) };
     }
+}
+
+/// The program of a process.
+pub fn program_of(pid: u32) -> Option<PathBuf> {
+    process_identity(pid).0
 }
 
 /// A process's program path and, for a packaged (Store) app, its AUMID.
