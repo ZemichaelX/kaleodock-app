@@ -2677,3 +2677,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-570, the "before"** (52122848548, job 161171522746): red in 12 of 12 cells. Closed a second shape covers 37 to 46 % of the glass beside the words, hovered 79 %, open only the pill round "Live now". The icons' names were not right behind the lines in this run (the script's fault, runs again as 52124572892).
 - The open Island's own tiles are nearly solid on the bare desktop too. That is how they are drawn, not KD-570; put to the core chat.
 - Tonight's branch: 3e1b4f959eee404f54db812f2d3b431c42810410 = 573a1fc1 + KD-568 + KD-572. KD-572's Checks red only with KD-547's 16 lines, log read. KD-571 is missing.
+
+**17:51: the last two desktop jobs of the second build, logs read, pictures opened.**
+- **In the way** (161162822224): 935 passed, 30 failed, 28 judged nothing; 928, 27 and 28 on the first build. Set side by side: 26 lines are the same known cases, one is gone (patch-half-dark-light). Four are new, "every text has a patch" over half a window, flat and busy, both tones: the check asks the old rule. In the four pictures a sign has a patch where the window's words lie behind it, none over bare wallpaper, the clock one on its icon name, and every text reads. That is KD-563 as ordered.
+- One UI stall of 1106 ms there, as Settings was under test, inside WebView2; none in the run before. Watched: seen again on tonight's build in this job, it is a finding.
+- **Island pointer** (161162822288): steps aside 38 of 38, look 54 of 55, the one red is the check's own (license window, mended in 573a1fc1). No stall. 50 pictures.
+- **KD-570 is wider than thought:** the pill gets its whole inner shape also where NO icon lies behind it. Firefox stands about 10 px beside the pill, its name lower, behind the pill is bare wallpaper; filled in 4 of 4 such pictures, light and dark. An icon near the Island is enough. Likely what the owner saw. To lane 4 (ask per line of text for the real letters or picture) and lane 3 (a cell for it).
+- All jobs of 52111342609 are read. No pass, because of KD-571 and KD-570.
