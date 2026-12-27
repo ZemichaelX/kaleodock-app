@@ -988,7 +988,7 @@ function Test-PatchStarts {
     foreach ($order in $same.Keys) { Write-Host "PATCH STARTS, ${order}: after $($same[$order]) of 5 starts the bar has the colours it keeps, $($judged[$order]) were judged." }
 }
 function Write-Patches([long]$Since) {
-    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the dock's look)|dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the patches' colours|the dock's look)|dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
 }
 
 # A Scene with all of Kaleo on the desktop's icons and names.
