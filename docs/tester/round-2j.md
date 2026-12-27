@@ -2473,3 +2473,13 @@ The Windows jobs go on.
 - **KD-562, new (S4, lane 2, after launch):** when a window comes, the soft patches under Start, search, song and timer keep the old place's colour for up to 1.3 s. The words read.
 - **KD-560, cause found by lane 2:** the page draws the dock before it knows its place. Mend: it waits for that too, one second at most. May join the second build if read by 16:30.
 - **Second build's head d0a5efd1 (KD-448): its own Checks 161108489178 show only KD-547's 16 known lines.**
+
+**15:09: the start check on the build of 289b4cc5 (52104934289): log read, films, starts and panels opened by me.** A desk with 111 icons.
+- **Five of five starts answered for 60 s**, with a Scene change and two hovers on the Island. Nothing hangs.
+- **KD-550: STILL FAILING, my word of this afternoon is taken back.** In 4 of 6 starts over a window the apps' icons come 736 to 1718 ms after the dock's time, one by one, with empty places. Windows took 2.2 to 3.5 s to give 11 icons on this busy machine, 0.2 to 1.2 s in the ten starts, which ran on an empty desk. They are read in the background until the page asks. With lane 2; the ten starts run on the full desk from now on.
+- In the two starts in which the dock waited its whole second everything came at once, and Windows' taskbar stood until then. No fault; lane 2 lets the dock wait for its icons too.
+- **KD-525:** tone right in 6 of 6. Texts later than 150 ms in 2 of 6 (162 and 203), that is KD-560.
+- **KD-553: right on test Windows.** Nothing lost in 18 starts, 50 presses and 7 panels.
+- **Panels: 6 of 7 within 200 ms, Edit dock 242** (167 on 8f734e87), measured once. Lane 3 measures it three more times.
+- KD-511 red as known.
+- **KD-560's mend, [#531](https://github.com/ZemichaelX/kaleodock-app/pull/531) 100b43a9: read, right as read.** The dock shows itself once it knows its place, after one second at the latest. Its Checks still run.
