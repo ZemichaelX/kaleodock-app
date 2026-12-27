@@ -3248,3 +3248,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **01:42: In the way read on the morning build** (161356138776, log read by me): 999 right, 12 red, 28 judged nothing, no stall. Eleven are the known ones (KD-566 twice, KD-535 twice, KD-509 three times, KD-580 twice, KD-534 twice). The twelfth is a hair: Dark picked, the edge of a half dark, half light wallpaper under the clock, an icon's name behind it, 1.31 where 1.3 is the most; the clock itself has 12.72. The trial had 1.29. I put it to KD-580, after launch; in the picture the clock reads and no name can be made out.
 - **Scene wallpaper green** (45 of 45, log read by me). Of run 52172500922 only Island pointer is left.
+
+**01:45: KD-463 is real, on the finished morning installer** (run 52182344160, lane 2's Win+D cases, sha256 of the file checked; log and pictures read by me). A borderless window over the whole screen that Windows doesn't minimise, Win+D: the desktop is up and there is **no dock and no taskbar, 7 of 7**, still none after 20 s.
+- It ends with Win+D again, the Windows key, the dock's own keys, or when the window ends (dock back in 1 to 19 ms). It doesn't end with the pointer at the edge, a click on the desktop or on a widget.
+- A video in full screen in Edge is right, 7 of 7: Windows minimises it. A window that is always on top: NOT JUDGED, Windows leaves it over the desktop. No real game tried. Not new in this build by the code; the second build (4ca2e367) not run.
+- **S2, a launch cell in my eyes: "Never leave the user without a taskbar".** For the core chat. Meanwhile a candidate is prepared: 56523ccd + KD-510's ink (434babc3) + #463, a test build until the core chat decides; #463 has never run on Windows.
