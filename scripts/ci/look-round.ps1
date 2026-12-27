@@ -1151,12 +1151,14 @@ function Test-Panels {
     }
     Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms."
 }
-# Edit dock from the dock's menu, three times after each of four fresh
+# Edit dock from the dock's menu, three times after each of six fresh
 # starts, closed with Done in between: is it opened every time its row is
 # pressed? The first of a start takes longer (KD-487), so the times are
 # printed and not judged. Red: the press was heard as "Edit dock" (choice
 # 20, src-tauri/src/menu.rs) and no panel came, or the menu closed without a
-# choice although its page had that row under the pointer.
+# choice although its page had that row under the pointer. Its picture is
+# taken when it is there and once more when it has faded in, over windows
+# full of words too: KD Tester judges whether it reads.
 function Test-EditDock {
     $title = 'Kaleo Dock Edit dock'
     $came = 0
@@ -1166,17 +1168,21 @@ function Test-EditDock {
         @{ Name = '2-dock-always-there'; Hide = 'never' }
         @{ Name = '3-over-an-app-window'; Hide = 'never'; Window = $true }
         @{ Name = '4-dock-hides-always'; Hide = 'always' }
+        @{ Name = '5-over-a-dark-window'; Hide = 'never'; Dark = $true }
+        @{ Name = '6-dark-over-a-light-window'; Hide = 'never'; Window = $true; Tone = 'dark' }
     )
     foreach ($start in $starts) {
         $script:state = "edit-$($start.Name)"
         $script:step = 0
         Write-Host "::group::$script:state"
         try {
-            Set-StartSettings 'light'
+            $itsTone = if ($start.Tone) { $start.Tone } else { 'light' }
+            Set-StartSettings $itsTone
             Edit-Settings { param($settings) $settings.dock.hide = $start.Hide }
-            [KaleoCi.Walls]::Set($script:own.light, 4)
+            [KaleoCi.Walls]::Set($script:own[$itsTone], 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             if ($start.Window) { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' }
+            if ($start.Dark) { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' }
             Start-LookDock
             Start-Sleep -Seconds 8
             foreach ($n in 1..3) {
@@ -1203,6 +1209,8 @@ function Test-EditDock {
                     Write-Host "  EDIT DOCK ${name}: on screen $ms ms after the choice; $had"
                     $came++
                     Save-Picture "$script:state-$n"
+                    Start-Sleep -Milliseconds 1200
+                    Save-Picture "$script:state-$n-open"
                 } elseif ($choice.Success -and [int]$choice.Groups[1].Value -eq 20) { Write-Wrong "${name}: 'Edit dock' was chosen and no panel came within 5 s" }
                 elseif ($choice.Success) { Write-NotJudged "${name}: the press chose row $($choice.Groups[1].Value); $had" }
                 elseif ($said -match 'menus: closed' -and $row.On) { Write-Wrong "${name}: the menu closed without a choice, and $had" }
