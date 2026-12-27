@@ -220,7 +220,8 @@ fn serve(from: &Receiver<Ask>) {
                     let told = CHANGE.get().is_none();
                     // Nothing to say where it was asked for nothing: a Scene
                     // in a build with no wallpapers.
-                    if told || asked_windows(&steps) {
+                    let shown = told || asked_windows(&steps);
+                    if shown {
                         info!(
                             what = kind,
                             ms = windows_ms,
@@ -228,6 +229,11 @@ fn serve(from: &Receiver<Ask>) {
                         );
                     }
                     if !told {
+                        // The ink is looked at either way, and a change that
+                        // was none has no steps to tell (KD-483).
+                        if !shown {
+                            CHANGE.set(None);
+                        }
                         say_it_is_up(steps);
                     }
                 }

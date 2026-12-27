@@ -797,9 +797,12 @@ Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
 
 # The copy is as sharp as the file: the same fine picture given to Windows
 # as the file and as its copy, on a screen of 1920 x 1200 like the owner's,
-# one part of the desktop 1:1 in the log for each. Judged by how much its
-# neighbours differ, and looked at by a person. The installer's own Chill
-# where there is one, else a made-up one of thin lines and small words.
+# or of 1920 x 1080 where the machine refuses that, one part of the desktop
+# 1:1 in the log for each. Judged by how much its neighbours differ, on a
+# made-up picture of thin lines and small words: a smooth one differs as
+# little when its copy is too small. A copy made too small on purpose has to
+# fail the same check. The installer's own Chill, where there is one, is
+# there too, to be looked at by a person.
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives -TypeDefinition @'
 using System;
 using System.Drawing;
@@ -854,7 +857,9 @@ function Save-Part([string]$File, [string]$Name) {
     [KaleoCi.Walls]::Set($File, 4)
     Wait-Until -TimeoutMs 15000 -What $Name -Condition { [KaleoCi.Walls]::File() -eq $File } | Out-Null
     Start-Sleep -Seconds 3
-    $part = Get-ScreenBitmap 1100 300 480 300
+    # Inside the screen that is really there: nothing beyond it is drawn.
+    $screen = Get-DisplayResolution
+    $part = Get-ScreenBitmap ([Math]::Min(1100, $screen.Width - 480)) ([Math]::Min(300, $screen.Height - 300)) 480 300
     try {
         $path = Join-Path $OutDir "$Name.png"
         $part.Save($path, [Drawing.Imaging.ImageFormat]::Png)
@@ -866,18 +871,39 @@ function Save-Part([string]$File, [string]$Name) {
         return [KaleoCi.Fine]::Steps($part)
     } finally { $part.Dispose() }
 }
-Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
+# $From at two thirds of its width and height.
+function New-TooSmall([string]$From, [string]$To) {
+    $picture = [Drawing.Image]::FromFile($From)
+    try {
+        $small = [Drawing.Bitmap]::new([int]($picture.Width * 2 / 3), [int]($picture.Height * 2 / 3))
+        $drawing = [Drawing.Graphics]::FromImage($small)
+        try {
+            $drawing.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $drawing.DrawImage($picture, 0, 0, $small.Width, $small.Height)
+            $small.Save($To, [Drawing.Imaging.ImageFormat]::Jpeg)
+        } finally { $drawing.Dispose(); $small.Dispose() }
+    } finally { $picture.Dispose() }
+}
+# Whether a copy whose neighbours differ by $Copy is as sharp as the file.
+function Test-Sharp([double]$File, [double]$Copy) { $Copy -ge 0.9 * $File }
+Record 'KD-444 the copy is as sharp as the file' {
     $screen = Get-DisplayResolution
     try {
-        $answer = Set-DisplayResolution 1920 1200
-        $now = Get-DisplayResolution
-        Write-Host "  the screen is $($now.Width) x $($now.Height), was $($screen.Width) x $($screen.Height), Windows answered $answer"
+        foreach ($high in 1200, 1080) {
+            $answer = Set-DisplayResolution 1920 $high
+            $now = Get-DisplayResolution
+            Write-Host "  asked for 1920 x $high, Windows answered $answer`: the screen is $($now.Width) x $($now.Height), was $($screen.Width) x $($screen.Height)"
+            $given = $now.Width -eq 1920 -and $now.Height -eq $high
+            if ($given) { break }
+        }
         $fine = Join-Path $Mine 'fine.jpg'
+        New-FinePicture $fine
         if ($real) {
             foreach ($one in Get-ChildItem $library -Filter '*-5120x2880.jpg') { Write-Host "  $($one.Name): progressive $(Test-Progressive $one.FullName)" }
-            Copy-Item $real[0].FullName $fine -Force
-        } else { New-FinePicture $fine }
-        Write-Host "  the picture is $(if ($real) { $real[0].Name } else { 'a made-up one' })"
+            # Code's place in the test library, for this case alone.
+            $BigDark = Join-Path $Mine 'real.jpg'
+            Copy-Item $real[0].FullName $BigDark -Force
+        }
         Use-BigInLibrary $fine
         Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
         $at = Get-LogLength
@@ -892,13 +918,26 @@ Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
         $small = Join-Path $Mine 'fine-copy.jpg'
         Copy-Item $copy[0].FullName $small -Force
         Stop-Dock $script:Dock $run.Process
+        if (-not $given) { Skip-Case "this machine gives neither 1920 x 1200 nor 1920 x 1080, the screen is $($now.Width) x $($now.Height)"; return }
         Hide-Windows
         $one = Save-Part $fine 'wallpaper-the-file'
         $other = Save-Part $small 'wallpaper-its-copy'
-        Write-Host ('  {0}: the mean step between neighbours is {1:N2} with the file, {2:N2} with the copy' -f $copy[0].Name, $one, $other)
+        $wrong = Join-Path $Mine 'fine-too-small.jpg'
+        New-TooSmall $small $wrong
+        $less = Save-Part $wrong 'wallpaper-too-small'
+        Write-Host ('  on a screen of {0} x {1}, {2}: the mean step between neighbours is {3:N2} with the file, {4:N2} with the copy, {5:N2} with a copy made too small on purpose' -f $now.Width, $now.Height, $copy[0].Name, $one, $other, $less)
+        if ($real) {
+            $theirs = @(Get-ChildItem $Sized -Filter 'code-01-test-1-*.jpg')
+            Assert ($theirs.Count -eq 1) "the installer's own should have one copy, there are $($theirs.Name -join ', ')"
+            $realSmall = Join-Path $Mine 'real-copy.jpg'
+            Copy-Item $theirs[0].FullName $realSmall -Force
+            $realFile = Save-Part $BigDark 'wallpaper-the-real-file'
+            $realCopy = Save-Part $realSmall 'wallpaper-the-real-copy'
+            Write-Host ('  {0}, to be looked at: {1:N2} with the file, {2:N2} with the copy' -f $real[0].Name, $realFile, $realCopy)
+        }
         Assert ($one -gt 2) 'the part should show the picture, it has hardly any detail'
-        Assert ($other -ge 0.9 * $one) 'the copy should be as sharp as the file'
-        if ($now.Width -ne 1920 -or $now.Height -ne 1200) { Skip-Case "the screen is $($now.Width) x $($now.Height), not 1920 x 1200" }
+        Assert (-not (Test-Sharp $one $less)) 'this check should see a copy that is too small, and does not'
+        Assert (Test-Sharp $one $other) 'the copy should be as sharp as the file'
     } finally {
         [void](Set-DisplayResolution $screen.Width $screen.Height)
         [KaleoCi.Walls]::Set($Own, $Fit)
@@ -1445,7 +1484,13 @@ Record 'A Scene that comes under a full-screen app does not use the question up'
         Wait-Until -TimeoutMs 30000 -What 'the question to wait' -Condition { (Read-LogSince $at) -match 'wallpapers: a full-screen app is in front; the question waits' } | Out-Null
         Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the screen'
         Assert ((Get-Questions $at) -eq 0) 'nothing should be asked behind it'
+        Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys given back to the full-screen app' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1 .*hold=false' } | Out-Null
+        $closes = Get-LogLength
     } finally { Stop-FullWindow $full }
+    # Kaleo has its keys back only once it knows that the app is gone. One
+    # pressed before that isn't Kaleo's (red once in two, run 51997978748).
+    Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys held again' -Condition { (Read-LogSince $closes) -match 'scenes: Alt\+1 .*hold=true' } | Out-Null
+    [regex]::Matches([string](Read-LogSince $at), '(?m)^.*(?:a full-screen app opened or closed|scenes: Alt\+1 ).*$') | ForEach-Object { Write-Host "  $($_.Value.Trim())" }
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
     # That was its second time: it only waits in Settings now.
