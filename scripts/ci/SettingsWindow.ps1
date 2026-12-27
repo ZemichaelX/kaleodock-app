@@ -84,7 +84,12 @@ function Open-FromDockMenu([string]$Name, [string]$Title) {
         if ($script:ownWindow -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($script:ownWindow)) { return $false }
         # Clipped to nothing until its page has drawn: a click goes past it.
         $r = Get-WindowRect $script:ownWindow
-        (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))) -eq $script:ownWindow
+        # Where it was minimised behind the dock its middle can lie under the
+        # dock, and a click there is the dock's: a point above the glass then.
+        $low = $r.Bottom
+        $glass = Get-DockGlassRect
+        if ($null -ne $glass -and $glass.Top -gt $r.Top + 40 -and $glass.Top -lt $r.Bottom) { $low = $glass.Top }
+        (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $low) / 2))) -eq $script:ownWindow
     } | Out-Null
     Start-Sleep -Milliseconds 600
     return $script:ownWindow
