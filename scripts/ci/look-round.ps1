@@ -1390,10 +1390,11 @@ function Test-NameAfterWindow([string]$Tone) {
 # still there, and if it stays, does it read? The dock never hides here, and
 # the window is not in full size, or it would end above the dock.
 # KD-566: for how long the dock's texts can't be read when a window of the
-# other tone comes behind it: from the first picture that has the page as it
-# stays, to the first one in which each of them reads. No limit yet, so it is
-# told and not judged (KD Tester, 2026-12-27). $From: the film's first line on
-# the screen; $Dark: the page is dark, so the letters end up light.
+# other tone comes behind it. The core chat for the owner, 2026-12-27: "500 ms
+# from the moment the window stands still behind the dock until every text
+# reads, one change of tone, no flicker back." So a text that reads and then
+# doesn't is red too. $From: the film's first line on the screen; $Dark: the
+# page is dark, so the letters end up light.
 function Write-TurnTime([string]$Name, [object[]]$Shots, [int]$From, [int]$Wide, [int]$High, [bool]$Dark) {
     $signs = @(Get-DockTexts | Where-Object { $_.Name -in 'search', 'song', 'network', 'time' } | ForEach-Object {
             [pscustomobject]@{ Name = $_.Name; Limit = $_.Limit; Box = @{ Left = [int]($_.Part.Left / 2); Right = [int]($_.Part.Right / 2); Top = [int](($_.Part.Top - $From) / 2); Bottom = [int](($_.Part.Bottom - $From) / 2) } }
@@ -1414,24 +1415,34 @@ function Write-TurnTime([string]$Name, [object[]]$Shots, [int]$From, [int]$Wide,
     # Right of the name, over the dock.
     $page = @{ Left = [int]($Wide / 2); Right = $Wide - 20; Top = 0; Bottom = [Math]::Max(6, [int](((Get-DockGlassRect).Top - $From) / 2) - 4) }
     $last = Get-Cut $away $Wide $page
+    $empty = Get-Cut $Shots[0].Pixels $Wide $page
+    $begins = $null
     $came = $null
+    $ready = $null
     $said = @()
+    $again = @()
     foreach ($shot in $Shots) {
-        if (-not $came) {
-            if ([KaleoCi.Bars]::Unlike((Get-Cut $shot.Pixels $Wide $page), $last) -ge 8) { continue }
+        $now = Get-Cut $shot.Pixels $Wide $page
+        if ($null -eq $begins) {
+            if ([KaleoCi.Bars]::Unlike($now, $empty) -lt 8) { continue }
+            $begins = [int]$shot.At
+        }
+        if ($null -eq $came) {
+            if ([KaleoCi.Bars]::Unlike($now, $last) -ge 8) { continue }
             $came = [int]$shot.At
         }
         $not = @($signs | Where-Object {
                 $is = [KaleoCi.Bars]::Own((Get-Cut $shot.Pixels $Wide $_.Box), (Get-Cut $away $Wide $_.Box), $_.Box.Right - $_.Box.Left, $_.Box.Bottom - $_.Box.Top, $Dark)
                 $is[0] -lt 1 -or $is[0] -gt $InkMost -or $is[1] -lt $_.Limit
             } | ForEach-Object Name)
-        if (-not $not.Count) {
-            Write-Host "  TURNS ${Name}: the dock's texts read $([int]$shot.At - $came) ms after the page was there (no limit yet, KD-566)$(if ($said.Count) { "; $($said -join '; ')" })"
-            return
-        }
-        $said += "$([int]$shot.At - $came): not $($not -join ', ')"
+        $ms = [int]$shot.At - $came
+        if ($not.Count -and $null -eq $ready) { $said += "${ms}: not $($not -join ', ')" }
+        elseif ($not.Count) { $again += "${ms}: not $($not -join ', ')" }
+        elseif ($null -eq $ready) { $ready = $ms }
     }
-    Write-Host "  TURNS ${Name}: $(if ($came) { "its texts never read in this film: $($said -join '; ')" } else { 'no picture has the page as it stays' }) (no limit yet, KD-566)"
+    if ($null -eq $came) { Write-NotJudged "TURNS ${Name}: no picture has the page as it stays (KD-566)"; return }
+    $line = "TURNS ${Name}: the dock's texts $(if ($null -eq $ready) { 'never read' } else { "read $ready ms" }) after the window stood still (at most 500), it came $($came - $begins) ms before that$(if ($said.Count) { "; $($said -join '; ')" })$(if ($again.Count) { "; and again $($again -join '; ')" })"
+    if ($null -eq $ready -or $ready -gt 500 -or $again.Count) { Write-Wrong "$line (KD-566)" } else { Write-Host "  $line" }
 }
 function Test-NameCloses {
     $title = 'Kaleo Dock tooltip'
@@ -1493,8 +1504,8 @@ function Test-NameCloses {
                     $its = @($shots | Select-Object -Last 14 | ForEach-Object { [pscustomobject]@{ Ms = [int]$_.At; Pixels = $_.Pixels } })
                     if ($its.Count) { Save-Film $its $film.Width $film.Height "$name-film" }
                     $line = "NAME CLOSES ${name}: $(if ($closed -ge 0) { "gone $closed ms after the window came" } else { 'still there after 4 s' }) (at most 1500, KD-507)$(if (-not $front) { '; the window did not take the front' })"
-                    # Told only, so a fault of it doesn't take the name's word.
-                    try { Write-TurnTime $name $shots $from $film.Width $film.Height ($plan.Page.Name -eq 'dark') } catch { Write-Host "  TURNS ${name}: not measured: $_ (KD-566)" }
+                    # A fault of it doesn't take the name's word.
+                    try { Write-TurnTime $name $shots $from $film.Width $film.Height ($plan.Page.Name -eq 'dark') } catch { Write-NotJudged "TURNS ${name}: $_ (KD-566)" }
                     if ($closed -ge 0 -and $closed -le 1500) { Write-Host "  $line" }
                     else {
                         Write-Wrong $line
@@ -2174,6 +2185,9 @@ function Test-Start($Plan) {
 # for its page's word until the clock runs out comes a second late, and every
 # start above is sound all the same (KD-480).
 $PanelMs = 200
+# Edit dock over 200 is told, and holds the launch only over 250 (KD-565, the
+# core chat for the owner, 2026-12-27).
+$EditMs = 250
 function Test-Panels {
     $panels = @(
         @{ Kind = 'Control'; Title = 'Kaleo Dock Control Center'; Tile = '^(Ethernet|Wi-Fi|Internet)' }
@@ -2235,7 +2249,9 @@ function Test-Panels {
                     Write-Host "    $($took.Value)"
                     # Without its page's word it stands at a guessed size.
                     $late = if ($said -match 'the UI did not draw the panel in time' -or $said -match "panels: shown.* kind=$($panel.Kind)\b.* page=-1\b") { ', and its page never said that it was drawn, nor how big it is' }
-                    if ($ms -gt $PanelMs -or $late) { $script:late++; Write-Wrong "${name}: on screen $ms ms after the press, at most $PanelMs$late" }
+                    $most = if ($panel.Kind -eq 'Edit') { $EditMs } else { $PanelMs }
+                    if ($ms -gt $most -or $late) { $script:late++; Write-Wrong "${name}: on screen $ms ms after the press, at most $most$late" }
+                    elseif ($ms -gt $PanelMs) { Write-Host "  PANEL $($panel.Kind): on screen $ms ms after the press, over $PanelMs, under $most (KD-565)" }
                     else { Write-Host "  PANEL $($panel.Kind): on screen $ms ms after the press"; $quick++ }
                 }
                 Wait-Open $panel.Title
@@ -3617,25 +3633,36 @@ function Open-Plain([string]$Colour) {
     [void][KaleoCi.LookDesk]::SetForegroundWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
     Start-Sleep -Seconds 1
 }
+# Whether the letters in one place of a picture are light or dark.
+function Get-InkOf($Whole, [int]$Wide, $Box) {
+    $side = [KaleoCi.Bars]::InkSide((Get-Cut $Whole $Wide $Box))
+    if ($side -gt 0) { 'light' } elseif ($side -lt 0) { 'dark' } else { 'no' }
+}
+# KD-568: on Auto, over the bare desktop, what opens has the desktop's tone.
+# Alt+Tab's card was light over a dark wallpaper, with all else on it dark.
+function Write-DeskTone([string]$Name, $Faces, [string]$Paper, [switch]$Told) {
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $whole = Get-Whole $Name
+    $inks = @($Faces | Where-Object Kind -eq 'Text')
+    if (-not $inks.Count) { $inks = @($Faces) }
+    $inks = @($inks | ForEach-Object { Get-InkOf $whole $wide $_ } | Group-Object | Sort-Object Count -Descending)
+    if (-not $inks.Count) { Write-NotJudged "DESK TONE ${Name}: it has no text (KD-568)"; return }
+    $due = if ($Paper -eq 'dark') { 'light' } else { 'dark' }
+    $line = "DESK TONE ${Name}: $(($inks | ForEach-Object { "$($_.Count) of its texts in $($_.Name) ink" }) -join ', ') over a $Paper wallpaper, $due is due"
+    if ($inks[0].Name -eq $due -or $Told) { Write-Host "  $line" } else { Write-Wrong "$line (KD-568)" }
+}
 # KD-448: on Auto a panel out of the dock has the dock's tone. By the ink: as
 # light as most of the panel's texts are, so has the dock's clock to be.
 function Write-SameTone([string]$Name, $Faces) {
     try {
         $wide = [KaleoCi.Native]::GetSystemMetrics(0)
         $whole = Get-Whole $Name
-        $ink = {
-            param($Box)
-            $cut = Get-Cut $whole $wide $Box
-            if ([KaleoCi.Bars]::Strokes($cut, [byte[]]::new($cut.Length), $true) -ge 2) { return 'light' }
-            $ground = [KaleoCi.Bars]::Ground($cut)
-            if (($ground[0] + $ground[1] + $ground[2]) / 3 -gt 110) { 'dark' } else { 'light' }
-        }
         $clock = (Get-DockTexts | Where-Object Name -eq 'time').Part
-        $dock = & $ink $clock
+        $dock = Get-InkOf $whole $wide $clock
         # Control Center tells of buttons only.
         $of = @($Faces | Where-Object Kind -eq 'Text')
         if (-not $of.Count) { $of = @($Faces) }
-        $texts = @($of | ForEach-Object { & $ink $_ } | Group-Object | Sort-Object Count -Descending)
+        $texts = @($of | ForEach-Object { Get-InkOf $whole $wide $_ } | Group-Object | Sort-Object Count -Descending)
         if (-not $texts.Count) { throw 'it has no text' }
         $line = "SAME TONE ${Name}: $($texts[0].Name) ink in the panel, $dock ink in the dock"
         if ($texts[0].Name -eq $dock) { Write-Host "  $line" } else { Write-Wrong "$line (KD-448)" }
@@ -4156,7 +4183,8 @@ function Write-Ring([string]$Name) {
         $y = [int]($r.Top + $r.Height / 2)
         $is = [KaleoCi.Bars]::Ring((Get-Bytes $Name ([Drawing.Rectangle]::new($x - $half, $y - $half, 2 * $half, 2 * $half))), 2 * $half, 8.75 * $script:scale)
         $line = "RING ${Name}: the timer tile's ring $([Math]::Round($is[0], 1)) to 1 for half of its way round, $([Math]::Round($is[1], 1)) for nine tenths (limit 1.3 for the empty track, 3 for the part that has run; no timer runs here, KD-545)"
-        if ($is[0] -lt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
+        # 1.3 itself passes, as it is said here (KD Tester, 2026-12-27).
+        if ([Math]::Round($is[0], 1) -lt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
     } catch { Write-NotJudged "RING ${Name}: $_ (KD-545)" }
 }
 # The part that has run: a timer of 25 minutes shows 14 degrees after one.
@@ -4768,6 +4796,9 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                         Start-Sleep -Milliseconds 700
                         Save-Picture "$name-without"
                         Write-Faces $name $faces $name "$name-without"
+                        # Alt+Tab over a window too; a toast's is told only
+                        # (the core chat, 2026-12-27).
+                        if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper -Told:($one.Kind -eq 'toast') }
                         foreach ($page in $pages.Keys) { Write-Faces $page $pages[$page] $page "$name-without"; $settled++ }
                         $cells++
                     } catch { Write-NotJudged "${name}: $_"; & $one.Shut; Send-PointerAside }

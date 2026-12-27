@@ -123,6 +123,24 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// Whether what stands on a place's ground is lighter than it (1) or
+        /// darker (-1), by all that is off its middle by more than 30, and
+        /// how far; 0 where nothing is. On a mid grey, too, where "light" as
+        /// such says nothing (Alt+Tab's card over a dark wallpaper, KD-568).
+        /// </summary>
+        public static int InkSide(byte[] picture)
+        {
+            var all = new int[picture.Length / 4];
+            for (int n = 0; n < all.Length; n++) all[n] = Grey(picture, n);
+            var sorted = (int[])all.Clone();
+            Array.Sort(sorted);
+            int middle = sorted[sorted.Length / 2];
+            long over = 0, under = 0;
+            foreach (int one in all) { over += Math.Max(0, one - middle - 30); under += Math.Max(0, middle - one - 30); }
+            return over.CompareTo(under) > 0 ? 1 : over < under ? -1 : 0;
+        }
+
+        /// <summary>
         /// How a sign or a text stands out from what is right around its
         /// strokes, 2 to 5 pixels off: the middle of that, and its worst
         /// tenth. `lightInk`: a dock in Dark. 4 bytes a pixel, top row first.
