@@ -3296,11 +3296,12 @@ export type GlassView = {
 	 */
 	dockWaits?: boolean,
 	/**
-	 *  And that is because the wallpaper's picture is being read for the
-	 *  first time ever, with Windows' own taskbar still there: that has
-	 *  taken 2.7 seconds, and its page waits longer for it (KD-561).
+	 *  Windows' own taskbar is still there, as Kaleo starts: the page waits
+	 *  longer for its look then. The wallpaper's picture has taken 2.7
+	 *  seconds the first time ever (KD-561), and on a slow PC the look came
+	 *  a moment after the first second (KD-572).
 	 */
-	dockReads?: boolean,
+	overTaskbar?: boolean,
 	/**
 	 *  How many icons the dock's own apps have, -1 while they are read for
 	 *  the first time: its page draws nothing until it has them, for a

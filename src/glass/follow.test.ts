@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { dockFilled, dockPlaced, dockWaits, followGlass, READS_MS, WAITS_MS } from "./follow";
+import { dockFilled, dockPlaced, dockWaits, followGlass, STARTS_MS, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -104,36 +104,43 @@ describe("the glass on a page's root", () => {
     expect(dockWaits(root)).toBe(false);
   });
 
-  it("waits longer while the picture is read for the first time ever, and not for good (KD-561)", async () => {
+  it("waits longer for its look and its place as Kaleo starts, and not for good (KD-561, KD-572)", async () => {
     vi.useFakeTimers();
-    const { source, heard } = fake({ ...clear, dockWaits: true });
+    // On a slow PC the look came just after the second.
+    const { source, heard } = fake({ ...clear, dockTone: "dark", dockWaits: true, overTaskbar: true });
     await followGlass(source, { over: "dock" }, root);
-    vi.advanceTimersByTime(300);
-    heard.tell({ ...clear, dockTone: "light", guardDock: 67, dockWaits: true, dockReads: true });
-    vi.advanceTimersByTime(2300);
+    dockPlaced(root);
+    vi.advanceTimersByTime(WAITS_MS + 100);
     expect(dockWaits(root)).toBe(true);
-    heard.tell({ ...clear, dockTone: "dark" });
+    heard.tell({ ...clear, dockTone: "light", guardDock: 70, overTaskbar: true });
     expect(dockWaits(root)).toBe(false);
-    expect(root.dataset.tone).toBe("dark");
+    expect(root.dataset.tone).toBe("light");
+
+    // Its place as well.
+    const lost = document.createElement("div");
+    const { source: known } = fake({ ...clear, overTaskbar: true });
+    await followGlass(known, { over: "dock" }, lost);
+    vi.advanceTimersByTime(WAITS_MS + 100);
+    expect(dockWaits(lost)).toBe(true);
+    dockPlaced(lost);
+    expect(dockWaits(lost)).toBe(false);
 
     const slow = document.createElement("div");
     dockPlaced(slow);
-    const { source: never } = fake({ ...clear, dockWaits: true, dockReads: true });
+    const { source: never } = fake({ ...clear, dockWaits: true, overTaskbar: true });
     await followGlass(never, { over: "dock" }, slow);
-    vi.advanceTimersByTime(READS_MS - 1);
+    vi.advanceTimersByTime(STARTS_MS - 1);
     expect(dockWaits(slow)).toBe(true);
     vi.advanceTimersByTime(1);
     expect(dockWaits(slow)).toBe(false);
 
-    // Read, and what is behind the dock isn't known: the second counts.
-    const other = document.createElement("div");
-    dockPlaced(other);
-    const { source: open, heard: then } = fake({ ...clear, dockWaits: true, dockReads: true });
-    await followGlass(open, { over: "dock" }, other);
-    vi.advanceTimersByTime(WAITS_MS + 500);
-    then.tell({ ...clear, dockWaits: true });
-    vi.advanceTimersByTime(0);
-    expect(dockWaits(other)).toBe(false);
+    // With no taskbar under it, the second counts.
+    const again = document.createElement("div");
+    dockPlaced(again);
+    const { source: later } = fake({ ...clear, dockWaits: true, overTaskbar: false });
+    await followGlass(later, { over: "dock" }, again);
+    vi.advanceTimersByTime(WAITS_MS);
+    expect(dockWaits(again)).toBe(false);
   });
 
   it("comes with its apps' icons, and with those it has after a second (KD-550)", async () => {
@@ -153,7 +160,7 @@ describe("the glass on a page's root", () => {
     // No longer than that.
     const slow = document.createElement("div");
     dockPlaced(slow);
-    const { source: never } = fake({ ...clear, dockIcons: -1 });
+    const { source: never } = fake({ ...clear, dockIcons: -1, overTaskbar: true });
     await followGlass(never, { over: "dock" }, slow);
     vi.advanceTimersByTime(WAITS_MS - 1);
     expect(dockWaits(slow)).toBe(true);

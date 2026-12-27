@@ -27,18 +27,20 @@ const SETTLED_MS = 100;
  * its apps' icons. Until the core has said where the glass stands in the
  * window the page only guesses, and the dock jumped 100 to 200 ms after it
  * came (KD-560). On a busy PC the icons came up to 1.7 s after it, one by one
- * with empty places between them (KD-550). Windows' own taskbar is there until
- * it has drawn (dock/useDrawnOnScreen.ts), so nobody is without one, however
- * long it takes.
+ * with empty places between them (KD-550).
  */
 export const WAITS_MS = 1000;
 
 /**
- * And how long while the core reads the wallpaper's picture for the first
- * time ever: that took 2.7 s, and the dock came Light and milky and turned
- * Dark 0.9 s later (KD-561). The core says so only with Windows' taskbar there.
+ * And how long for its look and its place as Kaleo starts: until both are
+ * known, and this is only the end for one that never comes. The wallpaper's
+ * picture took 2.7 s to read the first time ever (KD-561), and on a slow PC
+ * the look came just after the page's first second: the dock had come in the
+ * wrong tone (KD-572). Windows' own taskbar is there until the dock has drawn
+ * (dock/useDrawnOnScreen.ts), so nobody is without one. A page that loads
+ * again later has no taskbar under it, and only the second.
  */
-export const READS_MS = 4000;
+export const STARTS_MS = 4000;
 
 /** Whether the dock's page still waits for them (dock/Dock.css). */
 export function dockWaits(root: HTMLElement = document.documentElement): boolean {
@@ -64,7 +66,7 @@ export function dockFilled(icons: number, root: HTMLElement = document.documentE
   onceMore.get(root)?.();
 }
 
-type Waits = Pick<GlassView, "dockWaits" | "dockReads" | "dockIcons">;
+type Waits = Pick<GlassView, "dockWaits" | "overTaskbar" | "dockIcons">;
 
 /**
  * Has the page wait until its look, its place and its icons are there, or
@@ -78,11 +80,11 @@ function waiting(root: HTMLElement): (glass: Waits) => void {
   let late: number | undefined;
   const look = () => {
     if (over || !last) return;
-    const { dockWaits: looks, dockReads: reads, dockIcons: icons = 0 } = last;
+    const { dockWaits: looks, overTaskbar: starts, dockIcons: icons = 0 } = last;
     const until = Math.max(
-      looks ? (reads ? READS_MS : WAITS_MS) : 0,
+      looks || !placed.has(root) ? (starts ? STARTS_MS : WAITS_MS) : 0,
       // Icons below 0: the core still reads them.
-      placed.has(root) && icons >= 0 && (filled.get(root) ?? 0) >= icons ? 0 : WAITS_MS,
+      icons >= 0 && (filled.get(root) ?? 0) >= icons ? 0 : WAITS_MS,
     );
     const left = began + until - performance.now();
     window.clearTimeout(late);

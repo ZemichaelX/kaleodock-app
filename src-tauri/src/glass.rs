@@ -133,11 +133,12 @@ pub struct GlassView {
     /// at most, as the first look stood there in the wrong tone (KD-525).
     #[specta(optional)]
     pub dock_waits: bool,
-    /// And that is because the wallpaper's picture is being read for the
-    /// first time ever, with Windows' own taskbar still there: that has
-    /// taken 2.7 seconds, and its page waits longer for it (KD-561).
+    /// Windows' own taskbar is still there, as Kaleo starts: the page waits
+    /// longer for its look then. The wallpaper's picture has taken 2.7
+    /// seconds the first time ever (KD-561), and on a slow PC the look came
+    /// a moment after the first second (KD-572).
     #[specta(optional)]
-    pub dock_reads: bool,
+    pub over_taskbar: bool,
     /// How many icons the dock's own apps have, -1 while they are read for
     /// the first time: its page draws nothing until it has them, for a
     /// second at most (KD-550).
@@ -258,7 +259,7 @@ pub fn read_glass() -> GlassView {
             guard_dock: 0,
             help_dock: 0,
             dock_waits: false,
-            dock_reads: false,
+            over_taskbar: false,
             dock_icons: 0,
             frost: 0,
         }
@@ -555,9 +556,7 @@ mod win {
                 guard_dock: look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: look.map_or(0, |look| look.help),
                 dock_waits: self.dock_look.is_none() || crate::dock_behind::first_is_open(),
-                dock_reads: self.dock_look.is_none()
-                    && self.unread.is_some()
-                    && crate::dock_behind::over_the_taskbar(),
+                over_taskbar: crate::dock_behind::over_the_taskbar(),
                 dock_icons: crate::apps::filled(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
