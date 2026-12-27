@@ -365,6 +365,19 @@ public static class LookDesk {
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr thing);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawTextW(IntPtr dc, string words, int count, ref Room at, uint how);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint across, out uint down);
+    // The scale Windows gives for the icons' own window, and for its screen.
+    public static string IconsScale(IntPtr icons) {
+        uint across, down;
+        GetDpiForMonitor(MonitorFromWindow(icons, 2), 0, out across, out down);
+        IntPtr top = GetAncestor(icons, 2);
+        return "the icons' list " + GetDpiForWindow(icons) + ", the window it is in " + GetDpiForWindow(top) + ", its screen " + across + " dpi; awareness " + GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(icons)) + " (0 none, 1 the system's, 2 each screen's)";
+    }
     public static string NameRoom(IntPtr icons, uint dpi, string name) {
         UIntPtr result;
         SendNumbers(icons, 0x1033, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
@@ -1810,8 +1823,16 @@ function Write-Track([string]$Name, $Track, [string]$Picture) {
         if ($low.Is -lt 3) { Write-Wrong $line } else { Write-Host "  $line" }
     } catch { Write-NotJudged "TRACK ${Name}: $_ (KD-570)" }
 }
+function Restart-Explorer {
+    Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Wait-Until -TimeoutMs 30000 -What "Explorer's icons" -Condition { (Get-Icons) -ne [IntPtr]::Zero } | Out-Null
+    Start-Sleep -Seconds 6
+}
 function Write-NameRoom {
     $icons = Get-Icons
+    Write-Host "  ICONS' SCALE: $([KaleoCi.LookDesk]::IconsScale($icons))"
     foreach ($name in 'Fieldnote draft 80', 'Reading list 84', 'Invoice 35', 'Release notes 57') { Write-Host "  NAME ROOM '$name': $([KaleoCi.LookDesk]::NameRoom($icons, [uint32](96 * $script:scale), $name))" }
 }
 function Test-IslandShape {
@@ -2386,16 +2407,17 @@ function Test-Mended {
 # KD-462: every widget in S, M and L over a desk full of icons, on Auto. Its
 # texts read, a name behind one stands out at most 1.3 to 1, and what covers
 # the icons lies at the texts alone, without a hard edge (as KD-570).
-function Test-WidgetIcons {
+function Test-WidgetIcons([string]$Walls = 'light,dark', [string]$Sizes = 'three,S,M,L', [string]$Named = 'widget-icons') {
     $title = 'Kaleo Dock widgets'
     $judged = 0
     $of = 0
     $bad = [ordered]@{ edge = 0; covered = 0; behind = 0 }
-    foreach ($wall in 'light', 'dark') {
-        $script:state = "widget-icons-$wall"
+    foreach ($wall in $Walls -split ',') {
+        $script:state = "$Named-$wall"
         Write-Host "::group::$script:state"
         foreach ($page in @('three', 0, 3), @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
             $size, $from, $many = $page
+            if ($size -notin ($Sizes -split ',')) { continue }
             $name = "$script:state-$size$(if ($size -in 'M', 'L') { "-$($from / $many + 1)" })"
             try {
                 [KaleoCi.Walls]::Set($script:own.$wall, 4)
@@ -2419,6 +2441,7 @@ function Test-WidgetIcons {
                         })
                 }
                 Start-LookDock
+                Wait-Until -TimeoutMs 30000 -What "the widgets' window" -Condition { $its = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $its -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($its) } | Out-Null
                 Start-Sleep -Seconds 6
                 Send-PointerAside
                 if ($size -eq 'three') { Start-Sleep -Seconds 2; Save-Picture $name; continue }
@@ -8224,7 +8247,13 @@ try {
     } elseif ($LateIcons) {
         Test-LateIcons
     } elseif ($NameRoom) {
+        # The scale was set while Explorer ran. A PC that starts at 125 % has an
+        # Explorer that began with it.
         Write-NameRoom
+        Test-WidgetIcons 'dark' 'M' 'names-as-set'
+        Restart-Explorer
+        Write-NameRoom
+        Test-WidgetIcons 'dark' 'M' 'names-explorer-anew'
     } elseif ($FrostWords) {
         Test-FrostWords
     } elseif ($WordPlaces) {
