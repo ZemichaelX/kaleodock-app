@@ -319,6 +319,12 @@ export const commands = {
 	 *  changes.
 	 */
 	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
+	/**
+	 *  Where the dock's texts are; what stands right behind each of them comes
+	 *  back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+	 *  start and when a text comes, goes or moves (KD-479).
+	 */
+	reportDockTexts: (texts: DockTexts, options?: InvokeOptions) => __TAURI_INVOKE<DockPatches>("report_dock_texts", { texts }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
@@ -1212,6 +1218,7 @@ export const events = {
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
+	dockPatchesChanged: makeEvent<DockPatchesChanged, DockPatchesChanged>("dock-patches-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
@@ -2082,6 +2089,29 @@ export type DockDragOver_Serialize = DragPlace | null;
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
+/**  What stands right behind each of them. */
+export type DockPatches = {
+	/**  [`DockTexts::nth`]. */
+	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
+	/**
+	 *  Counts up with each change. The answer to the page's own report and
+	 *  the event of a change go different ways, and the older one can come
+	 *  last: with the colours of the wallpaper there was before, it stayed
+	 *  until the next change (KD-514).
+	 */
+	turn?: number,
+	patches: (PatchView | null)[],
+};
+
+/**  Something came behind one of the dock's texts, or went. */
+export type DockPatchesChanged = DockPatches;
+
 /**
  *  Where the dock sits, how big it is and where the glass is inside the
  *  dock window. The UI lays itself out from this. Pixel values are physical
@@ -2142,6 +2172,36 @@ export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
+
+/**  `kaleo_core::glass::PatchKind` for the page. */
+export type DockTextKind = 
+/**  Start, a picture itself. */
+"start" | 
+/**  A sign alone. */
+"sign" | 
+/**  One of the dock's own texts. */
+"own" | 
+/**  A widget's. */
+"widget";
+
+/**
+ *  Where the dock's texts are, from its page: the search button, the tiles,
+ *  the arrow before other apps' icons (KD-479).
+ */
+export type DockTexts = {
+	/**  Counts the times the page said so: an answer is for one of them. */
+	nth: number,
+	/**  The dock is at the left or the right of the screen. */
+	side: boolean,
+	scale: number | null,
+	/**
+	 *  Left, top, right and bottom from the corner of the dock's glass, in
+	 *  physical pixels.
+	 */
+	boxes: ([number, number, number, number])[],
+	/**  What each of them is. */
+	kinds: DockTextKind[],
+};
 
 /**  One window of an app in the dock. */
 export type DockWindowInfo = {
@@ -3217,6 +3277,11 @@ export type GlassView = {
 	/**  The user picked the tone. */
 	asked: boolean,
 	/**
+	 *  The dock's own tone, light or dark: the pages' colour scheme is the
+	 *  desk's for all of them (`crate::tone`). Auto until it has one.
+	 */
+	dockTone?: ToneName,
+	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
 	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
 	 *  and the toast (`GlassLook`) say for themselves.
@@ -3224,8 +3289,6 @@ export type GlassView = {
 	guardDock: number,
 	/**  The help the dock's texts need (`WidgetLook::help`). */
 	helpDock?: number,
-	/**  A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`). */
-	dockBacked?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -5210,6 +5273,23 @@ export type PastView = {
 	/**  Milliseconds ago. */
 	ago: number,
 	value: number,
+};
+
+/**  `kaleo_core::glass::Patch` for the page. */
+export type PatchView = {
+	/**  In percent. */
+	strength: number,
+	/**  `#rrggbb`, along the dock. */
+	colours: string[],
+	/**  How far it reaches past the text, in physical pixels. */
+	up: number,
+	down: number,
+	/**
+	 *  Its text stands on a tile, `denser` than the dock's own by so much, in
+	 *  percent.
+	 */
+	tile: boolean,
+	denser: number,
 };
 
 /**  What became of a waiting widget the user asked to place. */
