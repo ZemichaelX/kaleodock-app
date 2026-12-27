@@ -18,13 +18,25 @@
 # A start where Windows didn't change the work area is NOT JUDGED, and a
 # not-judged start counts as red.
 #
-# Each start also says when the widgets' and the Island's windows were made,
-# in ms after the start, to hold against the build before: they come after
-# the dock now, but not later than they did.
+# Each start begins with Hide set to Always, a full-size window open and the
+# pointer at the bottom edge, so the dock shows over that window and stays.
+# Each says, in ms after the dock's first show: when Explorer had hidden the
+# taskbar, when the dock first read the window behind it, when the Island's
+# window was made and its surface shown, and when the widgets' window was
+# made; with medians, to hold the two builds against each other in one job.
 #
 # With -BenchDir, one more start of the measurement build where the dock's
 # first show is never passed on (`dock-shown-unsaid`): the windows that wait
 # must come by the way out all the same, the Island's among them.
+#
+# With -Against, the results the build before saved (results.json): this
+# build's medians are held to them, and any of these later than there by
+# more than 50 ms is WRONG: Explorer's hide and the dock's first read behind
+# the window, from the dock's show (where the taskbar and the dock stand
+# together, KD-384, and where KD-478 reads); the Island made, the Island
+# shown and the widgets made, from the start, which is what one sees (they
+# came before the dock's show and now come after it, so from the show they
+# are later by design). The dock's own show must be earlier.
 #
 # -Expect caught: fail unless some judged start is WRONG (the build before
 # the mend). -Expect clean: fail on any WRONG or NOT JUDGED.
@@ -36,7 +48,9 @@ param(
     # When the bar comes after the process starts, one per start, in ms.
     [int[]]$BarAfterMs = @(0, 150, 300, 450, 600, 800),
     # The measurement build, for the way out.
-    [string]$BenchDir = ''
+    [string]$BenchDir = '',
+    # The build before's results.json, to hold the medians to.
+    [string]$Against = ''
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -67,6 +81,22 @@ function Get-MadeMs([string]$Log, [int]$VisibleMs, [string]$Pattern) {
     return [int]($VisibleMs + ($made - $shown).TotalMilliseconds)
 }
 
+# Ms from the dock's first show to the start's first line that matches
+# (below 0 where it came before the show, as the Island's did), or $null.
+function Get-AfterShowMs([string]$Log, [string]$Pattern) {
+    $shown = Get-LineTime $Log 'startup dock_visible_ms='
+    $at = Get-LineTime $Log $Pattern
+    if ($null -eq $shown -or $null -eq $at) { return $null }
+    return [int]($at - $shown).TotalMilliseconds
+}
+
+function Edit-Settings([scriptblock]$Change) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    & $Change $settings
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+}
+
 function Wait-TaskbarUp([string]$What) {
     Wait-Until -TimeoutMs 15000 -What $What -Condition { (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide) } | Out-Null
 }
@@ -78,12 +108,28 @@ try {
     $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     Note "After the install the WebView2 profile is warmed by $(Invoke-WarmUpIfSkipped $dock)."
+    # A first start, not judged, makes the settings; then Hide on Always.
+    $first = Start-Process -FilePath $dock -PassThru
+    $offset = Get-LogLength
+    Wait-Until -TimeoutMs 30000 -What 'dock visible log line (first start)' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
+    Start-Sleep -Seconds 3
+    Stop-Dock $dock $first
+    Wait-TaskbarUp 'the taskbar back after the first start'
+    Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force }
+    $screenW = [KaleoCi.Native]::GetSystemMetrics(0)
+    $screenH = [KaleoCi.Native]::GetSystemMetrics(1)
     $whole = [KaleoCi.TestAppBar]::WorkArea()
     Note "Work area without the bar: top $($whole.Top), bottom $($whole.Bottom). The bar is $barHeight px on the top edge."
     $n = 0
     foreach ($after in $BarAfterMs) {
         $n++
         Wait-TaskbarUp "the taskbar before start $n"
+        $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', '#1E1E24', '-Ink', '#E6E6EA')
+        Wait-Until -TimeoutMs 20000 -What 'the full-size window' -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window') -ne [IntPtr]::Zero } | Out-Null
+        Start-Sleep -Milliseconds 800
+        # At the edge, so the dock stays; beside the taskbar's buttons, whose
+        # previews a slow start once read for the window (run 52046190702).
+        Move-Pointer ([int]($screenW * 0.77)) ($screenH - 1)
         $offset = Get-LogLength
         $stallOffset = Get-StallLength
         $process = Start-Process -FilePath $dock -PassThru
@@ -123,6 +169,11 @@ try {
         $islandAfter = $log -match 'island: window made'
         $result.IslandMs = Get-MadeMs $log $result.DockVisibleMs 'island: window made'
         $result.WidgetsMs = Get-MadeMs $log $result.DockVisibleMs 'surfaces: web view built label="widgets"'
+        $result.TaskbarHiddenAfter = Get-AfterShowMs $log 'the dock is on screen and drawn: taskbar hidden'
+        $result.ReadBehindAfter = Get-AfterShowMs $log 'dock: read the window behind it while it shows'
+        $result.IslandShownAfter = Get-AfterShowMs $log 'island: surface'
+        $result.WidgetsAfter = Get-AfterShowMs $log 'surfaces: web view built label="widgets"'
+        $result.IslandAfter = Get-AfterShowMs $log 'island: window made'
         if (-not $result.Verdict) {
             $wrong = @()
             if ($notDock.Count -gt 0) { $wrong += "made before the dock's first show: $(($notDock | ForEach-Object { "$($_.Label) ($($_.Ms) ms)" }) -join ', ')" }
@@ -140,10 +191,13 @@ try {
             }
         }
         $results.Add([pscustomobject]$result)
-        Note ("  $($result.Verdict) start $n (bar at $barAtMs ms): $($result.Why); dock visible at $($result.DockVisibleMs) ms; " +
+        $f = { param($v) if ($null -ne $v) { "$v ms" } else { 'never' } }
+        Note ("  $($result.Verdict) start $n (bar at $barAtMs ms): $($result.Why); dock visible at $($result.DockVisibleMs) ms; after the show: " +
+            "taskbar hidden $(& $f $result.TaskbarHiddenAfter), read behind $(& $f $result.ReadBehindAfter), Island made $(& $f $result.IslandAfter), Island shown $(& $f $result.IslandShownAfter), widgets made $(& $f $result.WidgetsAfter); " +
             "Island made at $(if ($null -ne $result.IslandMs) { "$($result.IslandMs) ms" } else { 'never' }), widgets at $(if ($null -ne $result.WidgetsMs) { "$($result.WidgetsMs) ms" } else { 'never' }); " +
             "built before the show: $(if ($result.BeforeShow) { $result.BeforeShow } else { 'none' })")
         Stop-Dock $dock $process
+        if ($window -and -not $window.HasExited) { Stop-Process -Id $window.Id -Force }
         Wait-TaskbarUp "the taskbar back after start $n"
         Start-Sleep -Milliseconds 800
     }
@@ -204,12 +258,48 @@ function Get-Median($Values) {
 }
 $ordinary = @($results | Where-Object { $_.Start -is [int] })
 Note "Island made: median $(Get-Median ($ordinary | ForEach-Object IslandMs)); widgets: median $(Get-Median ($ordinary | ForEach-Object WidgetsMs)) (ms after the start)."
+Note ("After the dock's first show, medians: taskbar hidden $(Get-Median ($ordinary | ForEach-Object TaskbarHiddenAfter)), read behind $(Get-Median ($ordinary | ForEach-Object ReadBehindAfter)), " +
+    "Island made $(Get-Median ($ordinary | ForEach-Object IslandAfter)), Island shown $(Get-Median ($ordinary | ForEach-Object IslandShownAfter)), widgets made $(Get-Median ($ordinary | ForEach-Object WidgetsAfter)).")
 $verdict = if ($Expect -eq 'clean') {
     if ($wrongs.Count -eq 0 -and $unjudged.Count -eq 0) { "PASS: the dock came first in $($results.Count) of $($results.Count) starts with the work area changing" }
     else { "FAIL: $($wrongs.Count) WRONG and $($unjudged.Count) NOT JUDGED of $($results.Count) starts" }
 } else {
     if ($wrongs.Count -gt 0) { "PASS: the check sees it ($($wrongs.Count) of $judged judged starts WRONG)" }
     else { "FAIL: the check saw nothing on a build that makes other web views before the dock's first show ($judged judged)" }
+}
+function Get-MedianValue($Values) {
+    $sorted = @($Values | Where-Object { $null -ne $_ } | Sort-Object)
+    if ($sorted.Count -eq 0) { return $null }
+    return $sorted[[int][math]::Floor(($sorted.Count - 1) / 2)]
+}
+function Get-Plus($Row, [string]$Name) { if ($null -ne $Row.$Name) { $Row.DockVisibleMs + $Row.$Name } else { $null } }
+$medians = [ordered]@{
+    DockVisibleMs = Get-MedianValue ($ordinary | ForEach-Object DockVisibleMs)
+    TaskbarHiddenAfterShow = Get-MedianValue ($ordinary | ForEach-Object TaskbarHiddenAfter)
+    ReadBehindAfterShow = Get-MedianValue ($ordinary | ForEach-Object ReadBehindAfter)
+    IslandMadeFromStart = Get-MedianValue ($ordinary | ForEach-Object { Get-Plus $_ 'IslandAfter' })
+    IslandShownFromStart = Get-MedianValue ($ordinary | ForEach-Object { Get-Plus $_ 'IslandShownAfter' })
+    WidgetsMadeFromStart = Get-MedianValue ($ordinary | ForEach-Object { Get-Plus $_ 'WidgetsAfter' })
+}
+[pscustomobject]@{ Medians = $medians; Starts = $results } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutDir 'results.json')
+if ($Against) {
+    $before = (Get-Content $Against -Raw | ConvertFrom-Json).Medians
+    $later = @()
+    foreach ($name in 'TaskbarHiddenAfterShow', 'ReadBehindAfterShow', 'IslandMadeFromStart', 'IslandShownFromStart', 'WidgetsMadeFromStart') {
+        $was = $before.$name
+        $is = $medians[$name]
+        Note "  median $name`: $(if ($null -ne $was) { "$was ms" } else { 'none' }) before, $(if ($null -ne $is) { "$is ms" } else { 'none' }) now"
+        if ($null -eq $is -and $null -ne $was) { $later += "$name never came" }
+        elseif ($null -ne $is -and $null -ne $was -and $is -gt $was + 50) { $later += "$name $($is - $was) ms later" }
+    }
+    Note "  median DockVisibleMs: $($before.DockVisibleMs) ms before, $($medians.DockVisibleMs) ms now"
+    if ($null -eq $medians.DockVisibleMs -or $medians.DockVisibleMs -ge $before.DockVisibleMs) { $later += 'the dock is not earlier' }
+    if ($later.Count -gt 0) {
+        Note "WRONG against the build before: $($later -join '; ')"
+        $verdict = "FAIL: $($later -join '; ')"
+    } else {
+        Note 'ok against the build before: the dock earlier, nothing later by more than 50 ms in the median'
+    }
 }
 Note $verdict
 $summary | Set-Content (Join-Path $OutDir 'summary.txt')

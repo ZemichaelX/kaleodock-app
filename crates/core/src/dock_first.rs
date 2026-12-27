@@ -1,6 +1,7 @@
-//! The dock comes first (KD-513). Until it is on screen for the first time,
-//! the other web view windows a start makes (the Island, the widgets on the
-//! desktop, a toast) wait here, then come one after another.
+//! The dock comes first (KD-513). Until it is on screen for the first time
+//! and Explorer has hidden the taskbar, the other web view windows a start
+//! makes (the Island, the widgets on the desktop, a toast) wait here, then
+//! come one after another.
 //!
 //! Making a web view holds the UI thread until the page process has made it
 //! (a fifth of a second on a quick PC, far longer on a slow one), and the
@@ -14,6 +15,11 @@
 //! window waits, they come anyway.
 
 use std::time::Duration;
+
+/// How long the other windows wait for Explorer to hide the taskbar after
+/// the dock's first show, at most: a slow Explorer doesn't keep the Island
+/// back long.
+pub const AFTER_SHOW: Duration = Duration::from_secs(1);
 
 /// How long the other windows wait for the dock at most, from the first that
 /// waits. Longer than a slow first start of Windows' web view (4 s on the
@@ -129,5 +135,13 @@ mod tests {
     #[test]
     fn the_way_out_is_longer_than_a_slow_web_view_start() {
         assert!(WAY_OUT > Duration::from_secs(4));
+    }
+
+    #[test]
+    fn explorer_is_waited_for_less_than_the_dock() {
+        assert!(AFTER_SHOW < WAY_OUT);
+        // Explorer hides the taskbar in about 150 ms after the dock has
+        // drawn (KD-384); a second is far past that.
+        assert!(AFTER_SHOW >= Duration::from_millis(500));
     }
 }

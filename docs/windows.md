@@ -40,8 +40,13 @@ for its whole life:
 
 At a start the dock comes first (KD-513). The windows a start makes on its
 own (the Island, the widgets on the desktop, a toast) wait until the dock is
-on screen, then come one after another (`surfaces::after_dock_shown`,
-`kaleo_core::dock_first`). Making a web view holds the UI thread until the
+on screen and Explorer has hidden the taskbar, then come one after another,
+each queued once the one before is made, so the dock's own messages pass
+between them (`surfaces::after_dock_shown`, `kaleo_core::dock_first`). Made
+while the taskbar goes, they would hold the dock's thread when Explorer's
+answer comes back, and the band, the move of a full-size window and the
+dock's first read behind it (KD-478) would come later. Where Explorer
+doesn't answer, they come 1 s after the dock's show. Making a web view holds the UI thread until the
 page process has made it, so one made before the dock's first show delays
 it: in a start check's start the widgets' and the Island's took 377 ms of
 it (170 and 207 ms, between the dock's own and its show), and a work-area

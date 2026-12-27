@@ -1537,6 +1537,7 @@ impl DockController {
 
     /// A taskbar change sent to Explorer has finished.
     fn on_taskbar_settled(&mut self) {
+        let started = self.hide_sent.is_some();
         if let Some(sent) = self.hide_sent.take() {
             startup::mark("taskbar_hidden");
             info!(
@@ -1551,6 +1552,11 @@ impl DockController {
         self.place();
         // The taskbar was behind the dock, or is there again.
         crate::dock_behind::look_again(&self.app);
+        if started {
+            // The windows that waited for the dock (KD-513), behind its
+            // first look at what is behind it.
+            crate::surfaces::taskbar_hidden();
+        }
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.

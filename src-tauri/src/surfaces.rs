@@ -71,8 +71,12 @@ pub fn on_main_when_free<R: Runtime>(app: &AppHandle<R>, task: impl FnOnce() + S
     queue(app.clone(), Box::new(task), Duration::ZERO);
 }
 
-/// A task waiting for the dock's first show, already holding what it runs on.
-type Kept = Box<dyn FnOnce() + Send>;
+/// What runs once a window that waited has been made: the next one's turn.
+type Next = Box<dyn FnOnce() + Send>;
+
+/// A window waiting for the dock, already holding what it runs on; given
+/// what comes after it.
+type Kept = Box<dyn FnOnce(Next) + Send>;
 
 /// The windows waiting for the dock's first show (`kaleo_core::dock_first`).
 static DOCK_FIRST: std::sync::Mutex<Gate<Kept>> = std::sync::Mutex::new(Gate::new());
@@ -84,35 +88,102 @@ static DOCK_FIRST: std::sync::Mutex<Gate<Kept>> = std::sync::Mutex::new(Gate::ne
 /// be all there is.
 pub fn after_dock_shown<R: Runtime>(app: &AppHandle<R>, task: impl FnOnce() + Send + 'static) {
     let app = app.clone();
-    let send: Kept = Box::new(move || queue(app, Box::new(task), Duration::ZERO));
+    let send: Kept = Box::new(move |next: Next| {
+        let task: Box<dyn FnOnce() + Send> = Box::new(move || {
+            task();
+            next();
+        });
+        queue(app, task, Duration::ZERO);
+    });
     let held = DOCK_FIRST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .hold(send);
     match held {
-        Hold::Go(send) => send(),
+        Hold::Go(send) => send(Box::new(|| {})),
         Hold::Kept { first: true } => start_way_out(),
         Hold::Kept { first: false } => {}
     }
 }
 
-/// The dock is on screen for the first time: what waited for it comes now.
+/// The dock is on screen for the first time. What waited for it comes once
+/// Explorer has hidden the taskbar ([`taskbar_hidden`]): made now, its web
+/// views would hold the dock's thread while the taskbar goes, and the band,
+/// the move of a full-size window and the dock's first read behind it would
+/// all come later. Where Explorer doesn't answer, they come
+/// [`dock_first::AFTER_SHOW`] after the show all the same.
 pub fn dock_shown() {
+    if unsaid() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("dock-first-explorer".into())
+        .spawn(|| {
+            std::thread::sleep(dock_first::AFTER_SHOW);
+            release(
+                Said::Late,
+                "surfaces: Explorer hasn't hidden the taskbar yet; the windows that waited for the dock come anyway",
+            );
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "surfaces: no thread for the windows that wait for Explorer");
+        release(
+            Said::OnTime,
+            "surfaces: the dock is on screen; the windows that waited for it follow",
+        );
+    }
+}
+
+/// Explorer has hidden the taskbar at the start, and the dock's look behind
+/// it is under way: what waited for the dock comes now.
+pub fn taskbar_hidden() {
+    if unsaid() {
+        return;
+    }
+    release(
+        Said::OnTime,
+        "surfaces: the taskbar is hidden; the windows that waited for the dock follow",
+    );
+}
+
+/// With the measurement build's `dock-shown-unsaid`, only the way out lets
+/// them come.
+fn unsaid() -> bool {
     #[cfg(feature = "bench")]
     if crate::bench::dock_shown_unsaid() {
         info!("surfaces: the dock is on screen, not said to the windows that wait (bench)");
+        return true;
+    }
+    false
+}
+
+/// Whether what waited comes as planned or by a way out.
+#[derive(Clone, Copy)]
+enum Said {
+    OnTime,
+    Late,
+}
+
+/// Lets what waited go, one after another: each is queued once the one
+/// before it has run, so the dock's own messages come between them.
+fn release(said: Said, line: &'static str) {
+    let kept = open_dock_first();
+    if kept.is_empty() {
         return;
     }
-    let kept = open_dock_first();
-    if !kept.is_empty() {
-        info!(
-            windows = kept.len(),
-            "surfaces: the dock is on screen; the windows that waited for it follow"
-        );
+    match said {
+        Said::OnTime => info!(windows = kept.len(), "{line}"),
+        Said::Late => warn!(windows = kept.len(), "{line}"),
     }
-    for send in kept {
-        send();
+    one_after_another(kept);
+}
+
+fn one_after_another(mut kept: Vec<Kept>) {
+    if kept.is_empty() {
+        return;
     }
+    let first = kept.remove(0);
+    first(Box::new(move || one_after_another(kept)));
 }
 
 fn open_dock_first() -> Vec<Kept> {
@@ -122,24 +193,17 @@ fn open_dock_first() -> Vec<Kept> {
         .open()
 }
 
-/// A dock that never shows doesn't keep the rest back: after
-/// [`dock_first::WAY_OUT`] they come anyway.
+/// A dock that never shows doesn't keep the rest back: [`dock_first::WAY_OUT`]
+/// after the first window began to wait, they come anyway.
 fn start_way_out() {
     let spawned = std::thread::Builder::new()
         .name("dock-first-way-out".into())
         .spawn(|| {
             std::thread::sleep(dock_first::WAY_OUT);
-            let kept = open_dock_first();
-            if !kept.is_empty() {
-                warn!(
-                    windows = kept.len(),
-                    after_ms = dock_first::WAY_OUT.as_millis(),
-                    "surfaces: the dock isn't on screen yet; the windows that waited for it come anyway"
-                );
-            }
-            for send in kept {
-                send();
-            }
+            release(
+                Said::Late,
+                "surfaces: the dock isn't on screen yet; the windows that waited for it come anyway",
+            );
         });
     if let Err(err) = spawned {
         // No way out: the windows come with the dock's first show alone.

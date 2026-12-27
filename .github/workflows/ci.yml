@@ -1790,7 +1790,7 @@ jobs:
         shell: pwsh
         run: |
           $old = (Get-ChildItem before/installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $old -Name '4f5a632d' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect caught -BarAfterMs 0, 300, 600
+          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $old -Name '4f5a632d' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect caught
           $code = $LASTEXITCODE
           # That build's stalls are what this step looks for: kept with its
           # results, and out of the stall check at the end, which judges
@@ -1802,7 +1802,7 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect clean -BenchDir (Resolve-Path bench-build)
+          pwsh -NoProfile -File ./scripts/ci/dock-first.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/dock-first" -Expect clean -BenchDir (Resolve-Path bench-build) -Against "$env:RUNNER_TEMP/dock-first/4f5a632d/results.json"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
