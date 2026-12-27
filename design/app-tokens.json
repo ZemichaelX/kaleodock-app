@@ -53,6 +53,19 @@
       "game": "#ffa993"
     }
   },
+  "linksOnLight": {
+    "_note": "accent/link, per Scene in the light tone: the ink of \"Language settings\" and \"Notification settings\", accent/text with an eighth more contrast. A panel's glass is as thin as its faintest text allows, which is accent/text, so that one made darker only thinned the glass: it had 4.3 to 1 on test Windows before and after (KD-539). When Figma has it, take the next export and delete this.",
+    "link": {
+      "focus": "#0c4139",
+      "game": "#78220f",
+      "stream": "#2d3e0a",
+      "chill": "#67210d",
+      "night": "#4f3308",
+      "code": "#372989",
+      "create": "#6d1937",
+      "desktop": "#14377d"
+    }
+  },
   "strongInk": {
     "_note": "ink/strong, a preview's title: ink/primary, and in the dark tone paper/50, the lightest there is. It had 4.4 to 1 on test Windows over a light window (KD-539). When Figma has it, take the next export and delete this.",
     "dark": "#fbfaf7"
