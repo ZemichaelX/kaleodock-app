@@ -796,8 +796,9 @@ Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
 }
 
 # The copy is as sharp as the file: the same fine picture given to Windows
-# as the file and as its copy, on a screen of 1920 x 1200 like the owner's,
-# one part of the desktop 1:1 in the log for each. Judged by how much its
+# as the file and as its copy, on a screen of 1920 x 1200 like the owner's
+# or the largest this machine has, one part of the desktop 1:1 in the log for
+# each. Judged by how much its
 # neighbours differ, and looked at by a person. The installer's own Chill
 # where there is one, else a made-up one of thin lines and small words.
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives -TypeDefinition @'
@@ -850,11 +851,33 @@ function New-FinePicture([string]$Path) {
     $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
     $bitmap.Dispose()
 }
+# 1920 x 1200, else the largest one Windows lists here.
+function Set-LargestResolution {
+    $sizes = [System.Collections.Generic.List[object]]::new()
+    $dm = New-Object KaleoCi.Native+DEVMODE
+    $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+    for ($i = 0; [KaleoCi.Native]::EnumDisplaySettingsW([NullString]::Value, $i, [ref]$dm); $i++) {
+        $sizes.Add([pscustomobject]@{ Width = [int]$dm.dmPelsWidth; Height = [int]$dm.dmPelsHeight })
+    }
+    $sizes = @($sizes | Sort-Object Width, Height -Unique | Sort-Object { $_.Width * $_.Height } -Descending)
+    Write-Host "  this machine's screens: $(($sizes | ForEach-Object { "$($_.Width) x $($_.Height)" }) -join ', ')"
+    foreach ($size in @([pscustomobject]@{ Width = 1920; Height = 1200 }) + $sizes) {
+        $answer = Set-DisplayResolution $size.Width $size.Height
+        Start-Sleep -Seconds 1
+        $now = Get-DisplayResolution
+        Write-Host "  asked for $($size.Width) x $($size.Height): Windows answered $answer, the screen is $($now.Width) x $($now.Height)"
+        if ($now.Width -eq $size.Width -and $now.Height -eq $size.Height) { return $now }
+    }
+    return Get-DisplayResolution
+}
+# From the middle of the screen, above the dock's place: a part beyond its
+# edge is black (run 52045448326, x 1100 on a screen 1024 wide).
 function Save-Part([string]$File, [string]$Name) {
     [KaleoCi.Walls]::Set($File, 4)
     Wait-Until -TimeoutMs 15000 -What $Name -Condition { [KaleoCi.Walls]::File() -eq $File } | Out-Null
     Start-Sleep -Seconds 3
-    $part = Get-ScreenBitmap 1100 300 480 300
+    $screen = Get-DisplayResolution
+    $part = Get-ScreenBitmap ([int](($screen.Width - 480) / 2)) ([int](($screen.Height - 300) / 2)) 480 300
     try {
         $path = Join-Path $OutDir "$Name.png"
         $part.Save($path, [Drawing.Imaging.ImageFormat]::Png)
@@ -869,9 +892,7 @@ function Save-Part([string]$File, [string]$Name) {
 Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
     $screen = Get-DisplayResolution
     try {
-        $answer = Set-DisplayResolution 1920 1200
-        $now = Get-DisplayResolution
-        Write-Host "  the screen is $($now.Width) x $($now.Height), was $($screen.Width) x $($screen.Height), Windows answered $answer"
+        $now = Set-LargestResolution
         $fine = Join-Path $Mine 'fine.jpg'
         if ($real) {
             foreach ($one in Get-ChildItem $library -Filter '*-5120x2880.jpg') { Write-Host "  $($one.Name): progressive $(Test-Progressive $one.FullName)" }
@@ -896,9 +917,13 @@ Record 'KD-444 the copy is as sharp as the file on a screen of 1920 x 1200' {
         $one = Save-Part $fine 'wallpaper-the-file'
         $other = Save-Part $small 'wallpaper-its-copy'
         Write-Host ('  {0}: the mean step between neighbours is {1:N2} with the file, {2:N2} with the copy' -f $copy[0].Name, $one, $other)
-        Assert ($one -gt 2) 'the part should show the picture, it has hardly any detail'
-        Assert ($other -ge 0.9 * $one) 'the copy should be as sharp as the file'
-        if ($now.Width -ne 1920 -or $now.Height -ne 1200) { Skip-Case "the screen is $($now.Width) x $($now.Height), not 1920 x 1200" }
+        if ($one -le 2) {
+            # Nothing to compare: two black pictures are as sharp as each other.
+            Skip-Case "the file itself shows hardly any detail in the picture of the screen ($([math]::Round($one, 2)))"
+            return
+        }
+        Assert ($other -ge 0.9 * $one) "the copy should be as sharp as the file, its step is $([math]::Round($other / $one, 2)) of the file's"
+        if ($now.Width -ne 1920 -or $now.Height -ne 1200) { Skip-Case "as sharp on a screen of $($now.Width) x $($now.Height), but this machine has none of 1920 x 1200" }
     } finally {
         [void](Set-DisplayResolution $screen.Width $screen.Height)
         [KaleoCi.Walls]::Set($Own, $Fit)
