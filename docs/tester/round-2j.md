@@ -2192,3 +2192,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **10:48: extra starts on the next PC build (52076150046, job 161021907934): the check broke, NOT JUDGED, 25 of 25.** It couldn't open its own bitmap. The pictures were taken, looked at by me:
 - **KD-514 not seen:** 10 of 10 starts of Create in Dark have the right colours, first picture and settled one alike. By eye and a rough count, so it stays open until the check has judged it.
 - The last pictures of 15 starts and Scene changes (Light, Dark, Auto; Create, Night, Desktop) are right by eye, apart from KD-530 and KD-529, known.
+
+**10:49: KD-532 has the test I asked for, f8c467cf, read, tests only:** where Windows refuses auto-hide after the taskbar went, the taskbar is shown again and auto-hide stays as it was. In the unit test; on Windows NOT JUDGED.
