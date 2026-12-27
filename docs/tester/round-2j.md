@@ -1963,3 +1963,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-520, cause by lane 2:** under a magnified icon the reading copied one line of pixels beside it, sometimes the coloured edge of a letter. The mend takes a whole stretch of free ground. The small build (88b86939) reads the same way but has no patches; in 24 pictures on build B the dock's tone and guard were right, so it isn't held for it.
 - **KD-521 is red first on build B** (52067159200, 160993334880): search stands 25 px beside its patch with the pointer on Start, 4 px on the first app, 0 at rest, the same in Dark, Light and Auto. The sign reads there all the same, 8.7 to 13.8 to 1.
 - **KD-520 again 6 of 6** in that run, and once more left standing after the pointer had gone on.
+
+**09:23: KD-520's mend (lane-2/patch-colours 3cda9cfb) read, right by the code, not on Windows yet.** The small build is up (52062212518, artifact 17958174294), its Windows jobs run.
+- While icons grow or shrink nothing is read; the dock keeps the look it has and never takes the heavy glass for it. So a window that comes while the hand moves over the dock without a stop is read once the hand rests. Agreed; lane 3 films it, limit 1.5 s after the stop.
+- **KD-522, new (S4, lane 2):** the reading of the ground holds the app's main thread once a second while somebody scrolls behind the dock. The sum alone, on this server: 1920 at 125 percent 5 ms (3 before), 4K at 250 percent with a large dock 57 ms (31 before). Same result with far less work is possible; asked for as a commit of its own.
+- The follow-up head (tonight's d6b20e9b with this mend) is built today as a test build.
