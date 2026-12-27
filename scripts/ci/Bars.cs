@@ -191,6 +191,41 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// How far (of 255) a soft patch is from the glass's own ground where
+        /// neither a letter nor anything behind it lies (KD-586): over icons
+        /// against over the bare desk, where both desks are alike 2 pixels
+        /// round and the bare pictures agree. Says the furthest that 20 pixels
+        /// have, its sign (lighter is plus), and the middle of those pixels.
+        /// </summary>
+        public static int[] Cloud(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high)
+        {
+            var all = new List<int[]>();
+            for (int y = 2; y < high - 2; y++)
+                for (int x = 2; x < wide - 2; x++)
+                {
+                    bool bare = true;
+                    for (int v = -2; bare && v <= 2; v++)
+                        for (int u = -2; bare && u <= 2; u++)
+                        {
+                            int j = ((y + v) * wide + x + u) * 4;
+                            for (int c = 0; c < 3; c++) if (Math.Abs(without[j + c] - bareWithout[j + c]) > 4) bare = false;
+                        }
+                    int i = (y * wide + x) * 4, sum = 0;
+                    for (int c = 0; bare && c < 3; c++)
+                    {
+                        for (int n = 1; n < bareWith.Length; n++) if (Math.Abs(bareWith[n][i + c] - bareWith[0][i + c]) > 4) bare = false;
+                        sum += with[i + c] - bareWith[0][i + c];
+                    }
+                    if (bare) all.Add(new[] { sum / 3, x, y });
+                }
+            if (all.Count < 20) return new[] { 0, 0, 0, 0 };
+            all.Sort((a, b) => Math.Abs(b[0]).CompareTo(Math.Abs(a[0])));
+            int atX = 0, atY = 0;
+            for (int n = 0; n < 20; n++) { atX += all[n][1]; atY += all[n][2]; }
+            return new[] { all[19][0], atX / 20, atY / 20, all.Count };
+        }
+
+        /// <summary>
         /// How much of what lies behind a glass shows through it, pixel by
         /// pixel (KD-570). Four pictures of one place: the glass over icons,
         /// the icons alone, the glass over the bare desk (a few, as its bars

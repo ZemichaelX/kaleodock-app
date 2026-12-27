@@ -354,6 +354,10 @@ public static class LookDesk {
     [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr hwnd, int thing, int child);
     // EVENT_OBJECT_LOCATIONCHANGE of the list's first item, OBJID_CLIENT.
     public static void SayMoved(IntPtr icons) { NotifyWinEvent(0x800B, icons, -4, 1); }
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    // There, visible and with every icon in its place, and nothing of it drawn.
+    public static int Draws(IntPtr icons, bool on) { return SetWindowRgn(icons, on ? IntPtr.Zero : CreateRectRgn(0, 0, 0, 0), true); }
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
 }
@@ -664,6 +668,14 @@ function Stop-LookDock {
     if ($script:run) {
         $told = [regex]::Matches([string](Read-LogSince $script:startedAt), "Windows said that the pointer is at the edge, the page didn't").Count
         if ($told) { Write-Host "  KD-473, ${script:state}: the page had missed the pointer $told times, Windows told" }
+        # The whole log of a start whose thread stood still: at the round's end
+        # only the last start's is there.
+        $its = [string](Read-LogSince $script:startedAt)
+        if (@([regex]::Matches($its, 'ui stall: [^\r\n]+') | Where-Object Value -notmatch "before the dock's first show").Count) {
+            Write-Host "::group::${script:state}: a stall, so the whole log of this start"
+            $its -split "`r?`n" | ForEach-Object { Write-Host "    $_" }
+            Write-Host '::endgroup::'
+        }
     }
     if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $script:Dock $script:run.Process }
     $script:run = $null
@@ -832,6 +844,7 @@ function Open-Windows {
     # The machine's own consoles, out of the pictures.
     (New-Object -ComObject Shell.Application).MinimizeAll()
     Start-Sleep -Seconds 1
+    $known = @([KaleoCi.LookDesk]::Apps() | ForEach-Object Key)
     $folders = 'Fieldnote', 'Pictures', 'Invoices' | ForEach-Object { New-Item -ItemType Directory -Force -Path (Join-Path $desk $_) }
     $note = Join-Path $desk 'Notes.txt'
     Set-Content -Path $note -Value (@('Fieldnote, notes for the week', '') + (1..40 | ForEach-Object { "$_. The quick brown fox jumps over the lazy dog, then reads the release notes twice." }))
@@ -851,6 +864,14 @@ function Open-Windows {
     foreach ($n in 1..12) {
         if ($script:windows.Count -ge 12) { break }
         Open-App (Get-Process -Id $PID).Path '-NoProfile', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', '#EDE6DA', '-Ink', '#1C1C20', '-Title', "`"Plan $n`"", '-Box', '500,200,700,460'
+    }
+    # One that came later than it was waited for has given its place to the
+    # next, and the last of them stood open over the widgets (run 52155957735).
+    Start-Sleep -Seconds 3
+    foreach ($late in [KaleoCi.LookDesk]::Apps() | Where-Object { $_.Key -notin $known -and $_.Key -notin $script:windows }) {
+        Write-Host "  a late one, kept minimised: $([KaleoCi.LookDesk]::TitleOf($late.Key))"
+        $script:windows.Insert(0, $late.Key)
+        [void][KaleoCi.Native]::ShowWindow($late.Key, 6)
     }
     $apps = [KaleoCi.LookDesk]::Apps()
     $processes = @($apps | Where-Object { $_.Key -in $script:windows } | ForEach-Object { (Get-Process -Id $_.Value -ErrorAction SilentlyContinue).Name } | Select-Object -Unique)
@@ -1609,6 +1630,7 @@ function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]
     [pscustomobject]@{
         Edge = [int]$is[2]
         At = $(if ($is[2]) { ", from $($Place.Left + $is[3]),$($Place.Top + $is[4]) to $($Place.Left + $is[5]),$($Place.Top + $is[6])" })
+        Tall = @([int]($Place.Top + $is[4]), [int]($Place.Top + $is[6]))
         Covered = $(if ($is[7] -ge 60) { [Math]::Round(100 * $is[8] / $is[7], 1) })
         Clearest = [int][Math]::Round(100 * $is[1])
         CoveredPixels = [int]$is[8]
@@ -1800,7 +1822,23 @@ function Test-IslandShape {
                         Write-Host "    ${name}: $($place.Width) x $($place.Height), its look over the icons $($said["$kind icons"]), over the bare desk $($said["$kind bare-1"])"
                         $judged++
                         $line = "ISLAND EDGE ${name}: $($is.Edge) pixels on a hard edge inside it$($is.At) (at most 12, KD-570)"
-                        if ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
+                        # Two lines with a name. The open Island's tiles stay as
+                        # they are (the core chat, 27 December 17:57), and the
+                        # soft line under the song's track is its own help: to
+                        # be seen on a close-up only (KD Tester, the same day).
+                        $its = if ($kind -eq 'open') { "the open Island's own tiles, which stay as they are (decided 27 December)" }
+                            elseif ($kind -eq 'hovered' -and $shots.track -and $is.Tall[0] -ge $shots.track.Middle - 10 * $script:scale -and $is.Tall[1] -le $shots.track.Middle + 10 * $script:scale) { "the help of the song's own track, no launch red" }
+                        if ($is.Edge -gt 12 -and $its) { Write-Host "  $line; NAMED: $its" } elseif ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
+                        $bareAlone = Get-Bytes "$script:state-bare-1-alone" $place
+                        $pale = [KaleoCi.Bars]::Cloud($with, (Get-Bytes "$script:state-icons-alone" $place), $bare, $bareAlone, $place.Width, $place.Height)
+                        Write-Host "    ISLAND CLOUD ${name}: where no letter and no icon lies its ground is up to $($pale[0]) of 255 from the bare one, round $($place.Left + $pale[1]),$($place.Top + $pale[2]), of $($pale[3]) pixels (a figure and no verdict, KD-586)"
+                        # The closed pill has hardly any room beside its lines:
+                        # its edge, its guard and the pictures judge it.
+                        $guards = @("$($said["$kind icons"])", "$($said["$kind bare-1"])" | ForEach-Object { [regex]::Match($_, 'guard=(\d+)').Groups[1].Value })
+                        if ($kind -eq 'closed') {
+                            $line = "ISLAND GUARD ${name}: $($guards[0]) over the icons, $($guards[1]) over the bare desk (the same, KD-570)"
+                            if ($guards[0] -ne $guards[1]) { Write-Wrong $line } else { Write-Host "  $line" }
+                        }
                         if ($kind -eq 'hovered' -and $shots.track) {
                             $track = $shots.track
                             $by = Get-Shape $with (Get-Bytes "$script:state-icons-alone" $place) $bare (Get-Bytes "$script:state-bare-1-alone" $place) $place $radius -Beside -Only @(($track.Left - $place.Left), ($track.Middle - $place.Top - [int](20 * $script:scale)), ($track.Right - $place.Left), $place.Height)
@@ -1817,14 +1855,15 @@ function Test-IslandShape {
                         # through, a fifth of it lost at the least.
                         $lets = 100 - [Math]::Max(20, [int][regex]::Match("$($said["$kind bare-1"])", 'guard=(\d+)').Groups[1].Value)
                         $line += "; at its clearest $($is.Clearest) % of an icon shows, over the bare desk it lets $lets % through"
-                        if (-not $IslandEven -and $is.Clearest -lt $lets - 5) { Write-Wrong "ISLAND CLEAR ${name}: the whole glass is denser than over the bare desk, $($is.Clearest) % of an icon shows and not $lets (KD-570)" }
+                        if (-not $IslandEven -and $kind -eq 'hovered' -and $is.Clearest -lt $lets - 5) { Write-Wrong "ISLAND CLEAR ${name}: the whole glass is denser than over the bare desk, $($is.Clearest) % of an icon shows and not $lets (KD-570)" }
                         if (-not $IslandEven) { Write-Host "    $line" }
                         elseif ($null -eq $is.Even) { throw $line }
                         elseif ($is.Even) { Write-Host "  $line"; continue }
                         else { Write-Wrong $line; continue }
                         if ($null -eq $is.Covered) { Write-Host "    ISLAND CLEAR ${name}: hardly any of its ground is further than 8 px from what it draws, so the edge alone judges"; continue }
                         $line = "ISLAND CLEAR ${name}: $($is.Covered) % of its ground beside its texts is covered (at most 5); at its clearest $($is.Clearest) % of an icon shows through (KD-570)"
-                        if ($is.Covered -gt 5) { Write-Wrong $line } else { Write-Host "  $line" }
+                        if ($kind -ne 'hovered') { Write-Host "    $line$(if ($kind -eq 'closed') { '; a figure and no verdict in the closed pill' } else { "; NAMED: $its" })" }
+                        elseif ($is.Covered -gt 5) { Write-Wrong $line } else { Write-Host "  $line" }
                     } catch { Write-NotJudged "${name}: $_ (KD-570)" }
                 }
             } catch { Write-NotJudged "${script:state}: $_ (KD-570)" }
@@ -1942,7 +1981,7 @@ function Test-LateIsland {
 function Test-LateIcons {
     $title = 'Kaleo Dock Island'
     $judged = 0
-    $of = 24
+    $of = 32
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $view = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
     $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
@@ -1981,7 +2020,7 @@ function Test-LateIcons {
                 Send-PointerAside
                 Save-Picture "late-icons-$wall-before"
                 Save-Without "late-icons-$wall-before-alone" @($title)
-                foreach ($what in 'shown', 'explorer', 'sign-in') {
+                foreach ($what in 'shown', 'explorer', 'not-drawn', 'sign-in') {
                     $name = "late-icons-$wall-$what"
                     $script:state = $name
                     try {
@@ -1989,7 +2028,24 @@ function Test-LateIcons {
                         $empty = & $corner
                         if ($what -eq 'shown') {
                             [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.LookDesk]::GetParent((Get-Icons)), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
-                        } elseif ($what -eq 'explorer') { & $restart } else {
+                        } elseif ($what -eq 'explorer') { & $restart } elseif ($what -eq 'not-drawn') {
+                            # KD-579 itself: Windows says where the icons are,
+                            # the wallpaper is there, and none is drawn yet
+                            # as the Island looks before it shows.
+                            Reset-Dock
+                            $full = & $corner
+                            if (-not [KaleoCi.LookDesk]::Draws((Get-Icons), $false)) { throw 'the icons can''t be kept from being drawn here' }
+                            Wait-Until -TimeoutMs 5000 -What 'a desk without its icons' -Condition { (& $corner) -ne $full } | Out-Null
+                            Send-PointerAside
+                            $script:startedAt = $since = Get-LogLength
+                            $script:run = [pscustomobject]@{ Process = Start-Process -FilePath $script:Dock -PassThru }
+                            Wait-Until -TimeoutMs 30000 -What 'the Island, before the icons' -Condition { (Read-LogSince $since) -match 'island: look .*shown=true' } | Out-Null
+                            Start-Sleep -Seconds 2
+                            Save-Picture "$name-early"
+                            $asked = [regex]::Matches((Read-LogSince $since), 'desktop icons: (asked where they are|where they were) count=(\S+)')
+                            if (-not $asked.Count -or $asked[-1].Groups[2].Value -in 'None', 'Some(0)') { throw "Kaleo did not know where the icons are by then: $(if ($asked.Count) { $asked[-1].Value } else { 'it did not ask' })" }
+                            [void][KaleoCi.LookDesk]::Draws((Get-Icons), $true)
+                        } else {
                             # As at a sign-in, held still: the Island shows
                             # while no icon is drawn and Windows can't say
                             # where they are, and then Explorer draws them.
@@ -2061,6 +2117,7 @@ function Test-LateIcons {
                         }
                     } catch { Write-NotJudged "${name}: $_ (KD-579)" }
                     finally {
+                        if ($what -eq 'not-drawn') { [void][KaleoCi.LookDesk]::Draws((Get-Icons), $true) }
                         if ($what -eq 'sign-in') {
                             Set-ItemProperty $winlogon -Name AutoRestartShell -Value 1 -Type DWord
                             if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
@@ -2433,6 +2490,73 @@ function Test-WidgetCases {
                 Write-Faces "$name-$step, all" @(Get-Faces $title) "$name-$step" "$name-$step-alone"
             }
         } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
+
+        # Right click, Sort by, Name, as a person does it, with the Island and
+        # two widgets over icons: 3 s later both have to be as a fresh start
+        # draws them over the same desk.
+        $name = "widget-cases-$wall-sorted"
+        Write-Host "::group::$name"
+        $of++
+        try {
+            Switch-DeskIcons $true
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.island = 'always' }
+            Set-Widgets @([pscustomobject]@{ id = 1; kind = 'date'; size = 'M'; x = 480; y = 180 }, [pscustomobject]@{ id = 2; kind = 'todos'; size = 'M'; x = 480; y = 360 })
+            $icons = Get-Icons
+            # Row by row, and Windows sorts them column by column.
+            Write-Host "  $([KaleoCi.LookDesk]::SetOut($icons, 0, [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons in rows"
+            Start-LookDock
+            Start-Sleep -Seconds 7
+            Send-PointerAside
+            Save-Picture "$name-before"
+            Save-Without "$name-before-alone" @($title, 'Kaleo Dock Island')
+            $since = Get-LogLength
+            Send-Click ([KaleoCi.Native]::GetSystemMetrics(0) - 6) ([int](560 * $script:scale)) $true
+            foreach ($row in 'Sort by', 'Name') {
+                $found = $null
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                while (-not $found -and $watch.Elapsed.TotalSeconds -lt 10) {
+                    Start-Sleep -Milliseconds 500
+                    $is = [Windows.Automation.AndCondition]::new(
+                        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem),
+                        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $row))
+                    foreach ($top in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+                        if ($top.Current.ClassName -notmatch 'Popup|#32768|Xaml|Progman|WorkerW') { continue }
+                        $found = $top.FindFirst([Windows.Automation.TreeScope]::Descendants, $is)
+                        if ($found) { break }
+                    }
+                }
+                if (-not $found) { Save-Picture "$name-menu"; Send-Escape; Send-Escape; throw "the desktop's menu has no '$row'" }
+                $box = $found.Current.BoundingRectangle
+                Send-Click ([int]($box.Left + $box.Width / 2)) ([int]($box.Top + $box.Height / 2))
+            }
+            Send-PointerAside
+            Start-Sleep -Seconds 3
+            $faces = @(Get-Faces $title) + @(Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text')
+            if ($faces.Count -lt 4) { throw "Windows is told of only $($faces.Count) texts" }
+            Save-Picture "$name-after"
+            Save-Without "$name-after-alone" @($title, 'Kaleo Dock Island')
+            $asks = @([regex]::Matches((Read-LogSince $since), 'desktop icons: (asked where they are|where they were)')).Count
+            Reset-Dock
+            Start-LookDock
+            Start-Sleep -Seconds 7
+            Send-PointerAside
+            Save-Picture "$name-fresh"
+            Save-Without "$name-fresh-alone" @($title, 'Kaleo Dock Island')
+            $here = @{ Left = 0; Right = $wide; Top = 0; Bottom = [int](520 * $script:scale) }
+            $moved = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-before-alone") $wide $here), (Get-Cut (Get-Whole "$name-after-alone") $wide $here), 20), 1)
+            if ($moved -lt 2) { throw "sorting them moved nothing, $moved % of the desk changed" }
+            $still = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-fresh-alone") $wide $here), (Get-Cut (Get-Whole "$name-after-alone") $wide $here), 20), 1)
+            if ($still -gt 0.5) { throw "the icons are elsewhere after the start, $still % of the desk" }
+            $other = @($faces | ForEach-Object {
+                    $box = @{ Left = [int]$_.Left - 6; Right = [int]$_.Right + 6; Top = [int]$_.Top - 6; Bottom = [int]$_.Bottom + 6 }
+                    [pscustomobject]@{ Name = $_.Name; Off = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-after") $wide $box), (Get-Cut (Get-Whole "$name-fresh") $wide $box), 20), 1) }
+                } | Sort-Object Off -Descending)
+            $line = "SORTED ${name}: $moved % of the desk changed, Kaleo asked $asks times; 3 s later against a fresh start $(($other | Select-Object -First 4 | ForEach-Object { "'$($_.Name)' $($_.Off) %" }) -join ', ') of the place round it is different (at most 3, KD-576)"
+            if ($other[0].Off -gt 3) { Write-Wrong $line } else { Write-Host "  $line" }
+            $judged++
+        } catch { Write-NotJudged "${name}: $_ (KD-576)" }
         finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
 
         # One icon with its name behind a widget's first line, taken away with
