@@ -694,8 +694,15 @@ button.island-tile[data-press]::after {
   opacity: 0.16;
 }
 
+/* Can't be pressed, as while it waits for Windows: its words and its glyph
+   are quieter and the tile stays as filled as its neighbours. Faded as a
+   whole it let through what lies behind the Island (KD-485). */
 button.island-tile:disabled {
-  opacity: 0.5;
+  color: var(--kd-ink-tertiary);
+}
+
+button.island-tile:disabled :is(.island-title, .island-caption) {
+  color: inherit;
 }
 
 button.island-tile:disabled::after {
