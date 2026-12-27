@@ -19,6 +19,7 @@
     "allow-toast-done",
     "allow-toast-hit",
     "allow-toast-leave",
+    "allow-toast-look",
     "allow-toast-look-drawn",
     "allow-toast-now"
   ]

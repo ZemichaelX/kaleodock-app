@@ -16,6 +16,8 @@ const nothing = () => undefined;
 const unheard = () => Promise.resolve(nothing);
 const yes = <T,>(value: T) => () => Promise.resolve(value);
 
+/** When the PC started: the evening before, so the widget names the day too. */
+const STARTED = Date.now() - 27 * 3_600_000;
 const offline = () => Promise.resolve({ value: null, updatedMs: 0, health: "offline" as const, nextMs: Date.now() + 3_600_000 });
 const out = yes({ state: "out" as const, failure: null });
 const noFiles: Files = { files: [], coming: [], today: 0, todayBytes: 0, folder: { bytes: 0, whole: true }, off: false };
@@ -53,7 +55,7 @@ const local: LocalCore = {
   readUse: yes([]),
   setNudge: yes(undefined),
   readScreens: yes({ screens: [], adapts: null }),
-  readUptime: yes({ since: Date.now() - 20 * 60_000, restart: false, history: { sleeps: 0, on: [{ from: Date.now() - 20 * 60_000, to: Date.now() }] } }),
+  readUptime: yes({ since: STARTED, restart: false, history: { sleeps: 0, on: [{ from: STARTED, to: Date.now() }] } }),
   readNetwork: yes([]),
   readRouter: yes({ ms: null }),
   readRadios: yes({ wifi: null, bluetooth: null }),

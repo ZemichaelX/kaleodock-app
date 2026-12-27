@@ -14,6 +14,7 @@
 //! Ties go to the shorter name, then to the name in alphabetical order.
 
 use std::cmp::Ordering;
+use std::time::{Duration, Instant};
 
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 
@@ -179,6 +180,59 @@ fn by_name<T: Named>(a: &T, b: &T) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
+/// Reads `keys` one after the other and tells what is there each time
+/// `every` has gone by, and at the end. On a PC where no program asked for
+/// them yet Windows takes long for the icons, and all of them together came
+/// after the last one (KD-515).
+pub fn in_parts<K, T>(
+    keys: Vec<K>,
+    every: Duration,
+    mut read: impl FnMut(K) -> Option<T>,
+    mut tell: impl FnMut(Vec<T>),
+) {
+    let mut ready = Vec::new();
+    let mut told = Instant::now();
+    for key in keys {
+        ready.extend(read(key));
+        if !ready.is_empty() && told.elapsed() >= every {
+            tell(std::mem::take(&mut ready));
+            told = Instant::now();
+        }
+    }
+    if !ready.is_empty() {
+        tell(ready);
+    }
+}
+
+/// An icon that takes no longer than this was at hand: Windows keeps each
+/// one it has once made.
+const AT_HAND: Duration = Duration::from_millis(30);
+
+/// So many of them in a row, and Windows has the others too.
+const AT_HAND_IN_A_ROW: usize = 8;
+
+/// Asks for each of `keys` once, before anybody looks at them, so that
+/// Windows has them made by then (KD-515). `read` says how long one took,
+/// or `None` where the reading is to end. Ends early where they are all at
+/// hand, which is each start but the first. The number asked for.
+pub fn ask_ahead<K>(
+    keys: impl IntoIterator<Item = K>,
+    mut read: impl FnMut(K) -> Option<Duration>,
+) -> usize {
+    let (mut asked, mut at_hand) = (0, 0);
+    for key in keys {
+        let Some(took) = read(key) else {
+            break;
+        };
+        asked += 1;
+        at_hand = if took <= AT_HAND { at_hand + 1 } else { 0 };
+        if at_hand == AT_HAND_IN_A_ROW {
+            break;
+        }
+    }
+    asked
+}
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
@@ -202,6 +256,42 @@ mod tests {
             .into_iter()
             .map(|at| names[at].to_owned())
             .collect()
+    }
+
+    #[test]
+    fn slow_icons_come_one_after_the_other_and_quick_ones_together() {
+        let said = |every| {
+            let said = std::cell::RefCell::new(Vec::new());
+            in_parts(
+                vec!["a", "none", "b"],
+                every,
+                |key| {
+                    said.borrow_mut().push(format!("read {key}"));
+                    (key != "none").then_some(key)
+                },
+                |icons| said.borrow_mut().push(format!("tell {}", icons.join(" "))),
+            );
+            said.into_inner()
+        };
+        let slow = ["read a", "tell a", "read none", "read b", "tell b"];
+        assert_eq!(said(Duration::ZERO), slow);
+        let quick = ["read a", "read none", "read b", "tell a b"];
+        assert_eq!(said(Duration::MAX), quick);
+    }
+
+    #[test]
+    fn icons_are_asked_for_ahead_until_windows_has_them() {
+        let ahead = |took: &dyn Fn(usize) -> Option<u64>| {
+            ask_ahead(0..60, |nth| took(nth).map(Duration::from_millis))
+        };
+        // The first start: Windows makes each of them, one a quick one.
+        assert_eq!(ahead(&|nth| Some(if nth == 5 { 2 } else { 90 })), 60);
+        // Every other start.
+        assert_eq!(ahead(&|_| Some(12)), 8);
+        // Two new apps since.
+        assert_eq!(ahead(&|nth| Some(if nth == 3 { 400 } else { 12 })), 12);
+        // A panel opens: it asks for them itself.
+        assert_eq!(ahead(&|nth| (nth < 7).then_some(90)), 7);
     }
 
     #[test]

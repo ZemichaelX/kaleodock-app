@@ -442,6 +442,9 @@ FunctionEnd
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
       ; What the dock found out about this PC's blur: it does so again.
       Delete "$LOCALAPPDATA\KaleoDock\blur.json"
+      Delete "$LOCALAPPDATA\KaleoDock\blur-doubt"
+      ; The ink the dock picked for the wallpaper: it picks again.
+      Delete "$LOCALAPPDATA\KaleoDock\tone.json"
       ${If} $KaleoTaskbarNotSeen = 1
         ; The safety net puts the user's own wallpaper back too, by the
         ; journal in this folder: only the pictures go.

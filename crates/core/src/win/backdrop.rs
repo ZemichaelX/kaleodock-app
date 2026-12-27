@@ -40,6 +40,8 @@ use windows::Win32::System::WinRT::{
 use windows::core::{BOOL, Interface};
 use windows_numerics::Vector2;
 
+use crate::appbar::Rect;
+
 /// One window's glass.
 struct Glass {
     /// Keeps the visual on the window.
@@ -49,8 +51,8 @@ struct Glass {
     shape: CompositionRoundedRectangleGeometry,
 }
 
-/// A card's width, height and corner radius, in physical pixels.
-type Card = (i32, i32, i32);
+/// A card in its window and its corner radius, in physical pixels.
+type Card = (Rect, i32);
 
 /// What every window's glass shares on this thread.
 struct Shared {
@@ -143,9 +145,14 @@ pub fn card(hwnd: HWND) -> Option<Card> {
     CARDS.with_borrow(|all| all.get(&key(hwnd)).copied())
 }
 
-/// Clips the glass behind `hwnd`, now or once it has any, to a rounded rectangle at
-/// the window's top left of `width` x `height` with corners of `radius`,
-/// in physical pixels, or to nothing (`None`).
+/// Whether `hwnd` has this glass, which follows [`shape`] alone. The older
+/// accent blur follows the window's region.
+pub fn has(hwnd: HWND) -> bool {
+    GLASS.with_borrow(|all| all.contains_key(&key(hwnd)))
+}
+
+/// Clips the glass behind `hwnd`, now or once it has any, to a rounded
+/// rectangle in the window, in physical pixels, or to nothing (`None`).
 pub fn shape(hwnd: HWND, card: Option<Card>) {
     CARDS.with_borrow_mut(|all| match card {
         Some(card) => all.insert(key(hwnd), card),
@@ -159,10 +166,17 @@ pub fn shape(hwnd: HWND, card: Option<Card>) {
 }
 
 fn clip(glass: &Glass, card: Option<Card>) {
-    let (width, height, radius) = card.unwrap_or((0, 0, 0));
-    let size = vector(width, height);
-    let corner = vector(radius, radius);
-    if glass.shape.SetSize(size).is_err() || glass.shape.SetCornerRadius(corner).is_err() {
+    let (size, at, corner) = card.map_or_else(Default::default, |(card, radius)| {
+        (
+            vector(card.width(), card.height()),
+            vector(card.left, card.top),
+            vector(radius, radius),
+        )
+    });
+    if glass.shape.SetSize(size).is_err()
+        || glass.shape.SetOffset(at).is_err()
+        || glass.shape.SetCornerRadius(corner).is_err()
+    {
         warn!("backdrop: Windows refused the card's shape");
     }
 }
