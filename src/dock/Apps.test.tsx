@@ -57,7 +57,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     reportHoverFrame: vi.fn(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
     reportTray: vi.fn(() => Promise.resolve()),
-    reportTexts: vi.fn(({ nth }) => Promise.resolve({ nth, patches: [] })),
+    reportTexts: vi.fn(({ nth }: { nth: number }) => Promise.resolve({ nth, patches: [] })),
     onPatches: vi.fn(() => Promise.resolve(() => undefined)),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
     onFocusApps: vi.fn((next: () => void) => {
