@@ -2766,7 +2766,8 @@ function Test-PageDraws {
             $drawn = @($right | ForEach-Object { & $moved $_ "$name-first" "$name-more" })
             $heard = @($holds | Where-Object { $_ -match 'today' }).Count
             $line = "PAGE DRAWS ${name}: the fields hold '$($holds -join "' and '")'; the new word changed $($drawn -join ' and ') % of its place (KD-608)"
-            if ($heard -lt 2) { Write-NotJudged "$line, the letters did not come" }
+            # Letters that reach neither the field nor the picture are the standstill too.
+            if ($heard -lt 2 -and -not @($drawn | Where-Object { $_ -lt 1 }).Count) { Write-NotJudged "$line, the letters did not come" }
             elseif (@($drawn | Where-Object { $_ -lt 1 }).Count) {
                 $stopped++
                 Write-Wrong $line
@@ -2821,7 +2822,7 @@ function Test-PageFields {
         [void][KaleoCi.LookDesk]::SetOut((Get-Icons), [int](20 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)
         Start-Sleep -Seconds 1
     }
-    foreach ($case in 'window-dark', 'window-light', 'small-dark', 'calendar-dark') {
+    foreach ($case in 'window-dark', 'window-light', 'small-dark', 'small-light', 'calendar-dark') {
         $what, $wall = $case -split '-'
         $name = "page-fields-$case"
         $script:state = $name
