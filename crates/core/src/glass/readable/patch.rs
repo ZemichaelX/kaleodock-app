@@ -49,22 +49,29 @@ const SOFT: f64 = 3.0;
 const BETWEEN: f64 = 5.0;
 
 /// Thin strokes come out fainter on the screen than their ink is: so much
-/// more contrast a text or a sign has to have on bare glass, worked out, to
-/// have what it needs when it is measured there; and the fewer pixels a
-/// stroke has, the more. Measured with a DIP of the design at 1.25, 1, 0.97
-/// and 0.77 pixels.
-const FAINTER: f64 = 1.15;
+/// more contrast a text or a sign has to have, worked out, to have what it
+/// needs when it is measured there. Read from Windows' own screen, 0.81 is
+/// left of a dark letter's and 0.89 of a light one's (KD-533, KD-539); and
+/// the fewer pixels a stroke has, the less. Measured with a DIP of the design
+/// at 1.25, 1, 0.97 and 0.77 pixels.
+const FAINTER_IN_LIGHT: f64 = 1.24;
+const FAINTER_IN_DARK: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
-/// A dark letter's edges come out fainter still, on a tile of the dock: so
-/// much more there. The right end has one strength, so it goes by its weakest
-/// text, the language's second line (KD-533).
-const FAINTER_IN_LIGHT: f64 = 1.15;
+/// A dark letter on a tile of the dock comes out fainter still. The right end
+/// has one strength, so it goes by its weakest text, the language's second
+/// line (KD-533).
+const FAINTER_ON_TILE: f64 = 1.07;
 
-/// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
-/// display's scale, and in the dock its size as well.
-pub(super) fn fainter(drawn: f64) -> f64 {
-    FAINTER * (1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER)
+/// How much more contrast a letter has to have in `tone` where a DIP of the
+/// design is `drawn` in so many pixels: the display's scale, and in the dock
+/// its size as well.
+pub(super) fn fainter(tone: Tone, drawn: f64) -> f64 {
+    let thin = 1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER;
+    thin * match tone {
+        Tone::Light => FAINTER_IN_LIGHT,
+        Tone::Dark => FAINTER_IN_DARK,
+    }
 }
 
 /// How deep the M dock is, in DIP: the size its texts are designed at.
@@ -141,10 +148,11 @@ pub fn right_behind(
     }
     let seen = if seen.is_empty() { &UNREAD } else { seen };
     let fill = fill_in(glass.style, look);
-    let fainter = match look.tone {
-        Tone::Light => fainter(drawn) * FAINTER_IN_LIGHT,
-        Tone::Dark => fainter(drawn),
-    };
+    let fainter = fainter(look.tone, drawn)
+        * match look.tone {
+            Tone::Light => FAINTER_ON_TILE,
+            Tone::Dark => 1.0,
+        };
     let reads = |percent: u8, what: What| {
         seen.iter().all(|seen| {
             let bar = over(fill, seen.map(f64::from));

@@ -40,11 +40,16 @@ pub struct Pair {
 }
 
 impl Pair {
+    /// Whether it stands on a colour of its own, whatever the glass is.
+    fn has_ground(self) -> bool {
+        self.ground[3] >= 128
+    }
+
     /// With the tone's full ink, on wells in the glass's own colour
     /// (src/styles/legible.css). A text on a colour of its own (a chip in
     /// the accent) keeps both.
     fn in_full_ink(self, tone: Tone) -> Self {
-        if self.ground[3] >= 128 {
+        if self.has_ground() {
             return self;
         }
         let ink = match tone {
@@ -73,6 +78,13 @@ impl Text {
     /// In the full ink, with nothing between it and the glass.
     fn is_plain(&self) -> bool {
         self.light.ink == INK_LIGHT && self.light.ground[3] == 0 && !self.mark
+    }
+
+    fn in_tone(&self, tone: Tone) -> Pair {
+        match tone {
+            Tone::Light => self.light,
+            Tone::Dark => self.dark,
+        }
     }
 
     /// The contrast it needs where a text needs `text`: a mark needs
@@ -178,6 +190,11 @@ const TRAY_DIP: i32 = 420;
 const LINE_DIP: (f64, f64) = (48.0, 16.0);
 
 impl Surface {
+    /// How many pixels a DIP has in it on a screen of `scale` ([`Line::drawn`]).
+    fn drawn(&self, scale: f64) -> Option<f64> {
+        matches!(self.shows, Shows::Widget(..)).then_some(scale)
+    }
+
     /// Which text stands where: a line's texts, and its box on the screen.
     fn lines(&self, scale: f64) -> Vec<(Vec<usize>, Rect)> {
         let area = self.area;
@@ -590,10 +607,14 @@ fn guard_at(tone: Tone, percent: u8) -> [u8; 4] {
 }
 
 /// Whether each of `texts` can be read over `cell` through `fill`: a text
-/// at [`TEXT_CONTRAST`], a mark at [`GLYPH_CONTRAST`].
+/// at [`TEXT_CONTRAST`] as Windows draws it, a mark at [`GLYPH_CONTRAST`].
 fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text], what: What) -> bool {
-    reads_at(fill, tone, cell, texts, what, TEXT_CONTRAST)
+    let fainter = patch::fainter(tone, DRAWN);
+    reads_drawn(fill, tone, cell, texts, what, TEXT_CONTRAST, fainter)
 }
+
+/// How many pixels a DIP has where nobody says: enough for a whole stroke.
+const DRAWN: f64 = 1.25;
 
 /// Whether each of `texts` has what it needs over `cell` through `fill`,
 /// where a text needs `text`.
@@ -605,8 +626,29 @@ fn reads_at(
     what: What,
     text: f64,
 ) -> bool {
-    contrasts(fill, tone, cell, texts, what)
-        .all(|(one, contrast)| contrast >= one.needs(text) || (one.mark && what != What::All))
+    reads_drawn(fill, tone, cell, texts, what, text, 1.0)
+}
+
+/// The same where a letter comes out `fainter` than its ink is
+/// ([`patch::fainter`]). Not on a ground of its own: no glass changes what it
+/// has there, and that is the page's to give.
+fn reads_drawn(
+    fill: [u8; 4],
+    tone: Tone,
+    cell: [u8; 3],
+    texts: &[Text],
+    what: What,
+    text: f64,
+    fainter: f64,
+) -> bool {
+    contrasts(fill, tone, cell, texts, what).all(|(one, contrast)| {
+        let needs = one.needs(if one.in_tone(tone).has_ground() {
+            text
+        } else {
+            text * fainter
+        });
+        contrast >= needs || (one.mark && what != What::All)
+    })
 }
 
 /// The least contrast over `cell`, on a text's scale: a mark that has the
@@ -626,13 +668,9 @@ fn contrasts(
 ) -> impl Iterator<Item = (&Text, f64)> {
     let glass = over(fill, cell.map(f64::from));
     texts.iter().map(move |text| {
-        let pair = match tone {
-            Tone::Light => text.light,
-            Tone::Dark => text.dark,
-        };
         let pair = match what {
-            What::InFullInk => pair.in_full_ink(tone),
-            _ => pair,
+            What::InFullInk => text.in_tone(tone).in_full_ink(tone),
+            _ => text.in_tone(tone),
         };
         (text, contrast(pair, glass))
     })
@@ -1254,14 +1292,24 @@ impl Behind {
 struct Line {
     texts: Vec<Text>,
     on: [[u8; 3]; SPOTS.len()],
+    /// How many pixels a DIP has there; `None` in the dock, which gives its
+    /// letters what they lose text by text ([`right_behind`]).
+    drawn: Option<f64>,
 }
 
 impl Line {
     fn reads(&self, fill: [u8; 4], tone: Tone, what: What) -> bool {
+        // A pixel wide or less a stroke needs more: that is right behind it,
+        // no more glass.
+        let drawn = self.drawn.map(|scale| match what {
+            What::InFullInk => scale,
+            What::Texts | What::All => scale.max(DRAWN),
+        });
+        let fainter = drawn.map_or(1.0, |drawn| patch::fainter(tone, drawn));
         self.on
             .iter()
             .zip(SPOTS)
-            .all(|(on, (_, needs))| reads_at(fill, tone, *on, &self.texts, what, needs))
+            .all(|(on, (_, needs))| reads_drawn(fill, tone, *on, &self.texts, what, needs, fainter))
     }
 }
 
@@ -1288,13 +1336,13 @@ impl Desk {
             return Vec::new();
         };
         let fill = guard_at(look.tone, guard);
-        let fainter = patch::fainter(ground.scale);
+        let fainter = patch::fainter(look.tone, ground.scale);
         let reads = |(nths, at): (Vec<usize>, Rect)| {
             let texts = in_scene(self.scene, &nths);
             let on = ground.behind_line(at, false);
             let reads = on.iter().zip(SPOTS).all(|(on, (_, needs))| {
-                let needs = needs * fainter;
-                reads_at(fill, look.tone, *on, &texts, What::InFullInk, needs)
+                let what = What::InFullInk;
+                reads_drawn(fill, look.tone, *on, &texts, what, needs, fainter)
             });
             (at, reads)
         };
@@ -1547,13 +1595,11 @@ impl Desk {
                     let line = Line {
                         texts: vec![*text],
                         on,
+                        drawn: surface.drawn(ground.scale),
                     };
                     !line.reads(fill, look.tone, What::Texts)
                 })?;
-                let pair = match look.tone {
-                    Tone::Light => text.light,
-                    Tone::Dark => text.dark,
-                };
+                let pair = text.in_tone(look.tone);
                 Some(Asker {
                     ink: pair.ink,
                     left: at.left - surface.area.left,
@@ -1573,12 +1619,13 @@ impl Desk {
             return work(&|_, _, _| true);
         }
         let Some(ground) = &self.ground else {
-            let texts = surface.shows.texts(self.scene);
-            return work(&|fill, tone, what| {
-                UNREAD
-                    .iter()
-                    .all(|cell| read_on(fill, tone, *cell, &texts, what))
-            });
+            let line = |on| Line {
+                texts: surface.shows.texts(self.scene),
+                on: [on; SPOTS.len()],
+                drawn: surface.drawn(DRAWN),
+            };
+            let lines = UNREAD.map(line);
+            return work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)));
         };
         // Frost blurs the wallpaper's picture; what was read off the screen
         // shows as it is.
@@ -1589,6 +1636,7 @@ impl Desk {
             .map(|(nths, line)| Line {
                 texts: in_scene(self.scene, &nths),
                 on: ground.behind_line(line, blurred),
+                drawn: surface.drawn(ground.scale),
             })
             .collect();
         work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)))
