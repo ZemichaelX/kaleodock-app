@@ -2897,3 +2897,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **21:55: the second build's installer is up,** run [52148488616](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148488616), commit 4ca2e367: artifact 17994985239, 20,020,753 bytes, sha256 60dfdb87c5ef2a1300ca63a74f2cb3dc7e11b863794cc44fe4dd60a05c344376. **Not offered**: nothing of it has been read on Windows yet. Lane 3 runs the Island (closed, hovered) and the icon beside a widget on it first.
 - **CPU, first build, 52151357242:** 0.39 and 0.13 % with a song and a timer over icons, 0.69 and 0.38 % without icons, all under 1 %. Lane 3 doesn't trust the figures, the same work came out five times apart (Windows counts in whole clock ticks). It counts the processor's cycles from now on; the baseline comes from the second build. NOT JUDGED until then.
 - [#550](https://github.com/ZemichaelX/kaleodock-app/pull/550) at 3f156602 ("Language settings", KD-539): Checks green (161264142703). Lane 5 may still add "Notification settings".
+
+**21:56: KD-585, new (S4, site, from the Site Builder's first trials on dcc1081f; the full 74 cases still run).**
+- **Red:** a Scene picked while the hero is scrolled off screen, its picture still loading, the visitor scrolls back first: the headline has the new ink on the old picture, 1.00:1, 0.8 s in the trial, until the file is there. Alt+number does it from anywhere on the page. A pull request of its own, no hurry.
+- **A tab hidden meanwhile: right,** lowest 7.37, shown before and after the picture. I had expected this one to be red; a hidden tab draws no frames, so the ink isn't written until the tab is shown.
+- **What the core chat saw** most likely came from the screenshot itself, which makes a background tab draw while it still counts as hidden. To be shown by one more case.
+- The fault put back came out red in both modes (1.28), so the measure sees it. **KD-505 waits for the 24 cases in a visible page.**
