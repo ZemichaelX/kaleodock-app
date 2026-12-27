@@ -476,7 +476,7 @@ fn an_asked_tone_stays_and_only_the_widgets_that_need_it_get_guard() {
 }
 
 /// KD-324: over a mid grey a card's texts read on Clear, but a ring in the
-/// Desktop accent (#2A5BBA) doesn't; the ring alone gets the card its guard,
+/// Desktop accent (#2857B2) doesn't; the ring alone gets the card its guard,
 /// and with it the ring has the 3:1 a graphic needs.
 #[test]
 fn a_ring_that_does_not_read_gets_more_glass() {
@@ -491,7 +491,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
         mark: false,
     };
     let ring = Pair {
-        ink: [42, 91, 186, 255],
+        ink: [40, 87, 178, 255],
         ground: [0; 4],
     };
     let ring = Text {
