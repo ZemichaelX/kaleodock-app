@@ -2629,3 +2629,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - The job's one red is KD-532, both bars at once for 199 ms (after launch).
 - Known, after launch: Edit dock's third opening shows 21 letters in place of pictures at 0.3 s, the pictures are there at 1 s.
 - **KD-571, counted by lane 3 on the saved pictures:** 1 of 28 starts, on a slow machine. Its line is red for that start in both pictures (song 1.4 to 1, artist not found) and green for the other 27 (lowest 5.0). It goes into the start check, the ten starts and the very first starts.
+
+**17:12: the core chat's decisions of 17:13, passed on.**
+- **KD-570 is before the launch now** (lane 4, by 28 December 14:00): no second shape with a hard edge inside the Island; behind a line only the soft patch, only where an icon's name runs behind that line, not for a picture unless the text misses 4.5. If that isn't safe in time, at least a soft edge; lane 4 says by 11:00 which. Before and after over a full desk of icons, Auto, light and dark wallpaper.
+- Lane 4's order: KD-571, KD-570, the widget texts, KD-554, KD-547.
+- **KD-571, every other page read by me on 573a1fc1:** only the Island and the toast are told a look and never ask for it. Dock, widgets, Settings, license window, Alt+Tab and the panels listen and then ask. Lane 4 confirms it and mends both.
+- **KD-572:** lane 2 confirmed the cause from log and film. The dock waits for its look being read; 4 s are only the end for a look that never comes, with Windows' taskbar there until then. For the 28th.
+- KD-565 at 253 ms doesn't hold the launch.
+- The first Windows build of the 28th starts tonight: 573a1fc1 + KD-571, with KD-568 once KD-448 is shown right, and KD-572 if ready.
