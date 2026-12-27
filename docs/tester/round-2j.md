@@ -1991,3 +1991,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Search's patch goes along with its sign by the same movement, no measuring per picture (KD-521).
 - **KD-523, new (S4, lane 2, build of the 28th):** on a very short dock (two or three icons, nothing else) the strong glass can stay after the pointer has gone, until something behind the dock changes.
 - **The follow-up head is d6b20e9b + 39168800** and is the next build for the owner's PC: start check first, with the ink measured over a dark and a light window.
+
+**09:36: what lane 3's checks really measured. Lane 3 went through all of them after this morning's false green lines.**
+- **The full round over a light and a dark window had no number for any letter.** "WRONG 0" of build B's 444 pictures said nothing about texts over a window; that was judged by eye only. Now it measures them in every Scene.
+- **The four signs with icons' names behind (search, arrow, language, clock):** a name can pass for the sign there, so those numbers from build B don't count. The ones on a bare wallpaper do.
+- The films of the start, the starts in a row and the Scene changes compared one picture with a later one: a dock that is wrong in both passed. Mended before tonight's round.
+- **By eye only until the 28th:** panels, docks at the side, a wallpaper of two halves, Edit dock, the Island's states, the ink over the icons.
+- From now on a new check has to be red on a picture with the wrong ink before it counts.
