@@ -5,14 +5,16 @@
 # the dock over a dark or a light window (dock-over-windows.ps1) and the
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
 # size but at that place, in screen pixels. With -Stripes the lowest part is
-# upright lines in -Ink, 3 pixels wide and 3 apart, in place of words. Runs in its own process so it
+# upright lines in -Ink, 3 pixels wide and 3 apart, in place of words. With
+# -Write it is one field to write in. Runs in its own process so it
 # keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
     [string]$Title = 'Kaleo CI window',
     [string]$Box = '',
-    [switch]$Stripes
+    [switch]$Stripes,
+    [switch]$Write
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -33,7 +35,13 @@ if ($Box) {
     $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $form.WindowState = 'Maximized'
 }
-if ($Ink -and $Stripes) {
+if ($Write) {
+    $field = New-Object Windows.Forms.TextBox
+    $field.Multiline = $true
+    $field.Dock = 'Fill'
+    $field.BackColor = $form.BackColor
+    $form.Controls.Add($field)
+} elseif ($Ink -and $Stripes) {
     $tile = New-Object Drawing.Bitmap 6, 6
     $draw = [Drawing.Graphics]::FromImage($tile)
     $draw.Clear($form.BackColor)

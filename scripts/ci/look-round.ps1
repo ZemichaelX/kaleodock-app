@@ -106,6 +106,8 @@ param(
     # the install, six starts over a full-size window on Never, and starts
     # with the pointer resting on Windows' Start (KD-532, KD-538).
     [switch]$BarChange,
+    # KD-538 alone: Windows' label of Start at five starts, and its other popups.
+    [switch]$StartLabel,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -183,6 +185,30 @@ public static class LookDesk {
             uint id;
             GetWindowThreadProcessId(hwnd, out id);
             found.Add(new KeyValuePair<IntPtr, uint>(hwnd, id));
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    // Every popup window on the screen, whoever's: class, its program, owner
+    // and parent by class, style bits, size and place, never a text.
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint which);
+    static string ClassOf(IntPtr hwnd) { if (hwnd == IntPtr.Zero) return "none"; var name = new StringBuilder(128); GetClassNameW(hwnd, name, 128); return name.ToString(); }
+    public static List<string> Popups() {
+        var found = new List<string>();
+        EnumWindows((hwnd, data) => {
+            RECT at;
+            int cloaked;
+            if (!IsWindowVisible(hwnd) || GetFrame(hwnd, 9, out at, 16) != 0) return true;
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+            int style = GetWindowLongW(hwnd, -16), more = GetWindowLongW(hwnd, -20);
+            string of = ClassOf(hwnd);
+            if ((style & unchecked((int)0x80000000)) == 0 && of != "Xaml_WindowedPopupClass") return true;
+            if (of == "Progman" || of == "WorkerW" || of == "Shell_TrayWnd") return true;
+            uint id;
+            GetWindowThreadProcessId(hwnd, out id);
+            string who = "?";
+            try { who = System.Diagnostics.Process.GetProcessById((int)id).ProcessName; } catch (Exception) { }
+            found.Add(string.Format("{0} of {1}, owner {2}, parent {3}, style {4:X8}, ex {5:X8}, {6} x {7} at {8},{9}", of, who, ClassOf(GetWindow(hwnd, 4)), ClassOf(GetAncestor(hwnd, 1)), style, more, at.Right - at.Left, at.Bottom - at.Top, at.Left, at.Top));
             return true;
         }, IntPtr.Zero);
         return found;
@@ -2892,6 +2918,50 @@ function Test-PickedStarts {
 }
 # KD-538: Windows' own label of its Start button stays on the dock when Kaleo
 # starts while the pointer rests on Start, as at a buyer's first start.
+# For KD-538's mend: which windows of Windows' own stand over its bar, the
+# label and the flyouts a person can have open as Kaleo starts, so that only
+# the label is put away. Without Kaleo.
+function Write-ShellPopups {
+    $script:state = 'shell-popups'
+    Write-Host "::group::$script:state"
+    try {
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Send-PointerAside
+        Start-Sleep -Seconds 2
+        $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $all = @([Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+        $calm = @([KaleoCi.LookDesk]::Popups())
+        Write-Host "  POPUPS nothing open: $(if ($calm.Count) { $calm -join ' | ' } else { 'none' })"
+        $plans = @(
+            @{ Name = 'the label of Start'; At = '^Start$'; Do = 'rest' }
+            @{ Name = 'the label of the hidden icons'; At = 'Hidden Icons'; Do = 'rest' }
+            @{ Name = "an app's previews"; At = 'File Explorer'; Do = 'rest' }
+            @{ Name = 'hidden icons'; At = 'Hidden Icons'; Do = 'click' }
+            @{ Name = "an app's jump list"; At = 'File Explorer'; Do = 'right' }
+            @{ Name = "Start's own menu"; At = '^Start$'; Do = 'right' }
+            @{ Name = 'clock and calendar'; At = '^Clock|^\d{1,2}:\d{2}'; Do = 'click' }
+            @{ Name = 'Quick Settings'; At = '^Network|Volume|Ethernet'; Do = 'click' }
+        )
+        foreach ($plan in $plans) {
+            try {
+                $its = $all | Where-Object { $_.Current.Name -match $plan.At -or ($plan.At -eq '^Start$' -and $_.Current.AutomationId -eq 'StartButton') } | Select-Object -First 1
+                if (-not $its) { throw "Windows' bar has no such button" }
+                $r = $its.Current.BoundingRectangle
+                $x = [int]($r.Left + $r.Width / 2)
+                $y = [int]($r.Top + $r.Height / 2)
+                foreach ($step in 60, 30, 10, 0) { Send-PointerTo $x ($y - $step); Start-Sleep -Milliseconds 60 }
+                if ($plan.Do -eq 'click') { Send-Click $x $y } elseif ($plan.Do -eq 'right') { Send-Click $x $y $true }
+                Start-Sleep -Milliseconds 1800
+                $now = @([KaleoCi.LookDesk]::Popups() | Where-Object { $_ -notin $calm })
+                Write-Host "  POPUPS $($plan.Name): $(if ($now.Count) { $now -join ' | ' } else { 'none' })"
+                Save-Picture "$script:state-$($plan.Name -replace "[^a-zA-Z]+", '-')"
+            } catch { Write-NotJudged "$script:state, $($plan.Name): $_ (KD-538)" }
+            finally { Send-Escape; Send-PointerAside; Start-Sleep -Milliseconds 1200 }
+        }
+    } catch { Write-NotJudged "${script:state}: $_ (KD-538)" }
+    finally { Write-Host '::endgroup::' }
+}
 function Test-StartLabel {
     $bar = { [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value) }
     $say = {
@@ -3452,22 +3522,22 @@ function Write-Left([string]$Name, [string]$Title, $Now) {
 # closes, by Esc, by a second press and by a press beside it. It was the last
 # one with the keyboard, and all others are minimised too: a look at the clock
 # brought it up again.
-# KD-542: a size picked in a widget's menu while a person writes in Notepad.
-# The next letter has to land in Notepad.
+# KD-542: a size picked in a widget's menu while a person writes in a window.
+# The next letter has to land there.
 function Test-LetterLands {
     $script:state = 'letter-lands'
     try {
-        $note = $script:windows | Where-Object { [KaleoCi.LookDesk]::TitleOf($_) -match 'Notepad$' } | Select-Object -First 1
-        if (-not $note) { throw 'no Notepad on the desk' }
+        # A plain window for writing: the new Notepad tells of no page.
+        $title = 'Fieldnote to write in'
+        $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', '#FAFAF8', '-Title', "`"$title`"", '-Box', '1150,120,700,600', '-Write'
+        Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+        $note = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
         $count = {
             $is = [KaleoCi.LookDesk]::Letters($note)
-            if ($is -lt 0) { throw 'Notepad has no field that tells its letters' }
+            if ($is -lt 0) { throw 'the window for writing has no field that tells its letters' }
             $is
         }
         foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
-        [void][KaleoCi.Native]::ShowWindow($note, 9)
-        # Away from the widget and its menu.
-        [void][KaleoCi.LookDesk]::MoveWindow($note, 1150, 120, 700, 600, $true)
         Set-StartSettings 'auto'
         Set-Widgets @([pscustomobject]@{ id = 1; kind = 'clock'; size = 'S'; x = 200; y = 200 })
         Start-LookDock
@@ -3477,7 +3547,7 @@ function Test-LetterLands {
             try {
                 Send-Click 1450 480
                 Start-Sleep -Milliseconds 500
-                if ([KaleoCi.Native]::GetForegroundWindow() -ne $note) { throw 'Notepad did not come to the front' }
+                if ([KaleoCi.Native]::GetForegroundWindow() -ne $note) { throw 'the window for writing did not come to the front' }
                 $was = & $count
                 $at = (Read-Settings).widgets.items[0]
                 [void](Open-ContextMenu ([int](($at.x + 9) * $script:scale)) ([int](($at.y + 9) * $script:scale)))
@@ -3490,12 +3560,12 @@ function Test-LetterLands {
                 $more = (& $count) - $was
                 Save-Picture $name
                 if ((Read-Settings).widgets.items[0].size -ne $next.Substring(0, 1)) { throw "the widget did not become $next" }
-                if ($more -eq 1) { Write-Host "  LETTER LANDS ${name}: right, the letter is in Notepad" }
-                else { Write-Wrong "LETTER LANDS ${name}: the letter is not in Notepad ($more letters more, in front: $([KaleoCi.LookDesk]::TitleOf([KaleoCi.Native]::GetForegroundWindow()))) (KD-542)" }
+                if ($more -eq 1) { Write-Host "  LETTER LANDS ${name}: right, the letter is in the window for writing" }
+                else { Write-Wrong "LETTER LANDS ${name}: the letter is not in the window for writing ($more letters more, in front: $([KaleoCi.LookDesk]::TitleOf([KaleoCi.Native]::GetForegroundWindow()))) (KD-542)" }
             } catch { Write-NotJudged "${name}: $_ (KD-542)"; Send-Escape }
         }
     } catch { Write-NotJudged "letter-lands: $_ (KD-542)" }
-    finally { Send-PointerAside; Reset-Dock }
+    finally { Send-PointerAside; Close-Words; Reset-Dock }
 }
 function Test-StaysMinimised {
     $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
@@ -4851,6 +4921,9 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($StartLabel) {
+        Write-ShellPopups
+        Test-StartLabel
     } elseif ($SceneBlue) {
         Test-SceneBlue
     } elseif ($RestTexts) {
