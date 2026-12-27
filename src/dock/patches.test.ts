@@ -147,6 +147,33 @@ describe("the patches behind the dock's texts", () => {
     delete root.dataset.tone;
   });
 
+  // KD-514: the start read the old wallpaper, and that answer came after the
+  // event with the new one. The core knew the right colours and had said them,
+  // so nearly black patches stayed on a pink bar until a window came.
+  it("keeps the newest colours when the answer to its own report comes late", async () => {
+    const { glass, layer } = dock();
+    let answer: (patches: DockPatches) => void = () => undefined;
+    let tell = answer;
+    const core = {
+      reportTexts: () => new Promise<DockPatches>((done) => (answer = done)),
+      onPatches: (listener: (patches: DockPatches) => void) => {
+        tell = listener;
+        return Promise.resolve(() => undefined);
+      },
+    };
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    const of = (colour: string) => [null, null, null, view({ colours: [colour, colour, colour, colour, colour] })];
+    const shown = () => (layer.children[0] as HTMLElement).style.getPropertyValue("--kd-patch-1");
+    tell({ nth: 1, turn: 2, patches: of("#6c5659") });
+    answer({ nth: 1, turn: 1, patches: of("#0e1420") });
+    await settled();
+    expect(shown()).toBe("#6c5659");
+    tell({ nth: 1, turn: 3, patches: of("#705a5d") });
+    expect(shown()).toBe("#705a5d");
+    end();
+  });
+
   // KD-484: one name under the clock took the shade off every sign of the
   // dock, and in a tone picked by hand search and the arrow couldn't be seen.
   it("leaves the shade on the texts and signs that have none", async () => {
