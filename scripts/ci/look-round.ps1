@@ -2885,7 +2885,10 @@ function Test-PageFields([string[]]$Cases = @('window-dark', 'window-light', 'sm
                 if ($holds -notmatch 'today' -or $new -lt 1) { Write-Wrong $line } else { Write-Host "  $line" }
             } elseif ($what -eq 'small') {
                 Save-Picture "$name-first"
+                # Right after another case's page Windows can be slow to tell of the new one's.
+                $told = [Diagnostics.Stopwatch]::StartNew()
                 $its = @(& $fields)
+                while (-not $its.Count -and $told.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Seconds 1; $its = @(& $fields) }
                 Write-Host "  its fields: $(($its | ForEach-Object { "'$($_.Name)' holds '$($_.Holds)'" }) -join ', ')"
                 if (-not $its.Count) { throw 'Windows is told of no field' }
                 # Another number in each tone: Kaleo keeps what the case before typed.
