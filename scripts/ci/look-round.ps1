@@ -92,6 +92,9 @@ param(
     # Only the widgets in every size in a tone against the wallpaper, and on
     # Auto, with films of a song's change, a drag and a new size (KD-484).
     [switch]$WidgetSizes,
+    # Only the dock, the widgets and the closed Island over half and half
+    # wallpapers in every tone, and in the other glasses over plain ones.
+    [switch]$MoreTexts,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -3209,11 +3212,94 @@ function Get-SideTexts {
         [pscustomobject]@{ Name = $sign[0]; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($at.Left + 0.12 * $at.Width), [int]($at.Top + 0.12 * $at.Height), [int](0.76 * $at.Width), [int](0.76 * $at.Height)) }
     }
 }
+# The dock's texts, the widgets' and the closed Island's as they are now, each
+# against the same place without all three.
+function Write-Surfaces([string]$Name) {
+    $texts = @(Get-DockLines)
+    $widgets = @(try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${Name}: $_" })
+    $island = @(try { Get-Faces 'Kaleo Dock Island' } catch { Write-NotJudged "${Name}: $_" })
+    Save-Picture $Name
+    Save-Without "$Name-without" @('Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island')
+    Write-Reads "$Name, the dock" $texts $Name "$Name-without" 'KD-484' -Twice
+    [void](Test-StartSquare $Name $Name)
+    if ($widgets.Count) { Write-Faces "$Name, its widgets" $widgets $Name "$Name-without" }
+    if ($island.Count) { Write-Faces "$Name, the closed Island" $island $Name "$Name-without" }
+}
+# A wallpaper of two flat colours with its edge at $X, or of one.
+function Set-FlatPaper([string]$Name, [string]$Left, [string]$Right, [int]$X) {
+    $paper = Join-Path $desk "$Name.png"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $bitmap = New-Object Drawing.Bitmap $width, $height
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))
+    try {
+        $g.Clear([Drawing.ColorTranslator]::FromHtml($Left))
+        $g.FillRectangle($brush, $X, 0, $width - $X, $height)
+        $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $brush.Dispose(); $g.Dispose(); $bitmap.Dispose() }
+    [KaleoCi.Walls]::Set($paper, 4)
+}
+# For the launch table: half and half wallpapers with the edge in the middle of
+# the Island, through a widget and in the dock's right end, in every tone, and
+# Prism, Frost and Solid over a plain light and a plain dark one. Plain, for
+# there Windows' blur changes nothing, and none is here.
+function Test-MoreTexts {
+    $light = '#F2F0EA'
+    $dark = '#18181C'
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $cells = 0
+    $of = 0
+    foreach ($style in 'clear', 'prism', 'frost', 'solid') {
+        foreach ($tone in 'auto', 'dark', 'light') {
+            $script:state = "more-texts-$style-$tone"
+            Write-Host "::group::$script:state"
+            # It also says where the widgets are.
+            Set-StartSettings $tone $style
+            $papers = @(
+                if ($style -eq 'clear') {
+                    foreach ($edge in @('island', ($width / 2)), @('widget', (($script:far + 82) * $script:scale)), @('dock-end', (1230 * $script:scale))) {
+                        @{ Name = "$($edge[0])-light-then-dark"; Left = $light; Right = $dark; X = [int]$edge[1] }
+                        @{ Name = "$($edge[0])-dark-then-light"; Left = $dark; Right = $light; X = [int]$edge[1] }
+                    }
+                } else {
+                    @{ Name = 'plain-light'; Left = $light; Right = $light; X = 1 }
+                    @{ Name = 'plain-dark'; Left = $dark; Right = $dark; X = 1 }
+                }
+            )
+            $of += $papers.Count
+            try {
+                Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+                Set-FlatPaper $papers[0].Name $papers[0].Left $papers[0].Right $papers[0].X
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $false
+                Start-LookDock
+                Start-Sleep -Seconds 3
+                foreach ($paper in $papers) {
+                    $name = "$script:state-$($paper.Name)"
+                    try {
+                        Set-FlatPaper $paper.Name $paper.Left $paper.Right $paper.X
+                        Send-PointerAside
+                        Start-Sleep -Seconds 4
+                        Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                        Write-Surfaces $name
+                        $cells++
+                    } catch { Write-NotJudged "${name}: $_" }
+                }
+            } catch { Write-NotJudged "${script:state}: $_" }
+            finally {
+                Reset-Dock
+                Write-Host '::endgroup::'
+            }
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "MORE TEXTS: $cells of $of cells were judged: the dock's lines, four widgets in S and the closed Island."
+}
 # The launch table's first rows: every Scene on its own wallpaper, on Auto
 # and in both picked tones, the dock always there as a new user has it and
 # hiding: each line of the dock, every widget and the closed Island.
 function Test-SceneWalls([string]$Hides = 'never,always', [string]$Tones = 'auto,dark,light') {
-    $surfaces = 'Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island'
     $cells = 0
     foreach ($hide in $Hides -split ',') {
         foreach ($tone in $Tones -split ',') {
@@ -3235,15 +3321,7 @@ function Test-SceneWalls([string]$Hides = 'never,always', [string]$Tones = 'auto
                         if ($hide -eq 'never') { Send-PointerAside } else { Show-Dock }
                         Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                         Start-Sleep -Seconds 1
-                        $texts = @(Get-DockLines)
-                        $widgets = @(try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${name}: $_" })
-                        $island = @(try { Get-Faces 'Kaleo Dock Island' } catch { Write-NotJudged "${name}: $_" })
-                        Save-Picture $name
-                        Save-Without "$name-without" $surfaces
-                        Write-Reads "$name, the dock" $texts $name "$name-without" 'KD-484' -Twice
-                        [void](Test-StartSquare $name $name)
-                        if ($widgets.Count) { Write-Faces "$name, its widgets" $widgets $name "$name-without" }
-                        if ($island.Count) { Write-Faces "$name, the closed Island" $island $name "$name-without" }
+                        Write-Surfaces $name
                         $cells++
                     } catch { Write-NotJudged "${name}: $_" }
                 }
@@ -4055,6 +4133,8 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($MoreTexts) {
+        Test-MoreTexts
     } elseif ($WidgetSizes) {
         Test-WidgetSizes
         Test-WidgetFilms
