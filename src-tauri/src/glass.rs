@@ -26,9 +26,9 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
-    dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are,
-    looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
+    FURTHER, WidgetOn, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made,
+    dock_now, dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons,
+    icons_are, looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
     tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
@@ -268,6 +268,18 @@ mod win {
         scale: f64,
         /// Whether the picture is looked at finely too.
         fine: bool,
+    }
+
+    /// How a widget on the desktop is drawn where it isn't as the desk is
+    /// ([`widget_looks`]).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct WidgetOn {
+        pub look: TextLook,
+        /// A desktop icon's name lies behind a text of it.
+        pub backed: bool,
+        /// Its lines that read without the help the look has, on the screen
+        /// (`Desk::read_alone`).
+        pub alone: Vec<Rect>,
     }
 
     struct Blurred {
@@ -902,9 +914,8 @@ mod win {
 
     /// The look of each widget on the desktop, given what it is and where
     /// (physical pixels): one tone for all of them ([`together`]). `None` is
-    /// as the desk is, on the style's own glass. With each, whether a
-    /// desktop icon's name lies behind a text of it.
-    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<(TextLook, bool)>> {
+    /// as the desk is, on the style's own glass.
+    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<WidgetOn>> {
         with(|state| {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
@@ -923,6 +934,13 @@ mod win {
                 .map(|widget| desk.over_names(&Behind::Wallpaper, widget, pictured, icons))
                 .collect();
             state.widgets_backed = backed.iter().filter(|backed| **backed).count();
+            // Which of its lines need no patch where the others have one.
+            let alone: Vec<_> = (placed.iter().zip(&looks))
+                .map(|(widget, look)| match look.help {
+                    0 => Vec::new(),
+                    _ => desk.read_alone(widget, *look),
+                })
+                .collect();
             let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
                 .filter(|(_, look)| look.guard.is_some())
                 .collect();
@@ -940,7 +958,14 @@ mod win {
             looks
                 .into_iter()
                 .zip(backed)
-                .map(|(look, backed)| (look != plain || backed).then_some((look, backed)))
+                .zip(alone)
+                .map(|((look, backed), alone)| {
+                    (look != plain || backed).then_some(WidgetOn {
+                        look,
+                        backed,
+                        alone,
+                    })
+                })
                 .collect()
         })
     }

@@ -110,7 +110,8 @@ pub struct TextLook {
     /// The help its texts need right behind them where the glass may not
     /// have as much as they take (KD-443), in percent of glass/guard's
     /// colour over what the glass already has; 0 is none, and then its faint
-    /// ink stays faint too (src/styles/legible.css).
+    /// ink stays faint too (src/styles/legible.css). As much has to be there
+    /// beside the letters, as the screen shows it (KD-484, scripts/help.mjs).
     pub help: u8,
 }
 
@@ -1240,6 +1241,39 @@ impl Desk {
             Shows::Widget(..) => tones(self.glass, self.tone),
         };
         self.look_on(On::of(self.glass, true), surface, &tones)
+    }
+
+    /// Where the lines of `surface` are that read on the glass of `look`
+    /// alone, in the full ink a surface with help has: they get no patch
+    /// (KD-484). In physical pixels on the screen.
+    #[must_use]
+    pub fn read_alone(&self, surface: &Surface, look: TextLook) -> Vec<Rect> {
+        let (Some(ground), Some(guard)) = (&self.ground, look.guard) else {
+            return Vec::new();
+        };
+        let fill = guard_at(look.tone, guard);
+        let reads = |(nths, at): (Vec<usize>, Rect)| {
+            let line = Line {
+                texts: in_scene(self.scene, &nths),
+                on: ground.behind_line(at, false),
+            };
+            (at, line.reads(fill, look.tone, What::InFullInk))
+        };
+        let (alone, helped): (Vec<_>, Vec<_>) = surface
+            .lines(ground.scale)
+            .into_iter()
+            .map(reads)
+            .partition(|(_, reads)| *reads);
+        // Where two lines share a place, one that needs help decides for it.
+        let shared = |at: &Rect| {
+            helped
+                .iter()
+                .any(|(other, _)| at.intersection(other).is_some())
+        };
+        let mut alone: Vec<_> = alone.into_iter().map(|(at, _)| at).collect();
+        alone.retain(|at| !shared(at));
+        alone.dedup();
+        alone
     }
 
     /// Whether the name of one of the desktop's `icons` lies behind a text of

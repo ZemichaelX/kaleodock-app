@@ -488,7 +488,7 @@ fn on_bare_glass_a_text_has_one_where_the_picked_tone_leaves_it_too_faint() {
         (DARK, ToneChoice::Light, false),
         (DARK, ToneChoice::Dark, true),
         (LIGHT, ToneChoice::Light, true),
-        // On Auto the dock goes with the wallpaper.
+        // On Auto the dock goes with a wallpaper of one kind.
         (LIGHT, ToneChoice::Auto, true),
         (DARK, ToneChoice::Auto, true),
     ] {
@@ -523,6 +523,29 @@ fn on_bare_glass_only_the_text_that_does_not_read_has_one() {
     let named = case.over(&Behind::Wallpaper, Some(&[icon(within(texts()[0]))]));
     assert_eq!(strengths(&named)[0], 100);
     assert_eq!(named[1..], bare[1..]);
+}
+
+/// A wallpaper that is light and dark at once: whatever tone Auto takes, some
+/// texts are on the wrong half, and those have one as in a tone picked by
+/// hand (KD-484: they had the shade alone, and measured 2.6).
+#[test]
+fn on_auto_a_text_on_the_wrong_half_has_one_too() {
+    for (left, right) in [(DARK, LIGHT), (LIGHT, DARK)] {
+        let on = |tone| Case {
+            ground: wallpaper(move |x, _| if x < 0.6 { left } else { right }),
+            tone,
+            ..clear()
+        };
+        let auto = on(ToneChoice::Auto).over(&Behind::Wallpaper, Some(&[]));
+        let some = auto.iter().flatten().count();
+        assert!((1..auto.len()).contains(&some), "{auto:?}");
+        assert!(
+            [ToneChoice::Light, ToneChoice::Dark]
+                .into_iter()
+                .any(|picked| on(picked).over(&Behind::Wallpaper, Some(&[])) == auto),
+            "{auto:?}"
+        );
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@
 //! (`src/dock/patches.ts`).
 
 use super::super::names::{Behind as Icon, Placed, behind_each};
-use super::super::{GlassSettings, GlassStyle, ToneChoice};
+use super::super::{GlassSettings, GlassStyle};
 use super::{
     Behind, Desk, GLYPH_CONTRAST, Ground, Pair, Place, Shows, Surface, Text, TextLook, UNREAD,
     What, contrast, fill_of, guard_at, in_scene, looks_in, luminance, of, over, reads_at,
@@ -100,10 +100,11 @@ impl Asks<'_> {
 
 /// How much of glass/guard's colour one text or sign needs right behind it
 /// on a surface in `look`, in percent; `None` where it reads as it is, on
-/// every colour in `seen` that is there behind the glass. Only in a tone the
-/// user picked, which can go against the wallpaper: on Auto the surface goes
-/// with it. The shade around the letters (`TextLook::help`) isn't counted:
-/// measured on the screen it hardly is any, and it goes where this is.
+/// every colour in `seen` that is there behind the glass. On Auto too: a
+/// wallpaper that is light and dark at once leaves some of its texts on the
+/// wrong half. The shade around the letters isn't counted: measured on the
+/// screen it is a quarter of what it was asked for at most, and it goes where
+/// this is.
 #[must_use]
 pub fn right_behind(
     glass: GlassSettings,
@@ -111,7 +112,7 @@ pub fn right_behind(
     seen: &[[u8; 3]],
     asks: Asks<'_>,
 ) -> Option<u8> {
-    if glass.tone == ToneChoice::Auto || glass.style == GlassStyle::Solid {
+    if glass.style == GlassStyle::Solid {
         return None;
     }
     let seen = if seen.is_empty() { &UNREAD } else { seen };
