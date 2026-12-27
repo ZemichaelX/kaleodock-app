@@ -87,6 +87,8 @@ param(
     [switch]$PanelTexts,
     # Only the dock on the sides and on top and over half and half wallpapers.
     [switch]$SideTexts,
+    # Only a minimised window, which stays so when a panel or a menu closes.
+    [switch]$StaysMinimised,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -2120,6 +2122,16 @@ function Get-AllFaces([string]$Title) {
         if ($kind -eq 'ListItem' -and $one.FindFirst([Windows.Automation.TreeScope]::Descendants, $words)) { continue }
         # A field shows its hint, a text like another.
         if ($kind -in 'Edit', 'ListItem', 'TabItem') { $kind = 'Text' }
+        # A preview and an app's tile in search are named by a line of words
+        # above or below a picture: that line is the text.
+        if ($kind -eq 'Button' -and $Title -eq 'Kaleo Dock previews' -and $its.Name -match '^Show ') {
+            [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]($r.Left + 32 * $script:scale); Top = [int]($r.Top + 8 * $script:scale); Right = [int]($r.Right - 8 * $script:scale); Bottom = [int]($r.Top + 28 * $script:scale) }
+            continue
+        }
+        if ($Title -eq 'Kaleo Dock search' -and $its.Name -match ', App' -and [Math]::Abs($r.Height - 80 * $script:scale) -le 3) {
+            [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]$r.Left + 4; Top = [int]($r.Top + 50 * $script:scale); Right = [int]$r.Right - 4; Bottom = [int]($r.Bottom - 6 * $script:scale) }
+            continue
+        }
         # A button's round corners are not its words.
         $in = if ($kind -eq 'Text') { 0 } else { [int](0.15 * [Math]::Min($r.Width, $r.Height)) }
         [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in }
@@ -2154,19 +2166,22 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # most in it, not a rim. The letters as they are drawn judge, soft
         # edges and all, as in the dock; their own colour is a help beside it.
         $worst = $lines | Sort-Object { $_[9] } -Descending:($one.Kind -ne 'Text') | Select-Object -First 1
-        $limit = if ($one.Kind -ne 'Text' -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
+        # Words on a button are a text as any other: 3 is for one that is a
+        # sign, no wider than high.
+        $sign = $one.Kind -ne 'Text' -and $one.Right - $one.Left -lt 1.6 * ($one.Bottom - $one.Top)
+        $limit = if ($sign -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
         $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
     $say = { param($Of) @($Of | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $($_.Contrast) ($($_.Own) by its own colour, $($_.Ink))" }) -join ', ' }
     $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit })
-    $between = @($reads | Where-Object { $_.Kind -ne 'Text' -and $_.Contrast -ge 3 -and $_.Contrast -lt 4.5 })
+    $between = @($reads | Where-Object { $_.Limit -eq 3 -and $_.Contrast -ge 3 -and $_.Contrast -lt 4.5 })
     $texts = @($reads | Where-Object Kind -eq 'Text')
     $said = "${Name}: $($reads.Count) texts, the lowest $(& $say @($reads | Sort-Object Contrast | Select-Object -First 3))"
     if (-not $reads.Count) { Write-NotJudged "FACES ${Name}: none of its $(@($Faces).Count) texts stands out from what is behind it" }
     elseif ($NoVerdict) { Write-Host "  FACES $said (no blur here, a number and no verdict)" }
-    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones and buttons)" }
-    else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones and buttons)" }
-    if ($between.Count) { Write-Host "    to look at, buttons between 3 and 4.5: $(& $say $between)" }
+    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones and signs)" }
+    else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones and signs)" }
+    if ($between.Count) { Write-Host "    to look at, signs and large ones between 3 and 4.5: $(& $say $between)" }
     if ($unseen.Count) { Write-Host "    not found in the picture, $($unseen.Count): $(($unseen | Select-Object -First 12) -join ', ')" }
 }
 # A page of words in full size that is on its way: nothing waits for it.
@@ -2841,9 +2856,22 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
                 foreach ($one in $opens) {
                     $name = "$script:state-$($ground.Name)-$($one.Kind)"
                     try {
+                        # Nothing but the ground behind it: a window may have
+                        # come up as the last one closed (stays-minimised).
+                        foreach ($hwnd in $script:windows) { if (-not [KaleoCi.Native]::IsIconic($hwnd)) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) } }
                         & $one.Open
                         Wait-Open $one.Title
                         $faces = @(Get-Faces $one.Title)
+                        # The hovered Island has no title: that is the open
+                        # one's, still told from the last time.
+                        if ($one.Kind -eq 'island-hovered' -and $faces.Name -contains 'Live now') {
+                            Start-Sleep -Seconds 1
+                            $faces = @(Get-Faces $one.Title)
+                            if ($faces.Name -contains 'Live now') {
+                                Write-Host "    ${name}: Windows is told of the open Island's texts too; left out by name"
+                                $faces = @($faces | Where-Object Name -ne 'Live now')
+                            }
+                        }
                         Save-Picture $name
                         Send-Escape
                         Send-PointerAside
@@ -2871,6 +2899,67 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+}
+# A window the user minimised stays so when a panel, a menu or the open Island
+# closes, by Esc, by a second press and by a press beside it. It was the last
+# one with the keyboard, and all others are minimised too: a look at the clock
+# brought it up again.
+function Test-StaysMinimised {
+    $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
+    $clock = '^\d{1,2}:\d{2}\b'
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $beside = { Send-Click ([int]($wide * 0.3)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.4)) }
+    $ways = @(
+        @{ Name = 'clock-esc'; Title = 'Kaleo Dock clock'; Open = { & $press $clock $false }; Shut = { Send-Escape } }
+        @{ Name = 'clock-second-press'; Title = 'Kaleo Dock clock'; Open = { & $press $clock $false }; Shut = { & $press $clock $false } }
+        @{ Name = 'clock-press-beside'; Title = 'Kaleo Dock clock'; Open = { & $press $clock $false }; Shut = $beside }
+        @{ Name = 'control-esc'; Title = 'Kaleo Dock Control Center'; Open = { & $press '^(Ethernet|Wi-Fi|Internet)' $false }; Shut = { Send-Escape } }
+        @{ Name = 'search-esc'; Title = 'Kaleo Dock search'; Open = { & $press '^Search$' $false }; Shut = { Send-Escape } }
+        @{ Name = 'app-menu-esc'; Title = 'Kaleo Dock menu'; Open = { & $press @('^File Explorer, ') $true }; Shut = { Send-Escape } }
+        @{ Name = 'island-esc'; Title = 'Kaleo Dock Island'; Open = { Open-Island }; Shut = { Send-Escape } }
+    )
+    Set-StartSettings 'auto'
+    Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+    [KaleoCi.Walls]::Set($script:own.light, 4)
+    $script:state = 'stays-minimised'
+    $judged = 0
+    $up = @()
+    try {
+        Start-LookDock
+        Start-Sleep -Seconds 4
+        $note = $script:windows[$script:windows.Count - 1]
+        foreach ($way in $ways) {
+            $name = "stays-minimised-$($way.Name)"
+            try {
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Start-Sleep -Milliseconds 800
+                [void][KaleoCi.Native]::ShowWindow($note, 9)
+                Start-Sleep -Milliseconds 300
+                [void][KaleoCi.LookDesk]::SetForegroundWindow($note)
+                # In front, and the dock has heard of it.
+                Wait-Until -TimeoutMs 4000 -What 'the window in front' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq $note } | Out-Null
+                Start-Sleep -Milliseconds 700
+                [void][KaleoCi.Native]::ShowWindow($note, 6)
+                Start-Sleep -Seconds 1
+                if (@($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count) { throw 'a window is not minimised before the panel opens' }
+                $at = Get-LogLength
+                & $way.Open
+                Wait-Open $way.Title
+                Save-Picture "$name-open"
+                if (@($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count) { throw 'a window came up as the panel opened' }
+                & $way.Shut
+                Send-PointerAside
+                Start-Sleep -Seconds 2
+                Save-Picture "$name-closed"
+                $came = @($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count
+                $judged++
+                $said = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'keyboard' } | Select-Object -Last 2 | ForEach-Object { $_.Trim() -replace '^\S+\s+' }) -join ' / '
+                if ($came) { $up += $way.Name; Write-Wrong "STAYS MINIMISED ${name}: $came minimised windows came up again as it closed ($said)" } else { Write-Host "  STAYS MINIMISED ${name}: right ($said)" }
+            } catch { Write-NotJudged "${name}: $_"; Send-Escape; Send-PointerAside }
+        }
+    } catch { Write-NotJudged "stays-minimised: $_" }
+    finally { Reset-Dock }
+    Write-Host "STAYS MINIMISED: $judged of $($ways.Count) ways to close were judged, a window came up after $($up.Count)$(if ($up.Count) { ": $($up -join ', ')" })"
 }
 # The dock's signs on a side or on top, each as one place: the stacked clock
 # there has no half for the date. In $Texts' shape, for Write-Reads.
@@ -3730,6 +3819,8 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($StaysMinimised) {
+        Test-StaysMinimised
     } elseif ($NeverHides) {
         Test-NeverHides
         Test-NeverHides 'always'
