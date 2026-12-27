@@ -57,6 +57,7 @@ use super::cover;
 use super::desktop_layer::windows_over_desktop;
 use super::monitor::from_win;
 use super::peek_scene::frame_bounds;
+use super::popup;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
 use crate::glass::stands::{Asked, Layer, News, Whose, behind, is_news, lets_through, stands};
@@ -337,7 +338,10 @@ struct Shown(HWND);
 
 impl Asked for Shown {
     fn shown(&self) -> bool {
-        apps::is_open(self.0)
+        // Settings waits on the screen, clipped to nothing, until its page
+        // has drawn. Taken for a window then, it would be read as clear and
+        // the dock would not read it again.
+        apps::is_open(self.0) && !(apps::is_work_window(self.0) && popup::is_veiled(self.0))
     }
 
     fn frame(&self) -> Option<Rect> {
@@ -359,7 +363,7 @@ impl Asked for Shown {
     }
 
     fn is_an_apps(&self) -> bool {
-        apps::is_open_app_window(self.0)
+        apps::is_open_app_window(self.0) || apps::is_work_window(self.0)
     }
 
     fn fills_a_screen(&self) -> bool {
@@ -379,12 +383,14 @@ impl Asked for Shown {
     }
 
     fn whose(&self) -> Whose {
-        if apps::window_pid(self.0) != std::process::id() {
-            Whose::Another
-        } else if apps::is_open_app_window(self.0) {
+        // By name: they are made as the dock's own surfaces are, out of the
+        // taskbar, so their style says nothing (KD-516).
+        if apps::is_work_window(self.0) {
             Whose::OursOpen
-        } else {
+        } else if apps::window_pid(self.0) == std::process::id() {
             Whose::Ours
+        } else {
+            Whose::Another
         }
     }
 }
@@ -479,5 +485,148 @@ fn follow(state: &mut State, targets: Vec<HWND>) {
         ]
         .map(|(min, max)| hook(min, max, 0, thread));
         state.hooks.extend(hooks.into_iter().flatten());
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "tests")]
+mod tests {
+    use std::time::Instant;
+
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WNDCLASSW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    };
+    use windows::core::w;
+
+    use super::*;
+
+    const PLACE: Rect = Rect {
+        left: 300,
+        top: 300,
+        right: 500,
+        bottom: 360,
+    };
+
+    unsafe extern "system" fn procedure(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        // SAFETY: Windows passes our arguments through unchanged.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    /// A hidden window over all of [`PLACE`], made as every window of ours.
+    fn ours() -> HWND {
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            lpszClassName: w!("KaleoBehindTest"),
+            ..Default::default()
+        };
+        // SAFETY: a valid class; the second registration just fails.
+        unsafe { RegisterClassW(&raw const class) };
+        // SAFETY: plain values; the class is registered.
+        unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                w!("KaleoBehindTest"),
+                w!(""),
+                WS_POPUP,
+                PLACE.left - 20,
+                PLACE.top - 20,
+                PLACE.width() + 40,
+                PLACE.height() + 40,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a window")
+    }
+
+    fn there(hwnd: HWND) -> bool {
+        stands(&Shown(hwnd), Some(PLACE)).is_some()
+    }
+
+    fn close(hwnd: HWND) {
+        // SAFETY: our own window, on its own thread.
+        unsafe { DestroyWindow(hwnd) }.expect("closed");
+    }
+
+    /// Settings is made as the dock is, and was taken for a part of it
+    /// (KD-516).
+    #[test]
+    fn a_work_window_stands_behind_a_glass_and_another_surface_does_not() {
+        let (settings, dock) = (ours(), ours());
+        apps::add_work_window(settings);
+        assert!(!there(settings), "hidden");
+        for hwnd in [settings, dock] {
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        }
+        assert!(there(settings));
+        assert!(!there(dock));
+        popup::veil(settings);
+        assert!(popup::is_veiled(settings) && !popup::is_veiled(dock));
+        assert!(!there(settings), "its page has not drawn yet");
+        apps::drop_work_window(settings);
+        close(settings);
+        close(dock);
+    }
+
+    /// Opened, moved by its own title bar, minimised (Kaleo hides it) and
+    /// opened again: each is told.
+    #[test]
+    fn what_a_work_window_does_is_told() {
+        let settings = ours();
+        apps::add_work_window(settings);
+        let (tell, told) = mpsc::channel();
+        let watch = BehindWatch::start(
+            PLACE,
+            Box::new(move || {
+                let _ = tell.send(());
+            }),
+        )
+        .expect("a watch");
+        let show = |how| {
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(settings, how) };
+        };
+        let to = |top| {
+            let how = SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER;
+            // SAFETY: our own window.
+            unsafe { SetWindowPos(settings, None, PLACE.left - 20, top, 0, 0, how) }
+                .expect("moved");
+        };
+        let steps: [(&str, &dyn Fn()); 5] = [
+            ("opened", &|| show(SW_SHOWNOACTIVATE)),
+            ("moved away", &|| to(PLACE.bottom + 100)),
+            ("moved back", &|| to(PLACE.top - 20)),
+            ("minimised", &|| show(SW_HIDE)),
+            ("opened again", &|| show(SW_SHOWNOACTIVATE)),
+        ];
+        for (what, step) in steps {
+            // Until the watch has settled and follows what is there now.
+            // Other programs' windows can come and go meanwhile.
+            let quiet = Instant::now();
+            while told.recv_timeout(Duration::from_millis(900)).is_ok()
+                && quiet.elapsed() < Duration::from_secs(5)
+            {}
+            let from = Instant::now();
+            step();
+            assert!(
+                told.recv_timeout(Duration::from_millis(800)).is_ok(),
+                "{what}: not told after {:?}",
+                from.elapsed()
+            );
+        }
+        drop(watch);
+        apps::drop_work_window(settings);
+        close(settings);
     }
 }

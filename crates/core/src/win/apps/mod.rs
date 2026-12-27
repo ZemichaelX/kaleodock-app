@@ -715,7 +715,8 @@ pub(crate) fn drop_work_window(hwnd: HWND) {
     }
 }
 
-fn is_work_window(hwnd: HWND) -> bool {
+/// Whether `hwnd` is one of those ([`add_work_window`]).
+pub(crate) fn is_work_window(hwnd: HWND) -> bool {
     WORK_WINDOWS
         .lock()
         .is_ok_and(|windows| windows.contains(&(hwnd.0 as isize)))
