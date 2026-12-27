@@ -3191,7 +3191,10 @@ function Write-SameTone([string]$Name, $Faces) {
         }
         $clock = (Get-DockTexts | Where-Object Name -eq 'time').Part
         $dock = & $ink $clock
-        $texts = @($Faces | Where-Object Kind -eq 'Text' | ForEach-Object { & $ink $_ } | Group-Object | Sort-Object Count -Descending)
+        # Control Center tells of buttons only.
+        $of = @($Faces | Where-Object Kind -eq 'Text')
+        if (-not $of.Count) { $of = @($Faces) }
+        $texts = @($of | ForEach-Object { & $ink $_ } | Group-Object | Sort-Object Count -Descending)
         if (-not $texts.Count) { throw 'it has no text' }
         $line = "SAME TONE ${Name}: $($texts[0].Name) ink in the panel, $dock ink in the dock"
         if ($texts[0].Name -eq $dock) { Write-Host "  $line" } else { Write-Wrong "$line (KD-448)" }
@@ -4922,8 +4925,8 @@ try {
         Test-Sides 'auto'
         Test-Edges
     } elseif ($StartLabel) {
-        Write-ShellPopups
         Test-StartLabel
+        Write-ShellPopups
     } elseif ($SceneBlue) {
         Test-SceneBlue
     } elseif ($RestTexts) {
