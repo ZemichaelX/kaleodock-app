@@ -7162,7 +7162,7 @@ function Test-MoreTexts {
 # the screen's pixels. So every text of the widgets is drawn at four places, a
 # quarter of a pixel apart, and the middle of the four counts (KD Tester,
 # 2026-12-27): under 4.3 is red, 4.3 and 4.4 are a named exception.
-function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Named = 4.3) {
+function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Lowest = 4.3) {
     $script:collect = [Collections.Generic.List[object]]::new()
     try {
         foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes $Tones $Style $Paper }
@@ -7176,6 +7176,7 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
             $turn = 0
             foreach ($one in $same.Group | Sort-Object { $_.Read.Left }) { $one.Key += "|$turn"; $turn++; $one }
         }
+        # Not $Named for the limit: PowerShell knows no case, and this count put it to 0.
         $words = 0; $named = 0; $faint = 0; $few = 0
         foreach ($group in $all | Group-Object Key) {
             $words++
@@ -7187,12 +7188,12 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
             $said = "WORD $($first.Page), $($first.Kind), '$($first.Read.Name.Substring(0, [Math]::Min(28, $first.Read.Name.Length)))': $figures at $($its.Count) places, $(($group.Group | ForEach-Object { $_.Read.Own } | Measure-Object -Average).Average.ToString('0.0')) by its own colour"
             if ($its.Count -ne 4) {
                 $few++
-                if ($first.Read.Contrast -lt [Math]::Min($Named, $limit)) { Write-NotJudged "${said}: not drawn at four places (KD-582)" } else { Write-Host "  $said, not drawn at four places" }
+                if ($first.Read.Contrast -lt [Math]::Min($Lowest, $limit)) { Write-NotJudged "${said}: not drawn at four places (KD-582)" } else { Write-Host "  $said, not drawn at four places" }
                 continue
             }
             $middle = [Math]::Round(($its[1].Read.Contrast + $its[2].Read.Contrast) / 2, 2)
             if ($middle -ge $limit) { Write-Host "  $said; the middle is $middle and reads" }
-            elseif ($limit -eq 4.5 -and $middle -ge $Named) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
+            elseif ($limit -eq 4.5 -and $middle -ge $Lowest) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
             else { $faint++; Write-Wrong "$said; the middle is $middle (limit $limit, KD-582)" }
         }
         Write-Host "WORDS AT FOUR PLACES: $words texts; faint $faint, named exceptions $named, under their limit once and not drawn four times $few."
