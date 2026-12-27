@@ -2333,3 +2333,14 @@ The Windows jobs go on.
 **12:43: KD-542 on the first build of the 28th** (run [52089311370](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089311370)): a minimised window stays minimised in all 7 ways to close a panel or menu, right on test Windows. The case it was found in, picking a widget's size, is in the run still going. Whether a letter typed afterwards lands in the right window is **NOT JUDGED** (Notepad didn't answer the check, 3 of 3); lane 3 takes a window of its own.
 
 **12:43: KD-538 after launch as well.** It needs the pointer to rest on Windows' Start while Kaleo starts, didn't come with the Start menu open (0 of 1), and ends when the pointer moves. Its mend would hide a window of Explorer's and needs proofs of its own. The App Builder gave the same word on KD-532.
+
+**12:55: the first build of the 28th (8f734e87), taskbar, start check and texts read.** No pass: KD-549 and red launch cells.
+- **Taskbar: 78 of 78** (161063783587: 38, 161063783643 beside TranslucentTB: 40), Explorer frozen judged in both, no stall.
+- **Start check** ([52089295975](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089295975)): 5 of 5 starts sound for 60 s, 7 of 7 panels within 200 ms (Edit dock 167). Every text judged over a window reads, 11.4 at its worst. KD-511 red as known.
+- **KD-549, new (S3, lane 2):** Hide on Always, start over a dark window: Dark, then Light for 600 ms, then Dark; 1 of 4 judged starts. The dock reads Windows' own light taskbar as what lies behind it. Not on 24b2d324 or da623eb6. Two dark starts NOT JUDGED.
+- **KD-550, new (S3, lane 2):** the app icons' places stay empty 0.65 s and more while the clock is there, 2 of 4 judged starts; on da623eb6 0 of 5.
+- **Widgets' crisp panels** ([52089326997](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089326997)): look right in S, M and L, both tones; sizes change in one step. Texts under the limit: Dark 110 of 539, nearly all 4.2 to 4.4; Light 34 of 540; Auto 14 of 540 (switched-off buttons, accent words, "Plenty free"). Dark needs a little more, lane 4.
+- **Panels and menus** ([52089342478](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089342478)): all texts read but "Language settings" in Light and one preview name, 4.3 to 4.4. KD-448 red as known, its mend isn't in. Control Center NOT JUDGED (the check found no text).
+- **Half and half, other glasses** ([52089357506](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089357506)): Frost with a picked tone 3.8 to 4.2 in widgets, tray letter 4.4; Island's bars 1.4 in one case on Auto.
+- **KD-543 and KD-545 right on test Windows.** The ring's empty track counts with 1.3, as 25:00 stands in it.
+- Misread by the check: sticky's "Write a note", the analog clock's 9:41.
