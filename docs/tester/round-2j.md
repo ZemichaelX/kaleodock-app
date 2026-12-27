@@ -2981,3 +2981,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-590's cause:** the patch under the track grew in steps of 12 pixels past the document. Mend written, not pushed. An icon dragged under the Island while a song plays counts with its whole picture until the Island has hidden once.
 - **KD-593 (empty installer page):** lane 5 finds nothing in our installer that runs on its window's thread; the install's own time was as usual. Probably the machine. Stays NOT JUDGED until a second round shows the page whole on this build.
 - **KD-596 (S4, lane 5, after launch):** installing over an older Kaleo while another program holds one of its files, the Welcome page stands still for up to 4.5 s after Install before it says which file.
+
+**22:43: the live site, late pictures, the Site Builder's 74 cases in a visible page on dcc1081f: 58 right, 15 red, 1 not run through.**
+- One pick with the picture held back (KD-505): 23 of 23, lowest 6.44 to 1. It closes when the one case with a screenshot timeout is green.
+- **KD-597 (S3, Site Builder):** two quick picks with the CSS glass, dark to light: the first Scene's picture shows under the Desktop's light ink, 1.22 to 1, 6 of 6. This is what the core chat saw.
+- KD-585 (hero scrolled off at the pick): red in 6 of 8, mend green 8 of 8 on its branch.
+- **KD-598 (S3, Site Builder):** ink written without its picture: when the file never comes (CSS, after 12 s, 1.00 to 1, and it stays), and in a tab that was given a frame while hidden.
+- A tab hidden the normal way while the Scene changes: 16 of 16. The fault put back: red in both modes.
