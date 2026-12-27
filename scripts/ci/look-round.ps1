@@ -3136,18 +3136,27 @@ function Test-StaysMinimised {
     # As the panels' round did it where it came up: every window is put away,
     # one after the other, and then Kaleo starts. What Windows calls the
     # window in front may still be the last of them.
-    foreach ($n in 1..3) {
+    $such = 0
+    foreach ($n in 1..6) {
+        if ($such -ge 2) { break }
         $name = "stays-minimised-start-$n"
         try {
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 9) }
             $last = $script:windows[$script:windows.Count - 1]
-            [void][KaleoCi.LookDesk]::SetForegroundWindow($last)
             Start-Sleep -Seconds 1
+            # A press on its title brings it to the front, as a hand does.
+            [void][KaleoCi.LookDesk]::MoveWindow($last, 300, 160, 900, 500, $true)
+            [void][KaleoCi.LookDesk]::SetForegroundWindow($last)
+            Send-Click 700 172
+            Start-Sleep -Milliseconds 700
+            if ([KaleoCi.Native]::GetForegroundWindow() -ne $last) { Write-Host "  ${name}: the last window did not come to the front" }
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             $front = [KaleoCi.Native]::GetForegroundWindow()
+            $case = $front -in $script:windows
             Write-Host "  ${name}: as Kaleo starts the window in front is $(if ($front -eq [IntPtr]::Zero) { 'none' } elseif ($front -in $script:windows) { "one of the desk's, minimised $([KaleoCi.Native]::IsIconic($front))" } else { 'another' })"
             Start-LookDock
-            Start-Sleep -Seconds 8
+            Wait-Until -TimeoutMs 30000 -What 'the network sign' -Condition { try { [bool](Get-DockPoint '^(Ethernet|Wi-Fi|Internet)') } catch { $false } } | Out-Null
+            Start-Sleep -Seconds 3
             $at = Get-LogLength
             & $ways[3].Open
             Wait-Open $ways[3].Title
@@ -3157,12 +3166,13 @@ function Test-StaysMinimised {
             Start-Sleep -Seconds 2
             Save-Picture "$name-closed"
             $came = @($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count
-            $judged++
+            if ($case) { $such++ }
             $said = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'keyboard' } | Select-Object -Last 2 | ForEach-Object { $_.Trim() -replace '^\S+\s+' }) -join ' / '
             if ($came) { $up += "start-$n"; Write-Wrong "STAYS MINIMISED ${name}: $came minimised windows came up again as Control Center closed ($said)" } else { Write-Host "  STAYS MINIMISED ${name}: right ($said)" }
         } catch { Write-NotJudged "${name}: $_"; Send-Escape; Send-PointerAside }
         finally { Reset-Dock }
     }
+    if (-not $such) { Write-NotJudged 'stays-minimised: in none of the starts was a minimised window still the one in front' }
     try {
         Start-LookDock
         Start-Sleep -Seconds 4
@@ -3198,7 +3208,7 @@ function Test-StaysMinimised {
         }
     } catch { Write-NotJudged "stays-minimised: $_" }
     finally { Reset-Dock }
-    Write-Host "STAYS MINIMISED: $judged of $($ways.Count + 3) cases were judged, a window came up after $($up.Count)$(if ($up.Count) { ": $($up -join ', ')" })"
+    Write-Host "STAYS MINIMISED: $judged of $($ways.Count) ways to close and $such starts with a minimised window still in front were judged, a window came up after $($up.Count)$(if ($up.Count) { ": $($up -join ', ')" })"
 }
 # The dock's signs on a side or on top, each as one place: the stacked clock
 # there has no half for the date. In $Texts' shape, for Write-Reads.
