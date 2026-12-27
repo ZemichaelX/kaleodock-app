@@ -40,8 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Error, HRESULT, Interface, PCWSTR, w};
 
 use super::monitor;
-use crate::appbar::Rect;
-use crate::glass::names::Cells;
+use crate::glass::names::{Cells, Placed};
 
 /// How long an answer is waited for, on this thread alone. Until the first
 /// one, or this, nothing is covered.
@@ -58,7 +57,7 @@ const ASK: u32 = WM_APP + 0x46;
 /// What Windows said. `icons` is `None` where it said nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
-    pub icons: Option<Vec<Rect>>,
+    pub icons: Option<Vec<Placed>>,
     pub took: Duration,
 }
 
@@ -67,7 +66,7 @@ pub type Heard = Box<dyn Fn(Said) + Send>;
 
 /// The icons' places, and the thread that drew them.
 struct Answer {
-    icons: Vec<Rect>,
+    icons: Vec<Placed>,
     /// The window that holds the icons.
     window: isize,
 }
@@ -368,7 +367,7 @@ fn icons() -> Asked {
         // SAFETY: ours to free, once.
         unsafe { ILFree(Some(item)) };
         if let Ok(at) = at {
-            icons.push(cells.place(origin.x + at.x, origin.y + at.y));
+            icons.push(cells.placed(origin.x + at.x, origin.y + at.y));
         }
     }
     Ok(Answer { icons, ..none })

@@ -1006,6 +1006,18 @@ windows is read on what the screen shows at its place
   `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
   read on the wallpaper alone: the names of the desktop's icons pick no tone
   and add no glass.
+- **Without a slide** (KD-478). As Kaleo starts, the dock is shown over
+  Windows' taskbar, which goes once the dock has drawn. What will be behind it
+  is read before its page draws, right beside the taskbar, the card of a slow
+  start and the dock itself (`glass::comes::beside_what_goes`: the last lines
+  of a window in full size, which ends there), on a thread of its own, so the
+  start doesn't wait for it, and the watch runs from then on. It is read once
+  more as it shows, though Windows tells of nothing: once the taskbar has
+  gone, after Hide goes from Never to another choice, a new size or screen, a
+  full-screen app, the lock screen, a dark display and a page drawn again. On
+  a new edge it is read before it slides in.
+  While its page isn't drawn, an app has the whole screen or the PC is locked
+  no read is waited for.
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of
@@ -1013,7 +1025,7 @@ windows is read on what the screen shows at its place
   place changes nothing, and no window any more is the wallpaper again, at
   once. Another window is read once it has stood still for 0.3 s and nobody
   holds it (`glass::comes`), and once more 1.2 s later for an app that draws
-  late; then nothing runs. The dock is in the picture then, so it is read
+  late. The dock is in the picture then, so it is read
   where the dock draws nothing of its own (`glass::beside`, KD-470): the
   colours through its glass, in the free margin between its rim and its
   icons, with what the glass itself adds there taken out again
@@ -1041,8 +1053,15 @@ windows is read on what the screen shows at its place
   (`win/shell_order.rs`).
 - **Frost** with its picture, and Solid, show nothing through: they stay
   read on the wallpaper they draw.
+- **A page that scrolls** (KD-479) raises no event Windows tells of. With a
+  window behind it the dock looks once a second whether the user did anything
+  since, every five seconds after a minute without input, and only after
+  input reads the colours behind its texts again (`Comes::looks`). That moves
+  the patches' colours and nothing else. Nothing looks over the bare desktop,
+  under a clear gadget or while the dock is hidden.
+  `scripts/ci/dock-behind-cost.ps1` measures it with and without.
 - **Never**: nothing is read and nothing watched. Nor while the dock is
-  hidden. Nothing polls.
+  hidden.
 - Other apps' tray icons are judged on the same ground. `tone.json` keeps
   the dock's ink on the wallpaper, never the one it has over a window.
 
@@ -1056,10 +1075,9 @@ picture, there is none of it.
 **A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
 Windows draws the names sharp, and on many PCs nothing blurs them behind
 clear glass. Where one lies behind a text, what is right behind the text
-covers it (`dockBacked`, `WidgetLook::backed`, `data-backed`): 95% of the
+covers it (`WidgetLook::backed`, `data-backed`): 95% of the
 glass's own colour, so the name stands out by 1.3:1 at most and full ink
-reads. In the dock any icon behind its glass covers under every tile, each in
-its own shape, the clock's too, so none stands out; on a widget an icon behind
+reads. On a widget an icon behind
 one of its lines gives one plain rounded box behind each block of what it
 draws, 9 px past it beside and 6 px above and below, and boxes that touch are
 one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
@@ -1071,6 +1089,37 @@ icon is behind the pill, open where one is behind the place it opens to, both
 known before it opens. Its panel's cards and tiles are no glass and need none.
 The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
+
+**What lies behind the dock's texts** (KD-479, KD-499,
+`Desk::dock_patches`, src/dock/patches.ts). Each text and sign can have a soft
+patch right behind it, in the colour the bar shows at that very place, so what
+is behind is covered and the patch isn't seen. The page says where its texts
+are (`report_dock_texts`), the core which have one:
+
+- Over a window all of them, in the same turn, and none once it is gone.
+- On the bare desktop only the text that lies on an icon. Over the icon's
+  name the patch is whole and reaches past the text as far as the bar goes, so
+  no line is cut through its letters. Over its picture there is one only
+  where the text would have under 4.5:1 (a sign 3:1) without, and then of 60%
+  (`OVER_PICTURE`): a picture has no words to hide. What the picture shows is
+  read off the screen before the dock comes in, with the rest of that strip;
+  the darkest and the brightest of it under the text decide, once for each
+  icon, wallpaper, tone and place. Until it was read there is a patch: to
+  read comes first. Start has none over a picture, it is one.
+- Behind solid glass and Frost's picture none. The bar's own glass, tone and
+  guard are the same with and without.
+
+The colour is the glass's fill over what is there, in five steps along the
+text: over a wallpaper the average, over a window the middle one, its paper
+and not its letters. Where the ink wouldn't have 6:1 on it, it goes towards
+glass/guard's colour until it has.
+
+A window that is scrolled tells nobody. While one is behind the dock, Kaleo
+asks Windows once a second whether there was any input since the last read
+(`GetLastInputInfo`; every 5 s after a minute without), and only then copies
+the strip again (`Comes::looks`). That moves the patches' colours alone, from
+one to the next in 240 ms. A film that plays there without any input isn't
+followed.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,
 `IFolderView`): places only, never a name, on a thread of its own with 1 s at

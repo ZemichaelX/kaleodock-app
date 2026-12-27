@@ -29,6 +29,7 @@ mod look {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
+    use kaleo_core::glass::names::Placed;
     use kaleo_core::win::desktop_icons::{Icons, Said};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, SendMessageW};
@@ -110,9 +111,12 @@ mod look {
                 Some(_) => Err("an answer came, and none was expected".into()),
             };
         };
-        let places = first
+        let places: Vec<_> = first
             .icons
-            .ok_or("count=None: Kaleo doesn't know where the icons are")?;
+            .ok_or("count=None: Kaleo doesn't know where the icons are")?
+            .iter()
+            .map(Placed::whole)
+            .collect();
         if places.len() != count || count == 0 {
             return Err(format!("{} places for {count} icons", places.len()));
         }

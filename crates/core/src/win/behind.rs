@@ -30,24 +30,28 @@
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use tracing::{debug, warn};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
     EVENT_SYSTEM_MOVESIZEEND, GUI_INMOVESIZE, GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
-    GetMessageW, GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
-    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
-    WM_TIMER,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG,
+    OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
 use super::cover;
 use super::desktop_layer::windows_over_desktop;
+use super::monitor::from_win;
 use super::peek_scene::frame_bounds;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
@@ -292,6 +296,19 @@ pub fn under(place: Rect) -> Option<(isize, Rect)> {
     })
 }
 
+/// Where the window `hwnd` is on the screen, while it shows.
+#[must_use]
+pub fn place_of(hwnd: HWND) -> Option<Rect> {
+    let mut place = RECT::default();
+    // SAFETY: a plain query on a window handle; a stale one is not visible.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return None;
+    }
+    // SAFETY: `place` is a valid out-pointer; Windows checks the handle.
+    unsafe { GetWindowRect(hwnd, &raw mut place) }.ok()?;
+    Some(from_win(place))
+}
+
 /// The topmost window of any kind that can be seen behind `place`, and its
 /// frame (KD-496): an app's, a dialog, a tool window, a video in a small
 /// window of its own. `None` over the bare desktop. For what lies over it
@@ -370,6 +387,23 @@ pub fn window_in_hand() -> bool {
     };
     // SAFETY: thread 0 is the one in front; `info` has its size set.
     unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
+}
+
+/// How long ago the user's last input was, with any device; none where
+/// Windows doesn't say.
+#[must_use]
+pub fn idle() -> Duration {
+    let mut info = LASTINPUTINFO {
+        cbSize: u32::try_from(size_of::<LASTINPUTINFO>()).unwrap_or(0),
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a local one with its size set.
+    if !unsafe { GetLastInputInfo(&raw mut info) }.as_bool() {
+        return Duration::ZERO;
+    }
+    // SAFETY: takes no arguments. Both are milliseconds that wrap together.
+    let now = unsafe { GetTickCount() };
+    Duration::from_millis(now.wrapping_sub(info.dwTime).into())
 }
 
 /// Follows the app window that is under the place now, the topmost window of
