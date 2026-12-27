@@ -29,11 +29,10 @@ use kaleo_core::island::look::{
 use kaleo_core::island::on_screen;
 use kaleo_core::tone::{Tone, cells};
 use kaleo_core::win::{behind, screen, theme};
-use tauri_specta::Event;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use super::{LABEL, State, Told, px, watch_behind, with};
-use crate::ipc::{GlassLook, IslandGlass, IslandLook};
+use crate::ipc::{GlassLook, IslandGlass};
 
 /// From Windows naming a new wallpaper to it standing still on the screen:
 /// Windows fades it in. The icons on it are read then.
@@ -472,8 +471,6 @@ fn tell(look: IslandGlass, shown: bool) -> bool {
         names_open = look.backed_open,
         "island: look"
     );
-    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
-        warn!(%err, "island: the page was not told its look");
-    }
+    super::say_look(&app, look);
     true
 }

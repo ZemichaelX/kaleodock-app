@@ -2570,6 +2570,20 @@ fn island_live(live: bool) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct ToastLook(pub GlassLook);
 
+/// The look the toast's page was last told, for the page once it listens:
+/// one told before that never reached it, and the same one isn't told twice
+/// (KD-571). `None`: none yet, the first is still to come.
+#[tauri::command]
+#[specta::specta]
+fn toast_look() -> Option<GlassLook> {
+    #[cfg(windows)]
+    {
+        crate::notifications::look()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// The toast's page has drawn with the look it was last told
 /// (`ToastLook`): its window may show.
 #[tauri::command]
@@ -2625,6 +2639,32 @@ fn island_wake_at(at_ms: Option<f64>) {
     crate::island_aside::wake_at(at_ms);
     #[cfg(not(windows))]
     let _ = at_ms;
+}
+
+/// The look the Island's page was last told, for the page once it listens
+/// ([`toast_look`]).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value, clippy::unused_async)] // Tauri passes command arguments by value.
+async fn island_look<R: Runtime>(app: AppHandle<R>) -> Option<IslandGlass> {
+    #[cfg(windows)]
+    {
+        #[cfg(feature = "bench")]
+        if !crate::bench::island_hears_again().await {
+            return None;
+        }
+        let (answer, look) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = answer.send(crate::island::look());
+        })
+        .ok()?;
+        look.await.ok().flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 /// The Island's page has drawn with the look it was last told
@@ -8506,7 +8546,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_way,
         island_waits,
         island_wake_at,
+        island_look::<tauri::Wry>,
         island_look_drawn,
+        toast_look,
         toast_look_drawn,
         island_hit,
         island_panel,

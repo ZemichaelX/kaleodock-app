@@ -1444,6 +1444,7 @@ export const tauriToastCore: ToastCore = {
     events.toastLook.listen((event) => {
       listener(event.payload);
     }),
+  getLook: () => commands.toastLook(),
   lookDrawn: () => commands.toastLookDrawn(),
   onInput: (listener) =>
     events.toastInput.listen((event) => {
@@ -1554,6 +1555,7 @@ export const tauriIslandCore: IslandCore = {
     events.islandLook.listen((event) => {
       listener(event.payload);
     }),
+  getLook: () => commands.islandLook(),
   lookDrawn: () => commands.islandLookDrawn(),
   controls: {
     surface: (parts, resting) =>

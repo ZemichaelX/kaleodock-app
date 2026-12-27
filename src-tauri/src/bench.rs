@@ -216,6 +216,12 @@ pub struct Scenario {
     /// check that the dock comes out all the same
     /// (scripts/ci/edge-rest.ps1, KD-473).
     pub edge_unheard: bool,
+    /// `island-deaf=MS`: for so long after it begins to load, the Island's
+    /// page hears no look, as on a busy PC where its listening comes late, and
+    /// its question for it is answered only then (KD-571).
+    pub island_deaf: Option<std::time::Duration>,
+    /// `island-unasked`, the fault put back: that question has no answer.
+    pub island_unasked: bool,
     /// `edge-page-only`, the fault put back: Windows isn't asked where the
     /// pointer is, so CI can see that check go red.
     pub edge_page_only: bool,
@@ -294,6 +300,9 @@ pub fn parse(spec: &str) -> Scenario {
             Some(("slow-notes", ms)) => {
                 scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
             }
+            Some(("island-deaf", ms)) => {
+                scenario.island_deaf = ms.parse().ok().map(std::time::Duration::from_millis);
+            }
             Some(("alt-tab-late", ms)) => {
                 scenario.alt_tab_late = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
@@ -342,6 +351,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "song-word-missing" => scenario.song_word_missing = true,
             None if part == "wallpaper-unseen" => scenario.wallpaper_unseen = true,
+            None if part == "island-unasked" => scenario.island_unasked = true,
             None if part == "edge-unheard" => scenario.edge_unheard = true,
             None if part == "edge-page-only" => scenario.edge_page_only = true,
             None if part == "recycle-at-threshold" => {
@@ -433,6 +443,32 @@ pub fn edge_unheard() -> bool {
 /// With `edge-page-only`: only the page says that it is there.
 pub fn edge_page_only() -> bool {
     scenario().edge_page_only
+}
+
+/// When the Island's page last began to load.
+static ISLAND_LOADS: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub fn island_loads() {
+    if let Ok(mut loads) = ISLAND_LOADS.lock() {
+        *loads = Some(std::time::Instant::now());
+    }
+}
+
+/// With `island-deaf`: how much longer the Island's page hears no look.
+pub fn island_deaf() -> Option<std::time::Duration> {
+    let since = (*ISLAND_LOADS.lock().ok()?)?.elapsed();
+    scenario()
+        .island_deaf?
+        .checked_sub(since)
+        .filter(|left| !left.is_zero())
+}
+
+/// Waits until it does; `false` with `island-unasked`.
+pub async fn island_hears_again() -> bool {
+    if let Some(left) = island_deaf() {
+        tokio::time::sleep(left).await;
+    }
+    !scenario().island_unasked
 }
 
 /// With `song-word-missing`: Windows' word about the song never comes.
@@ -1484,7 +1520,7 @@ mod tests {
         assert!(parse("renderer-limit,older-answer").older_answer);
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-wallpaper=2600,slow-icons=1200,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-wallpaper=2600,slow-icons=1200,slow-notes=600,alt-tab-late=300,island-deaf=1500,island-unasked,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1535,6 +1571,8 @@ mod tests {
                 song_word_missing: true,
                 wallpaper_unseen: true,
                 edge_unheard: true,
+                island_deaf: Some(std::time::Duration::from_millis(1500)),
+                island_unasked: true,
                 edge_page_only: true,
             }
         );

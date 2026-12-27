@@ -485,10 +485,21 @@ export const commands = {
 	 */
 	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
 	/**
+	 *  The look the Island's page was last told, for the page once it listens
+	 *  ([`toast_look`]).
+	 */
+	islandLook: (options?: InvokeOptions) => __TAURI_INVOKE<IslandGlass | null>("island_look", undefined, options),
+	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
 	 */
 	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
+	/**
+	 *  The look the toast's page was last told, for the page once it listens:
+	 *  one told before that never reached it, and the same one isn't told twice
+	 *  (KD-571). `None`: none yet, the first is still to come.
+	 */
+	toastLook: (options?: InvokeOptions) => __TAURI_INVOKE<GlassLook_Serialize | null>("toast_look", undefined, options),
 	/**
 	 *  The toast's page has drawn with the look it was last told
 	 *  (`ToastLook`): its window may show.
