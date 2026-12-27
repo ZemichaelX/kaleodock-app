@@ -21,9 +21,11 @@ use std::sync::Arc;
 
 use super::made::Made;
 mod patch;
+mod pill;
 pub use patch::{
     Asks, Kind as PatchKind, OVER_PICTURE, Patch, STEPS, Under as PatchUnder, right_behind,
 };
+pub use pill::pill_look;
 
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
