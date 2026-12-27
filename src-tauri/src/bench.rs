@@ -67,6 +67,13 @@ pub struct Scenario {
     /// No mirrored tray icons, so CI can measure what the UI Automation
     /// client costs.
     pub no_tray_icons: bool,
+    /// Nothing behind the dock's texts, and no look at whether the window
+    /// there scrolled, so CI can measure what these cost.
+    pub no_patches: bool,
+    /// Half a second after each change of what stands behind the dock's
+    /// texts its page hears the one before again, as when an answer comes
+    /// late: the page has to drop it (KD-514).
+    pub older_answer: bool,
     /// The dock window never clipped to its glass, so CI can measure what
     /// taking the clip off at hover costs.
     pub no_clip: bool,
@@ -284,6 +291,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-apps" => scenario.no_apps = true,
             None if part == "no-flyout" => scenario.no_flyout = true,
             None if part == "no-tray-icons" => scenario.no_tray_icons = true,
+            None if part == "no-patches" => scenario.no_patches = true,
+            None if part == "older-answer" => scenario.older_answer = true,
             None if part == "no-clip" => scenario.no_clip = true,
             None if part == "freeze" => scenario.freeze = true,
             None if part == "processes" => scenario.processes = true,
@@ -464,6 +473,14 @@ pub fn no_apps() -> bool {
 
 pub fn no_tray_icons() -> bool {
     scenario().no_tray_icons
+}
+
+pub fn no_patches() -> bool {
+    scenario().no_patches
+}
+
+pub fn older_answer() -> bool {
+    scenario().older_answer
 }
 
 pub fn no_clip() -> bool {
@@ -1400,6 +1417,8 @@ mod tests {
     #[test]
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
+        assert!(parse("renderer-limit,no-patches").no_patches);
+        assert!(parse("renderer-limit,older-answer").older_answer);
         assert_eq!(
             parse(
                 "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
@@ -1417,6 +1436,9 @@ mod tests {
                 no_apps: true,
                 no_flyout: true,
                 no_tray_icons: true,
+                // On its own below: this line grows with every branch.
+                no_patches: false,
+                older_answer: false,
                 no_clip: true,
                 freeze: true,
                 processes: true,
