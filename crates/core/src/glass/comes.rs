@@ -35,6 +35,14 @@ pub const FOLLOW: Duration = Duration::from_secs(1);
 pub const REST: Duration = Duration::from_secs(5);
 const AWAY: Duration = Duration::from_mins(1);
 
+/// `None` where the user did something since the colours were read, so that
+/// [`Comes::looks`] is asked; else how long until this is. It needs nothing of
+/// the dock's own, so whoever waits asks it without waking anyone else.
+#[must_use]
+pub fn untouched(idle: Duration, since: Duration) -> Option<Duration> {
+    (idle >= since).then_some(if idle < AWAY { FOLLOW } else { REST })
+}
+
 /// What to do next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -143,7 +151,7 @@ impl Comes {
             return Next::Nothing;
         }
         let after = if idle < AWAY { FOLLOW } else { REST };
-        if free && self.waiting.is_none() && idle < since {
+        if free && self.waiting.is_none() && untouched(idle, since).is_none() {
             Next::Colours(token, after)
         } else {
             Next::Follow(token, after)
@@ -262,6 +270,10 @@ mod tests {
         assert_eq!(comes.looks(1, false, second(0), second(2)), not, "held");
         let rest = Next::Follow(1, REST);
         assert_eq!(comes.looks(1, true, second(90), second(80)), rest);
+        // Asked first where it waits, and nobody else is woken for a no.
+        assert_eq!(untouched(second(0), second(1)), None);
+        assert_eq!(untouched(second(3), second(1)), Some(FOLLOW));
+        assert_eq!(untouched(second(90), second(80)), Some(REST));
         // Another window comes: nothing of the old one is read any more.
         let next = comes.heard(there, Some(window(2, 0)));
         assert_eq!(next, Next::Wait(2, STILL));

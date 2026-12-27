@@ -1066,7 +1066,9 @@ windows is read on what the screen shows at its place
   window behind it the dock looks once a second whether the user did anything
   since, every five seconds after a minute without input, and only after
   input reads the colours behind its texts again (`Comes::looks`). That moves
-  the patches' colours and nothing else. Nothing looks over the bare desktop,
+  the patches' colours and nothing else. The question is asked on the thread
+  that waits, so a second without input wakes neither the main thread nor the
+  page. Nothing looks over the bare desktop,
   under a clear gadget or while the dock is hidden.
   `scripts/ci/dock-behind-cost.ps1` measures it with and without.
 - **Never**: nothing is read and nothing watched. Nor while the dock is

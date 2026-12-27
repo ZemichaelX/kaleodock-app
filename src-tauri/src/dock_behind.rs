@@ -41,12 +41,12 @@
 //! All of it is on the main thread.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::glass::beside::{Shot, Shown};
-use kaleo_core::glass::comes::{Comes, Next, beside_what_goes};
+use kaleo_core::glass::comes::{Comes, Next, beside_what_goes, untouched};
 use kaleo_core::glass::{Behind, Ground, Small, Under};
 use kaleo_core::win::behind::{self, BehindWatch};
 use kaleo_core::win::{monitor, screen, starting};
@@ -62,6 +62,10 @@ static AWAY: AtomicBool = AtomicBool::new(false);
 /// not what the user has on it.
 pub static LOCKED: AtomicBool = AtomicBool::new(false);
 pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
+
+/// The look at the window behind that is waited for ([`looks_after`]), by its
+/// token; an older one ends by itself. 0: none.
+static LOOKS: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     /// The dock's glass, in physical pixels: from the dock itself, since
@@ -307,9 +311,15 @@ fn watch(app: &AppHandle) {
     });
 }
 
+/// Nothing is waited for any more.
+fn stop_looks() {
+    LOOKS.store(0, Ordering::SeqCst);
+    COMES.with_borrow_mut(Comes::stop);
+}
+
 fn stop() {
     WATCH.with_borrow_mut(|watch| drop(watch.take()));
-    COMES.with_borrow_mut(Comes::stop);
+    stop_looks();
 }
 
 /// Windows says something changed behind the dock while it shows.
@@ -364,7 +374,9 @@ fn go_on(app: &AppHandle, next: Next) {
     }
 }
 
-/// In a moment: whether the user did anything there since.
+/// Once the user did something there since the last read. Whether they did is
+/// asked on the thread that waits: a dock nobody touches wakes no other one,
+/// neither its main thread nor its page.
 fn looks_after(app: &AppHandle, token: u32, after: Duration) {
     #[cfg(feature = "bench")]
     if crate::bench::no_patches() {
@@ -373,13 +385,25 @@ fn looks_after(app: &AppHandle, token: u32, after: Duration) {
     // Over the bare desktop nothing is looked at again, whatever clear
     // gadget lies over it.
     if !crate::glass::window_behind() {
-        COMES.with_borrow_mut(Comes::stop);
+        stop_looks();
         return;
     }
-    READ.set(READ.get().or_else(|| Some(Instant::now())));
+    let read = READ.get().unwrap_or_else(Instant::now);
+    READ.set(Some(read));
+    LOOKS.store(token, Ordering::SeqCst);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(after).await;
+        let mut after = after;
+        loop {
+            tokio::time::sleep(after).await;
+            if LOOKS.load(Ordering::SeqCst) != token {
+                return;
+            }
+            match untouched(behind::idle(), read.elapsed()) {
+                Some(later) if !unseen() => after = later,
+                _ => break,
+            }
+        }
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || looks(&handle, token));
     });
@@ -390,7 +414,7 @@ fn looks(app: &AppHandle, token: u32) {
         return;
     }
     if unseen() || !crate::dock::in_sight() {
-        COMES.with_borrow_mut(Comes::stop);
+        stop_looks();
         return;
     }
     let free = !behind::window_in_hand()
@@ -408,7 +432,7 @@ fn rang(app: &AppHandle, token: u32) {
     if unseen() || !crate::dock::in_sight() {
         // Not drawn yet, under a full-screen app or behind the lock screen:
         // it could stay so for hours, and whatever ends it asks for a read (`look_again`).
-        COMES.with_borrow_mut(Comes::stop);
+        stop_looks();
         return;
     }
     let now = behind::solid(PLACE.get());
