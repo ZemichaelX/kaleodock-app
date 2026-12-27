@@ -35,7 +35,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 |---|---|---|---|---|---|---|---|---|
 | **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-479, KD-499: words run through | **red**, KD-479, KD-499 | gap |
 | **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | **red** in drawings, KD-506: 2.4 to 3.6 on Auto | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
-| **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | gap |
+| **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | **red**, KD-557: 1.5 on a light title bar over a dark page, Auto |
 | **Island, hovered** | gap | gap | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
 | **Island, open** | **red**, KD-485 (waiting tile), KD-502 (song on its way out) | **red**, KD-485, KD-502 | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
 | **Widgets** | **red**, KD-484: 2.01 with the tone picked against the wallpaper; matching 5.87 or more | **red**, KD-484: 2.60; matching 5.87 or more | gap | gap | gap. Clear 14.5 or more with their cover | not possible | not possible | not possible |

@@ -2393,3 +2393,9 @@ The Windows jobs go on.
 - **KD-556, new (S4, lane 2): a faint turquoise smudge beside the date** as a light window comes over a dark one, gone within 5 s. 1 picture of 32.
 - **KD-524 again:** every other text on Never reads; 4 cells over Settings NOT JUDGED (Settings stood in the other theme).
 - **Auto's glass, today's figures are written down** (52095013519, 34 cells). The check may judge the 18:00 build only once it has been red on a build with thicker glass.
+
+**13:49: first build of the 28th, Island pointer (161068410096), its last job: log read, the 33 pictures of the Island's look opened.** 288 of 288 clicks beside the Island reached the window; "steps aside" 38 of 38, 4 NOT JUDGED; its look 54 passed, 1 red, 3 NOT JUDGED (known, real PC list). No stall over 250 ms.
+- **KD-557, new (S3, launch, lane 4): the closed Island over a window with a light title bar and a dark page can be read only in part.** On Auto it goes Dark without more glass; the upper half of the timer stands on the title bar with about 1.5 to 1 (4.5 is the limit). The same in 3 of 3 runs, so it isn't new: I had opened that picture this morning and let it pass, because the check said 12.9. The check can't see it, it takes the whole pill at once. Guess: with the pill in the way only the row under it is read.
+- The one red, the license window under the Island, is the check's own: it reads the window's tone before it changes the wallpaper, and the window now follows the wallpaper (KD-449). In the picture both are dark and readable.
+- **KD-516, over Settings with a picked tone: right on test Windows** in all steps, 13.5 and 15.2 to 1. Settings on Auto is still to be shown.
+- The row "Island, closed" over a mixed window in the text table is red from now on.
