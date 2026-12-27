@@ -1555,9 +1555,20 @@ function Test-IslandTone {
             # about the Island's tone, and the runner's service can leave a
             # switch unanswered for minutes.
             Wait-Until -TimeoutMs 120000 -What "Kaleo's own quiet ready" -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
-            foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
-                $backdrop = Start-Backdrop $step.Colour
-                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            # The backdrop has no button on the taskbar, as a dialog has none
+            # (KD-496); the other kind has one, as an app's window.
+            foreach ($step in @(
+                    @{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' }
+                    @{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light'; Button = $true }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark'; Button = $true })) {
+                $name = if ($step.Button) { 'Kaleo CI window' } else { 'Kaleo CI backdrop' }
+                if ($step.Button) {
+                    $backdrop = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $step.Colour
+                    Wait-Until -TimeoutMs 20000 -What "the $($step.Kind) window with a button" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $name) -ne [IntPtr]::Zero } | Out-Null
+                    Start-Sleep -Milliseconds 500
+                } else {
+                    $backdrop = Start-Backdrop $step.Colour
+                }
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, $name))
                 Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
                 Start-Sleep -Milliseconds 800
                 # Shown with the window already there: read before it shows.
@@ -1570,7 +1581,7 @@ function Test-IslandTone {
                 } | Out-Null
                 Wait-Until -TimeoutMs 10000 -What 'the Island at rest' -Condition { (Read-LogSince $since) -match 'island: surface spans=' } | Out-Null
                 Start-Sleep -Milliseconds 900
-                $what = "over a $($step.Kind) window"
+                $what = "over a $($step.Kind) window$(if ($step.Button) { ' with a button' })"
                 $look = Get-PopupLook $since 'island'
                 Assert ($null -ne $look) "$script:prefix $what`: the Island logged its look"
                 $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: surface spans=' })[-1]
@@ -1584,7 +1595,7 @@ function Test-IslandTone {
                     # bottom edge at the middle.
                     $midY = [int](($top + $bottom) / 2)
                     Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $bottom - 5 }) "the Island $what"
-                    Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)"
+                    Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)$(if ($step.Button) { '-with-button' })"
                 } else {
                     Assert $false "$script:prefix $what`: the Island's surface in the log"
                 }

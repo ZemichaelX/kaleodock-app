@@ -7,7 +7,8 @@
 # size but at that place, in screen pixels. With -NoMinimize it has no
 # minimise button, as a dialog hasn't. With -NoButton the taskbar doesn't
 # show it, as it doesn't a dialog, and with -Behind it comes without being in
-# front. Runs in its own process so it keeps
+# front. With -Tool it is a floating panel, with the small title bar of one.
+# Runs in its own process so it keeps
 # painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
@@ -16,7 +17,8 @@ param(
     [string]$Box = '',
     [switch]$NoMinimize,
     [switch]$NoButton,
-    [switch]$Behind
+    [switch]$Behind,
+    [switch]$Tool
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -31,6 +33,7 @@ $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 $form.ShowInTaskbar = -not $NoButton
 $form.MinimizeBox = -not $NoMinimize
+if ($Tool) { $form.FormBorderStyle = 'SizableToolWindow' }
 $form.StartPosition = 'Manual'
 if ($Box) {
     $at = $Box -split ',' | ForEach-Object { [int]$_ }
