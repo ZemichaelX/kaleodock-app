@@ -413,13 +413,14 @@ pub struct IslandGlass {
     /// texts wouldn't read on. A line has a patch where one of them runs
     /// behind it, and nowhere else.
     #[specta(optional)]
-    pub names: Vec<IslandName>,
+    pub names: Vec<IconBehind>,
 }
 
-/// One piece of that, in the Island's window's own px, whole ones.
+/// One piece of that, in the page's own px, whole ones, from the corner of the
+/// Island's window or of the widget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct IslandName {
+pub struct IconBehind {
     pub left: i32,
     pub top: i32,
     pub right: i32,
@@ -2371,15 +2372,11 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::TextLook::help`); 0 is none.
     #[specta(optional)]
     pub help: u8,
-    /// A desktop icon's name lies behind a text of it, and is covered there
-    /// (`kaleo_core::glass::names`).
+    /// The desktop icons' names behind it, and their pictures its texts may
+    /// not read on, from its own left top corner. A line has a patch where one
+    /// of them runs behind it, and nowhere else.
     #[specta(optional)]
-    pub backed: bool,
-    /// The icons' pictures and names behind it, as `alone`: a block of its
-    /// texts none of these lies behind has no cover (KD-576). Empty with
-    /// `backed`: not known, so each has one.
-    #[specta(optional)]
-    pub over: Vec<[i32; 4]>,
+    pub names: Vec<IconBehind>,
     /// Its lines that read without that patch and get none: left, top, right
     /// and bottom of each in the widget's own DIP. A line that isn't here,
     /// or isn't known, has the patch.

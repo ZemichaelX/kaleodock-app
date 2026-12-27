@@ -1,7 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { drawCovers, LAYER } from "./cover";
-import type { Place } from "./cover";
-import type { IslandName } from "../ipc/bindings";
+import type { IconBehind } from "../ipc/bindings";
 import { drawNamed, NAMED } from "./named";
 import "./named.css";
 import { drawPanels, drawPill } from "./panel";
@@ -9,21 +7,6 @@ import { drawPatches, PANELS, PATCHES } from "./patch";
 import type { Line } from "./patch";
 
 const NONE: readonly [] = [];
-
-/**
- * The covers of the widget it stands in (cover.ts). With `over`, where the
- * icons' pictures and names are, only behind what one of them lies behind.
- */
-export function Covers({ over = NONE }: { over?: readonly Place[] | undefined }) {
-  const said = JSON.stringify(over);
-  const drawn = useMemo(() => {
-    const places = JSON.parse(said) as Place[];
-    return (widget: HTMLElement, layer: HTMLElement) => {
-      drawCovers(widget, layer, places.length > 0 ? places : undefined);
-    };
-  }, [said]);
-  return <Layer name={LAYER} drawn={drawn} />;
-}
 
 const CRISP = `${PATCHES} ${PANELS}`;
 
@@ -59,7 +42,7 @@ export function PillPanel() {
  * stands in (named.ts), and nothing behind the others. `from` says where that
  * one rests in the window, `beside` what that depends on beside its own size.
  */
-export function NamesBehind({ names, from, beside }: { names: readonly IslandName[]; from: (surface: HTMLElement) => number; beside?: string }) {
+export function NamesBehind({ names, from, beside }: { names: readonly IconBehind[]; from: (surface: HTMLElement) => number; beside?: string }) {
   const drawn = useMemo(
     () => (surface: HTMLElement, layer: HTMLElement) => {
       drawNamed(surface, layer, names, from(surface));
