@@ -2299,3 +2299,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Not judged: Settings' other pages and Alt+Tab (running, 52085189398), setup.
 
 **12:05:** one red expected in the Checks job of 52084858922: "island data-help looks alike on and off" in high contrast. The check's, not the app's: how much glass a surface has is no state one has to see, data-guarded is let off there for the same reason. Lane 4 mends the script. The Windows jobs don't wait for it. lane-4/build-28 is 4820fd8c now.
+
+**12:18: Checks job of 52084858922 red, read (161049922430).** Rust and page tests green. 17 faults:
+- **KD-547 (S4, new, lane 4), 16 of them:** uneven air on three widgets' crisp panels, at every scale: To-dos S 7.2 px above, 4.7 below; Breathing M 6.6 and 9.0; Word of the day S 7.5 and 9.6. The same 16 stood in 3830225f's own run (161041961499). I had given my word for that head without reading its run. From now on no head without its Checks job.
+- One is the high contrast one known since 12:05, the check's.
+The Windows jobs go on.
