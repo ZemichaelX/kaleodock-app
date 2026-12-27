@@ -1423,18 +1423,7 @@ impl DockController {
                     self.place();
                 }
             }
-            ShellEvent::DisplayChanged => {
-                // A menu or panel open now would keep its old pixels at a
-                // new scale, cut off and away from its tile (KD-220): it
-                // closes, as for a change of edge.
-                crate::menu::close_now();
-                crate::panel::close_now();
-                self.own_change();
-                self.place();
-                self.fullscreen_ask("the screens changed");
-                // A screen that is back gets its own wallpaper.
-                crate::wallpapers::screens_changed();
-            }
+            ShellEvent::DisplayChanged => self.on_displays_changed(),
             ShellEvent::TaskbarInFront => self.taskbar_in_front(),
             ShellEvent::PlaceLost => self.look_on_top("its place was taken"),
             #[cfg(all(windows, feature = "bench"))]
@@ -1542,6 +1531,22 @@ impl DockController {
         crate::app::restore_at_the_end(&self.taskbar);
     }
 
+    /// A screen came, went, or has another size or scale.
+    fn on_displays_changed(&mut self) {
+        // A menu or panel open now would keep its old pixels at a new
+        // scale, cut off and away from its tile (KD-220): it closes, as for
+        // a change of edge.
+        crate::menu::close_now();
+        crate::panel::close_now();
+        self.own_change();
+        self.place();
+        // The icons and their names are drawn anew too.
+        crate::desktop_names::spread_anew(&self.app);
+        self.fullscreen_ask("the screens changed");
+        // A screen that is back gets its own wallpaper.
+        crate::wallpapers::screens_changed();
+    }
+
     /// A taskbar change sent to Explorer has finished.
     fn on_taskbar_settled(&mut self) {
         if let Some(sent) = self.hide_sent.take() {
@@ -1563,7 +1568,7 @@ impl DockController {
         if self.over_the_desk() {
             crate::dock_behind::settled(&self.app);
         }
-        crate::desktop_names::taskbar_settled(&self.app);
+        crate::desktop_names::spread_anew(&self.app);
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
