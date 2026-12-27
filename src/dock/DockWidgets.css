@@ -99,6 +99,15 @@ button.dock-w:hover {
   stroke: var(--kd-fill-track);
 }
 
+/* Where the dock's texts have help a tile is of the glass's own colour, and
+   so was the track (styles/legible.css): an empty ring couldn't be seen
+   (KD-545). It is of the ink here, and stronger than without help, as what is
+   behind is busier. What is filled still has 3 to 1 on it. */
+.dock-w.dock-w[data-help],
+:root[data-help] .dock-w.dock-w {
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 33%);
+}
+
 .dock-w-ring-gone {
   stroke: var(--kd-accent-mark);
   stroke-linecap: round;
