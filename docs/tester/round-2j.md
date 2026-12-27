@@ -2485,3 +2485,5 @@ The Windows jobs go on.
 - **KD-560's mend, [#531](https://github.com/ZemichaelX/kaleodock-app/pull/531) 100b43a9: read, right as read.** The dock shows itself once it knows its place, after one second at the latest. Its Checks still run.
 
 **15:11: both taskbar jobs on the build of 289b4cc5, logs read by me: 78 of 78.** 161114175525: 38 of 38; 161114175585, beside TranslucentTB: 40 of 40. Frozen Explorer judged and passed in both, nothing NOT JUDGED, no stall. In the way, Full screen, Win+D, Island pointer and wallpaper start now.
+
+**15:12: open question from the start check: does the dock come later?** On the full desk 1421 to 3210 ms after its start, 1016 to 1954 on 8f734e87; in the ten starts it was not slower. That machine was slower in everything. Lane 3 runs the start check again on a fresh one, and two more first starts.
