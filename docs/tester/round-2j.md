@@ -2016,3 +2016,9 @@ Checks that measured something else than the text, and the greens they put in do
 | First ink of the widgets | 711c44a1: 2 of 2, but measured a second way at 7.9 to 16.5, so they stand |
 | Window behind the dock (Test-WindowBehind) | every "turned" of the dock, judged by the bar alone |
 | Tone after a Scene change (Test-SceneTones) | measured the clock only, not the other five signs |
+
+**09:37: the next build for the owner's PC is claude/pc-build-1798353373 4f5a632d** (d6b20e9b + 39168800) with one commit that only sets which jobs run. One run, so that the start check, the taskbar jobs and the look round are all done on that very installer.
+- **What lane 2 expects at a start over a window** (Hide on Always or In the way): the window's ink in the first picture, for sure after 4 s. By the code only.
+- **KD-524, new, NOT JUDGED yet (S3 if Windows shows it, lane 2, before launch):** with Hide on Never the dock reads nothing behind it. Never is the default for a new user. A window in full size keeps clear of the dock then, but a smaller one dragged with its lower part under the bar would stay behind text in the desktop's ink. It was always so; holds neither tonight's build nor the next one. Lane 3 shows it.
+- So this morning's fault, the unreadable start, meets those who set Hide to Always or In the way, not a new user with a window in full size.
+- **KD-525, new (S4, lane 2, only if a start shows it):** a wrong first picture where the wallpaper wasn't read yet.
