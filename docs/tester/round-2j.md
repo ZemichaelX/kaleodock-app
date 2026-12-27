@@ -2861,3 +2861,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Beside it:** "All apps" and "Pinned" in Search read, nothing under 6.9 over a dark window, picture opened by me. "Notification settings" under the bell's list has never been on a picture, as the list was empty; by reckoning 4.3 in Light over a dark window. NOT JUDGED. It gets the same ink, same number, for the morning build.
 
 **21:26: site [#57](https://github.com/ZemichaelX/kaleodock-site/pull/57) (KD-503, KD-505) has my word, head 94bcbe9a.** 57 of 57 checks green, main unchanged at 5362a653. The new check read: 8 of 8, on both widths and both ways, the lowest headline 6.57, the lowest dock text 4.95; on main its cases were red before. It waits for the owner's own yes. After the merge I look at it once on kaleodock.com. The job's limit goes from 20 to 30 minutes with KD-578, as it took 14.5.
+
+**21:28: lane 3's last three rounds on tonight's first build 0741a927.**
+- **The toast's tone, red first (KD-569, 52150148892), pictures opened:** a nearly white card over the dark wallpaper and over Stream's Lime discs, while the dock beside it is dark. While the wallpaper turns dark under a standing toast it is grey with dark words until after 1.5 s and right at 3 s; turning light it is right at once. So the second build's green will count.
+- **Rest of that round:** 61 of 61 cells green, 72 pages of Settings. Settings reopened: NOT JUDGED, the check minimised it in a way the window refuses. Mended, runs on the second build.
+- **Bar change** (52149141607): only known reds, KD-532, KD-538, KD-577.
+- **Is Clear as clear on Auto as before?** (52148624415): 34 of 34 judged. One has more glass, the closed Island over a dark window; by the picture a light title bar's edge runs behind it, the exception agreed for KD-557.
+- **Ready for #548, red first on the boxes** (52150581759): the song over documents shows 49 and 55 % covered with hard edges. The typed line in a field judged nothing yet, the check measured the whole field; mended, has to judge on the third build. The five minutes for the CPU run now on this build, as the baseline.
