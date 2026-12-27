@@ -875,6 +875,24 @@ function Test-PatchColour([string]$Pointer) {
         }
     } catch { Write-NotJudged "$name, the patches' colours, ${Pointer}: $_ (KD-520)" }
 }
+# Over a page without a colour nothing in the dock right of its apps has a
+# tint but the song's cover: at most 0.32 percent of the pixels in 57 pictures
+# that were right, 4.7 to 9.5 in the nine where a patch was pink, yellow or
+# blue over black and white stripes.
+function Test-NoTint([string]$Pointer) {
+    $name = $script:lastStep
+    try {
+        if (-not $name) { throw 'the picture was not taken' }
+        $glass = Get-DockGlassRect
+        $from = [int]((Get-AppColumns | Measure-Object -Maximum).Maximum + 20 * $script:scale)
+        $deep = [int](48 * $script:scale)
+        $part = [Drawing.Rectangle]::new($from, [int](($glass.Top + $glass.Bottom - $deep) / 2), [int]($glass.Right - 10 * $script:scale) - $from, $deep)
+        if ($from -le $glass.Left -or $part.Width -lt 100) { throw "no place right of the apps (x $from)" }
+        $tint = [Math]::Round([KaleoCi.Bars]::Tinted((Get-Bytes $name $part)), 2)
+        $line = "$name, ${Pointer}: $tint percent of the dock right of its apps has a tint over a page of greys (limit 1)"
+        if ($tint -le 1) { Write-Host "  TINT $line" } else { Write-Wrong "TINT $line" }
+    } catch { Write-NotJudged "$script:state, a tint in the patches, ${Pointer}: $_" }
+}
 # KD-521: Search stands beside its patch while Start is large under the
 # pointer. How it reads there, on the page's words.
 function Test-MovedSign([string]$Tone) {
@@ -904,6 +922,7 @@ function Test-PatchMiddle([string]$Tone) {
             Step "stripes-$($on -replace ' ', '-')" { Start-Sleep -Milliseconds 2500 }
             $name = $script:lastStep
             if (-not $name) { throw 'the picture was not taken' }
+            Test-NoTint "the pointer on $on"
             $glass = Get-DockGlassRect
             $below = [Drawing.Rectangle]::new($glass.Left + 80, $glass.Bottom - [int](13 * $script:scale), 400, [int](6 * $script:scale))
             $all = [KaleoCi.Bars]::Stripes((Get-Bytes $name $below), $below.Width, $below.Height) | Sort-Object
@@ -960,6 +979,7 @@ function Test-PatchColours {
                         # Read again within a second or so of the pointer's move.
                         Step "$($page[0])-page-$($on -replace ' ', '-')" { Start-Sleep -Milliseconds 2500 }
                         Test-PatchColour "the pointer on $on"
+                        Test-NoTint "the pointer on $on"
                         if ($on -eq 'the first icon') { Test-MovedSign $tone }
                     }
                 } catch { Write-NotJudged "${script:state}, over a $($page[0]) page: $_ (KD-520)" }
@@ -2225,13 +2245,23 @@ function Test-NeverHides([string]$Hide = 'never') {
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
             $half = [int](($glass.Left + $glass.Right) / 2)
             $top = [int](400 * $script:scale)
-            $cases = @(foreach ($deep in 40, 120) { foreach ($part in @('left', 0, $half), @('right', $half, ($wide - $half)), @('all', 0, $wide)) { [pscustomobject]@{ Name = "$deep-px-under-$($part[0])"; Box = "$($part[1]),$top,$($part[2]),$($glass.Top + $deep - $top)"; Left = $part[1]; Right = $part[1] + $part[2] } } })
+            $cases = @(foreach ($deep in 40, 120) { foreach ($part in @('left', 0, $half), @('right', $half, ($wide - $half)), @('all', 0, $wide)) { [pscustomobject]@{ Name = "$deep-px-under-$($part[0])"; Box = "$($part[1]),$top,$($part[2]),$($glass.Top + $deep - $top)"; Left = $part[1]; Right = $part[1] + $part[2]; Over = '' } } })
+            # Two windows over each other: one all along the dock and, over
+            # it, one of the other kind that ends in the dock's middle.
+            $other = @($Pages | Where-Object { $_.Name -ne $page.Name })[0]
+            $deep = $glass.Bottom + 60 - $top
+            $cases += foreach ($part in @('left', 0, $half), @('right', $half, ($wide - $half))) { [pscustomobject]@{ Name = "a-$($other.Name)-one-over-it-$($part[0])"; Box = "0,$top,$wide,$deep"; Left = 0; Right = $wide; Over = "$($part[1]),$($top + 80),$($part[2]),$($deep - 80)" } }
             $open = {
                 param($Case)
                 $title = "Fieldnote dragged, $($page.Name)"
                 $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $page.Colour, '-Ink', $page.Ink, '-Title', "`"$title`"", '-Box', $Case.Box
                 Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
                 [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
+                if (-not $Case.Over) { return }
+                Open-Words $other.Colour $other.Ink "Fieldnote on top, $($other.Name)" @('-Box', $Case.Over)
+                $above = [KaleoCi.Native]::FindWindowW([NullString]::Value, "Fieldnote on top, $($other.Name)")
+                [void][KaleoCi.Native]::ShowWindow($above, 5)
+                [void][KaleoCi.LookDesk]::SetForegroundWindow($above)
             }
             $at = Get-LogLength
             foreach ($case in $cases) {

@@ -338,6 +338,21 @@ namespace KaleoCi
             return new[] { top, bottom - top, 100.0 * far.Count / ((bottom - top) * width), To(has, around[around.Count / 2]), To(has, worst), lightInk ? 1 : 0, picture[middle * 4 + 2], picture[middle * 4 + 1], picture[middle * 4], To(drawn[drawn.Count / 2], around[around.Count / 2]) };
         }
 
+        /// <summary>
+        /// Percent of the pixels with a tint on them: a colour, but fainter
+        /// than an app's or a cover's own.
+        /// </summary>
+        public static double Tinted(byte[] picture)
+        {
+            int many = 0;
+            for (int n = 0; n < picture.Length; n += 4)
+            {
+                int most = Math.Max(picture[n], Math.Max(picture[n + 1], picture[n + 2])), least = Math.Min(picture[n], Math.Min(picture[n + 1], picture[n + 2]));
+                if (most - least >= 24 && most - least < 120) many++;
+            }
+            return 400.0 * many / picture.Length;
+        }
+
         /// <summary>Percent of the pixels that have a colour, not a grey: an app's icon has them, a letter doesn't.</summary>
         public static double Colourful(byte[] picture)
         {
