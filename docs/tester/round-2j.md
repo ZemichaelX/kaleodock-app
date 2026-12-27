@@ -2074,3 +2074,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-519, [#510](https://github.com/ZemichaelX/kaleodock-app/pull/510) at cb082a68: not yet.** After a right-click or a click on Start while the icons still move, the name could come up over the menu, by the code. Lane 2 tests it.
 
 **10:05: a first build of the 28th's branch already today, about 18:00.** KD-516 and KD-524 change the same three files, so they are run together, not each alone. In it what is read by then: #494, #496 to #498, #500, #501, #507, #509, #511, KD-522, KD-513. Tomorrow's build adds the panels and mends for what is red. Own case for it: Settings dragged under the dock with Hide on Never.
+
+**10:08: the start over a window holds on tonight's test build** (24b2d324, start check 52071846807, job 161008269583, the check that was red on the stopped build). Pictures and two films opened by me.
+- **KD-478: 8 of 8 starts, 48 of 48 signs in the right ink, 13.5 to 17 to 1, from the first frame on.** Stopped build: 0 of 48. PASSED on test Windows for this commit; the owner's next build is judged by itself.
+- 5 of 5 starts sound for 60 s. 7 of 7 panels within 200 ms, Edit dock 191 (KD-487).
+- **KD-526 closed:** equal starts look alike, three dark and three light.
+- **Red: KD-511 only** (a low dark window doesn't turn the dock; its texts read there, 13 to 16.6 to 1). NOT JUDGED: the widgets beside that window, and the battery (none in the machine).
+- **KD-527, new (S3, lane 2, before launch if small):** in 1 of 6 starts the dock showed letters in place of its app icons for about half a second. Does a real PC do this at its first start? Probably, and maybe longer.
