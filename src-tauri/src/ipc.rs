@@ -8254,6 +8254,21 @@ fn report_tray(app: AppHandle, px: i32) {
     let _ = (app, px);
 }
 
+/// Where the dock's texts are; what stands right behind each of them comes
+/// back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+/// start and when a text comes, goes or moves (KD-479).
+#[tauri::command]
+#[specta::specta]
+fn report_dock_texts(texts: glass::DockTexts) -> glass::DockPatches {
+    #[cfg(windows)]
+    return crate::glass::dock_texts(texts);
+    #[cfg(not(windows))]
+    glass::DockPatches {
+        nth: texts.nth,
+        patches: vec![None; texts.boxes.len()],
+    }
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -8437,6 +8452,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         report_motion,
         report_page_fit,
         report_tray,
+        report_dock_texts,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,
@@ -8781,6 +8797,7 @@ fn events() -> tauri_specta::Events {
         SearchIndexChanged,
         SolidChanged,
         glass::GlassChanged,
+        glass::DockPatchesChanged,
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
