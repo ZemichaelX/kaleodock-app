@@ -3205,3 +3205,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Right, three: Exchange rates L (lowest 5.6), RSS feed S (5.2), On this day M (5.4) on Focus. There the browser's count was too dark a picture.
 - NOT JUDGED: UV index M, the word lane 4 meant wasn't in it; what it showed has 4.5 or more.
 - A small word comes out at 0.77 to 0.88 of its colour here, a little less than over flat grey.
+
+**01:13: correction to the entry above.** Exchange rates L on Focus is not simply right: Windows is told of a row as a whole, so its percentages weren't judged by themselves. Lane 3 measured them by hand in the same pictures, at four places, up to 0.4 off: "-0.3%" about 3.8, "+0.1%", "-0.5%", "+0.2%" 4.1 to 4.2, "-0.1%" 4.4 (KD-613, green and red words). UV index M: "11 AM" about 3.9, "3 AM" and "7 AM" 7 or more. On this day M: the years 4.6 to 5.2, right. All NOT JUDGED by the check, estimates only. So lane 4's count was nearer than I wrote.
