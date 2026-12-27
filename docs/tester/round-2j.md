@@ -3199,3 +3199,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-613's mend read, lane-4/kd-613 at 52e42722:** a green or red word takes the ink in a widget that has help on Auto, as it already does on the panels of a picked tone. It isn't a patch, as I had asked: one strong enough would be seen. It takes the colour out of changes in price, build status and the like, so it's the core chat's to decide; my advice is the first update.
 - What is left under 4.3 with both mends, drawn in Chromium: Focus 6 / 3 / 13 of 309 at 100 / 125 / 150 % (Screen time M "Mail", Port monitor M ":3000", Weather L "18°" the lowest, 3.6 to 3.7 on the screen), Chill 3 / 1 / 1, Game 0 / 0 / 5, Night 0 / 2 / 0, Stream, Code, Create one each at one scale. The list by widget and word is with me.
 - More-texts on the second build, 36 of 36 cells: "of 25 min" 4.0 on the edge of a half light, half dark wallpaper on Auto, at one place only; four places on the morning installer.
+
+**01:12: KD-510 is there on Windows too, on Focus's and Chill's own wallpapers, one word a widget** (run 52178309779, second build, 1920 x 1080 at 125 %, seven of lane 4's worst cells, each at the app's own first free place and at four places; pictures opened by me).
+- Red, three: Contrast checker M on Focus ":1" 3.7; Screen time L on Chill "7:00 PM" 3.45; Focus timer L on Chill "of 25 min" 3.75. Each is the one word that crosses the dark edge of a stone; every other word of those widgets reads, and by eye these do too, only weaker. All three are in the faint ink, so the ink mend is for them.
+- Right, three: Exchange rates L (lowest 5.6), RSS feed S (5.2), On this day M (5.4) on Focus. There the browser's count was too dark a picture.
+- NOT JUDGED: UV index M, the word lane 4 meant wasn't in it; what it showed has 4.5 or more.
+- A small word comes out at 0.77 to 0.88 of its colour here, a little less than over flat grey.
