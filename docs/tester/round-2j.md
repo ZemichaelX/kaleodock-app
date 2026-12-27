@@ -1884,3 +1884,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-484 on B, measured:** texts in widgets 2.0 to 4.1, clock and date 3.0 to 3.5, the arrow 2.4 to 3.2, search now 4.9 to 5.2. The pill comes with tonight's last build, the widgets' panels on the 28th. **On Auto all 48 pictures read,** and the side docks in every size measured do too.
 - **KD-506 on B:** every text reads, the grey smudges are seen. The pill replaces them in the last build.
 - **KD-473:** seen 0 times in this round.
+
+**08:27: the site's next pull request is ready on the Site Builder's machine, not pushed (KD-505, KD-503).** By the builder's own figures: in the hero the new ink no longer comes before the new picture (main 0 of 4, headline down to 1.00 to 1; now 4 of 4, lowest 7.29), and the Seven moods desk's dock changes once the new wallpaper is half in (main 0 of 4, 1.54 to 2.94; now 4 of 4, lowest 4.91). Contrast 38's late look was the check's own gap. Not read by me and not run. It waits for #56, which waits for the owner's yes.
