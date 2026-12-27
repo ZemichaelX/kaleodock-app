@@ -2064,3 +2064,6 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-482, [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) at 3a188ef6:** the widgets lie under minimised windows as well, so nothing has to move when one comes back. Red first is there (6 of 8 rounds, 160966031463); green is 20 of 20.
 - **KD-515, [#507](https://github.com/ZemichaelX/kaleodock-app/pull/507) at 0a37be32:** Edit dock and search show icons as they are ready, no longer all after the last one. The last one comes no sooner. Lane 3 films the very first opening, before and after.
 - Tonight's test build is built (52065754195); both taskbar jobs run since 09:56.
+
+**09:58: tonight's test build is ready** (52065754195, 24b2d324, installer artifact 17960468940, 19,973,818 bytes, sha256 c12441b17d25b0aa575e4cd29df9dad983db2239d5f41b73786f040c2d031b34). A test build, not for the owner's PC. Running on it: both taskbar jobs and the corrected start check (52071846807).
+- KD-513 is being mended by the Lead (the dock before the Island). KD-487 and KD-490 go to after launch unless there is time left.
