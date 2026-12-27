@@ -2108,9 +2108,11 @@ function Get-Faces([string]$Title) {
     # said to a screen reader and not drawn (the Island's pill).
     foreach ($one in $all) {
         $holds = @($all | Where-Object { $_ -ne $one -and $_.Left -ge $one.Left -and $_.Right -le $one.Right -and $_.Top -ge $one.Top -and $_.Bottom -le $one.Bottom }).Count
-        # The Island's song is a button too: its texts lie in it.
-        $spoken = $one.Kind -eq 'Text' -or $one.Name -match '^Music, '
-        if (-not $spoken -or $holds -lt 2) { $one }
+        if ($one.Kind -eq 'Text' -and $holds -ge 2) { continue }
+        # The Island's song is a button too: that name is said, and what it
+        # shows has texts of its own.
+        if ($one.Name -match '^Music, ') { continue }
+        $one
     }
 }
 function Get-AllFaces([string]$Title) {
@@ -2960,7 +2962,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
                 $watch = [Diagnostics.Stopwatch]::StartNew()
                 do {
                     $faces = @(Get-Faces $title)
-                    $silent = @((Read-Settings).widgets.items | Where-Object { -not @(& $of_it $_).Count })
+                    $silent = @((Read-Settings).widgets.items | Where-Object { ($_.kind -ne 'analogClock' -or $size -ne 'S') -and -not @(& $of_it $_).Count })
                     if ($silent.Count) { Start-Sleep -Milliseconds 700 }
                 } while ($silent.Count -and $watch.Elapsed.TotalSeconds -lt 20)
                 Write-Host "  ${name}: $($faces.Count) texts and buttons after $([int]$watch.Elapsed.TotalMilliseconds) ms, $($silent.Count) widgets without one"
@@ -2969,6 +2971,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
                 # Where Kaleo has them: one that had no room lies elsewhere.
                 foreach ($item in (Read-Settings).widgets.items) {
                     $its = @(& $of_it $item)
+                    if (-not $its.Count -and $item.kind -eq 'analogClock' -and $size -eq 'S') { $judged++; Write-Host "  $name, analogClock: a dial, it has no text"; continue }
                     if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
                     Write-Faces "$name, $($item.kind)" $its $name "$name-without"
                     $judged++
@@ -3255,12 +3258,18 @@ function Write-Surfaces([string]$Name) {
     [void](Test-StartSquare $Name $Name)
     if ($widgets.Count) { Write-Faces "$Name, its widgets" $widgets $Name "$Name-without" }
     if ($island.Count) { Write-Faces "$Name, the closed Island" $island $Name "$Name-without" }
-    # The song's moving bars are a sign with no name of their own: the last 42
-    # DIP of the pill, when it holds the song alone.
-    $song = @(try { Get-AllFaces 'Kaleo Dock Island' } catch { }) | Where-Object { $_.Name -match '^Music, .*playing$' } | Select-Object -First 1
-    if ($song) {
-        $bars = [pscustomobject]@{ Name = 'the moving bars'; Kind = 'Button'; Left = [int]($song.Right - 42 * $script:scale); Top = $song.Top; Right = $song.Right; Bottom = $song.Bottom }
-        Write-Faces "$Name, the closed Island's bars" @($bars) $Name "$Name-without"
+    # The song's moving bars are a sign with no name of their own: the 42 DIP
+    # right of its texts, when the pill holds the song alone.
+    $all = @(try { Get-AllFaces 'Kaleo Dock Island' } catch { })
+    if ($island.Count -and @($all | Where-Object { $_.Name -match '^Music, .*playing$' }).Count) {
+        $end = ($island | Measure-Object Right -Maximum).Maximum + 4 * $script:scale
+        $bars = [pscustomobject]@{ Left = [int]$end; Top = [int](21 * $script:scale); Right = [int]($end + 42 * $script:scale); Bottom = [int](47 * $script:scale) }
+        $sign = [KaleoCi.Bars]::Accent((Get-Cut (Get-Whole $Name) ([KaleoCi.Native]::GetSystemMetrics(0)) $bars), $bars.Right - $bars.Left, $bars.Bottom - $bars.Top)
+        if (-not $sign) { Write-NotJudged "BARS ${Name}: the Island's moving bars were not found" }
+        else {
+            $said = 'BARS {0}: the Island''s moving bars {1:0.0} to 1 (#{2:X2}{3:X2}{4:X2} on #{5:X2}{6:X2}{7:X2}, limit 3)' -f $Name, $sign[0], [int]$sign[1], [int]$sign[2], [int]$sign[3], [int]$sign[4], [int]$sign[5], [int]$sign[6]
+            if ($sign[0] -lt 3) { Write-Wrong $said } else { Write-Host "  $said" }
+        }
     }
 }
 # A wallpaper of two flat colours with its edge at $X, or of one.

@@ -339,6 +339,53 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// A sign drawn in an accent colour: its contrast against what is right
+        /// beside it, the sign being the most coloured 4 percent of the
+        /// picture, then its red, green and blue and those beside it. For a
+        /// sign on a ground that has shades of its own, where the strongest
+        /// step in brightness is not the sign.
+        /// </summary>
+        public static double[] Accent(byte[] pixels, int width, int height)
+        {
+            int count = width * height;
+            var depth = new int[count];
+            var order = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                int b = pixels[i * 4], g = pixels[i * 4 + 1], r = pixels[i * 4 + 2];
+                depth[i] = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+                order[i] = i;
+            }
+            Array.Sort(order, (one, other) => depth[other].CompareTo(depth[one]));
+            int most = Math.Max(8, count / 25);
+            var ink = new int[3];
+            var beside = new System.Collections.Generic.List<int>[] { new System.Collections.Generic.List<int>(), new System.Collections.Generic.List<int>(), new System.Collections.Generic.List<int>() };
+            int half = depth[order[most - 1]] / 2;
+            for (int i = 0; i < most; i++)
+            {
+                int at = order[i];
+                for (int c = 0; c < 3; c++) ink[c] += pixels[at * 4 + 2 - c];
+                int x = at % width, y = at / width;
+                for (int far = -6; far <= 6; far++)
+                {
+                    if (far > -3 && far < 3 || x + far < 0 || x + far >= width) continue;
+                    int next = y * width + x + far;
+                    if (depth[next] >= Math.Max(half, 8)) continue;
+                    for (int c = 0; c < 3; c++) beside[c].Add(pixels[next * 4 + 2 - c]);
+                }
+            }
+            var ground = new int[3];
+            for (int c = 0; c < 3; c++)
+            {
+                ink[c] /= most;
+                if (beside[c].Count == 0) return null;
+                beside[c].Sort();
+                ground[c] = beside[c][beside[c].Count / 2];
+            }
+            return new double[] { Contrast(ink, ground), ink[0], ink[1], ink[2], ground[0], ground[1], ground[2] };
+        }
+
+        /// <summary>
         /// Percent of the squares of `block` pixels that in this frame are
         /// neither as they were before a change, nor as they are after it, nor
         /// between the two: a flash. A fade from the one to the other has
