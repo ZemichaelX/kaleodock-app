@@ -2399,3 +2399,14 @@ The Windows jobs go on.
 - The one red, the license window under the Island, is the check's own: it reads the window's tone before it changes the wallpaper, and the window now follows the wallpaper (KD-449). In the picture both are dark and readable.
 - **KD-516, over Settings with a picked tone: right on test Windows** in all steps, 13.5 and 15.2 to 1. Settings on Auto is still to be shown.
 - The row "Island, closed" over a mixed window in the text table is red from now on.
+
+**13:50: #528's Checks read (161083366034, 0f2740e4): only the 17 known lines are red.** My word for #528 and for the build's head 59584e97 stands without a condition. Windows has still to show the mends.
+
+**13:50: lane 3's next results, both logs of the Auto glass check read by me.**
+- **The check on Auto's glass may judge now:** 34 of 34 cells quiet on 8f734e87 (52096164692), red on build B (52053112392, run 52096184209).
+- **It shows that menus and panels got thicker on Auto between build B and 8f734e87, by 5 to 9 points, once from 0 to 21.** Cause found: ba3b0d89 (KD-484). A menu's text read 4.0 to 1 on the screen where 4.5 is due, so it got as little more as does it. Meant, and it stays; the core chat is told. Bar, rim, widgets and Island are as in build B.
+- **KD-525, red first (52096055745, 8f734e87):** over a light window the dock's shadow stands 356 to 428 ms without a dock, 5 of 5; texts late in 9 of 10 starts. The 18:00 build is held against this.
+- **KD-536:** proven red first, 9 of 9 cells on da623eb6, none of the same 9 on 8f734e87. Right on test Windows.
+- **Second start check of da623eb6 (52095570259, skipped build):** 5 of 5 sound, 7 panels 52 to 184 ms, right tone in 6 of 6.
+- **Eight Scenes on their own wallpapers (52095591083):** the dock's texts read in 48 of 48. Widgets a hair under 4.5 in the known places (KD-537, KD-544).
+- **KD-558, new (S4, lane 2, after launch):** on Never the timer's empty ring is fainter than 1.3 for half its way, in Auto and Light. The running part and the time read.
