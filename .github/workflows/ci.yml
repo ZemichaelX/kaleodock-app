@@ -63,6 +63,10 @@ on:
         description: "Only this: is memory level while nobody touches the PC, about 1 hour 50 minutes with a finished run's installer. That run's id"
         type: string
         default: ""
+      memory_like_owner:
+        description: "With memory_rest: two widgets and a running Focus timer instead, 12 minutes. memory_rest then names one run or more, with commas"
+        type: boolean
+        default: false
       update_only:
         description: "Only this: the whole update from an older build, about 90 minutes"
         type: boolean
@@ -1340,7 +1344,12 @@ jobs:
     # The dock used for a moment and then left alone for half an hour,
     # three times, read each minute by the owner's own memory.ps1 -Rest
     # (KD-406). It takes a finished run's installer and builds nothing.
-    name: Memory at rest (run ${{ inputs.memory_rest }}, 3 times 30 min)
+    name: Memory at rest (run ${{ matrix.run }}, ${{ inputs.memory_like_owner && 'two widgets and a running timer' || '3 times 30 min' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # One machine for each build named: "123" or "123,456".
+        run: ${{ fromJSON(format('["{0}"]', join(fromJSON(format('[{0}]', inputs.memory_rest || '0')), '","'))) }}
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.memory_rest != '' }}
     runs-on: windows-2025
     timeout-minutes: 150
@@ -1359,17 +1368,17 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-          run-id: ${{ inputs.memory_rest }}
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
       - name: Use it, leave it alone, read it each minute
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/memory-rest.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/memory-rest"
+          ./scripts/ci/memory-rest.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/memory-rest"${{ inputs.memory_like_owner && ' -LikeOwner -Minutes 12' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-rest
+          name: memory-rest-${{ matrix.run }}
           path: ${{ runner.temp }}/memory-rest/
       - name: Logs
         if: always()

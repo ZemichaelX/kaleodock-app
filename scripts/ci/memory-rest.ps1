@@ -18,6 +18,11 @@
 # still rises at the end is the question, so it is printed in the first
 # lines and has no limit until it has been seen once.
 #
+# With -LikeOwner one case instead, as the owner's PC had it (KD-603): two
+# widgets out and a Focus timer that goes on running, for two builds side by
+# side. It says after the last reading, too, what the pointer on the dock and
+# away again gives back: that much was only not trimmed, not held.
+#
 # About 35 minutes a case. No graphics card here.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -25,7 +30,8 @@ param(
     [int]$Minutes = 30,
     [double]$BudgetMB = 150,
     [int]$Width = 1920,
-    [int]$Height = 1080
+    [int]$Height = 1080,
+    [switch]$LikeOwner
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -34,6 +40,7 @@ $ErrorActionPreference = 'Stop'
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\widgets21.ps1"
+. "$PSScriptRoot\Memory.ps1"
 
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $ownersFile = Join-Path (Split-Path $PSScriptRoot) 'memory.ps1'
@@ -42,6 +49,15 @@ $cases = @(
     [pscustomobject]@{ Name = '21 widgets'; Widgets = $true; Timer = $false }
     [pscustomobject]@{ Name = '21 widgets, a Focus timer paused'; Widgets = $true; Timer = $true }
 )
+if ($LikeOwner) { $cases = @([pscustomobject]@{ Name = 'two widgets, a Focus timer running'; Widgets = $true; Timer = $true }) }
+# How many widgets are to be loaded, and drawn.
+$count = if ($LikeOwner) { 2 } else { 21 }
+function Get-CaseWidgets {
+    $all = Get-Widgets21
+    if (-not $LikeOwner) { return $all }
+    # The Focus timer and the date, both M; the Focus tile in the dock starts it.
+    [pscustomobject]@{ items = @($all.items | Where-Object { $_.id -in 2, 19 }); dock = @(19) }
+}
 $wrong = [System.Collections.Generic.List[string]]::new()
 $notJudged = [System.Collections.Generic.List[string]]::new()
 $answers = [System.Collections.Generic.List[string]]::new()
@@ -85,13 +101,22 @@ function Use-FocusTimer {
         $island = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
         $island -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($island)
     } | Out-Null
+    if ($LikeOwner) { return }
     Start-Sleep -Seconds 60
     Push-FocusTile 'Pause' 'Start'
 }
 
+# Every process now, the largest first, as one line.
+function Get-RestRow([int]$RootId) {
+    $rows = @(Get-MemoryRows $RootId | Sort-Object PrivateWsMB -Descending)
+    $sum = [math]::Round(($rows | Measure-Object PrivateWsMB -Sum).Sum, 1)
+    if (-not $rows.Count -or $sum -le 0) { throw 'no process of the dock could be read' }
+    "$sum MB, $(($rows | ForEach-Object { "$($_.Role) $($_.PrivateWsMB)" }) -join ', ')"
+}
+
 function Read-Case($Case) {
     $settings = $settingsWere | ConvertFrom-Json
-    $layout = if ($Case.Widgets) { Get-Widgets21 } else { [pscustomobject]@{ items = @(); dock = @() } }
+    $layout = if ($Case.Widgets) { Get-CaseWidgets } else { [pscustomobject]@{ items = @(); dock = @() } }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     Move-Pointer 0 0
@@ -100,9 +125,9 @@ function Read-Case($Case) {
     try {
         Start-Sleep -Seconds 45
         if ($Case.Widgets) {
-            if ((Read-LogSince $offset) -notmatch 'widgets: loaded.*\bwidgets=21\b') { throw "the dock didn't load the 21 widgets" }
+            if ((Read-LogSince $offset) -notmatch "widgets: loaded.*\bwidgets=$count\b") { throw "the dock didn't load the $count widgets" }
             $waiting = Get-WaitingWidgets
-            if ($waiting) { throw "$waiting of the 21 widgets wait for room and aren't drawn" }
+            if ($waiting) { throw "$waiting of the $count widgets wait for room and aren't drawn" }
         }
         Use-Dock
         if ($Case.Timer) { Use-FocusTimer }
@@ -120,6 +145,17 @@ function Read-Case($Case) {
         $rows = @($text | Where-Object { $_ -match '^\d+ min \|' })
         $answers.Add("$($Case.Name): $(($out[$first] -split ' \| ')[2..3] -join '; ')")
         $tables.Add("#### $($Case.Name)`n`n``````text`n$($text -join "`n")`n``````")
+        if ($LikeOwner) {
+            # Focus runs 25 minutes: a timer that ended was not the case.
+            if ($null -eq (Get-FocusTile 'Pause')) { throw 'the Focus timer no longer ran at the end' }
+            $was = Get-RestRow $run.Process.Id
+            $empty = Get-DockEmptyPoint
+            Move-Pointer $empty.X $empty.Y
+            Start-Sleep -Seconds 2
+            Move-Pointer 0 0
+            Start-Sleep -Seconds 20
+            Write-Host "KALEO_REST_TRIMMED $($Case.Name) | before: $was | 20 s after the pointer left the dock: $(Get-RestRow $run.Process.Id)"
+        }
         # The app's own two lines, from builds that write them.
         Move-Pointer 0 0
         $empty = Get-DockEmptyPoint
