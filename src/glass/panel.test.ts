@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drawPill, panels, panelsOf } from "./panel";
+import { drawPanels, drawPill, panels, panelsOf } from "./panel";
 import type { Ground, Piece } from "./panel";
 import { PATCHES } from "./patch";
 import type { Line } from "./patch";
@@ -141,6 +141,20 @@ describe("what a widget's panels are made of", () => {
 
   it("hold the mark before an event, which is drawn on its row, as in Calendar", () => {
     expect(drawn(`<div class="kd-on-bar" data-at="119 80 300 96">${words("130 80 220 96")}</div>`)).toEqual([[9, 22, 210, 54]]);
+  });
+
+  it("are drawn again where only the corner changes", () => {
+    drawn(words("105 80 220 96"));
+    const [surface, layer] = [document.querySelector<HTMLElement>(".kd-widget"), document.querySelector<HTMLElement>(`.${PATCHES}`)];
+    const corner = (at: string) => {
+      surface?.querySelector("p")?.setAttribute("data-at", at);
+      if (surface && layer) drawPanels(surface, layer, []);
+      const { left, width, borderRadius } = (layer?.firstElementChild as HTMLElement).style;
+      return { left, width, borderRadius };
+    };
+    const [near, far] = [corner("105 80 220 96"), corner("107 80 220 96")];
+    expect(far).toMatchObject({ left: near.left, width: near.width });
+    expect(far.borderRadius).not.toBe(near.borderRadius);
   });
 
   it("leave out a block that reads on the glass alone, and what isn't seen", () => {
