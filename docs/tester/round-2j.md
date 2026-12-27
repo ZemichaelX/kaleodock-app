@@ -2586,3 +2586,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-516 over Settings on Auto** stays NOT JUDGED on both builds of today: the check had no room on its screen. Its mend, b80c51e5, scripts only, read; it runs with the 28th's build.
 
 **15:55: KD-458 is smaller than written: S4, after launch.** On 52100548116 (52111156249) System Properties opened by hand has its card in Kaleo's Alt+Tab. Left out is only a dialog without a taskbar button whose owner is hidden. [#535](https://github.com/ZemichaelX/kaleodock-app/pull/535) stays a draft.
+
+**15:55: the second build's full check is green** (54b7995f: 1964 Rust tests, 4355 page tests, release scripts 36 of 36). The 28th's head has begun: ea041b7f = 54b7995f + d47dce06; on my word b80c51e5 and KD-550 fe1ea472 come onto it, with a full check.
