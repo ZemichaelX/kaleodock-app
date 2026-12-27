@@ -636,7 +636,7 @@ function Set-Windows {
     Start-Sleep -Milliseconds 800
 }
 function Open-Words([string]$Colour, [string]$Ink, [string]$Title, [string[]]$More = @()) {
-    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Ink', $Ink, '-Title', "`"$Title`"" + $More
+    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList (@('-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Ink', $Ink, '-Title', "`"$Title`"") + $More)
     $script:words += $window
     Wait-Until -TimeoutMs 20000 -What "the window $Title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero } | Out-Null
     Start-Sleep -Seconds 1
