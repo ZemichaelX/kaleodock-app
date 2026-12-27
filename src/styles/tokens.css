@@ -288,6 +288,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #2857b2;
   --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #14377d;
 }
 
 :root {
@@ -340,6 +341,7 @@
   --kd-state-up-plain: #0d5336;
   --kd-state-down-plain: #812414;
   --kd-state-warn-plain: #563607;
+  --kd-accent-link: var(--kd-accent-link-on-light);
   --kd-ink-strong: var(--kd-ink-primary);
 }
 
@@ -394,6 +396,7 @@
     --kd-state-up-plain: #8be8b8;
     --kd-state-down-plain: #ffad9e;
     --kd-state-warn-plain: #ffd38a;
+    --kd-accent-link: var(--kd-accent-text);
     --kd-ink-strong: #fbfaf7;
   }
 }
@@ -422,6 +425,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #1a665a;
   --kd-accent-tile-on-light: #1a665a;
+  --kd-accent-link-on-light: #0c4139;
 }
 
 [data-scene="game"] {
@@ -438,6 +442,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #b51322;
   --kd-accent-tile-on-light: #a83015;
+  --kd-accent-link-on-light: #78220f;
 }
 
 [data-scene="stream"] {
@@ -454,6 +459,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #48630c;
   --kd-accent-tile-on-light: #48630c;
+  --kd-accent-link-on-light: #2d3e0a;
 }
 
 [data-scene="chill"] {
@@ -470,6 +476,7 @@
   --kd-accent-on-chip: #1c1210;
   --kd-accent-mark-on-light: #96421a;
   --kd-accent-tile-on-light: #de6e4f;
+  --kd-accent-link-on-light: #67210d;
 }
 
 [data-scene="night"] {
@@ -486,6 +493,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #805109;
   --kd-accent-tile-on-light: #7e520e;
+  --kd-accent-link-on-light: #4f3308;
 }
 
 [data-scene="code"] {
@@ -502,6 +510,7 @@
   --kd-accent-on-chip: #14102e;
   --kd-accent-mark-on-light: #5845c8;
   --kd-accent-tile-on-light: #8d7ef6;
+  --kd-accent-link-on-light: #372989;
 }
 
 [data-scene="create"] {
@@ -518,6 +527,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #a52a5d;
   --kd-accent-tile-on-light: #a42c5e;
+  --kd-accent-link-on-light: #6d1937;
 }
 
 [data-scene="desktop"] {
@@ -534,6 +544,7 @@
   --kd-accent-on-chip: #f4f1ea;
   --kd-accent-mark-on-light: #2857b2;
   --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #14377d;
 }
 
 [data-tone="light"] {
@@ -586,6 +597,7 @@
   --kd-state-up-plain: #0d5336;
   --kd-state-down-plain: #812414;
   --kd-state-warn-plain: #563607;
+  --kd-accent-link: var(--kd-accent-link-on-light);
   --kd-ink-strong: var(--kd-ink-primary);
 }
 
@@ -639,6 +651,7 @@
   --kd-state-up-plain: #8be8b8;
   --kd-state-down-plain: #ffad9e;
   --kd-state-warn-plain: #ffd38a;
+  --kd-accent-link: var(--kd-accent-text);
   --kd-ink-strong: #fbfaf7;
 }
 

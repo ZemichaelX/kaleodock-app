@@ -45,6 +45,7 @@
     --kd-accent-on-mark: var(--hc-on-pick) !important;
     --kd-accent-on-tile: var(--hc-on-pick) !important;
     --kd-accent-text: var(--hc-link) !important;
+    --kd-accent-link: var(--hc-link) !important;
     --kd-accent-soft: var(--hc-track) !important;
     --kd-accent-glow: transparent !important;
     --kd-action-fill: var(--hc-pick) !important;
@@ -129,6 +130,7 @@
     --kd-ink-secondary: var(--hc-on-pick) !important;
     --kd-ink-tertiary: var(--hc-on-pick) !important;
     --kd-accent-text: var(--hc-on-pick) !important;
+    --kd-accent-link: var(--hc-on-pick) !important;
     --kd-accent-mark: var(--hc-on-pick) !important;
     --kd-line-divider: var(--hc-on-pick) !important;
     --hc-hover: var(--hc-on-pick);
