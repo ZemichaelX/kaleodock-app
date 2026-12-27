@@ -160,10 +160,12 @@ namespace KaleoCi
         /// the glass over the bare desk, at the same two. `later` is the glass over the icons
         /// once more, or null: what has moved between the two is its content.
         /// </summary>
-        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later) { return Through(with, without, bareWith, bareWithout, wide, high, radius, near, reach, later, null); }
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later) { return Through(with, without, bareWith, bareWithout, wide, high, radius, near, reach, later, null, null); }
         // `only`: left, top, right and bottom of the part whose covered pixels
-        // are counted.
-        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later, int[] only)
+        // are counted. `boxes` takes each patch or box found, where the bare
+        // desk lies behind it: left, top, right, bottom, its pixels, and how
+        // many of an icon's lie within those four sides (KD-576).
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later, int[] only, List<int[]> boxes)
         {
             int all = wide * high;
             var middle = new int[3];
@@ -266,6 +268,36 @@ namespace KaleoCi
                 if (line.Count < 12) continue;
                 hard += line.Count;
                 foreach (int i in line) { left = Math.Min(left, i % wide); right = Math.Max(right, i % wide); top = Math.Min(top, i / wide); bottom = Math.Max(bottom, i / wide); }
+            }
+            if (boxes != null)
+            {
+                var one = new bool[all];
+                for (int i = 0; i < all; i++) one[i] = off[i] != null && Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8;
+                for (int first = 0; first < all; first++)
+                {
+                    if (!one[first]) continue;
+                    one[first] = false;
+                    var part = new List<int> { first };
+                    int l = wide, t = high, r = -1, b = -1;
+                    for (int n = 0; n < part.Count; n++)
+                    {
+                        int x = part[n] % wide, y = part[n] / wide;
+                        l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y);
+                        for (int v = Math.Max(0, y - 2); v <= Math.Min(high - 1, y + 2); v++)
+                            for (int u = Math.Max(0, x - 2); u <= Math.Min(wide - 1, x + 2); u++)
+                                if (one[v * wide + u]) { one[v * wide + u] = false; part.Add(v * wide + u); }
+                    }
+                    if (part.Count < 40) continue;
+                    int its = 0;
+                    for (int y = t; y <= b; y++)
+                        for (int x = l; x <= r; x++)
+                        {
+                            int sum = 0;
+                            for (int c = 0; c < 3; c++) sum += Math.Abs(without[(y * wide + x) * 4 + c] - bareWithout[(y * wide + x) * 4 + c]);
+                            if (sum >= 60) its++;
+                        }
+                    boxes.Add(new[] { l, t, r, b, part.Count, its });
+                }
             }
             shows.Sort();
             grounds.Sort();

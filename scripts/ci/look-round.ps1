@@ -1569,7 +1569,8 @@ function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]
     $reach = [int](8 * $script:scale)
     $still = [KaleoCi.Bars]::Through($Bare[1], $BareWithout, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $null)
     if ($still[2] -gt 6) { throw "it isn't itself twice over the bare desk: $($still[2]) pixels on an edge" }
-    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $Later, $Only)
+    $boxes = [Collections.Generic.List[int[]]]::new()
+    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $Later, $Only, $boxes)
     if (-not $Beside -and $is[9] -lt 60) { throw "an icon lies behind only $($is[9]) of its pixels" }
     [pscustomobject]@{
         Edge = [int]$is[2]
@@ -1577,6 +1578,8 @@ function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]
         Covered = $(if ($is[7] -ge 60) { [Math]::Round(100 * $is[8] / $is[7], 1) })
         Clearest = [int][Math]::Round(100 * $is[1])
         CoveredPixels = [int]$is[8]
+        # Each box or patch seen: where, and how much of an icon is in it.
+        Boxes = @($boxes | ForEach-Object { [pscustomobject]@{ Left = $Place.Left + $_[0]; Top = $Place.Top + $_[1]; Right = $Place.Left + $_[2]; Bottom = $Place.Top + $_[3]; Pixels = $_[4]; Icon = $_[5] } })
         Ground = [int]$is[7]
         # For KD-570's version B, the whole glass evenly denser to its rim.
         # Not known where too little of an icon lies beside its texts.
@@ -4674,6 +4677,116 @@ function Test-WidgetBeside {
     [void](Set-IconsOut)
     Write-Host "WIDGET BESIDE: $judged of $of widgets were judged, $($wrong.Count - $wrongAt) of them have a box or a patch for an icon beside them (KD-576)."
 }
+# KD-576, a name that does lie behind: only the block over it has a box, the
+# others stand on the clear glass and read there. And an icon beside a widget
+# that gets a long name and its short one back: the box comes and goes.
+function Test-WidgetNames {
+    $title = 'Kaleo Dock widgets'
+    $judged = 0
+    $of = 0
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    foreach ($wall in 'light', 'dark') {
+        [KaleoCi.Walls]::Set($script:own.$wall, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        $script:state = "widget-names-$wall"
+        $name = $script:state
+        Write-Host "::group::$name"
+        $of += 7
+        try {
+            Switch-DeskIcons $false
+            Set-StartSettings 'auto'
+            $dip = $WidgetDips['M']
+            $kinds = 'clock', 'nowPlaying', 'memory', 'focus', 'timer', 'todos'
+            Set-Widgets (0..5 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = 'M'; x = 150 + 440 * ($_ % 3); y = 200 + 260 * [int][Math]::Floor($_ / 3) } })
+            Start-LookDock
+            Start-Sleep -Seconds 8
+            Send-PointerAside
+            $items = @((Read-Settings).widgets.items)
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            do { $faces = @(Get-Faces $title); $count = $faces.Count; Start-Sleep -Milliseconds 700 } while (@(Get-Faces $title).Count -ne $count -and $watch.Elapsed.TotalSeconds -lt 15)
+            $of_it = { param($Item) @($faces | Where-Object { $_.Left -ge $Item.x * $script:scale - 2 -and $_.Top -ge $Item.y * $script:scale - 2 -and $_.Right -le ($Item.x + $dip[0]) * $script:scale + 2 -and $_.Bottom -le ($Item.y + $dip[1]) * $script:scale + 2 }) }
+            $take = {
+                param([string]$Pass)
+                Save-Picture "$name-$Pass"
+                Start-Sleep -Milliseconds 2300
+                Save-Picture "$name-$Pass-b"
+                Save-Without "$name-$Pass-alone" @($title)
+            }
+            & $take 'bare'
+            Switch-DeskIcons $true
+            $icons = Get-Icons
+            $pile = {
+                $count = [KaleoCi.LookDesk]::SetOut($icons, [int](60 * $script:scale), 0, 0, 19)
+                for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
+            }
+            & $pile
+            # Its name behind the widget's first line, its picture above it.
+            $n = 5
+            foreach ($item in $items) {
+                $first = & $of_it $item | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
+                if (-not $first) { throw "$($item.kind) tells Windows of no text" }
+                [KaleoCi.LookDesk]::SetOne($icons, $n++, [int]($first.Left + 4 * $script:scale), [int]($first.Top - 52 * $script:scale))
+            }
+            Start-Sleep -Seconds 4
+            & $take 'behind'
+            $judge = {
+                param($Item, [string]$Pass)
+                $place = [Drawing.Rectangle]::new([int]($Item.x * $script:scale), [int]($Item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
+                $cut = { param($One) , (Get-Bytes "$name-$One" $place) }
+                Get-Shape (& $cut $Pass) (& $cut "$Pass-alone") ([byte[][]]@((& $cut 'bare'), (& $cut 'bare-b'))) (& $cut 'bare-alone') $place ([int](28 * $script:scale)) (& $cut "$Pass-b") -Beside
+            }
+            $there = Get-Whole "$name-behind"
+            $away = Get-Whole "$name-behind-alone"
+            foreach ($item in $items) {
+                $its = & $of_it $item
+                try {
+                    $is = & $judge $item 'behind'
+                    $free = @($is.Boxes | Where-Object Icon -lt 6)
+                    $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
+                    $say = { param($These) if (@($These).Count) { ': ' + (@($These | ForEach-Object { "$($_.Left),$($_.Top) to $($_.Right),$($_.Bottom)" }) -join '; ') } }
+                    $line = "NAMES BEHIND $name, $($item.kind): $($is.Boxes.Count) boxes, $($free.Count) of them with nothing behind$(& $say $free) (at most 0); what stands out most behind a text $($loud[0].Stands), at '$($loud[0].Name)' (at most 1.3, KD-576)"
+                    if ($free.Count -or $loud[0].Stands -gt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
+                    $judged++
+                } catch { Write-NotJudged "$name, $($item.kind): $_ (KD-576)" }
+                Write-Faces "$name, $($item.kind), a name behind one block" $its "$name-behind" "$name-behind-alone"
+            }
+            # One icon alone, left of the clock, whose cell alone reaches it.
+            & $pile
+            $item = $items[0]
+            $first = & $of_it $item | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
+            $at = @([int](($item.x - 41) * $script:scale), [int]($first.Top - 52 * $script:scale))
+            [KaleoCi.LookDesk]::SetOne($icons, 5, $at[0], $at[1])
+            Start-Sleep -Seconds 1
+            $told = [Windows.Automation.AutomationElement]::FromHandle($icons).FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)) |
+                Where-Object { $b = $_.Current.BoundingRectangle; $b.Left -le $at[0] + 10 -and $b.Right -ge $at[0] + 10 -and $b.Top -le $at[1] + 10 -and $b.Bottom -ge $at[1] + 10 } | Select-Object -First 1
+            if (-not $told) { throw 'the icon left of the clock was not found by its place' }
+            $file = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) | Where-Object { $_.BaseName -eq $told.Current.Name -or $_.Name -eq $told.Current.Name } | Select-Object -First 1
+            if (-not $file) { throw 'the file of the icon left of the clock was not found' }
+            $were = $file.Name
+            $folder = $file.DirectoryName
+            $now = $were
+            try {
+                $seen = @()
+                foreach ($step in @('short', 'K'), @('long', 'Quarterlybudgetsandplans'), @('short-again', 'K')) {
+                    $next = "$($step[1])$($file.Extension)"
+                    Rename-Item (Join-Path $folder $now) $next
+                    $now = $next
+                    Start-Sleep -Seconds 3
+                    & $take $step[0]
+                    $is = & $judge $item $step[0]
+                    $seen += [pscustomobject]@{ Step = $step[0]; Boxes = $is.Boxes.Count; With = @($is.Boxes | Where-Object Icon -ge 6).Count; Behind = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut (Get-Whole "$name-$($step[0])") $wide $first), (Get-Cut (Get-Whole "$name-$($step[0])-alone") $wide $first)), 2) }
+                }
+                $line = "RENAMED ${name}: $(($seen | ForEach-Object { "$($_.Step) $($_.Boxes) boxes, $($_.With) over the icon, $($_.Behind) behind the line" }) -join '; ') (wanted 0, one over it, 0; KD-576)"
+                if ($seen[0].Boxes -or -not $seen[1].With -or $seen[1].Boxes -gt $seen[1].With -or $seen[2].Boxes) { Write-Wrong $line } else { Write-Host "  $line" }
+                $judged++
+            } finally { Rename-Item (Join-Path $folder $now) $were }
+        } catch { Write-NotJudged "${name}: $_ (KD-576)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    [void](Set-IconsOut)
+    Write-Host "WIDGET NAMES: $judged of $of cells were judged (KD-576)."
+}
 function Set-Widgets($Items) {
     Edit-Settings {
         param($settings)
@@ -6939,6 +7052,7 @@ try {
     } elseif ($LateIsland) {
         Test-LateIsland
     } elseif ($WidgetBeside) {
+        Test-WidgetNames
         Test-WidgetBeside
     } elseif ($WidgetIcons) {
         Test-WidgetIcons
