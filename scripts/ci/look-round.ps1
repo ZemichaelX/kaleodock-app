@@ -421,9 +421,10 @@ function Update-Looks {
     }
     $script:looksAt = $now
 }
-# What Windows itself has behind the dock, not what the app thinks: over a
-# window all of the dock's texts may have the soft backing, over the bare
-# desktop only one that lies on an icon's name (KD-479, decided 26 December).
+# What Windows itself has behind the dock, not what the app thinks: a sign may
+# have the soft backing only where something lies right behind that sign, a
+# window's words, a name or a picture (KD-563, decided 27 December in place of
+# "all together over a window" of KD-479).
 function Get-BehindDock {
     # The place of the glass comes from the page, and there the dock may hang.
     if ($Starts) { return 'not asked in the start check' }
@@ -2225,6 +2226,32 @@ function Test-StartSquare([string]$Name, [string]$Picture) {
     Write-Wrong "$line (KD-530)"
     return $false
 }
+# KD-563, decided for the owner on 27 December: a sign has a patch only where
+# something lies right behind that sign, also while a window lies under
+# another part of the dock. By the app's own line, as a patch in the bar's
+# colour can't be seen on a plain wallpaper: which signs have one, and which
+# of them stand away from every window. Only for a dock that never hides, on
+# Auto: no desktop icon lies behind it then, and a tone picked by hand has a
+# pill of its own there (KD-484).
+function Write-LonePatches([string]$Name, [object[]]$Windows) {
+    $said = [regex]::Matches((Read-LogSince $script:startedAt), "glass: behind the dock's texts strengths=\[([\d, ]*)\](?:.*?\bat=\[([-\d, ]*)\])?") | Select-Object -Last 1
+    $strengths = @(if ($said) { $said.Groups[1].Value -split ', *' | Where-Object { $_ } | ForEach-Object { [int]$_ } })
+    $places = @(if ($said) { $said.Groups[2].Value -split ', *' | Where-Object { $_ } | ForEach-Object { [int]$_ } })
+    # The app writes the line when it changes: none yet, none has one.
+    if (-not $said -and -not $Windows.Count) { Write-Host "  LONE PATCH ${Name}: no sign has a patch, nor had one since the start"; return }
+    if (-not $strengths.Count -or $strengths.Count -ne $places.Count) { Write-NotJudged "LONE PATCH ${Name}: the log doesn't tell which signs have a patch (KD-563)"; return }
+    # The widest, the time, reaches about 45 DIP to either side.
+    $near = 60 * $script:scale
+    $lone = @()
+    $over = @()
+    for ($i = 0; $i -lt $places.Count; $i++) {
+        $x = $places[$i]
+        $by = @($Windows | Where-Object { $x -gt $_.Left - $near -and $x -lt $_.Right + $near })
+        if ($by.Count) { if ($x -ge $by[0].Left -and $x -le $by[0].Right) { $over += "${x}: $($strengths[$i])" } } elseif ($strengths[$i]) { $lone += "${x}: $($strengths[$i])" }
+    }
+    $line = "LONE PATCH ${Name}: $($lone.Count) signs have a patch with only the wallpaper behind them$(if ($lone.Count) { " (at x and percent: $($lone -join ', '))" }); over the window: $(if ($over.Count) { $over -join ', ' } else { 'none' })"
+    if ($lone.Count) { Write-Wrong "$line (KD-563)" } else { Write-Host "  $line" }
+}
 # Where each sign's patch can be measured, while the dock is there.
 function Get-PatchPlaces {
     $glass = Get-DockGlassRect
@@ -2695,6 +2722,7 @@ function Test-NeverHides([string]$Hide = 'never') {
                 [void][KaleoCi.Native]::ShowWindow($above, 5)
                 [void][KaleoCi.LookDesk]::SetForegroundWindow($above)
             }
+            if ($Hide -eq 'never') { Write-LonePatches "$script:state-no-window" @() }
             $at = Get-LogLength
             foreach ($case in $cases) {
                 if ($Hide -ne 'never') { Hide-Dock }
@@ -2704,6 +2732,7 @@ function Test-NeverHides([string]$Hide = 'never') {
                 Start-Sleep -Seconds 5
                 Save-Picture "$script:state-$($case.Name)-after-5-s"
                 try { Write-Smudges "$script:state-$($case.Name)-after-5-s" (Get-PatchPlaces) "$script:state-$($case.Name)-after-5-s" } catch { Write-NotJudged "PATCH $script:state-$($case.Name): $_" }
+                if ($Hide -eq 'never') { Write-LonePatches "$script:state-$($case.Name)" @($case) }
                 Close-Words
                 Start-Sleep -Seconds 2
             }
@@ -2913,6 +2942,7 @@ function Test-NeverSettings {
                 Start-Sleep -Seconds 5
                 Save-Picture "$name-after-5-s"
                 try { Write-Smudges "$name-after-5-s" (Get-PatchPlaces) "$name-after-5-s" } catch { Write-NotJudged "PATCH ${name}: $_" }
+                Write-LonePatches $name @([pscustomobject]$case)
                 Save-WithoutDock "$name-without"
                 $page = [KaleoCi.Bars]::Ground((Get-Bytes "$name-without" ([Drawing.Rectangle]::new($case.Left + 60, $glass.Top - 100, $case.Right - $case.Left - 120, 60))))[1]
                 # On Auto Settings goes by the wallpaper, not by Windows' mode.
@@ -5628,6 +5658,7 @@ function Test-LowWindow {
             Start-Sleep -Seconds 5
             Save-Picture "$script:state-after-5-s"
             Write-Smudges "$script:state-after-5-s" (Get-PatchPlaces) "$script:state-after-5-s"
+            Write-LonePatches $script:state @([pscustomobject]@{ Left = $half; Right = [KaleoCi.Native]::GetSystemMetrics(0) })
         } catch { Write-NotJudged "PATCH ${script:state}: $_ (KD-563)" }
         finally {
             Close-Words
