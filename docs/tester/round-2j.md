@@ -2436,3 +2436,5 @@ The Windows jobs go on.
 - **KD-559, new (S4, the Lead): the small engraved "Kaleo Dock" in the installer reads 2.3 to 1.** All other texts of the installer 10 or more, its switched-off buttons 3.1 to 3.2 (52099264379). First time the installer was measured.
 - **KD-546:** "Activate" in the license window, switched off, 1.8 in Light and 2.5 in Dark; switched-off buttons in widgets on Auto 1.9 to 2.4 (limit 3). Mend #524 is in 52100548116. "Empty bin" 3.8 counts as such a button and is right.
 - **KD-478's rule was seen red (52099059358, da623eb6)** and may judge from now on.
+
+**14:22: [#530](https://github.com/ZemichaelX/kaleodock-app/pull/530) 9e35cafa read (KD-559): one line, right.** The installer's engraved line is blank now, the copyright stays in the file's details. For the second build; its pages are looked at there.
