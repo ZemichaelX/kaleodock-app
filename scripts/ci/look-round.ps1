@@ -99,6 +99,10 @@ param(
     # tone over wallpapers and windows, and the dock and the closed Island
     # over a light and a dark window in Prism, Frost and Solid.
     [switch]$RestTexts,
+    # Only how Windows' bar and the dock change places: the first start after
+    # the install, six starts over a full-size window on Never, and starts
+    # with the pointer resting on Windows' Start (KD-532, KD-538).
+    [switch]$BarChange,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -2447,6 +2451,8 @@ function Test-NeverStarts {
             [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Open-Words $page.Colour $page.Ink "Fieldnote in $($page.Name)"
+            $page1 = [KaleoCi.Native]::FindWindowW([NullString]::Value, "Fieldnote in $($page.Name)")
+            $ends = { "$((Get-WindowRect $page1).Bottom) with its frame, Windows' room for windows $((Get-WorkArea).Bottom)" }
             foreach ($start in '1', '2', 'slow') {
                 $name = "$script:state-$start"
                 $film = $null
@@ -2458,6 +2464,7 @@ function Test-NeverStarts {
                     Send-PointerBelowTray
                     Reset-Looks
                     $script:startedAt = Get-LogLength
+                    $endsBefore = & $ends
                     $film = [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock')
                     $script:run = Start-Dock $script:Dock $(if ($start -eq 'slow') { 'start-slow=4000' } else { '' })
                     Start-Sleep -Milliseconds 5000
@@ -2481,6 +2488,9 @@ function Test-NeverStarts {
                     }
                     if (-not $before) { throw 'no frame from before the dock' }
                     [void](Write-BothBars $name $frames $before $wide $deep $glass $top)
+                    Write-BarGaps $name @($shots | Where-Object { $_.Pixels -and $_.At -lt $first }) $first $frames $wide $deep $glass $top
+                    Write-StartTimes $name $script:startedAt
+                    Write-Host "    WHERE THE WINDOW ENDS ${name}: $endsBefore before the start, $(& $ends) after it"
                     $last = $frames[$frames.Count - 1].Pixels
                     # The dock's ink as it stays.
                     $light = [KaleoCi.Bars]::Ground((Get-Cut $last $wide $clock))[1] -lt 128
@@ -2626,15 +2636,17 @@ function Get-FilmFrames($Film, [string]$Of) {
     $pixels = $null
     $whole = $null
     $first = -1
+    $early = [Collections.Generic.List[object]]::new()
     $frames = [Collections.Generic.List[object]]::new()
     foreach ($shot in $Film.Cut()) {
         if ($first -lt 0 -and $shot.$Of.Seen) { $first = $shot.At; $before = $pixels }
         if ($shot.Pixels) { $pixels = $shot.Pixels; $whole = $shot.Whole }
         if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; Whole = $whole; New = [bool]$shot.Pixels }) }
+        elseif ($shot.Pixels) { $early.Add([pscustomobject]@{ At = $shot.At; Pixels = $pixels }) }
     }
     if (-not $before) { throw "no picture from before the $($Of.ToLowerInvariant())" }
     if ($frames.Count -lt 15) { throw "only $($frames.Count) frames have the $($Of.ToLowerInvariant())" }
-    @{ Before = $before; Frames = $frames; At = $first }
+    @{ Before = $before; Frames = $frames; At = $first; Early = $early }
 }
 # Which icons are a letter in one picture: a place that has colours in the
 # last one and none here, with a stroke or two in it.
@@ -2677,6 +2689,117 @@ function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep,
         if ($long -gt 105) { Write-Wrong "$line (at most 105, KD-532)" } else { Write-Host "  $line" }
     }
     $gone
+}
+# A moment with no bar at all, and Windows' bar back after it had gone: both
+# from every picture of the film, also those before the dock (KD-532).
+function Write-BarGaps([string]$Name, $Early, [double]$First, $Frames, [int]$Wide, [int]$Deep, $Glass, [int]$Top) {
+    $corner = @{ Left = 2; Right = [int]($Glass.Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
+    $start = Get-DockPoint '^Start$'
+    $x = [int]($start[0] / 2)
+    $y = [int](($start[1] - $Top) / 2)
+    $half = [int](8 * $script:scale)
+    $its = @{ Left = $x - $half; Right = $x + $half; Top = $y - $half; Bottom = $y + $half }
+    $last = $Frames[$Frames.Count - 1].Pixels
+    $has = [KaleoCi.Bars]::Colourful((Get-Cut $last $Wide $its))
+    if ($has -lt 8) { Write-NotJudged "BAR GAPS ${Name}: Start's sign can't be told in the dock (KD-532)"; return }
+    $all = @($Early | ForEach-Object { [pscustomobject]@{ Ms = [int]($_.At - $First); Pixels = $_.Pixels } }) + @($Frames | Where-Object New)
+    $looks = @(foreach ($one in $all) {
+        $windows = [KaleoCi.Bars]::Unlike((Get-Cut $one.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50
+        $ours = $one.Ms -ge 0 -and [KaleoCi.Bars]::Colourful((Get-Cut $one.Pixels $Wide $its)) -ge $has / 2
+        [pscustomobject]@{ Ms = $one.Ms; Windows = $windows; Ours = $ours }
+    })
+    $bare = 0
+    $back = 0
+    $went = $false
+    for ($n = 0; $n -lt $looks.Count; $n++) {
+        $until = if ($n + 1 -lt $looks.Count) { $looks[$n + 1].Ms } else { $Frames[$Frames.Count - 1].Ms }
+        if (-not $looks[$n].Windows -and -not $looks[$n].Ours) { $bare += $until - $looks[$n].Ms }
+        if (-not $looks[$n].Windows) { $went = $true } elseif ($went) { $back += $until - $looks[$n].Ms }
+    }
+    $line = "BAR GAPS ${Name}: no bar at all for $bare ms, Windows' bar back for $back ms after it had gone"
+    if ($back) { Write-Wrong "$line (KD-532)" } else { Write-Host "  $line" }
+    Write-Host "    by ms, W Windows' bar, K the dock: $(($looks | Where-Object { $_.Ms -ge -1500 -and $_.Ms -le 3000 } | ForEach-Object { "$($_.Ms):$(if ($_.Windows) { 'W' })$(if ($_.Ours) { 'K' })$(if (-not $_.Windows -and -not $_.Ours) { '-' })" }) -join ' ')"
+}
+# From the app's own log: when the dock was visible and when the Island's
+# window was made, both by ms from the process's start.
+function Write-StartTimes([string]$Name, [long]$Since) {
+    $log = Read-LogSince $Since
+    $mark = [regex]::Match($log, '(?m)^\s*(\S+Z)\s.*startup mark step="drawn_on_screen" at_ms=(\d+)')
+    $made = [regex]::Match($log, '(?m)^\s*(\S+Z)\s.*island: window made')
+    $seen = [regex]::Match($log, 'dock_visible_ms=(\d+)')
+    $when = 'no line in the log'
+    if ($mark.Success -and $made.Success) {
+        $zero = ([datetimeoffset]$mark.Groups[1].Value).AddMilliseconds(-[int]$mark.Groups[2].Value)
+        $when = "$([int](([datetimeoffset]$made.Groups[1].Value) - $zero).TotalMilliseconds) ms"
+    }
+    $line = "START TIMES ${Name}: dock visible $(if ($seen.Success) { "$($seen.Groups[1].Value) ms" } else { 'no line in the log' }), Island made $when"
+    if ($seen.Success -and $when -match '^(\d+) ms' -and [int]$Matches[1] -lt [int]$seen.Groups[1].Value) { Write-Wrong "$line, before the dock's first show" } else { Write-Host "  $line" }
+}
+# KD-538: Windows' own label of its Start button stays on the dock when Kaleo
+# starts while the pointer rests on Start, as at a buyer's first start.
+function Test-StartLabel {
+    $bar = { [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value) }
+    $say = {
+        param($Box)
+        $found = @([KaleoCi.LookDesk]::Labels($Box.Left, $Box.Top, $Box.Right, $Box.Bottom))
+        if ($found.Count) { $found -join '; ' } else { 'none' }
+    }
+    $stays = 0
+    $judged = 0
+    foreach ($plan in @('never', '1', 'rests'), @('never', '2', 'rests'), @('never', '3', 'rests'), @('always', '1', 'rests'), @('never', '1', 'menu')) {
+        $script:state = "start-label-$($plan[0])-$($plan[1])-$($plan[2])"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = $plan[0] }
+            [KaleoCi.Walls]::Set($script:own.light, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-Sleep -Seconds 2
+            $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+            $its = [Windows.Automation.AutomationElement]::FromHandle((& $bar)).FindAll([Windows.Automation.TreeScope]::Descendants, $named) | Where-Object { $_.Current.AutomationId -eq 'StartButton' -or $_.Current.Name -eq 'Start' } | Select-Object -First 1
+            if (-not $its) { throw "Windows' bar tells of no Start button" }
+            $r = $its.Current.BoundingRectangle
+            $x = [int]($r.Left + $r.Width / 2)
+            $y = [int]($r.Top + $r.Height / 2)
+            # A label comes over a rest, after a move onto the button.
+            Send-PointerTo $x ($y - 300)
+            Start-Sleep -Milliseconds 300
+            foreach ($step in 60, 30, 10, 0) { Send-PointerTo $x ($y - $step); Start-Sleep -Milliseconds 60 }
+            Start-Sleep -Milliseconds 1500
+            $near = [pscustomobject]@{ Left = $x - 200; Right = $x + 200; Top = $y - 200; Bottom = $y + 60 }
+            $before = & $say $near
+            if ($plan[2] -eq 'menu') { Send-Click $x $y; Start-Sleep -Seconds 2 }
+            Write-Host "    the pointer rests on Start at $x,$y; Windows' label: $before"
+            Save-Picture "$script:state-before"
+            $script:run = Start-Dock $script:Dock
+            $since = [Diagnostics.Stopwatch]::StartNew()
+            $told = @()
+            $left = $false
+            foreach ($at in 500, 2000, 5000, 30000) {
+                $rest = $at - $since.ElapsedMilliseconds
+                if ($rest -gt 0) { Start-Sleep -Milliseconds $rest }
+                $has = & $say $near
+                $told += "$($at / 1000) s: $has"
+                if ($has -ne 'none' -and $at -ge 2000) { $left = $true }
+                Save-Picture "$script:state-after-$($at / 1000)-s"
+            }
+            Send-PointerAside
+            Start-Sleep -Seconds 2
+            $has = & $say $near
+            $told += "2 s after the pointer went away: $has"
+            Save-Picture "$script:state-pointer-away"
+            $line = "START LABEL ${script:state}: before the start $before; $($told -join '; ')"
+            if ($left -or $has -ne 'none') { $judged++; $stays++; Write-Wrong "$line (KD-538)" }
+            elseif ($before -eq 'none' -and $plan[2] -eq 'rests') { Write-NotJudged "$line, so there was nothing to stay (KD-538)" }
+            else { $judged++; Write-Host "  $line" }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-538)" }
+        finally {
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "START LABEL: it stays in $stays of $judged judged starts, 5 were made."
 }
 # The dock's texts in every frame from the one without Windows' bar on, at full
 # size: under the limit is red, not there at all after 300 ms too.
@@ -2749,6 +2872,7 @@ function Test-FirstStart {
                 Write-Host "    letters by ms: $(($counts | ForEach-Object { "$($_.Ms):$($_.Letters)" }) -join ' ')"
                 Save-WithoutDock "first-start-$start-without"
                 $gone = Write-BothBars "first-start-$start" $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
+                Write-BarGaps "first-start-$start" $is.Early $is.At $is.Frames $film.Width $film.Height (Get-DockGlassRect) $top
                 Write-StartTexts "first-start-$start" $is.Frames $gone @(Get-DockLines) "first-start-$start-without" $screen[0] $top
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
@@ -4318,7 +4442,7 @@ try {
     $env:KALEO_BLUR = 'off'
     Set-AnimationEffects $true
     # Before anything else of Kaleo has run here.
-    if ($FirstStart) { Test-FirstStart }
+    if ($FirstStart -or $BarChange) { Test-FirstStart }
     $first = Start-Dock $script:Dock
     Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
     Stop-Dock $script:Dock $first.Process
@@ -4332,6 +4456,9 @@ try {
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
     if ($FirstStart) {
         Write-Host 'The first starts were judged before the desk stood.'
+    } elseif ($BarChange) {
+        Test-NeverStarts
+        Test-StartLabel
     } elseif ($MovingHand) {
         Test-MovingHand
     } elseif ($SceneWalls) {
