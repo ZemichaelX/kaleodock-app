@@ -14,6 +14,10 @@
 //! comes back. So the widgets are under those as well: nothing has to move
 //! as one comes back, and no widget is seen over it (KD-482).
 //!
+//! A lifted desktop is right under the windows that are always on top. The
+//! widgets go between them and it, and must not become one of those: an app
+//! opened then would come up under them (KD-528).
+//!
 //! Also Windows' calendar settings that the Date widget follows: the first
 //! day of the week and how week 1 is counted (Settings > Time and language
 //! > Language and region > Regional format).
@@ -31,14 +35,16 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetSystemMetrics, HWND_BOTTOM, HWND_TOP,
-    IsIconic, IsWindowVisible, KillTimer, OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOWPOS,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCDESTROY, WM_TIMER, WM_WINDOWPOSCHANGING,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetSystemMetrics, HWND_BOTTOM,
+    HWND_NOTOPMOST, HWND_TOP, IsIconic, IsWindowVisible, KillTimer, OBJID_WINDOW, SM_CXSCREEN,
+    SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer,
+    SetWindowPos, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCDESTROY,
+    WM_TIMER, WM_WINDOWPOSCHANGING,
 };
 use windows::core::{BOOL, PCWSTR};
 
 use super::apps;
+use super::cover::is_topmost;
 use super::peek_scene::window_rect;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
@@ -213,6 +219,10 @@ fn look(why: &'static str) {
         done = lay(hwnd);
         again += 1;
     }
+    let on_top = is_topmost(hwnd);
+    if on_top {
+        done = done.and_then(|()| not_on_top(hwnd));
+    }
     let place = found.place;
     let (from, to) = (found.said, where_to(hwnd).said);
     match done {
@@ -222,6 +232,8 @@ fn look(why: &'static str) {
             from,
             to,
             again,
+            on_top,
+            still_on_top = is_topmost(hwnd),
             "widgets: the desktop came up, and they are on it"
         ),
         Ok(()) if found.over_a_window => {
@@ -260,6 +272,36 @@ fn to_move(place: Place) -> Option<bool> {
         Place::Lowest => Some(false),
         Place::Under { over, .. } => Some(over),
     }
+}
+
+/// Windows has made it one that is always on top, by the place it went to.
+/// It goes to the top of all others instead, where the lifted desktop is the
+/// highest. Only where the desktop itself is always on top does it stay one,
+/// as nobody would see it otherwise, until the desktop goes down.
+fn not_on_top(hwnd: HWND) -> windows::core::Result<()> {
+    if desktop_on_top() {
+        return Ok(());
+    }
+    // SAFETY: plain values; Windows checks the handle.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        )
+    }
+}
+
+fn desktop_on_top() -> bool {
+    top_level_windows()
+        .into_iter()
+        // SAFETY: plain query on a window handle; a stale one reads false.
+        .find(|hwnd| unsafe { IsWindowVisible(*hwnd) }.as_bool() && has_the_desktop(*hwnd))
+        .is_some_and(is_topmost)
 }
 
 /// Lets it go where it belongs: `desktop_proc` says after which window.
@@ -388,6 +430,8 @@ unsafe extern "system" fn desktop_proc(
             let pos = unsafe { (lparam.0 as *mut WINDOWPOS).as_mut() };
             if let Some(pos) = pos
                 && (pos.flags & SWP_NOZORDER).0 == 0
+                // [`not_on_top`]: over the desktop, by another way.
+                && !(pos.hwndInsertAfter == HWND_NOTOPMOST && is_topmost(hwnd))
             {
                 let Standing { order, place, .. } = where_to(hwnd);
                 match place {
