@@ -5489,6 +5489,9 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
                     if (-not @($faces | Where-Object Name -eq 'Notification settings').Count) { throw "it has no 'Notification settings': $(($faces | Select-Object -Last 4 | ForEach-Object Name) -join ' | ')" }
                     # What has scrolled out of the panel is told too.
                     $row = $faces | Where-Object Name -eq 'Notification settings' | Select-Object -First 1
+                    # A message's row goes down to its card's lower rim, which
+                    # is no letter of it.
+                    foreach ($one in $faces) { if ($one.Name -match '^Message \d') { $one.Bottom = [int]($one.Bottom - 14 * $script:scale) } }
                     Write-Faces $name @($faces | Where-Object { $_.Bottom -le $row.Top - 4 -and $_.Top -ge 0 -or $_.Name -eq 'Notification settings' }) $name "$name-without"
                     $lists++
                 } catch { Write-NotJudged "${name}: $_ (KD-539)"; Send-Escape; Send-PointerAside }
