@@ -2228,3 +2228,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-524 with two windows, one edge in the middle of the dock, tonight's test build (52077271063): red on Never in all 8, as it has to be** (1 to 3.6), green on Always in 8 of 8.
 - A second number is measured now: what lies behind a text may stand out 1.3 to 1 at most, else it can be lost among a page's words. Not yet red in a run, so it doesn't count yet.
 - Known from the eye only: battery, bell, panels, side docks, half and half, Edit dock, Island hovered and open. The runs go on.
+
+**11:05: KD-538, the Lead's reading:** Explorer closes that label on the taskbar's next pointer message, and once the taskbar is hidden none comes. This fits the guess with the pointer on Start; not shown yet. The plan, agreed: close that one label as the taskbar goes, nothing else of Windows, only after lane 3's red case and KD-532's run, and with both taskbar jobs green.
