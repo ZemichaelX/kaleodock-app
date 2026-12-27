@@ -2692,3 +2692,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Tonight's branch: 227aeb76db8848244dcc0e9a62faac87d6b5590b (KD-568, 572, 571, compare read, contains 1af4a437), then #527, then the full check, then Windows. With KD-547 gone the checks have no known red any more.
 - KD-539: "Language settings" is in #527; the preview's title stays with lane 5.
 - **KD-462, red first over a desk full of icons** (52124551690): 160 of 160 widgets have a hard edge inside, 149 cover more than 5 % beside their texts, about 25 % in the middle, 94 at most. The two pictures for the core chat are sent. Two words on a pale green chip in L are under the limit there, "Plenty free" 3.9 and "Online" 4.4; #527's darker green may mend it, to be judged tonight.
+
+**17:59: last night's five mends on Windows (52125467732), pictures opened, red first on a build without them (52125492032).**
+- **KD-501 right** in both tones, 5.0 and more (2.1 to 3.5 before). **KD-497 right**, 12.1 and more, the widget's name behind at 1.06. **KD-485 right in Dark**, 7.2; Light and **KD-502** not judged, the check's own two mistakes, runs again (52126326220).
+- **KD-496 right:** the closed Island over a dialog and a small floating window reads at 5.5 to 14.6 (1.4 to 1.9 before). A window's words can be seen faintly behind it, up to 2.28. Decided by me: 1.3 is for icons' names and widgets' words; over a window the Island's own 4.5 counts, since more glass on Auto is out.
+- **KD-570 once more:** a widget further down the desktop gives the hovered card its whole block over bare wallpaper. To lane 4.
+- **KD-574, new (S4, after launch, lane 4):** after Next the cover in the hovered Island doesn't fade to half, as it does elsewhere.
+- **KD-539**, [#541](https://github.com/ZemichaelX/kaleodock-app/pull/541) 0f2a2a58 read: right in its idea, but it clashes with #527 in five files. The link is done in #527; the preview's title comes on that base for the second build of the 28th, by 10:00.
