@@ -81,6 +81,10 @@ const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// band), and a widget moved for a step in between would stay moved.
 const AREA_SETTLE: Duration = Duration::from_millis(500);
 
+/// When the taskbar's labels are looked for again after the hide (KD-538):
+/// one Explorer opens as the taskbar goes is up by then.
+const LABELS_AGAIN: Duration = Duration::from_secs(1);
+
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
 const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -486,6 +490,24 @@ fn fullscreen_ask_back(why: &'static str, seen: Fullscreen) {
 }
 
 /// Runs `f` on the dock controller, if it exists and isn't busy.
+/// Hides the labels the taskbar left on screen (KD-538), only while it is
+/// hidden in full: once Kaleo quits or shows the taskbar, nothing is hidden,
+/// and the restore never waits on this. Run where Explorer is called, with
+/// the taskbar held, so it is never between a hide and a restore.
+fn hide_left_labels(taskbar: &Taskbar, when: &'static str) {
+    if taskbar.state()
+        != (TaskbarState::Hidden {
+            mode: kaleo_core::HideMode::Full,
+        })
+    {
+        return;
+    }
+    let hidden = taskbar_guard::windows::labels::hide_left_labels();
+    if hidden > 0 {
+        info!(hidden, when, "taskbar: hid the labels it left on screen");
+    }
+}
+
 fn with_dock(f: impl FnOnce(&mut DockController)) {
     DOCK.with(|cell| {
         if let Ok(mut dock) = cell.try_borrow_mut() {
@@ -1039,6 +1061,7 @@ impl DockController {
         self.hide_sent = Some(Instant::now());
         self.taskbar_call("hide the taskbar", move |taskbar| {
             let _ = taskbar.hide(running);
+            hide_left_labels(taskbar, "with the taskbar");
         });
         crate::update::started();
         // Asked for behind the hide, on the same thread: Explorer grants
@@ -1548,6 +1571,7 @@ impl DockController {
                 since_drawn_ms = u64::try_from(sent.elapsed().as_millis()).unwrap_or(u64::MAX),
                 "the dock is on screen and drawn: taskbar hidden"
             );
+            self.look_for_labels_again();
         }
         if let Some(state) = self.taskbar_state() {
             self.watch_taskbar(state);
@@ -1558,6 +1582,23 @@ impl DockController {
             crate::dock_behind::settled(&self.app);
         }
         crate::desktop_names::taskbar_settled(&self.app);
+    }
+
+    /// A label that opened as the taskbar went (KD-538): looked for once
+    /// more, a second after the hide, and then never again.
+    fn look_for_labels_again(&self) {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(LABELS_AGAIN).await;
+            let _ = app.run_on_main_thread(|| {
+                with_dock(|dock| {
+                    let taskbar = Arc::clone(&dock.taskbar);
+                    shell_calls::send("hide the taskbar's labels", move || {
+                        hide_left_labels(&lock(&taskbar), "a second after the taskbar");
+                    });
+                });
+            });
+        });
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
