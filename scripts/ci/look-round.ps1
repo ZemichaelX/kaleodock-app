@@ -1715,8 +1715,8 @@ function Test-Mended {
                 param($settings)
                 $settings.dock.hide = 'never'
                 $settings.widgets.items = @(
-                    [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 120; y = 240 }
-                    [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'S'; x = 120 + $dip[0] + 16; y = 240 }
+                    [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 120; y = 440 }
+                    [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'S'; x = 120 + $dip[0] + 16; y = 440 }
                 )
                 $settings.widgets.dock = @(1)
             }
