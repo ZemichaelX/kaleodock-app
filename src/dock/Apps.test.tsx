@@ -899,6 +899,48 @@ describe("Apps drag to reorder", () => {
     }
   });
 
+  // KD-519: the pointer jumped into the gap beside an icon while the one
+  // before was magnified, the icons slid back and the next one lay under a
+  // still pointer. The browser says nothing of that, and no name came.
+  it("shows the name of an icon that slid under a pointer standing still", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
+    const at = vi.fn((): Element | null => null);
+    // jsdom has no elementFromPoint.
+    Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true });
+    const rest = () => {
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+    };
+    try {
+      const { core } = await renderApps();
+      const list = screen.getByRole("list", { name: "Apps" });
+      const names = () => vi.mocked(core.showTooltip).mock.calls.map(([key]) => key);
+      fireEvent.pointerEnter(button("A"), pointer(75, 30, 0));
+      at.mockReturnValue(button("A"));
+      fireEvent.pointerMove(list, pointer(75, 30, 0));
+      rest();
+      // Told by the browser and found at rest: once.
+      expect(names()).toEqual(["a"]);
+      // Into the gap: the browser says that it left A, and no more.
+      fireEvent.pointerLeave(button("A"), pointer(101, 30, 0));
+      at.mockReturnValue(button("B"));
+      fireEvent.pointerMove(list, pointer(101, 30, 0));
+      rest();
+      expect(names()).toEqual(["a", "b"]);
+      // Its next move is told as an arrival on B: the name stays as it is.
+      const gone = vi.mocked(core.hideTooltip).mock.calls.length;
+      fireEvent.pointerEnter(button("B"), pointer(102, 30, 0));
+      fireEvent.pointerMove(list, pointer(102, 30, 0));
+      rest();
+      expect(names()).toEqual(["a", "b"]);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(gone);
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+      vi.useRealTimers();
+    }
+  });
+
   it("starts the drag when a press leaves the apps in one jump, before any move inside them", async () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     try {
