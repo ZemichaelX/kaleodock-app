@@ -2377,7 +2377,7 @@ function Get-AllFaces([string]$Title) {
         }
         # A button's round corners are not its words.
         $in = if ($kind -eq 'Text') { 0 } else { [int](0.15 * [Math]::Min($r.Width, $r.Height)) }
-        [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in }
+        [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in; Off = $kind -ne 'Text' -and -not $its.IsEnabled }
     }
 }
 # How every text of a surface reads in a picture, each line of it by its own
@@ -2417,7 +2417,10 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # Words on a button are a text as any other: 3 is for one that is a
         # sign, no wider than high.
         $sign = $one.Kind -ne 'Text' -and $one.Right - $one.Left -lt 1.6 * ($one.Bottom - $one.Top)
-        $limit = if ($sign -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
+        # Switched off: 3 too, decided for the owner on 27 December (KD-546). A
+        # text in such a button is told on its own as well.
+        $off = $one.Off -or @($Faces | Where-Object { $_.Off -and $_.Left -le $one.Left + 2 -and $_.Right -ge $one.Right - 2 -and $_.Top -le $one.Top + 2 -and $_.Bottom -ge $one.Bottom - 2 }).Count -gt 0
+        $limit = if ($sign -or $off -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
         $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
     # A calendar's days: a single thin 1 has too few pixels to tell by, so a
@@ -2438,8 +2441,8 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     $said = "${Name}: $($reads.Count) texts, the lowest $(& $say @($reads | Sort-Object Contrast | Select-Object -First 3))"
     if (-not $reads.Count) { Write-NotJudged "FACES ${Name}: none of its $(@($Faces).Count) texts stands out from what is behind it" }
     elseif ($NoVerdict) { Write-Host "  FACES $said (no blur here, a number and no verdict)" }
-    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones and signs)" }
-    else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones and signs)" }
+    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
+    else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
     if ($between.Count) { Write-Host "    to look at, signs and large ones between 3 and 4.5: $(& $say $between)" }
     if ($unseen.Count) { Write-Host "    not found in the picture, $($unseen.Count): $(($unseen | Select-Object -First 12) -join ', ')" }
 }
