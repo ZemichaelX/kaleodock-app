@@ -10,7 +10,9 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import { findCommands, useCommands } from "../widgets/local/commands";
 import { lookAttributes } from "../design/look";
-import { useLeave, useReportSize } from "../control/ControlCenter";
+import { useLeave } from "../control/ControlCenter";
+import { PanelFrame } from "../control/PanelFrame";
+import { useReportSize } from "../control/panelSize";
 import type {
   AppIcon,
   PanelView,
@@ -180,7 +182,7 @@ function SearchCard({ core, panel }: CardProps) {
   const iconOf = useSearchIcons(core, results);
   const { commands, press } = useFound(core, results?.query ?? "");
   const ready = results !== null;
-  const root = useReportSize(core, panel.seq, ready);
+  const root = useReportSize(core, panel, ready);
   useLeave(core, panel, root);
   const input = useRef<HTMLInputElement>(null);
   const ids = useId();
@@ -433,59 +435,61 @@ function SearchCard({ core, panel }: CardProps) {
     );
   }
   return (
-    <section
-      ref={root}
-      className="cc cc-search kd-glass"
-      role="dialog"
-      aria-label="Search"
-      data-edge={panel.edge}
-      data-stage={panel.stage}
-      data-keyed={keyed ? "" : undefined}
-      {...lookAttributes(panel.look, {
-        width: `${String(wide)}px`,
-        height: `${String(height)}px`,
-      })}
-    >
-      <div className="search-field">
-        <Icon name="search" size={16} />
-        <input
-          ref={input}
-          className="search-input"
-          type="text"
-          role="combobox"
-          aria-label="Search"
-          aria-autocomplete="list"
-          aria-expanded={items.length > 0}
-          aria-controls={listId}
-          aria-activedescendant={current ? optionId(current) : undefined}
-          placeholder="Search apps, windows and commands"
-          spellCheck={false}
-          autoComplete="off"
-          value={query}
-          onChange={(event) => {
-            onType(event.target.value);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <kbd className="search-esc">Esc</kbd>
-      </div>
-      {body}
-      {view.kind !== "none" && <p className="search-hint">{hintOf(current)}</p>}
-      {menu && menuItem && offered && (
-        <RowMenu
-          label={linesOf(menuItem).title}
-          action={offered}
-          x={menu.x}
-          y={menu.y}
-          keyed={menu.keyed}
-          onChoose={() => {
-            choose(offered.choice);
-            closeMenu();
-          }}
-          onClose={closeMenu}
-        />
-      )}
-    </section>
+    <PanelFrame frame={panel.frame}>
+      <section
+        ref={root}
+        className="cc cc-search kd-glass"
+        role="dialog"
+        aria-label="Search"
+        data-edge={panel.edge}
+        data-stage={panel.stage}
+        data-keyed={keyed ? "" : undefined}
+        {...lookAttributes(panel.look, {
+          width: `${String(wide)}px`,
+          height: `${String(height)}px`,
+        })}
+      >
+        <div className="search-field">
+          <Icon name="search" size={16} />
+          <input
+            ref={input}
+            className="search-input"
+            type="text"
+            role="combobox"
+            aria-label="Search"
+            aria-autocomplete="list"
+            aria-expanded={items.length > 0}
+            aria-controls={listId}
+            aria-activedescendant={current ? optionId(current) : undefined}
+            placeholder="Search apps, windows and commands"
+            spellCheck={false}
+            autoComplete="off"
+            value={query}
+            onChange={(event) => {
+              onType(event.target.value);
+            }}
+            onKeyDown={onKeyDown}
+          />
+          <kbd className="search-esc">Esc</kbd>
+        </div>
+        {body}
+        {view.kind !== "none" && <p className="search-hint">{hintOf(current)}</p>}
+        {menu && menuItem && offered && (
+          <RowMenu
+            label={linesOf(menuItem).title}
+            action={offered}
+            x={menu.x}
+            y={menu.y}
+            keyed={menu.keyed}
+            onChoose={() => {
+              choose(offered.choice);
+              closeMenu();
+            }}
+            onClose={closeMenu}
+          />
+        )}
+      </section>
+    </PanelFrame>
   );
 }
 

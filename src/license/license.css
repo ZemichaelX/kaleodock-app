@@ -285,7 +285,7 @@ html:not([data-surface="solid"]) .kd-lic {
 
 .kd-lic-action:is(:disabled, [aria-disabled="true"]),
 .kd-lic-secondary:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 .kd-lic-action:not(:disabled, [aria-disabled="true"]):hover,

@@ -6,6 +6,7 @@ import type {
   PxRect,
   WindowPreview,
 } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
 import { useIcons } from "../dock/useApps";
@@ -24,27 +25,7 @@ function box(rect: PxRect, ratio: number): CSSProperties {
 /** The window previews' layout from the core, and the latest one only. */
 function usePreview(core: PreviewCore): WindowPreview | null {
   const [preview, setPreview] = useState<WindowPreview | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onPreview((next) => {
-        heard = true;
-        if (active) setPreview(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getPreview().then((current) => {
-      if (active && !heard) setPreview(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onPreview, core.getPreview, setPreview), [core]);
   return preview;
 }
 

@@ -87,15 +87,33 @@ function literal(v, value, where) {
 
 const declarations = (c, mode) => new Map(c.variables.map((v) => [v.cssVar, css(c, v, mode)]));
 
-// The one value that isn't Figma's: accent/mark and accent/on-mark in the
-// light tone (design/app-tokens.json says why).
-const { marksOnLight } = app;
+// The values that aren't Figma's: accent/mark, accent/on-mark and accent/tile
+// in the light tone, and the inks of small words (design/app-tokens.json says
+// why).
+const { marksOnLight, tilesOnLight, letters } = app;
+/** `map` with the inks of `own` in place of Figma's, which has to have them. */
+const inked = (map, own, name, where) => {
+  for (const [key, value] of Object.entries(own)) {
+    if (!map.has(name(key))) throw new Error(`design/tokens.json: no ${name(key)} for letters ${where}`);
+    map.set(name(key), colour(value, `letters ${where} ${key}`));
+  }
+  return map;
+};
+/** The one of `each` Scene's inks that `mode` has, if any. */
+const ofScene = (each, mode) => {
+  const own = each[mode.toLowerCase()];
+  return own ? { text: own } : {};
+};
 const markOnLight = "--kd-accent-mark-on-light";
-const scene = (mode) =>
-  new Map([
-    ...declarations(SCENE, mode),
-    [markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`)],
-  ]);
+const tileOnLight = "--kd-accent-tile-on-light";
+const scene = (mode) => {
+  const all = declarations(SCENE, mode);
+  inked(all, ofScene(letters.accentTextOnLight, mode), () => "--kd-accent-text-on-light", mode);
+  inked(all, ofScene(letters.accentTextOnDark, mode), () => "--kd-accent-text-on-dark", mode);
+  return all
+    .set(markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`))
+    .set(tileOnLight, colour(tilesOnLight.tile[mode.toLowerCase()], `tilesOnLight ${mode}`));
+};
 
 // Effects that the app draws in CSS: the glass drop shadow, with its colour
 // bound to the Tone variable, so it is declared per tone.
@@ -168,8 +186,15 @@ const block = (selector, map) => `${selector} {\n${[...map].map(([k, v]) => `  $
 const modeKey = (mode) => mode.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const tone = (mode) => {
   const all = new Map([...declarations(TONE, mode), ...effects]);
+  inked(all, letters[mode.toLowerCase()], (key) => `--kd-${key}`, mode);
+  // The state colours by a name of their own too: where a text mixes one into
+  // the ink, what is on a chip in it takes the plain one again (legible.css).
+  for (const state of ["up", "down", "warn"]) {
+    all.set(`--kd-state-${state}-plain`, all.get(`--kd-state-${state}`));
+  }
   if (mode === "Light") {
     all.set("--kd-accent-mark", `var(${markOnLight})`);
+    all.set("--kd-accent-tile", `var(${tileOnLight})`);
     all.set("--kd-accent-on-mark", colour(marksOnLight.on, "marksOnLight on"));
   }
   return all;
