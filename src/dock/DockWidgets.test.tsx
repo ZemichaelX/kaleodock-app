@@ -271,6 +271,14 @@ describe("dock widget tiles", () => {
     expect(core.nowPlaying.press).toHaveBeenCalledWith("playPause");
   });
 
+  it("Now playing: while the next song comes the old one steps back, cover and words (KD-420)", async () => {
+    const { core } = fakeCore([4]);
+    core.nowPlaying.read.mockResolvedValue({ ...track, changing: true });
+    const { container } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(container.querySelector(".dock-w-art + .dock-w-track[data-changing] .dock-w-title")?.textContent).toBe("Low Tide Study");
+  });
+
   it("Focus timer and Stopwatch start and pause from the tile, in the widget's own storage", async () => {
     const { core } = fakeCore([5, 6]);
     saveFocus(5, loadFocus(5, Date.now()));
