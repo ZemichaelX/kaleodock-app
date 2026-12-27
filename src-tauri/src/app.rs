@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kaleo_core::first_install;
 use kaleo_core::settings::{DockSettings, LoadOutcome, Settings, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
@@ -71,10 +72,14 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
 /// will start here to take it over; then it checks that Windows kept the
 /// user's auto-hide setting, and removes the journal. The dock never hides the taskbar in this copy (a key entered
 /// here starts a new one), so nothing else changes the journal meanwhile.
-fn verify_restore_later() {
+/// `then` runs once that is done.
+fn verify_restore_later(then: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("verify-restore".into())
-        .spawn(verify_restore);
+        .spawn(move || {
+            verify_restore();
+            then();
+        });
     if let Err(err) = spawned {
         warn!(%err, "the restore check could not start; the next start finishes it");
     }
@@ -230,9 +235,31 @@ fn watch_for_a_slow_start() {
     }
 }
 
+/// The dock has drawn. On a first install Kaleo Dock starts with Windows
+/// from now on (KD-584). Off the UI thread: it is a file and the registry.
+pub fn first_dock_drawn() {
+    let spawned = std::thread::Builder::new()
+        .name("first-install".into())
+        .spawn(|| match autostart::after_first_dock(&paths::data_dir()) {
+            Ok(true) => {
+                info!("a first install: starts with Windows from now on");
+                crate::settings_window::tell();
+            }
+            Ok(false) => {}
+            Err(err) => warn!(%err, "a first install: the start with Windows wasn't set"),
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "a first install, if it is one, is left to the next start");
+    }
+}
+
 /// The settings, made on the first start and brought up to date after an
 /// update.
 fn load_settings() -> Settings {
+    // Before there are settings: they are what tells a later start.
+    if let Err(err) = first_install::mark(&paths::data_dir()) {
+        warn!(%err, "a first install isn't marked; it won't start with Windows by itself");
+    }
     let store = SettingsStore::in_dir(&paths::data_dir());
     let (mut settings, outcome) = store.load();
     if outcome == LoadOutcome::CreatedDefaults {
@@ -346,7 +373,7 @@ pub fn run() -> ExitCode {
         &taskbar,
         settings.dock,
         settings.tray_icons,
-        settings.widgets,
+        (settings.widgets, settings.taken_out),
         watchdog,
         instance,
         signals,
@@ -766,11 +793,33 @@ fn on_drag(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
+/// The license keeps the dock off in this run, so the taskbar is never
+/// hidden: the start is over as far as the watchdog goes.
+fn without_a_dock(app: &tauri::AppHandle, start: crate::license::Start, signals: Option<Signals>) {
+    watchdog::settled();
+    starting::over();
+    let handle = app.clone();
+    verify_restore_later(move || {
+        if start == crate::license::Start::Quiet {
+            crate::license::end_quietly(&handle);
+        }
+    });
+    // No Scenes either: one an ended run left up goes.
+    crate::wallpapers::left_over();
+    crate::update::started();
+    if let Some(signals) = signals {
+        listen(app.clone(), signals);
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
     tray_icons: kaleo_core::tray_places::TrayPlaces,
-    widgets: kaleo_core::widgets::WidgetLayout,
+    widgets: (
+        kaleo_core::widgets::WidgetLayout,
+        Vec<kaleo_core::widgets::TakenOut>,
+    ),
     watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
@@ -834,25 +883,18 @@ fn build_and_run(
             crate::page_scale::start(app.handle());
             // Before the license window too, which asks what is solid.
             crate::popup_blur::start();
-            if crate::license::start(app.handle()) {
-                // No dock in this run, so the taskbar is never hidden: the
-                // start is over as far as the watchdog goes.
-                watchdog::settled();
-                starting::over();
-                verify_restore_later();
-                // No Scenes either: one an ended run left up goes.
-                crate::wallpapers::left_over();
-                crate::update::started();
-                if let Some(signals) = signals {
-                    listen(app.handle().clone(), signals);
-                }
+            let start = crate::license::start(app.handle());
+            if start != crate::license::Start::Dock {
+                without_a_dock(app.handle(), start, signals);
                 return Ok(());
             }
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
+            crate::memory::watch_windows(app.handle());
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
             crate::search::attach(app.handle());
+            crate::edit::attach(app.handle());
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
@@ -863,7 +905,10 @@ fn build_and_run(
             crate::keep_awake::attach(app.handle());
             crate::now_playing::attach(app.handle());
             crate::local::sleep::recover();
-            crate::widgets::start(app.handle(), widgets);
+            crate::widgets::start(app.handle(), widgets.0, widgets.1);
+            // Before the Island says whether it needs the calendar: on Off
+            // it doesn't, not even once at the start (KD-433).
+            crate::island_aside::set_mode(dock_settings.island);
             start_island(app.handle());
             start_notifications(app.handle());
             start_shelf(app.handle());

@@ -291,6 +291,9 @@ pub fn list(read: bool) -> Listed {
             (Access::Allowed, Some(listener)) => listener.read(),
             _ => Vec::new(),
         };
+        #[cfg(feature = "bench")]
+        let (access, theirs) =
+            crate::bench::slow_notes().map_or((access, theirs), |notes| (Access::Allowed, notes));
         let widget_out = WIDGET_OUT.load(Ordering::SeqCst);
         let ended = open_list().finish(began, access, theirs, widget_out);
         match ended {
@@ -594,8 +597,8 @@ fn open(page: &'static str) {
     reason = "focus and keys: for the dock's shortcut, which the lead's shortcut.rs calls (docs/notifications.md)"
 )]
 pub use window::{
-    LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, look_drawn, pointer_input,
-    text_size_changed,
+    FROM, LABEL as TOAST, area_changed, desk_changed, focus, fullscreen, hit, keys, leave, look,
+    look_drawn, pointer_input, text_size_changed,
 };
 
 /// The toast's window.
@@ -618,8 +621,11 @@ mod window {
 
     use super::{Told, told};
     use crate::ipc::{GlassLook, ToastLook};
+    use crate::tone::OpensFrom;
 
     pub const LABEL: &str = "toast";
+    /// Whose tone the toast has, whatever is behind it (KD-569).
+    pub const FROM: OpensFrom = OpensFrom::Desk;
 
     /// The window, in DIP (src/notifications/notifications.css keeps the
     /// margin): the toast is 360 wide and as tall as its words, at the
@@ -653,10 +659,9 @@ mod window {
         /// A toast was asked for and has not shown yet: since when, and
         /// whether its window had to be made for it.
         asked: Option<(std::time::Instant, bool)>,
-        /// The look the page was last told: the tone of what is behind
-        /// the toast on screen, and whether that patch needs the guard
-        /// fill. The toast lies over other programs' windows, not over
-        /// the wallpaper, so the dock's tone is not its own.
+        /// The look the page was last told: the desk's tone, and how much
+        /// guard fill its texts need over what is behind the toast on
+        /// screen, which may be another program's window.
         look: LookTold,
         /// How many looks were told: a wait for an older one is over.
         told: u32,
@@ -1115,7 +1120,7 @@ mod window {
         let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
             return false;
         };
-        let look = crate::tone::look_behind(rect, scale, "toast");
+        let look = crate::tone::look_behind(rect, scale, "toast", FROM);
         let Some(Some(app)) = with(|state| {
             if state.look.look() == Some(look) {
                 return None;
@@ -1133,6 +1138,11 @@ mod window {
         true
     }
 
+    /// The look the page was last told, whether it heard it or not.
+    pub fn look() -> Option<GlassLook> {
+        with(|state| state.look.look()).flatten()
+    }
+
     /// The page has drawn with the look it was last told: a show that
     /// waited for it goes on.
     pub fn look_drawn() {
@@ -1142,6 +1152,31 @@ mod window {
             }
         });
         refresh();
+    }
+
+    /// The wallpaper is another one: Windows says nothing of that to who
+    /// watches its windows, and a toast that stands over the bare desktop
+    /// would keep the look of the one before (KD-441). Where the desk's tone
+    /// is another one too, the toast turns with it at once, as the dock, the
+    /// Island and the widgets do; how much glass it needs is read again once
+    /// the new picture stands still on the screen. Main thread.
+    pub fn desk_changed() {
+        const PICTURE_UP: std::time::Duration = std::time::Duration::from_secs(2);
+        let app = with(|state| state.app.clone().filter(|_| state.shown)).flatten();
+        let Some(app) = app else {
+            return;
+        };
+        if look().is_some_and(|look| look.dark != FROM.bare().dark) {
+            look_again(true);
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(PICTURE_UP);
+            let _ = app.run_on_main_thread(|| {
+                if with(|state| state.shown) == Some(true) {
+                    look_again(true);
+                }
+            });
+        });
     }
 
     /// Follows the window under the toast while it shows: when that one

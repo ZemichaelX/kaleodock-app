@@ -21,14 +21,16 @@ use windows::Win32::UI::Shell::{
     ABM_SETPOS, ABM_WINDOWPOSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_BOTTOM, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPos, ShowWindow,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
 use super::monitor::{from_win, to_win};
+use super::on_top;
 use super::shell_calls;
 use super::shell_window::{self, ShellEvent};
 use crate::appbar::{Edge, Rect, fit_band, proposed_band};
+use crate::on_top::Standing;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppBarError {
@@ -305,24 +307,72 @@ impl AppBar {
         let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
     }
 
-    /// Steps the dock behind a full-screen app or game, and back on top when
-    /// it closes, as the Windows taskbar does.
-    pub fn set_topmost(&self, topmost: bool) {
-        let after = if topmost { HWND_TOPMOST } else { HWND_BOTTOM };
-        // SAFETY: `self.hwnd` is our live dock window; the flags keep its
-        // size and position.
-        let _ = unsafe {
-            SetWindowPos(
-                self.hwnd,
-                Some(after),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
-            )
-        };
+    /// Steps the dock behind a full-screen app or game, as the Windows
+    /// taskbar does.
+    ///
+    /// # Errors
+    /// Windows refused.
+    pub fn step_back(&self) -> Result<(), AppBarError> {
+        put(self.hwnd, HWND_BOTTOM)
     }
+
+    /// Puts the dock on top of the topmost windows. Kaleo's own windows
+    /// that lay over it (an open menu, a panel, a preview) stay over it, in
+    /// their order; `shadow`, the dock's own, is the caller's to put back
+    /// below it. Windows can say yes and leave the dock where it was
+    /// (KD-405): [`Self::standing`] reads what came of it.
+    ///
+    /// # Errors
+    /// Windows refused.
+    pub fn raise(&self, shadow: Option<HWND>) -> Result<(), AppBarError> {
+        self.raise_from(shadow, false)
+    }
+
+    /// As [`Self::raise`], from outside the topmost windows: a window that
+    /// Windows takes for a topmost one already, but that lies among the
+    /// plain ones, isn't moved by asking for the same again.
+    ///
+    /// # Errors
+    /// Windows refused.
+    pub fn raise_anew(&self, shadow: Option<HWND>) -> Result<(), AppBarError> {
+        self.raise_from(shadow, true)
+    }
+
+    fn raise_from(&self, shadow: Option<HWND>, anew: bool) -> Result<(), AppBarError> {
+        let over = on_top::own_windows_over(self.hwnd, shadow);
+        if anew {
+            put(self.hwnd, HWND_NOTOPMOST)?;
+        }
+        put(self.hwnd, HWND_TOPMOST)?;
+        for popup in over {
+            // One that has just closed only fails.
+            let _ = put(popup, HWND_TOPMOST);
+        }
+        Ok(())
+    }
+
+    /// How the dock stands among the windows now, read from Windows.
+    #[must_use]
+    pub fn standing(&self) -> Standing {
+        on_top::standing(self.hwnd)
+    }
+}
+
+/// Moves `hwnd` (ours) to `after` in Windows' order, and nothing else.
+fn put(hwnd: HWND, after: HWND) -> Result<(), AppBarError> {
+    // SAFETY: a window of our own; the flags keep its size and position.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+        )
+    }
+    .map_err(AppBarError::Move)
 }
 
 impl Drop for AppBar {

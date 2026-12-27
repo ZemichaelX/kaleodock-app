@@ -87,15 +87,37 @@ function literal(v, value, where) {
 
 const declarations = (c, mode) => new Map(c.variables.map((v) => [v.cssVar, css(c, v, mode)]));
 
-// The one value that isn't Figma's: accent/mark and accent/on-mark in the
-// light tone (design/app-tokens.json says why).
-const { marksOnLight } = app;
+// The values that aren't Figma's: accent/mark, accent/on-mark and accent/tile
+// in the light tone, the inks of small words, accent/link in the light tone,
+// and ink/strong in the dark one (design/app-tokens.json says why).
+const { marksOnLight, tilesOnLight, letters, linksOnLight, strongInk } = app;
+const inkStrong = "--kd-ink-strong";
+const accentLink = "--kd-accent-link";
+const linkOnLight = "--kd-accent-link-on-light";
+/** `map` with the inks of `own` in place of Figma's, which has to have them. */
+const inked = (map, own, name, where) => {
+  for (const [key, value] of Object.entries(own)) {
+    if (!map.has(name(key))) throw new Error(`design/tokens.json: no ${name(key)} for letters ${where}`);
+    map.set(name(key), colour(value, `letters ${where} ${key}`));
+  }
+  return map;
+};
+/** The one of `each` Scene's inks that `mode` has, if any. */
+const ofScene = (each, mode) => {
+  const own = each[mode.toLowerCase()];
+  return own ? { text: own } : {};
+};
 const markOnLight = "--kd-accent-mark-on-light";
-const scene = (mode) =>
-  new Map([
-    ...declarations(SCENE, mode),
-    [markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`)],
-  ]);
+const tileOnLight = "--kd-accent-tile-on-light";
+const scene = (mode) => {
+  const all = declarations(SCENE, mode);
+  inked(all, ofScene(letters.accentTextOnLight, mode), () => "--kd-accent-text-on-light", mode);
+  inked(all, ofScene(letters.accentTextOnDark, mode), () => "--kd-accent-text-on-dark", mode);
+  return all
+    .set(markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`))
+    .set(tileOnLight, colour(tilesOnLight.tile[mode.toLowerCase()], `tilesOnLight ${mode}`))
+    .set(linkOnLight, colour(linksOnLight.link[mode.toLowerCase()], `linksOnLight ${mode}`));
+};
 
 // Effects that the app draws in CSS: the glass drop shadow, with its colour
 // bound to the Tone variable, so it is declared per tone.
@@ -159,7 +181,7 @@ for (const [k, v] of Object.entries(motion.easing)) appVars.set(`--kd-ease-${keb
 
 const figmaNames = new Set([...type.keys(), ...effects.keys()]);
 for (const c of figma.collections) for (const v of c.variables) figmaNames.add(v.cssVar);
-const twice = [...appVars.keys(), markOnLight].filter((name) => figmaNames.has(name));
+const twice = [...appVars.keys(), markOnLight, inkStrong, accentLink, linkOnLight].filter((name) => figmaNames.has(name));
 if (twice.length) throw new Error(`in both design/tokens.json and design/app-tokens.json: ${twice.join(", ")}`);
 
 // --- tokens.css --------------------------------------------------------------
@@ -168,8 +190,17 @@ const block = (selector, map) => `${selector} {\n${[...map].map(([k, v]) => `  $
 const modeKey = (mode) => mode.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const tone = (mode) => {
   const all = new Map([...declarations(TONE, mode), ...effects]);
+  inked(all, letters[mode.toLowerCase()], (key) => `--kd-${key}`, mode);
+  // The state colours by a name of their own too: where a text mixes one into
+  // the ink, what is on a chip in it takes the plain one again (legible.css).
+  for (const state of ["up", "down", "warn"]) {
+    all.set(`--kd-state-${state}-plain`, all.get(`--kd-state-${state}`));
+  }
+  all.set(accentLink, `var(${mode === "Light" ? linkOnLight : "--kd-accent-text"})`);
+  all.set(inkStrong, mode === "Light" ? "var(--kd-ink-primary)" : colour(strongInk.dark, "strongInk dark"));
   if (mode === "Light") {
     all.set("--kd-accent-mark", `var(${markOnLight})`);
+    all.set("--kd-accent-tile", `var(${tileOnLight})`);
     all.set("--kd-accent-on-mark", colour(marksOnLight.on, "marksOnLight on"));
   }
   return all;
@@ -239,6 +270,10 @@ const rgba = (h) => {
 };
 const f = (n) => Number(n).toFixed(1);
 const dropName = clearDrop.colourVariable.name;
+const linksInRust = SCENE.modes
+  .map((mode) => scene(mode))
+  .map((all) => `    (${rgba(all.get(linkOnLight))}, ${rgba(all.get("--kd-accent-text-on-light"))}),`)
+  .join("\n");
 
 const rs = `// ${banner}
 //! Values the core needs from the design tokens, in device-independent
@@ -284,6 +319,11 @@ pub const GLASS_FROST_DARK: [u8; 4] = ${rgba(toneHex("glass/frost", "Dark"))};
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(toneHex("glass/guard", "Light"))};
 pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(toneHex("glass/guard", "Dark"))};
+/// accent/link in the light tone and accent/text, which it is drawn stronger
+/// than, in each Scene, as RGBA.
+pub const LINKS_ON_LIGHT: &[([u8; 4], [u8; 4])] = &[
+${linksInRust}
+];
 `;
 
 const outputs = {

@@ -143,6 +143,20 @@ fn bounds_of(monitor: HMONITOR) -> Option<(Rect, Rect)> {
     Some((from_win(info.rcMonitor), from_win(info.rcWork)))
 }
 
+/// Scale factor of the monitor the point `x`, `y` is on, or nearest to, as it
+/// is now.
+#[must_use]
+pub fn scale_at(x: i32, y: i32) -> f64 {
+    // SAFETY: takes values only and always returns a monitor.
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+    // SAFETY: `monitor` is valid and both out-pointers live for the call.
+    match unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi_x, &raw mut dpi_y) } {
+        Ok(()) if dpi_x > 0 => f64::from(dpi_x) / 96.0,
+        _ => 1.0,
+    }
+}
+
 /// Scale factor of the monitor a window is on (1.0 = 96 DPI).
 #[must_use]
 pub fn scale_for(hwnd: HWND) -> f64 {

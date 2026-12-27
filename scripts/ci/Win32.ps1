@@ -18,6 +18,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
 [DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out RECT box);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
 [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
@@ -237,10 +238,27 @@ function Get-ScreenColumn([int]$X, [int]$Top, [int]$Bottom) {
     } finally { $bitmap.Dispose() }
 }
 
+# The panels' names. A panel's window takes the room beside the dock and
+# stays still while it is open; its card is a part of it (KD-416).
+$script:panelTitles = @('Kaleo Dock Control Center', 'Kaleo Dock clock', 'Kaleo Dock hidden icons', 'Kaleo Dock search',
+    'Kaleo Dock notifications', 'Kaleo Dock file shelf', 'Kaleo Dock keyboard')
+
+# Where a window is on the screen; for an open panel, where its card is:
+# the box of the rounded region it is clipped to.
 function Get-WindowRect([IntPtr]$Hwnd) {
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::GetWindowRect($Hwnd, [ref]$rect)
-    return $rect
+    $box = New-Object KaleoCi.Native+RECT
+    if ([KaleoCi.Native]::GetWindowRgnBox($Hwnd, [ref]$box) -ne 3) { return $rect }
+    $title = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Native]::GetWindowTextW($Hwnd, $title, 128)
+    if ($title.ToString() -notin $script:panelTitles) { return $rect }
+    $card = New-Object KaleoCi.Native+RECT
+    $card.Left = $rect.Left + $box.Left
+    $card.Top = $rect.Top + $box.Top
+    $card.Right = $rect.Left + $box.Right
+    $card.Bottom = $rect.Top + $box.Bottom
+    return $card
 }
 
 # The visible frame of a top-level window (without the invisible resize
@@ -409,6 +427,7 @@ function Wait-Menu([long]$Since = -1) {
         }
         throw
     }
+    $script:menuShown = [Diagnostics.Stopwatch]::StartNew()
     $script:menuWindow = Get-MenuWindow
     $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
     return $script:menuItems
@@ -420,44 +439,76 @@ function Open-ContextMenu([int]$X, [int]$Y) {
     return Wait-Menu $since
 }
 
-# Clicks a row of the open menu by name, with the mouse, where the menu
-# shows it: the pointer moves onto the row first, as a hand does. Waits for
-# the menu to close.
-function Invoke-MenuItem([string]$Name) {
-    $row = $script:menuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-    if ($null -eq $row) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
-    # UI Automation can give a just-made menu window's rows where the window
-    # was before it moved into place. Click a row only once UI Automation
-    # puts it inside the menu window as Windows places it.
+# What an app's menu answers for its own rows (src-tauri/src/apps.rs), and a
+# widget's for the two they share (menu.rs). An app's files and tasks answer
+# 100 and up.
+$menuChoices = @{ 'New window' = @(1); 'Pin to dock' = @(2, 10); 'Unpin from dock' = @(3, 11); 'Close window' = @(4); 'End task' = @(8) }
+
+function Get-MenuRow([string]$Name) { Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1 }
+
+# Where a row of the open menu is, once UI Automation puts it inside the
+# menu window as Windows places it and at the same place in two looks. It
+# can give the place in the window as it was for the menu before (KD-437).
+function Wait-MenuRow([string]$Name) {
     $win = Get-WindowRect $script:menuWindow
-    $first = $row.Current.BoundingRectangle
-    $script:menuRow = $row
-    try {
-        Wait-Until -TimeoutMs 2000 -What "menu item '$Name' inside the menu" -Condition {
-            $script:menuRow = Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-            if ($null -eq $script:menuRow) { return $false }
-            $b = $script:menuRow.Current.BoundingRectangle
-            -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
-        } | Out-Null
-    } catch {
-        throw "menu item '$Name' is at $($first) by UI Automation, outside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+    $before = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 2000) {
+        $row = Get-MenuRow $Name
+        $b = if ($row) { $row.Current.BoundingRectangle }
+        $inside = $null -ne $b -and -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
+        if ($inside -and $b -eq $before) { return $b }
+        if ($null -ne $before -and $b -ne $before) { Write-Host "  note: menu item '$Name' was at $before by UI Automation, $($script:menuShown.ElapsedMilliseconds) ms after the menu was there at $b (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
+        $before = $b
+        Start-Sleep -Milliseconds 100
     }
-    $r = $script:menuRow.Current.BoundingRectangle
-    if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
-    $x = [int]($r.X + $r.Width / 2)
-    $y = [int]($r.Y + $r.Height / 2)
-    # Off the screen, the pointer would stop at its edge and click another
-    # row there, without a word (the update path's first run did).
+    throw "menu item '$Name' is at $before by UI Automation, not at rest inside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+}
+
+# Clicks a row of the open menu by name, with the mouse, where the menu
+# shows it: the pointer moves onto the row first, as a hand does. The page
+# gives the keyboard to the row the pointer is on, by what it has drawn and
+# not by UI Automation's places: the click waits for the right one to have
+# it. Waits for the menu to close, and for the app to say it was that row.
+function Invoke-MenuItem([string]$Name) {
+    if ($script:menuItems -notcontains $Name) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
     $left = [KaleoCi.Native]::GetSystemMetrics(76); $top = [KaleoCi.Native]::GetSystemMetrics(77)
-    if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
-        throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+    $on = $null
+    for ($try = 1; $try -le 3; $try++) {
+        $r = Wait-MenuRow $Name
+        $x = [int]($r.X + $r.Width / 2)
+        $y = [int]($r.Y + $r.Height / 2)
+        # Off the screen, the pointer would stop at its edge and click another
+        # row there, without a word (the update path's first run did).
+        if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
+            $win = Get-WindowRect $script:menuWindow
+            throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+        }
+        Move-Pointer $x $y
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 100
+            $on = Get-MenuRows | Where-Object { $_.Current.HasKeyboardFocus } | Select-Object -First 1 | ForEach-Object { $_.Current.Name }
+        } while ($on -ne $Name -and $sw.ElapsedMilliseconds -lt 1000)
+        # No row at all: the menu hasn't the keyboard, and the page can't say.
+        if ($on -eq $Name -or $null -eq $on) { break }
+        Write-Host "  note: UI Automation puts menu item '$Name' at $r, but the page has '$on' there, $($script:menuShown.ElapsedMilliseconds) ms after the menu was there"
     }
-    Move-Pointer $x $y
-    Start-Sleep -Milliseconds 150
+    if ($null -eq $on) { Write-Host "  note: no row of the menu has the keyboard with the pointer on '$Name'; clicked by UI Automation's place alone" }
+    elseif ($on -ne $Name) { throw "the pointer is where UI Automation puts menu item '$Name', and the page has '$on' there" }
+    $since = if (Get-Command Get-LogLength -ErrorAction SilentlyContinue) { Get-LogLength } else { -1 }
     Send-Click $x $y
     Wait-Until -TimeoutMs 3000 -What "the menu closes after '$Name'" -Condition {
         -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
     } | Out-Null
+    if ($since -ge 0 -and $menuChoices.ContainsKey($Name)) {
+        Wait-Until -TimeoutMs 2000 -What "the app's word on which row of the menu was chosen" -Condition {
+            $script:menuChoice = [regex]::Match((Read-LogSince $since), 'menus: closed choice=(\d+)')
+            $script:menuChoice.Success
+        } | Out-Null
+        $choice = [int]$script:menuChoice.Groups[1].Value
+        if ($choice -notin $menuChoices[$Name]) { throw "the click on menu item '$Name' at $x, $y chose another row: $choice, not $($menuChoices[$Name] -join ' or ')" }
+    }
     Move-Pointer 0 0
 }
 
@@ -473,8 +524,8 @@ function Get-PanelHwnd {
 }
 
 # The Control Center (or the panel in $Hwnd) is on screen and revealed:
-# visible, clipped to its rounded card (a complex region as big as the
-# window), not the one clear pixel it waits behind while the page lays it
+# visible, clipped to its rounded card (a complex region, whose box is
+# what Get-WindowRect gives for a panel), not the one clear pixel it waits behind while the page lays it
 # out.
 function Test-PanelShown([IntPtr]$Hwnd = (Get-PanelHwnd)) {
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
@@ -601,13 +652,17 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
 # A point on the dock's glass with nothing under it, where a right-click
-# opens the dock's own menu: halfway between the last app and the tray tiles
-# (the System group).
+# opens the dock's own menu: halfway between the last app and what comes
+# after it, the pinned widgets (the Widgets group, when there are any) or the
+# tray tiles (the System group). A widget's tile has a menu of its own.
 function Get-DockEmptyPoint {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
+    $pinned = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Widgets')),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Group)))
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     # Right after a start the window shows before its page has drawn the
     # buttons and the tray tiles, so wait for both. The tiles are looked up
@@ -615,21 +670,31 @@ function Get-DockEmptyPoint {
     # point past the "last app" (the clock) would be off the glass.
     $script:dockApps = @()
     $script:dockTray = $null
+    $script:dockEnd = 0 # where what comes after the apps begins
     try {
         Wait-Until -TimeoutMs 10000 -What 'app buttons and the tray tiles in the dock' -Condition {
             $script:dockTray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
             if ($null -eq $script:dockTray) { return $false }
-            $trayLeft = $script:dockTray.Current.BoundingRectangle.Left
+            $script:dockEnd = $script:dockTray.Current.BoundingRectangle.Left
+            $widgets = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $pinned)
+            if ($null -ne $widgets) {
+                # Its first tile, not the group: the glass before the tile is the group's own.
+                foreach ($tile in $widgets.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+                    $box = $tile.Current.BoundingRectangle
+                    if (-not $box.IsEmpty -and $box.Width -gt 0) { $script:dockEnd = [math]::Min($script:dockEnd, $box.Left) }
+                }
+            }
             $script:dockApps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
                     ForEach-Object { $_.Current.BoundingRectangle } |
-                    Where-Object { $_.Right -le $trayLeft })
+                    Where-Object { $_.Right -le $script:dockEnd })
             $script:dockApps.Count -gt 0
         } | Out-Null
     } catch { }
     $apps = $script:dockApps
     if ($null -eq $script:dockTray -or $apps.Count -eq 0) { throw "no app buttons and tray tiles in the dock to find its empty glass by ($($apps.Count) apps, tray $($null -ne $script:dockTray))" }
     $last = ($apps | Sort-Object -Property Right -Descending)[0]
-    $x = ($last.Right + $script:dockTray.Current.BoundingRectangle.Left) / 2
+    if ($script:dockEnd - $last.Right -lt 2) { throw "no empty glass in the dock to right-click: the last app ends at $($last.Right), what comes after it begins at $($script:dockEnd)" }
+    $x = ($last.Right + $script:dockEnd) / 2
     return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
 }
 
