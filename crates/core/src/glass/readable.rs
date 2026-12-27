@@ -468,7 +468,7 @@ fn text_look_on(
         |fill, tone, what| {
             cells
                 .iter()
-                .all(|cell| read_on(fill, tone, *cell, texts, what))
+                .all(|cell| read_on(fill, tone, *cell, texts, what, picked))
         },
     )
 }
@@ -648,6 +648,19 @@ enum What {
     All,
 }
 
+impl What {
+    /// How much more contrast a letter has to have for this, `drawn` as it is,
+    /// in a tone the user `picked` or not. What picks the tone and the glass
+    /// is the same either way.
+    fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
+        match self {
+            Self::Texts | Self::All => patch::fainter(tone, DRAWN),
+            Self::InFullInk | Self::AsDrawn if picked => patch::fainter_picked(tone, drawn),
+            Self::InFullInk | Self::AsDrawn => patch::fainter(tone, drawn),
+        }
+    }
+}
+
 /// The look everything reads in, by `reads`. Where only a mark in the accent
 /// is too faint, the surface keeps the tone its texts picked and gets more
 /// glass (KD-328: a ring turned one Light card in five Dark), but not on the
@@ -749,9 +762,17 @@ fn guard_at(tone: Tone, percent: u8) -> [u8; 4] {
 }
 
 /// Whether each of `texts` can be read over `cell` through `fill`: a text
-/// at [`TEXT_CONTRAST`] as Windows draws it, a mark at [`GLYPH_CONTRAST`].
-fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text], what: What) -> bool {
-    let fainter = patch::fainter(tone, DRAWN);
+/// at [`TEXT_CONTRAST`] as Windows draws it, a mark at [`GLYPH_CONTRAST`]. In
+/// a tone the user `picked` or not.
+fn read_on(
+    fill: [u8; 4],
+    tone: Tone,
+    cell: [u8; 3],
+    texts: &[Text],
+    what: What,
+    picked: bool,
+) -> bool {
+    let fainter = what.fainter(tone, DRAWN, picked);
     reads_drawn(fill, tone, cell, texts, what, TEXT_CONTRAST, fainter)
 }
 
@@ -782,9 +803,18 @@ fn reads_drawn(
     text: f64,
     fainter: f64,
 ) -> bool {
-    contrasts(fill, tone, cell, texts, what).all(|(one, contrast)| {
-        let needs = one.needs(text * one.as_drawn(tone, what, fainter));
-        contrast >= needs || (one.mark && what != What::All)
+    contrasts(fill, tone, cell, texts, what).all(|(one, has)| {
+        let mut asked = one.as_drawn(tone, what, fainter);
+        // One on wells of its own never has all of that, however much glass
+        // there is, and more of it would only be a solid plate: it has what
+        // a popup's letters have.
+        if what == What::AsDrawn
+            && contrast(one.in_tone(tone), patch::full(tone)) < TEXT_CONTRAST * asked
+        {
+            asked = asked.min(patch::fainter(tone, DRAWN));
+        }
+        let needs = one.needs(text * asked);
+        has >= needs || (one.mark && what != What::All)
     })
 }
 
@@ -1432,14 +1462,15 @@ struct Line {
     /// How many pixels a DIP has there; `None` in the dock, which puts
     /// what its letters lose right behind each ([`right_behind`]).
     drawn: Option<f64>,
+    /// Whether the user picked the tone.
+    picked: bool,
 }
 
 impl Line {
     fn reads(&self, fill: [u8; 4], tone: Tone, what: What) -> bool {
         let fainter = match (what, self.drawn) {
-            (What::Texts | What::All, _) => patch::fainter(tone, DRAWN),
-            (_, Some(drawn)) => patch::fainter(tone, drawn),
-            (_, None) => 1.0,
+            (What::InFullInk | What::AsDrawn, None) => 1.0,
+            (_, drawn) => what.fainter(tone, drawn.unwrap_or(DRAWN), self.picked),
         };
         self.on
             .iter()
@@ -1463,7 +1494,7 @@ impl Desk {
     /// Where the lines of `surface` are that read on the glass of `look`
     /// alone, in the full ink a surface with help has: they get no patch
     /// (KD-484). As a thin letter comes out fainter on the screen than its ink
-    /// is, one reads there only with that much more ([`patch::fainter`]). In
+    /// is, one reads there only with that much more ([`What::fainter`]). In
     /// physical pixels on the screen.
     #[must_use]
     pub fn read_alone(&self, surface: &Surface, look: TextLook) -> Vec<Rect> {
@@ -1471,7 +1502,7 @@ impl Desk {
             return Vec::new();
         };
         let fill = guard_at(look.tone, guard);
-        let fainter = patch::fainter(look.tone, ground.scale);
+        let fainter = What::InFullInk.fainter(look.tone, ground.scale, self.picked(surface));
         let reads = |(nths, at): (Vec<usize>, Rect)| {
             let texts = in_scene(self.scene, &nths);
             let on = ground.behind_line(at, false);
@@ -1737,6 +1768,7 @@ impl Desk {
                         texts: vec![*text],
                         on,
                         drawn: surface.drawn(ground.scale),
+                        picked: false,
                     };
                     !line.reads(fill, look.tone, What::Texts)
                 })?;
@@ -1764,6 +1796,7 @@ impl Desk {
                 texts: surface.shows.texts(self.scene),
                 on: [on; SPOTS.len()],
                 drawn: surface.drawn(DRAWN),
+                picked: self.picked(surface),
             };
             let lines = UNREAD.map(line);
             return work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)));
@@ -1778,6 +1811,7 @@ impl Desk {
                 texts: in_scene(self.scene, &nths),
                 on: ground.behind_line(line, blurred),
                 drawn: surface.drawn(ground.scale),
+                picked: self.picked(surface),
             })
             .collect();
         work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)))

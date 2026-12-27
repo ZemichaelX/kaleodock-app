@@ -511,7 +511,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
             let fill = both.guard.map(|percent| guard_at(Tone::Light, percent));
             let fill = fill.unwrap_or_default();
             assert!(
-                read_on(fill, Tone::Light, [value; 3], &[ring], What::All),
+                read_on(fill, Tone::Light, [value; 3], &[ring], What::All, false),
                 "{value}"
             );
         }

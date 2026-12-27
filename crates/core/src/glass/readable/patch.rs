@@ -58,6 +58,13 @@ const FAINTER_IN_LIGHT: f64 = 1.24;
 const FAINTER_IN_DARK: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
+/// In a tone the user picked against the wallpaper the letters of a widget and
+/// of the Island stand on a panel, and there Windows leaves a light one less:
+/// of the lowest texts in 240 pictures of all widgets 0.82 of it at a tenth,
+/// and 0.79 of a dark one's (KD-484). So 5.5 to 1 is worked out in Dark and
+/// 5.8 in Light. Not on Auto and in no popup: those read with less.
+const PICKED_LIGHT: f64 = 1.29;
+const PICKED_DARK: f64 = 1.23;
 /// A dark letter on a tile of the dock comes out fainter still. The right end
 /// has one strength, so it goes by its weakest text, the language's second
 /// line (KD-533).
@@ -67,11 +74,26 @@ const FAINTER_ON_TILE: f64 = 1.07;
 /// design is `drawn` in so many pixels: the display's scale, and in the dock
 /// its size as well.
 pub(super) fn fainter(tone: Tone, drawn: f64) -> f64 {
-    let thin = 1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER;
-    thin * match tone {
-        Tone::Light => FAINTER_IN_LIGHT,
-        Tone::Dark => FAINTER_IN_DARK,
-    }
+    thinner(drawn)
+        * match tone {
+            Tone::Light => FAINTER_IN_LIGHT,
+            Tone::Dark => FAINTER_IN_DARK,
+        }
+}
+
+/// [`fainter`] for a letter of a widget or the Island in a `tone` the user
+/// picked.
+pub(super) fn fainter_picked(tone: Tone, drawn: f64) -> f64 {
+    thinner(drawn)
+        * match tone {
+            Tone::Light => PICKED_LIGHT,
+            Tone::Dark => PICKED_DARK,
+        }
+}
+
+/// What a stroke loses to having few pixels.
+fn thinner(drawn: f64) -> f64 {
+    1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER
 }
 
 /// How deep the M dock is, in DIP: the size its texts are designed at.

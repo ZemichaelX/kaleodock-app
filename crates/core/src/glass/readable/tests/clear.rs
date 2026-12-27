@@ -427,11 +427,18 @@ fn as_drawn(texts: &[Text], look: TextLook, style: GlassStyle, grey: u8) -> f64 
     let guard = patch::full(look.tone);
     let behind = [0, 1, 2].map(|at| glass[at] + (guard[at] - glass[at]) * help);
     // Read from Windows' screen: what is left of a thin letter's contrast.
-    let left = if look.tone.is_dark() { 0.87 } else { 0.81 };
+    let left = if look.tone.is_dark() { 0.82 } else { 0.79 };
     texts
         .iter()
         .map(|text| (text, text.in_tone(look.tone)))
         .filter(|(text, pair)| !text.mark && !pair.has_ground())
+        // One on three wells has 5.4 at the most: 4.43 as it is drawn.
+        .filter(|(_, pair)| {
+            look.help > 0 || contrast(*pair, guard) * left > TEXT_CONTRAST + 0.03 || {
+                assert!(contrast(*pair, guard) * left > 4.4, "{pair:?}");
+                false
+            }
+        })
         .map(|(_, pair)| {
             let pair = if look.help > 0 {
                 pair.in_full_ink(look.tone)
