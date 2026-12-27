@@ -2215,3 +2215,7 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:03: lane 2's one merge, [#517](https://github.com/ZemichaelX/kaleodock-app/pull/517) e3db9c60, read, no fault, into this evening's build.** It carries KD-524, 522, 523, 518 and the mend of KD-536: a colour is counted whole now, so a patch takes one that is really there. Not on Windows yet. To look at first: over stripes the darker half wins a tie, so in Light a patch could come out dark.
 - **"In the way" on tonight's test build, four of the open questions answered by lane 2:** three are the check's own (small dock, the clock had moved twice), mended in 40aecfbf, read. **"comes-*-flat" is NOT explained:** the glass is thicker for a moment as a window comes. The next run prints the times.
 - **After launch:** KD-534 (grey cloud behind AM) and KD-535 (patch over a white icon in Light that isn't needed).
+
+**11:04: KD-525's mend, [#518](https://github.com/ZemichaelX/kaleodock-app/pull/518) c7be6d3d, read, no fault; not on Windows yet.** Until the wallpaper is read for the first time, the dock has a glass its texts read on over anything, then its own.
+- **What it could make worse:** with Light or Dark picked by hand it does this at every start. A film of ordinary starts decides: the thicker bar may be seen for 150 ms at most, else it stays for Auto only.
+- It has to be joined with #517, both change the same file; asked of lane 2.
