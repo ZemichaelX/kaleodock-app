@@ -168,6 +168,30 @@ public static class LookDesk {
         return most;
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendForText(IntPtr hwnd, uint message, UIntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", EntryPoint = "IsWindowVisible")] static extern bool PieceShown(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowRect")] static extern bool PieceBox(IntPtr hwnd, [Out] int[] box);
+    [StructLayout(LayoutKind.Sequential)] public struct Piece { public IntPtr Hwnd; public string Class, Text; public int Left, Top, Right, Bottom; }
+    // The parts of a plain Windows window that show words: its texts and its
+    // buttons, which tell UI Automation of nothing in our installer.
+    public static List<Piece> Pieces(IntPtr hwnd) {
+        var found = new List<Piece>();
+        EnumChildWindows(hwnd, (child, data) => {
+            if (!PieceShown(child)) return true;
+            var name = new StringBuilder(128);
+            GetClassNameW(child, name, 128);
+            var text = new StringBuilder(1024);
+            UIntPtr count;
+            SendForText(child, 0x000D, (UIntPtr)1024u, text, 2, 1000, out count);
+            var box = new int[4];
+            if (text.ToString().Trim().Length > 0 && PieceBox(child, box) && box[2] > box[0] && box[3] > box[1])
+                found.Add(new Piece { Hwnd = child, Class = name.ToString(), Text = text.ToString(), Left = box[0], Top = box[1], Right = box[2], Bottom = box[3] });
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     // The windows Alt+Tab would list, Kaleo's own and the shell's left out:
     // the handle, the process and the title's length, never the title.
     public static List<KeyValuePair<IntPtr, uint>> Apps() {
@@ -2004,7 +2028,12 @@ function Test-Panels {
                 $box = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $panel.Title))
                 Write-Host "  its window is $($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
                 Save-Picture "panel-$($panel.Kind.ToLowerInvariant())"
-            } catch { $script:late++; Write-Wrong "${name}: it did not come: $_" }
+            } catch {
+                $script:late++
+                Write-Wrong "${name}: it did not come: $_"
+                Save-Picture "panel-$($panel.Kind.ToLowerInvariant())-did-not-come"
+                (Read-LogSince $at) -split "`n" | Select-Object -Last 40 | ForEach-Object { Write-Host "    $($_.Trim())" }
+            }
             Send-Escape
         }
     } catch { Write-NotJudged "the panels: $_" }
@@ -4021,13 +4050,19 @@ function Test-SceneBlue([string]$Tones = 'light,dark') {
 # Windows' light and dark mode: its first page, and once all the way.
 function Test-SetupTexts {
     $title = 'Kaleo Dock Setup'
+    $pieces = {
+        foreach ($one in [KaleoCi.LookDesk]::Pieces([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))) {
+            if ($one.Class -notin 'Static', 'Button', 'RichEdit20W') { continue }
+            $kind = if ($one.Class -eq 'Button') { 'Button' } else { 'Text' }
+            $in = if ($kind -eq 'Button') { 4 } else { 0 }
+            [pscustomobject]@{ Hwnd = $one.Hwnd; Name = $one.Text -replace '&'; Kind = $kind; Left = $one.Left + $in; Top = $one.Top + $in; Right = $one.Right - $in; Bottom = $one.Bottom - $in }
+        }
+    }
     $press = {
         param($Wanted)
-        $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
-        $one = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and ($_.Current.Name -replace '&') -match $Wanted } | Select-Object -First 1
+        $one = & $pieces | Where-Object { $_.Kind -eq 'Button' -and $_.Name -match $Wanted } | Select-Object -First 1
         if (-not $one) { return $false }
-        $one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [void][KaleoCi.LookDesk]::PostMessageW($one.Hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         $true
     }
     $pages = 0
@@ -4043,16 +4078,16 @@ function Test-SetupTexts {
             Wait-Until -TimeoutMs 60000 -What "the installer's window" -Condition { $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
             Start-Sleep -Seconds 2
             $shots = [ordered]@{}
-            $shots['first-page'] = @(Get-Faces $title)
+            $shots['first-page'] = @(& $pieces)
             Save-Picture "$script:state-first-page"
             if ($mode -eq 'dark') {
                 if (-not (& $press '^(Next|Install)')) { throw 'its first page has no button to go on' }
                 Start-Sleep -Milliseconds 1200
-                if ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero) { $shots['second-page'] = @(Get-Faces $title); Save-Picture "$script:state-second-page" }
+                if ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero) { $shots['second-page'] = @(& $pieces); Save-Picture "$script:state-second-page" }
                 [void](& $press '^(Next|Install)')
-                Wait-Until -TimeoutMs 120000 -What 'its last page' -Condition { try { @(Get-Faces $title | Where-Object { ($_.Name -replace '&') -match '^(Finish|Close)$' }).Count -gt 0 } catch { $false } } | Out-Null
+                Wait-Until -TimeoutMs 120000 -What 'its last page' -Condition { @(& $pieces | Where-Object { $_.Name -match '^(Finish|Close)$' }).Count -gt 0 } | Out-Null
                 Start-Sleep -Seconds 1
-                $shots['last-page'] = @(Get-Faces $title)
+                $shots['last-page'] = @(& $pieces)
                 Save-Picture "$script:state-last-page"
             }
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
