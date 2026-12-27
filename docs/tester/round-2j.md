@@ -2832,3 +2832,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **20:57: the second build of the 28th runs, with KD-569:** [52148488616](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148488616), started 20:56, commit 4ca2e367 = b8709b72 + the run-only ci.yml; the tree of b8709b72 is a2d831e5, the one I had compared before. KD-569's Checks ended green at 20:50 (161243840714). The Lead's Rust tests on it: 1980 passed.
 - Beside it, never to be offered: [52148550802](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148550802), commit fa34f02e = d1722158, the Island's mend with KD-579's fault, installer only, so the late-icons case can come out red once.
+
+**21:03: "Memory" at 3.7 is the measure, not the letters (KD-582), shown on test Windows** (52148904238, tonight's build 0741a927).
+- The same word in the same Frost at four places a quarter of a pixel apart: 3.68, 4.72, 4.80, 4.39 by lane 3's figure. Measured again by me from the saved picture: the ink of the whole word is the same within 1 % (106.2 to 107.2), the 60 strongest pixels 5.7 to 6.1, the ground 174 at every place. "Focus" beside it: 5.4 to 5.7. The four look the same to the eye. A thin stroke that falls between two pixels counts half in lane 3's figure; many upright strokes in one word pull it down.
+- So "Memory" is no red launch cell; it goes with the named exceptions. **The rule from now on:** a word under 4.3 is red until it was drawn at four places, then the middle of the four counts. No limit is changed.
+- **Panels' texts** (52146946685): 165 of 165 cells judged, 5 red: "Language settings" 4.3 three times, the preview's title 4.4 twice (KD-539, mended in the second build).
+- **Every Scene in Alt+Tab** (52147527286): "Default" at 3.0 twice is the check's own fault, it took the light letters over a document for the document. Opened by me: the title reads, about 8 by my measure, about 6 by lane 3's. Mended in the check.
+- patch-starts and moving-hand: green by lane 3's word.
