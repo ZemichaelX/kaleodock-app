@@ -3040,3 +3040,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 | KD-606 | S4 | Windows' label "Show hidden icons" stayed over the new dock until the pointer moved | Lead, with #526 | KD-538's kind, after launch. Seen on a real PC now |
 
 - **KD-590 is a named exception for the second build** if the morning build isn't read by 14:00 (core chat, 23:28).
+
+**23:25: the fallback for the morning build, if #548 (widgets over icons) has to come out:** #553 comes out with it, because its mends for KD-590 and KD-595 are built on it (tried by the Lead commit by commit). The head is then the second build + #549, #550, #551, #552, #555. KD-590 would stay in it, and the exception of 23:28 names the second build only, so the core chat would have to extend it.
