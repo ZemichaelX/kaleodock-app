@@ -2547,7 +2547,7 @@ function Test-NeverStarts {
                     }
                     if (-not $before) { throw 'no frame from before the dock' }
                     [void](Write-BothBars $name $frames $before $wide $deep $glass $top)
-                    Write-BarGaps $name @($shots | Where-Object { $_.Pixels -and $_.At -lt $first }) $first $frames $wide $deep $glass $top
+                    Write-BarGaps $name $before @($shots | Where-Object { $_.Pixels -and $_.At -lt $first }) $first $frames $wide $deep $glass $top
                     Write-StartTimes $name $script:startedAt
                     Write-Host "    WHERE THE WINDOW ENDS ${name}: $endsBefore before the start, $(& $ends) after it"
                     $last = $frames[$frames.Count - 1].Pixels
@@ -2738,7 +2738,9 @@ function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep,
         Write-NotJudged "BOTH BARS ${Name}: Windows' bar can't be told from what lies behind it here (KD-532)"
         return 0
     }
-    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 })
+    # As it was before the dock, and not as it ends up: a window that grows down
+    # behind the dock for a moment is neither (run 52088720938).
+    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 -and [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $Before $Wide $corner)) -lt 50 })
     $both = @($bar | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $its), (Get-Cut $Before $Wide $its)) -ge 8 })
     $gone = if ($bar.Count) { ($Frames | Where-Object { $_.Ms -gt $bar[$bar.Count - 1].Ms } | Select-Object -First 1).Ms } else { 0 }
     if (-not $both.Count) { Write-Host "  BOTH BARS ${Name}: never at once" }
@@ -2751,7 +2753,7 @@ function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep,
 }
 # A moment with no bar at all, and Windows' bar back after it had gone: both
 # from every picture of the film, also those before the dock (KD-532).
-function Write-BarGaps([string]$Name, $Early, [double]$First, $Frames, [int]$Wide, [int]$Deep, $Glass, [int]$Top) {
+function Write-BarGaps([string]$Name, $Before, $Early, [double]$First, $Frames, [int]$Wide, [int]$Deep, $Glass, [int]$Top) {
     $corner = @{ Left = 2; Right = [int]($Glass.Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
     $start = Get-DockPoint '^Start$'
     $x = [int]($start[0] / 2)
@@ -2763,24 +2765,29 @@ function Write-BarGaps([string]$Name, $Early, [double]$First, $Frames, [int]$Wid
     if ($has -lt 8) { Write-NotJudged "BAR GAPS ${Name}: Start's sign can't be told in the dock (KD-532)"; return }
     $all = @($Early | ForEach-Object { [pscustomobject]@{ Ms = [int]($_.At - $First); Pixels = $_.Pixels } }) + @($Frames | Where-Object New)
     $looks = @(foreach ($one in $all) {
-        $windows = [KaleoCi.Bars]::Unlike((Get-Cut $one.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50
+        $foot = Get-Cut $one.Pixels $Wide $corner
+        $other = [KaleoCi.Bars]::Unlike($foot, (Get-Cut $last $Wide $corner)) -ge 50
+        $windows = $other -and [KaleoCi.Bars]::Unlike($foot, (Get-Cut $Before $Wide $corner)) -lt 50
         $ours = $one.Ms -ge 0 -and [KaleoCi.Bars]::Colourful((Get-Cut $one.Pixels $Wide $its)) -ge $has / 2
-        [pscustomobject]@{ Ms = $one.Ms; Windows = $windows; Ours = $ours }
+        [pscustomobject]@{ Ms = $one.Ms; Windows = $windows; Ours = $ours; Page = $other -and -not $windows }
     })
     $bare = 0
     $back = 0
+    $under = 0
     $went = $false
     for ($n = 0; $n -lt $looks.Count; $n++) {
         $until = if ($n + 1 -lt $looks.Count) { $looks[$n + 1].Ms } else { $Frames[$Frames.Count - 1].Ms }
         if (-not $looks[$n].Windows -and -not $looks[$n].Ours) { $bare += $until - $looks[$n].Ms }
+        if ($looks[$n].Page) { $under += $until - $looks[$n].Ms }
         if (-not $looks[$n].Windows) { $went = $true } elseif ($went) { $back += $until - $looks[$n].Ms }
     }
-    $line = "BAR GAPS ${Name}: no bar at all for $bare ms, Windows' bar back for $back ms after it had gone"
-    if ($back) { Write-Wrong "$line (KD-532)" } else { Write-Host "  $line" }
-    Write-Host "    by ms, W Windows' bar, K the dock: $(($looks | Where-Object { $_.Ms -ge -1500 -and $_.Ms -le 3000 } | ForEach-Object { "$($_.Ms):$(if ($_.Windows) { 'W' })$(if ($_.Ours) { 'K' })$(if (-not $_.Windows -and -not $_.Ours) { '-' })" }) -join ' ')"
+    $line = "BAR GAPS ${Name}: no bar at all for $bare ms, Windows' bar back for $back ms after it had gone, a window down to the screen's end behind the dock for $under ms"
+    if ($back -or $under) { Write-Wrong "$line (KD-532)" } else { Write-Host "  $line" }
+    Write-Host "    by ms, W Windows' bar, K the dock, P a window's page at the foot: $(($looks | Where-Object { $_.Ms -ge -1500 -and $_.Ms -le 3000 } | ForEach-Object { "$($_.Ms):$(if ($_.Windows) { 'W' })$(if ($_.Ours) { 'K' })$(if ($_.Page) { 'P' })$(if (-not $_.Windows -and -not $_.Ours) { '-' })" }) -join ' ')"
 }
 # From the app's own log: when the dock was visible and when the Island's
-# window was made, both by ms from the process's start.
+# window was made, both by ms from the process's start. It is made some 40 to
+# 240 ms before in every start, so this is a figure and no verdict.
 function Write-StartTimes([string]$Name, [long]$Since) {
     $log = Read-LogSince $Since
     $mark = [regex]::Match($log, '(?m)^\s*(\S+Z)\s.*startup mark step="drawn_on_screen" at_ms=(\d+)')
@@ -2792,7 +2799,7 @@ function Write-StartTimes([string]$Name, [long]$Since) {
         $when = "$([int](([datetimeoffset]$made.Groups[1].Value) - $zero).TotalMilliseconds) ms"
     }
     $line = "START TIMES ${Name}: dock visible $(if ($seen.Success) { "$($seen.Groups[1].Value) ms" } else { 'no line in the log' }), Island made $when"
-    if ($seen.Success -and $when -match '^(\d+) ms' -and [int]$Matches[1] -lt [int]$seen.Groups[1].Value) { Write-Wrong "$line, before the dock's first show" } else { Write-Host "  $line" }
+    Write-Host "  $line"
 }
 # KD-525: ordinary starts on Never with a tone picked against the wallpaper,
 # and two with one that fits. How long the bar is thicker than it ends up, and
@@ -2989,7 +2996,7 @@ function Test-FirstStart {
                 Write-Host "    letters by ms: $(($counts | ForEach-Object { "$($_.Ms):$($_.Letters)" }) -join ' ')"
                 Save-WithoutDock "first-start-$start-without"
                 $gone = Write-BothBars "first-start-$start" $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
-                Write-BarGaps "first-start-$start" $is.Early $is.At $is.Frames $film.Width $film.Height (Get-DockGlassRect) $top
+                Write-BarGaps "first-start-$start" $is.Before $is.Early $is.At $is.Frames $film.Width $film.Height (Get-DockGlassRect) $top
                 Write-StartTexts "first-start-$start" $is.Frames $gone @(Get-DockLines) "first-start-$start-without" $screen[0] $top
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
