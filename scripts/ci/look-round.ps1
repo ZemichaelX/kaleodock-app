@@ -111,6 +111,7 @@ param(
     [switch]$TenStarts,
     [switch]$PanelTimes,
     [switch]$NameCloses,
+    [switch]$LoneDialog,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -1443,6 +1444,90 @@ function Write-TurnTime([string]$Name, [object[]]$Shots, [int]$From, [int]$Wide,
     if ($null -eq $came) { Write-NotJudged "TURNS ${Name}: no picture has the page as it stays (KD-566)"; return }
     $line = "TURNS ${Name}: the dock's texts $(if ($null -eq $ready) { 'never read' } else { "read $ready ms" }) after the window stood still (at most 500), it came $($came - $begins) ms before that$(if ($said.Count) { "; $($said -join '; ')" })$(if ($again.Count) { "; and again $($again -join '; ')" })"
     if ($null -eq $ready -or $ready -gt 500 -or $again.Count) { Write-Wrong "$line (KD-566)" } else { Write-Host "  $line" }
+}
+# KD-458: a dialog whose owner is hidden has no button on the taskbar, and
+# Windows' own Alt+Tab lists it: System Properties is one. Kaleo's has to list
+# it too, go back to it by its last use, and let it go when it closes. One
+# whose owner is on the screen is reached with that window.
+function Test-LoneDialog {
+    $script:state = 'lone-dialog'
+    $script:step = 0
+    $title = 'Kaleo Dock switcher'
+    $key = { param($Key, $Up) [KaleoCi.LookDesk]::Key($Key, $Up) }
+    $find = { param($Name) [KaleoCi.Native]::FindWindowW([NullString]::Value, $Name) }
+    $cards = { @(Get-Faces $title | ForEach-Object { "$($_.Name)" }) }
+    $own = 'Fieldnote, its owner is hidden'
+    $with = "Fieldnote, an app's own dialog"
+    $app = 'Fieldnote, an app with a dialog'
+    $forms = Join-Path $env:TEMP 'kaleo-dialogs.ps1'
+    $code = "Add-Type -AssemblyName System.Windows.Forms`n" +
+    "`$hidden = [Windows.Forms.Form]@{ Text = 'Fieldnote, never shown'; ShowInTaskbar = `$false }`n[void]`$hidden.Handle`n" +
+    "`$one = [Windows.Forms.Form]@{ Text = '$own'; Width = 520; Height = 300; StartPosition = 'Manual'; Left = 200; Top = 200; ShowInTaskbar = `$false; Owner = `$hidden }`n" +
+    "`$app = [Windows.Forms.Form]@{ Text = '$app'; Width = 700; Height = 420; StartPosition = 'Manual'; Left = 800; Top = 200 }`n" +
+    "`$two = [Windows.Forms.Form]@{ Text = `"$with`"; Width = 420; Height = 240; StartPosition = 'Manual'; Left = 940; Top = 300; ShowInTaskbar = `$false; Owner = `$app }`n" +
+    "`$app.Show(); `$two.Show(); `$one.Show()`n[Windows.Forms.Application]::Run(`$app)`n"
+    Set-Content -Path $forms -Value $code -Encoding utf8BOM
+    $programs = @()
+    Write-Host "::group::$script:state"
+    try {
+        $programs += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-File', "`"$forms`""
+        $programs += Start-Process (Join-Path $env:SystemRoot 'System32\SystemPropertiesComputerName.exe') -PassThru
+        $listed = @($own)
+        try { Wait-Until -TimeoutMs 20000 -What 'System Properties' -Condition { (& $find 'System Properties') -ne [IntPtr]::Zero } | Out-Null; $listed += 'System Properties' } catch { Write-NotJudged "LONE DIALOG: System Properties did not open here: $_ (KD-458)" }
+        Wait-Until -TimeoutMs 20000 -What 'the dialogs' -Condition { (& $find $own) -ne [IntPtr]::Zero -and (& $find $with) -ne [IntPtr]::Zero } | Out-Null
+        foreach ($name in $own, $with, $app) { [void][KaleoCi.Native]::ShowWindow((& $find $name), 5) }
+        Set-StartSettings 'light'
+        Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        Start-LookDock
+        Start-Sleep -Seconds 4
+        # Windows' own first, to be seen beside it.
+        try { Step-AltTab 'alt-tab-windows' } catch { Write-Host "  Windows' own Alt+Tab: $_" }
+        Reset-Dock
+        Edit-Settings { param($settings) $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force }
+        Start-LookDock
+        Start-Sleep -Seconds 6
+        foreach ($round in 1, 2) {
+            & $key 0x12 $false; & $key 0x09 $false; & $key 0x09 $true
+            try {
+                Wait-Until -TimeoutMs 5000 -What "Kaleo's Alt+Tab" -Condition { $h = & $find $title; $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) } | Out-Null
+                Start-Sleep -Milliseconds 900
+                $names = @(& $cards)
+                Save-Picture "lone-dialog-cards-$round"
+                Write-Host "  its cards: $($names -join ' | ')"
+                foreach ($name in $listed) {
+                    if ($names -match "^$([regex]::Escape($name))(,|$)") { Write-Host "  LONE DIALOG ${round}: '$name' is listed" } else { Write-Wrong "LONE DIALOG ${round}: '$name' is not among the cards, its owner is hidden (KD-458)" }
+                }
+                if ($names -match "^$([regex]::Escape($with))") { Write-Wrong "LONE DIALOG ${round}: '$with' has a card of its own (KD-458)" }
+                if ($round -eq 2) {
+                    [void][KaleoCi.LookDesk]::PostMessageW((& $find $own), 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+                    Start-Sleep -Milliseconds 1000
+                    $names = @(& $cards)
+                    Save-Picture 'lone-dialog-closed'
+                    if ($names -match "^$([regex]::Escape($own))") { Write-Wrong "LONE DIALOG: '$own' closed a second ago and has its card still (KD-458)" } else { Write-Host "  LONE DIALOG: '$own' closed, and its card went" }
+                }
+            } finally { & $key 0x1B $false; & $key 0x1B $true; & $key 0x12 $true; Start-Sleep -Milliseconds 700 }
+            if ($round -eq 1) {
+                foreach ($name in $listed) {
+                    # From the dialog to an app, and back with a quick Alt+Tab.
+                    foreach ($to in $name, $app) { [void][KaleoCi.LookDesk]::SetForegroundWindow((& $find $to)); Start-Sleep -Milliseconds 900 }
+                    $from = [KaleoCi.Native]::GetForegroundWindow() -eq (& $find $app)
+                    & $key 0x12 $false; & $key 0x09 $false; & $key 0x09 $true; Start-Sleep -Milliseconds 40; & $key 0x12 $true
+                    Start-Sleep -Milliseconds 1500
+                    $line = "LONE DIALOG: a quick Alt+Tab from the app goes back to '$name', in front before it"
+                    if (-not $from) { Write-NotJudged "${line}: the app did not take the front (KD-458)" }
+                    elseif ([KaleoCi.Native]::GetForegroundWindow() -eq (& $find $name)) { Write-Host "  $line" } else { Write-Wrong "${line}: it did not (KD-458)" }
+                }
+            }
+        }
+        (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match 'Alt\+Tab|not in front after the ask|did not bring' } | Select-Object -Last 16 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+    } catch { Write-NotJudged "LONE DIALOG: $_ (KD-458)" }
+    finally {
+        & $key 0x12 $true
+        foreach ($one in $programs) { if (-not $one.HasExited) { try { $one.Kill() } catch { Write-Host "  $_" } } }
+        Reset-Dock
+        Write-Host '::endgroup::'
+    }
 }
 function Test-NameCloses {
     $title = 'Kaleo Dock tooltip'
@@ -6022,6 +6107,8 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($LoneDialog) {
+        Test-LoneDialog
     } elseif ($NameCloses) {
         Test-NameCloses
     } elseif ($PanelTimes) {
