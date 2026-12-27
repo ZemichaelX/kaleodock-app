@@ -20,6 +20,9 @@
 //!   the dock takes the look it would have come in with (KD-470). The dock
 //!   doesn't move, blink or leave a screen recording for it. Only where
 //!   that can't be read it gets the glass that reads over anything.
+//! - A window is any that can be seen there, not only an app's own: an Open
+//!   or Save dialog, a tool window, a video in a small window (KD-496,
+//!   `kaleo_core::glass::stands`).
 //! - Nothing polls: a wait runs only from a change until the window has
 //!   been read. With Hide on Never nothing is read or watched.
 //!
@@ -95,7 +98,7 @@ fn read(app: &AppHandle) -> bool {
         return false;
     }
     let started = Instant::now();
-    let under = behind::under(area);
+    let under = behind::solid(area);
     let seen = screen::pixels_in(area).map(|(bgra, width, height)| {
         let pixels = Small {
             bgra: &bgra,
@@ -169,7 +172,7 @@ fn changed(app: &AppHandle) {
     if WATCH.with_borrow(Option::is_none) {
         return;
     }
-    let now = behind::under(crate::glass::dock_area());
+    let now = behind::solid(crate::glass::dock_area());
     let known = crate::glass::dock_under();
     go_on(app, COMES.with_borrow_mut(|comes| comes.heard(known, now)));
 }
@@ -198,7 +201,7 @@ fn rang(app: &AppHandle, token: u32) {
     if WATCH.with_borrow(Option::is_none) {
         return;
     }
-    let now = behind::under(crate::glass::dock_area());
+    let now = behind::solid(crate::glass::dock_area());
     let free = !behind::window_in_hand()
         && crate::glass::dock_made().is_none_or(|made| crate::dock::shown(made).is_some());
     go_on(
@@ -214,16 +217,20 @@ fn read_shown(app: &AppHandle, under: Under) {
         let (shown, monitor) = crate::dock::shown(made)?;
         let area = shown.place(monitor)?;
         let (bgra, ..) = screen::pixels_in(area)?;
-        shown.behind(Shot { bgra: &bgra, area }, under.1)
+        let shot = Shot { bgra: &bgra, area };
+        if crate::glass::only_wallpaper(&shown, shot, under.1) {
+            return Some(Behind::Clear(under));
+        }
+        let ground = shown.behind(shot, under.1)?;
+        Some(Behind::Seen(ground, Some(under)))
     });
     debug!(
         read = seen.is_some(),
+        clear = matches!(seen, Some(Behind::Clear(_))),
         ms = started.elapsed().as_secs_f64() * 1000.0,
         "dock: read the window behind it while it shows"
     );
-    let now = seen.map_or(Behind::Unread(under), |ground| {
-        Behind::Seen(ground, Some(under))
-    });
+    let now = seen.unwrap_or(Behind::Unread(under));
     take(app, |_| now, Some(under));
 }
 
