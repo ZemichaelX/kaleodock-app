@@ -23,11 +23,13 @@ const FROST = ["url", "size", "left", "top", "tint"] as const;
 const SETTLED_MS = 100;
 
 /**
- * How long the dock's page draws nothing for want of its look and its place.
- * Until the core has said where the glass stands in the window the page only
- * guesses, and the dock jumped 100 to 200 ms after it came (KD-560). Windows' own
- * taskbar is there until it has drawn (dock/useDrawnOnScreen.ts), so nobody
- * is without one, however long it takes.
+ * How long the dock's page draws nothing for want of its look, its place and
+ * its apps' icons. Until the core has said where the glass stands in the
+ * window the page only guesses, and the dock jumped 100 to 200 ms after it
+ * came (KD-560). On a busy PC the icons came up to 1.7 s after it, one by one
+ * with empty places between them (KD-550). Windows' own taskbar is there until
+ * it has drawn (dock/useDrawnOnScreen.ts), so nobody is without one, however
+ * long it takes.
  */
 export const WAITS_MS = 1000;
 
@@ -45,39 +47,57 @@ export function dockWaits(root: HTMLElement = document.documentElement): boolean
 
 /** The pages whose dock has its place, and what to do once it has. */
 const placed = new WeakSet<HTMLElement>();
-const oncePlaced = new WeakMap<HTMLElement, () => void>();
+/** How many icons it has, ready to be drawn. */
+const filled = new WeakMap<HTMLElement, number>();
+const onceMore = new WeakMap<HTMLElement, () => void>();
 
 /** The dock's page knows where its glass stands. */
 export function dockPlaced(root: HTMLElement = document.documentElement): void {
   if (placed.has(root)) return;
   placed.add(root);
-  oncePlaced.get(root)?.();
+  onceMore.get(root)?.();
 }
 
-/** Has the page wait until its look and its place are known, once: it never goes again. */
-function waiting(root: HTMLElement): (waits: boolean, reads: boolean) => void {
+/** The dock's page has this many of its apps' icons, and they can be drawn. */
+export function dockFilled(icons: number, root: HTMLElement = document.documentElement): void {
+  filled.set(root, Math.max(icons, filled.get(root) ?? 0));
+  onceMore.get(root)?.();
+}
+
+type Waits = Pick<GlassView, "dockWaits" | "dockReads" | "dockIcons">;
+
+/**
+ * Has the page wait until its look, its place and its icons are there, or
+ * until each has had its time from the page's start. Once: it never goes
+ * again.
+ */
+function waiting(root: HTMLElement): (glass: Waits) => void {
   const began = performance.now();
+  let last: Waits | null = null;
   let over = false;
-  let looks = false;
   let late: number | undefined;
-  const end = () => {
-    over = true;
+  const look = () => {
+    if (over || !last) return;
+    const { dockWaits: looks, dockReads: reads, dockIcons: icons = 0 } = last;
+    const until = Math.max(
+      looks ? (reads ? READS_MS : WAITS_MS) : 0,
+      // Icons below 0: the core still reads them.
+      placed.has(root) && icons >= 0 && (filled.get(root) ?? 0) >= icons ? 0 : WAITS_MS,
+    );
+    const left = began + until - performance.now();
     window.clearTimeout(late);
-    root.removeAttribute("data-waits");
-  };
-  oncePlaced.set(root, () => {
-    if (looks && !over) end();
-  });
-  return (waits, reads) => {
-    if (over) return;
-    looks = !waits;
-    if (looks && placed.has(root)) {
-      end();
+    if (left > 0) {
+      root.setAttribute("data-waits", "");
+      late = window.setTimeout(look, left);
       return;
     }
-    root.setAttribute("data-waits", "");
-    window.clearTimeout(late);
-    late = window.setTimeout(end, Math.max(0, began + (reads ? READS_MS : WAITS_MS) - performance.now()));
+    over = true;
+    root.removeAttribute("data-waits");
+  };
+  onceMore.set(root, look);
+  return (glass) => {
+    last = glass;
+    look();
   };
 }
 
@@ -143,7 +163,7 @@ export async function followGlass(
       percent("data-guarded", "--kd-guard", glass.guardDock);
       percent("data-help", "--kd-help", glass.helpDock ?? 0);
       // Last: it shows with all of the above.
-      wait(glass.dockWaits ?? false, glass.dockReads ?? false);
+      wait(glass);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;

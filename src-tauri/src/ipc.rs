@@ -273,6 +273,8 @@ fn get_apps() -> Vec<DockAppInfo> {
 fn get_app_icons() -> Vec<AppIcon> {
     #[cfg(windows)]
     kaleo_core::win::apps::waited_for();
+    #[cfg(all(windows, feature = "bench"))]
+    crate::bench::icons_asked();
     ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
 }
 
