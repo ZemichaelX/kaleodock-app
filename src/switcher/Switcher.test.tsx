@@ -48,7 +48,7 @@ describe("Switcher", () => {
   });
 
   // KD-345: a plain box stood where each window should be.
-  it("leaves the box to Windows for a picture and shows a minimised window's icon in it, large", () => {
+  it("leaves the box to Windows for a picture and shows the icon of a window without one in it, large", () => {
     show();
     const boxes = screen.getAllByRole("option").map((option) => option.querySelector<HTMLElement>(".switcher-thumb"));
     expect(boxes.map((box) => box?.dataset.picture)).toEqual(["1", undefined, undefined]);
@@ -227,7 +227,7 @@ describe("SwitcherPopup", () => {
     await vi.waitFor(() => {
       expect(drawn).toHaveBeenCalledWith(7, expect.any(Number), expect.any(Number), [
         { id: "1", x: 0, y: 0, width: 0, height: 0 },
-      ]);
+      ], expect.any(Number));
     });
     fireEvent.pointerDown(chosen, { button: 0 });
     fireEvent.click(chosen);

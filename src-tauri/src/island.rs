@@ -25,6 +25,8 @@
 //! surface. A page that starts to load has no surface and is not live
 //! until it says so again (`page_left`).
 
+mod look;
+
 use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
@@ -43,7 +45,9 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, IslandLook, IslandShown, KeysToIsland};
+use crate::ipc::{IslandGlass, IslandLook, IslandShown, KeysToIsland};
+use look::look_again;
+pub use look::{desk_changed, names_heard};
 
 pub const LABEL: &str = "island";
 
@@ -96,6 +100,8 @@ struct State {
     look: Told,
     /// How many looks were told: a wait for an older one is over.
     told: u32,
+    /// What that look is made of (`look`).
+    looks: look::Looks,
     /// Tells when the window under the Island changes, while it shows.
     behind: Option<BehindWatch>,
     /// F6 asked for the Island while it was away for a window under it:
@@ -111,15 +117,15 @@ enum Told {
     #[default]
     Nothing,
     /// Told, not drawn yet.
-    Waiting(GlassLook),
-    Drawn(GlassLook),
+    Waiting(IslandGlass),
+    Drawn(IslandGlass),
     /// Drawn, and the window has been hidden since: what the page shows
     /// of time is as old as that hide ([`draw_afresh`]).
-    Old(GlassLook),
+    Old(IslandGlass),
 }
 
 impl Told {
-    fn look(self) -> Option<GlassLook> {
+    fn look(self) -> Option<IslandGlass> {
         match self {
             Self::Nothing => None,
             Self::Waiting(look) | Self::Drawn(look) | Self::Old(look) => Some(look),
@@ -138,11 +144,6 @@ impl Told {
 /// How long the window waits for the page to draw a new look before it
 /// shows anyway: a page that is slow must not keep a live state away.
 const LOOK_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
-/// What is behind is read this far under the surface while it shows, and
-/// this deep (about one cell of Windows' blur), in DIP: the nearest place
-/// the Island itself does not cover.
-const UNDER_GAP: f64 = 6.0;
-const UNDER_DEPTH: f64 = 16.0;
 
 /// Whether anything of the Island is moving.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -540,11 +541,9 @@ fn cover(resting: bool) {
         }
         moved
     });
-    // What is behind it there may be something else: read again, and
-    // follow the window that is under it now.
+    // What is behind it there may be something else.
+    look::surface_moved(resting, moved == Some(true));
     if moved == Some(true) {
-        look_again(true);
-        watch_behind();
         // And the compact surface may be wider or narrower than it was.
         crate::island_aside::placed();
     }
@@ -724,6 +723,7 @@ fn page_left() {
         state.rows = (0, 0);
         // And its look is told again: the new page knows none.
         state.look = Told::Nothing;
+        state.looks = look::Looks::default();
         if let Some(sensor) = state.sensor.as_mut() {
             sensor.cover(&[]);
         }
@@ -903,68 +903,6 @@ pub fn fullscreen(open: bool) {
     refresh();
 }
 
-/// Where what is behind the Island is read, in physical pixels, and the
-/// scale. Hidden, it is the surface's own place: nothing of the Island is
-/// there. Shown, it is a strip just under the surface, which the Island
-/// does not cover (its shadow falls there, and darkens a light window a
-/// little: not enough to change which ink is read).
-fn behind_rect(state: &State, shown: bool) -> Option<(Rect, f64)> {
-    let scale = state.area?.scale;
-    let (left, top, width, _) = state.frame?;
-    let (across, rows) = match (state.spans.first(), state.spans.last()) {
-        (Some(first), Some(last)) => ((first.0, last.1), state.rows),
-        // Nothing drawn yet: where the compact pill rests.
-        _ => (
-            (
-                left + width / 2 - px(100.0, scale),
-                left + width / 2 + px(100.0, scale),
-            ),
-            (top + px(16.0, scale), top + px(60.0, scale)),
-        ),
-    };
-    let rect = if shown {
-        let under = rows.1 + px(UNDER_GAP, scale);
-        Rect {
-            left: across.0,
-            top: under,
-            right: across.1,
-            bottom: under + px(UNDER_DEPTH, scale),
-        }
-    } else {
-        Rect {
-            left: across.0,
-            top: rows.0,
-            right: across.1,
-            bottom: rows.1,
-        }
-    };
-    Some((rect, scale))
-}
-
-/// Reads what is behind the Island and, if its look changed, tells the
-/// page. Returns whether it changed. `shown`: the window is on screen.
-fn look_again(shown: bool) -> bool {
-    let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
-        return false;
-    };
-    let look = crate::tone::look_behind(rect, scale, "island");
-    let Some(Some(app)) = with(|state| {
-        if state.look.look() == Some(look) {
-            return None;
-        }
-        state.look = Told::Waiting(look);
-        state.told = state.told.wrapping_add(1);
-        state.app.clone()
-    }) else {
-        return false;
-    };
-    info!(dark = look.dark, guard = look.guard, shown, "island: look");
-    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
-        warn!(%err, "island: the page was not told its look");
-    }
-    true
-}
-
 /// Tells the page the look it already has once more, for a show that is
 /// coming, and has the show wait for the page's word as for a new look.
 ///
@@ -1010,7 +948,7 @@ pub fn look_drawn() {
 /// changes, what is behind is read again.
 fn watch_behind() {
     let Some(Some((place, app))) = with(|state| {
-        let (place, _) = behind_rect(state, false)?;
+        let place = look::place(state)?;
         if let Some(watch) = state.behind.as_ref() {
             watch.set_place(place);
             return None;
@@ -1138,7 +1076,10 @@ fn refresh() {
         // Nothing is behind a window that is not there.
         drop(with(|state| state.behind.take()));
         // And what the page has drawn grows old from here on.
-        with(|state| state.look = state.look.hidden());
+        with(|state| {
+            state.look = state.look.hidden();
+            state.looks.hidden();
+        });
     }
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;

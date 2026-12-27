@@ -52,6 +52,7 @@ pub use self::jumplist::{JumpGroup, JumpItem, JumpList, JumpOpen};
 use self::names::Names;
 use self::shell::AppIndex;
 use self::windows::ProcessCache;
+pub use self::windows::is_minimized;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };

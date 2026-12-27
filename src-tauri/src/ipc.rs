@@ -394,7 +394,24 @@ pub struct IslandWay {
 /// whether that patch is mixed enough to need the guard fill. The page
 /// draws it and answers `island_look_drawn`; a show waits for that.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct IslandLook(pub GlassLook);
+pub struct IslandLook(pub IslandGlass);
+
+/// As [`GlassLook`], and where the Island's texts cover the name of a
+/// desktop icon behind them (`kaleo_core::island::look::Names`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandGlass {
+    pub dark: bool,
+    pub guard: u8,
+    #[specta(optional)]
+    pub help: u8,
+    /// Behind the closed pill.
+    #[specta(optional)]
+    pub backed: bool,
+    /// Behind the place it opens to.
+    #[specta(optional)]
+    pub backed_open: bool,
+}
 
 /// The Island lost the keyboard while its panel was open (a click
 /// elsewhere): the page closes the panel.
@@ -1719,6 +1736,13 @@ pub struct GlassLook {
     pub dark: bool,
     /// As [`WidgetLook`] has it.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+    /// ways: a page that echoes a look without it means none, and is not
+    /// refused (a refused `panelDrawn` left every panel a second late).
+    #[serde(default)]
+    #[specta(optional)]
+    pub help: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -1747,7 +1771,8 @@ pub struct SwitcherItem {
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
     /// Windows draws the window's live picture in the box left for it.
-    /// Otherwise (it is minimised) the box holds the icon, large.
+    /// Otherwise (it is minimised, and Windows has none) the box holds the
+    /// icon, large.
     pub picture: bool,
     /// That box, in DIP, in the window's own shape.
     pub width: u32,
@@ -1806,14 +1831,14 @@ pub struct SwitcherView {
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
 /// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-/// boxes for the windows' pictures.
+/// boxes for the windows' pictures, `page_ms` after it heard of it.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>, page_ms: u32) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height, boxes);
+    crate::switcher::drawn(seq, width, height, boxes, page_ms);
     #[cfg(not(windows))]
-    let _ = (seq, width, height, boxes);
+    let _ = (seq, width, height, boxes, page_ms);
 }
 
 /// The pointer moved on the switcher's card of window `id`, or pressed it
@@ -2322,6 +2347,14 @@ pub struct WidgetLook {
     /// How much of glass/guard's colour lies over the wallpaper, in percent;
     /// 0 is the style's own fill.
     pub guard: u8,
+    /// How strong the patch right behind its texts is, in percent
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    #[specta(optional)]
+    pub help: u8,
+    /// A desktop icon's name lies behind a text of it, and is covered there
+    /// (`kaleo_core::glass::names`).
+    #[specta(optional)]
+    pub backed: bool,
 }
 
 /// How the user's regional format counts the calendar.
@@ -7919,13 +7952,14 @@ pub struct PxRect {
 }
 
 /// One window in the previews: its tile, and where DWM draws its live
-/// thumbnail (the UI leaves that part clear; for a minimised window it
-/// shows the app's icon there instead).
+/// thumbnail (the UI leaves that part clear).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewTile {
     pub id: String,
     pub title: String,
+    /// It is minimised and Windows has no picture of it: the app's icon is
+    /// in the thumbnail's place.
     pub minimized: bool,
     pub frame: PxRect,
     pub thumb: PxRect,
@@ -8771,6 +8805,26 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// A panel's page echoes the look it drew in, and one without `help`
+    /// (the type says it is optional) is that look with none, not refused:
+    /// refused, `panelDrawn` never came and every panel showed a second
+    /// late (night run 51987494719).
+    #[test]
+    fn a_look_without_help_is_read_as_none() -> Result<(), serde_json::Error> {
+        let look: GlassLook = serde_json::from_str(r#"{"dark":true,"guard":40}"#)?;
+        assert_eq!(
+            look,
+            GlassLook {
+                dark: true,
+                guard: 40,
+                help: 0
+            }
+        );
+        let look: GlassLook = serde_json::from_str(r#"{"dark":false,"guard":0,"help":30}"#)?;
+        assert_eq!(look.help, 30);
+        Ok(())
+    }
 
     /// KD-063, the whole way: a settings file from a newer version, loaded,
     /// gives the page this view, and the page's own test

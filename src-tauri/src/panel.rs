@@ -1085,6 +1085,7 @@ impl Panels {
         self.last_look.unwrap_or_else(|| GlassLook {
             dark: crate::tone::current().is_dark(),
             guard: 0,
+            help: 0,
         })
     }
 

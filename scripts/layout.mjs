@@ -13,6 +13,8 @@
 // - A line trimmed to its capitals leaves room for tails where it is cut.
 // - A button looks different under the pointer, and again while it is
 //   pressed (KD-230).
+// - Over a desktop icon every text of a widget lies on one of its covers
+//   (KD-462, src/glass/cover.ts).
 //
 // Run by scripts/readable.mjs, on the same faces.
 
@@ -58,7 +60,7 @@ export async function crooked(lines, chrome, url) {
       const from = next;
       next += share;
       const part = faces.slice(from, from + share);
-      const read = await page(`readable.draw(${JSON.stringify(part.map(({ place, html, root }) => ({ place, html, root })))}, "desktop"); [readable.lay(), readable.signs()]`);
+      const read = await page(`readable.draw(${JSON.stringify(part.map(({ place, html, root }) => ({ place, html, root })))}, "desktop"); [readable.lay(), readable.signs(), readable.bare()]`);
       read[1].forEach((one, at) => {
         const { kind, component, place } = part[at];
         if (!one || SAYS.has(kind ?? component)) return;
@@ -68,6 +70,10 @@ export async function crooked(lines, chrome, url) {
         const places = signs.get(key);
         const thing = sign.split("-")[0];
         if (!places.has(thing)) places.set(thing, `${sign} at ${place}`);
+      });
+      read[2].forEach((words, at) => {
+        const { kind, component, place } = part[at];
+        for (const text of words) found.add(`cover: ${kind ?? component ?? "a page"} ${place}, "${text}" lies on no box, so a desktop icon's name would run through it`);
       });
       read[0].forEach(({ titled, faults }, at) => {
         const { kind, component, place } = part[at];
