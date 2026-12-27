@@ -2304,3 +2304,6 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-547 (S4, new, lane 4), 16 of them:** uneven air on three widgets' crisp panels, at every scale: To-dos S 7.2 px above, 4.7 below; Breathing M 6.6 and 9.0; Word of the day S 7.5 and 9.6. The same 16 stood in 3830225f's own run (161041961499). I had given my word for that head without reading its run. From now on no head without its Checks job.
 - One is the high contrast one known since 12:05, the check's.
 The Windows jobs go on.
+
+**12:30: KD-546's mend, [#524](https://github.com/ZemichaelX/kaleodock-app/pull/524) 06b3fba1 (lane 2), read and drawn from its built sheets, STILL FAILING in one place.** License window, widgets, Island and shelf: a quiet ground, words that read, clearly off beside a working button. Settings' accent button ("Keep" while busy) keeps its faded accent, 2.65 as drawn in Light: its own rule weighs the same and loads later. Back to lane 2. Its Checks job is still running.
+- KD-524: the test of a window that ends in the dock now runs in Prism too, all tones, four edges; right by reading, Windows decides on 52084858922.
