@@ -995,6 +995,17 @@ try {
             Stop-Dock $dock $run.Process
             $run = $null
         }
+        # On a dock of another size the widgets and the tray are zoomed, and
+        # their patches have to be where they are drawn.
+        Set-Wallpaper $wallpapers['flat-light']
+        foreach ($size in 'S', 'L') {
+            Edit-Settings { param($settings) $settings.dock.size = $size }
+            $run = Start-Styled 'clear' 'always'
+            Test-OtherSize "patch-size-$($size.ToLowerInvariant())" 'Light'
+            Stop-Dock $dock $run.Process
+            $run = $null
+        }
+        Edit-Settings { param($settings) $settings.dock.size = 'M' }
         # The other tone than the wallpaper's, picked by hand.
         Start-Neighbours
         try {

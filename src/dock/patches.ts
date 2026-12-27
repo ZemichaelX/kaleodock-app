@@ -6,6 +6,7 @@
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 import type { DockPatches, DockTextKind, DockTexts, PatchView } from "../ipc/bindings";
+import { zoomOf } from "./useWidgetDrag";
 import "./patches.css";
 
 export interface PatchCore {
@@ -40,22 +41,24 @@ interface Place {
 /**
  * Where `element` rests in `glass`, in CSS px. Not where it is drawn: the
  * dock slides, an icon grows and a tile is dragged, and what is behind the
- * resting place is what counts.
+ * resting place is what counts. An offset is in the element's own px, before
+ * its zoom.
  */
 function placeIn(glass: HTMLElement, element: HTMLElement): Place {
   let left = 0;
   let top = 0;
   for (let at: HTMLElement | null = element; at && at !== glass; at = at.offsetParent as HTMLElement | null) {
-    left += at.offsetLeft;
-    top += at.offsetTop;
+    left += at.offsetLeft * zoomOf(at);
+    top += at.offsetTop * zoomOf(at);
     const over = at.offsetParent;
     // An offset is from inside the border.
     if (over && over !== glass) {
-      left += over.clientLeft;
-      top += over.clientTop;
+      left += over.clientLeft * zoomOf(over);
+      top += over.clientTop * zoomOf(over);
     }
   }
-  return { left, top, width: element.offsetWidth, height: element.offsetHeight };
+  const zoom = zoomOf(element);
+  return { left, top, width: element.offsetWidth * zoom, height: element.offsetHeight * zoom };
 }
 
 const same = (one: Place | undefined, other: Place) =>
