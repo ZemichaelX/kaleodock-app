@@ -404,6 +404,12 @@ impl Kept {
         self.open
     }
 
+    /// A window is behind the place it opens to.
+    #[must_use]
+    pub fn is_over_window(&self) -> bool {
+        self.under.is_some()
+    }
+
     /// It begins to open, in the tone it shows.
     pub fn opens(&mut self) {
         self.open = true;
