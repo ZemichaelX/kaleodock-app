@@ -114,6 +114,8 @@ param(
     [switch]$LoneDialog,
     # KD-570: no second shape inside the Island over the desktop's icons.
     [switch]$IslandShape,
+    # KD-462: the same for every widget in S, M and L.
+    [switch]$WidgetIcons,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -1532,6 +1534,22 @@ function Get-IslandPlace {
     [Drawing.Rectangle]::FromLTRB([int]$said.Groups[1].Value, [int]$said.Groups[3].Value, [int]$said.Groups[2].Value, [int]$said.Groups[4].Value)
 }
 function Get-IslandSaid { "$([regex]::Matches((Read-LogSince $script:startedAt), 'dark=\w+ guard=\d+ help=\d+ shown=\w+ open=\w+ names=\w+ names_open=\w+') | Select-Object -Last 1)" }
+# What Bars.Through says of one glass, by pictures of its place alone. First
+# the same over the bare desk twice: what moves in it by itself is no cover.
+function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]$Radius) {
+    $near = [int](2 * $script:scale)
+    $reach = [int](8 * $script:scale)
+    $still = [KaleoCi.Bars]::Through($Bare[1], $BareWithout, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach)
+    if ($still[2] -gt 6) { throw "it isn't itself twice over the bare desk: $($still[2]) pixels on an edge" }
+    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach)
+    if ($is[9] -lt 60) { throw "an icon lies behind only $($is[9]) of its pixels" }
+    [pscustomobject]@{
+        Edge = [int]$is[2]
+        At = $(if ($is[2]) { ", from $($Place.Left + $is[3]),$($Place.Top + $is[4]) to $($Place.Left + $is[5]),$($Place.Top + $is[6])" })
+        Covered = $(if ($is[7] -ge 60) { [Math]::Round(100 * $is[8] / $is[7], 1) })
+        Clearest = [int][Math]::Round(100 * $is[1])
+    }
+}
 function Test-IslandShape {
     $kinds = [ordered]@{ closed = { Send-PointerAside }; hovered = { Open-IslandHover }; open = { Open-Island } }
     $judged = 0
@@ -1548,8 +1566,7 @@ function Test-IslandShape {
                 [KaleoCi.Walls]::Set($script:own.$wall, 4)
                 foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                 Switch-DeskIcons $true
-                if ($what -eq 'names') { Write-Host "  $([KaleoCi.LookDesk]::SetOut((Get-Icons), $rowAt - [int](30 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons set out higher" }
-                else { [void](Set-IconsOut) }
+                [void](Set-IconsOut)
                 Start-LookDock
                 Start-Sleep -Seconds 6
                 Send-PointerAside
@@ -1557,7 +1574,9 @@ function Test-IslandShape {
                 $said = @{}
                 foreach ($pass in 'bare-1', 'icons', 'bare-2') {
                     Switch-DeskIcons ($pass -eq 'icons')
-                    Start-Sleep -Seconds 3
+                    # Shown again, Windows has them on its grid.
+                    if ($pass -eq 'icons' -and $what -eq 'names') { Write-Host "  $([KaleoCi.LookDesk]::SetOut((Get-Icons), $rowAt - [int](30 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons set out higher" }
+                    Start-Sleep -Seconds 4
                     foreach ($kind in $kinds.Keys) {
                         $name = "$script:state-$kind$(if ($pass -ne 'icons') { "-$pass" })"
                         try {
@@ -1587,15 +1606,15 @@ function Test-IslandShape {
                         if (@($bare | Where-Object Length -ne $with.Length).Count) { throw 'it is not as large over the bare desk as over the icons' }
                         $flag = if ($kind -eq 'closed') { 'names' } else { 'names_open' }
                         if ("$($said["$kind bare-1"]) $($said["$kind bare-2"])" -match "\b$flag=true") { throw "it covers icons that aren't there: $($said["$kind bare-1"])" }
-                        $is = [KaleoCi.Bars]::Through($with, (Get-Bytes "$script:state-icons-alone" $place), $bare, (Get-Bytes "$script:state-bare-1-alone" $place), $place.Width, $place.Height, [int][Math]::Min($place.Height / 2, 36 * $script:scale), [int](2 * $script:scale), [int](8 * $script:scale))
+                        $radius = [int][Math]::Min($place.Height / 2, 36 * $script:scale)
+                        $is = Get-Shape $with (Get-Bytes "$script:state-icons-alone" $place) $bare (Get-Bytes "$script:state-bare-1-alone" $place) $place $radius
                         Write-Host "    ${name}: $($place.Width) x $($place.Height), its look over the icons $($said["$kind icons"]), over the bare desk $($said["$kind bare-1"])"
-                        if ($is[9] -lt 60 -or $is[7] -lt 60) { throw "too little of it to tell by: an icon behind $($is[9]) of its pixels, $($is[7]) away from what it draws" }
                         $judged++
-                        $line = "ISLAND EDGE ${name}: $($is[2]) pixels on a hard edge inside it$(if ($is[2]) { ", from $($place.Left + $is[3]),$($place.Top + $is[4]) to $($place.Left + $is[5]),$($place.Top + $is[6])" }) (at most 12, KD-570)"
-                        if ($is[2] -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
-                        $share = [Math]::Round(100 * $is[8] / $is[7], 1)
-                        $line = "ISLAND CLEAR ${name}: $share % of its ground beside its texts is covered (at most 5); at its clearest $([Math]::Round(100 * $is[1])) % of an icon shows through (KD-570)"
-                        if ($share -gt 5) { Write-Wrong $line } else { Write-Host "  $line" }
+                        $line = "ISLAND EDGE ${name}: $($is.Edge) pixels on a hard edge inside it$($is.At) (at most 12, KD-570)"
+                        if ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
+                        if ($null -eq $is.Covered) { Write-Host "    ISLAND CLEAR ${name}: hardly any of its ground is further than 8 px from what it draws, so the edge alone judges"; continue }
+                        $line = "ISLAND CLEAR ${name}: $($is.Covered) % of its ground beside its texts is covered (at most 5); at its clearest $($is.Clearest) % of an icon shows through (KD-570)"
+                        if ($is.Covered -gt 5) { Write-Wrong $line } else { Write-Host "  $line" }
                     } catch { Write-NotJudged "${name}: $_ (KD-570)" }
                 }
             } catch { Write-NotJudged "${script:state}: $_ (KD-570)" }
@@ -1608,6 +1627,86 @@ function Test-IslandShape {
     }
     [void](Set-IconsOut)
     Write-Host "ISLAND SHAPE: $judged of $cells cells were judged."
+}
+# KD-462: every widget in S, M and L over a desk full of icons, on Auto. Its
+# texts read, a name behind one stands out at most 1.3 to 1, and what covers
+# the icons lies at the texts alone, without a hard edge (as KD-570).
+function Test-WidgetIcons {
+    $title = 'Kaleo Dock widgets'
+    $judged = 0
+    $of = 0
+    $bad = [ordered]@{ edge = 0; covered = 0; behind = 0 }
+    foreach ($wall in 'light', 'dark') {
+        $script:state = "widget-icons-$wall"
+        Write-Host "::group::$script:state"
+        foreach ($page in @('three', 0, 3), @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
+            $size, $from, $many = $page
+            $name = "$script:state-$size$(if ($size -in 'M', 'L') { "-$($from / $many + 1)" })"
+            try {
+                [KaleoCi.Walls]::Set($script:own.$wall, 4)
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $true
+                Set-StartSettings 'auto'
+                if ($size -eq 'three') {
+                    # As the owner may have them: three, in the full desk.
+                    $dip = $WidgetDips['M']
+                    Set-Widgets @(
+                        [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 480; y = 180 }
+                        [pscustomobject]@{ id = 2; kind = 'clock'; size = 'M'; x = 480; y = 180 + $dip[1] + 16 }
+                        [pscustomobject]@{ id = 3; kind = 'memory'; size = 'M'; x = 480 + $dip[0] + 16; y = 180 }
+                    )
+                } else {
+                    $dip = $WidgetDips[$size]
+                    $across = if ($size -eq 'S') { 8 } else { 4 }
+                    $kinds = $WidgetKinds[$from..($from + $many - 1)]
+                    Set-Widgets (0..($kinds.Count - 1) | ForEach-Object {
+                            [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + ($dip[0] + 16) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
+                        })
+                }
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                Send-PointerAside
+                if ($size -eq 'three') { Start-Sleep -Seconds 2; Save-Picture $name; continue }
+                $of += $kinds.Count
+                # The Island lies over the widgets in the top row.
+                [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                do { $faces = @(Get-Faces $title); $count = $faces.Count; Start-Sleep -Milliseconds 700 } while ($watch.Elapsed.TotalSeconds -lt 12 -or @(Get-Faces $title).Count -ne $count -and $watch.Elapsed.TotalSeconds -lt 25)
+                Save-Picture $name
+                Save-Without "$name-alone" @($title)
+                Switch-DeskIcons $false
+                Start-Sleep -Seconds 4
+                Save-Picture "$name-bare"
+                Start-Sleep -Milliseconds 1100
+                Save-Picture "$name-bare-b"
+                Save-Without "$name-bare-alone" @($title)
+                $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+                $there, $away, $bare, $again, $desk = foreach ($one in $name, "$name-alone", "$name-bare", "$name-bare-b", "$name-bare-alone") { , (Get-Whole $one) }
+                foreach ($item in (Read-Settings).widgets.items) {
+                    $place = [Drawing.Rectangle]::new([int]($item.x * $script:scale), [int]($item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
+                    $its = @($faces | Where-Object { $_.Left -ge $place.Left - 2 -and $_.Top -ge $place.Top - 2 -and $_.Right -le $place.Right + 2 -and $_.Bottom -le $place.Bottom + 2 })
+                    try {
+                        $is = Get-Shape (Get-Cut $there $wide $place) (Get-Cut $away $wide $place) ([byte[][]]@((Get-Cut $bare $wide $place), (Get-Cut $again $wide $place))) (Get-Cut $desk $wide $place) $place ([int](28 * $script:scale))
+                        $judged++
+                        $loud = @($its | Where-Object Kind -eq 'Text' | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
+                        $faults = @()
+                        if ($is.Edge -gt 12) { $faults += 'edge' }
+                        if ($is.Covered -gt 5) { $faults += 'covered' }
+                        if ($loud.Count -and $loud[0].Stands -gt 1.3) { $faults += 'behind' }
+                        foreach ($one in $faults) { $bad[$one]++ }
+                        $line = "WIDGET ICONS $name, $($item.kind): $($is.Edge) pixels on a hard edge$($is.At) (at most 12), $(if ($null -eq $is.Covered) { 'no ground' } else { "$($is.Covered) % of its ground" }) beside its texts covered (at most 5)$(if ($loud.Count) { ", what stands out most behind a text $($loud[0].Stands), at '$($loud[0].Name)' (at most 1.3)" }); at its clearest $($is.Clearest) % of an icon shows through (KD-462)"
+                        if ($faults.Count) { Write-Wrong $line } else { Write-Host "  $line" }
+                    } catch { Write-NotJudged "$name, $($item.kind): $_ (KD-462)" }
+                    if ($its.Count) { Write-Faces "$name, $($item.kind)" $its $name "$name-alone" }
+                    elseif ($item.kind -ne 'analogClock') { Write-NotJudged "$name, $($item.kind): it tells Windows of no text" }
+                }
+            } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+            finally { Reset-Dock }
+        }
+        Write-Host '::endgroup::'
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "WIDGET ICONS: $judged of $of widgets were judged; with a hard edge $($bad.edge), covered beside their texts $($bad.covered), an icon's name standing out behind a text $($bad.behind)."
 }
 function Test-LoneDialog {
     $script:state = 'lone-dialog'
@@ -6272,7 +6371,7 @@ try {
     $script:own = @{ light = Copy-Wallpaper 'desktop' 'own-light'; dark = Copy-Wallpaper 'night' 'own-dark' }
     # 105 leave the right third to the widgets, 150 fill it. The desk holds
     # 160 with the programs' own icons: what is over lies in a heap.
-    New-DeskFiles $(if ($OverIcons) { 150 } else { 105 })
+    New-DeskFiles $(if ($OverIcons -or $WidgetIcons) { 150 } else { 105 })
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     if (-not ($SceneTones -or $EditDock)) { Set-SecondKeyboard }
@@ -6309,6 +6408,8 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($WidgetIcons) {
+        Test-WidgetIcons
     } elseif ($IslandShape) {
         Test-IslandShape
     } elseif ($LoneDialog) {

@@ -123,6 +123,25 @@ namespace KaleoCi
             return middle;
         }
 
+        // Pixels to the nearest 0, a step in any direction being one.
+        static void Spread(int[] far, int wide, int high)
+        {
+            for (int y = 0; y < high; y++)
+                for (int x = 0; x < wide; x++)
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = x + (d == 0 ? -1 : d - 2), ny = y - (d == 0 ? 0 : 1);
+                        if (nx >= 0 && nx < wide && ny >= 0) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
+                    }
+            for (int y = high - 1; y >= 0; y--)
+                for (int x = wide - 1; x >= 0; x--)
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int nx = x + (d == 0 ? 1 : d - 2), ny = y + (d == 0 ? 0 : 1);
+                        if (nx >= 0 && nx < wide && ny < high) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
+                    }
+        }
+
         /// <summary>
         /// How much of what lies behind a glass shows through it, pixel by
         /// pixel (KD-570). Four pictures of one place: the glass over icons,
@@ -139,36 +158,32 @@ namespace KaleoCi
         {
             int all = wide * high;
             var middle = new int[3];
-            var one = new int[all];
+            // The glass itself, just inside its upper and lower rim: open, the
+            // Island's own tiles cover more than half of it.
             for (int c = 0; c < 3; c++)
             {
-                for (int i = 0; i < all; i++) one[i] = bareWith[0][i * 4 + c] - bareWithout[i * 4 + c];
-                Array.Sort(one);
-                middle[c] = one[all / 2];
+                var one = new List<int>();
+                foreach (int row in new[] { 4, 5, 6, high - 7, high - 6, high - 5 })
+                    for (int x = radius; x < wide - radius; x++) one.Add(bareWith[0][(row * wide + x) * 4 + c] - bareWithout[(row * wide + x) * 4 + c]);
+                one.Sort();
+                middle[c] = one[one.Count / 2];
             }
             var far = new int[all];
+            var still = new int[all];
             for (int i = 0; i < all; i++)
             {
-                far[i] = 1 << 20;
+                far[i] = still[i] = 1 << 20;
                 foreach (var shot in bareWith)
                     for (int c = 0; c < 3; c++)
-                        if (Math.Abs(shot[i * 4 + c] - bareWithout[i * 4 + c] - middle[c]) > 14) far[i] = 0;
+                        if (Math.Abs(shot[i * 4 + c] - bareWithout[i * 4 + c] - middle[c]) > 14) far[i] = Math.Min(far[i], 0);
+                still[i] = far[i];
+                // The song's bars and a clock move: 8 more round those.
+                foreach (var shot in bareWith)
+                    for (int c = 0; c < 3; c++)
+                        if (Math.Abs(shot[i * 4 + c] - bareWith[0][i * 4 + c]) > 6) far[i] = -8;
             }
-            // Pixels to what is drawn, a step in any direction being one.
-            for (int y = 0; y < high; y++)
-                for (int x = 0; x < wide; x++)
-                    for (int d = 0; d < 4; d++)
-                    {
-                        int nx = x + (d == 0 ? -1 : d - 2), ny = y - (d == 0 ? 0 : 1);
-                        if (nx >= 0 && nx < wide && ny >= 0) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
-                    }
-            for (int y = high - 1; y >= 0; y--)
-                for (int x = wide - 1; x >= 0; x--)
-                    for (int d = 0; d < 4; d++)
-                    {
-                        int nx = x + (d == 0 ? 1 : d - 2), ny = y + (d == 0 ? 0 : 1);
-                        if (nx >= 0 && nx < wide && ny < high) far[y * wide + x] = Math.Min(far[y * wide + x], far[ny * wide + nx] + 1);
-                    }
+            Spread(far, wide, high);
+            Spread(still, wide, high);
             // Through: an icon behind, how much of it shows. Off: the bare desk
             // behind, how far the glass is from itself over the bare desk.
             var through = new double[all];
@@ -213,7 +228,7 @@ namespace KaleoCi
                             for (int c = 0; c < 3; c++) edge |= Math.Abs(off[a][c] - off[b][c]) >= 9;
                     }
                     if (edge) { hard++; left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x); bottom = Math.Max(bottom, y); }
-                    if (far[i] <= reach) continue;
+                    if (still[i] <= reach) continue;
                     if (!double.IsNaN(through[i])) { beyond++; if (through[i] < 0.75 * best) covered++; }
                     else if (off[i] != null) { beyond++; if (Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8) covered++; }
                 }
