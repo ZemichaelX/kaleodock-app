@@ -2988,3 +2988,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-585 (hero scrolled off at the pick): red in 6 of 8, mend green 8 of 8 on its branch.
 - **KD-598 (S3, Site Builder):** ink written without its picture: when the file never comes (CSS, after 12 s, 1.00 to 1, and it stays), and in a tab that was given a frame while hidden.
 - A tab hidden the normal way while the Scene changes: 16 of 16. The fault put back: red in both modes.
+
+**22:45: the PC round changed to what the core chat may do on the owner's PC:** File Explorer as the only test window, typing and right-clicks in Kaleo's own windows only, no scale change, a song only if one is paused already and can't be heard. So NOT JUDGED there tonight unless there is a light window or a song: the start and the Island over a light window, play and pause. The way back is 9c595397 with its size and digest, not aae92bc8. Site: KD-597 and KD-585 in one PR, KD-598 in it if small, checks green by 08:00 on the 28th if possible.
