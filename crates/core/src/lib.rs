@@ -29,6 +29,7 @@ pub mod edit;
 pub mod end_task;
 pub mod fault;
 pub mod feedback;
+pub mod first_install;
 pub mod flyout;
 pub mod found;
 pub mod glass;
