@@ -99,6 +99,9 @@ param(
     # tone over wallpapers and windows, and the dock and the closed Island
     # over a light and a dark window in Prism, Frost and Solid.
     [switch]$RestTexts,
+    # KD-548: the picked blue in Settings and Alt+Tab in every Scene, and
+    # Settings' Wallpapers page of the installed app.
+    [switch]$SceneBlue,
     # Only how Windows' bar and the dock change places: the first start after
     # the install, six starts over a full-size window on Never, and starts
     # with the pointer resting on Windows' Start (KD-532, KD-538).
@@ -146,6 +149,21 @@ public static class LookDesk {
     // SPI_SETDESKWALLPAPER, saved and told to every window, as Settings does.
     public static bool Wallpaper(string file) { return SetParameter(0x0014, 0, file, 3); }
     [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr first, IntPtr second);
+
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc proc, IntPtr data);
+    // How many letters stand in a window's field for writing, -1 when it has
+    // none. The number only, never the words.
+    public static int Letters(IntPtr hwnd) {
+        int most = -1;
+        EnumChildWindows(hwnd, (child, data) => {
+            var name = new StringBuilder(128);
+            GetClassNameW(child, name, 128);
+            UIntPtr count;
+            if (name.ToString().IndexOf("Edit", StringComparison.OrdinalIgnoreCase) >= 0 && SendNumbers(child, 0x000E, UIntPtr.Zero, IntPtr.Zero, 2, 1000, out count) != IntPtr.Zero) most = Math.Max(most, (int)count.ToUInt32());
+            return true;
+        }, IntPtr.Zero);
+        return most;
+    }
 
     // The windows Alt+Tab would list, Kaleo's own and the shell's left out:
     // the handle, the process and the title's length, never the title.
@@ -2711,6 +2729,12 @@ function Get-FilmFrames($Film, [string]$Of) {
 # last one and none here, with a stroke or two in it.
 function Get-LetterCuts($Pixels, [int]$Wide, $Before, $Last, $Cuts) {
     foreach ($cut in $Cuts) {
+        # By its middle: a grey icon has a colour only round it, the glass's
+        # (Terminal over a blue wallpaper, run 52089373392).
+        $w = [int](($cut.Right - $cut.Left) / 3)
+        $h = [int](($cut.Bottom - $cut.Top) / 3)
+        $middle = @{ Left = $cut.Left + $w; Right = $cut.Right - $w; Top = $cut.Top + $h; Bottom = $cut.Bottom - $h }
+        if ([KaleoCi.Bars]::Colourful((Get-Cut $Last $Wide $middle)) -lt 20) { continue }
         $has = [KaleoCi.Bars]::Colourful((Get-Cut $Last $Wide $cut))
         if ($has -lt 8) { continue }
         $part = Get-Cut $Pixels $Wide $cut
@@ -3435,11 +3459,10 @@ function Test-LetterLands {
     try {
         $note = $script:windows | Where-Object { [KaleoCi.LookDesk]::TitleOf($_) -match 'Notepad$' } | Select-Object -First 1
         if (-not $note) { throw 'no Notepad on the desk' }
-        $text = {
-            $fields = [Windows.Automation.OrCondition]::new(@([Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit | ForEach-Object { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $_) }))
-            $field = [Windows.Automation.AutomationElement]::FromHandle($note).FindFirst([Windows.Automation.TreeScope]::Descendants, $fields)
-            if (-not $field) { throw 'Notepad tells of no page' }
-            $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
+        $count = {
+            $is = [KaleoCi.LookDesk]::Letters($note)
+            if ($is -lt 0) { throw 'Notepad has no field that tells its letters' }
+            $is
         }
         foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
         [void][KaleoCi.Native]::ShowWindow($note, 9)
@@ -3455,7 +3478,7 @@ function Test-LetterLands {
                 Send-Click 1450 480
                 Start-Sleep -Milliseconds 500
                 if ([KaleoCi.Native]::GetForegroundWindow() -ne $note) { throw 'Notepad did not come to the front' }
-                $was = & $text
+                $was = & $count
                 $at = (Read-Settings).widgets.items[0]
                 [void](Open-ContextMenu ([int](($at.x + 9) * $script:scale)) ([int](($at.y + 9) * $script:scale)))
                 $row = Wait-MenuRow $next
@@ -3464,11 +3487,10 @@ function Test-LetterLands {
                 [KaleoCi.LookDesk]::Key(0x4B, $false)
                 [KaleoCi.LookDesk]::Key(0x4B, $true)
                 Start-Sleep -Milliseconds 700
-                $now = & $text
+                $more = (& $count) - $was
                 Save-Picture $name
                 if ((Read-Settings).widgets.items[0].size -ne $next.Substring(0, 1)) { throw "the widget did not become $next" }
-                $more = $now.Length - $was.Length
-                if ($more -eq 1 -and ($now -split 'k').Count -eq ($was -split 'k').Count + 1) { Write-Host "  LETTER LANDS ${name}: right, the letter is in Notepad" }
+                if ($more -eq 1) { Write-Host "  LETTER LANDS ${name}: right, the letter is in Notepad" }
                 else { Write-Wrong "LETTER LANDS ${name}: the letter is not in Notepad ($more letters more, in front: $([KaleoCi.LookDesk]::TitleOf([KaleoCi.Native]::GetForegroundWindow()))) (KD-542)" }
             } catch { Write-NotJudged "${name}: $_ (KD-542)"; Send-Escape }
         }
@@ -3804,6 +3826,79 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at, and $settled more pages of Settings."
+}
+# KD-548: words on the Scene's own colour, picked ones in Settings and the
+# picked card of Alt+Tab, in every Scene. With the installed app, not the
+# bench: its Wallpapers page has its small pictures only there.
+function Test-SceneBlue([string]$Tones = 'light,dark') {
+    $settings = 'Kaleo Dock settings'
+    $switcher = 'Kaleo Dock switcher'
+    $shown = { param($Title) $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) }
+    $click = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Send-PointerAside; Start-Sleep -Milliseconds 1500 }
+    $page = { param($Name) $row = Get-Faces $settings | Where-Object Name -eq $Name | Sort-Object Left | Select-Object -First 1; if (-not $row) { throw "Settings has no page $Name" }; & $click $row; $row }
+    $cells = 0
+    foreach ($tone in $Tones -split ',') {
+        $script:state = "scene-blue-$tone"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            Edit-Settings {
+                param($settings)
+                $settings.dock.hide = 'never'
+                $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+            }
+            [KaleoCi.Walls]::Set($script:own[$tone], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Start-Sleep -Seconds 4
+            foreach ($scene in $Numbers.Keys) {
+                $name = "$script:state-$scene"
+                try {
+                    if ($scene -ne 'desktop') { Switch-Scene $scene }
+                    [KaleoCi.LookDesk]::Key(0x12, $false); [KaleoCi.LookDesk]::Key(0x09, $false); [KaleoCi.LookDesk]::Key(0x09, $true)
+                    Wait-Until -TimeoutMs 10000 -What $switcher -Condition { & $shown $switcher } | Out-Null
+                    Start-Sleep -Milliseconds 700
+                    $cards = @(Get-Faces $switcher)
+                    Save-Picture "$name-alt-tab"
+                    foreach ($key in 0x1B, 0x12) { [KaleoCi.LookDesk]::Key($key, $false); [KaleoCi.LookDesk]::Key($key, $true) }
+                    Wait-Until -TimeoutMs 10000 -What "$switcher gone" -Condition { -not (& $shown $switcher) } | Out-Null
+                    $at = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $at.X $at.Y)
+                    Invoke-MenuItem 'Settings'
+                    Wait-Until -TimeoutMs 10000 -What $settings -Condition { & $shown $settings } | Out-Null
+                    Start-Sleep -Seconds 1
+                    $row = & $page 'Dock'
+                    $dock = @(Get-Faces $settings | Where-Object { $_.Left -gt $row.Right })
+                    Save-Picture "$name-settings-dock"
+                    if ($scene -in 'desktop', 'night') {
+                        $row = & $page 'Wallpapers'
+                        Start-Sleep -Seconds 2
+                        Save-Picture "$name-settings-wallpapers"
+                        $other = Get-Faces $settings | Where-Object { $_.Name -eq 'Chill' -and $_.Left -gt $row.Right } | Sort-Object Top | Select-Object -First 1
+                        if ($other) { & $click $other; Start-Sleep -Seconds 2; Save-Picture "$name-settings-wallpapers-chill" } else { Write-NotJudged "${name}: the Wallpapers page tells of no tab Chill" }
+                    }
+                    [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.Native]::FindWindowW([NullString]::Value, $settings), 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+                    Wait-Until -TimeoutMs 10000 -What "$settings gone" -Condition { -not (& $shown $settings) } | Out-Null
+                    Start-Sleep -Milliseconds 700
+                    Save-Picture "$name-without"
+                    Write-Faces "$name-alt-tab" $cards "$name-alt-tab" "$name-without"
+                    Write-Faces "$name-settings-dock" $dock "$name-settings-dock" "$name-without"
+                    $cells++
+                } catch {
+                    Write-NotJudged "${name}: $_ (KD-548)"
+                    [KaleoCi.LookDesk]::Key(0x12, $true)
+                    Send-Escape
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            [KaleoCi.LookDesk]::Key(0x12, $true)
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "SCENE BLUE: $cells of $(8 * @($Tones -split ',').Count) Scenes were looked at, Settings' Dock page and Alt+Tab."
 }
 # The installer's own window, the first thing of Kaleo's that a buyer sees, in
 # Windows' light and dark mode: its first page, and once all the way.
@@ -4748,6 +4843,8 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($SceneBlue) {
+        Test-SceneBlue
     } elseif ($RestTexts) {
         Test-RestTexts
         Test-GlassOverWindows
