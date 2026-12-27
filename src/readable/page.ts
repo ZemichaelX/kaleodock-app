@@ -43,7 +43,7 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][]; help: (percent: number, tone: "light" | "dark", crisp: boolean) => void; air: () => { seen: number; faults: string[] }[]; arrives: (picture: string) => Promise<{ words: string; share: number }[][]> };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][]; help: (percent: number, tone: "light" | "dark", crisp: boolean) => void; air: () => { seen: number; faults: string[] }[]; arrives: (picture: string) => Promise<{ words: string; share: number }[][]>; coloured: () => string[][] };
   }
 }
 
@@ -229,8 +229,10 @@ function bare(): string[][] {
 }
 
 /** The hardest ground for each tone, and the lines of each face on it. */
+/** So far apart the parts of a colour are in one that isn't a plain ink (Text::in_colour). */
+const COLOURED = 24;
 const HARD = { light: [0, 0, 0], dark: [255, 255, 255] } as const;
-let shown: { tone: "light" | "dark"; lines: { words: string; left: number; top: number; right: number; bottom: number }[][] } = { tone: "light", lines: [] };
+let shown: { tone: "light" | "dark"; coloured: string[][]; lines: { words: string; left: number; top: number; right: number; bottom: number }[][] } = { tone: "light", coloured: [], lines: [] };
 
 /** Every widget as it is with `percent` help behind its texts (`crisp`: panels, as for a tone picked by hand; else the soft patches of Auto), without glass and letters: only the help is left to see. */
 function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
@@ -244,6 +246,10 @@ function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
   }
   shown = {
     tone,
+    coloured: drawn.map((face) => texts(face).flatMap(({ words, ink, pictured, ground }) => {
+      const [red, green, blue] = ink;
+      return !pictured && ground[3] < 0.5 && Math.max(red, green, blue) - Math.min(red, green, blue) > COLOURED ? [words] : [];
+    })),
     lines: drawn.map((face) => {
       const own = face.getBoundingClientRect();
       // Words that go on where they are cut off have nothing to be read there,
@@ -312,6 +318,14 @@ async function arrives(picture: string) {
   });
 }
 
+/**
+ * The words of each widget that kept a colour of their own under the help of
+ * `help`. The core reckons every word there in the full ink
+ * (glass/readable.rs, Pair::in_full_ink), but for one on a ground of its own:
+ * a green one it took for read stood there bare (KD-613).
+ */
+const coloured = () => shown.coloured;
+
 /** The air on the panels of each widget. */
 function air() {
   return drawn.map((face) => {
@@ -326,4 +340,4 @@ function air() {
   });
 }
 
-window.readable = { draw, read, stand, lay, signs, bare, help, arrives, air };
+window.readable = { draw, read, stand, lay, signs, bare, help, arrives, coloured, air };

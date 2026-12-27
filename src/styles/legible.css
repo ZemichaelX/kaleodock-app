@@ -310,8 +310,11 @@
   background: linear-gradient(var(--kd-accent-soft), var(--kd-accent-soft)) var(--kd-fill-well);
 }
 
-/* A coloured word has the ink: what it says is in its sign or its letters too. */
-[data-patched][data-panels]
+/* A coloured word has the ink: what it says is in its sign or its letters too.
+   On Auto as on a panel, for the core reckons every word of a surface with
+   help in the ink: a green one it took for read stood there with 3.0 to 1
+   (KD-613). */
+[data-patched][data-patched]
   :is(
     .kd-on-verdict,
     .kd-on-moved,

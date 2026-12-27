@@ -32,6 +32,11 @@ export async function helped(lines, folder, url) {
         await page(`readable.draw(${JSON.stringify(part.map(({ place, html, root }) => ({ place, html, root })))}, "desktop")`);
         for (const [tone, crisp] of [["light", true], ["dark", true], ["light", false], ["dark", false]]) {
           await page(`readable.help(${String(ASKED)}, "${tone}", ${String(crisp)})`);
+          // Only on Auto: a panel's colours are mixed with the ink for it.
+          for (const [at, words] of crisp ? [] : (await page("readable.coloured()")).entries()) {
+            const { kind, component, place } = part[at];
+            for (const word of words) found.add(`${kind ?? component} ${place}, "${word.slice(0, 30)}", ${tone}: in a colour of its own where it has help, and the core reckons it in the full ink`);
+          }
           const read = await page(`readable.arrives("${await page.shot()}")`);
           read.forEach((texts, at) => {
             const { kind, component, place } = part[at];
