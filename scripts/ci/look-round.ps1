@@ -2723,6 +2723,13 @@ function Get-LetterCuts($Pixels, [int]$Wide, $Before, $Last, $Cuts) {
 # KD-515 and KD-527: the very first start after an install and the very first
 # Edit dock, on a machine that never ran Kaleo, both filmed, and each once
 # more. A buyer sees these two before anything else.
+# A light window's page is nearly as light as Windows' own light bar: they
+# are told apart by the middle colour, 5 of 255.
+function Test-SameGround($One, $Other) {
+    $a = [KaleoCi.Bars]::Ground($One)
+    $b = [KaleoCi.Bars]::Ground($Other)
+    ((0..2 | ForEach-Object { [Math]::Abs($a[$_] - $b[$_]) }) | Measure-Object -Maximum).Maximum -le 5
+}
 # From when to when Windows' bar and the dock are both drawn at a start: the
 # first by the corner left of the dock, the second by Start's own place.
 # Gives the ms of the first frame without Windows' bar.
@@ -2740,7 +2747,7 @@ function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep,
     }
     # As it was before the dock, and not as it ends up: a window that grows down
     # behind the dock for a moment is neither (run 52088720938).
-    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 -and [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $Before $Wide $corner)) -lt 50 })
+    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 -and (Test-SameGround (Get-Cut $_.Pixels $Wide $corner) (Get-Cut $Before $Wide $corner)) })
     $both = @($bar | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $its), (Get-Cut $Before $Wide $its)) -ge 8 })
     $gone = if ($bar.Count) { ($Frames | Where-Object { $_.Ms -gt $bar[$bar.Count - 1].Ms } | Select-Object -First 1).Ms } else { 0 }
     if (-not $both.Count) { Write-Host "  BOTH BARS ${Name}: never at once" }
@@ -2767,7 +2774,7 @@ function Write-BarGaps([string]$Name, $Before, $Early, [double]$First, $Frames, 
     $looks = @(foreach ($one in $all) {
         $foot = Get-Cut $one.Pixels $Wide $corner
         $other = [KaleoCi.Bars]::Unlike($foot, (Get-Cut $last $Wide $corner)) -ge 50
-        $windows = $other -and [KaleoCi.Bars]::Unlike($foot, (Get-Cut $Before $Wide $corner)) -lt 50
+        $windows = $other -and (Test-SameGround $foot (Get-Cut $Before $Wide $corner))
         $ours = $one.Ms -ge 0 -and [KaleoCi.Bars]::Colourful((Get-Cut $one.Pixels $Wide $its)) -ge $has / 2
         [pscustomobject]@{ Ms = $one.Ms; Windows = $windows; Ours = $ours; Page = $other -and -not $windows }
     })
