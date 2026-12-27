@@ -293,9 +293,11 @@ function Test-NoButton([string]$Case, $Scene, [string]$Color, [string[]]$More = 
 }
 # A window with nothing to be seen where the Island stands: the Island has to
 # stay as on the desktop, 30 % glass at most. $File and $More start it.
-function Test-SeeThrough([string]$Case, [string]$File, [string[]]$More, [string]$Title) {
+# -Under: then a light window comes under it and goes again. The one on top
+# must not hide that.
+function Test-SeeThrough([string]$Case, [string]$File, [string[]]$More, [string]$Title, [switch]$Under) {
     Write-Host "  -- $Case"
-    $over = $null
+    $over = $null; $light = $null
     try {
         Set-ScenePicture $scenes[1]
         $before = Wait-Look { param($look) $look.Guard -le 30 }
@@ -314,10 +316,20 @@ function Test-SeeThrough([string]$Case, [string]$File, [string[]]$More, [string]
         } else {
             Save-Place "4-$($Case -replace '[^a-z]+', '-')"
             Assert (@($looks | Where-Object { $_.Guard -gt 30 -or $_.Dark -ne $before.Dark }).Count -eq 0) "$Case`: the Island stays as on the desktop ($(Format-Looks $before), then $(Format-Looks $looks))"
+            if ($Under) {
+                $light = Open-Window '#F4F4F6' 'Kaleo CI light window'
+                $look = Wait-Look { param($look) -not $look.Dark } 6000
+                Save-Place "4-$($Case -replace '[^a-z]+', '-')-window-under-it"
+                Assert (-not $look.Dark) "$Case`: a light window came under it and the Island is Light ($(Format-Looks $look))"
+                Close-Window $light
+                $look = Wait-Look { param($look) $look.Dark -eq $before.Dark -and $look.Guard -le 30 } 6000
+                Assert ($look.Dark -eq $before.Dark -and $look.Guard -le 30) "$Case`: the window went and the Island is as on the desktop ($(Format-Looks $look))"
+            }
         }
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     } finally {
+        Close-Window $light
         Close-Window $over
         Start-Sleep -Milliseconds 800
     }
@@ -552,7 +564,7 @@ try {
     Test-NoButton 'a dialog that closes while another window is in front' $scenes[1] '#F4F4F6' -InFront
     Test-SeeThrough 'a clear overlay over the whole screen' 'over-all.ps1' @('-Look', 'clear') 'Kaleo CI over all'
     $box = "$($middle - [int](330 * $scale)),0,$([int](660 * $scale)),$([int](600 * $scale))"
-    Test-SeeThrough 'a gadget that is clear where the Island stands' 'ClearWindow.ps1' @('-Box', $box) 'Kaleo CI clear window'
+    Test-SeeThrough 'a gadget that is clear where the Island stands' 'ClearWindow.ps1' @('-Box', $box) 'Kaleo CI clear window' -Under
     Test-OverSettings
     Stop-Dock $bench $run.Process
     $run = $null
@@ -562,7 +574,7 @@ try {
 } catch {
     Assert $false "the check itself: $($_.Exception.Message)"
 } finally {
-    Get-Content $script:LogFile -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island: (look|shown|hidden|surface spans|read)|popup tone|tone: |wallpapers: |widgets: a window' } | ForEach-Object { Write-Host "  log | $_" }
+    Get-Content $script:LogFile -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'island: (look|shown|hidden|surface spans|read|a window under it)|popup tone|tone: |wallpapers: |widgets: a window' } | ForEach-Object { Write-Host "  log | $_" }
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     Send-PointerTo 100 300
     foreach ($window in $windows) { if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue } }
