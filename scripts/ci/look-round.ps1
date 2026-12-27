@@ -1213,17 +1213,19 @@ function Test-Starts {
 # each of $Aways starts (KD-473). In the round it stayed away in 3 of 128
 # starts, and each time in the same place: it hides by itself after the
 # start, comes to the edge once, hides again, and then the pointer thrown to
-# the edge doesn't bring it. Both throws are judged.
+# the edge doesn't bring it. Both throws are judged, and six more of the same
+# kind: on aae92bc8 it took 200 starts to miss once, and a start costs ten
+# times what a throw does.
 function Test-Aways {
     $said = "Windows said that the pointer is at the edge, the page didn't"
     $states = @($Scenes -split ',' | ForEach-Object { $_.Trim() })
-    $throws = [ordered]@{ 'after its own first hide' = @{ All = 0; Lost = 0; Told = 0 }; 'after the hide that follows' = @{ All = 0; Lost = 0; Told = 0 } }
+    $throws = [ordered]@{ 'after its own first hide' = @{ All = 0; Lost = 0; Told = 0 }; 'after the hide that follows' = @{ All = 0; Lost = 0; Told = 0 }; 'after six more hides' = @{ All = 0; Lost = 0; Told = 0 } }
     foreach ($n in 1..$Aways) {
         $scene = $states[($n - 1) % $states.Count]
         $script:state = "$n-$scene-$Tone"
         try {
             Start-State $scene
-            foreach ($which in @($throws.Keys)) {
+            foreach ($which in @('after its own first hide', 'after the hide that follows') + @('after six more hides') * 6) {
                 if ($which -ne 'after its own first hide') { Hide-Dock }
                 else { Wait-Until -TimeoutMs 15000 -What 'the dock away by itself' -Condition { Test-DockAway } | Out-Null; Start-Sleep -Milliseconds 500 }
                 $from = Get-LogLength

@@ -2374,7 +2374,7 @@ jobs:
           path: bench-build
           run-id: ${{ inputs.look_round }}
           github-token: ${{ github.token }}
-      - name: 40 starts on the look round's desk, two hides of each
+      - name: 40 starts on the look round's desk, eight hides of each
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.look_round }}
