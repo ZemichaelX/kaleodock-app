@@ -804,7 +804,7 @@ mod tests {
 
     #[test]
     fn a_window_without_a_button_keeps_its_place_by_last_use() {
-        // System Properties (9) between two apps (KD-458).
+        // A dialog with a hidden owner (9) between two apps (KD-458).
         let mut tracker = Tracker::default();
         tracker.upsert(seen(1));
         tracker.upsert(seen(2));

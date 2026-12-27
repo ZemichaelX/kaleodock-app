@@ -451,8 +451,7 @@ Notes, row by row:
   the dock started come after those, the higher one first, then always-on-top
   ones, then minimised ones, the one minimised last first
   (`alt_tab::Place`). A dialog whose owner isn't shown has a card too, though
-  the dock and the taskbar have no button for it ("System Properties"), as in
-  Windows' own; any other dialog comes with its app's window (KD-458). Tab and
+  the dock and the taskbar have no button for it, as in Windows' own; any other dialog comes with its app's window (KD-458). Tab and
   Right move
   on, Shift+Tab and Left go back, Up and Down go to the nearest window in
   the row above or below, and typing filters ("No windows match" when nothing does), with what the

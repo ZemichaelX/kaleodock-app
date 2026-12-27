@@ -465,9 +465,8 @@ pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
 /// Whether a window that another one owns stands in the switcher on its own.
 /// `owners_shown`: for its owner, that one's owner and so on, whether it is
 /// shown. A dialog is reached with its app's window. With none of them shown
-/// there is nothing to reach it with (KD-458): "System Properties" belongs to
-/// a hidden window, has no button on the taskbar, and Windows' own Alt+Tab
-/// lists it.
+/// there is nothing to reach it with (KD-458): it has no button on the
+/// taskbar, and Windows' own Alt+Tab lists it.
 pub fn stands_alone(owners_shown: impl IntoIterator<Item = bool>) -> bool {
     let mut owned = false;
     for shown in owners_shown {
@@ -697,7 +696,7 @@ mod tests {
 
     #[test]
     fn a_dialog_stands_alone_when_no_window_on_the_screen_owns_it() {
-        // System Properties: its owner is hidden.
+        // A dialog whose owner is hidden.
         assert!(stands_alone([false]));
         assert!(stands_alone([false, false]));
         // An app's own dialog, and a dialog of such a dialog.
