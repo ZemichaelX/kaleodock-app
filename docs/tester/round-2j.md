@@ -2414,3 +2414,13 @@ The Windows jobs go on.
 **13:51: lane 2's [#529](https://github.com/ZemichaelX/kaleodock-app/pull/529) f0a74572 read (KD-555, the tray letter): right as read.** The letter counts as a text now (4.5, not a sign's 3), gets a clear place as wide as the arrow's, and loses its box there. The bar's glass stays as it is. What it could make worse: a piece of a word can show between two patches, as between the other signs today. It goes into the 18:00 build if its Checks (161090461702) show only the known lines. Not shown on Windows.
 - **lane-2/window-checks 5f7efdb5 read, scripts only, goes in too:** the page drawn again starts on Hide Always, Settings gets a taller screen, and "comes-*-flat" prints when each look came.
 - **KD-556 (turquoise smudge) goes to the list for after launch.**
+
+**14:05: the 18:00 build's head is 289b4cc5** (59584e97 with #529 and lane 2's scripts), compared: those changes and nothing else.
+
+**14:05: lane 3's next results on 8f734e87.**
+- **KD-557, proven red line by line (52098368502):** 4 of 6 cells at 1.5 to 1, the other half always 12 or more. On Auto neither tone reads on both halves, so the Island may take more there, only while the edge is behind the text. Decided by me, told to the core chat.
+- **KD-542 (typing goes on after a new widget size): right on test Windows in all three sizes** (52098421276), the letter landed in the writing window. "Still minimised and in front" stays NOT JUDGED, Windows didn't make that case in 6 starts.
+- **Moving hand (52097223366):** 5 of 6 cases right, the sixth is the tray letter (KD-555, mended in #529).
+- **First start (52097242925):** 17 tiles without a picture after 1 s, 0 after 2 s (KD-515; #520 is in the 18:00 build).
+- **Widget sizes (52097203776), 240 of 240 looked at by the check:** "Memory" 3.9, "Empty bin" 3.8, "Write a note" 3.7 in Light, to be judged again with #525; in Dark mostly 4.2 to 4.4 (KD-544).
+- **KD-554 also in the stopwatch M in Light** (16 px left, 8 right).
