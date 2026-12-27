@@ -1593,3 +1593,14 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - **What the word rests on, all on this very installer:** start check five of five with every panel, both taskbar jobs, look round 420 pictures, the matrix whole (54 scenarios), Scenes, Do not disturb, Performance, license path, the dock over windows, Design shots read whole.
 - **Known faults in it,** none a lost taskbar, lost data or a crash: KD-448, 473, 479, 481 to 491, 496, 497 and 498. NOT SEEN on test machines: any blur.
 - **#486 and #488 both change the same lines for KD-483** and conflict: #486 keeps them, lane 2 takes them out of #488.
+
+**27 December, 03:20: KD-473's build 200b8d74, [52020865148](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52020865148), four jobs read, all 131 pictures seen. NOT PASSED YET, nothing speaks against it.** Not a build for the owner's PC (no start check, no look round).
+- **In the way (160861054017): green,** ten cases 20 of 20, 15 NOT JUDGED as known.
+- **Island pointer (160861054001): green.** KD-491's gap at 100 % right this time, 11 of 11; it was wrong in the run before. So 1 of 2.
+- **Win+D (160861053932): red, KD-482 as known:** this time Memory flashed over a window, 30 ms after Win+M. Third run in a row (55, 49, 30 ms).
+- **Full screen (160861053939): red only by the new check for KD-473.** The other red lines are planted faults, the same on aae92bc8.
+  - Thrown to the edge: out 84 of 84, slowest 219 ms. The page missed none, so this says nothing for the mend.
+  - A window over the strip goes while the pointer lies still: red with the fault put back, out after 167 ms with the mend. One each.
+  - NOT JUDGED: "the page misses the pointer", the drag, and what a moving pointer costs. The first and the last by a fault of the check: the dock had hidden already 2 s after the start, and the check waited for it to hide. Lane 2 mends the check.
+  - Still wanted before a pass: 5 of 5 with a page that misses it, the drag, the cost, and lane 3's 40 starts, red half first.
+- **KD-499, NEW (S3, before launch, lane 2):** on a dark desktop an icon's name runs straight through the dock's search sign. 4 of 4 pictures here, the same in 160846065429 on aae92bc8, where I had overlooked it. The backing goes to tiles only; signs without a tile get none. A real PC does it too, Clear has no blur there. Doesn't hold the morning's installer.
