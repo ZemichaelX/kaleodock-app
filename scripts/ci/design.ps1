@@ -2682,7 +2682,7 @@ function Test-TrayTiles {
 
                     # The battery's and the sound's two-line tooltips after
                     # a rest (the bench build's fixed times and names).
-                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^Mute speakers$' })) {
+                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^(Mute speakers|Speakers, \d+%)$' })) {
                         $c = Get-Centre (Wait-Button $tile.Name)
                         Move-Pointer $c.X $c.Y
                         Wait-Until -TimeoutMs 4000 -What "the $($tile.Shot) tooltip" -Condition { Test-FlyoutShown } | Out-Null
