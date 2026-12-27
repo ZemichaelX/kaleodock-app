@@ -173,6 +173,114 @@
   pointer-events: none;
 }
 
+/* Where the tone was picked by hand they are crisp panels, one a block
+   (glass/panel.ts): all of it arrives beside the letters, and they have a rim
+   as the glass has. On Auto the patch stays as it is above. */
+.kd-patches.kd-panels {
+  opacity: 1;
+  filter: none;
+}
+
+.kd-patches.kd-panels > i {
+  box-sizing: border-box;
+  border: 1px solid var(--kd-rim-edge);
+  background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 2%));
+}
+
+/* A thin letter is drawn a little fainter than its ink: those 2% are for that.
+   At 100% it is less than a pixel wide and loses more, a dark one on a light
+   panel most, and a single letter over a column of days has to be bold.
+   Measured on every widget, at 100% and 125%: 4.5 to 1 at least. */
+@media (max-resolution: 1.1dppx) {
+  .kd-patches.kd-panels > i {
+    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 4%));
+  }
+
+  [data-tone="light"] .kd-patches.kd-panels > i {
+    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 8%));
+  }
+
+  [data-patched][data-panels] :is(.kl-month > span:not(.kl-month-day), .kd-date-names) {
+    font-weight: 700;
+  }
+}
+
+/* A ring, a dial or a line of a graph stands on one too: no shade of its own. */
+[data-patched][data-panels] {
+  --kd-halo-art: none;
+}
+
+/* A panel is as thin as the ink needs for 4.5 to 1. On it a coloured mark is
+   so much nearer to the ink that it has its 3 to 1, in every Scene. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+  --kd-state-up: color-mix(in oklab, #0f6340 50%, var(--kd-ink-primary));
+  --kd-state-down: color-mix(in oklab, #9a2b18 50%, var(--kd-ink-primary));
+  --kd-state-warn: color-mix(in oklab, #6a4208 50%, var(--kd-ink-primary));
+}
+
+/* A chip's own ground is enough for its colour. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) :is(.kd-chip, .kd-on-chip) {
+  --kd-state-up: #0f6340;
+  --kd-state-down: #9a2b18;
+  --kd-state-warn: #6a4208;
+}
+
+:is([data-tone="dark"][data-panels], [data-tone="dark"] [data-panels]) {
+  --kd-state-down: color-mix(in oklab, #ffad9e 70%, var(--kd-ink-primary));
+}
+
+/* The line of a graph is thin, and the wash under it takes from it. */
+[data-panels] .kd-spark-area {
+  opacity: 0.1;
+}
+
+/* What can't be used now is weaker, and can still be read: 3 to 1. */
+[data-panels] :is(button, [role="button"], [role="checkbox"]):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.75;
+}
+
+/* With a ground of its own it has more to give. */
+[data-panels] :is(.kd-wbtn, .kd-ibtn):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.6;
+}
+
+[data-panels] .kl-chip-button:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+}
+
+/* Claude Code's orange is its own, too near to a track: a line in the ink
+   ends what is full. */
+[data-panels] .kl-claude .kl-bar > span {
+  border-inline-end: 2px solid var(--kd-ink-primary);
+}
+
+[data-panels] .kl-claude-days > span[data-now] > span:first-child {
+  border-block-start: 2px solid var(--kd-ink-primary);
+}
+
+/* The accent's own tint takes from what the ink on it needs: a well under it. */
+[data-patched][data-panels] .kd-week-cell[data-state="gone"] {
+  background: linear-gradient(var(--kd-accent-soft), var(--kd-accent-soft)) var(--kd-fill-well);
+}
+
+/* A coloured word has the ink: what it says is in its sign or its letters too. */
+[data-patched][data-panels]
+  :is(
+    .kd-on-verdict,
+    .kd-on-moved,
+    .kd-on-told[data-wrong],
+    .kd-agenda-note[data-failed],
+    .kd-wbtn[data-danger],
+    .kl-export-done,
+    .kl-git-added,
+    .kl-git-removed,
+    .kl-code-line,
+    .kl-code-line > [data-colour]
+  ) {
+  color: var(--kd-ink-primary);
+}
+
 /* A half of the split Island has nothing around it that cuts it off. */
 .island-content > .kd-patches {
   clip-path: inset(0 round 22px);

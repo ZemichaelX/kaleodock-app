@@ -30,14 +30,14 @@ export async function helped(lines, folder, url) {
         const part = faces.slice(next, next + SHARE);
         next += SHARE;
         await page(`readable.draw(${JSON.stringify(part.map(({ place, html, root }) => ({ place, html, root })))}, "desktop")`);
-        for (const tone of ["light", "dark"]) {
-          await page(`readable.help(${String(ASKED)}, "${tone}")`);
+        for (const [tone, crisp] of [["light", true], ["dark", true], ["light", false], ["dark", false]]) {
+          await page(`readable.help(${String(ASKED)}, "${tone}", ${String(crisp)})`);
           const read = await page(`readable.arrives("${await page.shot()}")`);
           read.forEach((texts, at) => {
             const { kind, component, place } = part[at];
             for (const { words, share } of texts) {
               shares.push(share);
-              if (share < ASKED) found.add(`${kind ?? component} ${place}, "${words.slice(0, 30)}", ${tone}: ${share.toFixed(0)}% of the glass's colour behind it where ${String(ASKED)}% was asked for`);
+              if (share < ASKED) found.add(`${kind ?? component} ${place}, "${words.slice(0, 30)}", ${tone}, ${crisp ? "on its panel" : "with its patch"}: ${share.toFixed(0)}% of the glass's colour behind it where ${String(ASKED)}% was asked for`);
             }
           });
         }

@@ -22,7 +22,7 @@ const SIGN = 10;
 /** The signs. A ring, a line or a sparkline keeps the shade that follows it: it is no text. */
 export const SIGNS = ".kd-icon, .kd-on-logo, .kd-on-signal";
 /** A clock's hands are read as a text is: its whole face is one patch. */
-const FACES = ".kd-clock-face";
+export const FACES = ".kd-clock-face";
 const FACE = 4;
 /** From here on a ground of its own is all its text stands on. */
 const SOLID = 0.9;
@@ -38,9 +38,11 @@ const JOIN = 24;
 const EVEN = 3;
 
 /** These carry their own ground. */
-const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
+export const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
 /** The layer the patches are in. */
 export const PATCHES = "kd-patches";
+/** And what it is called too where they are crisp panels (panel.ts). */
+export const PANELS = "kd-panels";
 
 type Colour = readonly [number, number, number, number];
 
@@ -58,7 +60,7 @@ export function colourOf(css: string): Colour | null {
 }
 
 /** Whether what `style` lays under a text does what a patch of `help` percent in `guard` would. */
-function grounds(style: CSSStyleDeclaration, guard: Colour | null, help: number): boolean {
+export function grounds(style: CSSStyleDeclaration, guard: Colour | null, help: number): boolean {
   if (style.backgroundImage !== "none") return true;
   const own = colourOf(style.backgroundColor);
   if (!own || own[3] === 0) return false;
@@ -67,14 +69,14 @@ function grounds(style: CSSStyleDeclaration, guard: Colour | null, help: number)
 }
 
 /** Whether every line known where `box` is reads without one. */
-const reads = (box: Box, alone: readonly Line[]) =>
+export const reads = (box: Box, alone: readonly Line[]) =>
   alone.some(([left, top, right, bottom]) => box.left >= left - 1 && box.top >= top - 1 && box.right <= right + 1 && box.bottom <= bottom + 1);
 
 /** What a field is drawn with that says where its words are. */
 const SET = ["font", "letterSpacing", "textAlign", "textIndent", "padding", "border", "boxSizing", "wordBreak", "overflowWrap", "lineHeight"] as const;
 
 /** Where the words typed in `field` stand on the screen, which a browser doesn't say: the same words, set again unseen in `layer`. */
-function typed(field: HTMLInputElement | HTMLTextAreaElement, layer: HTMLElement): Box[] {
+export function typed(field: HTMLInputElement | HTMLTextAreaElement, layer: HTMLElement): Box[] {
   const words = field.value || field.placeholder;
   if (!words.trim()) return [];
   const style = getComputedStyle(field);
