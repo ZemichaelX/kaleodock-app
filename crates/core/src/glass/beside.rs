@@ -1548,9 +1548,15 @@ mod tests {
 
     /// A dock over a window that comes `deep` into it from the side away
     /// from the screen's edge, and past its end the wallpaper `beyond`.
-    fn along_the_dock(edge: Edge, paper: [u8; 3], window: [u8; 3], deep: i32, beyond: &Ground) {
-        let case = format!("{window:?} on {paper:?}, {edge:?}, {deep} px");
-        let desk = desk(paper, GlassStyle::Clear, ToneChoice::Auto);
+    fn along_the_dock(
+        (style, tone): (GlassStyle, ToneChoice),
+        edge: Edge,
+        (paper, window): ([u8; 3], [u8; 3]),
+        deep: i32,
+        beyond: &Ground,
+    ) {
+        let case = format!("{style:?} {tone:?}, {window:?} on {paper:?}, {edge:?}, {deep} px");
+        let desk = desk(paper, style, tone);
         let (dock, frame) = (dock(edge), into(edge, deep));
         let there = move |x: i32, y: i32| if frame.contains(x, y) { window } else { paper };
         let was = desk.look(&dock);
@@ -1565,7 +1571,9 @@ mod tests {
         let behind = seen.map_or(Behind::Wallpaper, |seen| {
             Behind::Seen(seen, Some((1, frame)))
         });
-        let lines: Vec<_> = [(8, deep - 2), (deep + 2, 56)]
+        // Two lines of a tile stand 15 to 47 px into a dock of 62.
+        let depths = [(14, deep - 2), (deep + 2, 48)];
+        let lines: Vec<_> = depths
             .into_iter()
             .filter_map(|deep| {
                 let along = (60, 160);
@@ -1588,11 +1596,14 @@ mod tests {
             Tone::Dark => crate::tokens::INK_DARK,
         };
         let made = desk.dock_made(reveal, false);
-        let [red, green, blue, share] = made.map_or([0.0; 4], |made| made.at(edge, 30.0));
         let light = |colour: [f64; 3]| 0.05 + crate::glass::readable::luminance(colour);
         let apart = |one: f64, two: f64| one.max(two) / one.min(two);
-        for (patch, under) in patches.iter().flatten().zip([window, paper]) {
+        // Prism glows at one side, so the bar's colour goes by how deep it is.
+        let middles = depths.map(|(from, to)| f64::from(from + to) / 2.0);
+        for ((patch, under), at) in patches.iter().flatten().zip([window, paper]).zip(middles) {
             assert_eq!(patch.strength, 100, "{case}");
+            let [red, green, blue, share] =
+                made.as_ref().map_or([0.0; 4], |made| made.at(edge, at));
             let glass = [red, green, blue];
             let bar = [0, 1, 2]
                 .map(|at| glass[at] * 255.0 * share + f64::from(under[at]) * (1.0 - share));
@@ -1616,7 +1627,13 @@ mod tests {
             let beyond = wallpaper(&|_, _| paper);
             for edge in EDGES {
                 for deep in [22, 32, 40] {
-                    along_the_dock(edge, paper, window, deep, &beyond);
+                    // In Prism too (lane 3's run 52083625423).
+                    for style in [GlassStyle::Clear, GlassStyle::Prism] {
+                        for tone in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
+                            let made = (style, tone);
+                            along_the_dock(made, edge, (paper, window), deep, &beyond);
+                        }
+                    }
                 }
             }
         }
