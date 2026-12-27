@@ -61,7 +61,7 @@
 /* A sign alone, in the middle of its slot: as big as its slot, or a word
    behind it shows at the sign's corners. */
 .dock-patches > i[data-sign]::before {
-  inset: 2px;
+  inset: 1px 0;
   border-radius: 14px;
 }
 
@@ -75,6 +75,7 @@
    denser, with its own edge. */
 .dock-patches > i[data-tile]::before {
   inset: 0;
+  zoom: 1;
   border-radius: inherit;
   filter: none;
 }
