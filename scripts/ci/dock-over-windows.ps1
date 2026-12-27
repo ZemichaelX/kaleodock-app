@@ -54,6 +54,9 @@
 # recycle). It is read once more after that. The slow start and the recycle
 # need the test build (-BenchDir).
 #
+# And what lies right behind the dock's texts, an icon's name or a window's
+# words: DockPatches.ps1 says how that is judged (KD-479, KD-499).
+#
 # All of that is about glass, and a dock that starts solid stops the check
 # at once with one line that says so. Last, on purpose, the solid dock
 # (transparency effects off, or no blur drawn here): it keeps the
@@ -71,6 +74,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
+. "$PSScriptRoot\DockPatches.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -249,10 +253,12 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
-function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize) {
+function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Box = '', [switch]$Turns) {
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
     if ($Ink) { $arguments += '-Ink', $Ink }
     if ($NoMinimize) { $arguments += '-NoMinimize' }
+    if ($Box) { $arguments += '-Box', $Box }
+    if ($Turns) { $arguments += '-Turns' }
     $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 20000 -What "the $Colour window" -Condition {
         [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window') -ne [IntPtr]::Zero
@@ -515,7 +521,7 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         $before = if ($null -ne $glass) { Get-MarginContrast $glass "$Case-a-behind" } else { $null }
         $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
         if ($Words -eq 'desktop') {
-            Write-NotJudged "$Case`: KD-443, lane 4, real PC list: a text of the dock that lies on an icon's name. Nothing here says whether a name was under one: see $Case-a-behind and $Case-c-at-rest"
+            Write-Host "  (a text on an icon's name is judged below, 'patch-': KD-479)"
         } elseif ($Words -in 'yes', 'picture', 'solid') {
             if ($null -eq $before -or $null -eq $after) {
                 Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: the glass was not found (before: '$before', after: '$after')"
@@ -789,6 +795,30 @@ try {
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    # What lies right behind the dock's texts (KD-479, KD-499).
+    [KaleoCi.DesktopIcons]::Loosen()
+    try {
+        $wallpapers = [ordered]@{
+            'flat-light' = New-PlainWallpaper '#DCE4E6' 'patch-light'
+            'busy-light' = New-BusyWallpaper '#DFE7E2', '#B9CFC4', '#F1E6D2', '#9FBFB2', '#E9D3B8', '#C9D8E6' 'light'
+            'flat-dark' = New-PlainWallpaper '#1B2338' 'patch-dark'
+            'busy-dark' = New-BusyWallpaper '#1D2B3A', '#31475A', '#0F1A24', '#3A4A3C', '#26313C', '#4A3C2F' 'dark'
+        }
+        foreach ($name in $wallpapers.Keys) {
+            Set-Wallpaper $wallpapers[$name]
+            $run = Start-Styled 'clear' 'always'
+            $tone = if ($name -like '*light') { 'Light' } else { 'Dark' }
+            $look = Get-LoggedLook
+            Assert ($look.Tone -eq $tone) "patch-$name`: the dock is $tone on it (logged: $($look.Tone))"
+            Test-Patches $name $tone
+            Stop-Dock $dock $run.Process
+            $run = $null
+        }
+    } finally {
+        Set-Icons
+        [KaleoCi.DesktopIcons]::PutBack()
+        Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    }
     # The solid dock, as it is on a PC without a graphics card or with
     # transparency effects off.
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue

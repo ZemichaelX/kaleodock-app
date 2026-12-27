@@ -5,14 +5,17 @@
 # the dock over a dark or a light window (dock-over-windows.ps1) and the
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
 # size but at that place, in screen pixels. With -NoMinimize it has no
-# minimise button, as a dialog hasn't. Runs in its own process so it keeps
+# minimise button, as a dialog hasn't. With -Turns its colours change places
+# at Page Down, as a page does that is scrolled from a light part to a dark
+# one: Windows tells nobody of that. Runs in its own process so it keeps
 # painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
     [string]$Title = 'Kaleo CI window',
     [string]$Box = '',
-    [switch]$NoMinimize
+    [switch]$NoMinimize,
+    [switch]$Turns
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -61,6 +64,17 @@ if ($Ink) {
         $columns.Controls.Add($words, $column, 0)
     }
     $form.Controls.Add($columns)
+}
+if ($Turns -and $Ink) {
+    $form.KeyPreview = $true
+    $form.add_KeyDown({
+        param($from, $key)
+        if ($key.KeyCode -ne [Windows.Forms.Keys]::PageDown) { return }
+        $paper = $form.BackColor
+        $letters = $columns.Controls[0].ForeColor
+        foreach ($part in @($form, $columns) + @($columns.Controls)) { $part.BackColor = $letters }
+        foreach ($part in $columns.Controls) { $part.ForeColor = $paper }
+    })
 }
 # The caller starts this process hidden, for its console's sake, and Windows
 # gives that word to the first window it shows: one with -Box stayed hidden

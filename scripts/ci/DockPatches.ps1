@@ -1,0 +1,338 @@
+# KD-479 and KD-499: what lies right behind the dock's texts. Loaded by
+# dock-over-windows.ps1, whose helpers it uses. Clear glass, Hide on Always,
+# on a flat and on a busy wallpaper, light and dark:
+#
+# - a desktop icon's name under the clock: the clock alone has a patch, and
+#   the Now playing tile looks as it did (every tile was filled before);
+# - one under the search button: that one alone (nothing helped it before);
+# - one between the search button and Now playing, under the apps: none;
+# - the clock on an icon's picture: 60 percent of one;
+# - a window over the left half of the dock, with a name under the clock:
+#   every text has one, in one change. The window closes, with the dock at
+#   rest: at once the clock alone;
+# - a window whose page turns from light to dark at a key (dark to light on
+#   the dark wallpaper): the patches take the bar's new colour, filmed.
+#
+# Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
+# search sign 3:1) against the lightest and the darkest there is around it,
+# and nothing in the rows above and below its letters stands out by more than
+# 1.3:1. Where the name wasn't strong there before the dock came, the check
+# has nothing to judge and says so.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+public static class DesktopIcons {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string title);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    static long style, more;
+    static IntPtr List() {
+        foreach (string kind in new[] { "Progman", "WorkerW" })
+            for (IntPtr top = FindWindowExW(IntPtr.Zero, IntPtr.Zero, kind, null); top != IntPtr.Zero; top = FindWindowExW(IntPtr.Zero, top, kind, null)) {
+                IntPtr view = FindWindowExW(top, IntPtr.Zero, "SHELLDLL_DefView", null);
+                if (view != IntPtr.Zero) return FindWindowExW(view, IntPtr.Zero, "SysListView32", null);
+            }
+        return IntPtr.Zero;
+    }
+    public static int Count() { return (int)SendMessageW(List(), 0x1004, IntPtr.Zero, IntPtr.Zero); }
+    // "Auto arrange icons" and "Align icons to grid" off, for this check.
+    public static void Loosen() {
+        IntPtr list = List();
+        style = (long)GetWindowLongPtrW(list, -16);
+        more = (long)SendMessageW(list, 0x1037, IntPtr.Zero, IntPtr.Zero);
+        SetWindowLongPtrW(list, -16, new IntPtr(style & ~0x100L));
+        SendMessageW(list, 0x1036, new IntPtr(0x80000), IntPtr.Zero);
+    }
+    public static void PutBack() {
+        IntPtr list = List();
+        SetWindowLongPtrW(list, -16, new IntPtr(style));
+        SendMessageW(list, 0x1036, new IntPtr(0x80000), new IntPtr(more & 0x80000L));
+    }
+    // An icon's position is the corner of its picture.
+    public static void Place(int nth, int x, int y) {
+        SendMessageW(List(), 0x100F, new IntPtr(nth), new IntPtr((y << 16) | (x & 0xFFFF)));
+    }
+    public static void PressPageDown() {
+        keybd_event(0x22, 0, 1, UIntPtr.Zero);
+        keybd_event(0x22, 0, 3, UIntPtr.Zero);
+    }
+    static double Linear(int c) {
+        double v = c / 255.0;
+        return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+    }
+    static double[] Sorted(System.Drawing.Bitmap picture, int left, int right, int[] rows) {
+        var all = new System.Collections.Generic.List<double>();
+        for (int part = 0; part < rows.Length; part += 2)
+            for (int y = rows[part]; y < rows[part + 1]; y++)
+                for (int x = left; x < right; x++) {
+                    var c = picture.GetPixel(x, y);
+                    all.Add(0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B));
+                }
+        all.Sort();
+        return all.ToArray();
+    }
+    static double Apart(double one, double other) {
+        return (Math.Max(one, other) + 0.05) / (Math.Min(one, other) + 0.05);
+    }
+    // Of a text's box: how much what is behind stands out, in the rows of
+    // `free` that have no letters; the text's contrast against the worst of
+    // these; and the middle one of them, as a luminance.
+    public static double[] Read(System.Drawing.Bitmap picture, int side, int[] free, bool lightInk) {
+        double[] ground = Sorted(picture, side, picture.Width - side, free);
+        double[] all = Sorted(picture, side, picture.Width - side, new[] { free[1], free[2] });
+        int last = ground.Length - 1;
+        double dark = ground[last / 100], bright = ground[last - last / 100];
+        double ink = lightInk ? all[all.Length - 1 - all.Length / 200] : all[all.Length / 200];
+        return new[] { Apart(dark, bright), Math.Min(Apart(ink, dark), Apart(ink, bright)), ground[last / 2] };
+    }
+    public static double Middle(System.Drawing.Bitmap picture) {
+        double[] all = Sorted(picture, 0, picture.Width, new[] { 0, picture.Height });
+        return all[all.Length / 2];
+    }
+    public static double Between(double one, double other) { return Apart(one, other); }
+}
+}
+'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections
+
+# Blots of a few colours, the same ones each time.
+function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
+    $path = Join-Path $OutDir "wallpaper-busy-$Name.bmp"
+    $bitmap = New-Object Drawing.Bitmap 1920, 1080
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $g.Clear([Drawing.ColorTranslator]::FromHtml($Colours[0]))
+    $chance = New-Object Random 7
+    foreach ($n in 1..420) {
+        $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Colours[$chance.Next($Colours.Count)]))
+        $g.FillEllipse($brush, $chance.Next(1920), $chance.Next(1080), 30 + $chance.Next(110), 20 + $chance.Next(60))
+        $brush.Dispose()
+    }
+    $g.Dispose()
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bitmap.Dispose()
+    return $path
+}
+
+# Every icon in the upper left of the desktop, and one of them with the
+# middle of its name (or of its picture) at a place on the screen.
+function Set-Icons([int]$X = -1, [int]$Y = -1, [switch]$Picture) {
+    $scale = Get-DisplayScale
+    $count = [KaleoCi.DesktopIcons]::Count()
+    for ($n = 0; $n -lt $count; $n++) {
+        [KaleoCi.DesktopIcons]::Place($n, [int]((40 + 90 * ($n % 8)) * $scale), [int]((30 + 110 * [math]::Floor($n / 8)) * $scale))
+    }
+    if ($X -ge 0 -and $count -gt 0) {
+        # 48 DIP of picture, 4 to the name, and two lines of 15.
+        $up = if ($Picture) { 24 } else { 67 }
+        [KaleoCi.DesktopIcons]::Place($count - 1, [int]($X - 24 * $scale), [int]($Y - $up * $scale))
+    }
+    Start-Sleep -Milliseconds 900
+}
+
+# How strong the patch behind each text is, first to last along the dock, as
+# last logged; none where nothing was ever behind one.
+function Get-Patches {
+    $said = [regex]::Matches([string](Read-LogSince $script:lookAt), "glass: behind the dock's texts.*?strengths=\[([\d, ]*)\]")
+    if (-not $said.Count) { return @() }
+    return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+}
+function Format-Patches($Patches) { "[$($Patches -join ' ')]" }
+
+# A text in $Rect as the screen shows it now, or as Save-Band kept it.
+function Read-Text($Rect, [string]$Tone, [string]$Band = '') {
+    $scale = Get-DisplayScale
+    $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
+    if ($Band) {
+        $whole = [Drawing.Bitmap]::FromFile((Join-Path $OutDir "$Band.png"))
+        $bitmap = New-Object Drawing.Bitmap $w, $h
+        $g = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $g.DrawImage($whole, (New-Object Drawing.Rectangle 0, 0, $w, $h), (New-Object Drawing.Rectangle $Rect.Left, ($Rect.Top - ([KaleoCi.Native]::GetSystemMetrics(1) - 140)), $w, $h), [Drawing.GraphicsUnit]::Pixel)
+        } finally { $g.Dispose(); $whole.Dispose() }
+    } else {
+        $bitmap = Get-ScreenBitmap $Rect.Left $Rect.Top $w $h
+    }
+    try {
+        $near = [int](4 * $scale); $far = [int](10 * $scale)
+        $read = [KaleoCi.DesktopIcons]::Read($bitmap, [int](10 * $scale), [int[]]@($near, $far, ($h - $far), ($h - $near)), $Tone -eq 'Dark')
+        return [pscustomobject]@{ Behind = [math]::Round($read[0], 2); Text = [math]::Round($read[1], 2); Ground = $read[2] }
+    } finally { $bitmap.Dispose() }
+}
+
+function Show-DockHere {
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+    Wait-Until -TimeoutMs 8000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+    Start-Sleep -Milliseconds 700
+}
+function Hide-DockHere {
+    Send-PointerTo 100 60
+    Wait-Until -TimeoutMs 15000 -What 'the dock away past the edge' -Condition { Test-DockAway } | Out-Null
+    Start-Sleep -Milliseconds 400
+}
+
+# One icon behind the dock, and the texts it may have a patch under. $Which:
+# the text it lies under, 'first', 'last' or 'none'; $Strength of its patch.
+function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string]$Which, $Rect, [double]$Needs, [int]$Strength, $Other) {
+    Write-Host "== $Case"
+    try {
+        Hide-DockHere
+        Set-Icons
+        Show-DockHere
+        $alone = Get-ScreenBitmap $Other.Left $Other.Top ($Other.Right - $Other.Left) ($Other.Bottom - $Other.Top)
+        Hide-DockHere
+        Set-Icons $X $Y -Picture:($Strength -ne 100)
+        Save-Band "$Case-a-behind"
+        $was = if ($Rect) { Read-Text $Rect $Tone "$Case-a-behind" } else { $null }
+        Show-DockHere
+        Save-Band "$Case-b-dock"
+        $patches = Get-Patches
+        $there = @($patches | Where-Object { $_ -gt 0 })
+        if ($Which -eq 'none') {
+            Assert ($there.Count -eq 0) "$Case`: no text lies on the icon and none has a patch ($(Format-Patches $patches))"
+        } else {
+            $mine = if ($patches.Count -eq 0) { 0 } elseif ($Which -eq 'first') { $patches[0] } else { $patches[$patches.Count - 1] }
+            Assert ($there.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
+            if ($Strength -eq 100 -and $was.Behind -lt 3) {
+                Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, no name was strong there before the dock came ($($was.Behind) to 1)"
+            } else {
+                $now = Read-Text $Rect $Tone
+                Assert ($now.Text -ge $Needs) "$Case`: it has $($now.Text) to 1 on the screen ($Needs or more)"
+                if ($Strength -eq 100) { Assert ($now.Behind -le 1.3) "$Case`: the name had $($was.Behind) to 1 there and stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
+            }
+        }
+        # The rest of the dock is as it is with no icon near it.
+        $after = Get-ScreenBitmap $Other.Left $Other.Top ($Other.Right - $Other.Left) ($Other.Bottom - $Other.Top)
+        $apart = [KaleoCi.DesktopIcons]::Between([KaleoCi.DesktopIcons]::Middle($alone), [KaleoCi.DesktopIcons]::Middle($after))
+        $alone.Dispose(); $after.Dispose()
+        Assert ($apart -le 1.02) "$Case`: the Now playing tile looks as without the icon ($([math]::Round($apart, 3)) to 1 apart, 1.02 at most)"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    }
+}
+
+function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, [string]$Before, $Clock) {
+    Write-Host "== $Case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0); $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $window = $null
+    try {
+        Hide-DockHere
+        Set-Icons ([int](($Clock.Left + $Clock.Right) / 2)) ([int](($Clock.Top + $Clock.Bottom) / 2))
+        Show-DockHere
+        $window = Open-ColourWindow $Colour $Ink -Box "0,$($height - 400),$([int]($width / 2)),400"
+        # It is read once it stands still, and once more for one that draws late.
+        Start-Sleep -Milliseconds 2500
+        Save-Band "$Case-a-window"
+        $patches = Get-Patches
+        Assert ($patches.Count -ge 4 -and @($patches | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text has a patch ($(Format-Patches $patches))"
+        $now = Read-Text $Clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        $gone = [Diagnostics.Stopwatch]::StartNew()
+        $window | Stop-Process -Force
+        while (@(Get-Patches | Where-Object { $_ -gt 0 }).Count -ne 1 -and $gone.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 40 }
+        $ms = $gone.ElapsedMilliseconds
+        Start-Sleep -Milliseconds 500
+        Save-Band "$Case-b-window-gone"
+        $patches = Get-Patches
+        Assert ($ms -lt 1000 -and $patches[$patches.Count - 1] -eq 100) "$Case`: the window closes and the clock alone, on the name, has one, after $ms ms ($(Format-Patches $patches))"
+        $now = Read-Text $Clock $Before
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock then: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Test-PageTurns([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, $Clock) {
+    Write-Host "== $Case"
+    $window = $null
+    try {
+        Hide-DockHere
+        Set-Icons
+        $window = Open-ColourWindow $Colour $Ink -Turns
+        # A click, so that the key goes to it.
+        Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) 300
+        Show-DockHere
+        Start-Sleep -Milliseconds 2500
+        Save-Band "$Case-a-before"
+        $glass = Get-DockGlassRect
+        $look = Get-LoggedLook
+        $film = New-Object Drawing.Bitmap 420, (24 * 70)
+        $g = [Drawing.Graphics]::FromImage($film)
+        $grounds = @(); $times = @(); $bars = @()
+        $clockwork = [Diagnostics.Stopwatch]::StartNew()
+        [KaleoCi.DesktopIcons]::PressPageDown()
+        foreach ($n in 0..23) {
+            $frame = Get-ScreenBitmap ($Clock.Right - 400) ($glass.Top + 2) 420 70
+            $times += $clockwork.ElapsedMilliseconds
+            $g.DrawImage($frame, 0, $n * 70)
+            $frame.Dispose()
+            $grounds += (Read-Text $Clock $Tone).Ground
+            $margin = Get-ScreenBitmap ($glass.Left + 30) ($glass.Top + 3) ($glass.Right - $glass.Left - 60) 5
+            $bars += [KaleoCi.DesktopIcons]::Middle($margin)
+            $margin.Dispose()
+            Start-Sleep -Milliseconds 60
+        }
+        $g.Dispose()
+        $film.Save((Join-Path $OutDir "$Case-b-film.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $film.Dispose()
+        Start-Sleep -Milliseconds 800
+        Save-Band "$Case-c-after"
+        $turned = [KaleoCi.DesktopIcons]::Between($bars[0], $bars[23])
+        if ($turned -lt 1.5) {
+            Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the page did not turn ($([math]::Round($turned, 2)) to 1)"
+            return
+        }
+        $match = 0..23 | Where-Object { [KaleoCi.DesktopIcons]::Between($grounds[$_], $bars[$_]) -gt 1.3 }
+        $late = if ($match) { $times[@($match)[-1]] } else { 0 }
+        Assert ([KaleoCi.DesktopIcons]::Between($grounds[23], $bars[23]) -le 1.3) "$Case`: the patch behind the clock has the bar's colour again ($([math]::Round([KaleoCi.DesktopIcons]::Between($grounds[23], $bars[23]), 2)) to 1, 1.3 at most), $late ms after the key"
+        # From one colour to the next and never back: a flicker goes back.
+        $way = [math]::Sign($grounds[23] - $grounds[0])
+        $back = 1..23 | Where-Object { ($grounds[$_ - 1] - $grounds[$_]) * $way -gt 0.01 }
+        Assert (-not $back) "$Case`: in one move, without a step back in 24 pictures"
+        $after = Get-LoggedLook
+        Assert ($after.Tone -eq $look.Tone -and $after.Guard -eq $look.Guard) "$Case`: the dock's own glass and tone stay as they are ($($after.Tone), guard '$($after.Guard)')"
+        $now = Read-Text $Clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock on the turned page: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        $quiet = Get-LogLength
+        Start-Sleep -Seconds 4
+        $said = [regex]::Matches([string](Read-LogSince $quiet), "glass: behind the dock's texts").Count
+        Assert ($said -eq 0) "$Case`: four seconds without the user doing anything, and nothing is read or drawn again ($said)"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# All of it on one wallpaper, on which the dock is $Tone.
+function Test-Patches([string]$Name, [string]$Tone) {
+    $other = if ($Tone -eq 'Light') { 'Dark' } else { 'Light' }
+    $paper, $ink = if ($Tone -eq 'Light') { '#FAFAF8', '#1C1C20' } else { '#18181C', '#ECECF0' }
+    try {
+        Hide-DockHere
+        Set-Icons
+        Show-DockHere
+        $clock = Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. '
+        $search = Get-NamedRect '^Search$'
+        $playing = Get-NamedRect '^Nothing playing'
+        if ($null -eq $clock -or $null -eq $search -or $null -eq $playing) { throw 'the clock, the search button or the Now playing tile was not found in the dock' }
+    } catch {
+        Assert $false "patch-$Name`: $($_.Exception.Message)"
+        return
+    }
+    $middle = { param($rect) [int](($rect.Left + $rect.Right) / 2); [int](($rect.Top + $rect.Bottom) / 2) }
+    $x, $y = & $middle $clock
+    Test-IconBehind "patch-$Name-clock" $Tone $x $y 'last' $clock 4.5 100 $playing
+    Test-IconBehind "patch-$Name-picture" $Tone $x $y 'last' $clock 4.5 60 $playing
+    $x, $y = & $middle $search
+    Test-IconBehind "patch-$Name-search" $Tone $x $y 'first' $search 3 100 $playing
+    # The apps begin right of the search button; the name is 76 DIP at most.
+    Test-IconBehind "patch-$Name-apps" $Tone ($x + [int](90 * (Get-DisplayScale))) $y 'none' $null 0 100 $playing
+    Test-HalfWindow "patch-$Name-half" $paper $ink $Tone $Tone $clock
+    if ($Name -like 'flat*') { Test-PageTurns "patch-$Name-turns" $paper $ink $Tone $clock }
+    Write-Host "  (the other tone, $other, is on the other wallpaper)"
+    Hide-DockHere
+}
