@@ -88,12 +88,13 @@ function Add-Verdict([hashtable]$Verdicts, [string]$What, $Verdict) {
 # One case of songs.ps1, from what was written down of it: the players'
 # lines (At, Words, Player), the dock's log, and for each surface its looks
 # and, with $Cover, the looks for the cover's colour. $Says: what Windows
-# itself said of the players at the end.
+# itself said of the players at the end. $Later: how much more time a
+# surface has, in ms.
 function Add-CaseVerdicts {
     param(
         [hashtable]$Verdicts, [string]$Name, [object[]]$Lines, [string]$Log, [string[]]$Says, [string[]]$Surfaces,
         [hashtable]$Samples, [hashtable]$Colours, [int]$Song, [int]$LimitMs, [string]$Counts,
-        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly
+        [switch]$WordDropped, [string]$LogSays = '', [string]$Beside = '', [switch]$Cover, [switch]$WindowOnly, [hashtable]$Later = @{}
     )
     # What the case rests on. Without it nothing was tried.
     $why = ''
@@ -108,7 +109,7 @@ function Add-CaseVerdicts {
     elseif ($WordDropped -and $Log -notmatch "bench: Windows' word about the song is dropped") { $why = 'no word of Windows was dropped, so none was missing' }
     foreach ($surface in $Surfaces) {
         $verdict = [pscustomobject]@{ Verdict = 'NOT JUDGED'; Why = $why }
-        if (-not $why) { $verdict = Test-Songs $events $Samples[$surface].ToArray() $LimitMs }
+        if (-not $why) { $verdict = Test-Songs $events $Samples[$surface].ToArray() ($LimitMs + [int]$Later[$surface]) }
         if ($verdict.Verdict -eq 'PASS' -and $Cover) {
             $came = @($Lines | Where-Object { $_.Words -match '^cover' })
             $verdict = if ($came.Count) { Test-Cover $came[-1].At $Colours[$surface].ToArray() ($LimitMs + 500) $verdict.Why }

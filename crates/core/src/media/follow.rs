@@ -32,7 +32,7 @@ const AFTER_A_PRESS: [Duration; 4] = [
 /// The position jumped and the song is the same this long after: what we
 /// hold may be stale. At an ordinary change the position's word can come
 /// before the song's.
-const AFTER_A_JUMP: Duration = Duration::from_secs(1);
+const AFTER_A_JUMP: Duration = AFTER_A_WORD[1];
 /// A song is over this long after its own end.
 const PAST_THE_END_MS: u64 = 3_000;
 /// One reading that finds no song counts only if this long after it there
@@ -322,8 +322,10 @@ impl Follow {
         if (back || (past && new)) && !ours && self.press.is_none() && self.jumped.is_none() {
             let at = now + AFTER_A_JUMP;
             self.jumped = Some(at);
-            self.reads.push(at);
-            self.reads.push(now + AFTER_A_WORD[0]);
+            // As after a word: the song may come later than the judging of
+            // the jump, and its own word never.
+            self.reads
+                .extend(AFTER_A_WORD.iter().map(|after| now + *after));
             self.reads.sort_unstable();
         }
         if self.over.is_some_and(|at| now >= at) {
@@ -619,6 +621,28 @@ mod tests {
         let pc = pc.run(100_000);
         assert_eq!(pc.anew, [(61_000, Why::Jumped)]);
         assert_eq!(pc.shown.len(), 1);
+    }
+
+    #[test]
+    fn a_song_long_after_the_jump_whose_word_never_comes_is_found() {
+        // The night run of 26 December: the position's word at once, the
+        // song 2 s after it without one. The last reading was after 1 s.
+        for late in [100, 500, 2_000] {
+            let mut pc = Pc::new(&[
+                (0, 1, 60_000, LONG),
+                (20_000, 1, 0, LONG),
+                (20_000 + late, 2, 0, LONG),
+            ]);
+            pc.words = vec![(20_000, Word::Position)];
+            let pc = pc.run(60_000);
+            let at = pc.at(2).unwrap_or(u64::MAX);
+            assert!(
+                at <= 20_000 + late + 1_100,
+                "{late} ms late: shown at {at}, read at {:?}",
+                pc.reads
+            );
+            assert!(pc.anew.len() <= 1, "{:?}", pc.anew);
+        }
     }
 
     #[test]
