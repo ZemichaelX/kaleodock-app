@@ -270,6 +270,10 @@ const rgba = (h) => {
 };
 const f = (n) => Number(n).toFixed(1);
 const dropName = clearDrop.colourVariable.name;
+const linksInRust = SCENE.modes
+  .map((mode) => scene(mode))
+  .map((all) => `    (${rgba(all.get(linkOnLight))}, ${rgba(all.get("--kd-accent-text-on-light"))}),`)
+  .join("\n");
 
 const rs = `// ${banner}
 //! Values the core needs from the design tokens, in device-independent
@@ -315,6 +319,11 @@ pub const GLASS_FROST_DARK: [u8; 4] = ${rgba(toneHex("glass/frost", "Dark"))};
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(toneHex("glass/guard", "Light"))};
 pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(toneHex("glass/guard", "Dark"))};
+/// accent/link in the light tone and accent/text, which it is drawn stronger
+/// than, in each Scene, as RGBA.
+pub const LINKS_ON_LIGHT: &[([u8; 4], [u8; 4])] = &[
+${linksInRust}
+];
 `;
 
 const outputs = {

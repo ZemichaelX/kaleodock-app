@@ -148,7 +148,7 @@ describe("a preview's title (KD-539)", () => {
   });
 });
 
-describe("Language settings (KD-539)", () => {
+describe("Language settings and Notification settings (KD-539)", () => {
   // A panel's glass is as thin as accent/text allows, which Search's links
   // have: 5.4 to 1 worked out (kaleo_core::glass, FAINT_ON_LIGHT). On test
   // Windows 4.3 of that was left of the letters, at 125%.
@@ -156,11 +156,14 @@ describe("Language settings (KD-539)", () => {
   const KEPT = 4.3 / 5.4;
   const AIM = 4.7;
 
-  it("reads as the screen shows it, in every Scene", () => {
+  it.each([
+    ["src/language/language.css", "\n.language-settings"],
+    ["src/notifications/notifications.css", "\n.note-link"],
+  ])("reads as the screen shows it, in every Scene: %s", (sheet, link) => {
     for (const scene of SCENES) {
       const map = tokens("light", scene);
       const ground = (luminance(resolve(map, "var(--kd-accent-text)")) + 0.05) * LEAVES;
-      const ink = luminance(resolve(map, painted(rule("src/language/language.css", "\n.language-settings"), "color")));
+      const ink = luminance(resolve(map, painted(rule(sheet, link), "color")));
       expect((ground / (ink + 0.05)) * KEPT, scene).toBeGreaterThanOrEqual(AIM);
     }
   });

@@ -42,3 +42,15 @@ pub const GLASS_FROST_DARK: [u8; 4] = [14, 16, 20, 102];
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
 pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];
+/// accent/link in the light tone and accent/text, which it is drawn stronger
+/// than, in each Scene, as RGBA.
+pub const LINKS_ON_LIGHT: &[([u8; 4], [u8; 4])] = &[
+    ([12, 65, 57, 255], [15, 74, 65, 255]),
+    ([120, 34, 15, 255], [133, 39, 18, 255]),
+    ([45, 62, 10, 255], [52, 71, 13, 255]),
+    ([103, 33, 13, 255], [116, 38, 16, 255]),
+    ([79, 51, 8, 255], [90, 58, 10, 255]),
+    ([55, 41, 137, 255], [62, 47, 153, 255]),
+    ([109, 25, 55, 255], [122, 29, 63, 255]),
+    ([20, 55, 125, 255], [24, 62, 140, 255]),
+];
