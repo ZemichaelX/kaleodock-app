@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER,
     DT_EDITCONTROL, DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW,
@@ -22,7 +22,6 @@ use windows::Win32::UI::WindowsAndMessaging::SPI_GETICONTITLELOGFONT;
 
 use crate::appbar::to_px;
 use crate::glass::names::{Cells, Label};
-use crate::win::monitor;
 
 /// All the names together get this long: the places are waited for.
 const LIMIT: Duration = Duration::from_millis(200);
@@ -41,10 +40,9 @@ pub struct Labels {
 }
 
 impl Labels {
-    /// For the grid `cells` of the window `list`. `None` where Windows
-    /// doesn't say what it writes the names in.
-    pub fn new(list: HWND, cells: &Cells) -> Option<Self> {
-        let scale = monitor::scale_for(list);
+    /// For the grid `cells`, drawn at `scale`. `None` where Windows doesn't
+    /// say what it writes the names in.
+    pub fn new(scale: f64, cells: &Cells) -> Option<Self> {
         let mut font = LOGFONTW::default();
         #[expect(clippy::cast_possible_truncation)] // The size of a struct.
         let size = size_of::<LOGFONTW>() as u32;

@@ -28,6 +28,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CSIDL_DESKTOP, FOLDERVIEWMODE, FVM_ICON, FWF_NOICONS, IFolderView2, ILFree, IShellBrowser,
     IShellWindows, SID_STopLevelBrowser, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
@@ -358,8 +359,8 @@ fn icons() -> Asked {
     let mut origin = POINT::default();
     // SAFETY: `origin` is a valid in and out pointer.
     let _ = unsafe { ClientToScreen(list, &raw mut origin) };
-    let (cells, under) = cells(&view, list)?;
-    let labels = under.then(|| Labels::new(list, &cells)).flatten();
+    let main = drawn_at();
+    let mut grids = vec![Grid::new(&view, list, main)?];
     // SAFETY: plain call on a live interface.
     let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.map_err(refused("ItemCount"))?;
     let mut icons = Vec::new();
@@ -371,19 +372,66 @@ fn icons() -> Asked {
         };
         // SAFETY: `item` is the list the call above handed out.
         let at = unsafe { view.GetItemPosition(item) };
-        let label = labels.as_ref().and_then(|labels| labels.of(item));
+        if let Ok(at) = at {
+            let (left, top) = (origin.x + at.x, origin.y + at.y);
+            let here = monitor::scale_at(left, top);
+            if !grids.iter().any(|grid| grid.is_for(here)) {
+                // Refused, that of the main screen has to do.
+                grids.extend(Grid::new(&view, list, here));
+            }
+            // Another screen with a scale of its own: Windows doesn't say in
+            // which of the two it draws there, so the room is that of both.
+            let each = grids
+                .iter()
+                .filter(|grid| grid.is_for(main) || grid.is_for(here))
+                .map(|grid| grid.placed(left, top, item));
+            icons.extend(each.reduce(Placed::with));
+        }
         // SAFETY: ours to free, once.
         unsafe { ILFree(Some(item)) };
-        if let Ok(at) = at {
-            icons.push(cells.placed(origin.x + at.x, origin.y + at.y, label));
-        }
     }
     Ok(Answer { icons, ..none })
 }
 
+/// The scale Windows draws the icons at: its main screen's, as it is now. The
+/// list's own window goes on saying the one Explorer started with after the
+/// scale was changed, so a name's second line was left out (KD-591).
+fn drawn_at() -> f64 {
+    f64::from(monitor::primary_dpi()) / 96.0
+}
+
+/// How the icons are laid out where they are drawn at `scale`.
+struct Grid {
+    scale: f64,
+    cells: Cells,
+    labels: Option<Labels>,
+}
+
+impl Grid {
+    fn new(view: &IFolderView2, list: HWND, scale: f64) -> Result<Self, Refused> {
+        let (cells, under) = cells(view, scale, scale / monitor::scale_for(list))?;
+        let labels = under.then(|| Labels::new(scale, &cells)).flatten();
+        Ok(Self {
+            scale,
+            cells,
+            labels,
+        })
+    }
+
+    fn is_for(&self, scale: f64) -> bool {
+        (self.scale - scale).abs() < 0.01
+    }
+
+    fn placed(&self, left: i32, top: i32, item: *const ITEMIDLIST) -> Placed {
+        let label = self.labels.as_ref().and_then(|labels| labels.of(item));
+        self.cells.placed(left, top, label)
+    }
+}
+
 /// The grid, and whether the names are under the pictures: some programs set
-/// the desktop to a list.
-fn cells(view: &IFolderView2, list: HWND) -> Result<(Cells, bool), Refused> {
+/// the desktop to a list. Drawn at `scale`, which is `times` as large as the
+/// list window's own: it says its grid in that one, 76 for icons 95 apart.
+fn cells(view: &IFolderView2, scale: f64, times: f64) -> Result<(Cells, bool), Refused> {
     let mut spacing = POINT::default();
     // SAFETY: `spacing` is a valid out-pointer.
     unsafe { view.GetSpacing(&raw mut spacing) }.map_err(refused("GetSpacing"))?;
@@ -391,9 +439,9 @@ fn cells(view: &IFolderView2, list: HWND) -> Result<(Cells, bool), Refused> {
     // SAFETY: both are valid out-pointers.
     unsafe { view.GetViewModeAndIconSize(&raw mut mode, &raw mut icon) }
         .map_err(refused("GetViewModeAndIconSize"))?;
-    let scale = monitor::scale_for(list);
+    let drawn = |length: i32| crate::appbar::to_px(f64::from(length), times);
     let cells = Cells {
-        spacing: (spacing.x, spacing.y),
+        spacing: (drawn(spacing.x), drawn(spacing.y)),
         icon: (icon, crate::appbar::to_px(f64::from(icon), scale)),
         line: crate::appbar::to_px(LINE_DIP, scale),
     };

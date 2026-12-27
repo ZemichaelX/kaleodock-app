@@ -4,7 +4,7 @@
 //!
 //! `kaleo_core::win::desktop_icons` asks Windows on threads of its own;
 //! nothing here waits for it, neither the main thread nor a reveal. Asked
-//! when the dock is placed (start, another screen, size or edge), once the
+//! when the dock is placed (start, another screen, size, scale or edge), once the
 //! taskbar has gone, before each reveal, when Explorer came back, when the
 //! glass changed, and by itself when an icon came, went or moved. While
 //! nothing shows through the glass it isn't asked, and nothing watches.
@@ -71,10 +71,11 @@ pub fn ask(app: &AppHandle) {
     }
 }
 
-/// The taskbar has gone, or is there again. Explorer spreads the icons anew
-/// over the room there is then, and says so of none of them (KD-518): asked
-/// now, and once more when it is done.
-pub fn taskbar_settled(app: &AppHandle) {
+/// The taskbar has gone, or is there again, or a screen has another size or
+/// scale (KD-591). Explorer spreads the icons anew over the room there is
+/// then, and says so of none of them (KD-518): asked now, and once more when
+/// it is done.
+pub fn spread_anew(app: &AppHandle) {
     ask(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

@@ -117,6 +117,24 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     expect(of('<span class="island-figure" style="font-size:12px" data-at="150 22 180 34">3:58</span>')).toEqual([[19, 37, true]]);
   });
 
+  it("ends where the picture ends, under a song's line (KD-590)", () => {
+    // Two documents under it, 28 apart: the line between them has none.
+    const seen = { strength: 60, seen: [[240, 240, 240], [250, 250, 250]] } as Partial<IconBehind>;
+    const documents = [name(173, 10, 221, 60, seen), name(249, 10, 297, 60, seen)];
+    const [content, layer] = surface('<span class="island-track" data-at="150 20 350 36"><b data-at="150 26 350 30"><i style="background:rgb(157, 189, 255)"></i></b></span>');
+    expect(namedOf(content, layer, documents, 50).map(({ left, right }) => [left, right])).toEqual([[123, 171], [199, 247]]);
+  });
+
+  it("is as round as a clock's face (KD-595)", () => {
+    const [content, layer] = surface('<svg class="kd-clock-face" style="color:rgb(230, 230, 230)" data-at="150 20 250 120"></svg>' + line("260 20 340 32"));
+    const [face, words] = namedOf(content, layer, [name(100, 0, 400, 140)], 50);
+    expect(face?.round).toEqual({ x: 150, y: 70, radius: 50 });
+    expect(words?.round).toBeUndefined();
+    drawNamed(content, layer, [name(100, 0, 400, 140)], 50);
+    // Its own box starts 7 before the face's.
+    expect([...layer.children].map((box) => (box as HTMLElement).style.maskImage)).toEqual(["radial-gradient(circle at 57px 57px, black 48px, transparent 51px)", ""]);
+  });
+
   it("is behind the words on a tile's thin well, and not under a ground of their own", () => {
     const words = line("150 20 230 32");
     const behind = [name(150, 20, 230, 32)];
