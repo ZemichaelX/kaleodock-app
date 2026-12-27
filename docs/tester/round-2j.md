@@ -3287,3 +3287,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-589's red 'Remove' 5.1: right on test Windows. Closed Island in Frost and Clear over both: 5.1 at least.
 - To the eye: Next event, Month without a calendar and the Recycle Bin are clearly brighter than their neighbours in this one look (223 against 181). Readable, uneven, S4, goes with KD-582's rest after launch.
 - On Auto over the grey, KD-510 as before.
+
+**02:18: KD-616 is a visitor's too, small: S4, after launch.** On a slow computer, a visitor who changes the Scene right after the page loads and jumps down to Seven moods sees that desk on Game for 1 to 4 s before it fades to the right Scene (16 of 16 runs on a slowed browser; at normal speed right within 1 s, 6 of 6). It rights itself, the words stay readable, and the live site does it too, so it isn't pull request 58's. The Site Builder's figures. The check with its mend has the old fault red again (1.84 and 1.54) and will load the desk first; new head to come.
