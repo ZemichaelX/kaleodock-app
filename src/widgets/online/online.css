@@ -1818,8 +1818,8 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-minute > span {
   padding: 1px 5px;
   border-radius: var(--kd-radius-inner-s);
-  background: var(--kd-accent-chip);
-  color: var(--kd-accent-on-chip);
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
 }
 
 .kd-on-minute::after {
