@@ -813,6 +813,7 @@ mod win {
     /// The dock starts in the ink it had last time
     /// (`crate::tone::dock_starts`): its page is told. Main thread.
     pub fn dock_starts(app: &AppHandle) {
+        with(|state| state.unread = None);
         tell(app);
     }
 

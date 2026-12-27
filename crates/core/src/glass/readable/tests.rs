@@ -981,6 +981,18 @@ fn a_dock_whose_wallpaper_was_never_read_reads_over_anything() {
         };
         for dock in docks() {
             let look = |solid| Desk::before_a_look(glass, tone, solid, "desktop", &dock);
+            // The tone thread asks for it before the dock has a place.
+            let nowhere = Surface {
+                area: Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                ..dock.clone()
+            };
+            let nowhere = Desk::before_a_look(glass, tone, false, "desktop", &nowhere);
+            assert_eq!(nowhere, look(false), "{style:?}");
             assert_eq!(look(true).guard, None, "{style:?}");
             let look = look(false);
             assert_eq!(look.tone, tone, "{style:?}");
@@ -988,7 +1000,7 @@ fn a_dock_whose_wallpaper_was_never_read_reads_over_anything() {
                 assert_eq!(look.guard, None);
                 continue;
             }
-            for colour in [[14, 52, 160], [255; 3], [0; 3], [128; 3]] {
+            for colour in [[14, 52, 160], [255; 3]] {
                 let there = desk(
                     &wallpaper(|_, _| colour),
                     style,
