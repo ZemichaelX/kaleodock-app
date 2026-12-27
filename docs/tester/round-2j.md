@@ -1765,3 +1765,20 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Drawings only, nothing of it seen on Windows. It goes in with lane 4's half on 4e59f52e as tonight's last build.
 
 **07:10: site #56, the long checks are green the second time** ([52038705843](https://github.com/ZemichaelX/kaleodock-site/actions/runs/52038705843), attempt 2, 507e2c85): the three red ones have 0 red, 0 errors. **Still no pass, KD-505 isn't explained.** 40 replays each on #56 and on the live site with a slowed browser show no unreadable frame (headline 7.45 and 7.90 at the lowest). In the red run Focus's picture came late: 0.4 s after the switch its fade had not begun, but the check measured a dark ground behind the headline. The Site Builder now holds that picture back on purpose, 0.3 to 0.8 s, on both.
+
+**07:30: build A on Windows ([52046190702](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046190702)), all five logs read, the pictures of the red job looked at by me.**
+
+| Job | Result |
+|---|---|
+| Dock over windows | **RED: 180 passed, 7 failed, 15 NOT JUDGED.** All 7 in the new cases of KD-478 |
+| Full screen, with the pointer at the edge | green |
+| Taskbar | 1 red: the frozen Explorer case could not be made on that machine, twice, the taskbar was on screen both times. Not judged there. The same case passed in the job beside TranslucentTB, same installer |
+| Taskbar beside TranslucentTB | green |
+| Wallpaper | 2 red, both known: KD-483, and the sharpness case (NOT JUDGED, black pictures) |
+
+**KD-478, STILL FAILING, lane 2 ([#484](https://github.com/ZemichaelX/kaleodock-app/pull/484)): the dock turns to the wrong tone after a start over an open window, and stays there.** At rest there is a light grey bar over a dark window full of words, and a dark bar over a light one, in 3 of 3 starts. In both starts over the dark window the log shows a right look first and a wrong one about 1.2 s later. Windows that come while the dock shows are right. My guess, not proven: that later look takes the dock's own glass for the window. This was never run on Windows before. If the mend isn't there in time, #484 comes out of tonight's last build. Build B has it too, so I expect the same reds there.
+
+**KD-473, the dock staying away: the mend works on Windows, whether it's all of the fault stays NOT JUDGED.**
+- With a page made deaf on purpose, red first: without the mend the dock isn't out after 3 s, with it 5 of 5 times after 146 to 159 ms, and the log says that the page missed the pointer.
+- The chance round, [52051931848](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52051931848), lane 3's figures: 360 starts, 720 throws, 0 without the dock. The fault didn't happen once, so it says nothing about the mend.
+- The one miss caught on aae92bc8 looks like the deaf page. Lines 106 and 110 on the owner's PC decide. No more machines on chance.
