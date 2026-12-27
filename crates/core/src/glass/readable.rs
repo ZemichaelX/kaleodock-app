@@ -1198,6 +1198,15 @@ impl Behind {
         }
     }
 
+    /// Whether it is read again now that `icons` of the dock are magnified
+    /// where `were` before: once they are back, where nothing could be read
+    /// while they covered next to all of a short dock (KD-523). Windows says
+    /// nothing of that.
+    #[must_use]
+    pub const fn once_icons_are_back(&self, were: usize, icons: usize) -> bool {
+        matches!(self, Self::Unread(_)) && were > 0 && icons == 0
+    }
+
     /// What the dock is read on once Windows says something changed behind
     /// it while it shows, with `now` under its place. The same window in the
     /// same place: nothing new, what was read still holds. Another window:

@@ -29,9 +29,9 @@ use tauri_specta::Event;
 pub use win::{
     FURTHER, WidgetOn, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made,
     dock_now, dock_on_wallpaper, dock_read, dock_starts, dock_texts, dock_tone, dock_under,
-    dock_well, icons, icons_are, looked, only_wallpaper, only_wallpaper_at_island, scene, scene_on,
-    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
-    window_behind,
+    dock_well, icons, icons_are, looked, once_icons_are_back, only_wallpaper,
+    only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names, start,
+    tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
 /// A glass style, as the pages name it.
@@ -942,6 +942,11 @@ mod win {
             state.desktop = screen;
             true
         })
+    }
+
+    /// See [`Behind::once_icons_are_back`].
+    pub fn once_icons_are_back(were: usize, icons: usize) -> bool {
+        with(|state| state.behind.once_icons_are_back(were, icons))
     }
 
     /// Whether a window is behind the dock that can be seen there.

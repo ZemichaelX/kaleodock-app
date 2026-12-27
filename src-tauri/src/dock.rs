@@ -648,6 +648,9 @@ pub fn tone_changed() {
 pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
+            if crate::glass::once_icons_are_back(dock.raised.icons.len(), icons.len()) {
+                crate::dock_behind::look_again(&dock.app);
+            }
             dock.raised = Raised {
                 lifted,
                 icons,
