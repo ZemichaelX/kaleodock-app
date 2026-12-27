@@ -427,10 +427,11 @@ fn as_drawn(texts: &[Text], look: TextLook, style: GlassStyle, grey: u8) -> f64 
     let guard = patch::full(look.tone);
     let behind = [0, 1, 2].map(|at| glass[at] + (guard[at] - glass[at]) * help);
     // Read from Windows' screen: what is left of a thin letter's contrast.
-    let left = match (look.tone, style) {
+    let left = |text: &Text| match (look.tone, style) {
         (Tone::Dark, _) => 0.82,
-        // Its letters keep their own ink there: 'of 25 min' had 4.3 (KD-582).
-        (Tone::Light, GlassStyle::Frost) => 0.72,
+        // They keep their own ink there: 'of 25 min' had 4.3 (KD-582). One in a
+        // colour wasn't measured, and may not ask for a solid plate.
+        (Tone::Light, GlassStyle::Frost) if !text.in_colour(look.tone) => 0.72,
         (Tone::Light, _) => 0.79,
     };
     texts
@@ -438,19 +439,20 @@ fn as_drawn(texts: &[Text], look: TextLook, style: GlassStyle, grey: u8) -> f64 
         .map(|text| (text, text.in_tone(look.tone)))
         .filter(|(text, pair)| !text.mark && !pair.has_ground())
         // One on three wells has 5.4 at the most: 4.43 as it is drawn.
-        .filter(|(_, pair)| {
+        .filter(|(text, pair)| {
+            let left = left(text);
             look.help > 0 || contrast(*pair, guard) * left > TEXT_CONTRAST + 0.03 || {
                 assert!(contrast(*pair, guard) * left > 4.4, "{pair:?}");
                 false
             }
         })
-        .map(|(_, pair)| {
+        .map(|(text, pair)| {
             let pair = if look.help > 0 {
                 pair.in_full_ink(look.tone)
             } else {
                 pair
             };
-            contrast(pair, behind) * left
+            contrast(pair, behind) * left(text)
         })
         .fold(f64::INFINITY, f64::min)
 }
@@ -506,4 +508,103 @@ fn a_picked_tone_reads_in_the_island_on_every_grey() {
         }
     }
     assert!(helped.iter().all(|times| *times > 100), "{helped:?}");
+}
+
+/// The glass in Frost with Light picked on each of `greys`, the same ones in a
+/// row counted.
+fn in_frost(greys: &[Ground], kind: WidgetKind, size: WidgetSize, scene: &'static str) -> String {
+    let glass: Vec<u8> = greys
+        .iter()
+        .map(|ground| {
+            let look = desk(ground, GlassStyle::Frost, ToneChoice::Light, scene).look(&Surface {
+                shows: Shows::Widget(kind, size),
+                area: places(size)[1],
+            });
+            assert_eq!(look.help, 0, "{kind:?} in {scene}");
+            look.guard.unwrap_or(0)
+        })
+        .collect();
+    let runs = glass.chunk_by(|one, next| one == next);
+    let runs = runs.map(|run| format!("{}x{}", run[0], run.len()));
+    runs.collect::<Vec<_>>().join(" ")
+}
+
+/// A red word, or the clock's date in the accent, takes the most glass of all
+/// in Frost: these had this much before the plain words asked for more, and
+/// have it still, in every Scene (KD-582).
+#[test]
+fn a_word_in_a_colour_takes_no_more_glass_in_frost() {
+    const CALENDAR: &str = "90x1 89x16 88x21 87x12 86x15 85x9 84x12 83x7 82x10 81x6 80x8 79x7 78x4 \
+        77x6 76x4 75x5 74x3 73x4 72x3 71x4 70x3 69x2 68x3 67x2 66x3 65x2 \
+        64x2 63x2 62x2 61x2 60x2 59x2 58x1 57x2 56x1 55x1 54x1 53x2 52x1 \
+        51x1 50x1 49x1 48x1 47x1 46x1 45x1 44x1 43x1 42x1 40x1 39x1 0x51";
+    let clocks = [
+        (
+            "focus",
+            "79x11 78x8 77x11 76x7 75x10 74x6 73x8 72x5 71x7 70x7 69x4 68x6 67x4 \
+            66x5 65x3 64x5 63x2 62x17 57x3 56x2 55x3 54x2 53x3 52x1 51x3 50x2 \
+            49x2 48x2 47x2 46x2 45x1 44x2 43x2 42x1 41x2 40x1 39x2 0x92",
+        ),
+        (
+            "game",
+            "83x5 82x15 81x9 80x12 79x11 78x7 77x9 76x6 75x8 74x5 73x7 72x4 71x6 \
+            70x6 69x3 68x5 67x3 66x4 65x3 64x4 63x3 62x5 60x3 59x3 58x2 57x3 \
+            56x2 55x2 54x2 53x2 52x2 51x2 50x2 49x1 48x2 47x1 46x2 45x1 44x1 \
+            43x1 42x2 41x1 40x1 39x1 0x77",
+        ),
+        (
+            "stream",
+            "79x4 78x8 77x11 76x7 75x10 74x6 73x9 72x5 71x8 70x7 69x4 68x6 67x4 \
+            66x5 65x4 64x5 63x3 62x18 57x2 56x2 55x4 54x2 53x2 52x2 51x3 50x2 \
+            49x2 48x2 47x2 46x2 45x2 44x2 43x1 42x2 41x1 40x2 39x1 0x94",
+        ),
+        (
+            "chill",
+            "78x7 77x12 76x7 75x10 74x6 73x9 72x5 71x8 70x7 69x4 68x6 67x4 66x5 \
+            65x4 64x5 63x3 62x20 57x1 56x2 55x3 54x2 53x3 52x2 51x3 50x3 49x1 \
+            48x3 47x1 46x2 45x2 44x2 43x1 42x2 41x1 40x2 39x1 0x97",
+        ),
+        (
+            "night",
+            "79x2 78x9 77x11 76x7 75x10 74x6 73x9 72x5 71x8 70x7 69x4 68x6 67x4 \
+            66x5 65x4 64x5 63x3 62x19 57x1 56x2 55x4 54x2 53x2 52x2 51x3 50x2 \
+            49x2 48x2 47x2 46x2 45x2 44x2 43x1 42x2 41x1 40x2 39x1 0x95",
+        ),
+        (
+            "code",
+            "79x8 78x8 77x11 76x7 75x10 74x6 73x8 72x6 71x7 70x7 69x4 68x6 67x4 \
+            66x5 65x3 64x5 63x3 62x17 57x4 56x2 55x3 54x2 53x3 52x1 51x3 50x2 \
+            49x2 48x2 47x1 46x3 45x1 44x2 43x1 42x2 41x1 40x2 39x1 0x93",
+        ),
+        (
+            "create",
+            "79x8 78x8 77x11 76x7 75x10 74x6 73x8 72x6 71x7 70x7 69x4 68x6 67x4 \
+            66x5 65x3 64x5 63x3 62x17 57x4 56x2 55x3 54x2 53x3 52x1 51x3 50x2 \
+            49x2 48x2 47x2 46x2 45x1 44x2 43x2 42x1 41x2 40x1 39x2 0x92",
+        ),
+        (
+            "desktop",
+            "80x3 79x13 78x8 77x11 76x6 75x10 74x5 73x9 72x5 71x7 70x6 69x4 68x6 \
+            67x4 66x5 65x3 64x5 63x2 62x16 58x1 57x3 56x2 55x3 54x2 53x3 52x1 \
+            51x3 50x2 49x2 48x2 47x1 46x3 45x1 44x2 43x1 42x2 41x1 40x2 39x1 \
+            0x90",
+        ),
+    ];
+    let greys: Vec<Ground> = (0..=255)
+        .map(|value| Ground {
+            scale: DRAWN,
+            ..wallpaper(|_, _| [value; 3])
+        })
+        .collect();
+    assert_eq!(clocks.map(|(scene, _)| scene), SCENES);
+    for (scene, clock) in clocks {
+        for (kind, size, had) in [
+            (WidgetKind::NextEvent, WidgetSize::M, CALENDAR),
+            (WidgetKind::Month, WidgetSize::L, CALENDAR),
+            (WidgetKind::Clock, WidgetSize::S, clock),
+        ] {
+            let has = in_frost(&greys, kind, size, scene);
+            assert_eq!(has, had, "{kind:?} in {scene}");
+        }
+    }
 }

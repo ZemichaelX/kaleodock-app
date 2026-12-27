@@ -102,6 +102,12 @@ impl Text {
         }
     }
 
+    /// Not in one of the plain inks: the accent, a warning, a fault.
+    fn in_colour(&self, tone: Tone) -> bool {
+        let [red, green, blue, _] = self.in_tone(tone).ink;
+        red.max(green).max(blue) - red.min(green).min(blue) > 24
+    }
+
     fn in_tone(&self, tone: Tone) -> Pair {
         match tone {
             Tone::Light => self.light,
@@ -385,7 +391,7 @@ impl On {
         reads: impl Fn([u8; 4], Tone, What) -> bool,
     ) -> TextLook {
         let as_drawn = match glass.style {
-            GlassStyle::Frost => What::InFrost,
+            GlassStyle::Frost if picked => What::InFrost,
             _ => What::AsDrawn,
         };
         let most = self.most();
@@ -644,7 +650,8 @@ enum What {
     InFullInk,
     /// The texts alone in their own inks, as Windows draws them.
     AsDrawn,
-    /// The same in Frost, where no help stands right behind them.
+    /// The same in Frost in a tone the user picked: no help stands right
+    /// behind them there.
     InFrost,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
@@ -658,8 +665,9 @@ impl What {
     /// clear as it was (the core chat, 27 December).
     fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
         match self {
-            Self::InFullInk | Self::AsDrawn if picked => patch::fainter_picked(tone, drawn),
-            Self::InFrost if picked => patch::fainter_in_frost(tone, drawn),
+            Self::InFullInk | Self::AsDrawn | Self::InFrost if picked => {
+                patch::fainter_picked(tone, drawn)
+            }
             _ => 1.0,
         }
     }
@@ -808,7 +816,14 @@ fn reads_drawn(
     fainter: f64,
 ) -> bool {
     contrasts(fill, tone, cell, texts, what).all(|(one, has)| {
-        let mut asked = one.as_drawn(tone, fainter);
+        // A word in a colour of its own takes far more glass than a plain one:
+        // with more still, the widget that has it would be a solid plate.
+        let mut asked = match what {
+            What::InFrost if !one.in_colour(tone) => {
+                one.as_drawn(tone, fainter * patch::fainter_in_frost(tone))
+            }
+            _ => one.as_drawn(tone, fainter),
+        };
         // One on wells of its own never has all of that, however much glass
         // there is, and more of it would only be a solid plate: it has what
         // a popup's letters have.
