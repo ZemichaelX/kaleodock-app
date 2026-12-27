@@ -1084,6 +1084,13 @@ try {
             New-Item -ItemType Directory -Force -Path $library | Out-Null
             Copy-Item (Join-Path $pictures '*.jpg'), (Join-Path $pictures 'library.json') $library -Force
             $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+            # On Auto again: the cases before this pick a tone by hand, and a
+            # dock with Light picked stays Light over any wallpaper (KD-512).
+            Edit-Settings {
+                param($settings)
+                $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
+                $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = 'auto' }) -Force
+            }
             Send-PointerTo 100 60
             $script:lookAt = Get-LogLength
             $run = Start-Dock $testBuild 'renderer-limit'
@@ -1091,8 +1098,10 @@ try {
                 Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
                 Start-Sleep -Seconds 4
                 Find-ClockHere
-                Test-OtherWallpaper 'patch-wallpaper-scene-light' 'Light' { Send-SceneKey 4 }
-                Test-OtherWallpaper 'patch-wallpaper-scene-dark' 'Dark' { Send-SceneKey 6 }
+                foreach ($again in '', '-again') {
+                    Test-OtherWallpaper "patch-wallpaper-scene-light$again" 'Light' { Send-SceneKey 4 }
+                    Test-OtherWallpaper "patch-wallpaper-scene-dark$again" 'Dark' { Send-SceneKey 6 }
+                }
                 Send-SceneKey 0
                 Start-Sleep -Seconds 3
             } catch {
