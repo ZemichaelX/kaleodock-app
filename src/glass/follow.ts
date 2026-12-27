@@ -23,29 +23,47 @@ const FROST = ["url", "size", "left", "top", "tint"] as const;
 const SETTLED_MS = 100;
 
 /**
- * How long the dock's page draws nothing for want of its look. Windows' own
+ * How long the dock's page draws nothing for want of its look and its place.
+ * Until the core has said where the glass stands in the window the page only
+ * guesses, and the dock jumped 100 to 200 ms after it came (KD-560). Windows' own
  * taskbar is there until it has drawn (dock/useDrawnOnScreen.ts), so nobody
  * is without one, however long it takes.
  */
 export const WAITS_MS = 1000;
 
-/** Whether the dock's page still waits for its look (dock/Dock.css). */
+/** Whether the dock's page still waits for them (dock/Dock.css). */
 export function dockWaits(root: HTMLElement = document.documentElement): boolean {
   return root.hasAttribute("data-waits");
 }
 
-/** Has the page wait until its look is known, once: it never goes again. */
+/** The pages whose dock has its place, and what to do once it has. */
+const placed = new WeakSet<HTMLElement>();
+const oncePlaced = new WeakMap<HTMLElement, () => void>();
+
+/** The dock's page knows where its glass stands. */
+export function dockPlaced(root: HTMLElement = document.documentElement): void {
+  if (placed.has(root)) return;
+  placed.add(root);
+  oncePlaced.get(root)?.();
+}
+
+/** Has the page wait until its look and its place are known, once: it never goes again. */
 function waiting(root: HTMLElement): (waits: boolean) => void {
   let over = false;
+  let looks = false;
   let late: number | undefined;
   const end = () => {
     over = true;
     window.clearTimeout(late);
     root.removeAttribute("data-waits");
   };
+  oncePlaced.set(root, () => {
+    if (looks && !over) end();
+  });
   return (waits) => {
     if (over) return;
-    if (!waits) {
+    looks = !waits;
+    if (looks && placed.has(root)) {
       end();
       return;
     }
