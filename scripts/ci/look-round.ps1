@@ -1866,7 +1866,9 @@ function Test-NameGrid {
         Restart-Explorer
         Write-NameRoom
         foreach ($wall in 'light', 'dark') {
-            foreach ($hide in 'never', 'always') {
+            # On this screen Windows' last row ends above the dock; on a higher
+            # one it doesn't. 'under-dock' lays a row's names behind its texts.
+            foreach ($hide in $(if ($icon[0] -eq 'M') { 'never', 'always', 'under-dock' } else { 'never', 'always' })) {
                 $script:state = "name-grid-$($icon[0])-$wall-$hide"
                 Write-Host "::group::$script:state"
                 $of += 2
@@ -1875,7 +1877,7 @@ function Test-NameGrid {
                     foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                     Switch-DeskIcons $true
                     Set-StartSettings 'auto'
-                    Edit-Settings { param($settings) $settings.dock.hide = $hide }
+                    Edit-Settings { param($settings) $settings.dock.hide = $(if ($hide -eq 'always') { 'always' } else { 'never' }) }
                     Set-Widgets @(
                         [pscustomobject]@{ id = 1; kind = 'clock'; size = 'M'; x = 60; y = 150 }
                         [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 460; y = 150 }
@@ -1885,6 +1887,14 @@ function Test-NameGrid {
                     Start-Sleep -Seconds 6
                     if ($hide -eq 'always') { Show-Dock }
                     Set-Icons
+                    if ($hide -eq 'under-dock') {
+                        $time = Get-DockTexts | Where-Object Name -eq 'time' | Select-Object -First 1
+                        $row = [int]($time.Part.Top + $time.Part.Height / 2 - 62 * $script:scale)
+                        [void][KaleoCi.LookDesk]::SetOut((Get-Icons), $row - [int](400 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)
+                        Start-Sleep -Seconds 1
+                        Send-IconsMoved
+                        Start-Sleep -Seconds 2
+                    }
                     $faces = @{}
                     foreach ($pass in 'names', 'bare') {
                         if ($pass -eq 'bare') { Switch-DeskIcons $false; Start-Sleep -Seconds 3 }
@@ -1934,6 +1944,7 @@ function Test-NameGrid {
                             if (@($is | Where-Object Stands -gt 1.3).Count) { Write-Wrong $line } else { Write-Host "  $line" }
                         }
                         Write-Faces "$name, the Island" $faces[$shot].Island $name "$script:state-names-alone"
+                        if ($faces[$shot].dock.Count) { Write-Faces "$name, the dock" $faces[$shot].dock $name "$script:state-names-alone" -EveryOne }
                         $judged++
                     }
                 } catch { Write-NotJudged "${script:state}: $_ (KD-591)" }
