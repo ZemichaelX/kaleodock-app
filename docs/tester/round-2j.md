@@ -2188,3 +2188,7 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Over plain light and dark pages the patches are right, 0 to 3 of 255 off the bar, search moved by Start reads.
 
 **10:47: the first start after an install, tonight's test build (52076627268): red in all three, as it has to be.** Both bars 199 ms (KD-532; 916 ms in the run before), six signs unreadable for about 0.15 s (KD-525), letters for icons in 26 of 28 tiles at 0.3 and 1 s, none at 2 s (KD-515). So these checks count now.
+
+**10:48: extra starts on the next PC build (52076150046, job 161021907934): the check broke, NOT JUDGED, 25 of 25.** It couldn't open its own bitmap. The pictures were taken, looked at by me:
+- **KD-514 not seen:** 10 of 10 starts of Create in Dark have the right colours, first picture and settled one alike. By eye and a rough count, so it stays open until the check has judged it.
+- The last pictures of 15 starts and Scene changes (Light, Dark, Auto; Create, Night, Desktop) are right by eye, apart from KD-530 and KD-529, known.
