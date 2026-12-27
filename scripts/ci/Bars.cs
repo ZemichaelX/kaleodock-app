@@ -814,12 +814,13 @@ namespace KaleoCi
         }
 
         // How much of a picture isn't as it is in another one, in percent.
-        public static double Unlike(byte[] picture, byte[] other)
+        public static double Unlike(byte[] picture, byte[] other) { return Unlike(picture, other, 40); }
+        public static double Unlike(byte[] picture, byte[] other, int least)
         {
             int many = 0;
             for (int n = 0; n < picture.Length; n += 4)
             {
-                if (Math.Max(Math.Abs(picture[n] - other[n]), Math.Max(Math.Abs(picture[n + 1] - other[n + 1]), Math.Abs(picture[n + 2] - other[n + 2]))) >= 40) many++;
+                if (Math.Max(Math.Abs(picture[n] - other[n]), Math.Max(Math.Abs(picture[n + 1] - other[n + 1]), Math.Abs(picture[n + 2] - other[n + 2]))) >= least) many++;
             }
             return 400.0 * many / picture.Length;
         }

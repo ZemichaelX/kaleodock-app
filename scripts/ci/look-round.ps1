@@ -1675,7 +1675,9 @@ function Test-Mended {
                 $name = "$script:state-waiting-$kind"
                 try {
                     & $open
-                    $faces = @(Get-Faces $title)
+                    # Windows is told of a page's texts once it has asked.
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    do { $faces = @(Get-Faces $title); Start-Sleep -Milliseconds 400 } while (-not @($faces | Where-Object Name -match 'Waiting for Windows').Count -and $watch.Elapsed.TotalSeconds -lt 8)
                     $tile = $faces | Where-Object Name -match 'Waiting for Windows' | Select-Object -First 1
                     if (-not $tile) { throw "nothing in it waits for Windows: $(($faces | ForEach-Object Name) -join ' | ')" }
                     # Control Center tells of the tile as one button, 160 by
@@ -1747,9 +1749,10 @@ function Test-Mended {
                     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
                     $before = Get-Whole "$name-before"
                     $now = Get-Whole $name
-                    $same = @($faces | Where-Object Name -match 'song' | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $now $wide $_), (Get-Cut $before $wide $_)) -lt 0.5 })
-                    Write-Host "    the titles against before Next: $((@($faces | Where-Object Name -match 'song') | ForEach-Object { [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $now $wide $_), (Get-Cut $before $wide $_)), 2) }) -join ', ')"
-                    if ($same.Count -eq 3) { throw 'no title looks any other than before Next' }
+                    # By 12 of 255: the quieter ink is only a little off.
+                    $other = @($faces | Where-Object Name -match 'song' | ForEach-Object { [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $now $wide $_), (Get-Cut $before $wide $_), 12), 1) })
+                    Write-Host "    of the titles' pixels unlike before Next: $($other -join ', ') % (the Island, then the widgets)"
+                    if (@($other | Where-Object { $_ -ge 3 }).Count -lt 3) { throw "a title looks no other than before Next: $($other -join ', ') % of its pixels" }
                     Write-Mended $name $faces 'KD-502'
                     Write-Reads "$name, the dock's tile" $dock $name "$name-without" 'KD-502' -Twice
                     $judged.Add("KD-502 $wall $kind")
