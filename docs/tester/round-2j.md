@@ -1766,7 +1766,7 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 
 **07:10: site #56, the long checks are green the second time** ([52038705843](https://github.com/ZemichaelX/kaleodock-site/actions/runs/52038705843), attempt 2, 507e2c85): the three red ones have 0 red, 0 errors. **Still no pass, KD-505 isn't explained.** 40 replays each on #56 and on the live site with a slowed browser show no unreadable frame (headline 7.45 and 7.90 at the lowest). In the red run Focus's picture came late: 0.4 s after the switch its fade had not begun, but the check measured a dark ground behind the headline. The Site Builder now holds that picture back on purpose, 0.3 to 0.8 s, on both.
 
-**07:30: build A on Windows ([52046190702](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046190702)), all five logs read, the pictures of the red job looked at by me.**
+**07:17: build A on Windows ([52046190702](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046190702)), all five logs read, the pictures of the red job looked at by me.**
 
 | Job | Result |
 |---|---|
@@ -1782,3 +1782,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - With a page made deaf on purpose, red first: without the mend the dock isn't out after 3 s, with it 5 of 5 times after 146 to 159 ms, and the log says that the page missed the pointer.
 - The chance round, [52051931848](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52051931848), lane 3's figures: 360 starts, 720 throws, 0 without the dock. The fault didn't happen once, so it says nothing about the mend.
 - The one miss caught on aae92bc8 looks like the deaf page. Lines 106 and 110 on the owner's PC decide. No more machines on chance.
+
+**07:22: build A's start check, the repeat ([52053427851](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52053427851)), green, 27 pictures looked at by me.** 5 of 5 starts sound, 0 hangs. 7 of 7 panels within 200 ms, Edit dock the slowest with 190 (KD-487). Start 3 is judged now: with Light picked by hand over a light window full of words the dock stays right. So KD-478's wrong tone is seen on Auto only so far. The Lead makes the frozen Explorer case NOT JUDGED where a machine can't make it; it still has to be judged once per build in one of the two taskbar jobs.
