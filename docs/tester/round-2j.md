@@ -2290,3 +2290,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:57: head for the first build of the 28th, 4820fd8cf1b61f047b160358a56566e55271f91b, checked:** 3b3c65b2 plus #522 and #523, only tone.rs by hand and right, lane 2's full check green. I asked the App Builder to start its Windows build now and not at 18:00. A test build, offered to nobody. KD-532, KD-537, KD-544 and KD-448 go in the next one.
 
 **12:00:** its Windows build is running, run [52084858922](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52084858922), 8f734e87 = 4820fd8c + ci.yml only. Installer in about 50 minutes, then the taskbar jobs and the desktop checks.
+
+**12:03: the other glasses over windows, toast, tooltip, Settings and license window on the next PC build read** (run [52083625423](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52083625423), 24 of 132 pictures opened).
+- **KD-524 is there in Prism as well, on Auto too:** over a window that ends in the dock search, arrow and date have 1.0, the rest 1.0 to 3.5. Frost and Solid read in all 12 cells. The mend is in run 52084858922, which has to show it in Clear and Prism.
+- **KD-546 (S3, new, lane 2): words on switched-off buttons can't be read, anywhere in the app.** License window's "Activate" 1.8 to 2.7 in 12 of 12, widgets' Reset, Lap, Copy result, Empty bin 1.9 to 2.4; limit 3. One cause, the whole button at 40 percent. One shared look for all. KD-544 keeps the small words only.
+- **KD-543:** the Island's bars red in 9 of 36 cells, 1.4 to 1.5, by the round's own check too.
+- Right on test Windows: toast 12 of 12, Settings' first page 12 of 12, tooltip 12 of 12 (by hand), the Island over windows in every glass.
+- Not judged: Settings' other pages and Alt+Tab (running, 52085189398), setup.
