@@ -2281,3 +2281,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - Not judged: the widgets, dock and Island over windows in Prism, Frost and Solid; tooltips, toasts, Settings, license window, setup.
 
 **11:41: this evening's branch, lane-4/build-28 at 7b6a4358, checked:** lane 2's tested merge plus the Island's panel, nothing else. Still to come: 3830225f, #519 (KD-542), #521 (KD-540); KD-532 on my word.
+
+**11:50: two more mends read, no fault, for tonight, not on Windows yet.**
+- **KD-539, [#523](https://github.com/ZemichaelX/kaleodock-app/pull/523) ba3b0d89 (lane 2):** a panel, menu or preview gets as much glass as its letters need as they are drawn, never another tone. Mostly 1 to 10 points more, only where it was near the limit.
+- **KD-545, [#522](https://github.com/ZemichaelX/kaleodock-app/pull/522) 94d49212 (lane 2):** the ring of the dock's timer tile is drawn from the ink where the texts have help.
+- lane-4/build-28 at 3b3c65b2 checked: 3830225f, #519 and #521 are in, nothing else. Lane 2 tests both mends on top.
