@@ -3961,7 +3961,14 @@ function Test-MixedWindow {
             }
             Send-PointerAside
             Start-Sleep -Seconds 5
-            $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text')
+            # One that can't be seen over the plain wallpaper either is said to a
+            # screen reader and not drawn ('Timer running').
+            Save-Picture "$script:state-before"
+            Save-Without "$script:state-before-without" @('Kaleo Dock Island')
+            $there = Get-Whole "$script:state-before"
+            $away = Get-Whole "$script:state-before-without"
+            $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and [KaleoCi.Bars]::Lines((Get-Cut $there $wide $_), (Get-Cut $away $wide $_), $_.Right - $_.Left, $_.Bottom - $_.Top).Count })
+            if (-not $faces.Count) { throw 'no text of the closed Island was seen' }
             Write-Host "  the closed Island's texts: $(($faces | ForEach-Object { "'$($_.Name)' at $($_.Left),$($_.Top)-$($_.Right),$($_.Bottom)" }) -join '; ')"
             # One edge for each line of text: two texts in one line share it.
             $rows = @($faces | Group-Object { [int](($_.Top + $_.Bottom) / 2) } | ForEach-Object { [int]$_.Name })
