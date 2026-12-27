@@ -27,4 +27,5 @@ Bugs and wishes the orchestrator or the owner has put off until after launch. No
 | KD-610: 3 s after Sort by, the help behind the Island's words covers more of the icons than after a fresh start. Everything reads | S4 | The Island over icons, both tones | 27 December |
 | KD-611: the Performance job measures memory with solid surfaces, not with the glass a buyer has (very likely, lane 5's reading) | S3 | Checks only | 27 December |
 | From KD-600: the widgets' window waits for two drawn frames and has no way round if none come; the Island has one. Lane 4 has it begun and parked | S4 | Widgets, at a start | 27 December |
+| KD-612: when the widgets' page stands still, Kaleo doesn't notice; nothing in the log for 40 s, no way back but a restart. A watch as the dock has (KD-608 is mended, so nothing known sets it off) | S3 | Widgets | 27 December |
 | From KD-601: the app's own look at a menu's blur calls a menu with no blur at all "real"; it only finds black. And a check that measures sharpness in the left, middle and right third of an open menu | S4 | Menus and panels | 27 December |

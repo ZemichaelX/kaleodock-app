@@ -3097,3 +3097,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The trial and the candidate both have the fault and can't be sold.** The candidate is cancelled. The morning head gets the mend and its full run starts tonight instead of at 08:00. The trial goes on for what it can still show (KD-584, KD-581, memory).
 - My words of earlier tonight that a buyer shouldn't meet KD-608 were wrong for #548: typing in a note over an icon in Dark was enough.
 - KD-600 has very likely the same cause; not proven until lane 3's run on ab55efb8 is read. Lane 4's way round is parked for the first update.
+
+**23:59: KD-600 is #548's as well, the second build is free of it.** ab55efb8 with 32 small widgets in Dark (run 52169698432): the widgets' window was made and never shown, 3 of 3, Kaleo ran on. 4ca2e367: right 3 of 3 (52168826736). Very likely KD-608's loop; the proof is the same case on the morning build with #561.
+- **KD-612, new (S3, after launch):** Kaleo doesn't notice when the page of its widgets stands still, nothing in the log for 40 s.
+- KD-611's mend is a draft, [#562](https://github.com/ZemichaelX/kaleodock-app/pull/562), for after launch; its memory baseline was set on solid surfaces.
+- The morning head is 676fd83360d203bf95c00a77e8c3315ecf23c918 (c6edc1b1 and #561), looked at, right; its run starts when the page checks are green.
