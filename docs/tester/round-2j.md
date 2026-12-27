@@ -1748,3 +1748,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 **Running:** build A's Windows jobs and start check ([52046190702](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046190702)), KD-473 with the mend on it ([52051931848](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52051931848), three machines with 120 starts each), #499's build.
 
 **06:52: build B's head is 4e59f52e** (lane-2/overnight-b): ba3610c9 plus the mend for sizes S and L, nothing of KD-484. Lane 2's full check is green, the code read by me. It starts on my word once #499's cost is known. The pill for KD-484 is drawn, lane 2 still mends an icon's name inside it and size S.
+
+**06:55: build B started on my word** (claude/run-b-1798343483 6da79e3d = 4e59f52e): checks, build, start check, in the way, full screen, widgets on the desktop, Island pointer, wallpaper and both taskbar jobs. It doesn't wait for #499's cost any more: that figure is there before B's own jobs begin, and over the limit B is cancelled. The pill of KD-484 comes with lane 4's half on top of it, as tonight's last build.
+
+**Build A, start check [52052191685](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52052191685), log and 26 pictures read by me: red, by the check.** 0 hangs, 4 of 5 starts sound, 7 of 7 panels within 200 ms.
+- Start 3, a window in full size, is NOT JUDGED: the check waited for a new look of the dock after the Scene change, but the dock had the right one from the start. The Scene did change. Lane 3 mended the check (b81ddce4), and the start check runs once more on this build.
+- Edit dock took 198 of 200 ms, nothing to spare (187 on aae92bc8). The limit stays; the mend is KD-487, the Lead's.
+- The pictures: one tone on each desk, wallpapers right. Known, and #499's to mend in build B: the dock's tiles are filled where icons lie under the bar, and a full-size window's words show between the dock's signs.
