@@ -2450,3 +2450,12 @@ The Windows jobs go on.
 - My word for the second build holds once its Checks (161108489178) show only the 16 air lines.
 
 **14:57: the build of 289b4cc5 is there, run [52100548116](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52100548116), TEST BUILD, NOT OFFERED.** Installer artifact 17974680131, 19,993,659 bytes, sha256 5da5568b6698b6eacc4c5c3f6774b9dca4d1c7305413feb4eae411d6c1508ec1. Start check 52104934289 runs since 14:57, then the taskbar jobs.
+
+**14:59: ten starts on the build of 289b4cc5 (52104747099, lane 3): log read, all ten films and end pictures opened by me.** Five over a dark, five over a light window, held against 52096055745 (8f734e87).
+- **KD-549: right on test Windows, 10 of 10.** The dock comes in its own tone and keeps it.
+- **KD-550: right on test Windows, 10 of 10.** All icons there with the dock's texts, no empty places.
+- **KD-525: its fault is gone, 10 of 10.** No text in an ink that can't be read, no shadow without a dock (was 5 of 5), no moment without a bar. The limit of 150 ms until all texts stand is still missed in 4 of 10 (160 to 203 ms), because the dock's right end comes later. That is KD-560.
+- **Not slower:** the dock is there after 1268 to 1710 ms, this morning 1239 to 2484.
+- **KD-560, new number (S4, lane 2), in 8f734e87 as well:** in 8 of 10 starts the dock stands about 20 px too low for its first 0.1 to 0.2 s, without its right end, then jumps up.
+- **KD-532 unchanged:** both bars together for 0.59 to 0.67 s over the dark window while filmed (0.58 to 0.92 this morning). After launch, as decided.
+- In all ten end pictures the tray letter has its clear place (KD-555, its own cases still run).
