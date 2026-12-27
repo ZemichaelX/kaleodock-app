@@ -1553,6 +1553,9 @@ impl DockController {
             self.watch_taskbar(state);
         }
         self.place();
+        if self.arrival == Arrival::TookOver {
+            crate::dock_behind::taskbar_gone();
+        }
         // The taskbar was behind the dock, or is there again.
         if self.over_the_desk() {
             crate::dock_behind::settled(&self.app);

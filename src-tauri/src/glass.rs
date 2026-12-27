@@ -767,6 +767,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
+        crate::dock_behind::take_found();
         let (before, after, look, toned, tray, patches) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
