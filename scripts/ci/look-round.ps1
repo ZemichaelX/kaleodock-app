@@ -854,6 +854,8 @@ function Test-PatchColour([string]$Pointer) {
         $bar = [KaleoCi.Bars]::Ground((Get-Bytes $name $below))
         $half = [int](12 * $script:scale)
         foreach ($sign in @('search', '^Search$'), @('arrow', '^Show hidden icons$'), @('clock', '^\d{1,2}:\d{2}\b')) {
+            # The tile under the pointer is lit, as it should be.
+            if ($sign[0] -eq 'clock' -and $Pointer -match 'on the clock') { continue }
             $at = Get-DockPoint $sign[1]
             $patch = [KaleoCi.Bars]::Ground((Get-Bytes $name ([Drawing.Rectangle]::new($at[0] - $half, $at[1] - $half, 2 * $half, 2 * $half))))
             $most = (0..2 | ForEach-Object { [Math]::Abs($patch[$_] - $bar[$_]) } | Measure-Object -Maximum).Maximum
