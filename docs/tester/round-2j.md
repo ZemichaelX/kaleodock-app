@@ -1668,3 +1668,4 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 - One merge commit for each mend, so a red one can come out. The red halves use the finished build of run 51997978748.
 - After that, one build for #496, #497, #498, KD-501 and KD-502.
 - Lane 3, 02:36 UTC: 52045303279 (aae92bc8, has to be red), 52045305324 (200b8d74, the mend), 40 starts on each of two machines; 52045307281 (#490, three Alt+Tab scenarios).
+- The Lead, 02:37 UTC: 52045448326 (#451 bb54d8c4: checks, build, In the way, wallpaper, and the same wallpaper script on the evening build, which has to be red there). The start check follows its build. The installer job of its own is not ready, a later build gets it.
