@@ -36,7 +36,8 @@
 # that widgets, dock and Island all lie on icons and their names, with every
 # window minimised. Each of $Scenes in Light and in Dark: the dock there, the
 # dock away with the Island closed, then hovered, then open. Then the dock
-# on the left, right and on top, on the Desktop.
+# on the left, right and on top, on the Desktop. Last, on Auto, a wallpaper
+# that is half light and half dark (KD-506).
 #
 # With -Starts, instead: the start check, which comes before all of the above
 # (KD-475: a build hung about a second after every start, with both taskbar
@@ -853,6 +854,51 @@ function Test-Sides([string]$Tone) {
     }
     Write-Host '::endgroup::'
 }
+# On Auto, a wallpaper that is light on one side of an edge and dark on the
+# other, with icons all over it: at the edge the dock's one tone reads on one
+# side only (KD-506). The edge goes through the middle of the clock, then of
+# the language's letter or, where there is none, of the arrow.
+function Test-Edges {
+    $script:state = 'half-and-half-auto'
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    try {
+        Start-State 'desktop'
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Set-Icons
+        foreach ($place in @('clock', '^\d{1,2}:\d{2}\b'), @('letter', '^(Keyboard|Input|Language)\b', '^Show hidden icons$')) {
+            foreach ($way in @('light-then-dark', '#F2F0EA', '#18181C'), @('dark-then-light', '#18181C', '#F2F0EA')) {
+                Step "$($place[0])-$($way[0])" {
+                    Show-Dock
+                    $x = (Get-DockPoint $place[1..($place.Count - 1)])[0]
+                    Hide-Dock
+                    $paper = Join-Path $desk "half-$($place[0])-$($way[0]).png"
+                    $bitmap = New-Object Drawing.Bitmap $width, $height
+                    $g = [Drawing.Graphics]::FromImage($bitmap)
+                    $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($way[2]))
+                    try {
+                        $g.Clear([Drawing.ColorTranslator]::FromHtml($way[1]))
+                        $g.FillRectangle($brush, $x, 0, $width - $x, $height)
+                        $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Png)
+                    } finally { $brush.Dispose(); $g.Dispose(); $bitmap.Dispose() }
+                    [KaleoCi.Walls]::Set($paper, 4)
+                    Start-Sleep -Seconds 3
+                    Show-Dock
+                    Write-Host "  the edge is at $x"
+                    Write-SignPlaces
+                }
+            }
+        }
+    } catch {
+        Write-NotTaken $script:state "$_"
+    } finally {
+        Reset-Dock
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+        Write-Host '::endgroup::'
+    }
+}
 function Test-Beside([string]$Tone) {
     $script:state = "beside-$Tone"
     $script:step = 0
@@ -1308,7 +1354,7 @@ function Test-Tones {
         }
     }
     Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, $judged were judged."
-    Test-Beside
+    Test-WindowBehind
 }
 # All of Kaleo's pages share one light or dark in WebView2 (KD-478), and most
 # widgets on the desktop have no other. So a window that comes behind the
@@ -1337,7 +1383,7 @@ function Get-WidgetContrasts([bool]$DarkInk) {
     }
     return $seen
 }
-function Test-Beside {
+function Test-WindowBehind {
     $right = 0
     $judged = 0
     $plans = @(
@@ -1602,6 +1648,10 @@ try {
             foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) { Test-OverIcons $scene $one }
             Test-Sides $one
         }
+        Set-StartSettings 'auto'
+        $script:paper = 'light'
+        Test-Edges
+        Write-NotSeen 'the battery sign: this machine has no battery'
     } else {
         Set-StartSettings $Tone
         foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) {
