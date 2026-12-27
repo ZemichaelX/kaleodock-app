@@ -115,6 +115,9 @@ param(
     [switch]$GreyWords,
     # The same over Kaleo's own pictures, where lane 4 reckons them worst.
     [switch]$OwnWords,
+    # The same over the nine pictures Kaleo starts with, at one scale (KD-510).
+    [switch]$NineWords,
+    [int]$AtScale = 125,
     # The widgets' words at the edge of a half and half wallpaper, at four places.
     [switch]$EdgeWords,
     [switch]$NameRoom,
@@ -644,6 +647,8 @@ function Save-Bitmap($Bitmap, [string]$Name) {
     $script:taken++
     $size = 12000
     $count = [Math]::Ceiling($data.Length / $size)
+    # One picture a widget is enough to look at.
+    if ($NineWords -and $Name -notmatch '-at-0$') { return }
     for ($i = 0; $i -lt $count; $i++) {
         Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
     }
@@ -798,13 +803,13 @@ function Switch-Scene([string]$Scene) {
 # --- the desk
 
 function Set-Desk {
-    foreach ($size in @(1920, 1200), @(1920, 1080), @(1680, 1050)) {
+    foreach ($size in $(if ($NineWords) { @(1920, 1080), @(1680, 1050) } else { @(1920, 1200), @(1920, 1080), @(1680, 1050) })) {
         $answer = Set-DisplayResolution $size[0] $size[1]
         $now = Get-DisplayResolution
         if ($now.Width -eq $size[0] -and $now.Height -eq $size[1]) { break }
         Write-Host "  $($size -join ' x '): Windows says $answer, the screen has $($now.Width) x $($now.Height)"
     }
-    Set-DisplayScale 125
+    Set-DisplayScale $AtScale
     Start-Sleep -Seconds 3
     # Explorer goes on telling others of the icons at the scale it began with
     # (KD-576, run 52161334375). On a PC that signed in at its scale the two
@@ -7340,7 +7345,7 @@ function Test-WallWords {
     try { Start-Recorded; Set-TimeZone -Id 'GMT Standard Time' } catch { Write-NotJudged "the recorded answers: $_ (KD-510)" }
     foreach ($cell in $WallWords) {
         $scene = $cell[0]
-        $file = if ($scene -match '[\\]') { Join-Path $env:SystemRoot $scene } else { Copy-Wallpaper $scene "own-words-$scene" }
+        $file = if ($scene -match '[\\]') { Join-Path $env:SystemRoot $scene } elseif ($NineWords) { Copy-Shipped $scene } else { Copy-Wallpaper $scene "own-words-$scene" }
         $short = "own-words-$(($scene -split '[\\]')[-1] -replace '[^\w]', '')-$($cell[1])-$($cell[2])"
         Test-WordsFourTimes -Draw {
             $script:state = $short
@@ -7380,6 +7385,117 @@ function Test-WallWords {
     }
     try { Set-TimeZone -Id $zone; Stop-Recorded } catch { Write-NotJudged "the recorded answers are put away: $_" }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+}
+# The pictures Kaleo starts with: a widget at the place a new one gets there,
+# below the Scene's own two. First Focus and Chill, whose greys lie between
+# light and dark; every widget here had its faintest word there by lane 4's
+# drawing before the ink mend, or is the one that reads least on that picture.
+# None asks a service. Words the mend can't make darker stay red here too:
+# lane 4 names them beside the run. The percentages of the two money widgets
+# are KD-613 and in own-words.
+$Letters = '\p{L}'
+$NineCells = @{
+    100 = @(
+        , @('focus-01', 'water', 'L', 1552, 384, 'Goal')
+        , @('focus-01', 'cpu', 'L', 1552, 384, $Letters)
+        , @('focus-01', 'weekAgenda', 'L', 1552, 384, $Letters)
+        , @('focus-01', 'breakReminder', 'L', 1552, 384, 'Longest|Breaks')
+        , @('focus-01', 'worldClock', 'M', 1552, 384, '\d:\d\d')
+        , @('focus-01', 'date', 'L', 1552, 384, '\d')
+        , @('focus-01', 'screenTime', 'L', 1552, 384, '\d\d:00|\d ?[AP]M')
+        , @('focus-01', 'weekNumber', 'L', 1552, 384, '\d')
+        , @('focus-01', 'month', 'L', 1552, 384, '\d')
+        , @('focus-01', 'focus', 'M', 1552, 384, 'Start')
+        , @('focus-01', 'focus', 'L', 1552, 384, '25:00')
+        , @('focus-01', 'timer', 'L', 1552, 384, 'min')
+        , @('chill-01', 'weekAgenda', 'L', 1552, 384, $Letters)
+        , @('chill-01', 'month', 'M', 1552, 384, $Letters)
+        , @('chill-01', 'date', 'L', 1552, 384, '\d')
+        , @('chill-01', 'calendarToday', 'M', 1552, 384, $Letters)
+        , @('code-01', 'volume', 'L', 1552, 384, $Letters)
+        , @('game-01', 'water', 'M', 1552, 384, $Letters)
+        , @('night-01', 'weekNumber', 'L', 1552, 384, '\d')
+        , @('stream-01', 'contrastChecker', 'S', 1732, 384, 'AA')
+        , @('create-01', 'month', 'L', 1192, 24, '\d')
+        , @('desktop-01', 'recycleBin', 'M', 1552, 24, $Letters)
+        , @('desktop-02', 'search', 'L', 1552, 24, $Letters)
+    )
+    125 = @(
+        , @('focus-01', 'contrastChecker', 'M', 1168, 384, ':\s*1')
+        , @('focus-01', 'calendarToday', 'L', 1168, 384, 'day')
+        , @('focus-01', 'month', 'S', 1348, 384, '\d')
+        , @('focus-01', 'cpu', 'M', 1168, 384, $Letters)
+        , @('focus-01', 'uptime', 'L', 1168, 384, $Letters)
+        , @('focus-01', 'weekAgenda', 'L', 1168, 384, $Letters)
+        , @('focus-01', 'breakReminder', 'L', 1168, 384, 'Longest|Breaks')
+        , @('focus-01', 'weekNumber', 'M', 1168, 384, 'Week')
+        , @('focus-01', 'worldClock', 'M', 1168, 384, '\d:\d\d')
+        , @('focus-01', 'eyeRest', 'L', 1168, 384, 'Rests')
+        , @('focus-01', 'water', 'L', 1168, 384, 'Goal')
+        , @('focus-01', 'date', 'M', 1168, 384, '\d')
+        , @('chill-01', 'screenTime', 'L', 1168, 384, '\d\d:00|\d ?[AP]M')
+        , @('chill-01', 'focus', 'L', 1168, 384, 'of ')
+        , @('chill-01', 'month', 'M', 1168, 384, $Letters)
+        , @('chill-01', 'weekAgenda', 'L', 1168, 384, $Letters)
+        , @('chill-01', 'calendarToday', 'L', 1168, 384, 'day')
+        , @('game-01', 'cpu', 'M', 1168, 384, $Letters)
+        , @('game-01', 'month', 'S', 1348, 384, '\d')
+        , @('night-01', 'calculator', 'L', 1168, 384, '\d')
+        , @('stream-01', 'calendarToday', 'M', 1168, 384, $Letters)
+        , @('code-01', 'month', 'L', 1168, 384, '\d')
+        , @('create-01', 'month', 'L', 808, 24, '\d')
+        , @('desktop-01', 'recycleBin', 'M', 1168, 24, $Letters)
+        , @('desktop-02', 'search', 'L', 1168, 24, $Letters)
+    )
+    150 = @(
+        , @('focus-01', 'date', 'L', 552, 24, '\d')
+        , @('focus-01', 'month', 'S', 1092, 384, '\d')
+        , @('focus-01', 'month', 'M', 912, 384, '\d')
+        , @('focus-01', 'date', 'M', 912, 384, 'day')
+        , @('focus-01', 'uptime', 'M', 912, 384, 'Uptime')
+        , @('focus-01', 'uptime', 'L', 552, 24, $Letters)
+        , @('focus-01', 'calculator', 'M', 912, 384, 'Type')
+        , @('focus-01', 'clock', 'S', 1092, 384, $Letters)
+        , @('focus-01', 'cpu', 'M', 912, 384, $Letters)
+        , @('focus-01', 'quickNote', 'M', 912, 384, $Letters)
+        , @('focus-01', 'water', 'M', 912, 384, 'Water')
+        , @('focus-01', 'timer', 'M', 912, 384, 'Timer')
+        , @('focus-01', 'diskSpace', 'M', 912, 384, 'C:')
+        , @('focus-01', 'worldClock', 'L', 552, 24, '\d:\d\d')
+        , @('focus-01', 'weekNumber', 'L', 552, 24, '\d')
+        , @('chill-01', 'calendarToday', 'M', 912, 384, $Letters)
+        , @('chill-01', 'month', 'S', 1092, 384, '\d')
+        , @('chill-01', 'date', 'M', 912, 384, '\d')
+        , @('chill-01', 'clock', 'S', 1092, 384, $Letters)
+        , @('chill-01', 'water', 'S', 1092, 384, $Letters)
+        , @('game-01', 'cpu', 'S', 1092, 384, 'CPU')
+        , @('game-01', 'breakReminder', 'L', 552, 24, 'Longest|Breaks')
+        , @('stream-01', 'cpu', 'L', 552, 24, $Letters)
+        , @('night-01', 'search', 'L', 552, 24, $Letters)
+        , @('code-01', 'stopwatch', 'S', 1092, 384, $Letters)
+        , @('create-01', 'month', 'L', 552, 24, '\d')
+        , @('desktop-01', 'recycleBin', 'M', 912, 24, $Letters)
+        , @('desktop-02', 'search', 'L', 912, 24, $Letters)
+    )
+}
+# The installer's own picture and no other: a made-up one in its place would
+# say nothing of what a buyer sees.
+function Copy-Shipped([string]$Picture) {
+    $file = Get-ChildItem (Join-Path (Split-Path $script:Dock) 'wallpapers') -Filter "$Picture-*.jpg" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $file) { return $null }
+    $to = Join-Path $desk "nine-words-$Picture.jpg"
+    Copy-Item $file.FullName $to -Force
+    return $to
+}
+function Test-NineWords {
+    $now = Get-DisplayResolution
+    $at = [int]($script:scale * 100)
+    if ($now.Width -ne 1920 -or $now.Height -ne 1080 -or $at -ne $AtScale) { Write-NotJudged "the nine pictures at $AtScale %: this machine gave $($now.Width) x $($now.Height) at $at %, and the places are for 1920 x 1080 (KD-510)"; return }
+    $script:WallWords = @(foreach ($cell in $NineCells[$AtScale]) {
+            if (Copy-Shipped $cell[0]) { , $cell } else { Write-NotJudged "nine-words, $($cell[1]) $($cell[2]) on $($cell[0]): the installer has no such picture (KD-510)" }
+        })
+    Write-Host "NINE WORDS at $AtScale %: $($script:WallWords.Count) of $($NineCells[$AtScale].Count) widgets to draw"
+    if ($script:WallWords.Count) { Test-WallWords }
 }
 function Test-FrostWords {
     $title = 'Kaleo Dock widgets'
@@ -8968,6 +9084,8 @@ try {
         Test-GreyWords
     } elseif ($OwnWords) {
         Test-WallWords
+    } elseif ($NineWords) {
+        Test-NineWords
     } elseif ($EdgeWords) {
         Test-EdgeWords
     } elseif ($FrostWords) {
