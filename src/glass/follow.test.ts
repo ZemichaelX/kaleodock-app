@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { dockPlaced, dockWaits, followGlass, WAITS_MS } from "./follow";
+import { dockPlaced, dockWaits, followGlass, READS_MS, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -102,6 +102,38 @@ describe("the glass on a page's root", () => {
     expect(dockWaits(root)).toBe(true);
     vi.advanceTimersByTime(1);
     expect(dockWaits(root)).toBe(false);
+  });
+
+  it("waits longer while the picture is read for the first time ever, and not for good (KD-561)", async () => {
+    vi.useFakeTimers();
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(300);
+    heard.tell({ ...clear, dockTone: "light", guardDock: 67, dockWaits: true, dockReads: true });
+    vi.advanceTimersByTime(2300);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockTone: "dark" });
+    expect(dockWaits(root)).toBe(false);
+    expect(root.dataset.tone).toBe("dark");
+
+    const slow = document.createElement("div");
+    dockPlaced(slow);
+    const { source: never } = fake({ ...clear, dockWaits: true, dockReads: true });
+    await followGlass(never, { over: "dock" }, slow);
+    vi.advanceTimersByTime(READS_MS - 1);
+    expect(dockWaits(slow)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(slow)).toBe(false);
+
+    // Read, and what is behind the dock isn't known: the second counts.
+    const other = document.createElement("div");
+    dockPlaced(other);
+    const { source: open, heard: then } = fake({ ...clear, dockWaits: true, dockReads: true });
+    await followGlass(open, { over: "dock" }, other);
+    vi.advanceTimersByTime(WAITS_MS + 500);
+    then.tell({ ...clear, dockWaits: true });
+    vi.advanceTimersByTime(0);
+    expect(dockWaits(other)).toBe(false);
   });
 
   it("has no other page wait for the dock's look", async () => {
