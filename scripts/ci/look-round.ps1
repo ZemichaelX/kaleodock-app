@@ -1900,8 +1900,9 @@ function Test-LateIsland {
     Write-Host "LATE ISLAND: of $due starts, red with the fault put back $($counts.red) of 2, right with a late page $($counts.right) of 2, right as installed $($counts.plain) of 6."
 }
 # KD-579: the Island stands with its song before the desktop's icons are there,
-# as at sign-in. Then they come, a name behind the song's title and a white
-# document behind the artist, and nothing else is touched: 1, 3 and 10 s later
+# as at sign-in. Then they come, white documents behind the song's title and
+# names behind the artist (Windows' small icons, in its own places: what is put
+# elsewhere goes back with the icons), and nothing else is touched: 1, 3 and 10 s later
 # its texts read (4.5) and no name stands out behind one (1.3; a picture may,
 # where the text reads). Then hovered once. And the same after Explorer was
 # restarted under it.
@@ -1910,38 +1911,36 @@ function Test-LateIcons {
     $judged = 0
     $of = 16
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
-    $folder = [Environment]::GetFolderPath('Desktop')
-    $file = Join-Path $folder 'Kaleo note.txt'
-    # The newest icon is the list's last.
-    Set-Content -Path $file -Value 'A file for the look round.'
+    $view = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
+    $size = (Get-ItemProperty $view -ErrorAction SilentlyContinue).IconSize
+    $restart = {
+        Get-Process explorer | Stop-Process -Force
+        Start-Sleep -Seconds 3
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    }
+    # The first icon's place on the desk: whether it is drawn yet.
+    $corner = {
+        $map = [Drawing.Bitmap]::new(40, 40)
+        $draw = [Drawing.Graphics]::FromImage($map)
+        try { $draw.CopyFromScreen(24, 4, 0, 0, $map.Size) } finally { $draw.Dispose() }
+        $all = 0
+        for ($x = 0; $x -lt 40; $x += 4) { for ($y = 0; $y -lt 40; $y += 4) { $c = $map.GetPixel($x, $y); $all = ($all * 31 + $c.ToArgb()) % 1000003 } }
+        $map.Dispose()
+        $all
+    }
     try {
+        if (-not (Test-Path $view)) { New-Item $view -Force | Out-Null }
+        Set-ItemProperty $view -Name IconSize -Value 32 -Type DWord
+        & $restart
+        Wait-Until -TimeoutMs 30000 -What "the desktop's small icons" -Condition { $icons = Get-Icons; $icons -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($icons) } | Out-Null
+        Start-Sleep -Seconds 5
         foreach ($wall in 'light', 'dark') {
             [KaleoCi.Walls]::Set($script:own.$wall, 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Write-Host "::group::late-icons-$wall"
             try {
-                Switch-DeskIcons $true
                 Set-StartSettings 'auto'
                 Edit-Settings { param($settings) $settings.dock.island = 'always' }
-                Start-LookDock
-                Start-Sleep -Seconds 6
-                Send-PointerAside
-                for ($i = 0; $i -lt 8; $i++) {
-                    $faces = @(Get-Faces $title | Where-Object Kind -eq 'Text')
-                    if ($faces.Count -ge 2) { break }
-                    Start-Sleep -Seconds 1
-                }
-                if ($faces.Count -lt 2) { throw "the Island tells Windows of $($faces.Count) texts" }
-                $song, $artist = @($faces | Sort-Object Top)[0..1]
-                Reset-Dock
-                # Set out while no Kaleo runs. The others lie low, out of the way.
-                $icons = Get-Icons
-                $count = [KaleoCi.LookDesk]::SetOut($icons, [int](290 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)
-                $edge = [int](48 * $script:scale)
-                $at = @(@(($count - 1), [int]($artist.Left - 8 * $script:scale), [int]($artist.Top - 8 * $script:scale)), @(5, [int]($song.Left + 52 * $script:scale), [int]($song.Top - 52 * $script:scale)))
-                foreach ($one in $at) { [KaleoCi.LookDesk]::SetOne($icons, $one[0], $one[1], $one[2]) }
-                Start-Sleep -Seconds 2
-                $pictures = @($at | ForEach-Object { [Drawing.Rectangle]::new($_[1], $_[2], $edge, $edge) })
                 Switch-DeskIcons $false
                 Start-LookDock
                 Start-Sleep -Seconds 6
@@ -1953,14 +1952,14 @@ function Test-LateIcons {
                     $script:state = $name
                     try {
                         $since = Get-LogLength
+                        $empty = & $corner
                         if ($what -eq 'shown') {
                             [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.LookDesk]::GetParent((Get-Icons)), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
-                        } else {
-                            Get-Process explorer | Stop-Process -Force
-                            Start-Sleep -Seconds 3
-                            if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-                        }
+                        } else { & $restart }
                         Wait-Until -TimeoutMs 30000 -What "the desktop's icons" -Condition { $icons = Get-Icons; $icons -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($icons) } | Out-Null
+                        # Drawn, not only there: with Explorer started anew
+                        # they were gone with the old one.
+                        if ($what -eq 'shown') { Wait-Until -TimeoutMs 15000 -What 'the first icon drawn' -Condition { (& $corner) -ne $empty } | Out-Null }
                         $watch = [Diagnostics.Stopwatch]::StartNew()
                         $shots = @()
                         foreach ($then in 1, 3, 10) {
@@ -1968,7 +1967,11 @@ function Test-LateIcons {
                             Save-Picture "$name-$then"
                             $shots += @{ Name = "$name-$then"; Faces = $null }
                         }
-                        $closed = @(Get-Faces $title | Where-Object Kind -eq 'Text')
+                        for ($i = 0; $i -lt 10; $i++) {
+                            $closed = @(Get-Faces $title | Where-Object Kind -eq 'Text')
+                            if ($closed.Count -ge 2) { break }
+                            Start-Sleep -Milliseconds 700
+                        }
                         foreach ($shot in $shots) { $shot.Faces = $closed }
                         Open-IslandHover
                         for ($i = 0; $i -lt 8; $i++) {
@@ -1990,12 +1993,11 @@ function Test-LateIcons {
                                 if ($shot.Faces.Count -lt 2) { throw "the Island tells Windows of $($shot.Faces.Count) texts" }
                                 $there = Get-Whole $shot.Name
                                 $all = @($shot.Faces | ForEach-Object {
-                                    $its = [Drawing.Rectangle]::FromLTRB($_.Left, $_.Top, $_.Right, $_.Bottom)
                                     [pscustomobject]@{
                                         Name = $_.Name
                                         Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $alone $wide $_)), 2)
                                         Behind = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $alone $wide $_), (Get-Cut $bare $wide $_), 20), 1)
-                                        Picture = @($pictures | Where-Object { $_.IntersectsWith($its) }).Count -gt 0
+                                        Picture = [KaleoCi.Bars]::Solid($alone, $bare, $wide, [int]$_.Left, [int]$_.Top, [int]$_.Right, [int]$_.Bottom)
                                     }
                                 })
                                 if (-not @($all | Where-Object Behind -gt 2).Count) { throw 'no icon lies behind any of its texts' }
@@ -2013,7 +2015,7 @@ function Test-LateIcons {
             finally { Reset-Dock; Write-Host '::endgroup::' }
         }
     } finally {
-        Remove-Item $file -ErrorAction SilentlyContinue
+        if ($null -eq $size) { Remove-ItemProperty $view -Name IconSize -ErrorAction SilentlyContinue } else { Set-ItemProperty $view -Name IconSize -Value $size -Type DWord }
         try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     }
     Write-Host "LATE ICONS: $judged of $of cells were judged (KD-579)."

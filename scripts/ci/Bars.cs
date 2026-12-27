@@ -143,6 +143,29 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// Whether an icon's picture, not a name alone, lies behind a place: a
+        /// square of 8 pixels in it that is all unlike the bare desk. No letter
+        /// of a name fills one (KD-579).
+        /// </summary>
+        public static bool Solid(byte[] desk, byte[] bare, int wide, int left, int top, int right, int bottom)
+        {
+            for (int y = top; y + 8 <= bottom; y++)
+                for (int x = left; x + 8 <= right; x++)
+                {
+                    bool all = true;
+                    for (int v = y; all && v < y + 8; v++)
+                        for (int u = x; all && u < x + 8; u++)
+                        {
+                            int i = (v * wide + u) * 4, most = 0;
+                            for (int c = 0; c < 3; c++) most = Math.Max(most, Math.Abs(desk[i + c] - bare[i + c]));
+                            all = most > 12;
+                        }
+                    if (all) return true;
+                }
+            return false;
+        }
+
+        /// <summary>
         /// How far (of 255) the ground right round a text or a button, 3 to 7
         /// pixels off it, is from the same over the bare desk: 0 on clear
         /// glass, more where a box or a patch lies (KD-576). Where the desk
