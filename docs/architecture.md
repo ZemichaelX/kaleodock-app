@@ -1154,7 +1154,8 @@ event that was newer (KD-514). Which text has one:
 The colour is the glass's fill over what is there, in five steps along the
 text: over a wallpaper the average, over a window the middle one, its paper
 and not its letters. Where the ink wouldn't have 6:1 on it, it goes towards
-glass/guard's colour until it has.
+glass/guard's colour until it has. Start has no letters, so its patch always
+keeps the bar's colour.
 
 A window that is scrolled tells nobody. While one is behind the dock, Kaleo
 asks Windows once a second whether there was any input since the last read

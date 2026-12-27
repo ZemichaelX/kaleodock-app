@@ -415,6 +415,45 @@ fn start_has_one_over_a_name_and_over_a_window_only() {
     assert_eq!(over(&Behind::Unread(WINDOW), picture), [100]);
 }
 
+/// It has no letters that need more: its patch is what the bar shows there,
+/// also where the picked tone goes against what is behind (KD-530: a dark
+/// square as deep as the dock, beside search's round tile).
+#[test]
+fn starts_own_one_is_never_seen() {
+    let start = [(texts()[0], Kind::Start)];
+    let named = [icon(within(texts()[0]))];
+    for (paper, tone, is) in [
+        (LIGHT, ToneChoice::Dark, Tone::Dark),
+        (DARK, ToneChoice::Light, Tone::Light),
+    ] {
+        let case = picked(paper, tone);
+        let window = Behind::Seen(shown(|_, _| paper), Some(WINDOW));
+        for behind in [&Behind::Wallpaper, &window] {
+            let patches = case.over_texts(behind, None, Some(&named), None, &start);
+            let dock = Surface {
+                shows: Shows::Dock(vec![WidgetKind::Weather], None),
+                area: DOCK,
+            };
+            let look =
+                desk(&case.ground, case.style, tone, "desktop").dock_look(behind, &dock, false);
+            assert_eq!(look.tone, is);
+            let fill = look.guard.map_or_else(
+                || fill_of(case.style.fills(), is),
+                |guard| guard_at(is, guard),
+            );
+            let bar = over(fill, paper.map(f64::from));
+            let colours = patches[0].map(|patch| patch.colours);
+            assert!(colours.is_some());
+            for (colour, bar) in colours.iter().flatten().flat_map(|one| one.iter().zip(bar)) {
+                assert!(
+                    (f64::from(*colour) - bar).abs() <= 1.0,
+                    "{colours:?}, {bar}"
+                );
+            }
+        }
+    }
+}
+
 /// Long names, of one word or of three lines, anywhere behind the dock: the
 /// patch that covers their lines never leaves the glass.
 #[test]

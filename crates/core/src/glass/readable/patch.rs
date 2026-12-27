@@ -270,6 +270,8 @@ impl Desk {
                     })
                 };
                 let needs = match (tile, kind) {
+                    // No letters: the bar's own colour, that nobody sees.
+                    (_, Kind::Start) => 0.0,
                     (None, _) => ON_PATCH,
                     (Some(_), Kind::Sign) => GLYPH_CONTRAST,
                     (Some(_), _) => TEXT_CONTRAST,
