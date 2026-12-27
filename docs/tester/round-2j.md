@@ -2588,3 +2588,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **15:55: KD-458 is smaller than written: S4, after launch.** On 52100548116 (52111156249) System Properties opened by hand has its card in Kaleo's Alt+Tab. Left out is only a dialog without a taskbar button whose owner is hidden. [#535](https://github.com/ZemichaelX/kaleodock-app/pull/535) stays a draft.
 
 **15:55: the second build's full check is green** (54b7995f: 1964 Rust tests, 4355 page tests, release scripts 36 of 36). The 28th's head has begun: ea041b7f = 54b7995f + d47dce06; on my word b80c51e5 and KD-550 fe1ea472 come onto it, with a full check.
+
+**15:57: KD-565, Edit dock at 172 to 242 ms: after launch.** Lane 2 compared steps whose code didn't change between the two builds: they were 30 to 80 percent slower in the later runs too, so the machine is the likely cause. Not shown on one and the same machine. It stays under 250 ms and is looked at in each build's start check. Beside it, also after launch: Edit dock asks for the dock's icons twice.
