@@ -109,6 +109,7 @@ param(
     # KD-579: the Island starts before the desktop's icons are there, as at
     # sign-in, and Explorer restarts under it.
     [switch]$LateIcons,
+    [switch]$WordPlaces,
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
     [switch]$TenStarts,
@@ -3371,7 +3372,10 @@ function Write-Smudges([string]$Name, $Places, [string]$Picture) {
         $said += "$($one.Name) $([Math]::Round($is, 2))"
     }
     $line = "PATCH ${Name}: beside each sign against the bar above and below it: $($said -join ', ') to 1 (at most 1.3)"
-    if ($most -gt 1.3) { Write-Wrong "$line (KD-563)" } else { Write-Host "  $line" }
+    # Kaleo's own Settings under the left end: known, and no mend a day before
+    # the build to sell (KD Tester, 2026-12-27).
+    $is = if ($Name -match 'settings-under-left-') { "KD-563's rest, after launch" } else { 'KD-563' }
+    if ($most -gt 1.3) { Write-Wrong "$line ($is)" } else { Write-Host "  $line" }
 }
 # KD-571: the Island after a start, its song and artist in each picture given.
 # One start of 28 left them pale on a light page for good, and the artist
@@ -5884,6 +5888,43 @@ function Test-MoreTexts {
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "MORE TEXTS: $cells of $of cells were judged: the dock's lines, four widgets in S and the closed Island."
 }
+# KD-582: 'Memory' was read as 3.7 where 'Focus' beside it, with the same ink
+# on the same ground, passed. The same words here at four places a quarter of
+# a pixel apart, so that it shows what a stroke's place on the screen's pixels
+# does to the figure. It judges nothing: each word's figures are printed.
+function Test-WordPlaces {
+    $title = 'Kaleo Dock widgets'
+    $script:state = 'word-places'
+    foreach ($style in 'frost', 'clear') {
+        $name = "word-places-$style"
+        Write-Host "::group::$name"
+        try {
+            Set-StartSettings 'light' $style
+            Set-Widgets (0..7 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $(if ($_ -lt 4) { 'memory' } else { 'focus' }); size = 'S'; x = 60 + 201 * ($_ % 4); y = $(if ($_ -lt 4) { 100 } else { 300 }) } })
+            Set-FlatPaper $name '#18181C' '#18181C' 1
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            Start-LookDock
+            Send-PointerAside
+            Start-Sleep -Seconds 6
+            $faces = @(Get-Faces $title | Where-Object { $_.Name -in 'Memory', 'Focus', 'of 25 min' })
+            Save-Picture $name
+            Save-Without "$name-without" @($title)
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $there = Get-Whole $name
+            $away = Get-Whole "$name-without"
+            foreach ($one in $faces | Sort-Object Name, Left) {
+                $line = @([KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)) | Sort-Object { $_[9] } | Select-Object -First 1
+                Write-Host ("  WORD {0}, '{1}' at {2},{3}-{4},{5}: {6:0.00}, {7:0.00} by its own colour" -f $name, $one.Name, $one.Left, $one.Top, $one.Right, $one.Bottom, $line[9], $line[3])
+            }
+            if ($faces.Count -ne 12) { Write-NotJudged "${name}: $($faces.Count) of 12 words were there" }
+        } catch { Write-NotJudged "${name}: $_" }
+        finally {
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+}
 # What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
 # the license window, against the same place without them.
 function Test-RestTexts([string]$Tones = 'auto,dark,light') {
@@ -7184,6 +7225,8 @@ try {
         Test-SlowPicture
     } elseif ($LateIcons) {
         Test-LateIcons
+    } elseif ($WordPlaces) {
+        Test-WordPlaces
     } elseif ($BarChange) {
         Test-NeverStarts
         Test-StartLabel
