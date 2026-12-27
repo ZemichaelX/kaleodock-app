@@ -2181,3 +2181,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **Every way out:** the journal and the sign-in net are still written before the first change, and the restore is untouched.
 - **New by this order:** where Windows refuses auto-hide, the taskbar is away for about a second before it is given back; before, it never went. The dock is there meanwhile. A test of its own is asked for.
 - **It goes in only with:** both taskbar jobs green with the frozen Explorer judged, both bars for at most 105 ms in 6 of 6 starts, no picture without any bar, no taskbar coming back for a moment, and windows in full size as before. Otherwise after launch.
+
+**10:47: KD-536, new (S3, lane 2, before launch): coloured patches over black and white.** Found first by lane 3 on the next PC build, run 52076147811, pictures opened by me: over fine black and white stripes the soft patches turn pink behind Pause, yellow behind the weather, lilac behind the song's title, in Dark blue and olive. 9 of 9 stripe pictures, Auto, Light and Dark. The texts read.
+- **Cause, from the code:** the patch chooses red, green and blue each for itself. Where what lies behind is about half and half, it mixes a colour that isn't there. New since KD-520's mend, before it was grey.
+- **A real PC does this too,** by the code: striped tables, or a place half white and half coloured.
+- Over plain light and dark pages the patches are right, 0 to 3 of 255 off the bar, search moved by Start reads.
+
+**10:47: the first start after an install, tonight's test build (52076627268): red in all three, as it has to be.** Both bars 199 ms (KD-532; 916 ms in the run before), six signs unreadable for about 0.15 s (KD-525), letters for icons in 26 of 28 tiles at 0.3 and 1 s, none at 2 s (KD-515). So these checks count now.
