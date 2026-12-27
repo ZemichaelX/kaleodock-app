@@ -3339,3 +3339,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **'of 25 min' is right:** at four places on the half and half edge its middle is 13.6; 4.0 was one unlucky place (edge-words 52189871398, 56 texts, none faint, two named exceptions).
 
 **02:56: docks on the left and the right side read on the morning build** (side-texts 52190296269, green, 50 pictures): lowest 7.4, the clock on the right side in Light and on Auto; the half and half edge 4.6. The same as on the second build. Lane 3's next rounds go on the candidate once its first results are read.
+
+**02:56: the first start on Windows 10's kind of shell is right on the morning installer** (161388965288, log read): seven starts, fresh, cold and warm, about 100 looks each after the taskbar went; never a moment without the dock or the taskbar, no stall. The taskbar goes 0.8 to 1.6 s after the start, as on 24 December and as on Windows 11's shell. Smoke and the taskbar safety cases still run.
