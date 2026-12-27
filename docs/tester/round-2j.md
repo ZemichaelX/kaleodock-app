@@ -2758,3 +2758,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **19:28: site [#57](https://github.com/ZemichaelX/kaleodock-site/pull/57) 94bcbe9a (KD-503, KD-505) read, right as read,** built and tried here; its checks still run. The owner's own yes is asked for once it is green.
 - **KD-578, new (S4, Site Builder, after launch, doesn't hold #57):** in Seven moods, a Scene and straight back within about 0.8 s: the picture left stays whole for 0.6 s while dock, Island and widgets already have the other Scene's colours, so the dock's texts can hardly be read for 0.55 to 0.65 s. 10 of 12 tries at 1440 on #57 (the two at 80 ms only half faded), 4 of 4 on the live site: it was there before. Cause as read: the wallpaper that comes back lies under the one that leaves, and that one starts to fade 0.6 s late.
+
+**19:29: tonight's build (52129260070), the start check, read with its 95 pictures** ([52136285483](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52136285483), job 161214545510): **sound, the only red is KD-511, known, a matter of looks** (a low dark window: the dock stays light; its texts read).
+- 5 of 5 starts sound on a desk with over 100 icons, no hang. 6 of 6 starts over a light and a dark window come in the right tone, every dock text reads from the first picture on, apps' icons 0 ms late (KD-515, 525, 549, 550).
+- The Island after each of the six starts: song and artist 8.7 or more. KD-571's own round, with the fault put back, runs now.
+- Panels 57 to 82 ms, Edit dock 210 (limit 250, KD-565).
+- Looked at close: Control Center, language, notifications, hidden icons, clock, Edit dock, both low windows. Nothing new. One picture has a notice of Windows itself in the corner, not ours.
+- **Taskbar job, plain: green,** 38 of 38, no stall of the page. The one beside TranslucentTB still runs.
+- Lane 3 has KD-576's round ready: 160 widgets with one icon beside each, 149 red on the second build, the other 11 at zero, so zero can be measured. The hovered Island's track has two lines of its own now for KD-570.
