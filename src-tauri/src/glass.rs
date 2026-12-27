@@ -27,11 +27,12 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, choose_style, choose_tone,
-    dock_behind, dock_filled, dock_made, dock_now, dock_on_wallpaper, dock_read, dock_starts,
-    dock_texts, dock_tone, dock_under, dock_well, icons, icons_are, looked, once_icons_are_back,
-    only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names,
-    start, tray_begins, wallpaper_in, widget_looks, widget_texts, window_behind,
+    FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, behind_words, choose_style,
+    choose_tone, dock_behind, dock_filled, dock_made, dock_now, dock_on_wallpaper, dock_read,
+    dock_starts, dock_texts, dock_tone, dock_under, dock_well, icons_are, looked, may_be_written,
+    once_icons_are_back, only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings,
+    settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks, window_behind,
+    written_on,
 };
 
 /// A glass style, as the pages name it.
@@ -294,9 +295,9 @@ mod win {
     use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::pill::Pill;
     use kaleo_core::glass::{
-        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Patch, PatchKind,
-        PatchUnder, Shows, Small, Surface, TextLook, ToneChoice, Under, Well, fine_size, frost,
-        together,
+        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Named, Patch,
+        PatchKind, PatchUnder, Shows, Small, Surface, TextLook, ToneChoice, Under, Well, Written,
+        fine_size, frost, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Linear, Placement, Tone};
@@ -1281,18 +1282,48 @@ mod win {
         })
     }
 
-    /// The places of the desktop's icons (`names::behind`). A copy: a caller
-    /// that worked on them under this lock and asked for anything else here
-    /// waited for itself for ever (run 51985324134).
-    pub fn icons() -> Option<Vec<Rect>> {
-        with(|state| state.icons.places().map(<[Rect]>::to_vec))
+    /// What runs behind the Island's words at `area` (physical pixels), which
+    /// is the bare desktop, by what was `written` there when it was last read.
+    pub fn behind_words(
+        look: TextLook,
+        area: Rect,
+        scale: f64,
+        written: Option<&Written>,
+    ) -> Vec<Named> {
+        with(|state| {
+            state.desk.as_ref().map_or_else(Vec::new, |(desk, _)| {
+                let (icons, texts) = (state.icons.placed(), &state.widget_texts);
+                desk.behind_words(look, (area, scale), icons, texts, written)
+            })
+        })
     }
 
-    /// Where the texts of the widgets on the desktop are, in physical
-    /// pixels: what may run through the Island's (KD-497). A copy, as
-    /// [`icons`].
-    pub fn widget_texts() -> Vec<Rect> {
-        with(|state| state.widget_texts.clone())
+    /// Whether an icon or a widget's text may lie at `area`, so that it is
+    /// worth reading what is written there.
+    pub fn may_be_written(area: Rect) -> bool {
+        with(|state| {
+            let on = |place: &Rect| place.intersection(&area).is_some();
+            let icons = matches!(state.icons, Known::Silent | Known::Asked)
+                || state
+                    .icons
+                    .places()
+                    .is_some_and(|icons| icons.iter().any(on));
+            icons || state.widget_texts.iter().any(on)
+        })
+    }
+
+    /// The letters on the screen at `area`, read into `bgra` while the Island
+    /// was not there; the part of it at `bare` was the bare desktop.
+    pub fn written_on(bgra: &[u8], area: Rect, bare: Rect, scale: f64) -> Option<Written> {
+        with(|state| {
+            let paper = state
+                .desk
+                .as_ref()
+                .and_then(|(desk, _)| desk.ground.as_ref());
+            let known = matches!(state.icons, Known::At(..));
+            let icons = state.icons.placed().filter(|_| known);
+            Written::new(bgra, paper, (area, bare, scale), icons)
+        })
     }
 
     /// How many of the dock's texts have a patch behind them, and how many

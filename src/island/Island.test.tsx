@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockAppInfo, IslandGlass, NowPlayingView, TrayView } from "../ipc/bindings";
+import type { DockAppInfo, IslandGlass, IslandName, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import {
   chooseKind,
@@ -89,6 +89,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+const ICON_NAME: IslandName = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, signs: true };
 
 describe("Island", () => {
   it("what can't be drawn says so, and the Island stays", () => {
@@ -760,27 +762,27 @@ describe("Island look", () => {
     expect(root()?.dataset.tone).toBe("dark");
   });
 
-  it("covers a desktop icon's name behind its texts, closed and open each where one is (KD-462)", async () => {
+  it("has no solid box behind its texts, only what covers an icon's name behind a line (KD-570)", async () => {
     const { core: island, tell } = lookCore();
     render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
     await act(async () => {
       await Promise.resolve();
     });
-    const backed = () => [...new Set([...document.querySelectorAll<HTMLElement>(".island-content[data-backed]")].map(({ dataset }) => dataset.level))].sort();
-    const layers = () => document.querySelectorAll(".island-content > .kd-covers").length === document.querySelectorAll(".island-content[data-backed]").length;
-    tell({ dark: false, guard: 30 });
-    expect(backed()).toEqual([]);
-    // Under the pill alone nothing is behind it yet.
-    tell({ dark: false, guard: 30, backedOpen: true });
-    expect(backed()).toEqual(["hover", "panel"]);
-    expect(layers()).toBe(true);
-    tell({ dark: false, guard: 30, backed: true, backedOpen: true });
-    expect(backed()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
-    expect(layers()).toBe(true);
+    const layers = () => document.querySelectorAll(".island-content > .kd-named");
+    const boxes = () => document.querySelectorAll(".island .kd-covers, .island [data-backed]");
+    tell({ dark: false, guard: 0 });
+    expect(layers()).toHaveLength(0);
+    // Its inks stay as they are: what covers the name has the glass's own colour.
+    tell({ dark: false, guard: 0, names: [ICON_NAME] });
+    expect(layers()).toHaveLength(document.querySelectorAll(".island-content").length);
+    expect(boxes()).toHaveLength(0);
+    expect(document.querySelectorAll(".island [data-help]")).toHaveLength(0);
     // A window came over the desktop.
     tell({ dark: false, guard: 62 });
-    expect(backed()).toEqual([]);
-    expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
+    expect(layers()).toHaveLength(0);
+    // And as the app said it until then.
+    tell({ dark: false, guard: 0, backed: true, backedOpen: true } as IslandGlass);
+    expect(boxes()).toHaveLength(0);
   });
 
   it("puts a soft patch behind its texts at every level where its glass isn't enough (KD-484)", async () => {
@@ -796,11 +798,10 @@ describe("Island look", () => {
     tell({ dark: false, guard: 30, help: 32 });
     expect(patched()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
     expect(document.querySelectorAll(".island-content[data-patched] > .kd-patches")).toHaveLength(document.querySelectorAll(".island-content[data-patched]").length);
-    // Over an icon's name the covers do both; the levels it isn't behind keep their patches.
-    tell({ dark: false, guard: 30, help: 32, backedOpen: true });
-    expect(patched()).toEqual(expect.not.arrayContaining(["hover", "panel"]));
-    expect(patched()).toContain("compact");
-    expect(document.querySelectorAll("[data-patched][data-backed]")).toHaveLength(0);
+    // Over an icon's name what covers it lies under them.
+    tell({ dark: false, guard: 30, help: 32, names: [ICON_NAME] });
+    expect(patched()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    expect(document.querySelectorAll(".kd-named + .kd-patches")).toHaveLength(document.querySelectorAll(".kd-patches").length);
     tell({ dark: true, guard: 30 });
     expect(patched()).toEqual([]);
   });
@@ -827,9 +828,9 @@ describe("Island look", () => {
       expect(crisp()).toEqual(levels("[data-panels]"));
       expect(soft()).toEqual(["hover", "panel"]);
       expect(document.querySelectorAll('.island-content[data-level="compact"] > .kd-panels')).toHaveLength(document.querySelectorAll('.island-content[data-level="compact"]').length);
-      // Over an icon's name the cover does both.
-      tell({ dark: false, guard: 30, help: 39, backed: true });
-      expect(crisp()).toEqual([]);
+      // Over an icon's name too.
+      tell({ dark: false, guard: 30, help: 39, names: [ICON_NAME] });
+      expect(crisp()).toEqual(levels("[data-panels]"));
       // Where its glass is enough it stays clear.
       tell({ dark: false, guard: 30 });
       expect([...crisp(), ...soft()]).toEqual([]);

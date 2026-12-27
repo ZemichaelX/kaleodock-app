@@ -397,24 +397,39 @@ pub struct IslandWay {
 /// (other programs' windows, not the wallpaper the dock reads), and
 /// whether that patch is mixed enough to need the guard fill. The page
 /// draws it and answers `island_look_drawn`; a show waits for that.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandLook(pub IslandGlass);
 
-/// As [`GlassLook`], and where the Island's texts cover the name of a
-/// desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+/// As [`GlassLook`], and what runs behind the Island's words on the bare
+/// desktop (`kaleo_core::glass::Named`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {
     pub dark: bool,
     pub guard: u8,
     #[specta(optional)]
     pub help: u8,
-    /// Behind the closed pill.
+    /// The icons' names, the widgets' texts, and the pictures the Island's
+    /// texts wouldn't read on. A line has a patch where one of them runs
+    /// behind it, and nowhere else.
     #[specta(optional)]
-    pub backed: bool,
-    /// Behind the place it opens to.
-    #[specta(optional)]
-    pub backed_open: bool,
+    pub names: Vec<IslandName>,
+}
+
+/// One piece of that, in the Island's window's own px, whole ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandName {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    /// What the glass shows there without it: red, green and blue.
+    pub colour: [u8; 3],
+    /// How much of that covers it, in percent.
+    pub strength: u8,
+    /// Behind a sign too, not only a text.
+    pub signs: bool,
 }
 
 /// The Island lost the keyboard while its panel was open (a click

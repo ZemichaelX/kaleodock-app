@@ -384,6 +384,11 @@
   max-width: 160px;
 }
 
+/* A half of the split Island has nothing around it that cuts it off. */
+.island-content > .kd-named {
+  clip-path: inset(0 round 22px);
+}
+
 /* The controls. They take the pointer only while their layer shows. */
 .island-round,
 .island-pill-button {

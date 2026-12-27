@@ -11,6 +11,9 @@
 //!   a dialog, a floating panel, a small video (KD-496,
 //!   `kaleo_core::glass::stands`). One that is clear there is none: what
 //!   was read is the wallpaper ([`kaleo_core::glass::pill`]).
+//! - Before it shows over the bare desktop it reads where the letters of the
+//!   icons' names are, if an icon lies there at all (KD-570). What came since
+//!   is covered by its whole place until the next read.
 //! - The tone over the bare desktop is the wallpaper's own, from the
 //!   picture the dock is read on too.
 //!
@@ -22,7 +25,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::Rect;
 use kaleo_core::glass::beside::Shot;
 use kaleo_core::glass::pill::Pill;
-use kaleo_core::glass::{TextLook, Under};
+use kaleo_core::glass::{TextLook, Under, Written};
 use kaleo_core::island::look::{
     Bare, Beside, By, Kept, Look, Sight, beside, columns, hides, is_open, opens_to, reads,
 };
@@ -32,7 +35,7 @@ use kaleo_core::win::{behind, screen, theme};
 use tracing::{debug, info};
 
 use super::{LABEL, State, Told, px, watch_behind, with};
-use crate::ipc::{GlassLook, IslandGlass};
+use crate::ipc::{GlassLook, IslandGlass, IslandName};
 
 /// From Windows naming a new wallpaper to it standing still on the screen:
 /// Windows fades it in. The icons on it are read then.
@@ -53,6 +56,9 @@ pub(super) struct Looks {
     /// The last window that was seen to be clear there (KD-496). It is kept
     /// while another one is over it.
     clear: Option<Under>,
+    /// What was written on the bare desktop there, read before the Island
+    /// came (KD-570). It holds until it is read again.
+    written: Option<Written>,
 }
 
 impl Looks {
@@ -181,7 +187,7 @@ fn is_clear(under: Under, read: &Read, place: Rect, scale: f64, shown: bool) -> 
         let changed = state.looks.changed;
         (
             if shown { parts(state) } else { Vec::new() },
-            state.look.look(),
+            state.look.look().cloned(),
             state.looks.clear == Some(under),
             changed.is_some_and(|at| at.elapsed() < PICTURE_UP),
         )
@@ -203,7 +209,7 @@ fn is_clear(under: Under, read: &Read, place: Rect, scale: f64, shown: bool) -> 
                 guard: (look.guard > 0).then_some(look.guard),
                 help: look.help,
             },
-            patched: look.help > 0 || look.backed,
+            patched: look.help > 0 || !look.names.is_empty(),
         }),
         None => return false,
     };
@@ -256,7 +262,7 @@ pub(super) fn look_again(shown: bool) -> bool {
             help,
             ..IslandGlass::default()
         };
-        return tell(look, shown);
+        return tell(&look, shown);
     }
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
@@ -288,13 +294,38 @@ pub(super) fn look_again(shown: bool) -> bool {
         kept.opens();
         kept.covers(&by, on);
     }
+    if let Some(on) = kept.on_desktop(&by).filter(|_| !shown) {
+        read_names(on, closed, scale, seen);
+    }
     picked(&kept);
     let look = glass_look(&kept);
     with(|state| {
         state.looks.kept = Some(kept);
         state.looks.open = tall.is_some();
     });
-    tell(look, shown)
+    tell(&look, shown)
+}
+
+/// Reads what is written on the bare desktop at `bare`, where the pill
+/// `closed` is about to show: `seen`, or the screen where that wasn't read.
+fn read_names(bare: Rect, closed: Rect, scale: f64, seen: Option<Read>) {
+    if !crate::glass::may_be_written(bare) {
+        return;
+    }
+    let place = opens_to(closed, scale);
+    let written = seen
+        .or_else(|| read(closed, scale, None))
+        .and_then(|seen| crate::glass::written_on(&seen.bgra, place, bare, scale));
+    let Some(written) = written else {
+        return;
+    };
+    with(|state| {
+        // One of the pill alone says less than one of the whole place.
+        let less = |was: &Written| was.covers(place) && !written.covers(place);
+        if !state.looks.written.as_ref().is_some_and(less) {
+            state.looks.written = Some(written);
+        }
+    });
 }
 
 /// The surface is somewhere else while the window shows. `resting`: it came
@@ -336,7 +367,7 @@ fn change(needs: impl FnOnce(&mut Kept) -> Option<Look>) -> bool {
         Some(glass_look(kept))
     })
     .flatten();
-    changed.is_some_and(|look| tell(look, true))
+    changed.is_some_and(|look| tell(&look, true))
 }
 
 /// The wallpaper, the glass or the tone changed (`tone::apply`): Windows
@@ -382,7 +413,7 @@ pub fn desk_changed() {
             picked(&kept);
             let look = glass_look(&kept);
             with(|state| state.looks.kept = Some(kept));
-            tell(look, true);
+            tell(&look, true);
         }
     }
     std::thread::spawn(move || {
@@ -413,17 +444,47 @@ fn picked(kept: &Kept) {
 
 fn glass_look(kept: &Kept) -> IslandGlass {
     let look = kept.look();
-    // `by` asks glass.rs too, so it is asked first.
-    let by = by();
-    let icons = crate::glass::icons();
-    let names = kept.names(&by, icons.as_deref(), &crate::glass::widget_texts());
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
         help: look.help,
-        backed: names.closed,
-        backed_open: names.opened,
+        names: names(kept),
     }
+}
+
+/// What runs behind its words, in its window's own px.
+fn names(kept: &Kept) -> Vec<IslandName> {
+    let Some(area) = kept.on_desktop(&by()) else {
+        return Vec::new();
+    };
+    let at = with(|state| {
+        let ((left, top, ..), scale) = (state.frame?, state.area?.scale);
+        Some((left, top, scale, state.looks.written.clone()))
+    });
+    let Some(Some((left, top, scale, written))) = at else {
+        return Vec::new();
+    };
+    let Look { tone, guard, help } = kept.look();
+    let look = TextLook {
+        tone,
+        guard: (guard > 0).then_some(guard),
+        help,
+    };
+    let on_page = |at: i32, from: i32| f64::from(at - from) / scale;
+    #[expect(clippy::cast_possible_truncation)] // Within a window.
+    let (floor, ceil) = (|at: f64| at.floor() as i32, |at: f64| at.ceil() as i32);
+    crate::glass::behind_words(look, area, scale, written.as_ref())
+        .into_iter()
+        .map(|name| IslandName {
+            left: floor(on_page(name.area.left, left)),
+            top: floor(on_page(name.area.top, top)),
+            right: ceil(on_page(name.area.right, left)),
+            bottom: ceil(on_page(name.area.bottom, top)),
+            colour: name.colour,
+            strength: name.strength,
+            signs: name.signs,
+        })
+        .collect()
 }
 
 /// Windows said where the desktop's icons are, or a widget came, went or
@@ -445,19 +506,22 @@ pub fn names_heard() {
         Some(glass_look(kept))
     });
     if let Some(Some(look)) = look {
-        tell(look, true);
+        tell(&look, true);
     }
 }
 
 /// Tells the page `look` where that is not the one it has.
-fn tell(look: IslandGlass, shown: bool) -> bool {
-    let Some(Some((app, open))) = with(|state| {
+fn tell(look: &IslandGlass, shown: bool) -> bool {
+    let Some(Some((app, open, pill))) = with(|state| {
         if state.look.look() == Some(look) {
             return None;
         }
-        state.look = Told::Waiting(look);
+        state.look = Told::Waiting(look.clone());
         state.told = state.told.wrapping_add(1);
-        Some((state.app.clone()?, state.looks.open))
+        // Where the closed pill ends, in the window's own px.
+        let ((closed, scale), (_, top, ..)) = (closed(state)?, state.frame?);
+        let pill = f64::from(closed.bottom - top) / scale;
+        Some((state.app.clone()?, state.looks.open, pill))
     }) else {
         return false;
     };
@@ -467,8 +531,8 @@ fn tell(look: IslandGlass, shown: bool) -> bool {
         help = look.help,
         shown,
         open,
-        names = look.backed,
-        names_open = look.backed_open,
+        names = look.names.iter().any(|name| f64::from(name.top) < pill),
+        names_open = !look.names.is_empty(),
         "island: look"
     );
     super::say_look(&app, look);

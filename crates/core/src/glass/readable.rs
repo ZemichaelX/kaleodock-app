@@ -20,8 +20,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::made::Made;
+mod named;
 mod patch;
 mod pill;
+pub use named::{Named, Written};
 pub use patch::{
     Asks, Kind as PatchKind, OVER_PICTURE, Patch, STEPS, Under as PatchUnder, right_behind,
 };

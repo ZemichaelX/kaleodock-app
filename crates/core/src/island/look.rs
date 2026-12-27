@@ -20,14 +20,14 @@
 //!   row under it says that, and right beside it, on its own rows, whether an
 //!   edge runs through there: a light title bar over a dark page. Then, and
 //!   only then, its glass is for both ([`beside`], KD-557).
-//! - Where a desktop icon lies behind it on the bare desktop, its texts lie
-//!   on a cover, as a widget's do (KD-462).
+//! - Where the name of a desktop icon runs behind one of its lines on the
+//!   bare desktop, that line has a soft patch in the glass's own colour
+//!   (`crate::glass::Named`, KD-462, KD-570).
 //! - Closed again, it is read afresh.
 //!
 //! No Windows in here; `src-tauri/src/island/look.rs` reads the screen.
 
 use crate::appbar::Rect;
-use crate::glass::names;
 use crate::glass::{
     GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, pill_look,
     popup_look,
@@ -435,17 +435,6 @@ pub struct Bare {
     pub opened: Option<Vec<Linear>>,
 }
 
-/// Whether one of the desktop's icons, or a text of a widget on the desktop,
-/// lies behind it and shows through its glass
-/// (`kaleo_core::glass::names`): behind the pill, and behind the place
-/// it opens to. Both are known before it opens, so the open one's covers
-/// come with its texts and not after them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Names {
-    pub closed: bool,
-    pub opened: bool,
-}
-
 /// The Island's look from one reading of the screen to the next.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
@@ -522,21 +511,19 @@ impl Kept {
         self.worst
     }
 
-    /// Whether one of `icons` lies behind it, `None` where Windows never
-    /// said, or one of `texts`, those of the widgets on the desktop
-    /// (KD-497). A widget none of whose texts lies there is no more than
-    /// glass on the wallpaper. Not where a window covers the desktop, nor through Frost and
-    /// Solid.
+    /// Where nothing but the desktop is behind it and seen through its glass:
+    /// what lies on that runs behind its words (KD-462, KD-497, KD-570). All
+    /// of the place it opens to, or the pill alone where a window has the
+    /// rest. Nothing over a window, nor through Frost and Solid.
     #[must_use]
-    pub fn names(&self, by: &By, icons: Option<&[Rect]>, texts: &[Rect]) -> Names {
-        let on = |bare: bool, area| {
-            let written = names::behind(icons, &[area]) || names::behind(Some(texts), &[area]);
-            bare && by.is_clear() && written
+    pub fn on_desktop(&self, by: &By) -> Option<Rect> {
+        let Bare { closed, opened } = &self.bare;
+        let on = match (opened, closed) {
+            (Some(_), _) => self.sight.place,
+            (None, Some(_)) => self.closed,
+            (None, None) => return None,
         };
-        Names {
-            closed: on(self.bare.closed.is_some(), self.closed),
-            opened: on(self.bare.opened.is_some(), self.sight.place),
-        }
+        by.is_clear().then_some(on)
     }
 
     #[must_use]
@@ -729,29 +716,18 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_behind_it_is_covered_where_it_lies() {
-        let icon = |top| Rect {
-            left: 940,
-            top,
-            right: 1040,
-            bottom: top + 100,
-        };
+    fn only_the_bare_desktop_runs_behind_its_words() {
         let desk = |by: &By, bare| Kept::read(by, PILL, desktop(DARK_RED, &[], None), None, bare);
-        let kept = desk(&AUTO, bare(DARK_RED));
-        let names = |icons: Option<&[Rect]>| {
-            let Names { closed, opened } = kept.names(&AUTO, icons, &[]);
-            (closed, opened)
+        let place = opens_to(PILL, 1.0);
+        assert_eq!(desk(&AUTO, bare(DARK_RED)).on_desktop(&AUTO), Some(place));
+        // A window under the rest of the place: the pill's own part alone.
+        let half = Bare {
+            opened: None,
+            ..bare(DARK_RED)
         };
-        assert_eq!(names(Some(&[icon(20)])), (true, true));
-        assert_eq!(names(Some(&[icon(80)])), (false, true), "under the pill");
-        assert_eq!(names(Some(&[icon(700)])), (false, false));
-        assert_eq!(names(Some(&[])), (false, false));
-        assert_eq!(names(None), (true, true), "Windows never said");
-
-        // Over a window the desktop doesn't show; Frost doesn't let it.
-        let icons = [icon(20)];
-        let over = desk(&AUTO, Bare::default());
-        assert_eq!(over.names(&AUTO, Some(&icons), &icons), Names::default());
+        assert_eq!(desk(&AUTO, half).on_desktop(&AUTO), Some(PILL));
+        assert_eq!(desk(&AUTO, Bare::default()).on_desktop(&AUTO), None);
+        // Frost doesn't let it through.
         let frost = By {
             glass: GlassSettings {
                 style: GlassStyle::Frost,
@@ -759,11 +735,7 @@ mod tests {
             },
             ..AUTO
         };
-        let frosted = desk(&frost, bare(DARK_RED));
-        assert_eq!(
-            frosted.names(&frost, Some(&icons), &icons),
-            Names::default()
-        );
+        assert_eq!(desk(&frost, bare(DARK_RED)).on_desktop(&frost), None);
     }
 
     #[test]
@@ -1119,41 +1091,6 @@ mod tests {
         // A window comes under it: glass that reads over anything, no help.
         let gone = kept.changed(&light, Some(WINDOW), Bare::default());
         assert!(gone.is_some_and(|look| look.help == 0 && look.guard > DESKTOP_OPEN_MOST));
-    }
-
-    /// The stopwatch of Design shots' picture of 26 December, whose name
-    /// ran through "of 25 min, round 1".
-    #[test]
-    fn a_widgets_text_behind_it_is_covered_and_its_empty_glass_is_not() {
-        use crate::glass::{Shows, Surface};
-        use crate::widgets::{WidgetKind, WidgetSize};
-
-        let kept = Kept::read(
-            &AUTO,
-            PILL,
-            desktop(DARK_RED, &[], None),
-            None,
-            bare(DARK_RED),
-        );
-        let names = |left: i32, top: i32| {
-            let (width, height) = WidgetSize::S.dip();
-            let stopwatch = Surface {
-                shows: Shows::Widget(WidgetKind::Stopwatch, WidgetSize::S),
-                area: Rect {
-                    left,
-                    top,
-                    right: left + width,
-                    bottom: top + height,
-                },
-            };
-            let Names { closed, opened } = kept.names(&AUTO, Some(&[]), &stopwatch.text_boxes());
-            (closed, opened)
-        };
-        assert_eq!(names(940, 8), (true, true));
-        // Its glass begins under the pill, its first line below it.
-        let first = PILL.bottom - 4;
-        assert_eq!(names(940, first), (false, true), "under the pill");
-        assert_eq!(names(1500, 8), (false, false), "beside it");
     }
 
     /// Frost is as it was: read on all that lies there, more of it the

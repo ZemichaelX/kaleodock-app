@@ -3538,17 +3538,19 @@ export type IslandButton = "left" | "right" | "middle";
 export type IslandChoice = "automatic" | "always" | "off";
 
 /**
- *  As [`GlassLook`], and where the Island's texts cover the name of a
- *  desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
  */
 export type IslandGlass = {
 	dark: boolean,
 	guard: number,
 	help?: number,
-	/**  Behind the closed pill. */
-	backed?: boolean,
-	/**  Behind the place it opens to. */
-	backedOpen?: boolean,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName[],
 };
 
 /**
@@ -3586,6 +3588,20 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
 export type IslandLook = IslandGlass;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**  Behind a sign too, not only a text. */
+	signs: boolean,
+};
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;

@@ -41,6 +41,8 @@ const EVEN = 3;
 export const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
 /** The layer the patches are in. */
 export const PATCHES = "kd-patches";
+/** The layer of what covers an icon's name behind them (named.ts). */
+export const NAMED = "kd-named";
 /** And what it is called too where they are crisp panels (panel.ts). */
 export const PANELS = "kd-panels";
 
@@ -126,41 +128,29 @@ function rows(spots: readonly Spot[]): Patch[] {
   });
 }
 
-/** The patches `surface` needs, from its own left top corner. */
-export function patchesOf(surface: HTMLElement, layer: HTMLElement, guard: string, help: number, alone: readonly Line[]): Patch[] {
+/** What is drawn in a surface: a line of words, a sign or a clock's face, and how much of it is seen. */
+type Found = (rect: Box, clip: Box, own: boolean, kind: "words" | "sign" | "face") => void;
+
+/** Finds the texts and the signs of `surface`, on the screen. `carries`: what has a ground of its own, whose words are nobody's here; `grounded`: a ground that does it for the words on it. */
+export function walkWords(surface: HTMLElement, layer: HTMLElement, carries: string, grounded: (style: CSSStyleDeclaration) => boolean, found: Found): void {
   const frame = surface.getBoundingClientRect();
-  // Picked up or arriving it may be drawn at another size.
   const scale = frame.width / surface.offsetWidth || 1;
-  const colour = colourOf(guard);
-  const found: Spot[] = [];
-  const add = (rect: Box, clip: Box, own: boolean, beside: number, above: number, radius = RADIUS) => {
-    const box = {
-      left: (Math.max(rect.left, clip.left) - frame.left) / scale,
-      top: (Math.max(rect.top, clip.top) - frame.top) / scale,
-      right: (Math.min(rect.right, clip.right) - frame.left) / scale,
-      bottom: (Math.min(rect.bottom, clip.bottom) - frame.top) / scale,
-    };
-    if (box.right - box.left <= 1 || box.bottom - box.top <= 1 || reads(box, alone)) return;
-    const [left, top] = [Math.round(box.left - beside), Math.round(box.top - above)];
-    const [right, bottom] = [Math.round(box.right + beside), Math.round(box.bottom + above)];
-    found.push({ left, top, right, bottom, radius: Math.min(radius, (bottom - top) / 2), own });
-  };
   const range = surface.ownerDocument.createRange();
   /** A line of words `size` high, without the air above and below its letters. */
   const words = (line: Box, size: number, clip: Box, own: boolean) => {
     const air = Math.max(0, (line.bottom - line.top - size) / 2);
-    add({ left: line.left, top: line.top + air, right: line.right, bottom: line.bottom - air }, clip, own, BESIDE, ABOVE);
+    found({ left: line.left, top: line.top + air, right: line.right, bottom: line.bottom - air }, clip, own, "words");
   };
   const walk = (element: Element, outside: Box, under = false) => {
-    if (element.classList.contains(PATCHES) || element.matches(OPAQUE)) return;
+    if (element.classList.contains(PATCHES) || element.classList.contains(NAMED) || element.matches(carries)) return;
     const style = getComputedStyle(element);
     if (style.display === "none" || Number(style.opacity) === 0) return;
-    const own = under || grounds(style, colour, help);
+    const own = under || grounded(style);
     const rect = element.getBoundingClientRect();
     const shown = style.visibility === "visible";
     if (element instanceof SVGElement) {
-      if (shown && element.matches(SIGNS)) add(rect, outside, own, SIGN, SIGN);
-      if (shown && element.matches(FACES)) add(rect, outside, own, FACE, FACE, Infinity);
+      if (shown && element.matches(SIGNS)) found(rect, outside, own, "sign");
+      if (shown && element.matches(FACES)) found(rect, outside, own, "face");
       return;
     }
     // In the screen's px, as the lines are.
@@ -187,6 +177,32 @@ export function patchesOf(surface: HTMLElement, layer: HTMLElement, guard: strin
     }
   };
   for (const child of surface.children) walk(child, frame);
+}
+
+/** The patches `surface` needs, from its own left top corner. */
+export function patchesOf(surface: HTMLElement, layer: HTMLElement, guard: string, help: number, alone: readonly Line[]): Patch[] {
+  const frame = surface.getBoundingClientRect();
+  // Picked up or arriving it may be drawn at another size.
+  const scale = frame.width / surface.offsetWidth || 1;
+  const colour = colourOf(guard);
+  const found: Spot[] = [];
+  const add = (rect: Box, clip: Box, own: boolean, beside: number, above: number, radius = RADIUS) => {
+    const box = {
+      left: (Math.max(rect.left, clip.left) - frame.left) / scale,
+      top: (Math.max(rect.top, clip.top) - frame.top) / scale,
+      right: (Math.min(rect.right, clip.right) - frame.left) / scale,
+      bottom: (Math.min(rect.bottom, clip.bottom) - frame.top) / scale,
+    };
+    if (box.right - box.left <= 1 || box.bottom - box.top <= 1 || reads(box, alone)) return;
+    const [left, top] = [Math.round(box.left - beside), Math.round(box.top - above)];
+    const [right, bottom] = [Math.round(box.right + beside), Math.round(box.bottom + above)];
+    found.push({ left, top, right, bottom, radius: Math.min(radius, (bottom - top) / 2), own });
+  };
+  walkWords(surface, layer, OPAQUE, (style) => grounds(style, colour, help), (rect, clip, own, kind) => {
+    if (kind === "words") add(rect, clip, own, BESIDE, ABOVE);
+    else if (kind === "sign") add(rect, clip, own, SIGN, SIGN);
+    else add(rect, clip, own, FACE, FACE, Infinity);
+  });
   return rows(found);
 }
 
