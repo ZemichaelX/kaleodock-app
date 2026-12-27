@@ -45,6 +45,8 @@ const SUBCLASS_ID: usize = 0x4b44_5744; // "KDWD"
 const SETTLED: usize = 0x4b44_5753; // "KDWS"
 /// Explorer lifts the desktop, and puts it back, within this.
 const SETTLE_MS: u32 = 300;
+/// How often a move is looked at again, at most.
+const AGAIN: usize = 3;
 
 /// Hears that the window went up or down with the desktop.
 pub type Moved = fn();
@@ -185,16 +187,41 @@ fn look() {
     else {
         return;
     };
-    let (_, place) = where_to(hwnd);
-    let over = match place {
-        // Without a desktop there is nothing to follow.
-        Place::Right | Place::Bottom => return,
-        Place::Top => true,
-        Place::Under { over, .. } => over,
+    let Some(over) = to_move(where_to(hwnd).1) else {
+        return;
     };
-    // `desktop_proc` says after which window.
+    // Under a window that was on its way up they came up with it, over all
+    // others (KD-482): so another look at once, not at the next event.
+    let mut done = lay(hwnd);
+    for _ in 0..AGAIN {
+        if done.is_err() || to_move(where_to(hwnd).1).is_none() {
+            break;
+        }
+        done = lay(hwnd);
+    }
+    match done {
+        Ok(()) if over => info!("widgets: the desktop came up, and they are on it"),
+        Ok(()) => info!("widgets: the windows are back over them"),
+        Err(err) => debug!(%err, "widgets: their place in the order was refused"),
+    }
+    moved();
+}
+
+/// Whether the window has to go anywhere, and if so whether the desktop had
+/// come up over it. Without a desktop there is nothing to follow.
+fn to_move(place: Place) -> Option<bool> {
+    match place {
+        Place::Right | Place::Bottom => None,
+        Place::Top => Some(true),
+        Place::Lowest => Some(false),
+        Place::Under { over, .. } => Some(over),
+    }
+}
+
+/// Lets it go where it belongs: `desktop_proc` says after which window.
+fn lay(hwnd: HWND) -> windows::core::Result<()> {
     // SAFETY: plain values; Windows checks the handle.
-    let done = unsafe {
+    unsafe {
         SetWindowPos(
             hwnd,
             Some(HWND_BOTTOM),
@@ -204,13 +231,7 @@ fn look() {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
         )
-    };
-    match done {
-        Ok(()) if over => info!("widgets: the desktop came up, and they are on it"),
-        Ok(()) => info!("widgets: the windows are back over them"),
-        Err(err) => debug!(%err, "widgets: their place in the order was refused"),
     }
-    moved();
 }
 
 /// The order of all top-level windows, and what `hwnd` has to do in it.
@@ -310,7 +331,7 @@ unsafe extern "system" fn desktop_proc(
                     (_, Place::Right) => pos.flags |= SWP_NOZORDER,
                     (order, Place::Under { index, .. }) => pos.hwndInsertAfter = order[index],
                     (_, Place::Top) => pos.hwndInsertAfter = HWND_TOP,
-                    (_, Place::Bottom) => pos.hwndInsertAfter = HWND_BOTTOM,
+                    (_, Place::Lowest | Place::Bottom) => pos.hwndInsertAfter = HWND_BOTTOM,
                 }
             }
         }

@@ -32,6 +32,10 @@ pub enum Place {
     Under { index: usize, over: bool },
     /// The desktop is the top window of all.
     Top,
+    /// The desktop is the lowest window, and they go to Windows' lowest
+    /// place, right over it: no other window is asked to be there still when
+    /// they go, as one on its way up would take them along (KD-482).
+    Lowest,
     /// Windows has no desktop to be on (Explorer is starting again).
     Bottom,
 }
@@ -53,6 +57,11 @@ pub fn place(order: &[Layer]) -> Place {
         return Place::Right;
     }
     let widgets = over.contains(&Layer::Widgets);
+    // The very last, hidden ones too: a lifted desktop may have nothing but
+    // minimised windows under it, and Windows' lowest place is under those.
+    if widgets && desktop + 1 == order.len() {
+        return Place::Lowest;
+    }
     over.iter()
         .rposition(|layer| *layer != Layer::Widgets)
         .map_or(Place::Top, |index| Place::Under {
@@ -68,21 +77,39 @@ mod tests {
 
     /// What Windows makes of the answer.
     fn moved(order: &[Layer]) -> Vec<Layer> {
-        let mut order: Vec<Option<Layer>> = order.iter().copied().map(Some).collect();
-        let layers: Vec<Layer> = order.iter().copied().flatten().collect();
-        let at = match place(&layers) {
-            Place::Right => return layers,
-            Place::Under { index, .. } => index + 1,
-            Place::Top => 0,
-            Place::Bottom => order.len(),
-        };
-        for layer in &mut order {
-            if *layer == Some(Widgets) {
-                *layer = None;
-            }
+        moved_late(order, None)
+    }
+
+    /// The same, with the window at `raised` brought to the top after the
+    /// answer and before the widgets go.
+    fn moved_late(order: &[Layer], raised: Option<usize>) -> Vec<Layer> {
+        let answer = place(order);
+        // Each window by its old index: it is that one the widgets go under.
+        let mut now: Vec<usize> = (0..order.len()).collect();
+        if let Some(raised) = raised {
+            now.remove(raised);
+            now.insert(0, raised);
         }
-        order.insert(at, Some(Widgets));
-        order.into_iter().flatten().collect()
+        let widgets = order.iter().position(|layer| *layer == Widgets);
+        if answer == Place::Right {
+            return now.into_iter().map(|window| order[window]).collect();
+        }
+        now.retain(|window| Some(*window) != widgets);
+        let at = match answer {
+            Place::Under { index, .. } => {
+                now.iter().take_while(|window| **window != index).count() + 1
+            }
+            Place::Right | Place::Top => 0,
+            // Windows keeps the desktop itself lower than its lowest.
+            Place::Lowest => now
+                .iter()
+                .rposition(|window| order[*window] == Desktop)
+                .unwrap_or(now.len()),
+            Place::Bottom => now.len(),
+        };
+        let mut layers: Vec<Layer> = now.into_iter().map(|window| order[window]).collect();
+        layers.insert(at, Widgets);
+        layers
     }
 
     #[test]
@@ -125,14 +152,47 @@ mod tests {
     #[test]
     fn they_go_down_with_the_desktop() {
         let back = [Window, Widgets, Window, Window, Desktop];
-        assert_eq!(
-            place(&back),
-            Place::Under {
-                index: 3,
-                over: false
-            }
-        );
+        assert_eq!(place(&back), Place::Lowest);
         assert_eq!(moved(&back), [Window, Window, Window, Widgets, Desktop]);
+    }
+
+    /// KD-482: Win+Shift+M brings the windows back one by one. Windows says
+    /// that one is no longer minimised while it is still at the bottom,
+    /// under the widgets, and then puts it on top. The widgets went under
+    /// it and so came up with it, over every other window, for 4 to 8 ms.
+    #[test]
+    fn a_window_on_its_way_up_does_not_take_them_with_it() {
+        let coming = [Window, Window, Widgets, Window, Desktop];
+        assert_eq!(
+            moved_late(&coming, Some(3)),
+            [Window, Window, Window, Widgets, Desktop]
+        );
+        // Or the next one, still minimised as they looked.
+        let next = [Window, Widgets, Window, Hidden, Desktop];
+        assert_eq!(
+            moved_late(&next, Some(3)),
+            [Hidden, Window, Window, Widgets, Desktop]
+        );
+    }
+
+    /// The desktop is up and every window under it is minimised: the lowest
+    /// place is under the desktop, and they would be gone.
+    #[test]
+    fn a_lifted_desktop_is_not_the_lowest_window() {
+        assert_eq!(
+            moved(&[Window, Widgets, Window, Desktop, Hidden, Hidden]),
+            [Window, Window, Widgets, Desktop, Hidden, Hidden]
+        );
+    }
+
+    /// Icons and wallpaper are two windows on some PCs. Windows' lowest place
+    /// is between them there, under the icons' one.
+    #[test]
+    fn they_go_over_both_windows_of_the_desktop() {
+        assert_eq!(
+            moved(&[Window, Widgets, Window, Desktop, Desktop]),
+            [Window, Window, Widgets, Desktop, Desktop]
+        );
     }
 
     /// A window opened while the desktop is up is over the widgets, whether
