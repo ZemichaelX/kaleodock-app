@@ -29,6 +29,7 @@ import { WeekNumber } from "./WeekNumber";
 import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
 import { NotSaved } from "./NotSaved";
 import { nameOf } from "./names";
+import { whenNoFrameComes } from "./noFrames";
 import { snap } from "./snap";
 import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
@@ -128,6 +129,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // a frame.
   const [dropped, setDropped] = useState<{ id: number; x: number; y: number; on: WidgetsView } | null>(null);
   const told = useRef(false);
+  const stopClock = useRef<(() => void) | null>(null);
   const desktop = useRef<HTMLDivElement>(null);
   const keys = useKeys(core);
   useKeyboardHere(desktop, core, view !== null);
@@ -163,8 +165,10 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
+        if (told.current) return;
         told.current = true;
-        void core.drawn();
+        stopClock.current?.();
+        void core.drawn(false);
       });
     });
     return () => {
@@ -172,6 +176,19 @@ export function Desktop({ core }: { core: WidgetsCore }) {
       cancelAnimationFrame(second);
     };
   }, [view, core]);
+  // By the clock where no frame comes: the widgets are in the page by then,
+  // and without this word their window never shows. A new view doesn't put
+  // it off.
+  const out = view !== null;
+  useEffect(() => {
+    if (!out || told.current) return undefined;
+    const stop = whenNoFrameComes(() => {
+      told.current = true;
+      void core.drawn(true);
+    });
+    stopClock.current = stop;
+    return stop;
+  }, [out, core]);
 
   if (!view) return null;
 

@@ -458,8 +458,11 @@ export const commands = {
 	/**  The copies, for the dock's page as it starts. */
 	savedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<SavedWidget_Serialize[]>("saved_widgets", undefined, options),
 	unsavedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<UnsavedWidgets>("unsaved_widgets", undefined, options),
-	/**  The widgets' page drew `items`: the window can show. */
-	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
+	/**
+	 *  The widgets' page drew `items`: the window can show. `by_clock` where it
+	 *  was given no frame and only has them in the page.
+	 */
+	widgetsDrawn: (byClock: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", { byClock }, options),
 	/**
 	 *  The Island's page has a live state drawn (`true`) or has finished
 	 *  closing (`false`): its window shows or hides.

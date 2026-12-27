@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendFaults } from "../fault/tell";
 import type { IconBehind, CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -58,7 +58,7 @@ function fakeCore(view: WidgetsView) {
       unsaved = next;
       return Promise.resolve(() => undefined);
     }),
-    drawn: vi.fn(() => Promise.resolve()),
+    drawn: vi.fn<WidgetsCore["drawn"]>(() => Promise.resolve()),
     dragging: vi.fn(() => Promise.resolve()),
     move: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
@@ -149,6 +149,101 @@ beforeAll(() => {
 
 /** A desktop icon's name behind all of a widget. */
 const NAME: IconBehind = { left: 0, top: 0, right: 164, bottom: 164, colour: [40, 40, 44], strength: 100, seen: null };
+
+// KD-600: the window shows on the page's word alone, and is hidden until then.
+describe("The page's word that the widgets are drawn", () => {
+  let frames: Map<number, FrameRequestCallback>;
+  const frame = () => {
+    const due = [...frames.keys()];
+    act(() => {
+      due.forEach((id) => {
+        // One taken back within the frame doesn't run, as in the browser.
+        const run = frames.get(id);
+        frames.delete(id);
+        run?.(performance.now());
+      });
+    });
+  };
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    frames = new Map();
+    let last = 0;
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+      frames.set(++last, run);
+      return last;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("comes with the second frame, and the clock says nothing after it", async () => {
+    const { core } = await mounted();
+    frame();
+    expect(core.drawn).not.toHaveBeenCalled();
+    frame();
+    expect(core.drawn).toHaveBeenCalledExactlyOnceWith(false);
+    await wait(60_000);
+    expect(core.drawn).toHaveBeenCalledOnce();
+    expect(frames.size).toBe(0);
+  });
+
+  it("comes by the clock where a hidden window is given no frame", async () => {
+    const { core } = await mounted();
+    await wait(1900);
+    expect(core.drawn).not.toHaveBeenCalled();
+    await wait(200);
+    expect(core.drawn).toHaveBeenCalledExactlyOnceWith(true);
+    // Frames that come once the window shows say it no second time.
+    frame();
+    frame();
+    await wait(60_000);
+    expect(core.drawn).toHaveBeenCalledOnce();
+  });
+
+  it("comes by the clock too where the frames stop after the first", async () => {
+    const { core } = await mounted();
+    await wait(1900);
+    frame();
+    await wait(1900);
+    expect(core.drawn).not.toHaveBeenCalled();
+    await wait(200);
+    expect(core.drawn).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("isn't put off by a new view", async () => {
+    const fake = await mounted();
+    await wait(1500);
+    fake.publish({ ...base });
+    await wait(600);
+    expect(fake.core.drawn).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("never comes before the page has its widgets", async () => {
+    const fake = fakeCore(base);
+    let answer: (view: WidgetsView) => void = () => undefined;
+    fake.core.getWidgets.mockReturnValue(
+      new Promise<WidgetsView>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<Desktop core={fake.core} />);
+    await wait(60_000);
+    expect(fake.core.drawn).not.toHaveBeenCalled();
+    answer(base);
+    await wait(0);
+    expect(screen.getByRole("group", { name: "Date widget" })).toBeTruthy();
+    await wait(2100);
+    expect(fake.core.drawn).toHaveBeenCalledExactlyOnceWith(true);
+  });
+});
 
 describe("Desktop widgets", () => {
   it("draws each widget at its place", async () => {

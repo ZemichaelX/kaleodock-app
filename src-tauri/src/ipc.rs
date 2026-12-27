@@ -3433,12 +3433,15 @@ fn unsaved_widgets() -> UnsavedWidgets {
     crate::local::saved::unsaved().into()
 }
 
-/// The widgets' page drew `items`: the window can show.
+/// The widgets' page drew `items`: the window can show. `by_clock` where it
+/// was given no frame and only has them in the page.
 #[tauri::command]
 #[specta::specta]
-fn widgets_drawn() {
+fn widgets_drawn(by_clock: bool) {
     #[cfg(windows)]
-    crate::widgets::drawn();
+    crate::widgets::drawn(by_clock);
+    #[cfg(not(windows))]
+    let _ = by_clock;
 }
 
 /// A widget dragged to (`x`, `y`), DIP from the work area's top-left.

@@ -1043,7 +1043,9 @@ fn close(app: &AppHandle) {
 }
 
 /// The page drew the widgets: the window shows, still at the bottom.
-pub fn drawn() {
+/// `by_clock` where the page says so without a frame: its window is hidden
+/// until now, and may be given none (KD-600).
+pub fn drawn(by_clock: bool) {
     let first = with(|state| {
         let first = !state.rest.shown;
         state.rest.shown = true;
@@ -1051,6 +1053,9 @@ pub fn drawn() {
     })
     .flatten();
     if let Some(hwnd) = first {
+        if by_clock {
+            warn!("widgets: the page was given no frame, shown by its clock");
+        }
         popup::show(hwnd);
         if let Some(area) = with(|state| state.area.map(|(area, _)| area)).flatten()
             && let Err(err) = desktop_layer::place(hwnd, area)

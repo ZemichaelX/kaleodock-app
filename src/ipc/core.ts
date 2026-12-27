@@ -844,8 +844,9 @@ export interface WidgetsCore {
   /** What widgets keep that couldn't be written to the disk yet. */
   getUnsaved: () => Promise<Unsaved | null>;
   onUnsaved: (listener: (unsaved: Unsaved | null) => void) => Promise<() => void>;
-  /** The widgets are painted: the window shows. */
-  drawn: () => Promise<void>;
+  /** The widgets are painted: the window shows. `byClock` where the page was
+   * given no frame, and only has them. */
+  drawn: (byClock: boolean) => Promise<void>;
   /** A drag began or ended: the window's clip comes off or goes back. */
   dragging: (dragging: boolean) => Promise<void>;
   /** A widget dropped at (`x`, `y`), DIP from the work area's top-left. */
@@ -923,7 +924,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     events.widgetsUnsaved.listen((event) => {
       listener(event.payload);
     }),
-  drawn: () => commands.widgetsDrawn(),
+  drawn: (byClock) => commands.widgetsDrawn(byClock),
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
