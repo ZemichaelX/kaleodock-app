@@ -1866,7 +1866,12 @@ function Test-LateIsland {
                         $there = Get-Whole $shot
                         $away = Get-Whole "$name-without"
                         foreach ($one in $faces) {
-                            $line = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top) | Where-Object { $_[2] -le 50 } | Sort-Object { $_[9] } | Select-Object -First 1
+                            # As Write-Faces has it. In an array: piped, one
+                            # line comes apart into its figures.
+                            $lines = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)
+                            $letters = @($lines | Where-Object { $_[2] -le 50 })
+                            if ($letters.Count) { $lines = $letters }
+                            $line = $lines | Sort-Object { $_[9] } | Select-Object -First 1
                             if ($line) { [Math]::Round($line[9], 1) } else { 1 }
                         }
                     }
