@@ -2743,3 +2743,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Passed on to lane 4 (KD-576 first, then the Island, then the widgets, a commit each) and lane 3 (their cells).
 
 **19:15: the installer of the first build of the 28th is up, TEST BUILD, NOT OFFERED:** run 52129260070, commit 0741a927, artifact 17986412102, 20,003,753 bytes, sha256 2acebd93470853c824ca1e745c77242104d9153b34008ad116af2be1abfb9192. Checks 161192004220 green with nothing red. The build's own tests on Windows still run, the start check begins after them.
+
+**19:21: site [#56](https://github.com/ZemichaelX/kaleodock-site/pull/56) is merged (19:17) and live (KD-467).** Main 5362a653 is file for file the head 5fbee948 I know, 57 of 57 checks green. Read on kaleodock.com: Privacy says "Last updated 27 December 2026", Terms 24 December, home, Privacy, Terms and Docs answer.
+- **Not seen as a picture on the live address:** Vercel's protection against bots stops my test browser at the site's style and picture files (403, "challenge"), on the home page and Privacy, at all three sizes. Plain requests get the same files. I didn't work around it. A look with a normal browser is the core chat's.
+- Next: the Site Builder's pull request for KD-503 and KD-505 on the new main. It needs its own yes of the owner.
