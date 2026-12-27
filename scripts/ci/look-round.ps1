@@ -921,6 +921,15 @@ function Test-NameAfterWindow([string]$Tone) {
         Show-Dock
         $at = Get-DockPoint '^Start$'
         $to = Get-DockPoint ', not running\b'
+        $name = {
+            param($Point)
+            $since = Get-LogLength
+            Send-PointerTo $Point[0] $Point[1]
+            try { Wait-Until -TimeoutMs 4000 -What 'its name' -Condition { (Read-LogSince $since) -match 'tooltip: shown' -and (Test-FlyoutShown) } | Out-Null; $true } catch { $false }
+        }
+        # The same app over the bare desk: without that, a name that doesn't
+        # come later says nothing.
+        if (-not (& $name $to)) { throw 'the name of an app without a window did not come over the bare desk either' }
         Send-PointerTo $at[0] $at[1]
         Wait-Until -TimeoutMs 5000 -What "Start's name" -Condition { Test-FlyoutShown } | Out-Null
         Step 'name-before-the-window' { Start-Sleep -Milliseconds 400 }
@@ -928,13 +937,15 @@ function Test-NameAfterWindow([string]$Tone) {
         Start-Sleep -Milliseconds 700
         if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
         $since = Get-LogLength
-        Send-PointerTo $to[0] $to[1]
-        $came = try { Wait-Until -TimeoutMs 4000 -What 'its name' -Condition { (Read-LogSince $since) -match 'tooltip: shown' -and (Test-FlyoutShown) } | Out-Null; $true } catch { $false }
+        $came = & $name $to
         Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 400 }
         if ($came) { Write-Host "  NAME ${script:state}: the name of an app without a window comes after a window came behind the dock" }
         else {
             Write-Wrong "${script:state}: no name within 4 s at an app without a window, after a window came behind the dock (KD-517)"
-            (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|preview|menu' } | Select-Object -First 20 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+            $search = & $name (Get-DockPoint '^Search$')
+            $again = & $name $to
+            Write-Host "    then at Search: $(if ($search) { 'its name comes' } else { 'none' }); at the app once more: $(if ($again) { 'its name comes' } else { 'none' })"
+            (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|preview|menu' } | Select-Object -First 30 | ForEach-Object { Write-Host "    $("$_".Trim())" }
         }
     } catch { Write-NotJudged "$script:state, a name after a window came: $_ (KD-517)" }
     finally { Close-Words; Send-PointerAside }
