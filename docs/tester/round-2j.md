@@ -2701,3 +2701,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-539**, [#541](https://github.com/ZemichaelX/kaleodock-app/pull/541) 0f2a2a58 read: right in its idea, but it clashes with #527 in five files. The link is done in #527; the preview's title comes on that base for the second build of the 28th, by 10:00.
 
 **18:00: the core chat's word of 17:57.** The open Island's own tiles stay for the launch unless the owner says otherwise. KD-570 is drawn first, two versions over the pictures of 52122848548, closed and hovered, light and dark: A, the soft patch behind each line that needs it; B, no patch and no inner shape, the whole glass evenly a little denser. The core chat picks from the sheet tonight; lane 4 builds after that. In both nothing where no icon or name lies behind the words.
+
+**18:01: tonight's branch is complete: 8aa8c8709ba8ca77c5171aba79c951b56ebeaafa** = 573a1fc1 + KD-568, 572, 571 and #527. Compared: the last step is #527 and nothing else, contains 1af4a437. #527's own Checks are green without a known red. The Lead's full check runs on it, #540's Checks too, then the Windows build.
