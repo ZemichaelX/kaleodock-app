@@ -2354,3 +2354,13 @@ The Windows jobs go on.
 **13:04: full screen on 8f734e87 green** (161068410123, log read): 15 of 15 and 4 of 4, every fault put back was caught, no stall; the second screen NOT JUDGED as known. **#524's own Checks (161063867553):** only the 17 known lines are red, all Rust and page tests green. KD-538 is a draft, #526, for after launch.
 
 **13:08: lane 4's [#527](https://github.com/ZemichaelX/kaleodock-app/pull/527) 3083b4c1 (KD-537, KD-544, picked tones as Windows draws them) read, sent back.** Two things: its 17 new inks stand only in the generated tokens.css, and the generator takes them out again (tried on that head); and Dark's panels get 5.18 worked out, no more than 8f734e87 had, where Windows showed 110 of 539 texts under 4.5. Of the lowest 236 readings in Dark the screen leaves 0.85 in the middle and 0.81 at a tenth. Asked for: 5.5 to 5.6 in Dark, 5.8 in Light, for a picked tone only. The rest is right as read.
+
+**13:13: second start check, texts over windows and accents read on 8f734e87** ([52091177128](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52091177128), [52091158734](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52091158734), [52091194963](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52091194963)), films opened.
+- 5 of 5 starts sound again. **KD-551, new (S3, cause unknown):** Notifications didn't open on its press in 6 s, 1 of 4 start checks, right after Search was closed; the other six within 198 ms. Lane 3 repeats it with a log.
+- **KD-525 STILL FAILING:** for 200 to 350 ms the dock stands unreadable in the wrong tone at a start over a window, 3 of 10 starts (limit 150). The first look sent is the wallpaper's, though what lies behind was read already. Lane 2, with KD-549 (1 of 10).
+- **KD-550:** icons 0.65 to 1.0 s after the dock's own time in 5 of 10 starts, some with letters at the end.
+- **KD-524 right on test Windows:** the dock over a full-size window reads in all four glasses, 24 of 24 looks, but for the tray letter in Dark over a light window, 4.4 (Clear, Prism).
+- **KD-548 red first:** picked words on the accent in Light 3.8 (Game) to 4.4.
+- "Memory" in Light 3.8 to 4.0 is real, lane 4. Setup's window NOT JUDGED (the check finds no text; by eye clear).
+- **KD-552, new (S4, after launch):** on Auto over a dark window with a light wallpaper, Prism's and Frost's dock stays Light while the Island goes Dark.
+- The look round's pictures run: [52092900724](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52092900724).
