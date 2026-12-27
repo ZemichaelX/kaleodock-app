@@ -2297,3 +2297,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-543:** the Island's bars red in 9 of 36 cells, 1.4 to 1.5, by the round's own check too.
 - Right on test Windows: toast 12 of 12, Settings' first page 12 of 12, tooltip 12 of 12 (by hand), the Island over windows in every glass.
 - Not judged: Settings' other pages and Alt+Tab (running, 52085189398), setup.
+
+**12:05:** one red expected in the Checks job of 52084858922: "island data-help looks alike on and off" in high contrast. The check's, not the app's: how much glass a surface has is no state one has to see, data-guarded is let off there for the same reason. Lane 4 mends the script. The Windows jobs don't wait for it. lane-4/build-28 is 4820fd8c now.
