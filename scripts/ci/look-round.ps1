@@ -70,7 +70,7 @@ param(
     [switch]$SceneTones,
     # Only the bar's own colours after ten starts in Dark (KD-514).
     [switch]$PatchStarts,
-    # Only the desktop in Dark, all of its steps: a try of the round itself.
+    # Only Chill in Dark, all of its steps: a try of the round itself.
     [switch]$OneState
 )
 $ErrorActionPreference = 'Stop'
@@ -756,7 +756,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
             if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
-            if ($Short -and $Scene -eq 'desktop') { Close-Words; Test-NameAfterWindow 'auto' }
+            if ($Short -and $Scene -eq 'chill') { Close-Words; Test-NameAfterWindow 'auto' }
             return
         }
         foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
@@ -773,11 +773,11 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Start-Sleep -Seconds 1
             Show-Dock
         }
-        Test-BareDesk $Tone "the $Scene wallpaper"
+        Test-BareDesk $script:picked "the $Scene wallpaper"
         # The dock stays on screen while its wallpaper changes under it.
         Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$script:paper]], 4); Start-Sleep -Seconds 4 }
         Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
-        Test-BareDesk $Tone "a $($Other[$script:paper]) wallpaper"
+        Test-BareDesk $script:picked "a $($Other[$script:paper]) wallpaper"
         $names = @($Numbers.Keys)
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
         Step "to-$next" { Switch-Scene $next; Show-Dock }
@@ -798,7 +798,8 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Start-Sleep -Seconds 1
             Show-Dock
         }
-        if ($Scene -eq 'desktop') { Test-NameAfterWindow $Tone }
+        # Its apps have one that isn't open, a new user's desktop has none here.
+        if ($Scene -eq 'chill') { Test-NameAfterWindow $script:picked }
     } catch {
         Write-NotTaken "$script:state after $script:taken pictures in all" "$_"
         Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $_" }
@@ -2252,6 +2253,7 @@ function Test-Starts {
 # the Focus timer in the dock, as on the owner's PC.
 function Set-StartSettings([string]$Tone, [string]$Style = 'clear') {
     $script:style = $Style
+    $script:picked = $Tone
     $wide = [int]([KaleoCi.Native]::GetSystemMetrics(0) / $script:scale)
     $script:far = $wide - 24 - 164
     $script:near = $script:far - 180
@@ -2307,7 +2309,7 @@ try {
     if ($OneState) {
         Set-StartSettings 'dark'
         $script:paper = 'dark'
-        Test-State 'desktop' 'desktop-dark'
+        Test-State 'chill' 'chill-dark'
     } elseif ($PatchStarts) {
         Test-PatchStarts
     } elseif ($SceneTones) {
