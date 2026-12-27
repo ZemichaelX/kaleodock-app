@@ -512,6 +512,12 @@ try {
 
     Write-Host '== 8b. A window dragged under it and held there'
     $at8 = Get-LogLength
+    # The runner drags an outline and moves the window only as it is let go
+    # (run 51976023189). A PC as Windows sets it up moves the window itself:
+    # so for this one drag, saved nowhere, and put back.
+    $whole = 0
+    [void][KaleoCi.Native]::SpiInt(0x26, 0, [ref]$whole, 0) # SPI_GETDRAGFULLWINDOWS
+    [void][KaleoCi.Native]::SpiSet(0x25, 1, [IntPtr]::Zero, 0) # SPI_SETDRAGFULLWINDOWS
     # By its title bar, with the mouse, as a user does.
     Send-PointerTo 280 372
     Start-Sleep -Milliseconds 200
@@ -528,6 +534,7 @@ try {
         Save-Top '8b-held-under-it'
     } finally {
         [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        [void][KaleoCi.Native]::SpiSet(0x25, [uint32]$whole, [IntPtr]::Zero, 0)
     }
     if (-not $under) {
         Write-NotJudged "KD-419, lane 4, the next run of this job: a window held under the Island: the drag did not bring the window there (it is at $($rect.Left),$($rect.Top)-$($rect.Right),$($rect.Bottom))"
@@ -557,7 +564,9 @@ try {
         $back = Wait-Line $at8d $CAME_LINE 3000
         Start-Sleep -Seconds 6
         Save-Top '8d-a-the-desktop-shown'
-        Write-Host "  the window under the shown desktop: minimised $([KaleoCi.Native]::IsIconic((Get-Window)))"
+        if ([KaleoCi.Native]::IsIconic((Get-Window))) {
+            Write-NotJudged 'KD-461, lane 2, real PC list: Win+D over a window that keeps its place under the desktop: here Win+D minimised it, so this says nothing of that one'
+        }
         Assert ($null -ne $back -and (Get-Lines $at8d $WENT_LINE).Count -eq 0) 'Win+D: with the desktop over the window the Island is back, and stays'
         $at8d = Get-LogLength
         Send-WinD
@@ -610,6 +619,8 @@ try {
         Start-Sleep -Seconds 4
         $player = Start-Player
         Send-Player $player @('open', 'at 0 200000')
+        # The player's own "opened just now" is over before the song comes.
+        Start-Sleep -Milliseconds $LAUNCH_MS
         Send-PointerTo $middle ($pillTop + 22)
         Start-Sleep -Milliseconds 2000
         $at9b = Get-LogLength
@@ -617,6 +628,7 @@ try {
         $shown = Wait-Line $at9b $CAME_LINE 5000
         if ($null -eq $shown) {
             Assert $false 'the Island comes for a song with the pointer where it comes'
+            Save-Top '9b-under-the-pointer'
         } else {
             Start-Sleep -Milliseconds 2500
             Save-Top '9b-under-the-pointer'
@@ -647,9 +659,10 @@ try {
         $window = Open-Window '' '#7A8896' ''
         Start-Sleep -Milliseconds $LAUNCH_MS
         $player = Start-Player
-        # The player is there, with nothing to show yet.
+        # The player is there, with nothing to show yet, and its own "opened
+        # just now" is over: a song that comes into it is no new "shown".
         Send-Player $player @('open', 'at 0 200000')
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds $LAUNCH_MS
         # A song with the player's logo for a cover, its own 1.5 s later.
         $at10 = Get-LogLength
         Send-Player $player @('logo 1', 'in 1500 cover')
@@ -657,6 +670,7 @@ try {
         $song = Get-Played $player 'logo 1'
         if ($null -eq $shown -or $null -eq $song) {
             Assert $false "the Island comes for a song that starts (published: $($null -ne $song), shown: $($null -ne $shown))"
+            Save-Top '10-a-a-song-starts'
         } else {
             $ms = Get-Ms $song $shown
             Assert ($ms -le 200) "the Island is there $ms ms after the player published the song (200 at most)"
