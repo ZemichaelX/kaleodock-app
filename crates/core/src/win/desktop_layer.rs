@@ -7,8 +7,12 @@
 //! the dock's end) lifts the desktop over every window: the widgets go up
 //! with it, and down again when it does (KD-447, [`crate::on_desktop`]).
 //! Windows' own events say when, on this thread: another window in front,
-//! one no longer minimised, and the order of Explorer's windows. Nothing
-//! polls, and nothing goes into Explorer's windows.
+//! one minimised or no longer so, and the order of Explorer's windows.
+//! Nothing polls, and nothing goes into Explorer's windows.
+//!
+//! A minimised window is at the bottom too, and is shown there first when it
+//! comes back. So the widgets are under those as well: nothing has to move
+//! as one comes back, and no widget is seen over it (KD-482).
 //!
 //! Also Windows' calendar settings that the Date widget follows: the first
 //! day of the week and how week 1 is counted (Settings > Time and language
@@ -27,9 +31,9 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, GetSystemMetrics, HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible,
-    KillTimer, OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOWPOS,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetSystemMetrics, HWND_BOTTOM, HWND_TOP,
+    IsIconic, IsWindowVisible, KillTimer, OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, WINDOWPOS,
     WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCDESTROY, WM_TIMER, WM_WINDOWPOSCHANGING,
 };
 use windows::core::{BOOL, PCWSTR};
@@ -54,7 +58,8 @@ pub type Moved = fn();
 struct Watch {
     hwnd: HWND,
     moved: Moved,
-    /// Another window in front, or one no longer minimised, of any program.
+    /// Another window in front, or one minimised or no longer so, of any
+    /// program.
     windows: Vec<HWINEVENTHOOK>,
     /// The order of Explorer's windows.
     order: ShellOrder,
@@ -82,10 +87,14 @@ pub fn keep_on_desktop(hwnd: HWND, moved: Moved) -> windows::core::Result<()> {
     let watch = Watch {
         hwnd,
         moved,
-        windows: [EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND]
-            .into_iter()
-            .filter_map(hook)
-            .collect(),
+        windows: [
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_MINIMIZESTART,
+            EVENT_SYSTEM_MINIMIZEEND,
+        ]
+        .into_iter()
+        .filter_map(hook)
+        .collect(),
         order: ShellOrder::hear(EVENT_OBJECT_SHOW, Some(on_event)),
     };
     let before = WATCH.with(|cell| cell.replace(Some(watch)));
@@ -151,22 +160,26 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
-    let concerns = match event {
-        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZEEND => true,
-        EVENT_OBJECT_REORDER => is_new_order(event, hwnd),
-        _ => {
-            object == OBJID_WINDOW.0
-                && child == CHILDID_SELF.cast_signed()
-                && apps::is_desktop(hwnd)
+    let why = match event {
+        EVENT_SYSTEM_FOREGROUND => "another window in front",
+        EVENT_SYSTEM_MINIMIZEEND => "a window is back",
+        // It is on its way: looked at once it has settled.
+        EVENT_SYSTEM_MINIMIZESTART => "",
+        EVENT_OBJECT_REORDER if is_new_order(event, hwnd) => "a new order",
+        _ if object == OBJID_WINDOW.0
+            && child == CHILDID_SELF.cast_signed()
+            && apps::is_desktop(hwnd) =>
+        {
+            "the desktop comes or goes"
         }
+        _ => return,
     };
-    if !concerns {
-        return;
-    }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_explorer();
     }
-    look();
+    if !why.is_empty() {
+        look(why);
+    }
     let ours = WATCH.with_borrow(|watch| watch.as_ref().map(|watch| watch.hwnd));
     // SAFETY: a timer on our own window, answered in `desktop_proc`; asked
     // again it only starts anew.
@@ -177,31 +190,62 @@ unsafe extern "system" fn on_event(
 /// On the window's own thread.
 pub fn explorer_started() {
     follow_explorer();
-    look();
+    look("Explorer started");
 }
 
-/// Puts the window back on the desktop if it isn't right on it.
-fn look() {
+/// Puts the window back on the desktop if it isn't right on it. `why`: what
+/// asked for the look, for the log.
+fn look(why: &'static str) {
     let Some((hwnd, moved)) =
         WATCH.with_borrow(|watch| watch.as_ref().map(|watch| (watch.hwnd, watch.moved)))
     else {
         return;
     };
-    let Some(over) = to_move(where_to(hwnd).1) else {
+    let found = where_to(hwnd);
+    let Some(up) = to_move(found.place) else {
         return;
     };
     // Under a window that was on its way up they came up with it, over all
     // others (KD-482): so another look at once, not at the next event.
     let mut done = lay(hwnd);
-    for _ in 0..AGAIN {
-        if done.is_err() || to_move(where_to(hwnd).1).is_none() {
-            break;
-        }
+    let mut again = 0;
+    while again < AGAIN && done.is_ok() && to_move(where_to(hwnd).place).is_some() {
         done = lay(hwnd);
+        again += 1;
     }
+    let place = found.place;
+    let (from, to) = (found.said, where_to(hwnd).said);
     match done {
-        Ok(()) if over => info!("widgets: the desktop came up, and they are on it"),
-        Ok(()) => info!("widgets: the windows are back over them"),
+        Ok(()) if up => info!(
+            why,
+            ?place,
+            from,
+            to,
+            again,
+            "widgets: the desktop came up, and they are on it"
+        ),
+        Ok(()) if found.over_a_window => {
+            info!(
+                why,
+                ?place,
+                from,
+                to,
+                again,
+                "widgets: the windows are back over them"
+            );
+        }
+        Ok(()) => {
+            // Nobody saw them go.
+            debug!(
+                why,
+                ?place,
+                from,
+                to,
+                again,
+                "widgets: they are under the minimised windows"
+            );
+            return;
+        }
         Err(err) => debug!(%err, "widgets: their place in the order was refused"),
     }
     moved();
@@ -234,8 +278,20 @@ fn lay(hwnd: HWND) -> windows::core::Result<()> {
     }
 }
 
+/// How the window stands among all others.
+struct Standing {
+    /// All top-level windows, the top one first.
+    order: Vec<HWND>,
+    /// What it has to do.
+    place: Place,
+    /// It is over a window that can be seen.
+    over_a_window: bool,
+    /// The order for the log ([`on_desktop::said`]).
+    said: String,
+}
+
 /// The order of all top-level windows, and what `hwnd` has to do in it.
-fn where_to(hwnd: HWND) -> (Vec<HWND>, Place) {
+fn where_to(hwnd: HWND) -> Standing {
     let order = top_level_windows();
     let layers: Vec<Layer> = order
         .iter()
@@ -246,8 +302,10 @@ fn where_to(hwnd: HWND) -> (Vec<HWND>, Place) {
             let away = unsafe { IsIconic(*window) }.as_bool();
             if *window == hwnd {
                 Layer::Widgets
-            } else if !shown || away {
+            } else if !shown {
                 Layer::Hidden
+            } else if away {
+                Layer::Minimised
             } else if has_the_desktop(*window) {
                 Layer::Desktop
             } else {
@@ -255,8 +313,12 @@ fn where_to(hwnd: HWND) -> (Vec<HWND>, Place) {
             }
         })
         .collect();
-    let place = on_desktop::place(&layers);
-    (order, place)
+    Standing {
+        place: on_desktop::place(&layers),
+        over_a_window: on_desktop::over_a_window(&layers),
+        said: on_desktop::said(&layers),
+        order,
+    }
 }
 
 fn top_level_windows() -> Vec<HWND> {
@@ -327,18 +389,19 @@ unsafe extern "system" fn desktop_proc(
             if let Some(pos) = pos
                 && (pos.flags & SWP_NOZORDER).0 == 0
             {
-                match where_to(hwnd) {
-                    (_, Place::Right) => pos.flags |= SWP_NOZORDER,
-                    (order, Place::Under { index, .. }) => pos.hwndInsertAfter = order[index],
-                    (_, Place::Top) => pos.hwndInsertAfter = HWND_TOP,
-                    (_, Place::Lowest | Place::Bottom) => pos.hwndInsertAfter = HWND_BOTTOM,
+                let Standing { order, place, .. } = where_to(hwnd);
+                match place {
+                    Place::Right => pos.flags |= SWP_NOZORDER,
+                    Place::Under { index, .. } => pos.hwndInsertAfter = order[index],
+                    Place::Top => pos.hwndInsertAfter = HWND_TOP,
+                    Place::Lowest | Place::Bottom => pos.hwndInsertAfter = HWND_BOTTOM,
                 }
             }
         }
         WM_TIMER if wparam.0 == SETTLED => {
             // SAFETY: the timer that just fired, on our own window.
             let _ = unsafe { KillTimer(Some(hwnd), SETTLED) };
-            look();
+            look("the windows have settled");
             return LRESULT(0);
         }
         WM_NCDESTROY => {
