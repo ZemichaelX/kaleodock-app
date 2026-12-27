@@ -635,8 +635,8 @@ function Set-Windows {
     }
     Start-Sleep -Milliseconds 800
 }
-function Open-Words([string]$Colour, [string]$Ink, [string]$Title) {
-    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Ink', $Ink, '-Title', "`"$Title`""
+function Open-Words([string]$Colour, [string]$Ink, [string]$Title, [string[]]$More = @()) {
+    $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Ink', $Ink, '-Title', "`"$Title`"" + $More
     $script:words += $window
     Wait-Until -TimeoutMs 20000 -What "the window $Title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero } | Out-Null
     Start-Sleep -Seconds 1
@@ -861,9 +861,59 @@ function Test-PatchColour([string]$Pointer) {
             $most = (0..2 | ForEach-Object { [Math]::Abs($patch[$_] - $bar[$_]) } | Measure-Object -Maximum).Maximum
             $light = [KaleoCi.Bars]::Contrast($patch, $bar)
             $line = "$name, ${Pointer}: the patch behind $($sign[0]) is $($patch -join ','), the bar $($bar -join ','): $most of 255 apart (limit 8), $([Math]::Round($light, 2)) to 1 (limit 1.1)"
-            if ($most -le 8 -and $light -le 1.1) { Write-Host "  PATCH $line" } else { Write-Wrong "PATCH $line (KD-520)" }
+            if ($most -le 8 -and $light -le 1.1) { Write-Host "  PATCH $line$(if ($most -gt 5) { ' TO LOOK AT: over 5' })" } else { Write-Wrong "PATCH $line (KD-520)" }
         }
     } catch { Write-NotJudged "$name, the patches' colours, ${Pointer}: $_ (KD-520)" }
+}
+# KD-521: Search stands beside its patch while Start is large under the
+# pointer. How it reads there, on the page's words.
+function Test-MovedSign([string]$Tone) {
+    try {
+        $dark = if ($Tone -eq 'auto') { $script:lastStep -match 'dark-page' } else { $Tone -eq 'dark' }
+        $at = Get-DockPoint '^Search$'
+        $half = [int](15 * $script:scale)
+        $is = [KaleoCi.Bars]::Sign((Get-Bytes $script:lastStep ([Drawing.Rectangle]::new($at[0] - $half, $at[1] - $half, 2 * $half, 2 * $half))), 2 * $half, 2 * $half, $dark)
+        $line = "${script:lastStep}: search, moved by Start, $([Math]::Round($is[0], 2)) to 1, $([Math]::Round($is[1], 2)) at its worst tenth (a sign, limit 3)"
+        if ($is[0] -ge 3) { Write-Host "  MOVED $line" } else { Write-Wrong "MOVED $line (KD-521)" }
+    } catch { Write-NotJudged "$script:state, search as Start moves it: $_ (KD-521)" }
+}
+# And how far beside: over stripes a patch is where none show. At rest both
+# its ends are seen and give its width; moved, one end is enough.
+function Test-PatchMiddle([string]$Tone) {
+    $wide = 0
+    try {
+        Hide-Dock
+        Show-Dock
+        $clock = Get-DockPoint '^\d{1,2}:\d{2}\b'
+        Send-PointerTo $clock[0] $clock[1]
+        Start-Sleep -Milliseconds 700
+        Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in stripes' @('-Stripes')
+        foreach ($on in 'the clock', 'the first icon', 'the first app') {
+            $to = Get-DockPoint $(switch ($on) { 'the clock' { '^\d{1,2}:\d{2}\b' } 'the first icon' { '^Start$' } default { ', (\d+ windows?|not running)\b' } })
+            Send-PointerTo $to[0] $to[1]
+            Step "stripes-$($on -replace ' ', '-')" { Start-Sleep -Milliseconds 2500 }
+            $name = $script:lastStep
+            if (-not $name) { throw 'the picture was not taken' }
+            $glass = Get-DockGlassRect
+            $below = [Drawing.Rectangle]::new($glass.Left + 80, $glass.Bottom - [int](13 * $script:scale), 400, [int](6 * $script:scale))
+            $all = [KaleoCi.Bars]::Stripes((Get-Bytes $name $below), $below.Width, $below.Height) | Sort-Object
+            $usual = $all[[int]($all.Count / 2)]
+            if ($usual -lt 6) { throw "the stripes hardly show through the bar ($([Math]::Round($usual, 1)) of 255)" }
+            $at = Get-DockPoint '^Search$'
+            $row = [Drawing.Rectangle]::new($glass.Left, $at[1] - [int](9 * $script:scale), 400, [int](18 * $script:scale))
+            $ends = [KaleoCi.Bars]::Patch([KaleoCi.Bars]::Stripes((Get-Bytes $name $row), $row.Width, $row.Height), $usual, $at[0] - $glass.Left, [int](15 * $script:scale))
+            $seen = "its patch from $(if ($ends[0] -ge 0) { $ends[0] + $glass.Left } else { '?' }) to $(if ($ends[1] -ge 0) { $ends[1] + $glass.Left } else { '?' })"
+            if ($on -eq 'the clock') {
+                if ($ends[0] -lt 0 -or $ends[1] -lt 0) { throw "at rest no patch is seen around search (x $($at[0]), $seen)" }
+                $wide = $ends[1] - $ends[0]
+            }
+            $middle = if ($ends[0] -ge 0 -and $ends[1] -ge 0) { ($ends[0] + $ends[1]) / 2 } elseif ($ends[0] -ge 0) { $ends[0] + $wide / 2 } elseif ($ends[1] -ge 0) { $ends[1] - $wide / 2 } else { throw "with the pointer on $on no end of the patch is seen (search at x $($at[0]))" }
+            $off = [Math]::Round([Math]::Abs($middle + $glass.Left - $at[0]), 1)
+            $line = "$name, the pointer on ${on}: search's middle is at x $($at[0]), $seen, $off px beside it (limit 4)"
+            if ($off -le 4) { Write-Host "  MIDDLE $line" } else { Write-Wrong "MIDDLE $line (KD-521)" }
+        }
+    } catch { Write-NotJudged "${script:state}, search's patch under it: $_ (KD-521)" }
+    finally { Close-Words; Send-PointerAside }
 }
 # KD-520 in every tone, over a light and a dark page, with the pointer on the
 # first, a middle and the last icon and then on the clock.
@@ -900,10 +950,12 @@ function Test-PatchColours {
                         # Read again within a second or so of the pointer's move.
                         Step "$($page[0])-page-$($on -replace ' ', '-')" { Start-Sleep -Milliseconds 2500 }
                         Test-PatchColour "the pointer on $on"
+                        if ($on -eq 'the first icon') { Test-MovedSign $tone }
                     }
                 } catch { Write-NotJudged "${script:state}, over a $($page[0]) page: $_ (KD-520)" }
                 finally { Close-Words; Send-PointerAside }
             }
+            Test-PatchMiddle $tone
         } catch { Write-NotJudged "${script:state}: $_ (KD-520)" }
         finally { Reset-Dock }
     }

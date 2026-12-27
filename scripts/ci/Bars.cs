@@ -57,6 +57,49 @@ namespace KaleoCi
             return new[] { count, far, first, last };
         }
 
+        /// <summary>
+        /// How strongly upright stripes, 6 pixels from one to the next, show
+        /// at each column: the lightest less the darkest there, all rows.
+        /// </summary>
+        public static double[] Stripes(byte[] picture, int width, int height)
+        {
+            var shows = new double[width];
+            for (int x = 0; x < width; x++)
+            {
+                double all = 0;
+                for (int y = 0; y < height; y++)
+                {
+                    int least = 255, most = 0;
+                    for (int near = Math.Max(0, x - 3); near < Math.Min(width, x + 3); near++)
+                    {
+                        int green = picture[(y * width + near) * 4 + 1];
+                        least = Math.Min(least, green);
+                        most = Math.Max(most, green);
+                    }
+                    all += most - least;
+                }
+                shows[x] = all / height;
+            }
+            return shows;
+        }
+
+        /// <summary>
+        /// Where the patch around `sign` begins and ends, by where the stripes
+        /// show again by half of what is `usual`; -1 where they do right at
+        /// the sign, up to `reach` pixels from its middle.
+        /// </summary>
+        public static int[] Patch(double[] shows, double usual, int sign, int reach)
+        {
+            Func<int, int> end = way =>
+            {
+                int x = sign + way * reach;
+                if (x < 0 || x >= shows.Length || shows[x] > usual / 2) return -1;
+                while (x + way >= 0 && x + way < shows.Length && shows[x + way] <= usual / 2) x += way;
+                return x;
+            };
+            return new[] { end(-1), end(1) };
+        }
+
         /// <summary>How far two colours (red, green, blue) are apart in light: 1 is none.</summary>
         public static double Contrast(int[] one, int[] other)
         {
