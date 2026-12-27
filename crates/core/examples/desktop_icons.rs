@@ -31,7 +31,11 @@ mod look {
 
     use kaleo_core::glass::names::Placed;
     use kaleo_core::win::desktop_icons::{Icons, Said};
+    use kaleo_core::win::monitor;
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, SendMessageW};
     use windows::core::{PCWSTR, w};
 
@@ -44,8 +48,8 @@ mod look {
         unsafe { FindWindowExW(parent, after, class, PCWSTR::null()) }.ok()
     }
 
-    /// How many icons Windows' own list on the desktop holds.
-    fn listed() -> Option<usize> {
+    /// Windows' own list on the desktop, and how many icons it holds.
+    fn listed() -> Option<(HWND, usize)> {
         for class in [w!("Progman"), w!("WorkerW")] {
             let mut top = None;
             while let Some(next) = child(None, top, class) {
@@ -55,7 +59,7 @@ mod look {
                 if let Some(list) = list {
                     // SAFETY: a message without pointers.
                     let count = unsafe { SendMessageW(list, LIST_COUNT, None, None) };
-                    return usize::try_from(count.0).ok();
+                    return Some((list, usize::try_from(count.0).ok()?));
                 }
             }
         }
@@ -98,8 +102,17 @@ mod look {
             .with_max_level(tracing::Level::DEBUG)
             .with_ansi(false)
             .init();
-        let count = listed().ok_or("Windows has no list of icons on this desktop")?;
+        // As the app is: else Windows tells every place as if at 100 %.
+        // SAFETY: plain call, before this process has a window.
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
+            .map_err(|err| err.to_string())?;
+        let (list, count) = listed().ok_or("Windows has no list of icons on this desktop")?;
         println!("Windows' own list holds {count} icons");
+        println!(
+            "scale list={} screen={}",
+            monitor::scale_for(list),
+            f64::from(monitor::primary_dpi()) / 96.0
+        );
         let (tell, answers) = channel();
         let heard = Box::new(move |said| {
             let _ = tell.send(said);
@@ -129,10 +142,14 @@ mod look {
             }
         }
         println!("PASS  a place for each icon, at the first question");
-        for Placed { name, .. } in &icons_at {
+        for Placed { name, picture, .. } in &icons_at {
             println!(
                 "name {} {} {} {}",
                 name.left, name.top, name.right, name.bottom
+            );
+            println!(
+                "picture {} {} {} {}",
+                picture.left, picture.top, picture.right, picture.bottom
             );
         }
         // One of the check's files has a short name.

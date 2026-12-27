@@ -48,6 +48,12 @@ jobs:
       - name: Ask through the app's own code
         shell: pwsh
         run: ./scripts/ci/desktop-icons.ps1 -Asks target/debug/examples/desktop_icons.exe
+      # The scale is changed while Explorer runs, as someone does it in
+      # Settings: the names have to fit then too (KD-591).
+      - name: The same at 125 %
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/ci/desktop-icons.ps1 -Asks target/debug/examples/desktop_icons.exe -Scale 125
       # The check has to see the fault: the file as it was before KD-471 gets
       # no answer. It is built in the crate as KD-471 left it, not in today's,
       # which has gone on without it (KD-479: an icon's picture and its name
