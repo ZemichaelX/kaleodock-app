@@ -27,10 +27,10 @@ use super::{Rect, Small, whole};
 use crate::appbar::{Edge, to_px};
 
 /// The rim and its highlight, in DIP: the margin is read from here on.
-const RIM: f64 = 3.0;
+pub(super) const RIM: f64 = 3.0;
 /// The margin's share of the dock's depth that is always free. The icons
 /// begin at 14 percent, and a badge rises over its icon by some of that.
-const MARGIN: f64 = 0.1;
+pub(super) const MARGIN: f64 = 0.1;
 /// How far past the ends of the glass words are looked for, in DIP: from
 /// where the shadow's edge can't be taken for one.
 const PAST: (f64, f64) = (8.0, 136.0);
@@ -46,7 +46,7 @@ const LETTERS: f64 = 12.0;
 const NAME: f64 = 110.0;
 
 /// How large the squares are that are held against the wallpaper, in DIP.
-const CELL: f64 = 8.0;
+pub(super) const CELL: f64 = 8.0;
 /// How much darker the dock's shadow makes what lies around it at most
 /// (`--kd-shadow-drop`, Dark).
 const SHADOW: f64 = 0.28;
@@ -73,7 +73,7 @@ pub struct Shot<'a> {
 }
 
 impl Shot<'_> {
-    fn at(&self, x: i32, y: i32) -> Option<[u8; 3]> {
+    pub(super) fn at(&self, x: i32, y: i32) -> Option<[u8; 3]> {
         if !self.area.contains(x, y) {
             return None;
         }
@@ -444,7 +444,7 @@ fn has_words(rows: &[Vec<[u8; 3]>], scale: f64) -> bool {
 
 /// The colour that shows as `seen` through `glass`. `None` through a glass
 /// that lets next to nothing through.
-fn behind(seen: [u8; 3], glass: [f64; 4]) -> Option<[u8; 3]> {
+pub(super) fn behind(seen: [u8; 3], glass: [f64; 4]) -> Option<[u8; 3]> {
     let [red, green, blue, alpha] = glass;
     if alpha > 0.95 {
         return None;
