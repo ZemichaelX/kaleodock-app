@@ -2331,3 +2331,5 @@ The Windows jobs go on.
 - Both bars 150 ms and 99 ms at the first two starts (KD-532, after launch). The check's "one letter" at 400 ms isn't in the film; asked.
 
 **12:43: KD-542 on the first build of the 28th** (run [52089311370](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089311370)): a minimised window stays minimised in all 7 ways to close a panel or menu, right on test Windows. The case it was found in, picking a widget's size, is in the run still going. Whether a letter typed afterwards lands in the right window is **NOT JUDGED** (Notepad didn't answer the check, 3 of 3); lane 3 takes a window of its own.
+
+**12:43: KD-538 after launch as well.** It needs the pointer to rest on Windows' Start while Kaleo starts, didn't come with the Start menu open (0 of 1), and ends when the pointer moves. Its mend would hide a window of Explorer's and needs proofs of its own. The App Builder gave the same word on KD-532.
