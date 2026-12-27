@@ -1755,3 +1755,11 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Start 3, a window in full size, is NOT JUDGED: the check waited for a new look of the dock after the Scene change, but the dock had the right one from the start. The Scene did change. Lane 3 mended the check (b81ddce4), and the start check runs once more on this build.
 - Edit dock took 198 of 200 ms, nothing to spare (187 on aae92bc8). The limit stays; the mend is KD-487, the Lead's.
 - The pictures: one tone on each desk, wallpapers right. Known, and #499's to mend in build B: the dock's tiles are filled where icons lie under the bar, and a full-size window's words show between the dock's signs.
+
+**07:08: KD-484, the pill at the dock's right end is drawn (059db106 on lane-2/words-behind-drawings), looked at by me: right.** A dark and a light tone picked against the wallpaper, flat, busy and half and half, hover and pressed, sizes S, M and L, the left dock.
+- One pill from the arrow to the clock and a round one for search, with the fill, rim, height and corners of the tiles beside them, all in one strength.
+- Lowest text or sign by lane 3's measure: 5.2 for Dark on light, 5.0 for Light on dark, 5.0 on the busy ones, 4.6 at size S. Search had 2.4 before.
+- With room in the dock (date and bell there) battery, Wi-Fi and sound are tiles already. So the arrow, the language, the clock and the bell get a tile each and there is no long pill.
+- Small: under the pill the last bits of an icon's name of two lines still show. Lane 2 lets the patch reach over them.
+- New from lane 2: thin letters measure less with fewer pixels, at size S and on a screen at 100 %. The rule goes by pixels now, for the widgets and the Island too.
+- Drawings only, nothing of it seen on Windows. It goes in with lane 4's half on 4e59f52e as tonight's last build.
