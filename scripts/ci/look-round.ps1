@@ -1950,9 +1950,10 @@ function Test-StartSquare([string]$Name, [string]$Picture) {
 function Test-DockInk([string]$Name, [string]$Tone, [string]$Over = "the $Tone window") {
     $texts = @(Get-DockTexts)
     Save-Picture "$Name-ink"
+    # While the dock is there: away, its Start is past the screen's edge.
+    if ($Over -eq 'the bare desk') { [void](Test-StartSquare $Name "$Name-ink") }
     Hide-Dock
     Save-Picture "$Name-without"
-    if ($Over -eq 'the bare desk') { [void](Test-StartSquare $Name "$Name-ink") }
     return Test-Ink $Name $texts "$Name-ink" "$Name-without" $Tone $Over
 }
 # In the round: the window's own tone on Auto, else the picked one.
