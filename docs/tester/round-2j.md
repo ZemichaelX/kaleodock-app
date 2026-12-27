@@ -3104,3 +3104,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - The morning head is 676fd83360d203bf95c00a77e8c3315ecf23c918 (c6edc1b1 and #561), looked at, right; its run starts when the page checks are green.
 
 **00:00: KD-608, checked a second time by lane 4 in a browser with the real page:** without the mend no answer in 4 of 4 cases, Light M among them, so it isn't Dark alone; with #561 all five cases run, nothing drawn again afterwards. Lane 4 reads the mend as right too. Windows still has to show it; lane 3 adds Light S and M there.
+
+**00:01: a correction to 23:27, lane 3's own finding.** In run 52165754078 the cells called "Always" were on Never as well: the helper that puts out the widgets sets the dock back. So the grid was judged on Hide Never only, eight cases twice. Island and widgets stay right there. **The dock on Hide Always over icon names is NOT JUDGED** on any build at the right scale; the dock run of tonight (52169850122) had the same fault and says nothing. Mended, and the check stops now if the dock isn't on what it should be; it runs next, both tones. I had opened the 48 pictures and didn't see that the two halves were the same.
+- KD-538 on 4ca2e367: 3 of 3, the pointer didn't move for 42 s. The next run moves it and says when the label goes.
+- KD-607's own Checks are green, deny included (#557). #556's are green up to the withdrawn library. Lane 4 finds no other way for KD-608's loop to close.
