@@ -295,7 +295,8 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    needs: [windows, wallpaper]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -329,9 +330,9 @@ jobs:
 
   smoke:
     name: Smoke (install, start, the taskbar hides and comes back, quit)
-    needs: windows
+    needs: [windows, quiet]
     # build_only (by hand): the build alone, for a Windows 10 run.
-    if: ${{ !inputs.build_only && !inputs.design_only }}
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only) }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -465,8 +466,8 @@ jobs:
 
   installer-pages:
     name: Installer pages (checks and screenshots)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, license]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -516,8 +517,8 @@ jobs:
     # build's cue) is put back. Waits for Windows get a runner-only
     # allowance of 2 minutes (quiet.ps1).
     name: Do Not Disturb (yours stays, Kaleo's own put back) and Warm screen
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety, full-screen, widgets-on-desktop]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -561,8 +562,8 @@ jobs:
     # A Scene's wallpaper, with the made-up pictures: the user's own is back
     # at Alt+0 and after every way out, uninstall included (wallpaper.ps1).
     name: A Scene's wallpaper (the user's own back after every way out)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, installer-pages]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -603,8 +604,8 @@ jobs:
     # The real keys switch, Alt+0 brings the Desktop back exactly, and Do
     # Not Disturb from a Scene is put back on every way out (scenes.ps1).
     name: Scenes (switched by their keys, everything put back)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, design]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -648,8 +649,8 @@ jobs:
     # player (songs.ps1, KD-420). A player of our own publishes the songs;
     # no sound. Only when asked for (`songs`), never by a push to `next`.
     name: Songs (the one that plays is the one that is shown)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.songs && !inputs.design_only }}
+    needs: [windows, window-probe]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (github.event_name == 'workflow_dispatch' && inputs.songs && !inputs.design_only) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -696,8 +697,8 @@ jobs:
     # Copied texts stay in memory: a marker is copied with the widget out,
     # then looked for in every file of the data folder (clipboard.ps1).
     name: Clipboard history (no copied text on the disk)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, starting]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -730,8 +731,8 @@ jobs:
     # makes the app ask or restart without a pause: fifteen cases against a
     # stand-in for the site (license-path.ps1).
     name: License path (stand-in site)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, license-sandbox]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -764,8 +765,8 @@ jobs:
     # Against a stand-in for the site's license API on the runner; the real
     # site is never asked (license-uninstall.ps1).
     name: License (uninstall frees the spot, a reinstall takes it back, the trial's reminder)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, island-pointer]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -814,12 +815,13 @@ jobs:
     # 120 s on cue, on a fresh runner so the runner's own stall can't get in
     # the way of the setup before it.
     name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, drag-soak]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         stall: [start, quit, uninstall, switch, away]
     steps:
@@ -862,8 +864,8 @@ jobs:
 
   apps:
     name: Apps in the dock (real Windows desktop)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, measure]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -948,8 +950,8 @@ jobs:
 
   matrix:
     name: Dock behaviour matrix (each scenario 20 times)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety, full-screen, widgets-on-desktop]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 95
     steps:
@@ -990,8 +992,8 @@ jobs:
 
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
-    needs: windows
-    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    needs: [windows, safety, full-screen, widgets-on-desktop]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1102,8 +1104,8 @@ jobs:
     # the real mouse and keys, every frame judged, and its pictures in Dark
     # and Light at 125% (edit-dock.ps1).
     name: Edit dock (filmed, every frame judged)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, smoke]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -1152,8 +1154,8 @@ jobs:
     # with every widget on it, and the windows come back over them
     # (widgets-on-desktop.ps1).
     name: The widgets stay on the desktop when Windows shows it (Win+D)
-    needs: windows
-    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    needs: [windows, full-screen]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')))) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -1202,8 +1204,8 @@ jobs:
     # tile holds the Windows taskbar up while the pointer is on it or on the
     # taskbar. The bench build shows the tile here too.
     name: The Windows taskbar tile (where other apps' icons can't show)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, apps]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -1350,8 +1352,8 @@ jobs:
     # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs
     # catch it again, and a miss now names the stalled thread and its stack.
     name: Drag magnify, 200 runs
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, glitch-watch]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1507,8 +1509,8 @@ jobs:
 
   design:
     name: Design shots (100% and 125%, light and dark; text size 150% and 200%)
-    needs: windows
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety, full-screen, widgets-on-desktop]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -1553,8 +1555,8 @@ jobs:
 
   window-probe:
     name: Window inventory and recordings (787ee74 and this build)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, windows-tray]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1616,8 +1618,8 @@ jobs:
 
   glitch-watch:
     name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, suspend-compare]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1706,8 +1708,8 @@ jobs:
 
   first-start:
     name: First start (taskbar hides only once the dock is drawn; catches the gap on 23a038c, none on this build)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, edit-dock]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -1767,8 +1769,8 @@ jobs:
     # The measurement build holds the dock back 4 s (`start-slow`), as
     # Windows' own web view does on its first start on a PC.
     name: Starting card (a slow start by hand says so, the start with Windows never)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, first-start]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -1928,8 +1930,8 @@ jobs:
     # behind (an admin's window). On `next`, by hand, and on a PR that
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
-    needs: [windows, island-scope]
-    if: ${{ !inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true' }}
+    needs: [windows, in-the-way, island-scope]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true') }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
@@ -2009,11 +2011,12 @@ jobs:
     # grab of the desktop. Every run: never counted as a crash, the
     # taskbar never shown, the reloaded page drawn while out of sight.
     name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 10 in a row)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, quiet-stall]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         cue: [lock, hidden, real-lock]
     steps:
@@ -2060,8 +2063,8 @@ jobs:
     # (the Low target), hidden and suspended, resumed, and after a recycle
     # (scripts/ci/suspend-compare.ps1). Reported, not judged.
     name: Memory, suspend beside recycle (reported)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, matrix]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -2090,8 +2093,8 @@ jobs:
 
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, license-path]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -2152,8 +2155,8 @@ jobs:
 
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety, full-screen, widgets-on-desktop]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')) }}
     runs-on: windows-2025
     permissions:
       contents: read
