@@ -35,7 +35,7 @@ use kaleo_core::win::{behind, screen, theme};
 use tracing::{debug, info};
 
 use super::{LABEL, State, Told, px, watch_behind, with};
-use crate::ipc::{GlassLook, IslandGlass, IslandName};
+use crate::ipc::{GlassLook, IconBehind, IslandGlass};
 
 /// From Windows naming a new wallpaper to it standing still on the screen:
 /// Windows fades it in. The icons on it are read then.
@@ -470,22 +470,11 @@ fn glass_look(kept: &Kept, window: Option<Window>) -> IslandGlass {
 }
 
 /// What runs behind its words at `area`, in its `window`'s own px.
-fn names_in(look: TextLook, area: Rect, window: &Window) -> Vec<IslandName> {
+fn names_in(look: TextLook, area: Rect, window: &Window) -> Vec<IconBehind> {
     let (corner, scale, written) = window;
     crate::glass::behind_words(look, area, *scale, written.as_ref())
         .into_iter()
-        .map(|name| {
-            let [left, top, right, bottom] = crate::widgets::on_page(&name.area, *corner, *scale);
-            IslandName {
-                left,
-                top,
-                right,
-                bottom,
-                colour: name.colour,
-                strength: name.strength,
-                seen: name.seen,
-            }
-        })
+        .map(|name| crate::widgets::icon_behind(&name, *corner, *scale))
         .collect()
 }
 

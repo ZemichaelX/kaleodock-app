@@ -6,7 +6,8 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
-import { drawCovers, LAYER } from "../glass/cover";
+import type { Box } from "../glass/cover";
+import { NAMED, namedOf } from "../glass/named";
 import { drawPanels } from "../glass/panel";
 import { drawPatches, PANELS, PATCHES } from "../glass/patch";
 import { airOn } from "./air";
@@ -180,51 +181,73 @@ const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("siz
 /** The sign beside each widget's title. */
 const signs = () => drawn.map((face) => ("size" in face.dataset ? signOf(face) : null));
 
-/** The words of each widget that lie on none of its covers (KD-462). */
+/** What is to be seen of `words` at `line`, on the screen: past where they are cut off there is nothing to read. */
+function cutTo(face: Element): (words: string, line: Box) => Box {
+  const cuts = [face, ...face.querySelectorAll("*")].filter((one) => getComputedStyle(one).overflow !== "visible");
+  return (words, line) => {
+    const seen = { ...line };
+    for (const cut of cuts) {
+      const rect = cut.getBoundingClientRect();
+      if (rect.left > line.right || rect.right < line.left || rect.top > line.bottom || rect.bottom < line.top || !cut.textContent.includes(words)) continue;
+      seen.left = Math.max(seen.left, rect.left);
+      seen.right = Math.min(seen.right, rect.right);
+      seen.top = Math.max(seen.top, rect.top);
+      seen.bottom = Math.min(seen.bottom, rect.bottom);
+    }
+    return seen;
+  };
+}
+
+const NAME = { colour: [128, 128, 128] as [number, number, number], strength: 100, seen: null };
+
+/**
+ * The words of each widget that have no patch behind all of them where an
+ * icon's name runs behind them (KD-462, KD-570), and what has one where none does.
+ */
 function bare(): string[][] {
   return drawn.map((face) => {
     if (!("size" in face.dataset)) return [];
     const layer = document.createElement("span");
-    layer.className = LAYER;
-    face.dataset.backed = "";
+    layer.className = NAMED;
     face.append(layer);
-    drawCovers(face, layer);
-    const boxes = [...layer.children].map((box) => box.getBoundingClientRect());
     const own = face.getBoundingClientRect();
-    const missed = texts(face)
-      .filter(({ pictured, at }) =>
-        !pictured &&
+    const patches = (at: Box) => namedOf(face, layer, [{ ...NAME, ...at }], 0);
+    const all = patches({ left: 0, top: 0, right: own.width, bottom: own.height });
+    // A field doesn't say how far along it the typed words go.
+    const fields = [...face.querySelectorAll("input, textarea")].map((one) => one.getBoundingClientRect());
+    const typed = (line: Box) => fields.some((field) => Math.abs(field.left - own.left - line.left) < 1 && Math.abs(field.top - own.top - line.top) < 1);
+    // One line of words over its whole width, by one patch or by those side by side.
+    const under = (line: Box, those: readonly Box[]) => {
+      if (typed(line)) return those.some((one) => one.left < line.right && one.right > line.left && one.top < line.bottom && one.bottom > line.top);
+      let to = line.left;
+      // The letters, without the air above and below them.
+      const air = (line.bottom - line.top) * 0.2;
+      const beside = those.filter((one) => one.top <= line.top + air && one.bottom >= line.bottom - air).sort((one, other) => one.left - other.left);
+      for (const one of beside) if (one.left <= to + 1) to = Math.max(to, one.right);
+      return to >= line.right - 1;
+    };
+    const cut = cutTo(face);
+    const lines = texts(face)
+      // On a ground of its own nothing shows through under it.
+      .filter(({ pictured, ground }) => !pictured && ground[3] < 0.9)
+      .flatMap(({ words, at }) =>
         // What it is drawn on, without the room a longer one has.
-        at.slice(0, 1).some((line) => {
-          // A line at the widget's very edge has its cover to 6 px of it.
-          const [left, top] = [Math.max(line.x, 6), Math.max(line.y, 6)];
-          const [right, bottom] = [Math.min(line.x + line.width, own.width - 6), Math.min(line.y + line.height, own.height - 6)];
-          if (right <= left || bottom <= top) return false;
-          return !boxes.some((box) => box.left - own.left <= left + 1 && box.top - own.top <= top + 1 && box.right - own.left >= right - 1 && box.bottom - own.top >= bottom - 1);
+        at.slice(0, 1).flatMap((line) => {
+          const [x, y] = [own.left + line.x, own.top + line.y];
+          const { left, top, right, bottom } = cut(words, { left: x, top: y, right: x + line.width, bottom: y + line.height });
+          const seen = { left: Math.max(left - own.left, 0), top: Math.max(top - own.top, 0), right: Math.min(right - own.left, own.width), bottom: Math.min(bottom - own.top, own.height) };
+          return seen.right > seen.left && seen.bottom > seen.top ? [{ words, seen }] : [];
         }),
-      )
-      .map(({ words }) => words);
-    // One name behind one line covers that line, and one beside the widget nothing (KD-576).
-    const alone = texts(face)
-      .filter(({ pictured }) => !pictured)
-      .filter(({ at }) =>
-        at.slice(0, 1).some((line) => {
-          const [left, right] = [Math.max(line.x, 6), Math.min(line.x + line.width, own.width - 6)];
-          const [top, bottom] = [Math.max(line.y, 6), Math.min(line.y + line.height, own.height - 6)];
-          if (right <= left || bottom <= top) return false;
-          drawCovers(face, layer, [[left, top, right, bottom]]);
-          return ![...layer.children].some((box) => {
-            const { left: from, right: to } = box.getBoundingClientRect();
-            return from - own.left <= left + 1 && to - own.left >= right - 1;
-          });
-        }),
-      )
-      .map(({ words }) => `${words} (a name behind it alone)`);
-    drawCovers(face, layer, [[-120, 0, -8, own.height], [own.width + 8, 0, own.width + 120, own.height]]);
-    const beside = layer.childElementCount > 0 ? ["(a cover for an icon beside it)"] : [];
+      );
+    const missed = lines.filter(({ seen }) => !under(seen, all)).map(({ words }) => words);
+    // A name behind one line alone.
+    const alone = lines.filter(({ seen }) => !under(seen, patches(seen))).map(({ words }) => `${words} (a name behind it alone)`);
+    const beside = [
+      { left: -120, top: 0, right: -8, bottom: own.height },
+      { left: own.width + 8, top: 0, right: own.width + 120, bottom: own.height },
+    ].flatMap(patches);
     layer.remove();
-    delete face.dataset.backed;
-    return [...missed, ...alone, ...beside];
+    return [...missed, ...alone, ...(beside.length > 0 ? ["(a patch for an icon beside it)"] : [])];
   });
 }
 
@@ -246,9 +269,8 @@ function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
     tone,
     lines: drawn.map((face) => {
       const own = face.getBoundingClientRect();
-      // Words that go on where they are cut off have nothing to be read there,
-      // and a field doesn't say where in it the typed ones are.
-      const cuts = [face, ...face.querySelectorAll("*")].filter((one) => getComputedStyle(one).overflow !== "visible");
+      const cut = cutTo(face);
+      // A field doesn't say where in it the typed words are.
       const fields = [...face.querySelectorAll("input, textarea")].map((one) => one.getBoundingClientRect());
       return texts(face)
         .filter(({ pictured, ground }) => !pictured && ground[3] < 0.01)
@@ -258,12 +280,7 @@ function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
           const [x, y] = [own.left + line.x, own.top + line.y];
           if (fields.some((field) => Math.abs(field.left - x) < 1 && Math.abs(field.top - y) < 1)) return [];
           // The letters, without the air above and below them.
-          let [left, right, top, bottom] = [x, x + line.width, y + line.height * 0.2, y + line.height * 0.8];
-          for (const cut of cuts) {
-            const rect = cut.getBoundingClientRect();
-            if (rect.left > x + line.width || rect.right < x || rect.top > y + line.height || rect.bottom < y || !cut.textContent.includes(words)) continue;
-            [left, right, top, bottom] = [Math.max(left, rect.left), Math.min(right, rect.right), Math.max(top, rect.top), Math.min(bottom, rect.bottom)];
-          }
+          const { left, right, top, bottom } = cut(words, { left: x, right: x + line.width, top: y + line.height * 0.2, bottom: y + line.height * 0.8 });
           return right - left > 2 && bottom - top > 2 ? [{ words, left, top, right, bottom }] : [];
         });
     }),

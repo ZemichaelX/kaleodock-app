@@ -13,8 +13,9 @@
 // - A line trimmed to its capitals leaves room for tails where it is cut.
 // - A button looks different under the pointer, and again while it is
 //   pressed (KD-230).
-// - Over a desktop icon every text of a widget lies on one of its covers
-//   (KD-462, src/glass/cover.ts).
+// - Where a desktop icon's name runs behind a text of a widget it has a patch
+//   behind all of it, and none for an icon beside the widget (KD-462, KD-570,
+//   src/glass/named.ts).
 //
 // Run by scripts/readable.mjs, on the same faces.
 
@@ -70,7 +71,7 @@ export async function crooked(lines, chrome, url) {
       });
       read[2].forEach((words, at) => {
         const { kind, component, place } = part[at];
-        for (const text of words) found.add(`cover: ${kind ?? component ?? "a page"} ${place}, "${text}" lies on no box, so a desktop icon's name would run through it`);
+        for (const text of words) found.add(`cover: ${kind ?? component ?? "a page"} ${place}, "${text}" is not covered as it should be where a desktop icon's name runs behind it`);
       });
       read[0].forEach(({ titled, faults }, at) => {
         const { kind, component, place } = part[at];

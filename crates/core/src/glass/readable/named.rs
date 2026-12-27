@@ -1,8 +1,8 @@
-//! What runs behind the Island's words on the bare desktop (KD-570): the
-//! letters of an icon's name, a widget's text, or an icon's picture a text
-//! wouldn't read on. Each has a patch behind the line that lies on it, in the
-//! colour the glass shows at that place, so the name is gone there and the
-//! patch isn't seen.
+//! What runs behind the words of the Island and of a widget on the bare
+//! desktop (KD-570): the letters of an icon's name, a widget's text, or an
+//! icon's picture a text wouldn't read on. Each has a patch behind the line
+//! that lies on it, in the colour the glass shows at that place, so the name
+//! is gone there and the patch isn't seen.
 //!
 //! - Where the letters really are is read off the screen before the Island
 //!   shows ([`Written`]). An icon's place alone doesn't say it: it is a whole
@@ -10,7 +10,8 @@
 //!   Island gave it a solid shape over its bare wallpaper.
 //! - An icon that came since, or a place nobody read, counts as a whole. So
 //!   does one the screen showed nothing of: at a sign-in the Island may look
-//!   before Explorer has drawn the icons (KD-579).
+//!   before Explorer has drawn the icons (KD-579). So does each behind a
+//!   widget, whose own glass is always over them.
 //!
 //! Boxes and a picture in, boxes and colours out; the page lays them behind
 //! its lines (`src/glass/named.ts`).
@@ -19,8 +20,8 @@ use super::super::names::Placed;
 use super::super::{GlassStyle, OVER_PICTURE};
 use super::patch::{byte, fill_in, full, ink_on, shaded, toned};
 use super::{
-    Desk, GLYPH_CONTRAST, Ground, Text, TextLook, What, guard_at, in_scene, luminance, of_popup,
-    over, reads_at,
+    Desk, GLYPH_CONTRAST, Ground, Surface, Text, TextLook, What, guard_at, in_scene, luminance,
+    of_popup, over, reads_at,
 };
 use crate::appbar::{Rect, to_px};
 use crate::tone::TEXT_CONTRAST;
@@ -39,7 +40,7 @@ const BUSY: f64 = 4.0;
 /// One colour is told for a piece this wide and high at most, in DIP.
 const PIECE: (f64, f64) = (40.0, 24.0);
 
-/// Something behind the Island that a line of its words must not lie on bare.
+/// Something behind a surface that a line of its words must not lie on bare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Named {
     /// In physical pixels of the screen.
@@ -217,45 +218,86 @@ impl Desk {
             desk: self,
             look,
             texts: in_scene(self.scene, of_popup("island")),
+            plain: false,
         };
+        words.lie_on((area, scale), icons, texts, written)
+    }
+
+    /// The same of the widget `surface`, which is on the desktop all the time:
+    /// nobody saw what is under it, so an icon counts as Windows tells it, its
+    /// name as large as it is written there and its picture as any may be.
+    /// `pictured`: Frost draws its own picture of the wallpaper, and no name
+    /// shows through that.
+    #[must_use]
+    pub fn behind_widget(
+        &self,
+        look: TextLook,
+        surface: &Surface,
+        pictured: bool,
+        icons: Option<&[Placed]>,
+    ) -> Vec<Named> {
+        if !self.shows_through(pictured) {
+            return Vec::new();
+        }
+        let scale = self.ground.as_ref().map_or(1.0, |ground| ground.scale);
+        let words = Words {
+            desk: self,
+            look,
+            texts: surface.shows.texts(self.scene),
+            plain: true,
+        };
+        words.lie_on((surface.area, scale), icons, &[], None)
+    }
+}
+
+/// The words of a surface, on its glass.
+struct Words<'a> {
+    desk: &'a Desk,
+    look: TextLook,
+    texts: Vec<Text>,
+    /// A picture's patch in the glass's own colour whatever the texts need,
+    /// and the page makes it as strong as each line does (`named.ts`): made
+    /// nearer to the guard's colour it was a pale spot around the picture.
+    plain: bool,
+}
+
+impl Words<'_> {
+    fn lie_on(
+        &self,
+        (area, scale): (Rect, f64),
+        icons: Option<&[Placed]>,
+        texts: &[Rect],
+        written: Option<&Written>,
+    ) -> Vec<Named> {
         let Some(icons) = icons else {
             // Then any letters there may be a name's.
             let seen = written.filter(|seen| seen.covers(area) && seen.shows(area));
             let letters = seen.map_or_else(|| vec![area], |seen| seen.letters(area, &[]));
             return letters
                 .into_iter()
-                .flat_map(|at| words.over(at, scale))
+                .flat_map(|at| self.over(at, scale))
                 .collect();
         };
         let mut found: Vec<_> = texts
             .iter()
             .filter_map(|text| text.intersection(&area))
-            .flat_map(|text| words.over(text, scale))
+            .flat_map(|text| self.over(text, scale))
             .collect();
         for icon in icons {
             let seen = |at: Rect| written.filter(|seen| seen.has(icon) && seen.covers(at));
             if let Some(name) = icon.name.intersection(&area) {
                 let letters =
                     seen(name).map_or_else(|| vec![name], |seen| seen.name(icon, name, icons));
-                found.extend(letters.into_iter().flat_map(|at| words.over(at, scale)));
+                found.extend(letters.into_iter().flat_map(|at| self.over(at, scale)));
             }
             if let Some(picture) = icon.picture.intersection(&area) {
                 let seen = seen(picture);
-                found.extend(pieces(picture, scale).filter_map(|at| words.over_picture(at, seen)));
+                found.extend(pieces(picture, scale).filter_map(|at| self.over_picture(at, seen)));
             }
         }
         found
     }
-}
 
-/// The Island's own words, on its glass.
-struct Words<'a> {
-    desk: &'a Desk,
-    look: TextLook,
-    texts: Vec<Text>,
-}
-
-impl Words<'_> {
     /// Whether the texts read on `colour`, in the inks they have there. What
     /// helps them where their glass isn't enough lies on it.
     fn read(&self, colour: [f64; 3]) -> bool {
@@ -327,10 +369,9 @@ impl Words<'_> {
         }
         let colour = toned(bare, self.look.tone, |colour| {
             let patch = shaded(colour, OVER_PICTURE);
-            glass
-                .iter()
-                .map(|on| over(patch, *on))
-                .all(|on| (!texts || self.read(on)) && (!signs || self.read_signs(on)))
+            let mut patched = glass.iter().map(|on| over(patch, *on));
+            self.plain
+                || patched.all(|on| (!texts || self.read(on)) && (!signs || self.read_signs(on)))
         });
         Some(Named {
             area,
@@ -695,6 +736,28 @@ mod tests {
                 );
                 let patched = over(shaded(one.colour, OVER_PICTURE), glass);
                 assert!(ink_on(tone, patched) >= TEXT_CONTRAST, "{one:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_behind_a_widget_has_the_glass_s_own_colour() {
+        use crate::glass::readable::{Shows, Surface};
+        use crate::widgets::{WidgetKind, WidgetSize};
+        let widget = Surface {
+            shows: Shows::Widget(WidgetKind::Month, WidgetSize::L),
+            area: PLACE,
+        };
+        for (ground, tone) in [(PALE, Tone::Light), (NIGHT, Tone::Dark)] {
+            let desk = desk(ground, ToneChoice::Auto);
+            let icon = CELLS.placed(840, 20, None);
+            let found = desk.behind_widget(look(tone), &widget, false, Some(&[icon]));
+            let own = desk.behind_widget(look(tone), &widget, false, None);
+            let own = own.first().map(|one| one.colour);
+            let pictures: Vec<_> = found.iter().filter(|one| one.seen.is_some()).collect();
+            assert!(!pictures.is_empty());
+            for one in pictures {
+                assert_eq!(Some(one.colour), own, "{tone:?}");
             }
         }
     }

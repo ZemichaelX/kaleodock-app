@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::edit::WidgetsChange;
-use kaleo_core::glass::{Shows, Surface};
+use kaleo_core::glass::{Named, Shows, Surface};
 use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
@@ -40,7 +40,7 @@ use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
 use crate::glass::WidgetOn;
-use crate::ipc::{CalendarView, KeysToWidget, WidgetLook, WidgetsChanged, WidgetsView};
+use crate::ipc::{CalendarView, IconBehind, KeysToWidget, WidgetLook, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
 
@@ -306,8 +306,11 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
             dark: on.look.tone.is_dark(),
             guard: on.look.guard.unwrap_or(0),
             help: on.look.help,
-            backed: on.backed,
-            over: on.over.iter().map(own).collect(),
+            names: on
+                .names
+                .iter()
+                .map(|name| icon_behind(name, (left, top), scale))
+                .collect(),
             alone: on.alone.iter().map(own).collect(),
         }
     };
@@ -902,6 +905,21 @@ pub fn on_page(place: &Rect, corner: (i32, i32), scale: f64) -> [i32; 4] {
         to_dip(place.right - left, scale),
         to_dip(place.bottom - top, scale),
     ]
+}
+
+/// What of an icon lies behind a surface whose left top corner is at `corner`,
+/// as its page takes it.
+pub fn icon_behind(name: &Named, corner: (i32, i32), scale: f64) -> IconBehind {
+    let [left, top, right, bottom] = on_page(&name.area, corner, scale);
+    IconBehind {
+        left,
+        top,
+        right,
+        bottom,
+        colour: name.colour,
+        strength: name.strength,
+        seen: name.seen,
+    }
 }
 
 #[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.

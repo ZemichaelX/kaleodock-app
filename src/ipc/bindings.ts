@@ -3481,6 +3481,52 @@ export type HistoryReading_Serialize = {
 };
 
 /**
+ *  One piece of that, in the page's own px, whole ones, from the corner of the
+ *  Island's window or of the widget.
+ */
+export type IconBehind = IconBehind_Serialize | IconBehind_Deserialize;
+
+/**
+ *  One piece of that, in the page's own px, whole ones, from the corner of the
+ *  Island's window or of the widget.
+ */
+export type IconBehind_Deserialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen?: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**
+ *  One piece of that, in the page's own px, whole ones, from the corner of the
+ *  Island's window or of the widget.
+ */
+export type IconBehind_Serialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**
  *  An icon dragged from one window is over the other (`window`), at `x`,
  *  `y` physical pixels in it. That window draws the icon and a place for
  *  it, and says which place with `iconDropSlot`.
@@ -3556,7 +3602,7 @@ export type IslandGlass_Deserialize = {
 	 *  texts wouldn't read on. A line has a patch where one of them runs
 	 *  behind it, and nowhere else.
 	 */
-	names?: IslandName_Deserialize[],
+	names?: IconBehind_Deserialize[],
 };
 
 /**
@@ -3572,7 +3618,7 @@ export type IslandGlass_Serialize = {
 	 *  texts wouldn't read on. A line has a patch where one of them runs
 	 *  behind it, and nowhere else.
 	 */
-	names?: IslandName_Serialize[],
+	names?: IconBehind_Serialize[],
 };
 
 /**
@@ -3626,43 +3672,6 @@ export type IslandLook_Deserialize = IslandGlass_Deserialize;
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
 export type IslandLook_Serialize = IslandGlass_Serialize;
-
-/**  One piece of that, in the Island's window's own px, whole ones. */
-export type IslandName = IslandName_Serialize | IslandName_Deserialize;
-
-/**  One piece of that, in the Island's window's own px, whole ones. */
-export type IslandName_Deserialize = {
-	left: number,
-	top: number,
-	right: number,
-	bottom: number,
-	/**  What the glass shows there without it: red, green and blue. */
-	colour: [number, number, number],
-	/**  How much of that covers it, in percent. */
-	strength: number,
-	/**
-	 *  For an icon's picture the darkest and the brightest the glass shows
-	 *  there without it: what reads on both needs nothing.
-	 */
-	seen?: [([number, number, number]), ([number, number, number])] | null,
-};
-
-/**  One piece of that, in the Island's window's own px, whole ones. */
-export type IslandName_Serialize = {
-	left: number,
-	top: number,
-	right: number,
-	bottom: number,
-	/**  What the glass shows there without it: red, green and blue. */
-	colour: [number, number, number],
-	/**  How much of that covers it, in percent. */
-	strength: number,
-	/**
-	 *  For an icon's picture the darkest and the brightest the glass shows
-	 *  there without it: what reads on both needs nothing.
-	 */
-	seen: [([number, number, number]), ([number, number, number])] | null,
-};
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;
@@ -7297,7 +7306,13 @@ export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu
  *  How a widget is drawn where the wallpaper behind it calls for more than
  *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
  */
-export type WidgetLook = {
+export type WidgetLook = WidgetLook_Serialize | WidgetLook_Deserialize;
+
+/**
+ *  How a widget is drawn where the wallpaper behind it calls for more than
+ *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+ */
+export type WidgetLook_Deserialize = {
 	dark: boolean,
 	/**
 	 *  How much of glass/guard's colour lies over the wallpaper, in percent;
@@ -7310,16 +7325,41 @@ export type WidgetLook = {
 	 */
 	help?: number,
 	/**
-	 *  A desktop icon's name lies behind a text of it, and is covered there
-	 *  (`kaleo_core::glass::names`).
+	 *  The desktop icons' names behind it, and their pictures its texts may
+	 *  not read on, from its own left top corner. A line has a patch where one
+	 *  of them runs behind it, and nowhere else.
 	 */
-	backed?: boolean,
+	names?: IconBehind_Deserialize[],
 	/**
-	 *  The icons' pictures and names behind it, as `alone`: a block of its
-	 *  texts none of these lies behind has no cover (KD-576). Empty with
-	 *  `backed`: not known, so each has one.
+	 *  Its lines that read without that patch and get none: left, top, right
+	 *  and bottom of each in the widget's own DIP. A line that isn't here,
+	 *  or isn't known, has the patch.
 	 */
-	over?: ([number, number, number, number])[],
+	alone?: ([number, number, number, number])[],
+};
+
+/**
+ *  How a widget is drawn where the wallpaper behind it calls for more than
+ *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+ */
+export type WidgetLook_Serialize = {
+	dark: boolean,
+	/**
+	 *  How much of glass/guard's colour lies over the wallpaper, in percent;
+	 *  0 is the style's own fill.
+	 */
+	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
+	/**
+	 *  The desktop icons' names behind it, and their pictures its texts may
+	 *  not read on, from its own left top corner. A line has a patch where one
+	 *  of them runs behind it, and nowhere else.
+	 */
+	names?: IconBehind_Serialize[],
 	/**
 	 *  Its lines that read without that patch and get none: left, top, right
 	 *  and bottom of each in the widget's own DIP. A line that isn't here,
@@ -7342,7 +7382,7 @@ export type WidgetView_Deserialize = {
 	x: number,
 	y: number,
 	/**  Where it can't be read as the desk is. Without one it is as the desk. */
-	look?: WidgetLook | null,
+	look?: WidgetLook_Deserialize | null,
 };
 
 /**  One widget on the desktop, at DIP from the work area's top-left. */
@@ -7353,7 +7393,7 @@ export type WidgetView_Serialize = {
 	x: number,
 	y: number,
 	/**  Where it can't be read as the desk is. Without one it is as the desk. */
-	look?: WidgetLook | null,
+	look?: WidgetLook_Serialize | null,
 };
 
 /**

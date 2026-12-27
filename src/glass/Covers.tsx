@@ -1,7 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { drawCovers, LAYER } from "./cover";
-import type { Place } from "./cover";
-import type { IslandName } from "../ipc/bindings";
+import type { IconBehind } from "../ipc/bindings";
 import { drawNamed, NAMED } from "./named";
 import "./named.css";
 import { drawPanels, drawPill } from "./panel";
@@ -9,21 +7,6 @@ import { drawPatches, PANELS, PATCHES } from "./patch";
 import type { Line } from "./patch";
 
 const NONE: readonly [] = [];
-
-/**
- * The covers of the widget it stands in (cover.ts). With `over`, where the
- * icons' pictures and names are, only behind what one of them lies behind.
- */
-export function Covers({ over = NONE }: { over?: readonly Place[] | undefined }) {
-  const said = JSON.stringify(over);
-  const drawn = useMemo(() => {
-    const places = JSON.parse(said) as Place[];
-    return (widget: HTMLElement, layer: HTMLElement) => {
-      drawCovers(widget, layer, places.length > 0 ? places : undefined);
-    };
-  }, [said]);
-  return <Layer name={LAYER} drawn={drawn} />;
-}
 
 const CRISP = `${PATCHES} ${PANELS}`;
 
@@ -59,7 +42,7 @@ export function PillPanel() {
  * stands in (named.ts), and nothing behind the others. `from` says where that
  * one rests in the window, `beside` what that depends on beside its own size.
  */
-export function NamesBehind({ names, from, beside }: { names: readonly IslandName[]; from: (surface: HTMLElement) => number; beside?: string }) {
+export function NamesBehind({ names, from, beside }: { names: readonly IconBehind[]; from: (surface: HTMLElement) => number; beside?: string }) {
   const drawn = useMemo(
     () => (surface: HTMLElement, layer: HTMLElement) => {
       drawNamed(surface, layer, names, from(surface));
@@ -67,6 +50,14 @@ export function NamesBehind({ names, from, beside }: { names: readonly IslandNam
     [names, from],
   );
   return <Layer name={NAMED} drawn={drawn} beside={beside} />;
+}
+
+/** Where the words of `node` stand in `surface`, line by line. */
+function standing(node: Node, surface: HTMLElement): string {
+  const range = surface.ownerDocument.createRange();
+  range.selectNodeContents(node);
+  const { left, top } = surface.getBoundingClientRect();
+  return JSON.stringify([...range.getClientRects()].map((line) => [line.left - left, line.top - top, line.width, line.height].map((at) => at.toFixed(2))));
 }
 
 /**
@@ -80,12 +71,24 @@ function Layer({ name, drawn, beside }: { name: string; drawn: (surface: HTMLEle
     const own = layer.current;
     const widget = own?.parentElement;
     if (!own || !widget) return undefined;
+    // Words that have changed before, as a timer's do every second, and where they stood then.
+    const stood = new Map<Node, string>();
     const draw = () => {
       drawn(widget, own);
+      for (const words of stood.keys()) {
+        if (widget.contains(words)) stood.set(words, standing(words, widget));
+        else stood.delete(words);
+      }
     };
     draw();
     const changes = new MutationObserver((records) => {
-      if (records.some(({ target }) => !own.contains(target))) draw();
+      const news = records.filter(({ target }) => !own.contains(target));
+      if (news.length === 0) return;
+      // Other words in the very same place move nothing else: only they are looked at.
+      const words = new Set(news.map(({ target }) => target));
+      if (news.every(({ type }) => type === "characterData") && [...words].every((one) => stood.get(one) === standing(one, widget))) return;
+      for (const { type, target } of news) if (type === "characterData") stood.set(target, "");
+      draw();
     });
     changes.observe(widget, { subtree: true, childList: true, characterData: true, attributeFilter: ["class", "hidden"] });
     const sizes = new ResizeObserver(draw);

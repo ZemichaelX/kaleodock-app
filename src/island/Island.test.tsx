@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockAppInfo, IslandGlass, IslandName, NowPlayingView, TrayView } from "../ipc/bindings";
+import type { DockAppInfo, IslandGlass, IconBehind, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import {
   chooseKind,
@@ -90,7 +90,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ICON_NAME: IslandName = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, seen: null };
+const ICON_NAME: IconBehind = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, seen: null };
 
 describe("Island", () => {
   it("what can't be drawn says so, and the Island stays", () => {

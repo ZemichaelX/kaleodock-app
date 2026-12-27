@@ -160,10 +160,10 @@
 /* The name of a desktop icon lies behind a text (KD-462), or that isn't
    known: Windows draws it sharp behind the glass. Then what is right behind
    the text covers the name, whatever the picture. In the dock each text has a
-   soft patch of its own, over a window too (dock/patches.ts). A widget has
-   one plain rounded box behind each block (glass/cover.ts). What lies
-   beside the text stays clear. How much covers a
-   name: kaleo_core::glass::names, NAME_COVER. */
+   soft patch of its own, over a window too (dock/patches.ts), and so has each
+   line of a widget and of the Island a name runs behind (glass/named.ts). What
+   lies beside the text stays clear. How much covers a name in the dock:
+   kaleo_core::glass::names, NAME_COVER. */
 :root,
 [data-tone] {
   --kd-cover: rgb(from var(--kd-glass-guard) r g b / 95%);
@@ -326,26 +326,8 @@
   background: currentColor;
 }
 
-/* The covers of a widget or the Island (glass/cover.ts), over its glass and under all it
-   draws. Two that lie on each other are no darker there. */
-:is(.kd-widget, .island-content):is([data-backed], [data-patched]) {
+/* What lies over the glass of a widget or the Island and under all it draws. */
+:is(.kd-widget, .island-content):is([data-named], [data-patched]) {
   isolation: isolate;
 }
 
-.kd-covers {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  opacity: 0.95;
-  pointer-events: none;
-}
-
-.kd-covers > i {
-  position: absolute;
-  background: rgb(from var(--kd-glass-guard) r g b / 1);
-}
-
-/* A song without a picture: the place of one is a cover of its own. */
-.kd-widget[data-backed] :is(.kd-np-art-none, .kl-cover) {
-  background-color: var(--kd-cover);
-}
