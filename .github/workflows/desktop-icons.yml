@@ -46,15 +46,18 @@ jobs:
       - name: Ask through the app's own code
         shell: pwsh
         run: ./scripts/ci/desktop-icons.ps1 -Asks target/debug/examples/desktop_icons.exe
-      # The check has to see the fault: the file as it was before KD-471, in
-      # place of today's, gets no answer. Can go once that file no longer
-      # builds with the rest.
+      # The check has to see the fault: the file as it was before KD-471 gets
+      # no answer. It is built in the crate as KD-471 left it, not in today's,
+      # which has gone on without it (KD-479: an icon's picture and its name
+      # apart).
       - name: The code as it was gets no answer
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+          git fetch --depth 1 origin ca060502fdd7c1ee76648c0f3d3d33af2bafd24c
+          git checkout FETCH_HEAD -- crates/core
           git fetch --depth 1 origin fe5c6f50f0f22595f0073ad291223d2fb3a8950e
           git checkout FETCH_HEAD -- crates/core/src/win/desktop_icons.rs
           cargo build -p kaleo-core --example desktop_icons
