@@ -33,6 +33,9 @@ const ABOVE = 8;
 const LEAST = 6.5;
 /** What a panel keeps clear of the widget's edge, and of what is beside it. */
 const EDGE = 4;
+/** Nearer than that only for letters that would have less than this above or below them. */
+const RIMMED = 3;
+const LEFT = 5.5;
 const GAP = 3;
 const RADIUS = 14;
 /** What lies in one row this high is one line, also one of two lines and a picture. */
@@ -103,6 +106,38 @@ function fontOf({ fontFamily, fontWeight }: CSSStyleDeclaration): typeof FUNNEL 
   const font = up + down > 0 ? { foot: up / (up + down), capital: capital / 100, tall: tall / 100 } : FUNNEL;
   fonts.set(name, font);
   return font;
+}
+
+/** Scripts whose letters come from another font than Funnel, and stand higher and lower than its do. */
+const OTHER = /[\u0250-\u1fff\u2300-\uffff]/;
+/** How far the letters of `words` reach over and under their line's foot, in the font that has them, for a letter of 1 px. */
+function reach(words: string, { fontFamily, fontWeight }: CSSStyleDeclaration): { over: number; under: number } | null {
+  if (!(document.fonts as FontFaceSet | undefined)) return null;
+  brush ??= document.createElement("canvas").getContext("2d");
+  if (!brush) return null;
+  brush.font = `${fontWeight} 100px ${fontFamily}`;
+  const { actualBoundingBoxAscent: over, actualBoundingBoxDescent: under } = brush.measureText(words);
+  return { over: over / 100, under: under / 100 };
+}
+
+/** The lines `node` is drawn in, each with the words that are in it. */
+function linesOf(node: Text, range: Range): { line: Box; words: string }[] {
+  range.selectNodeContents(node);
+  const lines = [...range.getClientRects()];
+  const [only, ...more] = lines;
+  if (!only) return [];
+  if (more.length === 0) return [{ line: only, words: node.data }];
+  const said = lines.map((line) => ({ line, words: "" }));
+  for (const { 0: word, index } of node.data.matchAll(/\S+/g)) {
+    range.setStart(node, index);
+    range.setEnd(node, index + word.length);
+    // One that is broken belongs to each line it is in.
+    for (const { top, bottom } of range.getClientRects()) {
+      const at = said.find(({ line }) => (top + bottom) / 2 > line.top && (top + bottom) / 2 < line.bottom);
+      if (at) at.words += ` ${word}`;
+    }
+  }
+  return said;
 }
 
 /** Where a switch is drawn: the edge round it is only there to be hit. */
@@ -228,7 +263,8 @@ function cardsOf(blocks: readonly Block[], grounds: readonly Ground[]): Card[] {
 
 /** The air `card` has above and below, as much on both, and on its left and right, beside `others`. */
 function airOf(card: Card, others: readonly (Box & { needs?: boolean })[], width: number, height: number): { left: number; right: number; above: number } {
-  const air = { left: Math.min(BESIDE, card.left - EDGE), right: Math.min(BESIDE, width - EDGE - card.right), above: Math.min(ABOVE, card.top - EDGE, height - EDGE - card.bottom) };
+  const room = Math.min(card.top, height - card.bottom);
+  const air = { left: Math.min(BESIDE, card.left - EDGE), right: Math.min(BESIDE, width - EDGE - card.right), above: Math.min(ABOVE, Math.max(room - EDGE, Math.min(room - RIMMED, LEFT))) };
   for (const other of others) {
     const { across, down } = between(card, other);
     if (across >= BESIDE + GAP + BESIDE || down >= ABOVE + GAP + ABOVE) continue;
@@ -308,8 +344,14 @@ export function piecesOf(widget: HTMLElement, layer: HTMLElement, guard: string,
   };
   const range = widget.ownerDocument.createRange();
   /** A line of `letters` `size` high, from the top of its capitals. */
-  const words = (line: Box, size: number, { foot: at, capital, tall }: typeof FUNNEL, letters: string, clip: Box, part: object | null, own: boolean) => {
+  const words = (line: Box, size: number, style: CSSStyleDeclaration, letters: string, clip: Box, part: object | null, own: boolean) => {
+    const { foot: at, capital, tall } = fontOf(style);
     const foot = line.top + (line.bottom - line.top) * at;
+    const far = OTHER.test(letters) ? reach(letters, style) : null;
+    if (far) {
+      add({ left: line.left, top: foot - size * far.over, right: line.right, bottom: foot + size * far.under }, clip, part, own);
+      return;
+    }
     // A small letter's tail is within the air below it, and a large one's would touch the edge.
     const tailed = TAILED.test(letters);
     const tail = size < LARGE * scale ? (tailed ? 0.13 : 0.06) : tailed ? 0.2 : 0;
@@ -372,14 +414,13 @@ export function piecesOf(widget: HTMLElement, layer: HTMLElement, guard: string,
     if (own && !under) return;
     const size = parseFloat(style.fontSize) * scale;
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-      if (shown && element.type !== "range") for (const line of typed(element, layer)) words(line, size, fontOf(style), element.value, clip, part, own);
+      if (shown && element.type !== "range") for (const line of typed(element, layer)) words(line, size, style, element.value, clip, part, own);
       return;
     }
     for (const node of element.childNodes) {
       if (node instanceof Element) walk(node, clip, part, own);
-      else if (shown && node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
-        range.selectNodeContents(node);
-        for (const line of range.getClientRects()) words(line, size, fontOf(style), node.textContent, clip, part, own);
+      else if (shown && node instanceof Text && node.data.trim()) {
+        for (const { line, words: letters } of linesOf(node, range)) words(line, size, style, letters, clip, part, own);
       }
     }
   };
