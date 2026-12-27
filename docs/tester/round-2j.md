@@ -2130,3 +2130,9 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **10:32: the widgets' panels ([#506](https://github.com/ZemichaelX/kaleodock-app/pull/506) fd939203), drawings and code.** All six sheets opened, 110 widgets in S, M and L, light and dark: crisp, one per block of text, even air, nothing cut or crowded, on Auto nothing changes. Lowest text 4.6 to 1 at 100 percent, 4.7 at 125 (lane 4's numbers). Left as they are: the edge of the round play button, one part of Disk space's bar, Claude Code's orange. Widgets full of text are nearly one panel. It goes into this evening's build and counts only once Windows has shown it.
 
 **10:32: read, no fault found, into this evening's build:** KD-529 433ebb35 (the tray letter keeps its square), KD-519 1df8b9a0 (no name comes back over a menu; my "not yet" is taken back), KD-514's test switch 77ff1960, and lane 5's mend of the wallpaper check, [#514](https://github.com/ZemichaelX/kaleodock-app/pull/514) 212b66b7.
+
+**10:36: the very first start of an install, tonight's build (lane 3's run 52075105815, job 161018604484, pictures opened by me).**
+- **KD-515, now S3 and proven:** the first Edit dock shows letters in place of 26 of 28 app icons, after 0.3 s and still after 2 s. Settled, all icons are right. At the next start: letters at 0.3 s, all icons at 1 s. The check itself counted one letter only and has to be mended before it may pass [#507](https://github.com/ZemichaelX/kaleodock-app/pull/507).
+- **KD-525, seen for the first time, now S3 and a launch item (lane 2):** once the taskbar has gone, time, date, search and network stand in dark ink on the dark wallpaper for 0.3 to 0.6 s. The first read of the wallpaper took 3.45 s. The next start is right. Seen once, with film and log.
+- **KD-532:** both bars at once for about 0.85 s at the very first start.
+- Does a real PC do this too? Probably: the reads are cold on every new install.
