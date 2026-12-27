@@ -52,6 +52,14 @@ export function NamesBehind({ names, from, beside }: { names: readonly IconBehin
   return <Layer name={NAMED} drawn={drawn} beside={beside} />;
 }
 
+/** Where the words of `node` stand in `surface`, line by line. */
+function standing(node: Node, surface: HTMLElement): string {
+  const range = surface.ownerDocument.createRange();
+  range.selectNodeContents(node);
+  const { left, top } = surface.getBoundingClientRect();
+  return JSON.stringify([...range.getClientRects()].map((line) => [line.left - left, line.top - top, line.width, line.height].map((at) => at.toFixed(2))));
+}
+
 /**
  * What lies between a surface's glass and all it draws. Drawn before the
  * surface is first seen with it, and again before the next frame when what it
@@ -63,12 +71,24 @@ function Layer({ name, drawn, beside }: { name: string; drawn: (surface: HTMLEle
     const own = layer.current;
     const widget = own?.parentElement;
     if (!own || !widget) return undefined;
+    // Words that have changed before, as a timer's do every second, and where they stood then.
+    const stood = new Map<Node, string>();
     const draw = () => {
       drawn(widget, own);
+      for (const words of stood.keys()) {
+        if (widget.contains(words)) stood.set(words, standing(words, widget));
+        else stood.delete(words);
+      }
     };
     draw();
     const changes = new MutationObserver((records) => {
-      if (records.some(({ target }) => !own.contains(target))) draw();
+      const news = records.filter(({ target }) => !own.contains(target));
+      if (news.length === 0) return;
+      // Other words in the very same place move nothing else: only they are looked at.
+      const words = new Set(news.map(({ target }) => target));
+      if (news.every(({ type }) => type === "characterData") && [...words].every((one) => stood.get(one) === standing(one, widget))) return;
+      for (const { type, target } of news) if (type === "characterData") stood.set(target, "");
+      draw();
     });
     changes.observe(widget, { subtree: true, childList: true, characterData: true, attributeFilter: ["class", "hidden"] });
     const sizes = new ResizeObserver(draw);
