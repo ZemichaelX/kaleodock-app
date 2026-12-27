@@ -116,6 +116,8 @@ param(
     [switch]$IslandShape,
     # KD-462: the same for every widget in S, M and L.
     [switch]$WidgetIcons,
+    # KD-576: every widget with an icon just beside it.
+    [switch]$WidgetBeside,
     # KD-485, 501, 502, 496 and 497, each in the state that had the fault.
     [switch]$Mended,
     # KD-571: the Island's page listens late, over a window in the other tone.
@@ -1728,7 +1730,9 @@ function Test-IslandShape {
                             if ($pass -eq 'icons') {
                                 $shots["$kind place"] = $place
                                 if ($kind -eq 'hovered') {
-                                    $shots.track = Get-Track
+                                    # Told later than drawn, now and then.
+                                    $told = [Diagnostics.Stopwatch]::StartNew()
+                                    do { $shots.track = Get-Track; Start-Sleep -Milliseconds 300 } while (-not $shots.track -and $told.ElapsedMilliseconds -lt 5000)
                                     Write-Track $name $shots.track $name
                                     Save-Close $name $place
                                 }
@@ -2140,39 +2144,6 @@ function Test-WidgetIcons {
             finally { Reset-Dock }
         }
         Write-Host '::endgroup::'
-    }
-    # An icon just left of a widget, its cell under it.
-    foreach ($wall in 'light', 'dark') {
-        $script:state = "widget-beside-$wall"
-        $name = $script:state
-        try {
-            [KaleoCi.Walls]::Set($script:own.$wall, 4)
-            Switch-DeskIcons $false
-            Set-StartSettings 'auto'
-            $dip = $WidgetDips['M']
-            $kinds = 'clock', 'nowPlaying', 'memory', 'focus', 'timer', 'todos'
-            Set-Widgets (0..5 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = 'M'; x = 150 + 490 * ($_ % 3); y = 250 + 220 * [int][Math]::Floor($_ / 3) } })
-            Start-LookDock
-            Start-Sleep -Seconds 6
-            Send-PointerAside
-            foreach ($pass in 'bare', 'icons') {
-                if ($pass -eq 'icons') {
-                    Switch-DeskIcons $true
-                    Set-IconsBeside ([int](690 * $script:scale)) @((Read-Settings).widgets.items | ForEach-Object { , @(($_.x * $script:scale - 26 * $script:scale), (($_.y + 40) * $script:scale)) })
-                }
-                Save-Picture "$name-$pass"
-                Start-Sleep -Milliseconds 2300
-                Save-Picture "$name-$pass-b"
-                Save-Without "$name-$pass-alone" @($title)
-            }
-            foreach ($item in (Read-Settings).widgets.items) {
-                $place = [Drawing.Rectangle]::new([int]($item.x * $script:scale), [int]($item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
-                $cut = { param($One) , (Get-Bytes "$name-$One" $place) }
-                try { Write-Beside "$name, $($item.kind)" (Get-Shape (& $cut 'icons') (& $cut 'icons-alone') ([byte[][]]@((& $cut 'bare'), (& $cut 'bare-b'))) (& $cut 'bare-alone') $place ([int](28 * $script:scale)) (& $cut 'icons-b') -Beside) 'KD-462' }
-                catch { Write-NotJudged "$name, $($item.kind): $_ (KD-462)" }
-            }
-        } catch { Write-NotJudged "${name}: $_ (KD-462)" }
-        finally { Reset-Dock }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "WIDGET ICONS: $judged of $of widgets were judged; with a hard edge $($bad.edge), covered beside their texts $($bad.covered), an icon's name standing out behind a text $($bad.behind)."
@@ -4631,6 +4602,73 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
     Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
 }
 # Kaleo's settings with these widgets on the desktop, and nothing in the dock.
+# KD-576: every widget in S, M and L with an icon just left of it, whose cell
+# reaches under it and whose picture and name lie behind none of its lines: it
+# is as over the bare desktop, no box and no patch.
+function Test-WidgetBeside {
+    $title = 'Kaleo Dock widgets'
+    $judged = 0
+    $of = 0
+    $wrongAt = $wrong.Count
+    foreach ($wall in 'light', 'dark') {
+        [KaleoCi.Walls]::Set($script:own.$wall, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        # Its page's first widget, how many, how many in a row.
+        foreach ($page in @('S', 0, 20, 5), @('S', 20, 12, 5), @('M', 0, 12, 3), @('M', 12, 12, 3), @('M', 24, 8, 3), @('L', 0, 6, 3), @('L', 6, 6, 3), @('L', 12, 4, 3)) {
+            $size, $from, $many, $across = $page
+            $script:state = "widget-beside-$wall-$size-$($from + 1)"
+            $name = $script:state
+            Write-Host "::group::$name"
+            $of += $many
+            try {
+                Switch-DeskIcons $false
+                Set-StartSettings 'auto'
+                $dip = $WidgetDips[$size]
+                $kinds = $WidgetKinds[$from..($from + $many - 1)]
+                Set-Widgets (0..($many - 1) | ForEach-Object {
+                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 88 + ($dip[0] + 96) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
+                    })
+                Start-LookDock
+                Start-Sleep -Seconds 8
+                [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
+                Send-PointerAside
+                $items = @((Read-Settings).widgets.items)
+                foreach ($pass in 'bare', 'icons') {
+                    if ($pass -eq 'icons') {
+                        Switch-DeskIcons $true
+                        $icons = Get-Icons
+                        # All of them on one spot where no widget is, then one
+                        # beside each widget, its middle 26 DIP left of it.
+                        $count = [KaleoCi.LookDesk]::SetOut($icons, [int](60 * $script:scale), 0, 0, 19)
+                        for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1440 * $script:scale), [int](600 * $script:scale)) }
+                        $n = 5
+                        foreach ($item in $items) { [KaleoCi.LookDesk]::SetOne($icons, $n++, [int](($item.x - 50) * $script:scale), [int](($item.y + 40) * $script:scale)) }
+                        Start-Sleep -Seconds 4
+                    }
+                    Save-Picture "$name-$pass"
+                    Start-Sleep -Milliseconds 2300
+                    Save-Picture "$name-$pass-b"
+                    Save-Without "$name-$pass-alone" @($title)
+                }
+                $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+                $shots = @{}
+                foreach ($one in 'bare', 'bare-b', 'bare-alone', 'icons', 'icons-b', 'icons-alone') { $shots[$one] = Get-Whole "$name-$one" }
+                foreach ($item in $items) {
+                    $place = [Drawing.Rectangle]::new([int]($item.x * $script:scale), [int]($item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
+                    $cut = { param($One) , (Get-Cut $shots[$One] $wide $place) }
+                    try {
+                        Write-Beside "$name, $($item.kind)" (Get-Shape (& $cut 'icons') (& $cut 'icons-alone') ([byte[][]]@((& $cut 'bare'), (& $cut 'bare-b'))) (& $cut 'bare-alone') $place ([int](28 * $script:scale)) (& $cut 'icons-b') -Beside) 'KD-576'
+                        $judged++
+                    } catch { Write-NotJudged "$name, $($item.kind): $_ (KD-576)" }
+                }
+            } catch { Write-NotJudged "${name}: $_ (KD-576)" }
+            finally { Reset-Dock; Write-Host '::endgroup::' }
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    [void](Set-IconsOut)
+    Write-Host "WIDGET BESIDE: $judged of $of widgets were judged, $($wrong.Count - $wrongAt) of them have a box or a patch for an icon beside them (KD-576)."
+}
 function Set-Widgets($Items) {
     Edit-Settings {
         param($settings)
@@ -6895,6 +6933,8 @@ try {
         Test-Mended
     } elseif ($LateIsland) {
         Test-LateIsland
+    } elseif ($WidgetBeside) {
+        Test-WidgetBeside
     } elseif ($WidgetIcons) {
         Test-WidgetIcons
     } elseif ($IslandShape) {
