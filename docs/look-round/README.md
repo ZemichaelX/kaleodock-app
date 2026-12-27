@@ -25,6 +25,30 @@ Prototype for the launch rule "text must be readable on every background". The r
 - KD-479, decided by the orchestrator: over a window all of the dock's texts have the soft backing together, also those with nothing behind them; that is no red patch. It has to be gone once the window is. Over the bare desktop only a text that lies on an icon's name may have it; anywhere else it is red.
 - So each picture is judged by its own line `BEHIND THE DOCK` in the log (`desktop`, or `window` with how much of the dock it fills), which look-round.ps1 reads from Windows. `not known` is NOT JUDGED.
 
+## The dock's soft patch (KD-479, KD-499): what the round judges
+
+From KD Tester, 27 December 2026, with the core chat's rulings. Lane 2 builds the patch (drawings 932f4f9a), this round proves it with pictures from Windows. Red on aae92bc8 first. A run only on KD Tester's word.
+
+Cases, each in Light and Dark, on a flat and on a busy wallpaper:
+
+1. Bare desktop, an icon's name behind search, next event and the clock.
+2. A sign over an icon's picture (sound, on a side dock).
+3. A window with words behind the row.
+4. A window whose words scroll, filmed: the patch doesn't flicker.
+5. The window or the name goes: the patch goes too.
+
+What counts, measured from the screenshot:
+
+| Behind the text or sign | Text | Sign | What stands out behind |
+|---|---|---|---|
+| A name or words | 4.5 to 1 | 3 to 1 | at most 1.3 |
+| An icon's picture | 4.5 to 1 at every spot | 3 to 1 at every spot | not counted, its edge may stay visible |
+
+- Over a picture the patch (60 %) comes only where the text or sign would fall under its limit without it. A yellow folder behind a sign in Light: a patch there is red. A yellow folder in Dark, a black picture in Light, a pale one in Dark: no patch there is red.
+- No patch where nothing lies behind.
+- A name's lower line is covered down to the glass, never cut through the middle of its letters. Its two ends left and right may stay.
+- Measured are the signs without a tile: search, arrow, language, network, sound, bell. Not Start's logo and not the app icons: they get no patch.
+
 ## The full table, estimated
 
 8 backgrounds (light, dark, busy, half and half wallpaper; icon names; light, dark, mixed window) x 3 tones x 4 glasses = 96 states.
