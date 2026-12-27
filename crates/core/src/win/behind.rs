@@ -17,20 +17,22 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::{debug, warn};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GUI_INMOVESIZE,
-    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId,
-    KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
 use super::desktop_layer::windows_over_desktop;
+use super::monitor::from_win;
 use super::peek_scene::frame_bounds;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
@@ -234,6 +236,19 @@ pub fn under(place: Rect) -> Option<(isize, Rect)> {
         let frame = frame_bounds(hwnd).filter(|frame| meets(*frame, place))?;
         Some((hwnd.0 as isize, frame))
     })
+}
+
+/// Where the window `hwnd` is on the screen, while it shows.
+#[must_use]
+pub fn place_of(hwnd: HWND) -> Option<Rect> {
+    let mut place = RECT::default();
+    // SAFETY: a plain query on a window handle; a stale one is not visible.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return None;
+    }
+    // SAFETY: `place` is a valid out-pointer; Windows checks the handle.
+    unsafe { GetWindowRect(hwnd, &raw mut place) }.ok()?;
+    Some(from_win(place))
 }
 
 /// Whether the user has a window in hand now, to move or size it.
