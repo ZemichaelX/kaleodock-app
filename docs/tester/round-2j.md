@@ -1604,3 +1604,8 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
   - NOT JUDGED: "the page misses the pointer", the drag, and what a moving pointer costs. The first and the last by a fault of the check: the dock had hidden already 2 s after the start, and the check waited for it to hide. Lane 2 mends the check.
   - Still wanted before a pass: 5 of 5 with a page that misses it, the drag, the cost, and lane 3's 40 starts, red half first.
 - **KD-499, NEW (S3, before launch, lane 2):** on a dark desktop an icon's name runs straight through the dock's search sign. 4 of 4 pictures here, the same in 160846065429 on aae92bc8, where I had overlooked it. The backing goes to tiles only; signs without a tile get none. A real PC does it too, Clear has no blur there. Doesn't hold the morning's installer.
+
+**03:35: site #56, the long checks (52021563889 on 23b05d0c) are not done, contrast (21) and (25) are red. NOT PASSED. KD-500, new (S4, before launch, Site Builder).**
+- After launch, at 1536 x 816, "Buy, $6.99" in the top bar falls under 4.5 to 1 while a bright picture passes behind it: 3.98 and 4.29 in CI. Measured here every 30 px over the whole page: two places, the Try it desk in a light Scene (3.87) and the small desk in "Set up in a minute" (3.58).
+- **Not from #56:** main (06fa239e), built beside it, has the same two places with 3.86 and 3.69. The live page shows no Buy button before launch.
+- 37 jobs green so far. The run goes on to its end, then one push with the mend and one run that counts. No merge.
