@@ -294,8 +294,14 @@ try {
         [KaleoCi.InTheWay]::Shadow = $shadow
         $shadow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($shadow)
     } | Out-Null
-    $glass = Get-DockGlassRect
-    if ($null -eq $glass) { throw "the dock's glass was not found" }
+    # Waited for: right after a start the page may not have told Windows yet
+    # what is in it, and one look gave up all ten cases (KD-615, run
+    # 52172500922).
+    $asked = [Diagnostics.Stopwatch]::StartNew()
+    $script:glassIs = $null
+    Wait-Until -TimeoutMs 8000 -What "the dock's glass, right after its shadow" -Condition { $script:glassIs = Get-DockGlassRect; $null -ne $script:glassIs } | Out-Null
+    $glass = $script:glassIs
+    Write-Host "the dock's glass was found $($asked.ElapsedMilliseconds) ms after its shadow"
     $screenH = [KaleoCi.Native]::GetSystemMetrics(1)
     $middle = [int](($glass.Left + $glass.Right) / 2)
     $overX = $middle - [int]($W / 2)
