@@ -5,6 +5,7 @@ import { startStorm } from "./bench/storm";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { PageGuard } from "./fault/Guard";
+import { tellRefused } from "./fault/refused";
 import { sendFaults } from "./fault/tell";
 import { Flyout } from "./flyout/Flyout";
 import { followGlass } from "./glass/follow";
@@ -149,6 +150,7 @@ function surface() {
 }
 
 sendFaults(tauriFault);
+tellRefused(window);
 
 // The pages where a widget or its tile, or the Island, saves something.
 const dock = over === "dock";
