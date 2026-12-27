@@ -2459,3 +2459,9 @@ The Windows jobs go on.
 - **KD-560, new number (S4, lane 2), in 8f734e87 as well:** in 8 of 10 starts the dock stands about 20 px too low for its first 0.1 to 0.2 s, without its right end, then jumps up.
 - **KD-532 unchanged:** both bars together for 0.59 to 0.67 s over the dark window while filmed (0.58 to 0.92 this morning). After launch, as decided.
 - In all ten end pictures the tray letter has its clear place (KD-555, its own cases still run).
+
+**15:04: the very first start on the build of 289b4cc5 (52104766651): log read, all pictures opened by me.**
+- **KD-515: right on test Windows.** In three openings of Edit dock no app is without its picture after 1 s (17 this morning, 52097242925). In the third 16 letters stood at 0.3 s.
+- **KD-561, new (S3, launch, lane 2): at the very first start the dock comes light and milky over the dark wallpaper and turns dark and clear about 0.9 s later.** The check didn't see it, the film did. Windows took 2.7 s to give the wallpaper's picture, the dock waits for its look 1 s at most and then draws its default. This morning the same for about 0.3 s. The second start is right in both. All texts read.
+- KD-532: both bars together 303 ms at the very first start, 101 ms at the second. Known.
+- **The Lead's full local checks on KD-448's head d0a5efd1 are green.**
