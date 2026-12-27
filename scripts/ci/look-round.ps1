@@ -4775,7 +4775,8 @@ function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [i
     $bar = Get-Cut $Before $Wide $corner
     $was = [KaleoCi.Bars]::Ground((Get-Cut $Before $Wide $above))[1]
     $falls = $was - [KaleoCi.Bars]::Ground((Get-Cut $Last $Wide $above))[1]
-    $told = [KaleoCi.Bars]::Unlike($bar, (Get-Cut $Last $Wide $corner)) -ge 50
+    # A light page is nearly as light as Windows' light bar: by its ground.
+    $told = -not (Test-SameGround $bar (Get-Cut $Last $Wide $corner))
     $new = @($Shots | Where-Object Pixels)
     $none = 0
     $empty = 0
@@ -4803,8 +4804,9 @@ function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [i
     if ($Own -ge 950) { Write-Wrong "WAITS ${Name}: the dock's window was there for $Own ms before anything of it was drawn, the whole second (KD-525)" }
 }
 # When the dock was on screen in the same ten starts of 8f734e87
-# (52093596744), over the dark and over the light window, by ms.
-$DrawnBefore = @{ dark = 1304, 1391, 1312, 1286, 1282; light = 1355, 1382, 1308, 1384, 1266 }
+# (52096055745, filmed as fast as here), over the dark and over the light
+# window, by ms.
+$DrawnBefore = @{ dark = 1301, 1388, 1542, 1723, 2484; light = 1239, 1358, 1368, 1397, 1545 }
 function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
     $drawnAt = @{ dark = @(); light = @() }
     $right = 0
