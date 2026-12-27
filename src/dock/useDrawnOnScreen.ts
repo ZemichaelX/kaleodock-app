@@ -6,7 +6,7 @@ import { dockWaits } from "../glass/follow";
  * after it began), until the core says the dock counts as on screen
  * (`report` resolves `true`). The core hides the Windows taskbar only then:
  * the page can't tell whether its window is shown, so the core decides. A
- * frame in which the dock still waits for its look shows nothing, and isn't
+ * frame in which the dock still waits for its look or its place shows nothing, and isn't
  * told.
  */
 export function useDrawnOnScreen(report: () => Promise<boolean>): void {

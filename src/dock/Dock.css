@@ -8,7 +8,7 @@
   height: 100%;
 }
 
-/* As Kaleo starts: its look isn't known yet (glass/follow.ts). */
+/* As Kaleo starts: its look or its place isn't known yet (glass/follow.ts). */
 :root[data-waits] .dock-band {
   visibility: hidden;
 }
