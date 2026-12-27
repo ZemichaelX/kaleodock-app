@@ -2081,3 +2081,10 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-526 closed:** equal starts look alike, three dark and three light.
 - **Red: KD-511 only** (a low dark window doesn't turn the dock; its texts read there, 13 to 16.6 to 1). NOT JUDGED: the widgets beside that window, and the battery (none in the machine).
 - **KD-527, new (S3, lane 2, before launch if small):** in 1 of 6 starts the dock showed letters in place of its app icons for about half a second. Does a real PC do this at its first start? Probably, and maybe longer.
+
+**10:09: KD-524 seen on test Windows (S3, launch item, red).** Run 52072201979, job 161009399685, tonight's installer, Hide on Never, Clear, Auto; pictures opened by me.
+- **A window 120 px under the dock: 12 of 12 red,** and the same 5 s later. Dark window on a light wallpaper 1.0 to 1.2 to 1, light window on a dark one 1.6 to 4.3 to 1. Only the texts over the window are lost, the others read.
+- **40 px under it:** the window's edge runs through the upper line of the song, the language and the date; these are hard to read. The check called it green, as it took two lines for one text: NOT JUDGED until lane 3 has split them.
+- Windows' own taskbar is solid, all of it reads.
+- The mend is [#511](https://github.com/ZemichaelX/kaleodock-app/pull/511), read already. It goes into this evening's first build of the 28th. The owner's next build still has the fault.
+- **Taskbar job of tonight's build (161008088631): 38 PASS, nothing failed,** both frozen-Explorer cases judged and passed, the one crash event is the test's own. The job next to TranslucentTB still runs.
