@@ -2324,3 +2324,8 @@ The Windows jobs go on.
 - The log's "Windows' bar back" for 50 and 131 ms is that window, not the bar.
 - **KD-538 seen red first:** with the pointer on Windows' Start at the start, Windows' "Start" label stays over the dock for 30 s and more, until the pointer moves; 3 of 4 judged starts, both builds. Its mend may still come by the cut-off.
 - KD-548: lane 2 darkens two accents in Light, tile and mark, so dots, bars and rings go along; agreed, not read yet.
+
+**12:42: the first build of the 28th, very first start and Edit dock** (run [52089373392](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089373392), 8f734e87, 14 pictures opened).
+- **Right on test Windows:** every dock text reads from the moment Windows' bar is gone, 2 of 2 starts (KD-530, KD-533); before, five of them had 1 to 1 for 0.2 to 0.6 s.
+- **KD-515 better, not done:** letters in place of icons 20 of 28 after 0.3 s, 17 after 1 s, none after 2 s (before: 26 after 2 s). Second opening: none. So [#520](https://github.com/ZemichaelX/kaleodock-app/pull/520) 3d64ee93 goes in the next build; code read, no fault, not run on Windows yet.
+- Both bars 150 ms and 99 ms at the first two starts (KD-532, after launch). The check's "one letter" at 400 ms isn't in the film; asked.
