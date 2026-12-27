@@ -60,7 +60,9 @@ use crate::edit::AppsBefore;
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
-use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide, gives_way};
+use crate::tracker::{
+    Decision, Front, Probe, Seen, Tracker, came_forward, can_have_it_back, decide, gives_way,
+};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
@@ -1345,14 +1347,8 @@ fn give_keyboard_back(state: &mut State) {
     let front = front_now(state.own_pid);
     let to = state.tracker.returns_to(|window| {
         let hwnd = hwnd_of(window);
-        let minimised = windows::probe(hwnd);
-        if is_work_window(hwnd) {
-            // Nothing restores ours on the way: minimised, it would have
-            // the keyboard where nobody sees it.
-            minimised == Some(false) && windows::is_shown(hwnd)
-        } else {
-            minimised.is_some()
-        }
+        let hidden = is_work_window(hwnd) && !windows::is_shown(hwnd);
+        can_have_it_back(windows::probe(hwnd), hidden)
     });
     let Some(window) = to.filter(|_| front == Front::Dock) else {
         debug!(?front, "apps: the dock has no keyboard to give back");

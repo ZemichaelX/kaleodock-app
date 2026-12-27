@@ -410,7 +410,9 @@ Notes, row by row:
   End go to the first and last. Enter or Space clicks the app (so a
   running app comes to the front and the keyboard goes with it). Shift+Enter
   starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
-  gives the keyboard back to the window that was in front.
+  gives the keyboard back to the window that was in front. One that was
+  minimised meanwhile stays minimised, here and when a panel or a menu
+  closes.
 - Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
   focused app one place, as a drag would, and keep the focus on it.
   Narrator says its new place ("Notepad, moved to position 3 of 7").
