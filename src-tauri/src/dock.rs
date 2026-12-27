@@ -992,6 +992,8 @@ impl DockController {
             // slide (KD-478).
             let taskbar = taskbar_guard::windows::primary_taskbar();
             crate::dock_behind::first_shows(&self.app, taskbar, placed.monitor);
+        } else {
+            crate::dock_behind::nothing_first(&self.app);
         }
         match &self.appbar {
             Some(appbar) => appbar.show(),
@@ -1032,6 +1034,7 @@ impl DockController {
         }
         self.arrival = Arrival::TookOver;
         startup::mark("drawn_on_screen");
+        self.show_shadow();
         watchdog::settled();
         kaleo_core::win::starting::over();
         crate::startup_step(crate::StartupStep::Painted);
@@ -2176,7 +2179,8 @@ impl DockController {
         let Some(shadow) = &self.shadow else {
             return;
         };
-        if self.arrival != Arrival::Hidden
+        // Until its page has drawn, the dock is a shadow around nothing.
+        if self.arrival == Arrival::TookOver
             && !self.shadow_deferred
             && !self.fullscreen
             && !self.reloading

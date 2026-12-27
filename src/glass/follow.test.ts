@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { followGlass } from "./follow";
+import { dockWaits, followGlass, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -52,6 +52,34 @@ describe("the glass on a page's root", () => {
     expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
     expect(root.style.getPropertyValue("--kd-guard")).toBe("");
     expect(root.style.getPropertyValue("--kd-help")).toBe("");
+  });
+
+  it("shows the dock once its look is known, with that look, and never hides it again (KD-525)", async () => {
+    const { source, heard } = fake({ ...clear, dockTone: "dark", guardDock: 30, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockTone: "light", guardDock: 72, dockWaits: false });
+    expect(dockWaits(root)).toBe(false);
+    expect(root.dataset).toMatchObject({ tone: "light", guarded: "" });
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("shows the dock after a second at the latest, whatever the core says", async () => {
+    vi.useFakeTimers();
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("has no other page wait for the dock's look", async () => {
+    const { source } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "widgets" }, root);
+    expect(dockWaits(root)).toBe(false);
   });
 
   it("gives the dock its own tone, whatever colour scheme the pages share (KD-478)", async () => {

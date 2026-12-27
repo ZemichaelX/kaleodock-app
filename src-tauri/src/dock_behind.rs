@@ -145,6 +145,7 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
         if let Some(under) = behind::solid(area) {
             crate::glass::dock_behind(|_| Behind::Unread(under));
         }
+        nothing_first(app);
         return;
     };
     let app = app.clone();
@@ -152,14 +153,17 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
         let started = Instant::now();
         let now = see(area, from, scale);
         said(&now, area, from, started);
-        *found() = Some(Found { now, area, from });
+        *first() = First::Read(Some(Found { now, area, from }));
         let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if take_found() {
-                crate::tone::settle_dock(&handle, None);
-            }
-        });
+        let _ = app.run_on_main_thread(move || crate::tone::settle_dock(&handle, None));
     });
+}
+
+/// The dock is about to be shown for the first time, and nothing is read
+/// for it before.
+pub fn nothing_first(app: &AppHandle) {
+    *first() = First::Read(None);
+    soon(app, |app| crate::tone::settle_dock(app, None));
 }
 
 /// What was read before the dock came in, for the glass at `area`.
@@ -169,31 +173,56 @@ struct Found {
     from: Rect,
 }
 
-fn found() -> MutexGuard<'static, Option<Found>> {
-    static FOUND: Mutex<Option<Found>> = Mutex::new(None);
-    FOUND.lock().unwrap_or_else(PoisonError::into_inner)
+/// How the read before the dock's first look stands.
+enum First {
+    /// Not begun, or not back yet.
+    Open,
+    /// There, or known not to come.
+    Read(Option<Found>),
+    /// The dock's look has it.
+    Taken,
+}
+
+fn first() -> MutexGuard<'static, First> {
+    static FIRST: Mutex<First> = Mutex::new(First::Open);
+    FIRST.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the dock's look may still change with that read: until then its
+/// page draws nothing (`crate::glass::GlassView::dock_waits`).
+pub fn first_is_open() -> bool {
+    !matches!(*first(), First::Taken)
 }
 
 /// Takes what was read before the dock came in, if that is not taken yet.
-/// `true` if it is news. The dock's look asks for it too: while the web
-/// views are made, a word of the dock's page is heard long before what the
-/// thread sent here, and the dock came in the wallpaper's look for up to
-/// 160 ms over a window (KD-549). Main thread.
-pub fn take_found() -> bool {
-    let Some(Found { now, area, from }) = found().take() else {
-        return false;
+/// Whoever settles the dock's look asks for it: while the web views are
+/// made, a word of the dock's page is heard long before what the thread
+/// sent here, and the dock came in the wallpaper's look over a window
+/// (KD-525). Main thread.
+pub fn take_found() {
+    let read = {
+        let mut first = first();
+        if !matches!(*first, First::Read(_)) {
+            return;
+        }
+        std::mem::replace(&mut *first, First::Taken)
+    };
+    let First::Read(Some(Found { now, area, from })) = read else {
+        return;
     };
     // Gone again, moved, or read as it shows: that one counts.
-    let first = WATCH.with_borrow(Option::is_some)
-        && PLACE.get() == area
-        && crate::glass::dock_under().is_none();
+    if WATCH.with_borrow(Option::is_none)
+        || PLACE.get() != area
+        || crate::glass::dock_under().is_some()
+    {
+        return;
+    }
     // From beside its place it doesn't show the icons that lie there.
-    first
-        && if from == area {
-            crate::glass::dock_read(now)
-        } else {
-            crate::glass::dock_behind(|_| now)
-        }
+    if from == area {
+        crate::glass::dock_read(now);
+    } else {
+        crate::glass::dock_behind(|_| now);
+    }
 }
 
 /// Windows' taskbar has gone from behind the dock that started over it.
