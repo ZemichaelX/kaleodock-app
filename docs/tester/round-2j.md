@@ -1975,3 +1975,11 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **Decided:** on Auto the soft patch stays, word for word as ordered. Switched-off buttons count with 3 to 1 (they have 1.9 to 3.3 now).
 - **Open to the orchestrator:** whether the Island gets panels too.
 - **KD-516** is by the code in the last release branch (a6c0bf9f) and in tonight's head as well; not seen there.
+
+**09:31: THE SMALL BUILD (52062212518, 88b86939) IS STOPPED. Start check 52067957805 / 160995899143 red, pictures opened.**
+- **The dock's text can't be read after a start with a window behind it that is the opposite of the wallpaper:** dark ink over a dark window, light ink over a light one, in 8 of 8 starts, from the first frame on, still so after 4 s. Contrast 1.4 to 2.3 (needs 4.5, signs 3). Once the dock was away and back it is right. A real PC does this too, by the code.
+- **Why:** this build has only the part of KD-478's mend that stops the tone from changing after the start. The part that reads the window at the start isn't in it; it came to later heads. Seen neither by me nor by the lanes when we read the code.
+- **Lane 3's lines "TONES: 4 of 4" and "FIRST INK: 2 of 6" are false:** the check measured the bar and not the ink. It is being mended. No earlier "tone right at the start" from this check counts.
+- Right there: the widgets' first ink 2 of 2 starts, five starts sound, no dark first frame over the light window any more.
+- Known reds besides: Edit dock 208 ms (KD-487), a low dark window (KD-511). Battery NOT JUDGED.
+- The missing part doesn't go onto this build without a conflict. **No third small build:** the work goes into the follow-up of tonight's build, which has that part.
