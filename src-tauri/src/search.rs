@@ -11,7 +11,9 @@
 //! are found. Each read is logged (`search: index apps=N ms=M`). The list
 //! stays in memory between opens; icons are loaded only for the rows on
 //! screen and let go when search closes. While search is closed nothing
-//! here runs: no thread, no timer.
+//! here runs: no thread, no timer. The one exception comes once, a few
+//! seconds after the start ([`read_ahead`]): the list is read, and Windows
+//! is asked for the icons Edit dock shows first, quietly (KD-515).
 //!
 //! Window titles are matched but never logged.
 
@@ -26,13 +28,17 @@ use kaleo_core::appbar::to_px;
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::calc::{self, Marks};
 use kaleo_core::edit::Listed;
-use kaleo_core::search::{Named, best, fold, in_parts, rank};
+use kaleo_core::search::{Named, ask_ahead, best, fold, in_parts, rank};
 use kaleo_core::taskband::is_packaged_aumid;
 use kaleo_core::win::apps::{ClickInput, PutIn, shell};
+use kaleo_core::win::monitor::primary_monitor;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST,
+};
 
 use crate::ipc::{
     APPS, AppIcon, DockAppInfo, ICONS, SearchApp, SearchCalc, SearchChoice, SearchIconsAdded,
@@ -55,6 +61,10 @@ const ICON_DIP: f64 = 48.0;
 /// How long icons that are read wait for the next ones: where Windows takes
 /// long for each, they come as they are ready (KD-515).
 const ICONS_EVERY: Duration = Duration::from_millis(60);
+/// The start is over by then, also a PC's first one.
+const AHEAD_AFTER: Duration = Duration::from_secs(6);
+/// Edit dock shows 28 apps at first and asks for some rows more.
+const AHEAD: usize = 60;
 const DOCK_ID: &str = "dock:";
 const START_ID: &str = "start:";
 
@@ -124,6 +134,76 @@ static READING: Mutex<bool> = Mutex::new(false);
 /// From now on search can tell the UI what it found.
 pub fn attach(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    let spawned = std::thread::Builder::new()
+        .name("search-ahead".into())
+        .spawn(|| {
+            std::thread::sleep(AHEAD_AFTER);
+            read_ahead();
+        });
+    if let Err(err) = spawned {
+        debug!(%err, "search: nothing is read ahead");
+    }
+}
+
+/// On a PC where no program has asked for them Windows makes each icon when
+/// it is first asked for, and Edit dock's first opening showed letters for
+/// seconds (KD-515). So it is asked for them before, below everything else
+/// on the PC. Windows keeps them; here only the list stays, as after any
+/// opening. A panel that is open asks for its own.
+fn read_ahead() {
+    // SAFETY: this thread's first COM call; undone below before it ends.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let started = Instant::now();
+    if begins_reading() {
+        read();
+    }
+    // Only now: a panel that opens meanwhile waits for the list.
+    // SAFETY: a pseudo-handle for this thread; changes only its priority.
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let drawn: HashSet<String> = ICONS
+        .lock()
+        .map(|icons| icons.iter().map(|icon| icon.key.clone()).collect())
+        .unwrap_or_default();
+    if let Some(index) = index {
+        let of_dock: HashSet<usize> = drawn
+            .iter()
+            .filter_map(|key| index.by_dock.get(key).copied())
+            .collect();
+        let mut apps: Vec<_> = index.apps.iter().enumerate().collect();
+        apps.retain(|(at, _)| !of_dock.contains(at));
+        apps.sort_by(|(_, a), (_, b)| a.folded.cmp(&b.folded));
+        let scale = primary_monitor().map_or(1.0, |(_, scale)| scale);
+        let px = icon_px(scale);
+        let asked = ask_ahead(apps.into_iter().take(AHEAD), |(_, app)| {
+            if OPEN.lock().is_ok_and(|open| open.is_some()) {
+                return None;
+            }
+            let asked = Instant::now();
+            let _ = shell::icon_png(&[format!("shell:AppsFolder\\{}", app.app_id)], px);
+            Some(asked.elapsed())
+        });
+        let ms = started.elapsed().as_millis();
+        info!(asked, ms, "search: Windows has the first icons ready");
+    }
+    if com {
+        // SAFETY: matches the CoInitializeEx above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn icon_px(scale: f64) -> u32 {
+    u32::try_from(to_px(ICON_DIP, scale)).unwrap_or(48)
+}
+
+/// Whether the list is this thread's to read: nobody has or is about to.
+fn begins_reading() -> bool {
+    if INDEX.lock().is_ok_and(|index| index.is_some()) {
+        return false;
+    }
+    READING
+        .lock()
+        .is_ok_and(|mut reading| !std::mem::replace(&mut *reading, true))
 }
 
 /// Search is opening, `room` DIP tall at most: its thread starts, and the
@@ -553,7 +633,7 @@ pub fn icons(keys: Vec<String>) {
         for key in &wanted {
             open.icons.insert(key.clone(), String::new());
         }
-        let px = u32::try_from(to_px(ICON_DIP, open.scale)).unwrap_or(48);
+        let px = icon_px(open.scale);
         let _ = open.jobs.send(Job::Icons(wanted, px));
     }
 }
