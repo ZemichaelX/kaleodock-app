@@ -2067,3 +2067,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 
 **09:58: tonight's test build is ready** (52065754195, 24b2d324, installer artifact 17960468940, 19,973,818 bytes, sha256 c12441b17d25b0aa575e4cd29df9dad983db2239d5f41b73786f040c2d031b34). A test build, not for the owner's PC. Running on it: both taskbar jobs and the corrected start check (52071846807).
 - KD-513 is being mended by the Lead (the dock before the Island). KD-487 (the first Edit dock takes 0.4 s) goes to lane 5, its cause is known; after launch only if it is not read by the cut-off. KD-490 after launch.
+
+**10:04: lane 2's three heads for the 28th read. None has run on Windows, so all stay open.**
+- **KD-524, [#511](https://github.com/ZemichaelX/kaleodock-app/pull/511) at 1e2a1abc:** no fault found in the code. A window counts from 8 px under the dock on, one in full size never, nothing is read as long as none is there. Waits for lane 3's run that shows the fault. To be measured besides: how long, at a start over a window in full size, the text stands over it before Windows moves it away.
+- **KD-522, c805ffb9:** gives the same colours as before, by a test against the old way; on lane 2's server 54 to 4.6 ms at 4K. For the 28th.
+- **KD-519, [#510](https://github.com/ZemichaelX/kaleodock-app/pull/510) at cb082a68: not yet.** After a right-click or a click on Start while the icons still move, the name could come up over the menu, by the code. Lane 2 tests it.
