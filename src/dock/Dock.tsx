@@ -6,6 +6,8 @@ import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
 import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
+import type { DockEditCore } from "../edit/core";
+import { EditingDock, useDockEdited } from "./editing";
 import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
 import { atScreenEdge, glassStyle, hiddenStyle, onSide } from "./glassLayout";
@@ -15,6 +17,7 @@ import { openerOf } from "./opener";
 import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
 import { useDrawnOnScreen } from "./useDrawnOnScreen";
+import { usePatches } from "./patches";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
@@ -30,17 +33,32 @@ interface DockProps {
   widgets?: DockWidgetsCore;
   /** Measurement build only: a slot that magnifies on hover, to time it. */
   probe?: boolean;
+  /** Edit dock (KD-417): while its panel is open there are minuses, and nothing opens. */
+  edit?: DockEditCore;
+}
+
+/** The keys that are Edit dock's own while the keyboard is on the dock. */
+function onEditKey(event: Press, editing: DockEditCore): boolean {
+  if (event.key === "Escape") editing.close();
+  else if (event.key === "F6") editing.keysToPanel();
+  else if (event.key.toLowerCase() === "z" && event.ctrlKey && !event.altKey && !event.shiftKey) editing.undo();
+  else return false;
+  event.preventDefault();
+  return true;
 }
 
 /** The dock bar: the glass, the apps on it, pinned widgets and the tray tiles at its end. */
-export function Dock({ core, tray, widgets, probe = false }: DockProps) {
+export function Dock({ core, tray, widgets, probe = false, edit }: DockProps) {
   const placement = usePlacement(core);
+  const { editing, said } = useDockEdited(edit);
   useDrawnOnScreen(core.ready);
   const glass = useRef<HTMLElement>(null);
   const moving = useGlassMove(placement, glass, core.settled);
   useTrayBegins(glass, placement.edge === "left" || placement.edge === "right", core.reportTray);
   const reduced = useReducedMotion();
   useAutoHide(placement, glass, core.slid, reduced);
+  const patches = useRef<HTMLSpanElement>(null);
+  usePatches(core, glass, patches, onSide(placement.edge));
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
@@ -65,11 +83,12 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
 
   const openMenu = (event: Pick<MouseEvent, "preventDefault">, keyboard: boolean) => {
     event.preventDefault();
-    void core.openMenu(keyboard);
+    if (!editing) void core.openMenu(keyboard);
   };
 
   const onKeyDown = (event: Press) => {
-    if (event.key === "Tab" && glass.current) tabStays(event, glass.current);
+    if (editing && onEditKey(event, editing)) return;
+    if (event.key === "Tab" && glass.current) tabStays(event, glass.current, editing?.keysToPanel);
     else if (event.key === "F6") {
       event.preventDefault();
       void core.keysOn("dock", event.shiftKey);
@@ -84,11 +103,13 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   useKeysOnNothing(onKeyDown);
 
   return (
+    <EditingDock value={editing}>
     <div
       ref={band}
       className="dock-band"
       data-edge={placement.edge}
       data-size={placement.size}
+      data-editing={editing ? "" : undefined}
       onPointerEnter={onPointerEnter}
       onPointerLeave={() => {
         setHovering(false);
@@ -119,13 +140,20 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
           }
         }}
       >
+        <span ref={patches} className="dock-patches" aria-hidden="true" />
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
         <Apps core={core} edge={placement.edge} onRaised={onRaised} onWidgetsBehind={setWidgetsBehind} />
         {widgets && <DockWidgets core={widgets} side={onSide(placement.edge)} behind={widgetsBehind} />}
         {tray && <Tray core={tray} side={onSide(placement.edge)} />}
         <ShowDesktop core={core} />
+        {editing && (
+          <span className="edit-status" role="status" aria-live="polite">
+            {said}
+          </span>
+        )}
       </nav>
     </div>
+    </EditingDock>
   );
 }

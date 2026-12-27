@@ -1,32 +1,15 @@
 import { useEffect, useState } from "react";
+import { followLatest } from "./latest";
 
 /**
- * A value the core sends: asked for once, then every change. A change heard
- * before the first answer arrives wins over it, as the newer.
+ * A value the core sends: every change, and what it is now, asked for once
+ * the changes are listened to ([`followLatest`]).
  */
 export function useCoreValue<T>(
   get: () => Promise<T | null>,
   on: (listener: (value: T | null) => void) => Promise<() => void>,
 ): T | null {
   const [value, setValue] = useState<T | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void on((next) => {
-      heard = true;
-      if (active) setValue(next);
-    }).then((unlisten) => {
-      if (active) stop = unlisten;
-      else unlisten();
-    });
-    void get().then((current) => {
-      if (active && !heard) setValue(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [get, on]);
+  useEffect(() => followLatest(on, get, setValue), [get, on]);
   return value;
 }
