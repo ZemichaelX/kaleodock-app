@@ -1615,3 +1615,9 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - Bare desktop: only the texts with a name behind them get it, as decided. Dark right. Light not yet: the clock's patch is a white glow. A second way is asked for, in the colour the bar shows there.
 - Search still over the limit, 1.33 and 1.67. Not drawn: arrow, "A", dots, Prism, Frost, Solid, the other edges, coming and going.
 - KD-473: the check's mend 77c282a4 read, right, not run. KD-482: lane 2 has cause and mend, head to follow. KD-500: the Site Builder has the mend, one push after the run's end.
+
+**03:55: second drawings for KD-479 and KD-499** (932f4f9a, ten sheets, a browser, not Windows), all looked at. The patch in the colour the bar shows at that place is the right way in both tones, on a flat and a busy wallpaper: no glow, no plate. Shown to the orchestrator; the look is built after the answer.
+- Lane 2's figures: what lies behind stands out by 1.14 at most (limit 1.3), search included; texts and signs with a patch 10.7 to 1 or better, the dots without one 4.9 at worst.
+- Could look worse: a name longer than the sign over it keeps its two ends ("Rea", "first").
+- Still to draw: a sign over an icon's picture (sound at the side edges, 2.7 to 1 in Dark). It gets the patch too, by the word of 26 December, 17:04.
+- KD-496: written (3f714558), not pushed. Idle cost NOT JUDGED.
