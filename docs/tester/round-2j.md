@@ -1660,3 +1660,10 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 - **KD-496, the see-through gadget:** #493 7a51b75f. Lane 2 confirms it happened. What is read there is now held against the wallpaper, and the desktop counts as bare where they match. Mended on the way: a clear gadget on top hid the windows under it from the dock.
 - **KD-482 (widgets flash after Win+Shift+M):** [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) f57ad5a9. The widgets were put right under a window that was still on its way up, and went up with it.
 - **Order to land:** #451, #478, #484 with #477, #493, #494, #499; lane 4's #495 on #493; #465 and #458 last.
+
+**05:40, from the core chat: the Windows runs start now, in shared builds, so that tonight's overnight build has all six mends.** Site #56 keeps ten machines.
+- Started or on their way: lane 3's 40 starts (KD-473, both halves); #451 alone (KD-444/445).
+- **Build A:** #451, #478 (77c282a4), #484, #477 on aae92bc8. One conflict, #451 against #484 in glass.rs, with lane 2.
+- **Build B:** A with #493, #495, #494, #499, once the soft patch's cost is measured.
+- One merge commit for each mend, so a red one can come out. The red halves use the finished build of run 51997978748.
+- After that, one build for #496, #497, #498, KD-501 and KD-502.
