@@ -1795,3 +1795,12 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **Mend:** 2ffcba31, read by me, right. Not run on Windows. It goes into tonight's last build, passes with 4 of 4 in the start check and the seven red cases green. Lane 3 adds a case for the widgets and Settings.
 - Not judged in build B: the patches at sizes S and L, as the check left the dock at M (lane 2's own find, mended).
 - **KD-508, new (S4, after launch, lane 2):** if the pointer rests on a Windows taskbar button while Kaleo starts, Windows' large preview stays over the dock for more than 4 s. Seen in 2 starts.
+
+**07:42: the soft patch behind the dock's texts (KD-479, [#499](https://github.com/ZemichaelX/kaleodock-app/pull/499) at 2d7d4dce), its first run on Windows, [52049632810](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52049632810). Log and all patch pictures read by me: the patch is right, the job is red mostly by its own faults.**
+- **Seen right on test Windows, both tones, flat and busy wallpaper:** a name under the clock and under search, a window behind half of the dock, that window gone, wallpaper changed from outside and by a Scene, an icon renamed and deleted. The clock has about 14 to 16 to 1, what lies behind it 1.0 to 1.1 (limit 1.3).
+- **Cost, green:** 0.025 % CPU untouched over ten minutes (0.011 % without), 0 reads at rest, 0.124 % while typing. It wakes 11.6 times a second at rest against 4.5, lane 2 says why.
+- **37 reds:** about 30 are the check's (it takes the bell for the clock, reads a turned page too late, waits for a name where a preview comes). The rest: KD-478, KD-506 and KD-509. Lane 2 mends the check before the last build.
+- **NOT JUDGED:** a sign over an icon's picture at 60 percent (the icon stood too high), sizes S and L, a name that stands out on a light wallpaper.
+- **KD-509, new (S4, lane 2):** an icon moved under the dock's clock had no patch after 8 s, so its name showed through the clock. After a rename it had one. Seen once.
+- **Seen in the film:** when a page behind the dock turns from dark to light, the old patches stay as dark spots for four pictures (time not printed, I guess 0.3 to 0.5 s), then all is right in one move.
+- **KD-506, now seen on Windows:** a wallpaper half light and half dark with the edge under the clock: 2.0 and 2.65 to 1 there, and with a name on it the patch shows as a grey smudge. Lane 4 and lane 2 settle it together.
