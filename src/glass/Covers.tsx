@@ -10,6 +10,10 @@ const NONE: readonly [] = [];
 
 const CRISP = `${PATCHES} ${PANELS}`;
 
+/** Every layer of help. A widget can have two, and each sets a field's words again in its own to measure them. */
+const HELP = `.${NAMED}, .${PATCHES}, .${PANELS}`;
+const inHelp = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(HELP) != null;
+
 /** What `draw` puts behind a surface's texts, and nothing for the lines `alone`. */
 function useDrawn(draw: (surface: HTMLElement, layer: HTMLElement, alone: readonly Line[]) => void, alone: readonly Line[]) {
   // Told again with each look: the same lines are no change.
@@ -82,7 +86,8 @@ function Layer({ name, drawn, beside }: { name: string; drawn: (surface: HTMLEle
     };
     draw();
     const changes = new MutationObserver((records) => {
-      const news = records.filter(({ target }) => !own.contains(target));
+      // What the other layer does in itself is no news either: they would wake each other for good (KD-608).
+      const news = records.filter(({ target }) => !inHelp(target));
       if (news.length === 0) return;
       // Other words in the very same place move nothing else: only they are looked at.
       const words = new Set(news.map(({ target }) => target));
