@@ -3003,3 +3003,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Still open on it for selling: the Island and the dock over icon names at the right scale (KD-591), KD-581, comes-dark-flat, the Island's KD-590, and what the owner's PC shows tonight.
 
 **22:53: the trial goes with [#555](https://github.com/ZemichaelX/kaleodock-app/pull/555)** (e4e93f32, read, right: one check script) on top of 6f1cc97c, if it hasn't started yet. The app is the same. It answers KD-581 and comes-dark-flat tonight. KD-594's cause is confirmed by lane 2 from the pixels: the patch takes the blue of Windows' coloured letter edges; after launch, with KD-563's rest.
+
+**22:54: KD-576, an icon beside a widget, second build: 160 of 160 right on test Windows.** The four reds left were the check's: a minute or a line had moved between its two pictures. In the round with #548 the low words in Dark were opened too: all the check's own but one. **KD-599 (part of #548):** "Temp" in the Unit converter M over a document, 4.0 to 1; drawn at four places in the next run, a mend if the middle is under 4.3.
