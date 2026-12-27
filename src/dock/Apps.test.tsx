@@ -233,6 +233,23 @@ describe("Apps", () => {
     }
   });
 
+  // The sound tile has two buttons and draws one of them (KD-602).
+  it("takes the keyboard on Win+B past a button that isn't drawn", async () => {
+    const { core, emitKeys } = fakeCore([notepad]);
+    const { container } = render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const tray = document.createElement("div");
+    tray.className = "tray";
+    tray.innerHTML =
+      '<div class="tile"><button type="button" style="display: none">Mute</button><button type="button">Speakers</button></div>';
+    container.append(tray);
+    act(() => {
+      emitKeys("tray");
+    });
+    expect(document.activeElement?.textContent).toBe("Speakers");
+    tray.remove();
+  });
+
   // Lane 3's film, 27 December: in one start of six every app was a letter
   // for 450 ms, and then its picture (KD-527).
   it("keeps the place of a late icon empty at first, not with a letter", async () => {

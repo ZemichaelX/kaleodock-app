@@ -322,6 +322,29 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
       >
         <Icon name={soundIcon(sound)} className="tile-glyph" />
       </button>
+      {/* Down to its sign, without the slider, this stands in the mute's
+          place (Tray.css): a click opens the panel, as on the tiles beside
+          it, and the middle button mutes. */}
+      <button
+        type="button"
+        className="sound-open"
+        aria-expanded={open}
+        aria-label={`${name}, ${String(volume)}%${sound.muted ? ", muted" : ""}`}
+        onClick={(event) => {
+          openPanel(core, "sound", event);
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          void core.setMuted(!sound.muted);
+        }}
+        onMouseDown={(event) => {
+          // A middle click must not start autoscroll.
+          if (event.button === 1) event.preventDefault();
+        }}
+      >
+        <Icon name={soundIcon(sound)} className="tile-glyph" />
+      </button>
       <span
         ref={track}
         className="sound-slider"
@@ -534,7 +557,8 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * which never drops, in the order the user dragged them (Windows' order
  * to start). In the same Clear glass as the dock. When the apps need the
  * room, the dock sets `data-layout="icon"` on this group and battery,
- * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
+ * Wi-Fi and sound collapse to their glyphs (Figma 392:21287); the sound's
+ * then opens its panel, as the others do.
  */
 /**
  * Whether the "Windows taskbar" tile stands in for other apps' icons: the
