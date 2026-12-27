@@ -358,8 +358,9 @@ fn icons() -> Asked {
     let mut origin = POINT::default();
     // SAFETY: `origin` is a valid in and out pointer.
     let _ = unsafe { ClientToScreen(list, &raw mut origin) };
-    let (cells, under) = cells(&view, list)?;
-    let labels = under.then(|| Labels::new(list, &cells)).flatten();
+    let scale = drawn_at();
+    let (cells, under) = cells(&view, scale, scale / monitor::scale_for(list))?;
+    let labels = under.then(|| Labels::new(scale, &cells)).flatten();
     // SAFETY: plain call on a live interface.
     let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.map_err(refused("ItemCount"))?;
     let mut icons = Vec::new();
@@ -381,9 +382,17 @@ fn icons() -> Asked {
     Ok(Answer { icons, ..none })
 }
 
+/// The scale Windows draws the icons at: its main screen's, as it is now. The
+/// list's own window goes on saying the one Explorer started with after the
+/// scale was changed, so a name's second line was left out (KD-591).
+fn drawn_at() -> f64 {
+    f64::from(monitor::primary_dpi()) / 96.0
+}
+
 /// The grid, and whether the names are under the pictures: some programs set
-/// the desktop to a list.
-fn cells(view: &IFolderView2, list: HWND) -> Result<(Cells, bool), Refused> {
+/// the desktop to a list. Drawn at `scale`, which is `times` as large as the
+/// list window's own: it says its grid in that one, 76 for icons 95 apart.
+fn cells(view: &IFolderView2, scale: f64, times: f64) -> Result<(Cells, bool), Refused> {
     let mut spacing = POINT::default();
     // SAFETY: `spacing` is a valid out-pointer.
     unsafe { view.GetSpacing(&raw mut spacing) }.map_err(refused("GetSpacing"))?;
@@ -391,9 +400,9 @@ fn cells(view: &IFolderView2, list: HWND) -> Result<(Cells, bool), Refused> {
     // SAFETY: both are valid out-pointers.
     unsafe { view.GetViewModeAndIconSize(&raw mut mode, &raw mut icon) }
         .map_err(refused("GetViewModeAndIconSize"))?;
-    let scale = monitor::scale_for(list);
+    let drawn = |length: i32| crate::appbar::to_px(f64::from(length), times);
     let cells = Cells {
-        spacing: (spacing.x, spacing.y),
+        spacing: (drawn(spacing.x), drawn(spacing.y)),
         icon: (icon, crate::appbar::to_px(f64::from(icon), scale)),
         line: crate::appbar::to_px(LINE_DIP, scale),
     };
