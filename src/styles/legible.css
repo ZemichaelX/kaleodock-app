@@ -118,17 +118,16 @@
 
 /* The name of a desktop icon lies behind a text (KD-462), or that isn't
    known: Windows draws it sharp behind the glass. Then what is right behind
-   the text covers the name, whatever the picture. Every tile of the dock is
-   filled in its own shape, the clock's too, all of them alike. A widget has
+   the text covers the name, whatever the picture. In the dock each text has a
+   soft patch of its own, over a window too (dock/patches.ts). A widget has
    one plain rounded box behind each block (glass/cover.ts). What lies
-   between the tiles and beside the text stays clear. How much covers a
+   beside the text stays clear. How much covers a
    name: kaleo_core::glass::names, NAME_COVER. */
 :root,
 [data-tone] {
   --kd-cover: rgb(from var(--kd-glass-guard) r g b / 95%);
 }
 
-:root[data-backed],
 [data-backed][data-backed] {
   --kd-halo: none;
   --kd-halo-art: none;
@@ -138,16 +137,6 @@
   --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 12%);
 
   text-shadow: none;
-}
-
-[data-backed] .tile:not([data-panel="open"]) {
-  background-image: linear-gradient(var(--kd-cover) 0 0) !important;
-}
-
-/* The pointer's answer lies over it. */
-[data-backed] .tile:not([data-panel="open"]):is(button, .tray *):hover {
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--kd-ink-primary) 8%, transparent) 0 0), linear-gradient(var(--kd-cover) 0 0) !important;
 }
 
 /* The covers of a widget or the Island (glass/cover.ts), over its glass and under all it

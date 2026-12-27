@@ -60,6 +60,9 @@
 # recycle). It is read once more after that. The slow start and the recycle
 # need the test build (-BenchDir).
 #
+# And what lies right behind the dock's texts, an icon's name or a window's
+# words: DockPatches.ps1 says how that is judged (KD-479, KD-499).
+#
 # All of that is about glass, and a dock that starts solid stops the check
 # at once with one line that says so. Last, on purpose, the solid dock
 # (transparency effects off, or no blur drawn here): it keeps the
@@ -77,6 +80,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
+. "$PSScriptRoot\DockPatches.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -255,7 +259,7 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
-function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Title = 'Kaleo CI window', [string]$Box, [switch]$Behind) {
+function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Title = 'Kaleo CI window', [string]$Box, [switch]$Behind, [switch]$Turns) {
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
     if ($Ink) { $arguments += '-Ink', $Ink }
     if ($NoMinimize) { $arguments += '-NoMinimize' }
@@ -263,6 +267,7 @@ function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [
     # A small one, that the taskbar doesn't show.
     if ($Box) { $arguments += '-Box', $Box, '-NoButton' }
     if ($Behind) { $arguments += '-Behind' }
+    if ($Turns) { $arguments += '-Turns' }
     $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 20000 -What "the $Colour window" -Condition {
         [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero
@@ -309,11 +314,23 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         Send-PointerTo ($glass.Left + 133) ([int](($glass.Top + $glass.Bottom) / 2))
         Start-Sleep -Milliseconds 700
         Save-Band "$Case-a-desktop"
+        $named = Test-FlyoutShown
         $script:lookAt = Get-LogLength
         $window = Open-ColourWindow $Colour $Ink
         $look = & $wait { param($look) $look.Tone -eq $Tone }
         Save-Band "$Case-b-window"
         Assert (Test-DockAtRest) "$Case`: the dock is still there"
+        # KD-488: the icon's name was read on the desktop. It goes when the
+        # window comes, and the next one is there again.
+        if ($named) {
+            Assert (-not (Test-FlyoutShown)) "$Case`: the window came and the icon's name, in the look for the desktop, is gone"
+            Send-PointerTo ($glass.Left + 260) ([int](($glass.Top + $glass.Bottom) / 2))
+            Start-Sleep -Milliseconds 900
+            Assert (Test-FlyoutShown) "$Case`: the pointer moves on to another icon and its name shows"
+            Save-Band "$Case-b-window-named"
+        } else {
+            Write-NotJudged "$Case`: KD-488, lane 2, the next run of this job: the icon's name when a window comes. No name showed over the desktop"
+        }
         if ($Ink) {
             Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the window came and the dock is $Tone, with glass over its words ($(& $said $look))"
         } else {
@@ -667,7 +684,7 @@ function Test-Over([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone, 
         $before = if ($null -ne $glass) { Get-MarginContrast $glass "$Case-a-behind" } else { $null }
         $after = if ($null -ne $glass) { Get-MarginContrast $glass } else { $null }
         if ($Words -eq 'desktop') {
-            Write-NotJudged "$Case`: KD-443, lane 4, real PC list: a text of the dock that lies on an icon's name. Nothing here says whether a name was under one: see $Case-a-behind and $Case-c-at-rest"
+            Write-Host "  (a text on an icon's name is judged below, 'patch-': KD-479)"
         } elseif ($Words -in 'yes', 'picture', 'solid') {
             if ($null -eq $before -or $null -eq $after) {
                 Write-NotJudged "$Case`: KD-411, lane 4, the next run of this job: the words behind in the glass's margin: the glass was not found (before: '$before', after: '$after')"
@@ -950,6 +967,72 @@ try {
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    # What lies right behind the dock's texts (KD-479, KD-499).
+    [KaleoCi.DesktopIcons]::Loosen()
+    try {
+        $wallpapers = [ordered]@{
+            'flat-light' = New-PlainWallpaper '#DCE4E6' 'patch-light'
+            'busy-light' = New-BusyWallpaper '#DFE7E2', '#B9CFC4', '#F1E6D2', '#9FBFB2', '#E9D3B8', '#C9D8E6' 'light'
+            'flat-dark' = New-PlainWallpaper '#1B2338' 'patch-dark'
+            'busy-dark' = New-BusyWallpaper '#1D2B3A', '#31475A', '#0F1A24', '#3A4A3C', '#26313C', '#4A3C2F' 'dark'
+        }
+        foreach ($name in $wallpapers.Keys) {
+            Set-Wallpaper $wallpapers[$name]
+            $run = Start-Styled 'clear' 'always'
+            $tone = if ($name -like '*light') { 'Light' } else { 'Dark' }
+            $look = Get-LoggedLook
+            Assert ($look.Tone -eq $tone) "patch-$name`: the dock is $tone on it (logged: $($look.Tone))"
+            Test-Patches $name $tone
+            if ($name -eq 'flat-light') {
+                # What changes while the dock shows.
+                Test-IconChanges 'patch-icon-changes' 'Light'
+                Find-ClockHere
+                Test-OtherWallpaper 'patch-wallpaper-outside-dark' 'Dark' { Set-Wallpaper $wallpapers['flat-dark'] }
+                Test-OtherWallpaper 'patch-wallpaper-outside-light' 'Light' { Set-Wallpaper $wallpapers['flat-light'] }
+                Test-HalfWallpaper 'patch-half-light-dark' '#F2F0EA' '#18181C'
+                Test-HalfWallpaper 'patch-half-dark-light' '#18181C' '#F2F0EA'
+            }
+            Stop-Dock $dock $run.Process
+            $run = $null
+        }
+        # A Scene's own wallpaper: the test build, with the made-up pictures
+        # beside it, a light one at Alt+4 and a dark one at Alt+6.
+        if ($BenchDir) {
+            # Filling the screen: with Windows' Fit a screen that isn't 16:9
+            # has a black bar right behind the dock.
+            Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+            [KaleoCi.Walls]::Set($wallpapers['flat-dark'], 4)
+            Start-Sleep -Seconds 1
+            $library = Join-Path $BenchDir 'wallpapers'
+            $pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test'
+            New-Item -ItemType Directory -Force -Path $library | Out-Null
+            Copy-Item (Join-Path $pictures '*.jpg'), (Join-Path $pictures 'library.json') $library -Force
+            $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+            Send-PointerTo 100 60
+            $script:lookAt = Get-LogLength
+            $run = Start-Dock $testBuild 'renderer-limit'
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
+                Start-Sleep -Seconds 4
+                Find-ClockHere
+                Test-OtherWallpaper 'patch-wallpaper-scene-light' 'Light' { Send-SceneKey 4 }
+                Test-OtherWallpaper 'patch-wallpaper-scene-dark' 'Dark' { Send-SceneKey 6 }
+                Send-SceneKey 0
+                Start-Sleep -Seconds 3
+            } catch {
+                Assert $false "patch-wallpaper-scene: $($_.Exception.Message)"
+            } finally {
+                Stop-Dock $testBuild $run.Process
+                $run = $null
+            }
+        } else {
+            Write-NotJudged 'patch-wallpaper-scene-light and -dark: KD-479, lane 2, the next run of this job with -BenchDir: they need the test build'
+        }
+    } finally {
+        Set-Icons
+        [KaleoCi.DesktopIcons]::PutBack()
+        Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
+    }
     # The solid dock, as it is on a PC without a graphics card or with
     # transparency effects off.
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue

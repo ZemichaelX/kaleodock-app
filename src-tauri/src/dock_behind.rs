@@ -29,17 +29,23 @@
 //! - A window is any that can be seen there, not only an app's own: an Open
 //!   or Save dialog, a tool window, a video in a small window (KD-496,
 //!   `kaleo_core::glass::stands`).
-//! - Nothing polls: a wait runs only from a change until the window has
+//! - A window that scrolls tells nobody. So while one is behind the dock it
+//!   is asked once a second whether the user did anything since the last
+//!   read, every 5 s once nobody has for a minute, and only then the
+//!   colours behind the texts are read again
+//!   (`kaleo_core::glass::comes::Comes::looks`, KD-479). That moves the
+//!   patches' colours, never the dock's tone or its glass.
+//! - Nothing else polls: a wait runs only from a change until the window has
 //!   been read. With Hide on Never nothing is read or watched.
 //!
 //! All of it is on the main thread.
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::glass::beside::Shot;
+use kaleo_core::glass::beside::{Shot, Shown};
 use kaleo_core::glass::comes::{Comes, Next, beside_what_goes};
 use kaleo_core::glass::{Behind, Ground, Small, Under};
 use kaleo_core::win::behind::{self, BehindWatch};
@@ -65,6 +71,8 @@ thread_local! {
     static WATCH: RefCell<Option<BehindWatch>> = const { RefCell::new(None) };
     /// The window that came behind it and is not read yet.
     static COMES: RefCell<Comes> = RefCell::new(Comes::default());
+    /// When the window behind it was read last.
+    static READ: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// The glass has slid out past the edge, or is not drawn on its new one.
@@ -120,7 +128,14 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
             let first = WATCH.with_borrow(Option::is_some)
                 && PLACE.get() == area
                 && crate::glass::dock_under().is_none();
-            if first && crate::glass::dock_behind(|_| now) {
+            // From beside its place it doesn't show the icons that lie there.
+            let news = first
+                && if from == area {
+                    crate::glass::dock_read(now)
+                } else {
+                    crate::glass::dock_behind(|_| now)
+                };
+            if news {
                 crate::tone::settle_dock(&handle, None);
             }
         });
@@ -230,7 +245,7 @@ fn read(app: &AppHandle) -> bool {
     let started = Instant::now();
     let now = see(area, area, scale(app));
     said(&now, area, area, started);
-    crate::glass::dock_behind(|_| now) && crate::tone::settle_dock_in_place(app, None)
+    crate::glass::dock_read(now) && crate::tone::settle_dock_in_place(app, None)
 }
 
 /// What is behind a glass at `area`, read `from` there or from beside it.
@@ -305,7 +320,14 @@ fn changed(app: &AppHandle) {
     }
     let now = behind::solid(PLACE.get());
     let known = crate::glass::dock_under();
-    go_on(app, COMES.with_borrow_mut(|comes| comes.heard(known, now)));
+    let next = COMES.with_borrow_mut(|comes| comes.heard(known, now));
+    if !matches!(next, Next::Nothing | Next::Follow(..)) {
+        // The name over an icon took its look from what was there when it
+        // came, and can't be read again while it covers it: it goes, and
+        // the next one is right (KD-488).
+        crate::flyout::hide_tooltip();
+    }
+    go_on(app, next);
 }
 
 fn go_on(app: &AppHandle, next: Next) {
@@ -324,7 +346,58 @@ fn go_on(app: &AppHandle, next: Next) {
             read_shown(app, under);
             go_on(app, COMES.with_borrow_mut(Comes::read));
         }
+        Next::Follow(token, after) => looks_after(app, token, after),
+        Next::Colours(token, after) => {
+            let started = Instant::now();
+            let under = crate::glass::dock_under();
+            if let Some(ground) =
+                under.and_then(|under| shot(|shown, shot| shown.behind(shot, under.1)))
+            {
+                crate::glass::dock_now(app, ground);
+            }
+            debug!(
+                ms = started.elapsed().as_secs_f64() * 1000.0,
+                "dock: read the colours behind its texts again"
+            );
+            looks_after(app, token, after);
+        }
     }
+}
+
+/// In a moment: whether the user did anything there since.
+fn looks_after(app: &AppHandle, token: u32, after: Duration) {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_patches() {
+        return;
+    }
+    // Over the bare desktop nothing is looked at again, whatever clear
+    // gadget lies over it.
+    if !crate::glass::window_behind() {
+        COMES.with_borrow_mut(Comes::stop);
+        return;
+    }
+    READ.set(READ.get().or_else(|| Some(Instant::now())));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(after).await;
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || looks(&handle, token));
+    });
+}
+
+fn looks(app: &AppHandle, token: u32) {
+    if WATCH.with_borrow(Option::is_none) {
+        return;
+    }
+    if unseen() || !crate::dock::in_sight() {
+        COMES.with_borrow_mut(Comes::stop);
+        return;
+    }
+    let free = !behind::window_in_hand()
+        && crate::glass::dock_made().is_none_or(|made| crate::dock::shown(made).is_some());
+    let since = READ.get().map_or(Duration::MAX, |read| read.elapsed());
+    let next = COMES.with_borrow_mut(|comes| comes.looks(token, free, behind::idle(), since));
+    go_on(app, next);
 }
 
 /// A wait for a window that came is over.
@@ -350,12 +423,8 @@ fn rang(app: &AppHandle, token: u32) {
 /// Reads the window `under` the dock while the dock shows.
 fn read_shown(app: &AppHandle, under: Under) {
     let started = Instant::now();
-    let seen = crate::glass::dock_made().and_then(|made| {
-        let (shown, monitor) = crate::dock::shown(made)?;
-        let area = shown.place(monitor)?;
-        let (bgra, ..) = screen::pixels_in(area)?;
-        let shot = Shot { bgra: &bgra, area };
-        if crate::glass::only_wallpaper(&shown, shot, under.1) {
+    let seen = shot(|shown, shot| {
+        if crate::glass::only_wallpaper(shown, shot, under.1) {
             return Some(Behind::Clear(under));
         }
         let ground = shown.behind(shot, under.1)?;
@@ -369,6 +438,16 @@ fn read_shown(app: &AppHandle, under: Under) {
     );
     let now = seen.unwrap_or(Behind::Unread(under));
     take(app, |_| now, Some(under));
+}
+
+/// What `seen` makes of the dock and what the screen shows around it, for
+/// what lies behind it to be read through its glass.
+fn shot<T>(seen: impl FnOnce(&Shown, Shot<'_>) -> Option<T>) -> Option<T> {
+    READ.set(Some(Instant::now()));
+    let (shown, monitor) = crate::dock::shown(crate::glass::dock_made()?)?;
+    let area = shown.place(monitor)?;
+    let (bgra, ..) = screen::pixels_in(area)?;
+    seen(&shown, Shot { bgra: &bgra, area })
 }
 
 /// The dock is on something else from here on, with the window `under` it.

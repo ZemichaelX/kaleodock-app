@@ -1,17 +1,11 @@
-//! The names of the desktop's icons behind a text (KD-462).
+//! The names of the desktop's icons behind a widget's texts (KD-462). The
+//! dock's are in `patches`.
 
 use super::*;
 use crate::glass::names::NAME_COVER;
 
 fn bright() -> Ground {
     wallpaper(|_, _| [230, 214, 189])
-}
-
-fn dock() -> Surface {
-    Surface {
-        shows: Shows::Dock(vec![WidgetKind::Weather], None),
-        area: DOCK,
-    }
 }
 
 fn widget(size: WidgetSize) -> Surface {
@@ -34,19 +28,6 @@ fn at(left: i32, top: i32) -> Rect {
         right: left + 20,
         bottom: top + 12,
     }
-}
-
-#[test]
-fn an_icon_behind_the_dock_covers_and_one_above_it_does_not() {
-    let desk = desk(&bright(), GlassStyle::Clear, ToneChoice::Auto, "desktop");
-    let covers =
-        |icons: Option<&[Rect]>| desk.over_names(&Behind::Wallpaper, &dock(), false, icons);
-    assert!(covers(Some(&[at(300, 1020)])));
-    // Between two tiles too: all of them look alike.
-    assert!(covers(Some(&[at(1700, 1060)])));
-    assert!(!covers(Some(&[at(300, 900), at(20, 1020)])));
-    assert!(!covers(Some(&[])), "\"Show desktop icons\" is off");
-    assert!(covers(None), "Windows did not say where they are");
 }
 
 #[test]
@@ -74,7 +55,7 @@ fn a_widget_covers_only_where_a_line_of_it_lies_on_a_name() {
 fn glass_no_name_shows_through_needs_no_cover() {
     let covers = |style, behind: &Behind, pictured| {
         let desk = desk(&bright(), style, ToneChoice::Auto, "desktop");
-        desk.over_names(behind, &dock(), pictured, None)
+        desk.over_names(behind, &widget(WidgetSize::M), pictured, None)
     };
     assert!(covers(GlassStyle::Clear, &Behind::Wallpaper, false));
     assert!(covers(GlassStyle::Prism, &Behind::Wallpaper, false));

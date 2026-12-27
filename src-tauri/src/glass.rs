@@ -26,10 +26,10 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made,
-    dock_on_wallpaper, dock_tone, dock_under, dock_well, icons, icons_are, looked, only_wallpaper,
-    scene, scene_on, settings, settle_dock, shows_names, start, tray_begins, wallpaper_in,
-    widget_looks,
+    FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
+    dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are,
+    looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
+    tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
 /// A glass style, as the pages name it.
@@ -110,12 +110,66 @@ pub struct GlassView {
     /// The help the dock's texts need (`WidgetLook::help`).
     #[specta(optional)]
     pub help_dock: u8,
-    /// A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`).
-    #[specta(optional)]
-    pub dock_backed: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
+
+/// Where the dock's texts are, from its page: the search button, the tiles,
+/// the arrow before other apps' icons (KD-479).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DockTexts {
+    /// Counts the times the page said so: an answer is for one of them.
+    pub nth: u32,
+    /// The dock is at the left or the right of the screen.
+    pub side: bool,
+    pub scale: f64,
+    /// Left, top, right and bottom from the corner of the dock's glass, in
+    /// physical pixels.
+    pub boxes: Vec<(i32, i32, i32, i32)>,
+    /// What each of them is.
+    pub kinds: Vec<DockTextKind>,
+}
+
+/// `kaleo_core::glass::PatchKind` for the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DockTextKind {
+    /// Start, a picture itself.
+    Start,
+    /// A sign alone.
+    Sign,
+    /// One of the dock's own texts.
+    Own,
+    /// A widget's.
+    Widget,
+}
+
+/// What stands right behind each of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DockPatches {
+    /// [`DockTexts::nth`].
+    pub nth: u32,
+    pub patches: Vec<Option<PatchView>>,
+}
+
+/// `kaleo_core::glass::Patch` for the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchView {
+    /// In percent.
+    pub strength: u8,
+    /// `#rrggbb`, along the dock.
+    pub colours: Vec<String>,
+    /// How far it reaches past the text, in physical pixels.
+    pub up: i32,
+    pub down: i32,
+}
+
+/// Something came behind one of the dock's texts, or went.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DockPatchesChanged(pub DockPatches);
 
 /// The glass changed.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
@@ -154,7 +208,6 @@ pub fn read_glass() -> GlassView {
             asked: false,
             guard_dock: 0,
             help_dock: 0,
-            dock_backed: false,
             frost: 0,
         }
     }
@@ -185,10 +238,11 @@ mod win {
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::beside::{self, Shot};
     use kaleo_core::glass::made::Made;
-    use kaleo_core::glass::names::Known;
+    use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::{
-        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small,
-        Surface, TextLook, ToneChoice, Under, Well, fine_size, frost, together,
+        Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Patch, PatchKind,
+        PatchUnder, Shows, Small, Surface, TextLook, ToneChoice, Under, Well, fine_size, frost,
+        together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Linear, Placement, Tone};
@@ -199,7 +253,10 @@ mod win {
     use tauri_specta::Event;
     use tracing::{debug, info, warn};
 
-    use super::{FrostView, GlassChanged, GlassView};
+    use super::{
+        DockPatches, DockPatchesChanged, DockTextKind, DockTexts, FrostView, GlassChanged,
+        GlassView, PatchView,
+    };
 
     /// What the wallpaper's cells and Frost's picture were made from: the
     /// same again needs no new ones.
@@ -244,10 +301,18 @@ mod win {
         widgets: Looks<Vec<InTone>>,
         /// Where the desktop's icons are, as far as Windows has said (KD-462).
         icons: Known,
-        /// One of their names lies behind the dock's texts, and behind those
-        /// of so many widgets.
-        dock_backed: bool,
+        /// So many widgets have one of their names behind a text.
         widgets_backed: usize,
+        /// Where the dock's texts are, and what stands behind them.
+        texts: DockTexts,
+        patches: DockPatches,
+        /// The window behind the dock as it was read last, where it may have
+        /// scrolled since: for the patches' colours alone.
+        now: Option<Ground>,
+        /// The bare desktop as it was read last at the dock's place, with
+        /// its icons' pictures: whether a text reads on one. Not kept once
+        /// an icon or the wallpaper changed.
+        desktop: Option<Ground>,
         /// The widgets with more glass than the style's own, as last logged.
         thicker: Vec<(Surface, TextLook)>,
     }
@@ -275,8 +340,20 @@ mod win {
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
         icons: Known::Asked,
-        dock_backed: false,
         widgets_backed: 0,
+        texts: DockTexts {
+            nth: 0,
+            side: false,
+            scale: 1.0,
+            boxes: Vec::new(),
+            kinds: Vec::new(),
+        },
+        patches: DockPatches {
+            nth: 0,
+            patches: Vec::new(),
+        },
+        now: None,
+        desktop: None,
         thicker: Vec::new(),
     });
 
@@ -348,14 +425,115 @@ mod win {
             }
         }
 
+        /// From `was` to `now` behind the dock. `true` if that is news.
+        fn stands_on(&mut self, was: &Behind, now: Behind) -> bool {
+            self.behind = now;
+            self.see_through();
+            let news = self.behind != *was;
+            if news {
+                self.now = None;
+            }
+            news
+        }
+
+        /// The places of the texts whose patch reaches past them now, as far
+        /// as it does, its soft rim with it.
+        fn reaching(&self, scale: f64) -> Vec<Rect> {
+            let rim = kaleo_core::appbar::to_px(4.0, scale);
+            let patches = self.patches.patches.iter().zip(&self.texts.boxes);
+            patches
+                .filter_map(|(patch, (left, top, right, bottom))| {
+                    let patch = patch.as_ref()?;
+                    (patch.up > 0 || patch.down > 0).then(|| Rect {
+                        left: self.dock_area.left + left - rim,
+                        top: self.dock_area.top + top - patch.up - rim,
+                        right: self.dock_area.left + right + rim,
+                        bottom: self.dock_area.top + bottom + patch.down + rim,
+                    })
+                })
+                .collect()
+        }
+
         fn view(&self) -> GlassView {
             GlassView {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
                 guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: self.dock_look.map_or(0, |look| look.help),
-                dock_backed: self.dock_backed && self.dock_look.is_some(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
+            }
+        }
+
+        /// Looks what stands behind the dock's texts. `Some` if that is
+        /// news.
+        fn patch(&mut self) -> Option<DockPatches> {
+            #[cfg(feature = "bench")]
+            if crate::bench::no_patches() {
+                return None;
+            }
+            let texts = &self.texts;
+            let now = match (&self.desk, self.dock_look) {
+                (Some((desk, _)), Some(look)) => {
+                    let dock = Surface {
+                        shows: Shows::Dock(self.docked.clone(), self.tray),
+                        area: self.dock_area,
+                    };
+                    let boxes: Vec<_> = texts
+                        .boxes
+                        .iter()
+                        .enumerate()
+                        .map(|(nth, (left, top, right, bottom))| {
+                            let place = Rect {
+                                left: self.dock_area.left + left,
+                                top: self.dock_area.top + top,
+                                right: self.dock_area.left + right,
+                                bottom: self.dock_area.top + bottom,
+                            };
+                            let kind = match texts.kinds.get(nth) {
+                                Some(DockTextKind::Start) => PatchKind::Start,
+                                Some(DockTextKind::Sign) => PatchKind::Sign,
+                                Some(DockTextKind::Own) => PatchKind::Own,
+                                Some(DockTextKind::Widget) | None => PatchKind::Widget,
+                            };
+                            (place, kind)
+                        })
+                        .collect();
+                    // With Hide on Never Windows keeps the icons clear of it.
+                    let over = crate::desktop_names::may_be_behind_dock();
+                    let under = PatchUnder {
+                        behind: &self.behind,
+                        now: self.now.as_ref(),
+                        pictured: self.picture.is_some(),
+                        icons: if over { self.icons.placed() } else { Some(&[]) },
+                        desktop: self.desktop.as_ref(),
+                    };
+                    let place = (texts.side, texts.scale);
+                    desk.dock_patches(&dock, look, &under, place, &boxes)
+                }
+                _ => vec![None; texts.boxes.len()],
+            };
+            let now = DockPatches {
+                nth: texts.nth,
+                patches: now
+                    .into_iter()
+                    .map(|patch| patch.map(PatchView::from))
+                    .collect(),
+            };
+            let bare = |all: &DockPatches| all.patches.iter().all(Option::is_none);
+            let news = now != self.patches && !(bare(&now) && bare(&self.patches));
+            self.patches = now.clone();
+            news.then_some(now)
+        }
+    }
+
+    impl From<Patch> for PatchView {
+        fn from(patch: Patch) -> Self {
+            let hex = |[red, green, blue]: [u8; 3]| format!("#{red:02x}{green:02x}{blue:02x}");
+            Self {
+                strength: patch.strength,
+                colours: patch.colours.map(hex).to_vec(),
+                up: patch.up,
+                down: patch.down,
             }
         }
     }
@@ -466,6 +644,7 @@ mod win {
                 .as_ref()
                 .is_some_and(|(known, _)| known.ground != desk.ground);
             if repainted {
+                state.desktop = None;
                 let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
                 state.behind = was.after_wallpaper(state.dock_area);
             }
@@ -489,7 +668,7 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned, tray, backed) = with(|state| {
+        let (before, after, look, toned, tray, patches) = with(|state| {
             let before = state.view();
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -515,27 +694,96 @@ mod win {
                     // and the glass that keeps its words from reading.
                     behind => Some(desk.dock_look(behind, &dock, pictured)),
                 };
-                state.dock_backed = crate::desktop_names::may_be_behind_dock()
-                    && desk.over_names(&state.behind, &dock, pictured, state.icons.places());
             }
+            let patches = state.patch();
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (
-                before,
-                state.view(),
-                look,
-                toned,
-                state.tray,
-                state.dock_backed,
-            )
+            (before, state.view(), look, toned, state.tray, patches)
         });
         if toned || before != after {
-            info!(?look, tray, backed, "glass: the dock's look");
+            info!(?look, tray, "glass: the dock's look");
         }
         if before != after {
             tell(app);
         }
+        if let Some(patches) = patches {
+            tell_patches(app, &patches);
+        }
         toned
+    }
+
+    /// The dock's page says where its texts are. What stands behind them.
+    pub fn dock_texts(texts: DockTexts) -> DockPatches {
+        let (patches, news) = with(|state| {
+            state.texts = texts;
+            let news = state.patch().is_some();
+            (state.patches.clone(), news)
+        });
+        if news {
+            say_patches(&patches);
+        }
+        patches
+    }
+
+    /// The window behind the dock was read again while the user does
+    /// something there. Main thread.
+    pub fn dock_now(app: &AppHandle, ground: Ground) {
+        let patches = with(|state| {
+            state.now = Some(ground);
+            state.patch()
+        });
+        if let Some(patches) = patches {
+            tell_patches(app, &patches);
+        }
+    }
+
+    /// Tells the dock's page. Twice, as [`tell`].
+    fn tell_patches(app: &AppHandle, patches: &DockPatches) {
+        say_patches(patches);
+        let say = |app: &AppHandle, patches: DockPatches| {
+            if let Err(err) = DockPatchesChanged(patches).emit_to(app, crate::dock::LABEL) {
+                warn!(%err, "glass: the dock's page was not told of its patches");
+            }
+        };
+        say(app, patches.clone());
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let again = app.clone();
+            let told = app.run_on_main_thread(move || say(&again, dock_patches()));
+            if let Err(err) = told {
+                warn!(%err, "glass: the dock's page was not told again");
+            }
+        });
+    }
+
+    /// What stands behind the dock's texts now.
+    fn dock_patches() -> DockPatches {
+        with(|state| state.patches.clone())
+    }
+
+    /// How many there are, and nothing of what is behind them.
+    fn say_patches(patches: &DockPatches) {
+        let strengths: Vec<_> = patches
+            .patches
+            .iter()
+            .map(|patch| patch.as_ref().map_or(0, |patch| patch.strength))
+            .collect();
+        let up = patches
+            .patches
+            .iter()
+            .flatten()
+            .filter(|patch| patch.up > 0);
+        let down = patches
+            .patches
+            .iter()
+            .flatten()
+            .filter(|patch| patch.down > 0);
+        info!(
+            ?strengths,
+            up = up.count(),
+            down = down.count(),
+            "glass: behind the dock's texts"
+        );
     }
 
     /// The tray begins `px` from the dock's end. `true` if that is news.
@@ -574,9 +822,36 @@ mod win {
     pub fn dock_behind(change: impl FnOnce(Behind) -> Behind) -> bool {
         with(|state| {
             let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
-            state.behind = change(was.clone());
-            state.see_through();
-            state.behind != was
+            let now = change(was.clone());
+            state.stands_on(&was, now)
+        })
+    }
+
+    /// What the screen shows at the dock's place before it comes in: with
+    /// the pictures of the desktop's icons, wherever no window hides them.
+    /// `true` if that is news.
+    pub fn dock_read(now: Behind) -> bool {
+        let screen = match &now {
+            Behind::Seen(ground, _) => Some(ground.clone()),
+            _ => None,
+        };
+        with(|state| {
+            let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+            let news = state.stands_on(&was, now);
+            let bare = matches!(state.behind, Behind::Seen(_, None) | Behind::Clear(_));
+            if !bare || state.desktop == screen {
+                return news;
+            }
+            state.desktop = screen;
+            true
+        })
+    }
+
+    /// Whether a window is behind the dock that can be seen there.
+    pub fn window_behind() -> bool {
+        with(|state| match state.behind {
+            Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_) => false,
+            Behind::Seen(_, Some(_)) | Behind::Unread(_) => true,
         })
     }
 
@@ -589,9 +864,15 @@ mod win {
                 .desk
                 .as_ref()
                 .and_then(|(desk, _)| desk.ground.as_ref());
+            // The patches that reach into the glass's margin are no
+            // wallpaper, and no window.
+            let patched = state.reaching(shown.scale);
             ground
                 .zip(state.icons.places())
-                .is_some_and(|(ground, icons)| shown.only_wallpaper(shot, under, ground, icons))
+                .is_some_and(|(ground, icons)| {
+                    let aside: Vec<_> = icons.iter().copied().chain(patched).collect();
+                    shown.only_wallpaper(shot, under, ground, &aside)
+                })
         })
     }
 
@@ -736,9 +1017,12 @@ mod win {
 
     /// Windows said where the desktop's icons are, or didn't (`None`).
     /// `true` if that is news.
-    pub fn icons_are(icons: Option<Vec<Rect>>) -> bool {
+    pub fn icons_are(icons: Option<Vec<Placed>>) -> bool {
         with(|state| {
             let news = state.icons.hear(icons);
+            if news {
+                state.desktop = None;
+            }
             state.see_through();
             news
         })
@@ -751,9 +1035,13 @@ mod win {
         with(|state| state.icons.places().map(<[Rect]>::to_vec))
     }
 
-    /// Whether the dock covers a name, and how many widgets do.
-    pub fn backed() -> (bool, usize) {
-        with(|state| (state.dock_backed, state.widgets_backed))
+    /// How many of the dock's texts have a patch behind them, and how many
+    /// widgets cover a name.
+    pub fn backed() -> (usize, usize) {
+        with(|state| {
+            let patches = state.patches.patches.iter().flatten().count();
+            (patches, state.widgets_backed)
+        })
     }
 
     /// The wallpaper's colours in `area` (physical pixels), without the
