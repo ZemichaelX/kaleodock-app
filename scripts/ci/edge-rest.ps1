@@ -41,7 +41,6 @@ $script:rows = [System.Collections.Generic.List[string]]::new()
 $script:red = [System.Collections.Generic.List[string]]::new()
 $script:green = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
-$hidden = 'dock: hidden'
 $missed = "Windows said that the pointer is at the edge, the page didn't"
 
 function Say([string]$Word, [string]$Case, [string]$Why) {
@@ -65,14 +64,30 @@ function Wait-Out($At, [int]$WithinMs = 3000) {
     return -1
 }
 
-# The pointer goes away; back once the dock says that it has gone, or with
-# $Sliding while its glass is still on its way out.
+# A start of the dock, and where its log begins.
+$script:began = 0
+function Start-Fresh([string]$Flags) {
+    $script:began = Get-LogLength
+    return Start-Dock $bench $Flags
+}
+
+# Whether the dock is hidden now: not at its place, and the last it said of
+# the two is that it had gone. A dock on its way in or out is not.
+function Test-Hidden($At) {
+    if (Test-DockAt $At) { return $false }
+    $last = [regex]::Matches([string](Read-LogSince $script:began), 'dock: (hidden|revealed)') | Select-Object -Last 1
+    return $null -ne $last -and $last.Groups[1].Value -eq 'hidden'
+}
+
+# The pointer goes away; back once the dock has gone, or with $Sliding while
+# its glass is still on its way out. One that was hidden already counts: with
+# "Always" a new start hides after 2 s by itself, and no new word of it comes
+# (run 52020865148 waited for one).
 function Wait-Gone($At, [switch]$Sliding) {
-    $from = Get-LogLength
     Send-PointerTo 100 60
     try {
-        if ($Sliding) { Wait-Until -TimeoutMs 10000 -What 'the glass on its way out' -Condition { -not (Test-DockAt $At) -or (Read-LogSince $from) -match $hidden } | Out-Null }
-        else { Wait-Until -TimeoutMs 10000 -What $hidden -Condition { (Read-LogSince $from) -match $hidden } | Out-Null }
+        if ($Sliding) { Wait-Until -TimeoutMs 10000 -What 'the glass on its way out' -Condition { -not (Test-DockAt $At) } | Out-Null }
+        else { Wait-Until -TimeoutMs 10000 -What 'the dock hidden' -Condition { Test-Hidden $At } | Out-Null }
         return $true
     } catch { return $false }
 }
@@ -135,7 +150,7 @@ function Test-FirstHide($At, [int]$Edge) {
         # On the dock as it starts, so its page has had the pointer once, and
         # then gone from it: how it was in each of the three.
         Send-PointerTo $At.X $At.Y
-        $script:run = Start-Dock $bench 'renderer-limit'
+        $script:run = Start-Fresh 'renderer-limit'
         Start-Sleep -Seconds 4
         if (-not (Wait-Gone $At)) { Skip $case "the dock did not hide by itself (start $round)"; return }
         if ($wait) { Start-Sleep -Milliseconds $wait }
@@ -227,9 +242,7 @@ function Test-Covered($At, [int]$Edge) {
     try {
         Wait-Until -What 'the window' -Condition { $over.Refresh(); $over.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
         $hwnd = $over.MainWindowHandle
-        # With the fault put back it is away already, from the case before.
-        if (Test-DockAt $At) { if (-not (Wait-Gone $At)) { Skip $case 'the dock did not hide by itself'; return } }
-        else { Send-PointerTo 100 60 }
+        if (-not (Wait-Gone $At)) { Skip $case 'the dock did not hide by itself'; return }
         # Past the edge, so its frame isn't what the pointer is on.
         if (-not [KaleoCi.Over]::Put($hwnd, $At.X - 240, $Edge - 260, 480, 300)) { Skip $case 'Windows did not put the window there'; return }
         Start-Sleep -Milliseconds 500
@@ -256,6 +269,12 @@ function Test-Dragged($At, [int]$Edge) {
     $case = 'a window dragged to the edge'
     if (-not (Wait-Gone $At)) { Skip $case 'the dock did not hide by itself'; return }
     $plain = Start-Process notepad -PassThru
+    # The runner drags an outline and moves the window only as it is let go
+    # (lane 4, run 51976023189). A PC as Windows sets it up moves the window
+    # itself: so for this one drag, saved nowhere, and put back.
+    $whole = 0
+    [void][KaleoCi.Native]::SpiInt(0x26, 0, [ref]$whole, 0) # SPI_GETDRAGFULLWINDOWS
+    [void][KaleoCi.Native]::SpiSet(0x25, 1, [IntPtr]::Zero, 0) # SPI_SETDRAGFULLWINDOWS
     try {
         Wait-Until -What 'the plain window' -Condition { $plain.Refresh(); $plain.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
         [void][KaleoCi.Native]::MoveWindow($plain.MainWindowHandle, $At.X - 240, 200, 480, 300, $true)
@@ -274,6 +293,7 @@ function Test-Dragged($At, [int]$Edge) {
         } finally { Set-Button $false }
     } catch { Skip $case "no window to drag: $_" }
     finally {
+        [void][KaleoCi.Native]::SpiSet(0x25, [uint32]$whole, [IntPtr]::Zero, 0)
         if (-not $plain.HasExited) { Stop-Process -Id $plain.Id -Force -ErrorAction SilentlyContinue }
         Send-PointerTo 100 60
         Start-Sleep -Seconds 2
@@ -313,7 +333,7 @@ $run = $null
 try {
     # The dock's place, while it is there; then a dock that hides.
     Send-PointerTo 100 60
-    $run = Start-Dock $bench 'renderer-limit'
+    $run = Start-Fresh 'renderer-limit'
     Start-Sleep -Seconds 4
     $glass = Get-DockGlassRect
     if ($null -eq $glass) { throw "the dock's glass was not found" }
@@ -326,19 +346,19 @@ try {
 
     if ($Starts) { Test-FirstHide $at $edge }
     elseif ($Expect -eq 'clean') {
-        $run = Start-Dock $bench 'renderer-limit'
+        $run = Start-Fresh 'renderer-limit'
         Start-Sleep -Seconds 4
         Test-Thrown $at $edge
         Test-Dragged $at $edge
         Write-Cost $at $run.Process 'with Windows asked'
         Stop-Dock $bench $run.Process
-        $run = Start-Dock $bench 'renderer-limit,edge-page-only'
+        $run = Start-Fresh 'renderer-limit,edge-page-only'
         Start-Sleep -Seconds 4
         Write-Cost $at $run.Process 'with only the page'
         Stop-Dock $bench $run.Process
     }
     if (-not $Starts) {
-        $run = Start-Dock $bench ('renderer-limit,edge-unheard' + $(if ($Expect -eq 'caught') { ',edge-page-only' }))
+        $run = Start-Fresh ('renderer-limit,edge-unheard' + $(if ($Expect -eq 'caught') { ',edge-page-only' }))
         Start-Sleep -Seconds 4
         Test-Unheard $at $edge
         Test-Covered $at $edge
