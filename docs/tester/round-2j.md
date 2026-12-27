@@ -2741,3 +2741,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **18:58: the core chat's pick for KD-570: version A in all four** (closed and hovered, light and dark). Behind the song's track only its own line gets help, no cloud over a document; none at all if the played part has 3 without it; behind the times only as large as the digits. Built with KD-543's bars and KD-576.
 - **KD-576 has to be in for the widgets** in the second build of the 28th. Version A for the widgets only if lane 3's round over icons in S, M and L is green before the cut-off, else first thing of the first update.
 - Passed on to lane 4 (KD-576 first, then the Island, then the widgets, a commit each) and lane 3 (their cells).
+
+**19:15: the installer of the first build of the 28th is up, TEST BUILD, NOT OFFERED:** run 52129260070, commit 0741a927, artifact 17986412102, 20,003,753 bytes, sha256 2acebd93470853c824ca1e745c77242104d9153b34008ad116af2be1abfb9192. Checks 161192004220 green with nothing red. The build's own tests on Windows still run, the start check begins after them.
