@@ -1885,12 +1885,15 @@ function Test-NameGrid([switch]$UnderDock) {
                     foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                     Switch-DeskIcons $true
                     Set-StartSettings 'auto'
-                    Edit-Settings { param($settings) $settings.dock.hide = $(if ($hide -eq 'never') { 'never' } else { 'always' }) }
                     Set-Widgets @(
                         [pscustomobject]@{ id = 1; kind = 'clock'; size = 'M'; x = 60; y = 150 }
                         [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 460; y = 150 }
                     )
+                    # After the widgets: Set-Widgets puts the dock on Never, and
+                    # so the 'always' of runs 52165754078 to 52169850122 was none.
+                    Edit-Settings { param($settings) $settings.dock.hide = $(if ($hide -eq 'never') { 'never' } else { 'always' }) }
                     Start-LookDock
+                    if ((Read-Settings).dock.hide -ne $(if ($hide -eq 'never') { 'never' } else { 'always' })) { throw "the dock is on $((Read-Settings).dock.hide)" }
                     Send-PointerAside
                     Start-Sleep -Seconds 6
                     if ($hide -ne 'never') { Show-Dock }
@@ -2788,6 +2791,128 @@ function Test-PageDraws {
     }
     Write-Host "PAGE DRAWS: stopped in $stopped of $of."
 }
+# KD-608 as a person meets it: a window at full size over the widgets for five
+# seconds and away again, then typed on; the fields of small widgets over
+# icons; and the date field's own calendar in Dark (KD-609). The round hides
+# Kaleo's window only for that last one's sign.
+function Test-PageFields {
+    $title = 'Kaleo Dock widgets'
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $edit = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+    $fields = {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        foreach ($one in [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $edit)) {
+            $r = $one.Current.BoundingRectangle
+            if ($r.Width -lt 4 -or $r.Height -lt 4) { continue }
+            $holds = try { $one.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { 'not told' }
+            [pscustomobject]@{ Name = $one.Current.Name; Holds = $holds; Left = [int]$r.Left; Top = [int]$r.Top; Right = [int]$r.Right; Bottom = [int]$r.Bottom }
+        }
+    }
+    $type = {
+        param([string]$Words)
+        foreach ($ch in $Words.ToUpperInvariant().ToCharArray()) { [KaleoCi.LookDesk]::Key([byte][char]$ch, $false); [KaleoCi.LookDesk]::Key([byte][char]$ch, $true); Start-Sleep -Milliseconds 40 }
+    }
+    $all = { [KaleoCi.LookDesk]::Key(0x11, $false); [KaleoCi.LookDesk]::Key(0x41, $false); [KaleoCi.LookDesk]::Key(0x41, $true); [KaleoCi.LookDesk]::Key(0x11, $true); Start-Sleep -Milliseconds 200 }
+    $press = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Start-Sleep -Milliseconds 900 }
+    $moved = { param($Face, [string]$One, [string]$Other) [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole $One) $wide $Face), (Get-Cut (Get-Whole $Other) $wide $Face), 25), 2) }
+    # Every icon in rows from the top, so that a name or a picture lies behind each widget.
+    $lay = {
+        Switch-DeskIcons $true
+        [void][KaleoCi.LookDesk]::SetOut((Get-Icons), [int](20 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)
+        Start-Sleep -Seconds 1
+    }
+    foreach ($case in 'window-dark', 'window-light', 'small-dark', 'calendar-dark') {
+        $what, $wall = $case -split '-'
+        $name = "page-fields-$case"
+        $script:state = $name
+        $page = $null
+        Write-Host "::group::$name"
+        try {
+            [KaleoCi.Walls]::Set($script:own.$wall, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            & $lay
+            Set-StartSettings 'auto'
+            if ($what -eq 'small') {
+                # The calculator has keys and no field.
+                $kinds = 'unitConverter', 'calculator', 'quickNote', 'todos', 'unitConverter', 'calculator', 'quickNote', 'unitConverter'
+                Set-Widgets (0..7 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = 'S'; x = 24 + 180 * $_; y = 180 } })
+            } else {
+                Set-Widgets @(
+                    [pscustomobject]@{ id = 1; kind = 'quickNote'; size = 'M'; x = 150; y = 200 }
+                    [pscustomobject]@{ id = 2; kind = 'todos'; size = 'M'; x = 590; y = 200 }
+                )
+            }
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            Send-IconsMoved
+            Start-Sleep -Seconds 2
+            $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+            if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { Write-Wrong "PAGE FIELDS ${name}: 8 s after the start the widgets are not there (KD-600)"; continue }
+            if ($what -eq 'window') {
+                $note = & $fields | Where-Object Name -eq 'Write a note' | Select-Object -First 1
+                & $press $note
+                & $all
+                & $type 'call the printer'
+                Save-Picture "$name-first"
+                Open-Plain $(if ($wall -eq 'dark') { '#1E1E1E' } else { '#F3F3F3' })
+                $page = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Fieldnote, a plain page')
+                [void][KaleoCi.Native]::ShowWindow($page, 3)
+                Start-Sleep -Seconds 5
+                Save-Picture "$name-under-a-window"
+                [void][KaleoCi.Native]::ShowWindow($page, 6)
+                Start-Sleep -Seconds 1
+                Save-Picture "$name-back"
+                & $press $note
+                [KaleoCi.LookDesk]::Key(0x23, $false); [KaleoCi.LookDesk]::Key(0x23, $true)
+                & $type ' today'
+                Send-PointerAside
+                Start-Sleep -Milliseconds 1500
+                Save-Picture "$name-more"
+                $holds = (& $fields | Where-Object Name -eq 'Write a note' | Select-Object -First 1).Holds
+                $right = [pscustomobject]@{ Name = 'note'; Left = [int]($note.Left + 150 * $script:scale); Top = $note.Top; Right = [int]($note.Left + 230 * $script:scale); Bottom = [int]($note.Top + 40 * $script:scale) }
+                $new = & $moved $right "$name-back" "$name-more"
+                $line = "PAGE FIELDS ${name}: after a full window for five seconds the note holds '$holds', the new word changed $new % of its place (KD-608)"
+                if ($holds -notmatch 'today' -or $new -lt 1) { Write-Wrong $line } else { Write-Host "  $line" }
+            } elseif ($what -eq 'small') {
+                Save-Picture "$name-first"
+                $its = @(& $fields)
+                Write-Host "  its fields: $(($its | ForEach-Object { "'$($_.Name)' holds '$($_.Holds)'" }) -join ', ')"
+                if (-not $its.Count) { throw 'Windows is told of no field' }
+                foreach ($one in $its) { & $press $one; & $all; & $type '42' }
+                Send-PointerAside
+                Start-Sleep -Milliseconds 1500
+                Save-Picture "$name-more"
+                $now = @(& $fields)
+                foreach ($n in 0..($its.Count - 1)) {
+                    $holds = if ($n -lt $now.Count) { $now[$n].Holds } else { 'gone' }
+                    $line = "PAGE FIELDS ${name}: '$($its[$n].Name)' holds '$holds' after 42 was typed, $(& $moved $its[$n] "$name-first" "$name-more") % of its place changed (KD-608)"
+                    if ($holds -match '42') { Write-Host "  $line" } else { Write-Wrong $line }
+                }
+            } else {
+                $add = Get-Faces $title | Where-Object { $_.Name -match 'Add a to-do|Add to-do|New to-do' } | Select-Object -First 1
+                if (-not $add) { throw 'the to-dos have no button to add one' }
+                & $press $add
+                $sign = Get-AllFaces $title | Where-Object Name -match 'date picker' | Select-Object -First 1
+                if (-not $sign) { throw 'Windows is told of no sign for the calendar' }
+                Save-Picture "$name-closed"
+                Save-Without "$name-closed-alone" @($title)
+                Write-Faces "$name, the sign" @($sign) "$name-closed" "$name-closed-alone" -EveryOne
+                # The sign itself, at the right end of what Windows is told.
+                Send-Click ([int]($sign.Right - 12 * $script:scale)) ([int](($sign.Top + $sign.Bottom) / 2))
+                Start-Sleep -Seconds 2
+                Save-Picture "$name-open"
+                Send-Escape
+                Write-Host "  PAGE FIELDS ${name}: the calendar is to be looked at in the picture (KD-609)"
+            }
+        } catch { Write-NotJudged "PAGE FIELDS ${name}: $_ (KD-608)" }
+        finally {
+            Write-StillRuns
+            Write-Ends ([string](Read-LogSince $script:startedAt))
+            if ($page) { Close-Words }
+            Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::'
+        }
+    }
+}
 # KD-600: all 32 small widgets over the dark wallpaper, and twice their window
 # was not there (runs 52159251606 and 52164669979). Three starts in a row, each
 # watched for 40 s; where one is red, half of the widgets, until the one is
@@ -2821,6 +2946,19 @@ function Test-DarkSmall {
                 if ($says -ne $was) { Write-Host "    second ${at}: $says"; $was = $says }
             }
             Save-Picture $Name
+            # KD-538: whether Windows' label of Start goes with a hand's next move.
+            $glass = Get-DockGlassRect
+            $label = { @([KaleoCi.LookDesk]::Labels($glass.Left, $glass.Top, $glass.Right, $glass.Bottom)) -join '; ' }
+            if ($glass -and ($is = & $label)) {
+                $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2); $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.75)
+                foreach ($n in 0..20) { Send-PointerTo ($x + 10 * $n) $y; Start-Sleep -Milliseconds 15 }
+                Start-Sleep -Seconds 1
+                $then = & $label
+                Send-Click $x $y
+                Start-Sleep -Seconds 1
+                Write-Host "  START LABEL ${Name}: $is after $Seconds s without a move; after 200 pixels in the middle of the desk: $(if ($then) { 'still there' } else { 'gone' }); after a click there: $(if (& $label) { 'still there' } else { 'gone' }) (KD-538)"
+                Send-PointerAside
+            }
             $log = [string](Read-LogSince $script:startedAt)
             $right = $first -ge 0 -and $first -le 10 -and -not $gone -and $handles.Count -eq 1
             $said = "DARK SMALL ${Name}: $($Kinds.Count) small widgets, their window first shown at second $first, gone again for $gone s, $($handles.Count) handle(s) (KD-600)"
@@ -8657,6 +8795,7 @@ try {
         Test-DarkSmall
     } elseif ($PageDraws) {
         Test-PageDraws
+        Test-PageFields
     } elseif ($WidgetCpu) {
         Test-WidgetCpu
     } elseif ($BarChange) {
