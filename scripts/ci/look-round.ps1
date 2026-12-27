@@ -1231,6 +1231,9 @@ function Get-Bar($Margin) { Get-Middle $Margin.Left ($Margin.Top + 3) $Margin.Wi
 function Send-PointerBelowTray {
     Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.77)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
 }
+function Write-DockLines([long]$Since) {
+    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+}
 function Test-Tones {
     $right = 0
     $judged = 0
@@ -1281,7 +1284,7 @@ function Test-Tones {
                     $window = Get-Middle $margin.Left ($margin.Top - [int](90 * $script:scale)) $margin.Width ([int](40 * $script:scale)) 4
                     Save-Picture "$name-4-s"
                     Write-Host "  ${name}: out at $($outAt.ToString('HH:mm:ss.fff')) UTC, looked at again until $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')). What the log has of it:"
-                    (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    Write-DockLines $at
                     Write-Looks "$name-4-s"
                     if ([Math]::Abs($window - $(if ($plan.Name -eq 'dark') { 25 } else { 249 })) -gt 20) { throw "the $($plan.Name) window is not what lies above the dock (brightness $window)" }
                     $judged++
@@ -1363,6 +1366,7 @@ function Test-Beside {
             if ([Math]::Abs($bars[0] - $plan.Has) -le $ToneOff) { throw "the bar has $($bars[0]) before the $($plan.Name) window comes, so it has nothing to turn to" }
             $faint = @($texts[0].GetEnumerator() | Where-Object Value -lt 4.5 | ForEach-Object { "$($_.Key) $($_.Value)" })
             if ($faint.Count) { throw "these widgets are not there or can't be read before the window comes: $($faint -join ', ')" }
+            $at = Get-LogLength
             # Its title bar and a line of words show above the dock.
             $top = (Get-DockGlassRect).Top - [int](60 * $script:scale)
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
@@ -1372,6 +1376,7 @@ function Test-Beside {
             # Its process was started without a console window, and Windows
             # hides its first window with that unless it is in full size.
             [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
+            Write-Host "  ${name}: shown at $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) UTC. What the log has of the dock until it is gone:"
             foreach ($next in '2-with-it', '3-gone') {
                 if ($next -eq '3-gone') { Close-Words }
                 Start-Sleep -Seconds 4
@@ -1384,17 +1389,18 @@ function Test-Beside {
                 Save-Picture "$name-$next"
                 Write-Looks "$name-$next"
             }
+            Write-DockLines $at
             $judged++
             $faults = @()
             foreach ($widget in $texts[0].Keys) {
                 $was = $texts[0][$widget]
                 Write-Host "    ${widget}: its text has $was to 1 before, $($texts[1][$widget]) with the window, $($texts[2][$widget]) after it"
-                foreach ($n in 1, 2) { if ($texts[$n][$widget] -lt 0.75 * $was) { $faults += "$widget fell from $was to $($texts[$n][$widget]) $(if ($n -eq 1) { 'with it' } else { 'after it' })" } }
+                foreach ($n in 1, 2) { if ($texts[$n][$widget] -lt 0.75 * $was) { $faults += "$widget fell from $was to $($texts[$n][$widget]) $(if ($n -eq 1) { 'with it' } else { 'after it' }) (KD-478)" } }
             }
             $said = "the bar has $($bars[0]) before, $($bars[1]) with the $($plan.Name) window ($($plan.Has)) and $($bars[2]) after it"
             if ([Math]::Abs($bars[1] - $plan.Has) -gt $ToneOff) { $faults += 'the dock did not take the tone of the window' }
             if ([Math]::Abs($bars[2] - $bars[0]) -gt $ToneOff) { $faults += 'the dock did not find back to its own tone' }
-            if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478); $said" }
+            if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; '); $said" }
             else { Write-Host "  BESIDE ${name}: every widget kept its texts; $said"; $right++ }
         } catch { Write-NotJudged "${name}: $_" }
         finally {
