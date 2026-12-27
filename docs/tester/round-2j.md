@@ -2642,3 +2642,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-565:** Edit dock 175 to 202 ms in four rounds, the other six panels 42 to 104. The 253 ms came on the slow machine only. It doesn't hold the launch.
 - Put right: the 21 letters in Edit dock at 0.3 s come at its first opening right after a start, not at a third opening; the later ones have every picture at 0.3 s. After launch, as before.
 - KD-448's panels (52120864063) and the glass on Auto (52120887963) run.
+
+**17:18: the rest of KD-563 goes after launch (S4).** Small bold words at the dock's upper edge can give the signs over them a grey spot; every sign still reads. Lane 2 built the case in a test: in the thin strip the dock reads, bold letters fill more than their ground. A sound mend changes how the dock reads what is behind it, too much a day before the build. Its main half, no patch over the bare wallpaper, stays right on test Windows.
