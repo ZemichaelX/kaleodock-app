@@ -7,9 +7,9 @@
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock, and 20 crossings of the dock's edge (light, both scales) watched
 # frame by frame: nothing may move or dim; and clicks just above a
-# magnified icon, which must reach the window behind. Then the popups' own tone: a
-# menu over a white window, a black one and one half of each, and an app
-# dragged off the dock over black. Then
+# magnified icon, which must reach the window behind. Then the popups' tone,
+# the dock's: from a Light dock and a Dark one a menu over a white window, a
+# black one and one half of each, and an app dragged off the dock. Then
 # Windows' transparency effects switched off and on again while the dock
 # runs, with a menu open, over both wallpapers: every surface solid, then
 # glass again, with no restart. Then the tray tiles (bench build, sample
@@ -962,11 +962,11 @@ function Stop-Backdrop($Process) {
     [void]$Process.WaitForExit(5000)
 }
 
-# A popup picks its tone from what is behind it, as the dock does from the
-# wallpaper, and takes glass/guard where both light and dark are behind
-# it: Mail's menu over a white window (Light), one white left of the
-# menu's centre and black right of it (guard) and a black one (Dark), and
-# Mail dragged off the dock over black (its label Dark). The core logs the
+# What opens from the dock has the dock's tone, whatever is behind it, and
+# takes glass/guard where that can't be read there (KD-448). For a Light dock
+# and then a Dark one: Mail's menu over a white window, one white left of the
+# menu's centre and black right of it, and a black one; and Mail dragged off
+# the dock over black and over white. The core logs the
 # least contrast its ink has over what it read; the shots are measured
 # too. Windows' blur is off for these (KALEO_BLUR): on this runner it draws
 # black, and over one flat colour it changes nothing. Then, with the blur
@@ -974,7 +974,7 @@ function Stop-Backdrop($Process) {
 function Test-PopupTone {
     Set-DisplayScale 100
     $script:prefix = '100-popup'
-    Write-Host '== Popups pick their tone from what is behind them'
+    Write-Host "== What opens from the dock has the dock's tone"
     $env:KALEO_BLUR = 'off'
     $at = Get-LogLength
     $run = Start-Dock $dock
@@ -984,47 +984,49 @@ function Test-PopupTone {
         Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
         $mail = Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
         $c = Get-Centre (Wait-Button '^Mail, 1 window')
-        $steps = @(
-            @{ Kind = 'white'; Tone = 'Light'; Guard = $false; Shot = 'a-menu-over-white' }
-            @{ Kind = 'split'; Tone = $null; Guard = $true; Shot = 'b-menu-over-white-and-black' }
-            @{ Kind = 'black'; Tone = 'Dark'; Guard = $false; Shot = 'c-menu-over-black' }
-        )
-        foreach ($step in $steps) {
-            $backdrop = switch ($step.Kind) {
-                'white' { Start-Backdrop '#FFFFFF' }
-                'black' { Start-Backdrop '#000000' }
-                'split' { Start-Backdrop '#FFFFFF' $c.X '#000000' }
-            }
-            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-            Move-Pointer 0 0
-            Start-Sleep -Milliseconds 300
-            $since = Get-LogLength
-            [void](Open-ContextMenu $c.X $c.Y)
-            Start-Sleep -Milliseconds 300
-            $look = Get-PopupLook $since 'menu'
-            Assert ($null -ne $look) "$script:prefix $($step.Shot): the menu logged its look"
-            if ($look) {
-                if ($step.Tone) { Assert ($look.Tone -eq $step.Tone) "$script:prefix $($step.Shot): the menu is $($look.Tone) (wanted $($step.Tone))" }
-                Assert ($look.Guard -eq $step.Guard) "$script:prefix $($step.Shot): glass/guard $($look.Guard) (wanted $($step.Guard))"
-                Assert ($look.Worst -ge 4.5) "$script:prefix $($step.Shot): its ink keeps $($look.Worst):1 over what is behind it"
-                $m = Get-WindowRect (Get-MenuWindow)
-                $y = [int](($m.Top + $m.Bottom) / 2)
-                Assert-InkContrast $look.Tone @(@{ X = $m.Left + 5; Y = $y }, @{ X = $m.Right - 6; Y = $y }) $step.Shot
-            }
-            Save-Popup (Get-MenuWindow) $step.Shot
-            Send-Keys ([byte[]](0x1B))
-            Start-Sleep -Milliseconds 400
-            if ($step.Kind -ne 'black') {
+        foreach ($desk in 'Light', 'Dark') {
+            Set-Wallpaper (New-Wallpaper $desk.ToLower() -Plain)
+            Wait-Until -TimeoutMs 8000 -What "a $desk dock" -Condition { (Get-DockTone $at) -eq $desk } | Out-Null
+            Start-Sleep -Milliseconds 600
+            $steps = @(
+                @{ Kind = 'white'; Guard = $desk -eq 'Dark'; Shot = 'a-menu-over-white' }
+                @{ Kind = 'split'; Guard = $true; Shot = 'b-menu-over-white-and-black' }
+                @{ Kind = 'black'; Guard = $desk -eq 'Light'; Shot = 'c-menu-over-black' }
+            )
+            foreach ($step in $steps) {
+                $shot = "$($desk.ToLower())-dock-$($step.Shot)"
+                $backdrop = switch ($step.Kind) {
+                    'white' { Start-Backdrop '#FFFFFF' }
+                    'black' { Start-Backdrop '#000000' }
+                    'split' { Start-Backdrop '#FFFFFF' $c.X '#000000' }
+                }
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 300
+                $since = Get-LogLength
+                [void](Open-ContextMenu $c.X $c.Y)
+                Start-Sleep -Milliseconds 300
+                $look = Get-PopupLook $since 'menu'
+                Assert ($null -ne $look) "$script:prefix $shot`: the menu logged its look"
+                if ($look) {
+                    Assert ($look.Tone -eq $desk) "$script:prefix $shot`: the menu is $($look.Tone), as the dock ($desk)"
+                    Assert ($look.Guard -eq $step.Guard) "$script:prefix $shot`: glass/guard $($look.Guard) (wanted $($step.Guard))"
+                    Assert ($look.Worst -ge 4.5) "$script:prefix $shot`: its ink keeps $($look.Worst):1 over what is behind it"
+                    $m = Get-WindowRect (Get-MenuWindow)
+                    $y = [int](($m.Top + $m.Bottom) / 2)
+                    Assert-InkContrast $look.Tone @(@{ X = $m.Left + 5; Y = $y }, @{ X = $m.Right - 6; Y = $y }) $shot
+                }
+                Save-Popup (Get-MenuWindow) $shot
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 400
                 Stop-Backdrop $backdrop
                 $backdrop = $null
             }
         }
-        Stop-Backdrop $backdrop
-        $backdrop = $null
 
         # Mail dragged off the dock, then carried on over a window of the
-        # other tone. The label's tone is picked once, as the icon leaves the
-        # dock, so what counts is its ink as drawn wherever it is taken, not
+        # other tone. The label has the dock's tone from the moment the icon
+        # leaves the dock, so what counts is its ink as drawn wherever it is taken, not
         # which tone it got (KD-377). Off the dock both ways: slowly, where
         # part of the dock is still in the patch the tone is read from, and
         # straight up, clear of it. The first step stays on the dock, where
@@ -1090,7 +1092,7 @@ function Test-PopupTone {
         # Windows' blur on again: the tooltip waits for its layout in a
         # window whose blur covers its whole rectangle, so it must read what
         # is behind with its window off the screen. Over a white window it
-        # is Light. Start's (an app's would give way to its previews). Only
+        # has the dock's tone, with guard only on a Dark dock. Start's (an app's would give way to its previews). Only
         # where this machine draws the blur: elsewhere the dock never uses
         # it, and KD-071's case runs instead.
         Stop-Dock $dock $run.Process
@@ -1112,7 +1114,8 @@ function Test-PopupTone {
         Move-Pointer $c.X $c.Y
         Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-FlyoutShown } | Out-Null
         $look = Get-PopupLook $since 'tooltip'
-        Assert ($null -ne $look -and $look.Tone -eq 'Light' -and -not $look.Guard -and $look.Worst -ge 4.5) "$script:prefix the tooltip over a white window, with Windows' blur on, is Light on Clear glass, its ink at $($look.Worst):1"
+        $desk = Get-DockTone $at
+        Assert ($null -ne $look -and $null -ne $desk -and $look.Tone -eq $desk -and $look.Guard -eq ($desk -eq 'Dark') -and $look.Worst -ge 4.5) "$script:prefix the tooltip over a white window, with Windows' blur on, is $($look.Tone) as the dock ($desk), guard $($look.Guard), its ink at $($look.Worst):1"
         Move-Pointer 0 0
         Start-Sleep -Milliseconds 400
     } catch {

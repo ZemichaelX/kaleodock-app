@@ -844,17 +844,20 @@ menus, tooltip, the dragged tile and its label) uses one style,
   popup's window; the "Let go to cancel" label draws it in CSS.
 - Legibility: with this tint, ink keeps 4.5:1 over windows of the glass's
   own tone as far as mid-grey (Light glass down to `#737373`, Dark glass up
-  to `#777777`), not over a window of the opposite tone. So each popup (a
-  menu, the previews, the tooltip, the dragged tile and its label) picks
-  its own tone from what is behind it, the way the dock does from the
-  wallpaper: just before it shows, the screen where it goes is read in
-  16 px cells (Windows' blur mixes about that much into one), and the tone
-  that keeps every text of that popup at 4.5:1 over every cell wins, the
-  dock's rule first. Where neither does (light and dark both behind it, or
-  mid grey under small text), the fill is glass/guard (`--kd-glass-guard`,
-  the site's and Figma's): the Clear base from 62% Light or 55% Dark up, as
-  much as the faintest text needs. The pixels are averaged and
-  dropped at once; nothing is kept. Previews and the dragged tile keep the
+  to `#777777`), not over a window of the opposite tone. One desk, one tone
+  (KD-448): in Auto each popup that opens from the dock (a menu, the
+  previews, the tooltip, the dragged tile and its label, a panel) has the
+  dock's tone as it opens, and a desktop widget's menu the desk's. Just
+  before it shows, the screen where it goes is read in 16 px cells (Windows'
+  blur mixes about that much into one). Where a text of that popup would
+  have less than 4.5:1 over a cell, the fill is glass/guard
+  (`--kd-glass-guard`, the site's and Figma's): the Clear base from 62%
+  Light or 55% Dark up, as much as the faintest text needs, and never the
+  other tone. A menu of a Dark dock over a white window has 67% of it, a
+  panel 85%; of a Light dock over a black one 72% and 80%. An open popup
+  keeps its look if the dock turns meanwhile. A toast, Alt+Tab and the
+  Settings window open from nothing: they pick their own tone from what is
+  behind them. The pixels are averaged and dropped at once; nothing is kept. Previews and the dragged tile keep the
   look read when they first show (read again while on screen, they would
   read themselves). "Let go to cancel" travels with the pointer over
   whatever is there, so its label is solid (page/raised in the tone that was

@@ -115,6 +115,62 @@ fn a_popup_that_could_not_read_the_screen_is_guarded_in_the_windows_tone() {
     }
 }
 
+/// A menu, the previews, a tooltip, a dragged icon and a panel open from the
+/// dock: one desk, one tone (KD-448).
+#[test]
+fn what_opens_from_the_dock_has_the_docks_tone_and_reads() {
+    const FROM_THE_DOCK: [&str; 5] = ["menu", "panel", "previews", "tooltip", "dragged icon"];
+    for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+        let auto = GlassSettings {
+            style,
+            tone: ToneChoice::Auto,
+        };
+        for dock in [Tone::Light, Tone::Dark] {
+            for one in (0..=255).step_by(15) {
+                for two in (one..=255).step_by(15) {
+                    for popup in FROM_THE_DOCK {
+                        let cells = [grey(one), grey(two)];
+                        let glass = auto.opened_from(dock);
+                        let PopupLook { look, worst } =
+                            popup_look(glass, &cells, !dock.is_dark(), popup, "desktop");
+                        assert_eq!(look.tone, dock, "{popup} {style:?} {one} {two}");
+                        assert!(
+                            worst >= TEXT_CONTRAST,
+                            "{popup} {one} {two} {look:?}: {worst}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// More glass, never the other tone, whatever Windows' own is.
+#[test]
+fn unread_it_has_the_docks_tone_and_more_glass() {
+    for dock in [Tone::Light, Tone::Dark] {
+        for apps_dark in [false, true] {
+            let glass = GlassSettings::default().opened_from(dock);
+            let look = popup_look(glass, &[], apps_dark, "menu", "desktop").look;
+            assert_eq!(look.tone, dock);
+            assert!(look.guard >= Some(least_guard(dock)), "{look:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tone_the_user_picked_stays_whatever_it_opens_from() {
+    for tone in [ToneChoice::Light, ToneChoice::Dark, ToneChoice::Windows] {
+        let glass = GlassSettings {
+            style: GlassStyle::Clear,
+            tone,
+        };
+        for dock in [Tone::Light, Tone::Dark] {
+            assert_eq!(glass.opened_from(dock), glass);
+        }
+    }
+}
+
 /// The Settings window can be moved over anything, so its cover can't be
 /// picked from what is behind it.
 #[test]

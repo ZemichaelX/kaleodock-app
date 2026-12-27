@@ -29,12 +29,14 @@
 //! reads over anything, until the picture is read (KD-525).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
-//! over windows rather than the wallpaper, so it picks its own look just
+//! over windows rather than the wallpaper, so its look is picked just
 //! before it shows: `look_behind` (for a panel `read_behind`, beside its
 //! page's drawing) reads the screen where it will be, cell by cell, and
-//! `kaleo_core::glass::popup_look_drawn` chooses its tone and, where its texts
-//! can't be read otherwise, how much glass/guard. Its UI sets it on its root
-//! (`data-tone`, `data-guarded`), over the default above.
+//! `kaleo_core::glass::popup_look_drawn` says how much glass/guard its texts
+//! need there. In Auto its tone is the one of what it opens from
+//! ([`OpensFrom`]), so that one desk has one tone (KD-448); only what opens
+//! from nothing picks its own. Its UI sets the look on its root (`data-tone`,
+//! `data-guarded`), over the default above.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -767,21 +769,23 @@ pub fn cell(scale: f64) -> u32 {
 
 /// The look for a popup about to show at `rect` (physical pixels): read
 /// from the screen there, which must not hold the popup itself (it is
-/// hidden or veiled). While the surfaces are solid the popup is too, and
-/// takes the dock's tone; if the screen can't be read, Windows' app theme
-/// with guard. Where Windows' blur stays black, the popups that have it are
-/// solid as well (`popup_blur`). `what` is the popup's name: its own texts are the ones that
-/// have to be read there. Main thread, which stands still for the reading:
-/// two or three frames on a PC without a graphics card. A popup whose page
-/// has to draw meanwhile reads elsewhere (`read_behind`, then `take`).
-pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
-    solid_look().unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what)))
+/// hidden or veiled). In Auto it has the tone of what it opens `from`, with
+/// as much guard as its texts need there, and full guard if the screen
+/// can't be read. While the surfaces are solid the popup is too. Where
+/// Windows' blur stays black, the popups that have it are solid as well
+/// (`popup_blur`). `what` is the popup's name: its own texts are the ones
+/// that have to be read there. Main thread, which stands still for the
+/// reading: two or three frames on a PC without a graphics card. A popup
+/// whose page has to draw meanwhile reads elsewhere (`read_behind`, then
+/// `take`).
+pub fn look_behind(rect: Rect, scale: f64, what: &'static str, from: OpensFrom) -> GlassLook {
+    solid_look(from).unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what, from)))
 }
 
 /// [`look_behind`] for a window that has its tone already, from the
 /// wallpaper: Settings (KD-449). Only its blur is judged by what is there.
 pub fn look_behind_toned(rect: Rect, scale: f64, what: &'static str, dark: bool) {
-    if solid_look().is_some() {
+    if solid_look(OpensFrom::Itself).is_some() {
         return;
     }
     let started = Instant::now();
@@ -795,18 +799,48 @@ pub fn look_behind_toned(rect: Rect, scale: f64, what: &'static str, dark: bool)
         },
         ..crate::glass::settings()
     };
-    let seen = pick_with(settings, scale, cells, what, started);
+    let seen = pick_with(settings, scale, cells, (what, OpensFrom::Itself), started);
     take(rect, what, seen);
 }
 
 /// The look of every popup while the surfaces are solid: nothing behind it
 /// has to be read.
-pub fn solid_look() -> Option<GlassLook> {
-    crate::solid::wanted().then(|| GlassLook {
-        dark: current().is_dark(),
-        guard: 0,
-        help: 0,
-    })
+pub fn solid_look(from: OpensFrom) -> Option<GlassLook> {
+    crate::solid::wanted().then(|| from.bare())
+}
+
+/// What a popup opens from. In Auto it takes that one's tone, whatever is
+/// behind it, and more glass where it can't be read so (KD-448).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpensFrom {
+    /// The dock: its menus, the previews, the tooltip, an icon dragged off
+    /// it and the panels.
+    Dock,
+    /// The desktop, whose tone its widgets have: a widget's menu.
+    Desk,
+    /// Nothing Kaleo shows: a toast, Alt+Tab. It picks its own tone from what
+    /// is behind it.
+    Itself,
+}
+
+impl OpensFrom {
+    /// The tone it hands on.
+    fn tone(self) -> Option<Tone> {
+        match self {
+            Self::Dock => Some(dock()),
+            Self::Desk => Some(current()),
+            Self::Itself => None,
+        }
+    }
+
+    /// The look of what opens from it before anything behind it is known.
+    pub fn bare(self) -> GlassLook {
+        GlassLook {
+            dark: self.tone().unwrap_or_else(current).is_dark(),
+            guard: 0,
+            help: 0,
+        }
+    }
 }
 
 /// What a popup's place on the screen was read as, and the look picked for
@@ -817,29 +851,39 @@ pub struct Seen {
     look: GlassLook,
 }
 
-/// Nothing could be read: Windows' app theme with guard, which reads on
-/// anything.
-pub fn unread(scale: f64, what: &'static str) -> Seen {
-    pick(scale, Vec::new(), what, Instant::now())
+/// Nothing could be read: guard, which reads on anything, in the tone of
+/// what it opens from, or in Windows' app theme.
+pub fn unread(scale: f64, what: &'static str, from: OpensFrom) -> Seen {
+    pick(scale, Vec::new(), (what, from), Instant::now())
 }
 
 /// Reads the screen for the popup `what` at `rect`. Any thread; `take` has
 /// the rest.
-pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
+pub fn read_behind(rect: Rect, scale: f64, what: &'static str, from: OpensFrom) -> Seen {
     let started = Instant::now();
     let cells = screen::cells_in(rect, cell(scale));
-    pick(scale, cells, what, started)
+    pick(scale, cells, (what, from), started)
 }
 
-fn pick(scale: f64, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
-    pick_with(crate::glass::settings(), scale, cells, what, started)
+fn pick(
+    scale: f64,
+    cells: Vec<Linear>,
+    popup: (&'static str, OpensFrom),
+    started: Instant,
+) -> Seen {
+    let (what, from) = popup;
+    let settings = crate::glass::settings();
+    let settings = from
+        .tone()
+        .map_or(settings, |tone| settings.opened_from(tone));
+    pick_with(settings, scale, cells, (what, from), started)
 }
 
 fn pick_with(
     settings: GlassSettings,
     scale: f64,
     cells: Vec<Linear>,
-    what: &'static str,
+    (what, from): (&'static str, OpensFrom),
     started: Instant,
 ) -> Seen {
     let apps_dark = theme::apps_use_dark();
@@ -857,6 +901,7 @@ fn pick_with(
         tone = ?look.tone,
         guard = look.guard.is_some(),
         worst,
+        ?from,
         percent = look.guard,
         cells = cells.len(),
         read_us,
