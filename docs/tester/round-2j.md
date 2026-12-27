@@ -2601,3 +2601,6 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **16:36: two checks red first, and one check at fault (lane 3).**
 - The moving hand (KD-520, KD-555) is red 6 of 6 on an old build with the fault (52113115264), so its green 6 of 6 on 52100548116 counts. Ten starts for the patches are red there too (52113136903); for KD-514, the black patches, the red stays the older run's.
 - **The check of the first texts (START TEXTS) could be red for one picture right at the change of bars,** while the text still lay over Windows' fading bar. That touches KD-560 (4 of 10) and KD-561 (1 of 3) on the first build: both are judged again with the mended check before a green on the new build may count.
+
+**16:51: taken back what stands above about KD-560 and KD-561: the check's fault doesn't touch them.** Lane 3 looked: KD-560 (4 of 10) is counted from the dock's own first pixel until its texts read, and in the kept film of one of them song, network and time come 0.2 s after Start, their place empty until then. KD-561 leaves out every picture with Windows' bar in it. Both stand as reported, and 52100548116 is their red. Touched are only the first texts of KD-525 and both bars at once (KD-532).
+- **The second build's installer is up since 16:50.** Lane 3's rounds for KD-563 (52118220060) and KD-557 (52118242489) run.
