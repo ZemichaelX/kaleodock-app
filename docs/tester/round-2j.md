@@ -2933,3 +2933,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-589, new (S4, NOT JUDGED, lane 4, lane 3 measures):** the red "Remove" in the calendar link form of Next event M and Month, in Frost with Light picked on a dark wallpaper: 4.2 to 4.6, worked out. It shows to anyone with a connected calendar who opens that form, not only when a calendar can't be read, as I had written above.
 - **Second build, Win+D (161282369331):** 14 of 15, Win+comma NOT JUDGED as ever.
 - **The widgets' test installer is up** (52153799211, artifact 17995880594, 20,018,565 bytes, never offered); lane 3's round over icons begins.
+
+**22:22: the second build's Island a second time ([52157985759](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52157985759), job 161284012078), pictures opened.**
+- **An icon beside the Island: right, 4 of 4** (closed and hovered, light and dark), 0 px of edge, nothing covered, the same look as over the bare desk. It was not judged in the first round.
+- Over icons as in the first round; 8 of 9 reds are the known ones (the open Island's own tiles, the check's own two on the closed pill, the track's help in Dark).
+- **KD-590, new (S4, after launch, lane 4):** after icons were moved while the Island is up, the song's track gets its soft patch over each icon's whole place, so in Light a pale puff sticks out up to about 20 px beside a document. Faint, 6 to 8 of 255; no word is touched. The first round had none in the same cell, as Kaleo wasn't told of the move there.
+- **The trial of the morning build:** 6f1cc97c with #551 merged, tree 6c97ec70 as I worked it out; run branch f4cc2c81, its ci.yml the one I read. #552's Checks are green (4,378 page tests).
