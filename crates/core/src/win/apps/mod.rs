@@ -36,8 +36,8 @@ use ::windows::Win32::System::Threading::{
 use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use ::windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW,
-    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER,
+    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
     HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE,
@@ -61,6 +61,7 @@ use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
 use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide, gives_way};
+use crate::win::shell_order::{ShellOrder, is_new_order};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
@@ -602,6 +603,40 @@ thread_local! {
     /// with that app's process id: only while the dock watches, and only
     /// for that one app, so a pointer that moves wakes nothing.
     static FRONT_MOVES: std::cell::Cell<Option<(isize, u32)>> = const { std::cell::Cell::new(None) };
+    /// Hears the desktop lifted over a full-screen app, and put back
+    /// (KD-463): only while the dock watches.
+    static DESKTOP_MOVES: RefCell<Option<ShellOrder>> = const { RefCell::new(None) };
+}
+
+/// On the apps thread: hears "Show desktop" while the dock watches for a
+/// full-screen app. The desktop may be in front already, and then no other
+/// window comes to the front.
+fn follow_desktop() {
+    let on = FULLSCREEN_WATCHED.load(std::sync::atomic::Ordering::SeqCst);
+    DESKTOP_MOVES.with_borrow_mut(|order| match order {
+        Some(order) if on => order.follow(),
+        None if on => {
+            *order = Some(ShellOrder::hear(
+                EVENT_OBJECT_REORDER,
+                Some(on_desktop_moved),
+            ));
+        }
+        _ => *order = None,
+    });
+}
+
+unsafe extern "system" fn on_desktop_moved(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if is_new_order(event, hwnd) {
+        stir_fullscreen(event);
+    }
 }
 
 /// On the apps thread: hooks the moves of the app in front while the dock
@@ -690,6 +725,7 @@ fn stir_fullscreen(event: u32) {
             | EVENT_OBJECT_DESTROY
             | EVENT_OBJECT_HIDE
             | EVENT_OBJECT_CLOAKED
+            | EVENT_OBJECT_REORDER
     );
     if telling && FULLSCREEN_WATCHED.load(SeqCst) && !FULLSCREEN_STIRRED.swap(true, SeqCst) {
         super::shell_window::tell(super::shell_window::ShellEvent::FullscreenStirred);
@@ -822,6 +858,7 @@ unsafe extern "system" fn on_event(
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
+        follow_desktop();
         super::shell_window::look_on_top();
     }
     if event == EVENT_OBJECT_DESTROY {
@@ -941,6 +978,7 @@ unsafe extern "system" fn window_proc(
         } else if msg == FULLSCREEN_WATCH {
             handled = true;
             follow_front();
+            follow_desktop();
         } else if msg == COMMAND {
             handled = true;
             while let Ok(command) = state.commands.try_recv() {
