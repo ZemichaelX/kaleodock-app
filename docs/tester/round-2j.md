@@ -1941,3 +1941,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-517:** the core forgets the name it took away and keeps nothing that could hold the next one back; the page starts a new 0.4 s rest on every arrival. So a buyer shouldn't lose the names. Still NOT JUDGED until Windows has shown it: next icon, back to the first, out and in again, each within 0.9 s and with a picture of the whole name. On the same icon the name comes back only after leaving it, as meant.
 - **KD-484:** two more cases at 1920x1080, Dark on light and Light on dark, that measure search, arrow, language, network, weekday, date, time and bell each for itself. The sound sign needs a real PC, the test machines have no sound.
 - **Correction:** the date does show at 1024 wide when few apps run. It was missing in B's pictures, not always.
+
+**08:51: KD-517 seen on build B, once in one try (Chill in Dark, 160985330865), log and pictures gone through. Still NOT JUDGED.**
+- Start's name was there, a window came and took it away, the pointer jumped to Chrome, and no name came for 4 s.
+- **By my reading it isn't the window:** the log shows that the page heard the pointer leave Start and never heard it arrive at Chrome. The test's place for Chrome was from before Start grew, so the pointer landed in the gap beside it (about 206, Chrome then from about 217), and Chrome slid under a pointer that lay still.
+- Not proven. Lane 3 runs the same jump on B with and without a window, and with the pointer moved by one pixel after it.
+- What may be left: an icon that slides under a still pointer shows no name until the hand moves. It gets a number once it is shown.
+- **KD-484 on B in Chill, Dark:** on its own wallpaper time and date 3.6; on a light one time and date 3.3, language 4.3, search 2.9 and arrow 2.4 without a name behind. The pill has to mend these.
