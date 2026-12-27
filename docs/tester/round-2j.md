@@ -1923,3 +1923,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **NOT JUDGED:** over a light window the dock's very first frame is dark, for 50 ms.
 - Panels 39 to 195 ms.
 - **The same film judges the small build next:** six dock starts and two for the widgets, one red stops it.
+
+**08:45: ten starts of Create in Dark on build B (160982752996), dark wallpaper before, pictures opened.**
+- **KD-514: black patches 0 of 10.** So 1 of 24 starts altogether, and ten starts can't prove a mend. On tonight's build: twenty starts, with the log's own numbers for late answers.
+- **KD-518, new (S4, lane 2, after tonight):** the soft patches behind Start, search and the two tiles reach 4 pixels lower once a window has come and gone, 10 of 10, also with the icons lying still. Colour, strength and every text are the same, it looks like a slightly longer shadow. I had said that a first picture that stays off holds tonight's build. Having seen it, it doesn't.
+- With the icons in place before the start, Desktop in Dark is the same in 01, 02 and 04: 0 blocks off (52064151309).
