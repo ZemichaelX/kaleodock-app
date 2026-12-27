@@ -142,6 +142,7 @@ public static class LookDesk {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -4470,7 +4471,7 @@ function Test-SetupTexts {
             if ($one.Class -notin 'Static', 'Button', 'RichEdit20W') { continue }
             $kind = if ($one.Class -eq 'Button') { 'Button' } else { 'Text' }
             $in = if ($kind -eq 'Button') { 4 } else { 0 }
-            [pscustomobject]@{ Hwnd = $one.Hwnd; Name = $one.Text -replace '&'; Kind = $kind; Left = $one.Left + $in; Top = $one.Top + $in; Right = $one.Right - $in; Bottom = $one.Bottom - $in }
+            [pscustomobject]@{ Hwnd = $one.Hwnd; Name = $one.Text -replace '&'; Kind = $kind; Left = $one.Left + $in; Top = $one.Top + $in; Right = $one.Right - $in; Bottom = $one.Bottom - $in; Off = $kind -eq 'Button' -and -not [KaleoCi.LookDesk]::IsWindowEnabled($one.Hwnd) }
         }
     }
     $press = {
