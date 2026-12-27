@@ -3337,3 +3337,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **The same run, the rest of it:** 266 pictures. Alt+Tab 4.7, Settings 4.6, the dock over windows 5.0 or more in all four glasses, toast 6.8, tooltip 5.0. Two red lines: a toast that stands while the wallpaper changes still had the old ink after 0.6 s and was right at 1.0 s (4.1 at the lowest in between). A moment on a slow machine; named under KD-569, after launch.
 
 **'of 25 min' is right:** at four places on the half and half edge its middle is 13.6; 4.0 was one unlucky place (edge-words 52189871398, 56 texts, none faint, two named exceptions).
+
+**02:56: docks on the left and the right side read on the morning build** (side-texts 52190296269, green, 50 pictures): lowest 7.4, the clock on the right side in Light and on Auto; the half and half edge 4.6. The same as on the second build. Lane 3's next rounds go on the candidate once its first results are read.
