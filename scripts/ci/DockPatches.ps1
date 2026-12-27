@@ -917,7 +917,7 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
             if ($name -eq 'a-no-name') { Set-Icons }
             elseif ($name -eq 'b-name') { Set-Icons $x $y; $there = Test-NameThere $when $script:clockAt 'KD-484' }
             # The second line, 15 under the first, in the middle of that.
-            else { Set-Icons $x ($script:clockAt.Bottom + [int](5 * $scale) - [int](15 * $scale)) }
+            else { Set-Icons $x ($script:clockAt.Bottom + [int](5 * $scale) - [int](15 * $scale)); $there = $script:iconAt -eq 'there' }
             $under = Get-ScreenBitmap $low.Left $low.Top $low.Width ([int](7 * $scale))
             $was = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
             $under.Dispose()
