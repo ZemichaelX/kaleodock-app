@@ -3298,3 +3298,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Solid colours: 23 of the 24 we know. The row itself still has to be read off a Windows PC.
 - **Measured on the morning build** (52183716269, 125 percent, middle of four places): ten words under 4.3, in Focus Contrast checker M ':1' 3.7, Month S 3.9 and 4.05, Week number M 3.85, Break reminder L 4.2, Date M 4.25; in Chill Screen time L and Focus timer L 3.75; in Game CPU M 3.9 and 4.0. Two more red lines are the check's own (Water '0', Eye rest '20'). 17 lines NOT JUDGED, the check had no calendar; mended.
 - The Scenes' own widgets aren't among them; it needs a widget the buyer adds. The mend, the ink alone (434babc3), is in the candidate; what stays goes to the owner's list with names.
+
+**02:24: what stays of KD-510 with the ink, by lane 4's reckoning, for the owner's list.** On the nine first pictures at 100, 125 and 150 percent: 332 places without the ink, 54 with it, in 41 widgets and sizes; most on Focus (29), then Chill (8) and Game (7). The Scenes' own widgets have none (lowest about 4.7).
+- Most often: Recycle Bin M 'Delete for good' 4.1 (only after a press on Empty bin), Currency converter L and Exchange rates L, the day's change in green or red, 2.5 to 4.0, the lowest of all; Week number L 3.8; Date M 4.2. The others once each, 3.6 to 4.3.
+- KD-613 would end the money words on Focus and Game (54 places to 49) and take their green and red away there. Not in the candidate; the core chat decides.
+- Cause of the rest: the app stops helping at 4.5 by colour and Windows draws it at about 0.84 of that. After launch: aim at about 5.4, ink first, then the soft patch, no more glass.
+- For Windows' own pictures only the counts are known, no names. Reckoned, not measured.
