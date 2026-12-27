@@ -339,6 +339,23 @@ try {
         }
     }
 
+    # The windows come back one by one there, and the widgets came up with one
+    # of them for 4 to 8 ms, in some rounds only (KD-482): so more of them, and
+    # how many it was in is said.
+    Record 'Win+M, eight more times: no widget is over a window as they come back' {
+        $flashes = [Collections.Generic.List[string]]::new()
+        $rounds = 8
+        foreach ($n in 1..$rounds) {
+            Send-Keys $WinM
+            Assert-OnDesktop "Win+M, shown, $n of $rounds more"
+            $film = Invoke-Filmed "Win+M, back, $n of $rounds more" { Send-Keys $WinShiftM }
+            Assert-UnderWindows "Win+M, back, $n of $rounds more"
+            try { Assert-NoFlash "round $n" $film } catch { $flashes.Add("$_") }
+        }
+        Write-Host "  a widget over a window in $($flashes.Count) of $rounds rounds"
+        Assert ($flashes.Count -eq 0) "in $($flashes.Count) of $rounds rounds: $($flashes -join '; ')"
+    }
+
     # What a user does next: press a widget, and type in one. $free is the
     # desktop beside the widgets, where both apps lie when they are up.
     Record 'A click on a widget and a word typed in one leave the desktop shown, and Win+D brings the windows back' {
