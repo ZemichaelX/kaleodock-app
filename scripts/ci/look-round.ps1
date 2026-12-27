@@ -95,6 +95,10 @@ param(
     # Only the dock, the widgets and the closed Island over half and half
     # wallpapers in every tone, and in the other glasses over plain ones.
     [switch]$MoreTexts,
+    # Only tooltip, toast, Alt+Tab, Settings and the license window, in every
+    # tone over wallpapers and windows, and the dock and the closed Island
+    # over a light and a dark window in Prism, Frost and Solid.
+    [switch]$RestTexts,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -123,6 +127,7 @@ public static class LookDesk {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
@@ -488,14 +493,14 @@ function Edit-Settings([scriptblock]$Change) {
     & $Change $settings
     Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 }
-function Start-LookDock {
+function Start-LookDock([string]$Bench = '') {
     # Off the Island: one that comes to where the pointer already lies takes
     # it for a resting hand until it has moved (KD-419).
     Send-PointerAside
     Reset-Looks
     $at = Get-LogLength
     $script:startedAt = $at
-    $script:run = Start-Dock $script:Dock
+    $script:run = Start-Dock $script:Dock $Bench
     Wait-Until -TimeoutMs 20000 -What 'the keys' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1' } | Out-Null
     Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     $said = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency effects.*surfaces (solid|glass)' }) | Select-Object -Last 1
@@ -3248,9 +3253,9 @@ function Get-SideTexts {
 }
 # The dock's texts, the widgets' and the closed Island's as they are now, each
 # against the same place without all three.
-function Write-Surfaces([string]$Name) {
+function Write-Surfaces([string]$Name, [switch]$NoWidgets) {
     $texts = @(Get-DockLines)
-    $widgets = @(try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${Name}: $_" })
+    $widgets = @(if (-not $NoWidgets) { try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${Name}: $_" } })
     $island = @(try { Get-Faces 'Kaleo Dock Island' } catch { Write-NotJudged "${Name}: $_" })
     Save-Picture $Name
     Save-Without "$Name-without" @('Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island')
@@ -3342,6 +3347,132 @@ function Test-MoreTexts {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "MORE TEXTS: $cells of $of cells were judged: the dock's lines, four widgets in S and the closed Island."
+}
+# What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
+# the license window, against the same place without them.
+function Test-RestTexts([string]$Tones = 'auto,dark,light') {
+    $its = $script:Dock
+    $cued = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $menu = {
+        param($Entry)
+        $at = Get-DockEmptyPoint
+        [void](Open-ContextMenu $at.X $at.Y)
+        Invoke-MenuItem $Entry
+    }
+    $gone = { param($Title) $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title); $hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd) }
+    $close = { param($Title) [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.Native]::FindWindowW([NullString]::Value, $Title), 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    $opens = @(
+        @{ Kind = 'tooltip'; Title = 'Kaleo Dock tooltip'; Open = { $at = Get-DockPoint '^Search$'; Send-PointerTo $at[0] $at[1] }; Shut = { Send-PointerAside } }
+        @{ Kind = 'toast'; Title = 'Kaleo Dock toast'; Open = { $cue = [Threading.EventWaitHandle]::OpenExisting('Local\KaleoBench.Toast'); try { [void]$cue.Set() } finally { $cue.Dispose() } }; Shut = { } }
+        @{ Kind = 'alt-tab'; Title = 'Kaleo Dock switcher'; Open = { [KaleoCi.LookDesk]::Key(0x12, $false); [KaleoCi.LookDesk]::Key(0x09, $false); [KaleoCi.LookDesk]::Key(0x09, $true) }; Shut = { foreach ($key in 0x1B, 0x12) { [KaleoCi.LookDesk]::Key($key, $false); [KaleoCi.LookDesk]::Key($key, $true) } } }
+        @{ Kind = 'license'; Title = 'Kaleo Dock license'; Open = { & $menu 'Enter license key' }; Shut = { & $close 'Kaleo Dock license' } }
+        @{ Kind = 'settings'; Title = 'Kaleo Dock settings'; Open = { & $menu 'Settings' }; Shut = { & $close 'Kaleo Dock settings' } }
+    )
+    $grounds = @(
+        @{ Name = 'light-wallpaper'; Paper = 'light' }
+        @{ Name = 'dark-wallpaper'; Paper = 'dark' }
+        @{ Name = 'light-window'; Paper = 'dark'; Page = $Pages[0].Colour }
+        @{ Name = 'dark-window'; Paper = 'light'; Page = $Pages[1].Colour }
+    )
+    $cells = 0
+    foreach ($tone in $Tones -split ',') {
+        $script:state = "rest-texts-$tone"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'dark') { 'dark' } else { 'light' })], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            $script:Dock = $cued
+            Start-LookDock 'toast-cue'
+            Start-Sleep -Seconds 6
+            foreach ($ground in $grounds) {
+                try {
+                    [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
+                    if ($ground.Page) { Open-Plain $ground.Page }
+                    Send-PointerAside
+                    Start-Sleep -Seconds 4
+                } catch { Write-NotJudged "$script:state over the $($ground.Name): $_"; continue }
+                foreach ($one in $opens) {
+                    $name = "$script:state-$($ground.Name)-$($one.Kind)"
+                    try {
+                        foreach ($hwnd in $script:windows) { if (-not [KaleoCi.Native]::IsIconic($hwnd)) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) } }
+                        & $one.Open
+                        Wait-Until -TimeoutMs 10000 -What $one.Title -Condition { -not (& $gone $one.Title) } | Out-Null
+                        Start-Sleep -Milliseconds 700
+                        $watch = [Diagnostics.Stopwatch]::StartNew()
+                        do { $faces = @(Get-Faces $one.Title); if (-not $faces.Count) { Start-Sleep -Milliseconds 200 } } while (-not $faces.Count -and $watch.ElapsedMilliseconds -lt 3000)
+                        Save-Picture $name
+                        if (& $gone $one.Title) { throw 'it had gone before its picture was taken' }
+                        & $one.Shut
+                        Wait-Until -TimeoutMs 15000 -What "$($one.Title) gone" -Condition { & $gone $one.Title } | Out-Null
+                        Start-Sleep -Milliseconds 700
+                        Save-Picture "$name-without"
+                        Write-Faces $name $faces $name "$name-without"
+                        $cells++
+                    } catch { Write-NotJudged "${name}: $_"; & $one.Shut; Send-PointerAside }
+                }
+                Close-Words
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            [KaleoCi.LookDesk]::Key(0x12, $true)
+            Close-Words
+            Reset-Dock
+            $script:Dock = $its
+            Write-Host '::endgroup::'
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+}
+# The dock and the closed Island over a plain window in the three glasses the
+# rounds over windows leave out. The window goes on under the dock, down to
+# two pixels above the screen's end, so that it isn't a full screen's.
+function Test-GlassOverWindows {
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    $cells = 0
+    foreach ($style in 'prism', 'frost', 'solid') {
+        foreach ($tone in 'auto', 'dark', 'light') {
+            $script:state = "over-windows-$style-$tone"
+            Write-Host "::group::$script:state"
+            try {
+                Set-StartSettings $tone $style
+                Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                [KaleoCi.Walls]::Set($script:own.light, 4)
+                Start-LookDock
+                Start-Sleep -Seconds 4
+                foreach ($page in $Pages) {
+                    $name = "$script:state-$($page.Name)-window"
+                    try {
+                        [KaleoCi.Walls]::Set($script:own[$(if ($page.Name -eq 'light') { 'dark' } else { 'light' })], 4)
+                        $title = "Fieldnote in full, $($page.Name)"
+                        $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $page.Colour, '-Title', "`"$title`"", '-Box', "0,-40,$wide,$($high + 38)"
+                        Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+                        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+                        [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
+                        [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
+                        Send-PointerAside
+                        Start-Sleep -Seconds 6
+                        Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                        Write-Host "    behind the dock: $(Get-BehindDock)"
+                        Write-Surfaces $name -NoWidgets
+                        $cells++
+                    } catch { Write-NotJudged "${name}: $_" }
+                    finally { Close-Words; Start-Sleep -Seconds 1 }
+                }
+            } catch { Write-NotJudged "${script:state}: $_" }
+            finally {
+                Close-Words
+                Reset-Dock
+                Write-Host '::endgroup::'
+            }
+        }
+    }
+    Write-Host "GLASS OVER WINDOWS: $cells of 18 cells were judged: the dock's lines and the closed Island."
 }
 # The launch table's first rows: every Scene on its own wallpaper, on Auto
 # and in both picked tones, the dock always there as a new user has it and
@@ -4180,6 +4311,9 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($RestTexts) {
+        Test-RestTexts
+        Test-GlassOverWindows
     } elseif ($MoreTexts) {
         Test-MoreTexts
     } elseif ($WidgetSizes) {
