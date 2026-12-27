@@ -497,6 +497,12 @@ function Save-Bitmap($Bitmap, [string]$Name) {
 }
 # One step: what is done, then its picture and the looks. A step that fails
 # costs its own picture and no other.
+# Where each button of the dock begins, from the left.
+$script:tiles = @{}
+function Get-TileLefts {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 } | ForEach-Object { [int]$_.Current.BoundingRectangle.Left } | Sort-Object
+}
 function Step([string]$Name, [scriptblock]$Do) {
     $full = '{0}-{1:d2}-{2}' -f $script:state, (++$script:step), $Name
     $script:lastStep = $null
@@ -506,6 +512,7 @@ function Step([string]$Name, [scriptblock]$Do) {
         & $Do
         Save-Picture $full
         $script:lastStep = $full
+        if ($Name -in 'start', 'away-and-back-1', 'away-and-back-3', 'both-closed') { $script:tiles[$full] = @(Get-TileLefts) }
         Write-Looks $full
     } catch {
         Write-NotTaken $full "$_"
@@ -1181,8 +1188,9 @@ function Test-PatchColours {
         finally { Reset-Dock }
     }
 }
-function Get-BarsApart([string]$One, [string]$Settled) {
+function Get-BarsApart([string]$One, [string]$Settled, [int]$Until = 0) {
     $glass = Get-DockGlassRect
+    if ($Until) { $glass.Right = $Until }
     # The middle of the signs' own height, inside the patches: how far they
     # reach up and down is KD-518 and is printed, not judged.
     $middle = (Get-DockPoint '^Search$')[1]
@@ -1198,7 +1206,14 @@ function Test-SameBar([string]$State) {
     try {
         $settled = "$State-07-both-closed"
         foreach ($name in "$State-01-start", "$State-02-away-and-back-1", "$State-04-away-and-back-3") {
-            $apart = Get-BarsApart $name $settled
+            # Do Not Disturb's moon beside the date moves the tiles left of it:
+            # another place is no other colour (run 52092900724, Stream).
+            $then = @($script:tiles[$name])
+            $now = @($script:tiles[$settled])
+            $moved = 0..([Math]::Min($then.Count, $now.Count) - 1) | Where-Object { [Math]::Abs($then[$_] - $now[$_]) -gt 1 } | Select-Object -First 1
+            $until = if ($null -ne $moved) { [Math]::Min($then[$moved], $now[$moved]) - [int](4 * $script:scale) } else { 0 }
+            if ($until) { Write-Host "    ${name}: its tiles stood elsewhere from x $until on, so the bar is held against the later one up to there" }
+            $apart = Get-BarsApart $name $settled $until
             $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
             if ($apart[0] -le 12) { Write-Host "  BAR $said" }
             else { Write-Wrong "$said (KD-514)" }
