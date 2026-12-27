@@ -1829,3 +1829,12 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-478, 3 of 4 wrong as expected, but worse with the soft patches in:** light patches under light ink, so over a light window the clock, the date, search and the arrow can't be seen. Without patches (build A) all of them still read in the wrong tone. The build cleared for the owner's PC has no such patches, and from the code its covers go with the ink. Not seen there.
 - Lane 2 is asked that patches are drawn only in the tone the page has, whatever the cause.
 - The two "beside" cases judged nothing (the check's own window was hidden).
+
+**08:04: my word for the morning build (aae92bc8, installer 17933620061) is taken back. KD-478 is S2, not a wrong colour only.**
+- **What:** tone Auto, dark wallpaper, a light window that only reaches behind the dock. The dock turns light, which is right, and all four widgets on the desktop turn with it: dark letters on the dark desktop, until the window goes.
+- **Proof:** lane 3's start check on build A, [52059174273](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52059174273), numbers and pictures looked at by me. Before, with the window, after: song 12.8 / 3.3 / 12.8, Focus 13.7 / 1.0 / 13.7, clock 15.9 / 1.3 / 15.9, Memory 16.5 / 1.0 / 16.5. Seen in one run.
+- **On aae92bc8:** by the code the same (the dock's tone is given to its window, and the widgets' page follows it). Not run there. A tone picked by hand avoids it, as the dock then doesn't turn.
+- **Mend:** 2ffcba31, read by me, not run on Windows. A small build is asked for: aae92bc8 with only this mend, then start check with tones and widgets, both taskbar jobs, then my word.
+- **The other way round** (light wallpaper, dark window): NOT JUDGED, the dock didn't turn there.
+- **KD-511, new (lane 2, after tonight, S4 for now):** on Auto the dock stays Light with much glass (72) over a low dark window full of light words instead of turning to Dark. It still reads. Seen once.
+- Edit dock 207 ms, limit 200 (KD-487).
