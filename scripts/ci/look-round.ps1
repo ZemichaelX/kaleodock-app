@@ -1492,6 +1492,8 @@ function Test-SlowPicture {
                     # Later than it waits, its look has to change once.
                     if ($late -lt 5000) { Write-FirstLook $name $is.Frames $film.Width (Get-DockPlaces $top $film.Height $cuts) }
                     Write-StartTexts $name $is.Frames $gone @(Get-DockLines) "$name-without" $wide $top
+                    Save-Picture "$name-after-2"
+                    Write-StartIsland $name @("$name-after", "$name-after-2")
                 } catch { Write-NotJudged "SLOW PICTURE ${name}: $_ (KD-561)" }
                 finally { if ($film) { $film.Dispose() }; Reset-Dock }
             }
@@ -2584,6 +2586,16 @@ function Write-Smudges([string]$Name, $Places, [string]$Picture) {
     $line = "PATCH ${Name}: beside each sign against the bar above and below it: $($said -join ', ') to 1 (at most 1.3)"
     if ($most -gt 1.3) { Write-Wrong "$line (KD-563)" } else { Write-Host "  $line" }
 }
+# KD-571: the Island after a start, its song and artist in each picture given.
+# One start of 28 left them pale on a light page for good, and the artist
+# couldn't be found at all, which is as red as one that is faint.
+function Write-StartIsland([string]$Name, [string[]]$Pictures) {
+    try {
+        $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text')
+        Save-Without "$Name-no-island" @('Kaleo Dock Island')
+        foreach ($picture in $Pictures) { Write-Faces "$picture, the Island (KD-571)" $faces $picture "$Name-no-island" -EveryOne }
+    } catch { Write-NotJudged "the Island after ${Name}: $_ (KD-571)" }
+}
 function Test-DockInk([string]$Name, [string]$Tone, [string]$Over = "the $Tone window") {
     $texts = @(Get-DockTexts)
     Save-Picture "$Name-ink"
@@ -2773,7 +2785,7 @@ function Write-StepReads($Texts) {
         Write-Reads $name $Texts $name "$name-without" 'the launch table' -Twice
     } catch { Write-NotJudged "$script:state, the texts: $_" }
 }
-function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [switch]$NoVerdict) {
+function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [switch]$NoVerdict, [switch]$EveryOne) {
     if (-not @($Faces).Count) { Write-NotJudged "FACES ${Name}: it tells Windows of no text"; return }
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $there = Get-Whole $With
@@ -2830,6 +2842,7 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     $texts = @($reads | Where-Object Kind -eq 'Text')
     $said = "${Name}: $($reads.Count) texts, the lowest $(& $say @($reads | Sort-Object Contrast | Select-Object -First 3))"
     if (-not $reads.Count) { Write-NotJudged "FACES ${Name}: none of its $(@($Faces).Count) texts stands out from what is behind it" }
+    elseif ($EveryOne -and $unseen.Count) { Write-Wrong "FACES ${Name}: $($unseen -join ', ') can't be told from what is behind it; the others: $(& $say $reads) to 1" }
     elseif ($NoVerdict) { Write-Host "  FACES $said (no blur here, a number and no verdict)" }
     elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
     else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
@@ -5725,6 +5738,7 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
                     # The film holds each frame against the last: that one has to be right.
                     $stays = Test-DockInk $name $plan.Name
+                    Write-StartIsland $name @("$name-after", "$name-ink")
                     if (-not $faults.Count -and $stays) { Write-Host "  FIRST INK ${name}: from the time's first letters on the dock keeps its tone"; $right++ }
                 } catch { Write-NotJudged "${name}: $_" }
                 finally {
