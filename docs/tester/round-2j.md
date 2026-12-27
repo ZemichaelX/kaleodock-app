@@ -2572,3 +2572,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-557's film runs on the old build first, as the "before" (52110334268).
 
 **15:47: KD-550 read** (lane-2/icons-first fe1ea472, on KD-561): the dock's own icons are read at the ordinary priority, and the dock comes with them, once they can be drawn, a second at most; Windows' taskbar is there until then. Right as read, for the 28th's head once lane 2's full check is green. Could make worse: the dock may come a little later on a slow PC; measured against the starts of today. Lane 2's full check on KD-563 is green.
+
+**15:51: KD-566 judged by its limit: right on test Windows.** On 289b4cc5 (52110817702) every text reads 258 to 328 ms after the window stands still, 4 of 4, limit 500, and none goes back. Red 4 of 4 on a6c0bf9f (52110838644), where the texts never read.
+- **KD-557, the "before" on Windows** (52110334268): 16 of 30 lines red over a window's edge, the third time the same.
+- **KD-568's check** is red for exactly one picture of eight, Alt+Tab over the dark wallpaper.
+- **The In the way check** asks for the new patch rule now (lane 2, d47dce06, read, right).
+- **KD-458** (S3, lane 3, [#535](https://github.com/ZemichaelX/kaleodock-app/pull/535) draft): Alt+Tab leaves out dialogs like System Properties. Last in the row for the 28th, else after launch.
