@@ -5,17 +5,30 @@
     "from": "Moved unchanged from the hand-read design/tokens.json of 2026-12-08 when the Figma export (design-handoff r31) became the source, minus dock.navWidth.flyoutGap, which Figma now has as dock/flyout-gap."
   },
   "marksOnLight": {
-    "_note": "What accent/mark and accent/on-mark are in the light tone, per Scene. Figma has accent/base there, which over a light wallpaper is as faint as 1.1:1 (KD-263). Each is close to its Scene's hue, dark enough for 3:1 as a bar on its track; Focus and Desktop are their accent/chip. Dark enough, Game and Chill were the same red (KD-275), so Game leans to crimson and Chill to clay: any two Scenes are at least 10 apart (CIEDE2000). When Figma has them, take the next export and delete this.",
+    "_note": "What accent/mark and accent/on-mark are in the light tone, per Scene. Figma has accent/base there, which over a light wallpaper is as faint as 1.1:1 (KD-263). Each is close to its Scene's hue, dark enough for 3:1 as a bar on its track; Focus and Desktop are close to their accent/chip. Dark enough, Game and Chill were the same red (KD-275), so Game leans to crimson and Chill to clay: any two Scenes are at least 10 apart (CIEDE2000). Words in the light ink stand on them too, and the screen leaves about 0.76 of their contrast, so each has 6:1 (KD-548). When Figma has them, take the next export and delete this.",
     "on": "#f4f1ea",
     "mark": {
-      "focus": "#1b6a5d",
-      "game": "#bc1424",
-      "stream": "#4b680d",
-      "chill": "#97431a",
-      "night": "#815209",
-      "code": "#5a47cc",
-      "create": "#ab2c60",
-      "desktop": "#2a5bba"
+      "focus": "#1a665a",
+      "game": "#b51322",
+      "stream": "#48630c",
+      "chill": "#96421a",
+      "night": "#805109",
+      "code": "#5845c8",
+      "create": "#a52a5d",
+      "desktop": "#2857b2"
+    }
+  },
+  "tilesOnLight": {
+    "_note": "What accent/tile is in the light tone, per Scene: Figma's accent/chip, a shade darker where its words are in the light ink. They had 4.3 to 4.4 on test Windows, where the screen leaves about 0.76 of their contrast, so each has 6:1 (KD-548). Chill and Code have the dark ink, which keeps more: they are the chip itself. When Figma has them, take the next export and delete this.",
+    "tile": {
+      "focus": "#1a665a",
+      "game": "#a83015",
+      "stream": "#48630c",
+      "chill": "#de6e4f",
+      "night": "#7e520e",
+      "code": "#8d7ef6",
+      "create": "#a42c5e",
+      "desktop": "#2857b2"
     }
   },
   "dock": {

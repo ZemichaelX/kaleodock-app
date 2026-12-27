@@ -322,3 +322,69 @@ fn a_closed_island_reads_as_little_glass_as_it_takes() {
     assert_eq!(look.look.tone, Tone::Light);
     assert!(most(look.look), "{:?}", look.look);
 }
+
+/// The lines of a widget that read on its glass alone get nothing right
+/// behind them (KD-484): each of those does read there, and each that is not
+/// named has one that doesn't in the same place.
+#[test]
+fn a_line_that_reads_on_the_glass_alone_is_left_alone() {
+    let (light, dark) = ([0xdc, 0xe4, 0xe6], [0x1b, 0x23, 0x38]);
+    let area = Rect {
+        left: 600,
+        top: 400,
+        right: 944,
+        bottom: 564,
+    };
+    let surface = Surface {
+        shows: Shows::Widget(WidgetKind::Weather, WidgetSize::M),
+        area,
+    };
+    let on = |ground: &Ground, tone| {
+        let desk = desk(ground, GlassStyle::Clear, tone, "desktop");
+        let look = desk.look(&surface);
+        (look, desk.read_alone(&surface, look))
+    };
+    // Light picked over a dark wallpaper: none of them reads.
+    let (look, alone) = on(&wallpaper(|_, _| dark), ToneChoice::Light);
+    assert!(look.help > 0 && alone.is_empty(), "{look:?} {alone:?}");
+    // A bright strip behind its upper lines: the lower ones need nothing.
+    let half = wallpaper(|_, y| if y < 0.42 { light } else { dark });
+    let (look, alone) = on(&half, ToneChoice::Dark);
+    assert!(look.help > 0 && !alone.is_empty(), "{look:?}");
+    let edge = area.top + 50;
+    assert!(alone.iter().all(|line| line.bottom > edge), "{alone:?}");
+    let lines = surface.lines(1.0);
+    let low = lines.iter().filter(|(_, line)| line.top > edge + 40);
+    assert!(low.clone().count() > 0);
+    for (_, line) in low {
+        assert!(alone.contains(line), "{line:?} in {alone:?}");
+    }
+    // Nobody knows what is behind it, so none is known to read.
+    let blind = Desk {
+        ground: None,
+        ..desk(&half, GlassStyle::Clear, ToneChoice::Dark, "desktop")
+    };
+    let look = blind.look(&surface);
+    assert!(blind.read_alone(&surface, look).is_empty());
+}
+
+/// As much as is asked for has to fit in what is drawn: the page puts 1.18
+/// times the help there, since a soft patch is thinner at its rim (KD-484,
+/// `src/styles/legible.css`).
+#[test]
+fn the_page_can_draw_all_the_help_there_is() {
+    for colour in colours() {
+        let ground = wallpaper(move |_, _| colour);
+        for tone in TONES {
+            let desk = desk(&ground, GlassStyle::Clear, tone, "desktop");
+            for kind in [WidgetKind::Weather, WidgetKind::NextEvent] {
+                let look = desk.look(&Surface {
+                    shows: Shows::Widget(kind, WidgetSize::M),
+                    area: places(WidgetSize::M)[1],
+                });
+                let drawn = f64::from(look.help) * 1.18 + 1.0;
+                assert!(drawn <= 100.0, "{tone:?} on {colour:?}: {look:?}");
+            }
+        }
+    }
+}

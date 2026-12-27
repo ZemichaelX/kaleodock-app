@@ -51,9 +51,17 @@ export interface PreviewTrigger {
   enterSearch: (slot: Element) => void;
   /** The pointer arrived on "More apps": its tooltip after a rest. */
   enterMore: (slot: Element) => void;
-  /** The pointer left the slot (the core waits a moment before closing previews). */
-  leave: () => void;
-  /** A menu, a drag, or the pointer off the dock: no previews or tooltip now. */
+  /**
+   * Whether an icon that slid under the still pointer may tell of itself:
+   * not after a press or whatever it opened, until the pointer arrives
+   * somewhere by itself.
+   */
+  slides: () => boolean;
+  /** The pointer left `slot` (the core waits a moment before closing previews). */
+  leave: (slot: Element) => void;
+  /** The pointer left the apps: no previews or tooltip now. */
+  away: () => void;
+  /** A menu or a drag: the same. */
   dismiss: () => void;
   /** A press on the dock: the tooltip goes. Previews are the click's to decide. */
   pressed: () => void;
@@ -82,6 +90,10 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
   const timer = useRef<number | undefined>(undefined);
   const open = useRef(false);
   const tipAsked = useRef(false);
+  /** The slot the pointer is on. */
+  const over = useRef<Element | null>(null);
+  /** A press or a menu came since the pointer arrived there. */
+  const used = useRef(false);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -95,6 +107,14 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         timer.current = undefined;
         then();
       }, ms);
+    };
+    // Whether the pointer has only now come to `slot`: magnify may have told
+    // of it before the browser does (KD-519).
+    const arrives = (slot: Element) => {
+      const news = over.current !== slot;
+      over.current = slot;
+      used.current = false;
+      return news;
     };
     const cancel = () => {
       window.clearTimeout(timer.current);
@@ -120,6 +140,8 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     // with several windows) that this never saw; the core ignores it when
     // none show. Never sent for a click itself (see `clicked`).
     const dismiss = () => {
+      over.current = null;
+      used.current = true;
       cancel();
       hideTip();
       open.current = false;
@@ -127,6 +149,7 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     };
     return {
       enter: (app, slot) => {
+        if (!arrives(slot)) return;
         cancel();
         hideTip();
         if (app.windows.length === 0) {
@@ -142,18 +165,21 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         }
       },
       enterStart: (slot) => {
+        if (!arrives(slot)) return;
         cancel();
         hideTip();
         void core.hidePreview();
         tipLater(START_TOOLTIP_KEY, slot);
       },
       enterSearch: (slot) => {
+        if (!arrives(slot)) return;
         cancel();
         hideTip();
         void core.hidePreview();
         tipLater(SEARCH_TOOLTIP_KEY, slot);
       },
       enterMore: (slot) => {
+        if (!arrives(slot)) return;
         cancel();
         hideTip();
         void core.hidePreview();
@@ -161,17 +187,27 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
       },
       // The core closes them soon, unless the pointer reaches them or
       // another app first; moving to another app keeps switching at once.
-      leave: () => {
+      leave: (slot) => {
+        // Of one that slid away from under the pointer: it is on the next.
+        if (over.current !== slot) return;
+        over.current = null;
         cancel();
         hideTip();
         void core.hidePreview();
       },
+      slides: () => !used.current,
+      away: () => {
+        dismiss();
+        used.current = false;
+      },
       dismiss,
       pressed: () => {
+        used.current = true;
         cancel();
         hideTip();
       },
       clicked: (app, slot) => {
+        used.current = true;
         cancel();
         hideTip();
         open.current = false;

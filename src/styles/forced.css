@@ -233,6 +233,11 @@
     box-shadow: 0 0 0 2px var(--hc-ground) !important;
   }
 
+  /* The hours one works in: the lighter half of the pick has 2.7:1 on Desert. */
+  .kl-hours > span[data-state="work"] {
+    background: color-mix(in srgb, var(--hc-pick) 65%, var(--hc-ground)) !important;
+  }
+
   /* Off, over, or of another month: as Windows shows what is off. */
   .cf-grid td[data-outside] .cf-day,
   .kd-date-cell[data-outside],
@@ -275,6 +280,11 @@
   /* An icon's lighter half, and the battery's wave. */
   .kd-icon path[opacity] {
     opacity: 0.7 !important;
+  }
+
+  /* Off has a fainter colour, so that half needs more of it. */
+  :is(button, [role]):is(:disabled, [aria-disabled="true"]) .kd-icon path[opacity] {
+    opacity: 0.85 !important;
   }
 
   .kd-batt-wave {

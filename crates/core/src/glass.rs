@@ -10,10 +10,15 @@
 //! wallpaper, so a still picture of it, already blurred, looks the same as a
 //! live blur and costs nothing while idle.
 
+pub mod beside;
 pub mod black;
 pub mod blur;
+pub mod comes;
+pub mod made;
 pub mod names;
+pub mod pill;
 mod readable;
+pub mod stands;
 #[rustfmt::skip] // As scripts/readable.mjs writes it.
 mod texts;
 
@@ -27,8 +32,9 @@ use crate::tokens::{
 };
 use crate::tone::{Linear, Placement, Reason, Tone, average, coverage, pick_on, with_background};
 pub use readable::{
-    Asker, Behind, DESKTOP_MOST, DESKTOP_OPEN_MOST, Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone,
-    Looks, PopupLook, Shows, Surface, TextLook, Under, Well, desktop_look, fine_size, popup_look,
+    Asker, Asks, Behind, DESKTOP_MOST, DESKTOP_OPEN_MOST, Desk, FaintOn, GLYPH_CONTRAST, Ground,
+    InTone, Looks, OVER_PICTURE, Patch, PatchKind, PatchUnder, PopupLook, STEPS, Shows, Surface,
+    TextLook, Under, Well, desktop_look, fine_size, popup_look, popup_look_drawn, right_behind,
     text_look, together,
 };
 

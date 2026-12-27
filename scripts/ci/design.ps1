@@ -77,6 +77,7 @@ public struct Box { public int Left, Top, Right, Bottom; }
 
 Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs')
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Letters.cs'), (Join-Path $PSScriptRoot 'IslandLooks.cs')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-design'
@@ -896,6 +897,65 @@ function Assert-InkContrast([string]$Tone, [object[]]$Points, [string]$What) {
     }
 }
 
+# What the closed Island's letters read in a picture of the screen
+# (Letters.cs): 4.5:1 against the pixels right around them, and what lies
+# behind them there standing out by no more than 1.3, KD Tester's limit: a
+# word of a widget under them has good contrast and still runs through them
+# (KD-497).
+function Assert-Letters([double]$Contrast, [double]$Clutter, [string]$What) {
+    Assert ($Contrast -ge 4.5) "$What`: its letters at $([math]::Round($Contrast, 2)):1 on the screen"
+    Assert ($Clutter -le 1.3) "$What`: what lies behind its letters stands out by $([math]::Round($Clutter, 2)) (1.3 at most)"
+}
+function Assert-IslandLetters([string]$What) {
+    $now = [KaleoCi.IslandLooks]::Now()
+    if ($now.Letters -gt 0) { Assert-Letters $now.Letters $now.Clutter "$script:prefix $What" }
+    else { Assert $false "$script:prefix $What`: its letters could not be read, $($now.Why)" }
+}
+
+# The Island's looks that help their letters, each kind once: what the log
+# counts there is the glass alone, so a picture judges them (IslandLooks.cs).
+# One that no picture caught is NOT JUDGED, and that is red.
+function Assert-IslandLooks([string[]]$Lines, [object[]]$Seen, [string]$Failed) {
+    Assert (-not $Failed) "the Island's looks were followed to the end$(if ($Failed) { ": $Failed" })"
+    $by = @{}
+    foreach ($look in $Seen) { $by[$look.Line] = $look }
+    $kinds = [ordered]@{}
+    foreach ($line in ($Lines | ForEach-Object { $_.Trim() } | Select-Object -Unique)) {
+        if ($line -notmatch 'tone=(\w+) guard=\w+ worst=([\d.]+) percent=(\d+) help=(\d+)') { continue }
+        $look = $by[$line]
+        $kind = "the Island, $($Matches[1]), $($Matches[3]) % glass, help $($Matches[4]) (the glass alone $([math]::Round([double]$Matches[2], 2)):1), over $(if ($look) { "$($look.Behind), at $($look.Scale)%" } else { 'what is not known' })"
+        if (-not $kinds.Contains($kind)) { $kinds[$kind] = [Collections.Generic.List[object]]::new() }
+        $kinds[$kind].Add($look)
+    }
+    Write-Host "The Island's looks with help for their letters: $($kinds.Count) kinds"
+    $number = 0
+    foreach ($kind in $kinds.Keys) {
+        $number++
+        $looks = $kinds[$kind]
+        $read = @($looks | Where-Object { $_ -and $_.Letters -gt 0 } | Sort-Object Letters)
+        $what = "$number. $kind, seen $($looks.Count) x, read $($read.Count) x"
+        if ($read.Count) {
+            Assert-Letters $read[0].Letters ($read | Measure-Object Clutter -Maximum).Maximum $what
+        } else {
+            $why = @($looks | ForEach-Object { if ($_) { $_.Why } else { 'the log had it, the watch did not' } } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Count) x $($_.Name)" }) -join '; '
+            Write-NotJudged "KD-443, lane 4, the next Design run: $what ($why)"
+            Assert $false "$what`: NOT JUDGED is red"
+        }
+        $shown = @($read) + @($looks | Where-Object { $_ -and $_.Picture }) | Select-Object -First 1
+        if ($shown) { Save-Look $shown ('island-look-{0:d2}' -f $number) }
+    }
+}
+# A look's picture as a shot of this run.
+function Save-Look($Look, [string]$Name) {
+    $bitmap = New-Object Drawing.Bitmap $Look.Width, $Look.Height, ([Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    $data = $bitmap.LockBits((New-Object Drawing.Rectangle 0, 0, $Look.Width, $Look.Height), [Drawing.Imaging.ImageLockMode]::WriteOnly, $bitmap.PixelFormat)
+    [Runtime.InteropServices.Marshal]::Copy($Look.Picture, 0, $data.Scan0, $Look.Picture.Length)
+    $bitmap.UnlockBits($data)
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  shot $Name ($($Look.Width) x $($Look.Height))"
+}
+
 # Stopped and gone, so the next backdrop's window is the one found.
 function Stop-Backdrop($Process) {
     $Process | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -1522,8 +1582,14 @@ function Test-BlackBlurSwitcher {
 # Light with a dark wallpaper and in Windows Dark with a light one, the
 # Island shows Do Not Disturb over a white window and then over a black
 # one. Each time the core's log says which tone it picked and the least
-# contrast its ink keeps, and the shot is measured too. Windows' blur is
-# off for these (KALEO_BLUR), as for the popups.
+# contrast its ink keeps, and the shot is measured too: the glass, and the
+# letters on it. Windows' blur is off for these (KALEO_BLUR), as for the
+# popups.
+#
+# Twice: over a window without a taskbar button (backdrop.ps1), as an Open
+# or a Save dialog is, and over an ordinary one with a button
+# (ColourWindow.ps1). The app looks for what lies behind it among windows
+# with a button, so the two are not the same to it (KD-496).
 function Test-IslandTone {
     if (-not $BenchDir) { Write-Host '== Island tone: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -1540,6 +1606,39 @@ function Test-IslandTone {
             try { $script:islandCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
         } | Out-Null
         try { [void]$script:islandCue.Set() } finally { $script:islandCue.Dispose() }
+    }
+    $kinds = @(
+        @{ Title = 'Kaleo CI backdrop'; Words = 'a {0} window'; Shot = '' }
+        @{ Title = 'Kaleo CI window'; Words = 'an ordinary {0} window'; Shot = '-ordinary' }
+    )
+    # The ordinary one keeps its title bar above the screen's edge, so one
+    # colour lies under the whole Island, and ends above the dock.
+    $open = {
+        param([string]$Colour, $Under)
+        if ($Under.Title -eq 'Kaleo CI backdrop') {
+            $process = Start-Backdrop $Colour
+        } else {
+            $area = Get-MonitorRect (Get-DockHwnd)
+            $box = "$($area.Left),$($area.Top - 60),$($area.Right - $area.Left),$([int](($area.Bottom - $area.Top) * 0.7) + 60)"
+            $process = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour, '-Box', $box
+            Wait-Until -TimeoutMs 20000 -What "the ordinary window $Colour" -Condition {
+                $there = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window')
+                $there -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($there)
+            } | Out-Null
+        }
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, $Under.Title))
+        $process
+    }
+    # The Island says which app was opened, for 2.5 s: over before a case
+    # asks for Do Not Disturb. A window without a button is no app to it.
+    $quiet = {
+        param($Under)
+        if ($Under.Title -eq 'Kaleo CI backdrop') { return }
+        Start-Sleep -Milliseconds 4500
+        Wait-Until -TimeoutMs 10000 -What 'the Island done with the opened app' -Condition {
+            $there = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+            $there -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($there)
+        } | Out-Null
     }
     $modes = @(
         @{ Windows = 'light'; Wallpaper = 'dark'; Letter = 'a' }
@@ -1558,67 +1657,74 @@ function Test-IslandTone {
             # about the Island's tone, and the runner's service can leave a
             # switch unanswered for minutes.
             Wait-Until -TimeoutMs 120000 -What "Kaleo's own quiet ready" -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
-            foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
-                $backdrop = Start-Backdrop $step.Colour
-                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-                Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
-                Start-Sleep -Milliseconds 800
-                # Shown with the window already there: read before it shows.
-                $since = Get-LogLength
-                & $cue 'KaleoBench.QuietAuto.On'
-                $islandHwnd = [IntPtr]::Zero
-                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition {
-                    $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
-                    $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd)
-                } | Out-Null
-                Wait-Until -TimeoutMs 10000 -What 'the Island at rest' -Condition { (Read-LogSince $since) -match 'island: surface spans=' } | Out-Null
-                Start-Sleep -Milliseconds 900
-                $what = "over a $($step.Kind) window"
-                $look = Get-PopupLook $since 'island'
-                Assert ($null -ne $look) "$script:prefix $what`: the Island logged its look"
-                $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: surface spans=' })[-1]
-                if ($look -and "$line" -match 'spans=\[\((-?\d+), (-?\d+)\)\] top=(-?\d+) bottom=(-?\d+)') {
-                    $left = [int]$Matches[1]; $right = [int]$Matches[2]; $top = [int]$Matches[3]; $bottom = [int]$Matches[4]
-                    Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the Island is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
-                    Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
-                    Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
-                    # On the glass, clear of the icon and the words: just
-                    # inside the left end at mid-height, and just above the
-                    # bottom edge at the middle.
-                    $midY = [int](($top + $bottom) / 2)
-                    Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $bottom - 5 }) "the Island $what"
-                    Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)"
-                } else {
-                    Assert $false "$script:prefix $what`: the Island's surface in the log"
+            foreach ($under in $kinds) {
+                foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
+                    $backdrop = & $open $step.Colour $under
+                    & $quiet $under
+                    Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+                    Start-Sleep -Milliseconds 800
+                    # Shown with the window already there: read before it shows.
+                    $since = Get-LogLength
+                    & $cue 'KaleoBench.QuietAuto.On'
+                    $islandHwnd = [IntPtr]::Zero
+                    Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition {
+                        $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                        $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd)
+                    } | Out-Null
+                    Wait-Until -TimeoutMs 10000 -What 'the Island at rest' -Condition { (Read-LogSince $since) -match 'island: surface spans=' } | Out-Null
+                    Start-Sleep -Milliseconds 900
+                    $what = "over $($under.Words -f $step.Kind)"
+                    $look = Get-PopupLook $since 'island'
+                    Assert ($null -ne $look) "$script:prefix $what`: the Island logged its look"
+                    $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: surface spans=' })[-1]
+                    if ($look -and "$line" -match 'spans=\[\((-?\d+), (-?\d+)\)\] top=(-?\d+) bottom=(-?\d+)') {
+                        $left = [int]$Matches[1]; $right = [int]$Matches[2]; $top = [int]$Matches[3]; $bottom = [int]$Matches[4]
+                        Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the Island is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
+                        Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
+                        Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
+                        # On the glass, clear of the icon and the words: just
+                        # inside the left end at mid-height, and just above the
+                        # bottom edge at the middle.
+                        $midY = [int](($top + $bottom) / 2)
+                        Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $bottom - 5 }) "the Island $what"
+                        Assert-IslandLetters "the Island $what"
+                        Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)$($under.Shot)"
+                    } else {
+                        Assert $false "$script:prefix $what`: the Island's surface in the log"
+                    }
+                    # Away again, so the next window is there before it shows.
+                    & $cue 'KaleoBench.QuietAuto.Off'
+                    Wait-Until -TimeoutMs 15000 -What 'the Island hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+                    Stop-Backdrop $backdrop
+                    $backdrop = $null
                 }
-                # Away again, so the next window is there before it shows.
+                # And while it shows: the white window under it goes and a
+                # black one comes, and the Island turns Dark without being
+                # hidden and shown again.
+                $backdrop = & $open '#FFFFFF' $under
+                & $quiet $under
+                Start-Sleep -Milliseconds 800
+                & $cue 'KaleoBench.QuietAuto.On'
+                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+                Start-Sleep -Milliseconds 1500
+                $since = Get-LogLength
+                Stop-Backdrop $backdrop
+                $backdrop = & $open '#000000' $under
+                try {
+                    Wait-Until -TimeoutMs 8000 -What 'the Island told of a new look' -Condition { (Read-LogSince $since) -match 'island: look dark=true' } | Out-Null
+                } catch { Write-Host "  $($_.Exception.Message)" }
+                Start-Sleep -Milliseconds 1200
+                $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: look' })
+                Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix $($under.Words -f 'black') came under the Island while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no look was told' }))"
+                Assert ([KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and (Read-LogSince $since) -notmatch 'island: hidden') "$script:prefix the Island stayed on screen while its tone changed ($($under.Words -f 'black'))"
+                $island = Get-WindowRect $script:islandHwnd
+                Save-Region $island.Left $island.Top $island.Right ($island.Top + 140) "$script:prefix-a-black-window-came-under$($under.Shot)"
+                # Away again, for the next kind of window.
                 & $cue 'KaleoBench.QuietAuto.Off'
                 Wait-Until -TimeoutMs 15000 -What 'the Island hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
                 Stop-Backdrop $backdrop
                 $backdrop = $null
             }
-            # And while it shows: the white window under it goes and a
-            # black one comes, and the Island turns Dark without being
-            # hidden and shown again.
-            $backdrop = Start-Backdrop '#FFFFFF'
-            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-            Start-Sleep -Milliseconds 800
-            & $cue 'KaleoBench.QuietAuto.On'
-            Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
-            Start-Sleep -Milliseconds 1500
-            $since = Get-LogLength
-            Stop-Backdrop $backdrop
-            $backdrop = Start-Backdrop '#000000'
-            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-            try {
-                Wait-Until -TimeoutMs 8000 -What 'the Island told of a new look' -Condition { (Read-LogSince $since) -match 'island: look dark=true' } | Out-Null
-            } catch { Write-Host "  $($_.Exception.Message)" }
-            Start-Sleep -Milliseconds 1200
-            $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: look' })
-            Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix a black window came under the Island while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no look was told' }))"
-            Assert ([KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and (Read-LogSince $since) -notmatch 'island: hidden') "$script:prefix the Island stayed on screen while its tone changed"
-            $island = Get-WindowRect $script:islandHwnd
-            Save-Region $island.Left $island.Top $island.Right ($island.Top + 140) "$script:prefix-a-black-window-came-under"
         } catch {
             Assert $false "$script:prefix`: $($_.Exception.Message)"
             (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'island|quiet|popup tone|WARN|ERROR' } | Select-Object -Last 60 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
@@ -2028,8 +2134,8 @@ function Test-EnergySaver {
 }
 
 # Kaleo's own tone in settings.json, for a dock not yet started. With `auto`,
-# as shipped, Settings takes its tone from what is behind it as it opens,
-# whatever Windows' theme: Dark over black, Light over white.
+# as shipped, Settings has the wallpaper's tone, whatever Windows' theme and
+# whatever window is behind it (KD-449).
 function Set-KaleoTone([ValidateSet('auto', 'light', 'dark')][string]$Tone) {
     $file = Join-Path $script:DataDir 'settings.json'
     $settings = Get-Content $file -Raw | ConvertFrom-Json
@@ -2049,7 +2155,7 @@ function Assert-SettingsTone([long]$Since, [string]$Tone) {
 # effects off and with energy saver on, and is glass again after each. Its
 # own stylesheet once kept it see-through. In Light it stands over black and
 # in Dark over white, so glass and solid are far apart; Kaleo's tone is set
-# for that, since Auto would pick the other one.
+# for that.
 function Test-SettingsSolid {
     Write-Host '== Settings while transparency effects are off, and with energy saver on (KD-372)'
     Set-DisplayScale 100
@@ -3219,6 +3325,14 @@ function Test-Widgets {
                                 Assert ([Math]::Abs($middle - [int](($screen.Left + $screen.Right) / 2)) -le 2) "$script:prefix the Island centred on the screen (middle $middle)"
                                 Start-Sleep -Milliseconds 700
                                 Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-timer"
+                                # The S stopwatch lies under it, and its name
+                                # ran through the second line (KD-497): it is
+                                # covered right behind the Island's words, and
+                                # the glass beside them stays clear.
+                                $told = @((Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'island: look' })[-1]
+                                Assert ("$told" -match ' names=true') "$script:prefix a widget's text under the Island is covered behind its words ($("$told".Trim()))"
+                                Assert ("$told" -match 'guard=([0-9]|[12][0-9]|30) ') "$script:prefix over the widget the Island's glass stays clear, 30 % at most"
+                                Assert-IslandLetters "the Island over the widgets, timer"
                                 # It is drawn, not an empty window: the pill's
                                 # middle (where the time is) differs from the
                                 # same pixels once the Island has closed.
@@ -3256,6 +3370,7 @@ function Test-Widgets {
                                     } | Out-Null
                                     Start-Sleep -Milliseconds 500
                                     Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-launched"
+                                    Assert-IslandLetters "the Island over the widgets, launched"
                                     Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
                                 } finally {
                                     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -3334,6 +3449,7 @@ function Test-Widgets {
                                 Start-Sleep -Milliseconds 700
                                 $island = Get-WindowRect $script:islandHwnd
                                 Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-next-event"
+                                Assert-IslandLetters "the Island over the widgets, next event"
                                 # Remove forgets the link and the Island closes.
                                 & $press 'Next event. Change the calendar link'
                                 Wait-Until -TimeoutMs 5000 -What 'the link form' -Condition { (& $named 'Remove').Count -eq 1 } | Out-Null
@@ -5320,6 +5436,7 @@ function Save-Looks {
     }
     $script:looksAt = $now
 }
+[KaleoCi.IslandLooks]::Start($script:LogFile, $logStart)
 # Shot as on a real PC: animation effects on, so the dock magnifies (the
 # runner has them off, which the dock follows as reduced motion).
 $animationWas = Get-AnimationEffects
@@ -5546,10 +5663,14 @@ try {
     Test-TextSize
     Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
-    # what it read behind it.
+    # what it read behind it. An Island that helps its letters is judged by
+    # what they read on the screen.
     $looks = $script:looks
+    $helped = 'what="?island.* help=[1-9]'
     Write-Host "Popup looks picked: $(@($looks).Count)"
+    Assert-IslandLooks @($looks | Where-Object { $_ -match $helped }) ([KaleoCi.IslandLooks]::Stop()) ([KaleoCi.IslandLooks]::Failed)
     foreach ($line in $looks) {
+        if ($line -match $helped) { continue }
         if ($line -match 'worst=([\d.]+)') { Assert ([double]$Matches[1] -ge 4.5) "a popup's ink at $($Matches[1]):1 ($($line.Trim()))" }
     }
     Assert (@($looks).Count -gt 0) 'popups logged their looks'

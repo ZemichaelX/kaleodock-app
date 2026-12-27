@@ -935,7 +935,26 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    Windows' app theme.
 5. The tone goes to every web view as its `prefers-color-scheme`
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
-   scheme), so the CSS is unchanged, and to the native shadow.
+   scheme), so the CSS is unchanged. WebView2 keeps that scheme per profile,
+   and all our windows share one: making a window, or telling one, sets it for
+   every page. So it is always the desk's tone. The dock can have the other
+   tone (over a window, or where its texts can't be read in the desk's), and
+   its page is told that by name with its guard (`GlassView::dock_tone`, set
+   as `data-tone` on the page), as the widgets, the Island, the toast and the
+   popups are. Until 27 December the dock had its tone from the scheme too,
+   and the popups' window, made a second after the start, turned the dock's
+   page to the desk's tone; the read of the window behind it then took a dark
+   window for a light one (KD-478).
+
+**A new wallpaper's look is worked out before it is up (KD-444).** Kaleo's
+own picture is read on a thread of its own while Windows puts it up, from
+the copy in the size of the screens (docs/wallpapers.md), and what the texts
+over it are judged on is made there too (`glass::read_ahead`). The moment
+Windows names the picture the tone thread picks the look from that, before
+the journal is written a second time. One line in the log says how long each
+step of a change took, from the click on (`wallpapers: a change, step by
+step`): `steps` until Windows named it, `ink` until our windows had the look.
+It can't see when Windows paints; `scripts/ci/wallpaper.ps1` films that.
 
 **The ink is kept from one start to the next (KD-357).** A run's first read
 of the wallpaper's pixels takes about a second while the web view starts
@@ -962,6 +981,11 @@ can't be read in the desk's.
 - Where no kept ink is likely to hold (a first start, a new wallpaper), the
   thread reads the wallpaper as it starts, before the dock is placed: the
   same work, a little earlier.
+- On a PC that has just got Kaleo that read took 3.4 s, 0.6 s longer than the
+  dock took to be drawn, with dark texts on a dark wallpaper (KD-525). So
+  where nothing is kept the dock starts in the ink of Windows' app theme and
+  in the glass that reads over anything (`Desk::before_a_look`), until its
+  first look. The order of the start is the same.
 - Uninstall deletes `tone.json`, also where the user keeps their settings.
 
 A thread does the reading. It sleeps on a channel and is woken when the dock
@@ -996,15 +1020,50 @@ windows is read on what the screen shows at its place
   `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
   read on the wallpaper alone: the names of the desktop's icons pick no tone
   and add no glass.
+- **Without a slide** (KD-478). As Kaleo starts, the dock is shown over
+  Windows' taskbar, which goes once the dock has drawn. What will be behind it
+  is read before its page draws, right beside the taskbar, the card of a slow
+  start and the dock itself (`glass::comes::beside_what_goes`: the last lines
+  of a window in full size, which ends there), on a thread of its own, so the
+  start doesn't wait for it, and the watch runs from then on. It is read once
+  more as it shows, though Windows tells of nothing: once the taskbar has
+  gone, after Hide goes from Never to another choice, a new size or screen, a
+  full-screen app, the lock screen, a dark display and a page drawn again. On
+  a new edge it is read before it slides in.
+  While its page isn't drawn, an app has the whole screen or the PC is locked
+  no read is waited for.
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of
-  them) says the window behind may have changed. Nothing can be read through
-  the dock then. The same window in the same place: nothing. Another window:
-  the glass that reads over anything, until the next reveal reads again,
-  which with Always can be a while. No window any more: the wallpaper.
+  them) says the window behind may have changed. The same window in the same
+  place changes nothing, and no window any more is the wallpaper again, at
+  once. Another window is read once it has stood still for 0.3 s and nobody
+  holds it (`glass::comes`), and once more 1.2 s later for an app that draws
+  late. The dock is in the picture then, so it is read
+  where the dock draws nothing of its own (`glass::beside`, KD-470): the
+  colours through its glass, in the free margin between its rim and its
+  icons, with what the glass itself adds there taken out again
+  (`glass::made`, the pages' own fill, shade and glow); words around it too.
+  Magnified icons cover a part of that margin, and a slot more to both sides
+  while they grow or go back. What they cover takes the paper of a whole stretch beside
+  them, never the colour of one line of pixels, which may be the coloured edge
+  of a letter; the patches behind the dock's texts take that paper as it is
+  (KD-520). Where they leave nothing free, on a dock of two or three icons, it
+  is read again once they are back (KD-523).
+  From both the place behind the glass is put together and the dock's rule
+  reads that, so the dock looks as it would after a reveal. It doesn't blink,
+  move or leave a screen recording for it. Where nothing can be read it takes
+  the glass that reads over anything. Not found: words that lie only behind
+  the middle of the glass, with none around it, until the next reveal.
   A new wallpaper while it shows: what was read of the bare desktop is
   dropped.
+- **A clear gadget** (KD-496). A window blended pixel by pixel that doesn't
+  fill the screen counts, and Windows doesn't say where it is clear. So what
+  was read is held against the wallpaper, square by square and without the
+  icons' places (`Desk::seen_through`, `beside::Shown::only_wallpaper`): where
+  it is the wallpaper the desktop is bare. Such a window is named together
+  with what is under it (`stands::behind`), so what comes and goes there is
+  still news. Missed: a few words it draws on a wallpaper that is as busy.
 - **Under the desktop** a window is behind nothing. Win+D and the like lift
   the desktop over the windows and leave them where they are, so whoever asks
   what is behind the dock, in its way or under the Island goes through the
@@ -1014,25 +1073,47 @@ windows is read on what the screen shows at its place
   (`win/shell_order.rs`).
 - **Frost** with its picture, and Solid, show nothing through: they stay
   read on the wallpaper they draw.
-- **Never**: nothing is read and nothing watched. Nor while the dock is
-  hidden. Nothing polls.
+- **A page that scrolls** (KD-479) raises no event Windows tells of. With a
+  window behind it the dock looks once a second whether the user did anything
+  since, every five seconds after a minute without input, and only after
+  input reads the colours behind its texts again (`Comes::looks`). That moves
+  the patches' colours and nothing else. Nothing looks over the bare desktop,
+  under a clear gadget or while the dock is hidden.
+  `scripts/ci/dock-behind-cost.ps1` measures it with and without.
+- **Never** (KD-524): Windows keeps the windows in full size clear of the
+  dock, and any other can be dragged under it. The same watch runs, and
+  nothing is read until a window reaches 8 DIP into the glass
+  (`stands::well_within`). One in full size never counts there: at a start it
+  still lies under the dock until the band is granted, and the dock would
+  turn its ink and back. The watch starts once the taskbar has gone.
+- While the dock is hidden nothing is read and nothing watched.
 - Other apps' tray icons are judged on the same ground. `tone.json` keeps
   the dock's ink on the wallpaper, never the one it has over a window.
 
 Where a text needs more than those 30% it gets the rest right behind its
-letters and nowhere else (`TextLook::help`, `data-help`,
-src/styles/legible.css): a soft halo in the glass's own colour, as strong as
-the core works out, with full ink in place of faint ink and the wells in the
-glass's own colour. Where the texts read as they are, as in Auto over a plain
-picture, there is none of it.
+letters and nowhere else (`TextLook::help`, `data-help`), with full ink in
+place of faint ink and the wells in the glass's own colour. Where the texts
+read as they are, as in Auto over a plain picture, there is none of it.
+
+In a widget and in the Island that is a soft patch behind each line
+(`data-patched`, src/glass/patch.ts, KD-484): the glass's own colour, blurred,
+12 px past the letters beside and 8 px above and below. A line that reads on
+the glass alone has none (`Desk::read_alone`, `WidgetLook::alone`), nor has one
+on a ground of its own. A shade in the letters' shape
+used to do this, and it was a quarter of what the core asked for at most: a
+thin letter blurred is next to nothing. So what counts is what the screen
+shows. `scripts/help.mjs` (with `scripts/readable.mjs`) asks for 40% behind
+every text of every widget in a real browser, takes a picture and fails where
+less than that lies beside the letters. The patches are drawn when the look or
+what the surface shows changes, and nothing runs in between. The dock's texts
+have their own (`right_behind`, below), on Auto too.
 
 **A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
 Windows draws the names sharp, and on many PCs nothing blurs them behind
 clear glass. Where one lies behind a text, what is right behind the text
-covers it (`dockBacked`, `WidgetLook::backed`, `data-backed`): 95% of the
+covers it (`WidgetLook::backed`, `data-backed`): 95% of the
 glass's own colour, so the name stands out by 1.3:1 at most and full ink
-reads. In the dock any icon behind its glass covers under every tile, each in
-its own shape, the clock's too, so none stands out; on a widget an icon behind
+reads. On a widget an icon behind
 one of its lines gives one plain rounded box behind each block of what it
 draws, 9 px past it beside and 6 px above and below, and boxes that touch are
 one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
@@ -1044,6 +1125,56 @@ icon is behind the pill, open where one is behind the place it opens to, both
 known before it opens. Its panel's cards and tiles are no glass and need none.
 The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
+
+**What lies behind the dock's texts** (KD-479, KD-499,
+`Desk::dock_patches`, src/dock/patches.ts). Each text and sign can have a soft
+patch right behind it, in the colour the bar shows at that very place, so what
+is behind is covered and the patch isn't seen. The page says where its texts
+are (`report_dock_texts`), the core which have one. Two things keep a wrong
+patch off the bar: each message says which tone it is for, and the page draws
+it only while the dock is in that one (KD-478); and each has a number that
+counts up, so an answer that comes late never puts old colours back over an
+event that was newer (KD-514). Which text has one:
+
+- Over a window all of them, in the same turn, and none once it is gone.
+- On the bare desktop only the text that lies on an icon. Over the icon's
+  name the patch is whole and reaches past the text as far as the bar goes, so
+  no line is cut through its letters. Over its picture there is one only
+  where the text would have under 4.5:1 (a sign 3:1) without, and then of 60%
+  (`OVER_PICTURE`): a picture has no words to hide. What the picture shows is
+  read off the screen before the dock comes in, with the rest of that strip;
+  the darkest and the brightest of it under the text decide, once for each
+  icon, wallpaper, tone and place. Until it was read there is a patch: to
+  read comes first. Start has none over a picture, it is one.
+- On bare glass only in a tone the user picked (Light, Dark or Windows'),
+  which can go against the wallpaper (KD-484). Clear stays at 30% there, and a
+  text that has under 4.5:1 on it (a sign 3:1) can't be helped unseen. So it
+  stands on a tile as the widgets have, in the same glass with the same rim:
+  search on a round one, the tray from the arrow to the clock on one pill, or
+  each on its own where the tray shows tiles anyway. As soon as one text of the
+  tray needs it, all of it has it. Pill and tiles are denser by the same
+  percent, what the one needs that needs most and no more; a tone in which all
+  read has none. `glass::right_behind` says how much; the shade around the
+  letters isn't counted and goes where the tile is. Thin letters measure
+  fainter than their ink, the more so the fewer pixels they have, so size S
+  and a screen at 100% get a little more, and dark letters more than light
+  ones. A name under the pill is covered in
+  the bar's plain colour, so that its patch can't be told from the pill.
+- Behind solid glass and Frost's picture none. The bar's own glass, tone and
+  guard are the same with and without.
+
+The colour is the glass's fill over what is there, in five steps along the
+text: over a wallpaper the average, over a window the middle one, its paper
+and not its letters. Where the ink wouldn't have 6:1 on it, it goes towards
+glass/guard's colour until it has. Start has no letters, so its patch always
+keeps the bar's colour.
+
+A window that is scrolled tells nobody. While one is behind the dock, Kaleo
+asks Windows once a second whether there was any input since the last read
+(`GetLastInputInfo`; every 5 s after a minute without), and only then copies
+the strip again (`Comes::looks`). That moves the patches' colours alone, from
+one to the next in 240 ms. A film that plays there without any input isn't
+followed.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,
 `IFolderView`): places only, never a name, on a thread of its own with 1 s at
@@ -1091,7 +1222,8 @@ from what is behind it: that tone was picked for what shows through). Popups hav
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one
-they get.
+they get. On Auto, Settings has the wallpaper's tone like the widgets,
+whatever window is behind it, and follows a Scene while it is open.
 
 **On the desktop, Clear is clear** (KD-443). With no window behind it, a
 surface in Clear or Prism (the dock, a widget, the closed Island) never
@@ -1296,6 +1428,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after. Whether an app has the screen is Windows' own word or the dock's look at the windows. Windows' "busy" is also said of much that is no full-screen app, and the dock, the Island and the Scenes' keys went away for it: a clear window over the whole screen, clicks through it or not (a recorder's, NVIDIA's, KD-333; Snipping Tool's as it picks or records, KD-405), any tool window there, whatever it is drawn on, an ordinary maximised window once the dock hides by itself and keeps no room, and the bare desktop in front (KD-405). So busy counts only while a solid window that isn't an ordinary maximised one is the first solid one to fill a screen, and no ordinary window of another program is in front there. With nothing filling a screen it counts only with several screens (KD-274) and never with the desktop in front (`kaleo_core::cover::shell_says_fullscreen`). A Direct3D full screen and a presentation always count. With a clear, click-through overlay over a screen Windows sends no notice for a full-screen app that starts under it (run 51793807572, where Windows' own word was not even "busy"). So while such an overlay fills a screen and no app has it by Windows' word, the dock guards: it looks at each change of the window in front, and at a move of that window that makes it cover its screen, steps back at once, and after the app has gone guards again, also where Windows itself says that the app closed. The guard ends at the first look after the overlay has gone. An overlay that starts after the dock is seen as Windows tells of a shown window. Each look asks Windows' word on a thread of its own, one at a time, and a look that Windows' notice overtook is not taken (KD-346). A look that comes back while the dock is busy is freed all the same and made again, so the dock never stops looking (KD-353). No timer. |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
 | `WM_WINDOWPOSCHANGED` that left the dock out of the topmost windows; `EVENT_SYSTEM_FOREGROUND` | dock window subclass; window tracker | The dock takes its place on top back and reads whether it got it (KD-405, `kaleo_core::on_top`), as it does each time it is placed, comes in from hiding or comes back from a full-screen app. Not while an app has the whole screen, and never against another topmost window. Taken away more than 10 times in 5 s, it is left alone for 30 s; a reveal sets it all the same. Kaleo's own open menu or panel stays over the dock |
+| `EVENT_OBJECT_LOCATIONCHANGE` of the pointer (`OBJID_CURSOR`) | a thread of its own, asleep; hooked only while the dock is hidden | The pointer is on the hidden dock's strip and Windows finds the dock there, no button held: the wait at the edge begins, as when the page says that the pointer has come. The page can miss a pointer that jumps there and lies still, and then neither the dock nor the taskbar would come (KD-473, `kaleo_core::win::edge_pointer`). It looks once as the strip is there too, for a pointer that got there first. Coming out this way, the dock looks after 300 ms, and again each 300 ms while the pointer is on it, whether it may hide, until the page says that the pointer is there |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`). The hook hears only shows after it is on, so as it goes on, and at each later settle of a taskbar change, the dock looks once whether the taskbar is up and hides it if so (not while the dock holds it up or a pause runs). The INFO line can't tell such a show from the dock's own hide still on its way to Explorer, and says so. The hook stays on while it watches the same taskbar of the same Explorer, so no show falls between taking it off and putting it on (KD-399) |
 | Another window in front, minimised, restored or cloaked; the one over the desktop (or in front) moves, hides or closes | the `cover` thread, only while widgets are on the desktop | Looks whether an opaque app window hides the widgets' whole area (`kaleo_core::cover`). Cloaked windows, tool windows, see-through ones (overlays) and topmost ones that aren't a full-screen game don't count. If so, or if the session is locked or the screen off, the widgets' page is told it is hidden (the controller's `IsVisible`), so its clocks and readings stop; it is told otherwise as soon as they can be seen. Covering waits 500 ms for the windows to settle, uncovering doesn't. What rings or reminds is kept in the core and goes on |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |

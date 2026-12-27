@@ -75,6 +75,11 @@ recorder's say, the hidden dock keeps its edge on top of it, so it still
 comes in there; a dock that is shown stays where it is, so a screenshot
 being picked isn't disturbed.
 
+A pointer that is thrown to the edge and then lies still brings the hidden
+dock out as well as one that moves along it: Windows says where the pointer
+is, and so does the dock's page, and either word is enough (KD-473). Not
+while a mouse button is held, as when a window is dragged past the edge.
+
 Another program can take the dock's place on top away, so the dock looks
 after each ask whether it has it, and asks again. The log says each time
 that it had to, with no window's name in it. `scripts/ci/on-top.ps1` takes
@@ -405,7 +410,9 @@ Notes, row by row:
   End go to the first and last. Enter or Space clicks the app (so a
   running app comes to the front and the keyboard goes with it). Shift+Enter
   starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
-  gives the keyboard back to the window that was in front.
+  gives the keyboard back to the window that was in front. One that was
+  minimised meanwhile stays minimised, here and when a panel or a menu
+  closes.
 - Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
   focused app one place, as a drag would, and keep the focus on it.
   Narrator says its new place ("Notepad, moved to position 3 of 7").
@@ -846,12 +853,12 @@ menus, tooltip, the dragged tile and its label) uses one style,
   have less than 4.5:1 over a cell, the fill is glass/guard
   (`--kd-glass-guard`, the site's and Figma's): the Clear base from 62%
   Light or 55% Dark up, as much as the faintest text needs, and never the
-  other tone. A menu of a Dark dock over a white window has 67% of it, a
-  panel 85%; of a Light dock over a black one 72% and 80%. An open popup
-  keeps its look if the dock turns meanwhile. A toast, Alt+Tab and the
-  Settings window open from nothing: they pick their own tone from what is
-  behind them. The pixels are averaged and dropped at once; nothing is kept. Previews and the dragged tile keep the
-  look read when they first show (read again while on screen, they would
+  other tone. At 125% a menu of a Dark dock over a white window has 70%, a
+  panel 89%; of a Light dock over a black one 70% and 84%. An open popup
+  keeps its look if the dock turns meanwhile. A toast and Alt+Tab open from
+  nothing: they pick their own tone from what is behind them. The pixels are
+  averaged and dropped at once; nothing is kept. Previews and the dragged
+  tile keep the look read when they first show (read again while on screen, they would
   read themselves). "Let go to cancel" travels with the pointer over
   whatever is there, so its label is solid (page/raised in the tone that was
   picked), whatever the glass style. Differs: Figma 682:56984 draws it in

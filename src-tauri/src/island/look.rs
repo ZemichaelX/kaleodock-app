@@ -7,6 +7,10 @@
 //!   another one ([`desk_changed`]). Nothing polls.
 //! - From the moment it begins to open the tone stays, and nothing more is
 //!   read: it has the glass for what lies there.
+//! - A window is any that can be seen there, not only one the taskbar shows:
+//!   a dialog, a floating panel, a small video (KD-496,
+//!   `kaleo_core::glass::stands`). One that is clear there is none: what
+//!   was read is the wallpaper ([`kaleo_core::glass::pill`]).
 //! - The tone over the bare desktop is the wallpaper's own, from the
 //!   picture the dock is read on too.
 //!
@@ -16,9 +20,12 @@
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::glass::Under;
+use kaleo_core::glass::beside::Shot;
+use kaleo_core::glass::pill::Pill;
+use kaleo_core::glass::{TextLook, Under};
 use kaleo_core::island::look::{Bare, By, Kept, Look, Sight, hides, is_open, opens_to};
 use kaleo_core::island::on_screen;
+use kaleo_core::tone::{Tone, cells};
 use kaleo_core::win::{behind, screen, theme};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -39,6 +46,12 @@ pub(super) struct Looks {
     /// How many times the desk changed: a look owed for an older change is
     /// over.
     desks: u32,
+    /// When it last did: until [`PICTURE_UP`] later the screen shows neither
+    /// the old wallpaper nor the new one.
+    changed: Option<Instant>,
+    /// The last window that was seen to be clear there (KD-496). It is kept
+    /// while another one is over it.
+    clear: Option<Under>,
 }
 
 impl Looks {
@@ -78,10 +91,18 @@ pub(super) fn place(state: &State) -> Option<Rect> {
     closed(state).map(|(closed, scale)| opens_to(closed, scale))
 }
 
-/// What the page last said it draws, as one box on the screen.
+/// What the page last said it draws, on the screen.
+fn parts(state: &State) -> Vec<Rect> {
+    state
+        .frame
+        .map_or_else(Vec::new, |(left, top, width, height)| {
+            on_screen(&state.parts, left, top, width, height)
+        })
+}
+
+/// The same as one box.
 fn surface(state: &State) -> Option<Rect> {
-    let (left, top, width, height) = state.frame?;
-    let on = on_screen(&state.parts, left, top, width, height);
+    let on = parts(state);
     Some(Rect {
         left: on.iter().map(|part| part.left).min()?,
         top: on.iter().map(|part| part.top).min()?,
@@ -98,18 +119,85 @@ fn by() -> By {
     }
 }
 
-/// Reads the screen where the Island opens to. `hidden`: where the Island
-/// itself is on it.
-fn see(place: Rect, scale: f64, hidden: Option<Rect>) -> Sight {
+/// The screen at the place the Island opens to, pixel by pixel.
+struct Read {
+    bgra: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+fn read(place: Rect) -> Option<Read> {
     let started = Instant::now();
-    let cell = crate::tone::cell(scale);
-    let cells = screen::cells_in(place, cell);
+    let read = screen::pixels_in(place);
     debug!(
-        cells = cells.len(),
+        read = read.is_some(),
         read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
         "island: read the place it opens to"
     );
+    let (bgra, width, height) = read?;
+    Some(Read {
+        bgra,
+        width,
+        height,
+    })
+}
+
+/// `read` as the look is picked from it. `hidden`: where the Island itself is
+/// on it.
+fn sight(read: Option<&Read>, place: Rect, scale: f64, hidden: Option<Rect>) -> Sight {
+    let cell = crate::tone::cell(scale);
+    let cells = read.map_or_else(Vec::new, |read| {
+        cells(&read.bgra, read.width, read.height, cell)
+    });
     Sight::new(place, cell, cells, hidden)
+}
+
+/// The window under `place`; none where that one was seen to be clear.
+fn under(place: Rect) -> Option<Under> {
+    let clear = with(|state| state.looks.clear).flatten();
+    behind::solid(place).filter(|under| Some(*under) != clear)
+}
+
+/// Whether the window `under` the closed Island is clear there, by what was
+/// `read`. `shown`: the Island is on the screen.
+fn is_clear(under: Under, read: &Read, place: Rect, scale: f64, shown: bool) -> bool {
+    let Some((parts, look, before, fading)) = with(|state| {
+        let changed = state.looks.changed;
+        (
+            if shown { parts(state) } else { Vec::new() },
+            state.look.look(),
+            state.looks.clear == Some(under),
+            changed.is_some_and(|at| at.elapsed() < PICTURE_UP),
+        )
+    }) else {
+        return false;
+    };
+    // Neither picture can be told while one turns into the other.
+    if before && fading {
+        return true;
+    }
+    let pill = match look {
+        // What is behind the pill was seen when the window was, before the
+        // Island came or another window lay over it.
+        _ if !shown || before => None,
+        Some(look) => Some(Pill {
+            parts: &parts,
+            look: TextLook {
+                tone: Tone::from_dark(look.dark),
+                guard: (look.guard > 0).then_some(look.guard),
+                help: look.help,
+            },
+            patched: look.help > 0 || look.backed,
+        }),
+        None => return false,
+    };
+    let shot = Shot {
+        bgra: &read.bgra,
+        area: place,
+    };
+    let clear = crate::glass::only_wallpaper_at_island(shot, &parts, pill.as_ref(), scale);
+    debug!(clear, shown, "island: a window under it, read");
+    clear
 }
 
 /// Nothing read there.
@@ -122,7 +210,7 @@ fn bare(closed: Rect, place: Rect, under: Option<Under>) -> Bare {
     let paper = |area| crate::glass::wallpaper_in(area).unwrap_or_default();
     Bare {
         // No window under the whole place is none under the pill either.
-        closed: (under.is_none() || behind::under(closed).is_none()).then(|| paper(closed)),
+        closed: (under.is_none() || behind::solid(closed).is_none()).then(|| paper(closed)),
         opened: under.is_none().then(|| paper(place)),
     }
 }
@@ -140,7 +228,7 @@ pub(super) fn look_again(shown: bool) -> bool {
     };
     if shown && open {
         let place = opens_to(closed, scale);
-        let under = behind::under(place);
+        let under = under(place);
         return change(|kept| kept.changed(&by(), under, bare(closed, place, under)));
     }
     if let Some(solid) = crate::tone::solid_look(crate::tone::OpensFrom::Itself) {
@@ -156,14 +244,26 @@ pub(super) fn look_again(shown: bool) -> bool {
     }
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
-    let under = behind::under(place);
+    let there = behind::solid(place);
+    let mut seen = there.and_then(|_| read(place));
+    let clear = there
+        .zip(seen.as_ref())
+        .is_some_and(|(under, seen)| is_clear(under, seen, place, scale, shown));
+    with(|state| {
+        // Another one says nothing of it.
+        if clear || there.is_none() || there == state.looks.clear {
+            state.looks.clear = there.filter(|_| clear);
+        }
+    });
+    let under = there.filter(|_| !clear);
     let bare = bare(closed, place, under);
     let by = by();
     // Over the bare desktop the wallpaper says it all.
     let sight = if by.reads_paper(&bare) {
         unseen(place, scale)
     } else {
-        see(place, scale, hidden)
+        seen = seen.or_else(|| read(place));
+        sight(seen.as_ref(), place, scale, hidden)
     };
     let mut kept = Kept::read(&by, closed, sight, under, bare);
     // It comes back open.
@@ -232,15 +332,16 @@ fn change(needs: impl FnOnce(&mut Kept) -> Option<Look>) -> bool {
 pub fn desk_changed() {
     let Some(Some((app, desks))) = with(|state| {
         state.looks.desks = state.looks.desks.wrapping_add(1);
-        // Hidden, it looks before it shows.
-        if !state.shown {
-            return None;
-        }
+        state.looks.changed = Some(Instant::now());
         Some((state.app.clone()?, state.looks.desks))
     }) else {
         return;
     };
     let on_picture = with(|state| {
+        // Hidden, it looks before it shows.
+        if !state.shown {
+            return None;
+        }
         let (closed, scale) = closed(state)?;
         Some((closed, scale, surface(state), state.looks.open))
     })
@@ -249,12 +350,12 @@ pub fn desk_changed() {
         let place = opens_to(closed, scale);
         if open {
             let on = surface.unwrap_or(place);
-            let bare = bare(closed, place, behind::under(place));
+            let bare = bare(closed, place, under(place));
             change(|kept| kept.repainted(&by(), on, bare));
         } else if crate::solid::wanted() {
             look_again(true);
-        } else if behind::under(closed).is_none() {
-            let under = behind::under(place);
+        } else if under(place).is_none() || behind::solid(closed).is_none() {
+            let under = under(place);
             let kept = Kept::read(
                 &by(),
                 closed,
@@ -296,7 +397,10 @@ fn picked(kept: &Kept) {
 
 fn glass_look(kept: &Kept) -> IslandGlass {
     let look = kept.look();
-    let names = crate::glass::with_icons(|icons| kept.names(&by(), icons));
+    // `by` asks glass.rs too, so it is asked first.
+    let by = by();
+    let icons = crate::glass::icons();
+    let names = kept.names(&by, icons.as_deref(), &crate::glass::widget_texts());
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
@@ -306,9 +410,20 @@ fn glass_look(kept: &Kept) -> IslandGlass {
     }
 }
 
-/// Windows said where the desktop's icons are. Hidden, the Island takes it
-/// in before it shows.
+/// Windows said where the desktop's icons are, or a widget came, went or
+/// moved. Hidden, the Island takes it in before it shows.
+///
+/// A window may have been taken for one only because nobody knew that yet
+/// (KD-496): closed over one it looks again.
 pub fn names_heard() {
+    let again = with(|state| {
+        let kept = state.looks.kept.as_ref()?;
+        Some(state.shown && !state.looks.open && kept.is_over_window())
+    });
+    if again.flatten() == Some(true) {
+        look_again(true);
+        return;
+    }
     let look = with(|state| {
         let kept = state.looks.kept.as_ref().filter(|_| state.shown)?;
         Some(glass_look(kept))

@@ -10,7 +10,8 @@ use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetWindowRgnBox, RGN_OR,
+    SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
@@ -97,6 +98,17 @@ pub fn show(hwnd: HWND) {
 pub fn is_shown(hwnd: HWND) -> bool {
     // SAFETY: plain values; Windows checks the handle.
     unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
+/// Whether `hwnd` waits behind its [`veil`]. Asked of Windows, so from any
+/// thread; [`card`] knows it on the window's own only.
+#[must_use]
+pub fn is_veiled(hwnd: HWND) -> bool {
+    let mut clip = RECT::default();
+    // SAFETY: `clip` is a valid out-pointer; Windows checks the handle.
+    let kind = unsafe { GetWindowRgnBox(hwnd, &raw mut clip) };
+    // None at all (an error) is no veil.
+    kind.0 != 0 && clip.right - clip.left <= 1 && clip.bottom - clip.top <= 1
 }
 
 /// Where the card of `hwnd` (ours) is on the screen, in physical pixels, if
@@ -258,7 +270,14 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
         right: width,
         bottom: height,
     };
+    // Settings and the license window stand behind the dock and the Island
+    // from here on (KD-516). Windows tells nobody of a window's new shape,
+    // and what it told before was of a window with nothing to see.
+    let comes = super::apps::is_work_window(hwnd) && is_veiled(hwnd);
     round_at(hwnd, card, radius);
+    if comes && is_shown(hwnd) {
+        super::behind::came(hwnd);
+    }
 }
 
 /// As [`round`], for a card that is only a part of its window: `card` in

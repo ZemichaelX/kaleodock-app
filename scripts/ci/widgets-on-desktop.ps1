@@ -182,12 +182,16 @@ function Assert-NotTopmost([string]$What) {
     Assert (($style -band 0x8) -eq 0) "$What`: the widgets' window should not be always on top (its extended style is 0x$('{0:x8}' -f $style))"
 }
 
-# All of them on the desktop within $TimeoutMs, and for 1 s after, drawn as on
-# the bare desktop but for what moves in them.
+# All of them on the desktop within $TimeoutMs of its being up, and for 1 s
+# after, drawn as on the bare desktop but for what moves in them. Windows may
+# take 2 s to answer Win+D (run 52065754195), so that wait is one of its own,
+# and how long the desktop was there without them is said each time.
 function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000, [switch]$Typing) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-Look) -ne $Seen -and $clock.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 10 }
-    $took = $clock.ElapsedMilliseconds
+    while ((Get-Look) -cmatch 'a' -and $clock.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 10 }
+    $up = $clock.ElapsedMilliseconds
+    while ((Get-Look) -ne $Seen -and $clock.ElapsedMilliseconds - $up -lt $TimeoutMs) { Start-Sleep -Milliseconds 10 }
+    $bare = $clock.ElapsedMilliseconds - $up
     $clock.Restart()
     while ($clock.ElapsedMilliseconds -lt 1000) {
         $look = Get-Look
@@ -213,7 +217,7 @@ function Assert-OnDesktop([string]$What, [int]$TimeoutMs = 2000, [switch]$Typing
     $front = [KaleoCi.Native]::GetForegroundWindow()
     if (-not $Typing) { Assert ($front -ne (Get-Widgets)) "$What`: the widgets should not take the keyboard" }
     Assert-NotTopmost $What
-    Write-Host "  $What`: all seen, after $took ms at most; in front: $([KaleoCi.OnDesktop]::Class($front))"
+    Write-Host "  $What`: the desktop was up after $up ms at most and bare for $bare ms; in front: $([KaleoCi.OnDesktop]::Class($front))"
 }
 # The window in front is over all of them again, and they are under it.
 function Assert-UnderWindows([string]$What) {
@@ -339,6 +343,23 @@ try {
         }
     }
 
+    # The windows come back one by one there, and a widget was over one of them
+    # for 2 to 15 ms, in some rounds only (KD-482): so more of them, and how
+    # many it was in is said.
+    Record 'Win+M, twenty more times: no widget is over a window as they come back' {
+        $flashes = [Collections.Generic.List[string]]::new()
+        $rounds = 20
+        foreach ($n in 1..$rounds) {
+            Send-Keys $WinM
+            Assert-OnDesktop "Win+M, shown, $n of $rounds more"
+            $film = Invoke-Filmed "Win+M, back, $n of $rounds more" { Send-Keys $WinShiftM }
+            Assert-UnderWindows "Win+M, back, $n of $rounds more"
+            try { Assert-NoFlash "round $n" $film } catch { $flashes.Add("$_") }
+        }
+        Write-Host "  a widget over a window in $($flashes.Count) of $rounds rounds"
+        Assert ($flashes.Count -eq 0) "in $($flashes.Count) of $rounds rounds: $($flashes -join '; ')"
+    }
+
     # What a user does next: press a widget, and type in one. $free is the
     # desktop beside the widgets, where both apps lie when they are up.
     Record 'A click on a widget and a word typed in one leave the desktop shown, and Win+D brings the windows back' {
@@ -430,6 +451,18 @@ try {
         Send-Keys $WinD
         Assert-UnderWindows 'the second Win+D on the new desktop'
     }
+    # KD-528: the widgets' window was always on top from here on.
+    Record 'An app opened over the new desktop while it is shown is over the widgets' {
+        Restore-Apps
+        Send-Keys $WinD
+        Assert-OnDesktop 'Win+D, before the app opens'
+        $script:new = $null
+        try {
+            $film = Invoke-Filmed 'an app opens' { $script:new = Open-App }
+            Assert-UnderWindows 'the app that opened'
+            Assert-NoFlash 'the app that opened' $film
+        } finally { if ($script:new) { $script:new | Stop-Process -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 1 }
+    }
     Record 'Win+comma, a look at the desktop: the widgets are part of it' {
         Restore-Apps
         $before = Get-Picture
@@ -465,6 +498,28 @@ try {
             Assert-UnderWindows "the app's button, $n of 2"
             Assert-NoFlash "the app's button, $n of 2" $film
         }
+    }
+    # Two others stay minimised, right on the desktop, while one comes back
+    # through them (KD-482).
+    Record 'One of three minimised windows comes back by its button in the dock, three times' {
+        $others = @(foreach ($program in 'charmap', 'mspaint') { try { Start-Process $program -PassThru } catch { Write-Host "  $program doesn't open here: $_" } })
+        try {
+            Start-Sleep -Seconds 3
+            $others = @($others | Where-Object { $_.Refresh(); -not $_.HasExited -and $_.MainWindowHandle -ne [IntPtr]::Zero })
+            if (-not $others.Count) { Skip-Case 'no other program opened a window here' }
+            else {
+                Write-Host "  $($others.Count) others stay minimised"
+                Restore-Apps
+                foreach ($n in 1..3) {
+                    foreach ($app in @($others) + $apps) { [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 6) }
+                    Assert-OnDesktop "all minimised, $n of 3"
+                    $film = Invoke-Filmed "one comes back, $n of 3" { Invoke-DockButton 'Notepad' }
+                    Assert-UnderWindows "one comes back, $n of 3"
+                    Assert-NoFlash "one comes back, $n of 3" $film
+                    foreach ($app in $others) { Assert ([KaleoCi.Native]::IsIconic($app.MainWindowHandle)) 'the others should stay minimised' }
+                }
+            }
+        } finally { foreach ($app in $others) { if (-not $app.HasExited) { $app | Stop-Process -Force -ErrorAction SilentlyContinue } } }
     }
 } finally {
     foreach ($app in $apps) { if (-not $app.HasExited) { $app | Stop-Process -Force -ErrorAction SilentlyContinue } }

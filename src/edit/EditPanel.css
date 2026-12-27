@@ -64,7 +64,8 @@
 .cc.cc-edit .edit-undo[aria-disabled] {
   background-color: transparent;
   color: var(--kd-ink-tertiary);
-  opacity: 0.55;
+  /* Weaker, and without a ground of its own, but it can be read: 3 to 1. */
+  opacity: 0.85;
 }
 
 .cc.cc-edit .edit-done {

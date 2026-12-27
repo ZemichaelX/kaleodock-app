@@ -87,14 +87,16 @@ function literal(v, value, where) {
 
 const declarations = (c, mode) => new Map(c.variables.map((v) => [v.cssVar, css(c, v, mode)]));
 
-// The one value that isn't Figma's: accent/mark and accent/on-mark in the
-// light tone (design/app-tokens.json says why).
-const { marksOnLight } = app;
+// The values that aren't Figma's: accent/mark, accent/on-mark and accent/tile
+// in the light tone (design/app-tokens.json says why).
+const { marksOnLight, tilesOnLight } = app;
 const markOnLight = "--kd-accent-mark-on-light";
+const tileOnLight = "--kd-accent-tile-on-light";
 const scene = (mode) =>
   new Map([
     ...declarations(SCENE, mode),
     [markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`)],
+    [tileOnLight, colour(tilesOnLight.tile[mode.toLowerCase()], `tilesOnLight ${mode}`)],
   ]);
 
 // Effects that the app draws in CSS: the glass drop shadow, with its colour
@@ -170,6 +172,7 @@ const tone = (mode) => {
   const all = new Map([...declarations(TONE, mode), ...effects]);
   if (mode === "Light") {
     all.set("--kd-accent-mark", `var(${markOnLight})`);
+    all.set("--kd-accent-tile", `var(${tileOnLight})`);
     all.set("--kd-accent-on-mark", colour(marksOnLight.on, "marksOnLight on"));
   }
   return all;

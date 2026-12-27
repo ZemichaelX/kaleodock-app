@@ -271,6 +271,8 @@ fn get_apps() -> Vec<DockAppInfo> {
 #[tauri::command]
 #[specta::specta]
 fn get_app_icons() -> Vec<AppIcon> {
+    #[cfg(windows)]
+    kaleo_core::win::apps::waited_for();
     ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
 }
 
@@ -397,7 +399,7 @@ pub struct IslandWay {
 pub struct IslandLook(pub IslandGlass);
 
 /// As [`GlassLook`], and where the Island's texts cover the name of a
-/// desktop icon behind them (`kaleo_core::island::look::Names`).
+/// desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {
@@ -1737,7 +1739,10 @@ pub struct GlassLook {
     /// As [`WidgetLook`] has it.
     pub guard: u8,
     /// How strong the patch right behind its texts is, in percent
-    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+    /// ways: a page that echoes a look without it means none, and is not
+    /// refused (a refused `panelDrawn` left every panel a second late).
+    #[serde(default)]
     #[specta(optional)]
     pub help: u8,
 }
@@ -2322,7 +2327,7 @@ impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
 }
 
 /// One widget on the desktop, at DIP from the work area's top-left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetView {
     pub id: u32,
@@ -2337,7 +2342,7 @@ pub struct WidgetView {
 
 /// How a widget is drawn where the wallpaper behind it calls for more than
 /// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetLook {
     pub dark: bool,
@@ -2352,6 +2357,11 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::names`).
     #[specta(optional)]
     pub backed: bool,
+    /// Its lines that read without that patch and get none: left, top, right
+    /// and bottom of each in the widget's own DIP. A line that isn't here,
+    /// or isn't known, has the patch.
+    #[specta(optional)]
+    pub alone: Vec<[i32; 4]>,
 }
 
 /// How the user's regional format counts the calendar.
@@ -8254,6 +8264,24 @@ fn report_tray(app: AppHandle, px: i32) {
     let _ = (app, px);
 }
 
+/// Where the dock's texts are; what stands right behind each of them comes
+/// back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+/// start and when a text comes, goes or moves (KD-479).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_dock_texts(texts: glass::DockTexts) -> glass::DockPatches {
+    #[cfg(windows)]
+    return crate::glass::dock_texts(texts);
+    #[cfg(not(windows))]
+    glass::DockPatches {
+        nth: texts.nth,
+        tone: glass::ToneName::Auto,
+        turn: 0,
+        patches: vec![None; texts.boxes.len()],
+    }
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -8437,6 +8465,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         report_motion,
         report_page_fit,
         report_tray,
+        report_dock_texts,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,
@@ -8781,6 +8810,7 @@ fn events() -> tauri_specta::Events {
         SearchIndexChanged,
         SolidChanged,
         glass::GlassChanged,
+        glass::DockPatchesChanged,
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
@@ -8802,6 +8832,26 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// A panel's page echoes the look it drew in, and one without `help`
+    /// (the type says it is optional) is that look with none, not refused:
+    /// refused, `panelDrawn` never came and every panel showed a second
+    /// late (night run 51987494719).
+    #[test]
+    fn a_look_without_help_is_read_as_none() -> Result<(), serde_json::Error> {
+        let look: GlassLook = serde_json::from_str(r#"{"dark":true,"guard":40}"#)?;
+        assert_eq!(
+            look,
+            GlassLook {
+                dark: true,
+                guard: 40,
+                help: 0
+            }
+        );
+        let look: GlassLook = serde_json::from_str(r#"{"dark":false,"guard":0,"help":30}"#)?;
+        assert_eq!(look.help, 30);
+        Ok(())
+    }
 
     /// KD-063, the whole way: a settings file from a newer version, loaded,
     /// gives the page this view, and the page's own test

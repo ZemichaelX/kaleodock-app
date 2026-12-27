@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
+use kaleo_core::glass::beside::Shown;
+use kaleo_core::glass::made::Made;
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
@@ -40,6 +42,7 @@ use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
 use kaleo_core::win::cover::{self, Fullscreen};
+use kaleo_core::win::edge_pointer::EdgePointer;
 use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::{self, RehideHook};
@@ -66,6 +69,9 @@ const MAX_PLACEMENTS: u32 = 30;
 const HOVER_ROOM_DIP: f64 = 16.0;
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 
+/// Magnified icons whose places have stayed as they are for this long are
+/// drawn there: the page says each step of the way.
+const ICONS_REST: Duration = Duration::from_millis(150);
 /// If the UI never says its gap animation ended (a hung web view), the dock
 /// window is shrunk back to its final size anyway after this long. The
 /// animation itself is 240 ms.
@@ -304,6 +310,9 @@ struct DockController {
     /// The watch for a window over the dock, while the choice is "When a
     /// window is in the way" and the dock has taken over.
     in_the_way: Option<InTheWay>,
+    /// Windows' own word on the pointer at the edge, from the first hide on
+    /// (KD-473).
+    edge_pointer: Option<EdgePointer>,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
@@ -390,6 +399,16 @@ struct Raised {
     /// The magnified icons, in the window's own physical pixels, a little
     /// ahead of how they are drawn (where they are growing to).
     icons: Vec<Rect>,
+    /// When they last changed.
+    moved: Option<Instant>,
+}
+
+impl Raised {
+    /// The icons grow, or go back, and are drawn a little elsewhere than
+    /// `icons` says.
+    fn on_the_way(&self) -> bool {
+        self.moved.is_some_and(|moved| moved.elapsed() < ICONS_REST)
+    }
 }
 
 thread_local! {
@@ -486,7 +505,15 @@ pub fn pointer<R: Runtime>(app: &AppHandle<R>, on: bool) {
     } else {
         Event::PointerLeft
     };
-    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.auto_hide(event)));
+    let _ = app.run_on_main_thread(move || {
+        with_dock(|dock| {
+            #[cfg(feature = "bench")]
+            if on && dock.autohide.hidden() && crate::bench::edge_unheard() {
+                return;
+            }
+            dock.auto_hide(event);
+        });
+    });
 }
 
 /// The UI finished sliding the glass out (`hidden`) or back in.
@@ -594,6 +621,23 @@ pub fn pages_reloading() {
     });
 }
 
+/// The dock as it stands on the screen, its glass as `made`: what a
+/// read of the window behind it leaves out (`crate::dock_behind`). `None`
+/// while it moves or carries something. Main thread only.
+pub fn shown(made: Made) -> Option<(Shown, Rect)> {
+    let mut shown = None;
+    with_dock(|dock| shown = dock.shown(made));
+    shown
+}
+
+/// The dock is on the screen with its page drawn, and no app has the whole
+/// screen. Main thread only.
+pub fn in_sight() -> bool {
+    let mut seen = false;
+    with_dock(|dock| seen = dock.in_sight());
+    seen
+}
+
 /// The tone changed (on the main thread): the shadow follows it.
 pub fn tone_changed() {
     with_dock(DockController::redraw_shadow);
@@ -604,7 +648,14 @@ pub fn tone_changed() {
 pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
-            dock.raised = Raised { lifted, icons };
+            if crate::glass::once_icons_are_back(dock.raised.icons.len(), icons.len()) {
+                crate::dock_behind::look_again(&dock.app);
+            }
+            dock.raised = Raised {
+                lifted,
+                icons,
+                moved: Some(Instant::now()),
+            };
             dock.apply_reach();
         });
     });
@@ -740,6 +791,7 @@ pub fn start(
         clipped: None,
         autohide: AutoHide::new(settings.hide),
         in_the_way: None,
+        edge_pointer: None,
         slide: Slide::Still,
         edge_change: None,
         slide_count: 0,
@@ -929,9 +981,20 @@ impl DockController {
         );
         self.arrival = Arrival::Shown { running, frames: 0 };
         self.shadow_deferred = true;
+        crate::dock_behind::hides(self.settings.hide != DockHide::Never);
         // Where it will stay: the band isn't claimed until the taskbar is
         // hidden, so nothing moves meanwhile.
         self.place();
+        if self.settings.hide != DockHide::Never
+            && let Some(placed) = self.placed
+        {
+            // Nothing of it is on the screen yet, and it comes without a
+            // slide (KD-478).
+            let taskbar = taskbar_guard::windows::primary_taskbar();
+            crate::dock_behind::first_shows(&self.app, taskbar, placed.monitor);
+        } else {
+            crate::dock_behind::nothing_first(&self.app);
+        }
         match &self.appbar {
             Some(appbar) => appbar.show(),
             None => {
@@ -958,6 +1021,7 @@ impl DockController {
                     self.reloading = false;
                     info!("memory: the dock page drew again");
                     self.show_shadow();
+                    crate::dock_behind::look_again(&self.app);
                     crate::recycle::dock_drew_again();
                 }
                 return true;
@@ -970,6 +1034,7 @@ impl DockController {
         }
         self.arrival = Arrival::TookOver;
         startup::mark("drawn_on_screen");
+        self.show_shadow();
         watchdog::settled();
         kaleo_core::win::starting::over();
         crate::startup_step(crate::StartupStep::Painted);
@@ -1052,6 +1117,7 @@ impl DockController {
         }
         info!(open, "dock: a full-screen app opened or closed");
         self.fullscreen = open;
+        self.watch_edge();
         cover::dock_stepped_back(open);
         crate::island::fullscreen(open);
         crate::scenes::fullscreen(open);
@@ -1060,10 +1126,14 @@ impl DockController {
         crate::widgets::sight_changed(Change::Fullscreen(open));
         if open {
             crate::panel::edit_put_away("a full-screen app opened");
+            crate::dock_behind::covered();
             self.step_back();
             self.show_shadow();
         } else {
             self.keep_on_top("the full-screen app is gone");
+            if self.over_the_desk() {
+                crate::dock_behind::uncovered(&self.app);
+            }
         }
     }
 
@@ -1442,10 +1512,12 @@ impl DockController {
                     crate::panel::edit_put_away("the PC is locked");
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
+                crate::dock_behind::screen_dark(&self.app, &crate::dock_behind::LOCKED, locked);
                 crate::widgets::sight_changed(Change::Locked(locked));
             }
             ShellEvent::Display(on) => {
                 crate::recycle::sight_changed(&self.app, Change::Display(on));
+                crate::dock_behind::screen_dark(&self.app, &crate::dock_behind::DISPLAY_OFF, !on);
                 crate::widgets::sight_changed(Change::Display(on));
                 self.display_seen(on);
             }
@@ -1484,6 +1556,14 @@ impl DockController {
             self.watch_taskbar(state);
         }
         self.place();
+        if self.arrival == Arrival::TookOver {
+            crate::dock_behind::taskbar_gone();
+        }
+        // The taskbar was behind the dock, or is there again.
+        if self.over_the_desk() {
+            crate::dock_behind::settled(&self.app);
+        }
+        crate::desktop_names::taskbar_settled(&self.app);
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
@@ -1724,6 +1804,7 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        crate::dock_behind::placed(&self.app, placed.glass);
         if let Some(watch) = &self.in_the_way {
             watch.set_glass(placed.glass);
         }
@@ -1818,7 +1899,8 @@ impl DockController {
         let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
-        if crate::dock_behind::mode(&self.app, settings.hide != DockHide::Never) {
+        let over = settings.hide != DockHide::Never;
+        if crate::dock_behind::mode(&self.app, over, self.over_the_desk()) {
             self.redraw_shadow();
         }
         self.watch_in_the_way();
@@ -1881,6 +1963,7 @@ impl DockController {
         let window = self.window_for(&placed);
         self.move_window(window);
         self.placed = Some(placed);
+        crate::dock_behind::placed(&self.app, placed.glass);
         if let Some(watch) = &self.in_the_way {
             watch.set_glass(placed.glass);
         }
@@ -1948,6 +2031,7 @@ impl DockController {
         };
         let hit = self.hit(&placed);
         if self.clipped.as_ref() == Some(&hit) {
+            self.watch_edge();
             return;
         }
         match &hit {
@@ -1956,6 +2040,36 @@ impl DockController {
             Clip::Veil => kaleo_core::win::popup::veil(self.hwnd),
         }
         self.clipped = Some(hit);
+        self.watch_edge();
+    }
+
+    /// Has Windows say when the pointer is on the strip of a hidden dock,
+    /// and nothing while the dock is out or an app has the whole screen.
+    fn watch_edge(&mut self) {
+        let away = self.autohide.hidden()
+            && self.edge_change.is_none()
+            && self.slide == Slide::Still
+            && !self.fullscreen;
+        let strip = self.placed.filter(|_| away).map(|placed| {
+            let window = self.window_for(&placed);
+            edge_strip(window.width(), window.height(), self.edge, STRIP_PX)
+                .offset(window.left, window.top)
+        });
+        #[cfg(feature = "bench")]
+        let strip = strip.filter(|_| !crate::bench::edge_page_only());
+        if strip.is_some() && self.edge_pointer.is_none() {
+            let app = self.app.clone();
+            let notify = move || {
+                let _ = app.run_on_main_thread(|| with_dock(|dock| dock.auto_hide(Event::AtEdge)));
+            };
+            match EdgePointer::start(self.hwnd, notify) {
+                Ok(watch) => self.edge_pointer = Some(watch),
+                Err(err) => warn!(%err, "dock: only the page says that the pointer is at the edge"),
+            }
+        }
+        if let Some(watch) = &self.edge_pointer {
+            watch.watch(strip);
+        }
     }
 
     /// Moves the dock to `rect`, on top of the other windows, or where it
@@ -2065,7 +2179,8 @@ impl DockController {
         let Some(shadow) = &self.shadow else {
             return;
         };
-        if self.arrival != Arrival::Hidden
+        // Until its page has drawn, the dock is a shadow around nothing.
+        if self.arrival == Arrival::TookOver
             && !self.shadow_deferred
             && !self.fullscreen
             && !self.reloading
@@ -2120,6 +2235,11 @@ impl DockController {
                     _ => "setting",
                 };
                 info!("dock: revealed ({why})");
+                if matches!(event, Event::RestCheck { .. }) && then.is_some() {
+                    // Its web view may sleep: awake for what comes next.
+                    info!("dock: Windows said that the pointer is at the edge, the page didn't");
+                    crate::memory::used(&self.app);
+                }
                 // A dock changing edge comes in on its own.
                 if self.edge_change.is_none() {
                     self.slide(false);
@@ -2221,6 +2341,47 @@ impl DockController {
         });
     }
 
+    /// See [`in_sight`].
+    fn in_sight(&self) -> bool {
+        self.arrival == Arrival::TookOver && !self.fullscreen && !self.reloading
+    }
+
+    /// The dock is there now, not hidden, on its way out or under a
+    /// full-screen app: a window can lie behind it. With Hide on Never too,
+    /// where only one in full size keeps clear of it (KD-524).
+    fn over_the_desk(&self) -> bool {
+        self.arrival == Arrival::TookOver && !self.fullscreen && !self.autohide.hidden()
+    }
+
+    fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
+        if !self.in_sight() {
+            return None;
+        }
+        let placed = self.placed?;
+        let still = matches!(self.slide, Slide::Still) && !self.autohide.hidden();
+        if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
+            return None;
+        }
+        let window = self.window_for(&placed);
+        let raised = self.raised.icons.iter();
+        let shown = Shown {
+            glass: placed.glass,
+            edge: self.edge,
+            scale: placed.scale,
+            made,
+            raised: raised
+                .map(|icon| icon.offset(window.left, window.top))
+                .collect(),
+            open: self.hold().is_some(),
+        };
+        let shown = if self.raised.on_the_way() {
+            shown.on_the_way()?
+        } else {
+            shown
+        };
+        Some((shown, placed.monitor))
+    }
+
     /// What keeps the dock on screen now, if anything: something opened
     /// from it, a drag, a gap move, or the keyboard in it.
     fn hold(&self) -> Option<&'static str> {
@@ -2257,8 +2418,7 @@ impl DockController {
     fn slide(&mut self, hidden: bool) {
         // Before anything of the dock is back on the screen: a dock that
         // lies over windows reads what is behind it there (KD-404).
-        let over = self.settings.hide != DockHide::Never;
-        let toned = crate::dock_behind::slides(&self.app, hidden, over);
+        let toned = crate::dock_behind::slides(&self.app, hidden);
         // On the top edge the Island has no edge of its own: it comes
         // with the dock, and goes with it (KD-419).
         crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
@@ -2401,6 +2561,8 @@ impl DockController {
         let token = self.slide_count;
         self.edge_change = Some(EdgeChange::Moved(token));
         self.place();
+        // Nothing of it is drawn there until it slides in.
+        crate::dock_behind::away();
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(SLIDE_TIMEOUT).await;

@@ -10,25 +10,33 @@
 //! broadcasts nothing for one set through its own `IDesktopWallpaper`,
 //! Kaleo's or another app's (KD-460, `kaleo_core::win::wallpaper_watch`).
 //! No polling. The picked tone goes to every web view as its
-//! `prefers-color-scheme` and to the native shadow. It is the desk's: where
-//! the dock or the widgets can't be read in it, the dock takes the other one
-//! and so do the widgets, all together, or their glass gets thicker
-//! (`crate::glass`).
+//! `prefers-color-scheme`. It is the desk's: where the dock or the widgets
+//! can't be read in it, the dock takes the other one and so do the widgets,
+//! all together, or their glass gets thicker (`crate::glass`).
+//!
+//! That scheme is WebView2's for the whole profile, and all our web views
+//! share one: a window made or told in another tone would turn every page.
+//! So only the desk's tone ever goes there. What has a tone of its own is
+//! told it by name and sets `data-tone`: the dock's page with its glass
+//! (`GlassView::dock_tone`), a widget, the Island, the toast and a popup
+//! with their look.
 //!
 //! A run's first read of the wallpaper takes about a second, so the pick is
 //! kept from one start to the next (`kaleo_core::tone_kept`, KD-357): where
 //! Windows still shows what the ink was picked for, the dock starts in it,
-//! and the first look confirms or corrects it.
+//! and the first look confirms or corrects it. Where nothing is kept, on a
+//! PC's first start, it starts in Windows' app theme with the glass that
+//! reads over anything, until the picture is read (KD-525).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so its look is picked just
 //! before it shows: `look_behind` (for a panel `read_behind`, beside its
 //! page's drawing) reads the screen where it will be, cell by cell, and
-//! `kaleo_core::glass::popup_look` says how much glass/guard its texts need
-//! there. In Auto its tone is the one of what it opens from ([`OpensFrom`]), so
-//! that one desk has one tone (KD-448); only what opens from nothing picks
-//! its own. Its UI sets the look on its root (`data-tone`, `data-guarded`),
-//! over the default above.
+//! `kaleo_core::glass::popup_look_drawn` says how much glass/guard its texts
+//! need there. In Auto its tone is the one of what it opens from
+//! ([`OpensFrom`]), so that one desk has one tone (KD-448); only what opens
+//! from nothing picks its own. Its UI sets the look on its root (`data-tone`,
+//! `data-guarded`), over the default above.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -37,7 +45,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::glass::{
+    GlassSettings, GlassStyle, PopupLook, ToneChoice, desk_look, popup_look_drawn,
+};
 use kaleo_core::tone::{Fit, Linear, Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -197,7 +207,7 @@ pub fn read_ahead(path: &Path) {
     let fine = monitor
         .filter(|_| wants_fine())
         .map(|monitor| wallpaper::FineFor::on(monitor, Fit::Fill));
-    wallpaper::read_ahead(path, fine);
+    wallpaper::read_ahead(path, fine, crate::glass::FURTHER);
 }
 
 /// The glass judges texts over the picture itself (Clear, Prism): the
@@ -259,10 +269,14 @@ static CHANGED: Mutex<Option<(Change, Instant)>> = Mutex::new(None);
 
 fn mark(change: Change) {
     if let Ok(mut changed) = CHANGED.lock() {
-        // Windows' own word on a change of Kaleo's leaves its times.
+        // Windows' own word on a change of Kaleo's leaves its times, and so
+        // does a Scene after it that changed nothing.
         if matches!(
             (&change, changed.as_ref()),
-            (Change::Windows, Some((Change::Kaleo(Some(_)), _)))
+            (
+                Change::Windows | Change::Kaleo(None),
+                Some((Change::Kaleo(Some(_)), _))
+            )
         ) {
             return;
         }
@@ -405,10 +419,11 @@ impl KeptInk {
             tone_kept::inks(Some(kept), &now, auto())
         });
         let Some(inks) = inks else {
+            crate::glass::before_a_look(app);
             return true;
         };
         // What the windows have until now: Windows' app theme.
-        let before = dock();
+        let before = (current(), dock());
         CURRENT.store(code(inks.desk), Ordering::SeqCst);
         DOCK_STARTS.store(code(inks.dock), Ordering::SeqCst);
         self.started = Some(inks);
@@ -417,9 +432,9 @@ impl KeptInk {
             desk = ?inks.desk,
             "tone: the dock starts in the ink it picked last time"
         );
-        if inks.desk != before || inks.dock != before {
+        if (inks.desk, inks.dock) != before {
             let handle = app.clone();
-            let redraw = inks.dock != before;
+            let redraw = inks.dock != before.1;
             let handed = Instant::now();
             let _ = app.run_on_main_thread(move || start_in(&handle, redraw, handed));
         }
@@ -487,8 +502,9 @@ impl KeptInk {
 fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
     let windows = app.webview_windows();
     for window in windows.values() {
-        give(window, window_tone(window.label()));
+        give(window, current());
     }
+    crate::glass::dock_starts(app);
     if redraw {
         crate::dock::tone_changed();
     }
@@ -531,8 +547,13 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
     let mut ink = KeptInk::read();
     // A run's first read of a picture's pixels is the slow one (KD-357).
     // Where no kept ink is likely to hold it is under way before the dock
-    // is placed: the same work, a little earlier.
-    if !ink.likely()
+    // is placed: the same work, a little earlier. The dock may be drawn
+    // before it ends, so it starts in glass that reads over anything.
+    let likely = ink.likely();
+    if !likely {
+        crate::glass::before_a_look(app);
+    }
+    if !likely
         && let Some(screen) = ink
             .screen()
             .or_else(|| primary_monitor().map(|(screen, _)| screen))
@@ -642,10 +663,9 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
 fn apply(app: &AppHandle, tone: Option<Tone>) {
     if let Some(tone) = tone {
         for window in app.webview_windows().values() {
-            if window.label() != crate::dock::LABEL {
-                give(window, tone);
-            }
+            give(window, tone);
         }
+        crate::settings_window::tone_changed();
     }
     settle_dock(app, None);
     crate::widgets::desk_changed();
@@ -655,6 +675,8 @@ fn apply(app: &AppHandle, tone: Option<Tone>) {
     crate::notifications::desk_changed();
 }
 
+/// The desk's `tone`, for every page at once: the windows share one profile,
+/// and its scheme is that of the last one told.
 fn give(window: &WebviewWindow, tone: Tone) {
     if let Err(err) = window.set_theme(Some(theme_for(tone))) {
         warn!(%err, label = window.label(), "tone: a window kept its old tone");
@@ -662,8 +684,8 @@ fn give(window: &WebviewWindow, tone: Tone) {
 }
 
 /// The dock looks whether it can be read, with the widgets `docked` in it
-/// (`None`: the ones it had). Its page and its shadow take its tone. Main
-/// thread.
+/// (`None`: the ones it had). Its page is told its tone with its glass, and
+/// its shadow takes it. Main thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
     if settle_dock_in_place(app, docked) {
         crate::dock::tone_changed();
@@ -679,9 +701,6 @@ pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) ->
     // now: a new wallpaper, style or guard can change that without the
     // tone changing.
     crate::tray_icons::look_changed();
-    if toned && let Some(window) = app.get_webview_window(crate::dock::LABEL) {
-        give(&window, dock());
-    }
     toned
 }
 
@@ -689,8 +708,13 @@ pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) ->
 /// kept from the last run, or the desk's.
 pub fn dock() -> Tone {
     crate::glass::dock_tone()
-        .or_else(|| coded(DOCK_STARTS.load(Ordering::SeqCst)))
+        .or_else(dock_starts)
         .unwrap_or_else(current)
+}
+
+/// The dock's own ink from the last run, until it is looked at in this one.
+pub fn dock_starts() -> Option<Tone> {
+    coded(DOCK_STARTS.load(Ordering::SeqCst))
 }
 
 fn theme_for(tone: Tone) -> Theme {
@@ -711,10 +735,11 @@ pub fn current() -> Tone {
     })
 }
 
-/// The theme the window `label` starts with, if it is made later (the
-/// previews, a menu, the dock's page after it was lost).
-pub fn window_theme(label: &str) -> Theme {
-    theme_for(window_tone(label))
+/// The theme a window starts with, if it is made later (the previews, a
+/// menu, the dock's page after it was lost): the desk's for every one of
+/// them, as making it gives that theme to all the pages there are.
+pub fn window_theme() -> Theme {
+    theme_for(current())
 }
 
 /// A window is built, with the theme `took` (`window_theme`, asked before
@@ -723,7 +748,7 @@ pub fn window_theme(label: &str) -> Theme {
 /// handed out in between passed it by. It takes its tone once more. Main
 /// thread, right after the making.
 pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) {
-    let now = window_theme(window.label());
+    let now = window_theme();
     if took == Some(now) {
         return;
     }
@@ -734,14 +759,6 @@ pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) 
     );
     if let Err(err) = window.set_theme(Some(now)) {
         warn!(%err, label = window.label(), "tone: a window kept its old tone");
-    }
-}
-
-fn window_tone(label: &str) -> Tone {
-    if label == crate::dock::LABEL {
-        dock()
-    } else {
-        current()
     }
 }
 
@@ -765,6 +782,27 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str, from: OpensFrom) 
     solid_look(from).unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what, from)))
 }
 
+/// [`look_behind`] for a window that has its tone already, from the
+/// wallpaper: Settings (KD-449). Only its blur is judged by what is there.
+pub fn look_behind_toned(rect: Rect, scale: f64, what: &'static str, dark: bool) {
+    if solid_look(OpensFrom::Itself).is_some() {
+        return;
+    }
+    let started = Instant::now();
+    let cell = cell(scale);
+    let cells = screen::cells_in(rect, cell);
+    let settings = GlassSettings {
+        tone: if dark {
+            ToneChoice::Dark
+        } else {
+            ToneChoice::Light
+        },
+        ..crate::glass::settings()
+    };
+    let seen = pick_with(settings, scale, cells, (what, OpensFrom::Itself), started);
+    take(rect, what, seen);
+}
+
 /// The look of every popup while the surfaces are solid: nothing behind it
 /// has to be read.
 pub fn solid_look(from: OpensFrom) -> Option<GlassLook> {
@@ -780,8 +818,8 @@ pub enum OpensFrom {
     Dock,
     /// The desktop, whose tone its widgets have: a widget's menu.
     Desk,
-    /// Nothing Kaleo shows: a toast, Alt+Tab, the Settings window. It picks
-    /// its own tone from what is behind it.
+    /// Nothing Kaleo shows: a toast, Alt+Tab. It picks its own tone from what
+    /// is behind it.
     Itself,
 }
 
@@ -816,27 +854,47 @@ pub struct Seen {
 /// Nothing could be read: guard, which reads on anything, in the tone of
 /// what it opens from, or in Windows' app theme.
 pub fn unread(scale: f64, what: &'static str, from: OpensFrom) -> Seen {
-    pick(cell(scale), Vec::new(), (what, from), Instant::now())
+    pick(scale, Vec::new(), (what, from), Instant::now())
 }
 
 /// Reads the screen for the popup `what` at `rect`. Any thread; `take` has
 /// the rest.
 pub fn read_behind(rect: Rect, scale: f64, what: &'static str, from: OpensFrom) -> Seen {
     let started = Instant::now();
-    let cell = cell(scale);
-    let cells = screen::cells_in(rect, cell);
-    pick(cell, cells, (what, from), started)
+    let cells = screen::cells_in(rect, cell(scale));
+    pick(scale, cells, (what, from), started)
 }
 
-fn pick(cell: u32, cells: Vec<Linear>, popup: (&'static str, OpensFrom), started: Instant) -> Seen {
+fn pick(
+    scale: f64,
+    cells: Vec<Linear>,
+    popup: (&'static str, OpensFrom),
+    started: Instant,
+) -> Seen {
     let (what, from) = popup;
     let settings = crate::glass::settings();
     let settings = from
         .tone()
         .map_or(settings, |tone| settings.opened_from(tone));
+    pick_with(settings, scale, cells, (what, from), started)
+}
+
+fn pick_with(
+    settings: GlassSettings,
+    scale: f64,
+    cells: Vec<Linear>,
+    (what, from): (&'static str, OpensFrom),
+    started: Instant,
+) -> Seen {
     let apps_dark = theme::apps_use_dark();
-    let PopupLook { look, worst } =
-        popup_look(settings, &cells, apps_dark, what, crate::glass::scene());
+    let PopupLook { look, worst } = popup_look_drawn(
+        settings,
+        &cells,
+        apps_dark,
+        what,
+        crate::glass::scene(),
+        scale,
+    );
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,
@@ -854,7 +912,11 @@ fn pick(cell: u32, cells: Vec<Linear>, popup: (&'static str, OpensFrom), started
         guard: look.guard.unwrap_or(0),
         help: look.help,
     };
-    Seen { cell, cells, look }
+    Seen {
+        cell: cell(scale),
+        cells,
+        look,
+    }
 }
 
 /// The popup `what` at `rect` takes the look that was `seen` for it. Main
