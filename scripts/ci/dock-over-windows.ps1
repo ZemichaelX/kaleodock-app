@@ -722,6 +722,7 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper, $Glass) {
     $run = $null
     $dark = { param($look) $look.Tone -eq 'Dark' -and $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
     try {
+        if ($null -eq $Glass) { throw "the check itself: where the dock's glass is was not found before the start" }
         # Off the bar first: a preview opens when the pointer comes to its button.
         Send-PointerTo 100 60
         Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back" -Condition { Test-TaskbarVisible } | Out-Null
@@ -737,9 +738,9 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper, $Glass) {
         # preview has to stand first.
         $clock = [Diagnostics.Stopwatch]::StartNew()
         # Wider than a button's small name, which stands there as well.
-        while (@(Get-StrangePlaces $Glass $Paper).Count -lt 4 -and $clock.ElapsedMilliseconds -lt 6000) { Start-Sleep -Milliseconds 50 }
-        $opened = $clock.ElapsedMilliseconds -lt 6000
-        Write-Host "  Windows' preview: $(if ($opened) { "open after $($clock.ElapsedMilliseconds) ms" } else { 'none within 6 s' })"
+        while (@(Get-StrangePlaces $Glass $Paper).Count -lt 4 -and $clock.ElapsedMilliseconds -lt 15000) { Start-Sleep -Milliseconds 50 }
+        $opened = $clock.ElapsedMilliseconds -lt 15000
+        Write-Host "  Windows' preview: $(if ($opened) { "open after $($clock.ElapsedMilliseconds) ms" } else { 'none within 15 s' })"
         Save-Band "$Case-0-before-the-start" $height
         $script:lookAt = Get-LogLength
         $run = Start-Dock $script:dock
@@ -749,7 +750,10 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper, $Glass) {
         $look = Get-LoggedLook
         Write-Host "  before the pointer moves: $(if ($before.Count) { "something stands behind the dock, at x $($before -join ', ')" } else { 'nothing there' }); the dock is $($look.Tone), guard '$($look.Guard)'"
         Save-Band "$Case-a-pointer-rests" $height
-        if (-not $opened) { Write-NotJudged "$Case`: KD-581, lane 2, the next run of this job: no preview of Windows' own opened before Kaleo started" }
+        if (-not $opened) {
+            Write-NotJudged "$Case`: KD-581, lane 2, the next run of this job: no preview of Windows' own opened before Kaleo started. The picture $Case-0-before-the-start shows what stood there"
+            return
+        }
         # Along the screen's edge, so that the dock stays.
         Send-PointerTo ([int]($width * 0.77)) ($height - 1)
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -764,7 +768,7 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper, $Glass) {
         Save-Band "$Case-b-pointer-away" $height
         @([string](Read-LogSince $script:lookAt) -split "`n" | Where-Object { $_ -match "dock: read |another window is behind|glass: the dock's look|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         # Gone already, by itself as the dock came, is as right.
-        if ($opened) { Assert ($goneAfter -ge 0 -and $goneAfter -le 2000) "$Case`: the pointer moves on and Windows' preview goes (KD-581; $(if ($goneAfter -ge 0) { "after $goneAfter ms" } else { 'not within 6 s' }), 2000 at most)" }
+        Assert ($goneAfter -ge 0 -and $goneAfter -le 2000) "$Case`: the pointer moves on and Windows' preview goes (KD-581; $(if ($goneAfter -ge 0) { "after $goneAfter ms" } else { 'not within 6 s' }), 2000 at most)"
         Assert ($darkAfter -ge 0 -and $darkAfter -le 2000) "$Case`: the dock is Dark, with glass over the words (KD-581; $(if ($darkAfter -ge 0) { "after $darkAfter ms" } else { 'not within 6 s' }), 2000 at most)"
         $look = Get-LoggedLook
         Assert (& $dark $look) "$Case`: and so it stays (logged last: $($look.Tone), guard '$($look.Guard)')"
@@ -1356,7 +1360,8 @@ try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
             Start-Sleep -Seconds 8
             Test-Unseen 'unseen-page-drawn-again' 'Dark' { Send-Bench 'KaleoBenchRecycle' } { Send-Bench 'KaleoBenchUnlock' } 'memory: recycled page process' 'memory: the dock page drew again' $dark
-            $place = Get-DockGlassRect
+            # Without it the case fails and says so.
+            $place = try { Wait-Glass 'starts-under-a-preview' } catch { $null }
             Stop-Dock $testBuild $run.Process
             $run = $null
             Test-StartsUnderPreview 'starts-under-a-preview' $dark $place
