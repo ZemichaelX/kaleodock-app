@@ -34,8 +34,8 @@
 //! page's drawing) reads the screen where it will be, cell by cell, and
 //! `kaleo_core::glass::popup_look_drawn` says how much glass/guard its texts
 //! need there. In Auto its tone is the one of what it opens from
-//! ([`OpensFrom`]), so that one desk has one tone (KD-448); only what opens
-//! from nothing picks its own. Its UI sets the look on its root (`data-tone`,
+//! ([`OpensFrom`]), so that one desk has one tone (KD-448); Alt+Tab and a
+//! toast, which open from nothing, have the desk's. Its UI sets the look on its root (`data-tone`,
 //! `data-guarded`), over the default above.
 
 use std::path::{Path, PathBuf};
@@ -847,10 +847,11 @@ pub enum OpensFrom {
     /// it and the panels.
     Dock,
     /// The desktop, whose tone its widgets have: a widget's menu, and
-    /// Alt+Tab, which came Light over a dark picture's bright rim (KD-568).
+    /// Alt+Tab and a toast, which came Light over a dark picture's bright
+    /// spots (KD-568, KD-569).
     Desk,
-    /// Nothing Kaleo shows: a toast. It picks its own tone from what is
-    /// behind it.
+    /// Nothing: a window that hands in its own tone (Settings), and the
+    /// Island, which picks its own (`island::look`).
     Itself,
 }
 
@@ -964,18 +965,24 @@ mod tests {
     use super::*;
 
     /// Kaleo's own moon, dark with a bright rim through it, and a window that
-    /// is all light: on a Dark desk Alt+Tab is Dark over both (KD-568).
+    /// is all light: on a Dark desk Alt+Tab is Dark over both (KD-568), and
+    /// so is a toast (KD-569).
     #[test]
-    fn alt_tab_on_auto_has_the_desks_tone_whatever_is_behind_it() {
+    fn alt_tab_and_a_toast_on_auto_have_the_desks_tone_whatever_is_behind_them() {
         CURRENT.store(code(Tone::Dark), Ordering::SeqCst);
         let moon = std::iter::repeat_n([9, 18, 42], 19).chain([[255, 214, 140]]);
         let window = std::iter::repeat_n([250; 3], 20);
         for cells in [moon.collect::<Vec<[u8; 3]>>(), window.collect()] {
             let cells: Vec<Linear> = cells.into_iter().map(Linear::from_rgb).collect();
-            let look = |from| pick(1.0, cells.clone(), ("switcher", from), Instant::now()).look;
-            assert!(look(crate::switcher::FROM).dark);
-            // One with a tone of its own turns there, or this says nothing.
-            assert!(!look(OpensFrom::Itself).dark);
+            for (what, from) in [
+                ("switcher", crate::switcher::FROM),
+                ("toast", crate::notifications::FROM),
+            ] {
+                let look = |from| pick(1.0, cells.clone(), (what, from), Instant::now()).look;
+                assert!(look(from).dark, "{what}");
+                // One with a tone of its own turns there, or this says nothing.
+                assert!(!look(OpensFrom::Itself).dark, "{what}");
+            }
         }
     }
 }

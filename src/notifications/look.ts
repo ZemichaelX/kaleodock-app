@@ -5,10 +5,10 @@ import { followLatest } from "../ipc/latest";
 /** How a window that lies over other programs' windows hears its look. */
 export interface LookCore {
   /**
-   * The window's own look: the tone of what is behind it on screen, and
-   * whether that patch needs the guard fill. Such a window is over other
-   * programs' windows, so the dock's tone (from the wallpaper) is not its
-   * own. Without it the page keeps the tone the window was given.
+   * The window's own look: its tone, and how much guard fill it needs over
+   * what is behind it on screen. Such a window is over other programs'
+   * windows, so the dock's glass is not its own. Without it the page keeps
+   * the tone the window was given.
    */
   onLook?: (listener: (look: GlassLook) => void) => Promise<() => void>;
   /** The look the core told last, for the page once it listens; null: none yet. */
