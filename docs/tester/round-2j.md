@@ -2829,3 +2829,6 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Panels** (52146615536): four starts, 42 to 86 ms, Edit dock 151 to 204.
 
 **20:48, the core chat's word, passed on at 20:46:** the second build starts by 21:15 at the latest, with or without KD-569. KD-582 doesn't hold it: words at 4.3 and 4.4 may stand in the launch table as named exceptions with their figure, S4, first update; a real word under 4.3 stays a red launch cell. So lane 3's answer on "Memory" 3.7 has to be in by 10:00 on the 28th. In that run it is the only word under 4.3 as a line; 4.0 to 4.2 at single letters over a hard wallpaper edge is KD-564.
+
+**20:57: the second build of the 28th runs, with KD-569:** [52148488616](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148488616), started 20:56, commit 4ca2e367 = b8709b72 + the run-only ci.yml; the tree of b8709b72 is a2d831e5, the one I had compared before. KD-569's Checks ended green at 20:50 (161243840714). The Lead's Rust tests on it: 1980 passed.
+- Beside it, never to be offered: [52148550802](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52148550802), commit fa34f02e = d1722158, the Island's mend with KD-579's fault, installer only, so the late-icons case can come out red once.
