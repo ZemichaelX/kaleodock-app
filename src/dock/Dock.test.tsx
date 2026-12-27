@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
@@ -8,6 +9,8 @@ const placed: DockPlacement = {
   edge: "bottom",
   size: "m",
   reserve: true,
+  tileRound: 2000,
+  radiusPx: 24,
   glassPx: 62,
   gapPx: 8,
   grownPx: 0,
@@ -284,6 +287,30 @@ describe("Dock", () => {
     expect(container.querySelector(".dock-probe")).toBeNull();
     rerender(<Dock core={fakeCore().core} probe />);
     expect(container.querySelector(".dock-probe")).not.toBeNull();
+  });
+
+  it("takes its corners from the core at once, and the tiles go with them", async () => {
+    const { core, emit } = fakeCore();
+    const { container } = render(<Dock core={core} />);
+    const glass = screen.getByRole("navigation", { name: "Kaleo Dock" });
+    const band = container.querySelector<HTMLElement>(".dock-band");
+    await act(async () => Promise.resolve());
+    const look = () => [
+      glass.style.borderRadius,
+      band?.style.getPropertyValue("--dock-tile-corner"),
+      band?.style.getPropertyValue("--dock-tile-own"),
+    ];
+    expect(look()).toEqual(["24px", "10px", "1"]);
+    act(() => {
+      emit({ ...placed, tileRound: 1000, radiusPx: 12 });
+    });
+    expect(look()).toEqual(["12px", "10px", "0"]);
+    // Every tile's own corners give way to that one value, on each edge.
+    const tiles = [readFileSync("src/tray/Tray.css", "utf8"), readFileSync("src/dock/DockWidgets.css", "utf8")].join();
+    for (const own of [14, 16, 20, 22])
+      expect(tiles).toContain(
+        `border-radius: calc(var(--dock-tile-corner, 10px) + ${String(own - 10)}px * var(--dock-tile-own, 1));`,
+      );
   });
 
   it("follows placement and size changes from the core", async () => {

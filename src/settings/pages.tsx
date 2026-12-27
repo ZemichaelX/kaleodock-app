@@ -26,6 +26,7 @@ import {
   Rows,
   ToggleRow,
 } from "./controls";
+import { CornersRow } from "./Corners";
 import type {
   EdgeChoice,
   HideChoice,
@@ -174,6 +175,7 @@ export function DockPage({ core, view }: PageProps) {
             core.change({ size });
           }}
         />
+        <CornersRow core={core} view={view} />
         <ChoiceRow
           title="Hide the dock"
           text={HIDE_TEXT[view.hide]}

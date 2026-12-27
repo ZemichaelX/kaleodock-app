@@ -1823,6 +1823,26 @@ export type ControlView_Serialize = {
 	warmScreen: boolean,
 };
 
+/**
+ *  The slider that "Custom" opens. Everything but `depth` in thousandths of
+ *  it: where the slider begins and ends, where the named choices are on it,
+ *  and where it stands.
+ */
+export type CornerSlider = {
+	/**  The bar's depth, in DIP. */
+	depth: number,
+	least: number,
+	slight: number,
+	rounded: number,
+	pill: number,
+	now: number,
+};
+
+/**  Settings, Dock, "Corners" (KD-464): [`DockCorners`], for the pages. */
+export type CornersChoice = "slight" | "rounded" | "pill" | 
+/**  Set with the slider: thousandths of the bar's depth. */
+{ custom: number };
+
 export type CountedView = {
 	appsMb: number,
 	mediaMb: number,
@@ -2092,6 +2112,16 @@ export type DockPlacement = {
 	size: DockSizeName,
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,
+	/**
+	 *  How round the tiles in the bar are ("Corners"): 0 almost square,
+	 *  1000 as at Slight, 2000 their own corners.
+	 */
+	tileRound: number,
+	/**
+	 *  How round the glass's corners are; its shadow and the parts of the
+	 *  window that take the pointer have the same.
+	 */
+	radiusPx: number,
 	/**  Depth of the glass. */
 	glassPx: number,
 	/**  Distance from the window's screen-edge side to the glass. */
@@ -5919,7 +5949,13 @@ export type SearchWindowHit = {
 export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ island: IslandChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ island: IslandChoice }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; corners?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ corners: CornersChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | 
+/**
+ *  The slider of "Custom" is being dragged: the dock shows these
+ *  corners and nothing is saved. `Corners` ends it, and so does the
+ *  window closing.
+ */
+({ tryCorners: number }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; tone?: never; tryCorners?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never; tryCorners?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; corners?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tryCorners?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -5974,6 +6010,10 @@ export type SettingsView = {
 	/**  "Position": the screen edge the dock is on. */
 	edge: DockEdge,
 	size: DockSizeName,
+	/**  "Corners": how round the bar's are (KD-464). */
+	corners: CornersChoice,
+	/**  The slider of "Custom", for the size the dock has. */
+	cornerSlider: CornerSlider,
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,
 	seconds: boolean,

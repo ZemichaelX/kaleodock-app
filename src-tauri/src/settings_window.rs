@@ -7,13 +7,15 @@
 //! what wasn't saved and the menu and the window never disagree.
 
 use kaleo_core::appbar::DockSize;
+#[cfg(any(windows, test))]
+use kaleo_core::corners::DockCorners;
 use kaleo_core::settings::DockHide;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 
 use crate::glass::{GlassName, ToneName};
-use crate::ipc::{DockEdge, DockSizeName, IslandChoice};
+use crate::ipc::{CornersChoice, DockEdge, DockSizeName, IslandChoice};
 
 #[cfg(windows)]
 mod win;
@@ -73,6 +75,10 @@ pub struct SettingsView {
     /// "Position": the screen edge the dock is on.
     pub edge: DockEdge,
     pub size: DockSizeName,
+    /// "Corners": how round the bar's are (KD-464).
+    pub corners: CornersChoice,
+    /// The slider of "Custom", for the size the dock has.
+    pub corner_slider: CornerSlider,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
     pub seconds: bool,
@@ -93,6 +99,39 @@ pub struct SettingsView {
     pub version: String,
     /// The commit this build is of; empty in a release.
     pub commit: String,
+}
+
+/// The slider that "Custom" opens. Everything but `depth` in thousandths of
+/// it: where the slider begins and ends, where the named choices are on it,
+/// and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CornerSlider {
+    /// The bar's depth, in DIP.
+    pub depth: u32,
+    pub least: u16,
+    pub slight: u16,
+    pub rounded: u16,
+    pub pill: u16,
+    pub now: u16,
+}
+
+impl CornerSlider {
+    #[cfg(any(windows, test))]
+    fn of(corners: DockCorners, size: DockSize) -> Self {
+        Self {
+            depth: match size {
+                DockSize::S => 48,
+                DockSize::M => 62,
+                DockSize::L => 76,
+            },
+            least: kaleo_core::corners::LEAST_SHARE,
+            slight: DockCorners::Slight.share(size),
+            rounded: DockCorners::Rounded.share(size),
+            pill: DockCorners::Pill.share(size),
+            now: corners.share(size),
+        }
+    }
 }
 
 /// The first letters of the commit this build is of, as git and GitHub show
@@ -119,6 +158,11 @@ pub enum SettingChange {
     Island(IslandChoice),
     Edge(DockEdge),
     Size(DockSizeName),
+    Corners(CornersChoice),
+    /// The slider of "Custom" is being dragged: the dock shows these
+    /// corners and nothing is saved. `Corners` ends it, and so does the
+    /// window closing.
+    TryCorners(u16),
     Reserve(bool),
     Seconds(bool),
     AltTab(bool),
@@ -311,6 +355,15 @@ mod tests {
                 SettingChange::Island(IslandChoice::Off),
             ),
             (r#"{"size":"l"}"#, SettingChange::Size(DockSizeName::L)),
+            (
+                r#"{"corners":"pill"}"#,
+                SettingChange::Corners(CornersChoice::Pill),
+            ),
+            (
+                r#"{"corners":{"custom":322}}"#,
+                SettingChange::Corners(CornersChoice::Custom(322)),
+            ),
+            (r#"{"tryCorners":322}"#, SettingChange::TryCorners(322)),
             (r#"{"altTab":true}"#, SettingChange::AltTab(true)),
             (
                 r#"{"startWithWindows":false}"#,
@@ -331,6 +384,18 @@ mod tests {
     }
 
     #[test]
+    fn the_slider_has_the_named_choices_where_the_dock_has_them() {
+        for size in [DockSize::S, DockSize::M, DockSize::L] {
+            let slider = CornerSlider::of(DockCorners::Slight, size);
+            assert!((f64::from(slider.depth) - size.height()).abs() < f64::EPSILON);
+            assert_eq!(slider.now, slider.slight);
+            assert!(slider.least < slider.slight);
+            assert!(slider.slight < slider.rounded && slider.rounded < slider.pill);
+            assert_eq!(CornerSlider::of(DockCorners::Custom(322), size).now, 322);
+        }
+    }
+
+    #[test]
     fn choices_go_both_ways() {
         for hide in [DockHide::Never, DockHide::Always, DockHide::InTheWay] {
             assert_eq!(DockHide::from(HideChoice::from(hide)), hide);
@@ -338,6 +403,13 @@ mod tests {
         for island in kaleo_core::island::IslandMode::ALL {
             let shown = IslandChoice::from(island);
             assert_eq!(kaleo_core::island::IslandMode::from(shown), island);
+        }
+        for corners in DockCorners::ALL
+            .into_iter()
+            .chain([DockCorners::Custom(322)])
+        {
+            let shown = CornersChoice::from(corners);
+            assert_eq!(DockCorners::from(shown), corners);
         }
         for size in [DockSize::S, DockSize::M, DockSize::L] {
             assert_eq!(dock_size(DockSizeName::from(size)), size);

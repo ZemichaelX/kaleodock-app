@@ -854,6 +854,41 @@ menus, tooltip, the dragged tile and its label) uses one style,
   picked), whatever the glass style. Differs: Figma 682:56984 draws it in
   Clear glass, which can't be read over a window of the other tone (KD-377).
 
+## Corners
+
+"Corners" in Settings, Dock, right under Size (KD-464): Slight, Rounded
+(the default), Pill or Custom, at once and without a restart. The radius of
+the three with a name in DIP, the same on all four screen edges:
+
+| Corners | S | M | L |
+| ------- | -- | -- | -- |
+| Slight | 10 | 12 | 14 |
+| Rounded | 18 | 24 | 30 |
+| Pill | 24 | 31 | 38 |
+
+- One number in the core (`crates/core/src/corners.rs`), in physical
+  pixels and never more than half the bar's depth. The page cuts the glass
+  by it, its rim and Frost's picture with it; the native shadow is drawn
+  round it; and the dock's window takes no pointer outside it, so a click
+  beside a round corner reaches what is behind the dock.
+- Custom opens a slider from almost square (4 px at M) to Pill. It is kept
+  as thousandths of the bar's depth, so it fits every size. It begins where
+  the bar is, catches at the three named ones, goes a pixel with each arrow
+  key and back to Rounded with a double-click. The bar follows it while it
+  is dragged; the file is written once, when it is let go. The shadow
+  follows too, unless drawing it takes 8 ms or more: then it waits for the
+  end of the drag.
+- With "Keep windows clear of the dock" on, the 8 px between the dock and
+  the screen's edge stay the dock's into both corners: the pointer thrown
+  at the edge still finds it.
+- Slight takes the tiles in the bar along: 10 px corners. At Rounded and
+  Pill they keep their own (pills; on a side edge as Figma's "Dock vertical"
+  has them). Under Custom they follow without a jump: 4 px at the low end,
+  10 where Slight is, their own from Rounded up. App icons, panels, menus, widgets
+  and the Island don't change.
+- A settings file without a choice means Rounded (settings version 20).
+- Checked on Windows by `scripts/ci/dock-corners.ps1` (`corners` in CI).
+
 ## The matrix
 
 Each scenario runs 20 times in a row on the CI runner's desktop, with

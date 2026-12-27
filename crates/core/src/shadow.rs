@@ -7,7 +7,7 @@
 //! under the glass itself.
 
 use crate::appbar::to_px;
-use crate::tokens::{DOCK_RADIUS, SHADOW_BLUR, SHADOW_DARK, SHADOW_LIGHT, SHADOW_OFFSET_Y};
+use crate::tokens::{SHADOW_BLUR, SHADOW_DARK, SHADOW_LIGHT, SHADOW_OFFSET_Y};
 
 /// What the shadow looks like. Equal specs draw the same bitmap, so the
 /// dock redraws only when one of these changes.
@@ -25,10 +25,16 @@ pub struct ShadowSpec {
 }
 
 impl ShadowSpec {
-    /// The Clear glass shadow for the dock's glass of `width` x `height` px.
+    /// The shadow of the dock's glass of `width` x `height` px, its corners
+    /// as round as the page draws them: `radius_px`
+    /// ([`crate::corners::DockCorners::radius_px`]), already in physical
+    /// pixels.
     #[must_use]
-    pub fn clear(width: i32, height: i32, scale: f64, dark: bool) -> Self {
-        Self::glass(width, height, DOCK_RADIUS, scale, dark)
+    pub fn dock(width: i32, height: i32, radius_px: i32, scale: f64, dark: bool) -> Self {
+        Self {
+            radius: f64::from(radius_px),
+            ..Self::glass(width, height, 0.0, scale, dark)
+        }
     }
 
     /// The shared glass shadow (Figma Glass recipe 389:20361: 0, 12, blur
@@ -273,7 +279,7 @@ mod tests {
     }
 
     fn spec() -> ShadowSpec {
-        ShadowSpec::clear(400, 62, 1.0, false)
+        ShadowSpec::dock(400, 62, 24, 1.0, false)
     }
 
     #[test]
@@ -292,7 +298,7 @@ mod tests {
         assert!((tooltip.blur - SHADOW_BLUR * 1.25).abs() < f64::EPSILON);
         assert_eq!(tooltip.offset_y, 15);
         assert_eq!(tooltip.color, SHADOW_DARK);
-        let dock = ShadowSpec::clear(62, 40, 1.25, true);
+        let dock = ShadowSpec::dock(62, 40, 20, 1.25, true);
         assert_eq!(
             (dock.blur, dock.offset_y, dock.color),
             (tooltip.blur, 15, SHADOW_DARK)
@@ -332,7 +338,7 @@ mod tests {
 
     #[test]
     fn never_darker_than_the_token_and_premultiplied() {
-        let bitmap = render(&ShadowSpec::clear(300, 62, 1.0, true));
+        let bitmap = render(&ShadowSpec::dock(300, 62, 24, 1.0, true));
         let max = SHADOW_DARK[3];
         for px in bitmap.pixels.chunks_exact(4) {
             assert!(px[3] <= max);
@@ -406,7 +412,7 @@ mod tests {
 
     #[test]
     fn scales_with_the_display() {
-        let at_150 = ShadowSpec::clear(600, 93, 1.5, false);
+        let at_150 = ShadowSpec::dock(600, 93, 36, 1.5, false);
         assert!((at_150.blur - 48.0).abs() < f64::EPSILON);
         assert_eq!(at_150.offset_y, 18);
         assert!((at_150.radius - 36.0).abs() < f64::EPSILON);

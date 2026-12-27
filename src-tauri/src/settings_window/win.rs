@@ -10,6 +10,7 @@ use std::sync::{Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::corners::DockCorners;
 use kaleo_core::page_scale;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{autostart, monitor, popup, theme, watch};
@@ -80,6 +81,8 @@ pub fn view() -> Option<SettingsView> {
         island: settings.dock.island.into(),
         edge: settings.dock.edge.into(),
         size: settings.dock.size.into(),
+        corners: settings.dock.corners.into(),
+        corner_slider: super::CornerSlider::of(settings.dock.corners, settings.dock.size),
         reserve: settings.dock.reserve_space,
         seconds: settings.dock.clock_seconds,
         locale: clock.locale,
@@ -140,7 +143,10 @@ fn follow_file() {
 
 /// Applies and saves one setting. Main thread (`save_alt_tab` needs it).
 pub fn change(app: &AppHandle, change: SettingChange) {
-    info!(?change, "settings window: changed");
+    // One for each step of a drag, and none of them is a change yet.
+    if !matches!(change, SettingChange::TryCorners(_)) {
+        info!(?change, "settings window: changed");
+    }
     match change {
         SettingChange::Hide(hide) => crate::dock::save_hide(app, hide.into()),
         SettingChange::Seconds(on) => crate::tray::save_seconds(on),
@@ -160,6 +166,10 @@ pub fn change(app: &AppHandle, change: SettingChange) {
             crate::settings_write::change("dock: size", move |settings| {
                 settings.dock.size = dock_size(size);
             });
+        }
+        SettingChange::Corners(corners) => crate::dock::save_corners(corners.into()),
+        SettingChange::TryCorners(share) => {
+            crate::dock::try_corners(Some(DockCorners::Custom(share)));
         }
         SettingChange::Reserve(on) => {
             crate::settings_write::change("dock: keep windows clear", move |settings| {
@@ -347,7 +357,11 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
         WindowEvent::Resized(_) => shape(),
         // Forward, or closed by any way there is: the shadow goes along.
         WindowEvent::Focused(true) => shade(),
-        WindowEvent::Destroyed => OPEN.with_borrow_mut(|open| *open = Open::default()),
+        WindowEvent::Destroyed => {
+            OPEN.with_borrow_mut(|open| *open = Open::default());
+            // Closed in the middle of a drag: what is saved stands.
+            crate::dock::try_corners(None);
+        }
         _ => {}
     });
     if let Err(err) = put(&window, rect) {

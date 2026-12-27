@@ -20,6 +20,7 @@ pub mod battery;
 pub mod beat;
 pub mod calc;
 pub mod control;
+pub mod corners;
 pub mod cover;
 pub mod cpu;
 pub mod diagnostics;

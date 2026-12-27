@@ -90,6 +90,25 @@ export function glassStyle(
   return style;
 }
 
+/**
+ * How round the glass is: the core's number, which its shadow and the parts
+ * of the window that take the pointer have too ("Corners" in Settings).
+ */
+export function cornerStyle(placement: DockPlacement, ratio: number): CSSProperties {
+  return { borderRadius: `${String(placement.radiusPx / ratio)}px` };
+}
+
+/**
+ * How round the tiles in the bar are, for the `border-radius` of each
+ * (Tray.css, DockWidgets.css): 4 px at the slider's low end, 10 as at Slight,
+ * and from there on over to the corner the tile has of its own.
+ */
+export function tileStyle({ tileRound }: DockPlacement): CSSProperties {
+  const corner = 4 + (Math.min(tileRound, 1000) * 6) / 1000;
+  const own = Math.max(tileRound - 1000, 0) / 1000;
+  return { "--dock-tile-corner": `${String(corner)}px`, "--dock-tile-own": String(own) } as CSSProperties;
+}
+
 /** The glass is anchored to the window's screen-edge side (`glassStyle`). */
 export function atScreenEdge(placement: DockPlacement, holdEdge: boolean): boolean {
   return placement.reserve || holdEdge || placement.grownPx > 0;

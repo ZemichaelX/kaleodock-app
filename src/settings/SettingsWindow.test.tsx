@@ -12,6 +12,8 @@ const saved: SettingsView = {
   island: "automatic",
   edge: "bottom",
   size: "m",
+  corners: "rounded",
+  cornerSlider: { depth: 62, least: 64, slight: 193, rounded: 387, pill: 500, now: 387 },
   reserve: true,
   seconds: false,
   locale: "en-GB",
@@ -349,6 +351,90 @@ describe("Settings window", () => {
       [{ hide: "always" }],
       [{ reserve: false }],
     ]);
+  });
+
+  it("opens a slider at Custom that the dock follows, and saves once it is let go", async () => {
+    const { core, heard } = await open("Dock");
+    const slider = () => screen.queryByRole<HTMLInputElement>("slider", { name: "How round the corners are" });
+    const sent = () => {
+      const calls = core.change.mock.calls.map(([change]) => change as unknown);
+      core.change.mockClear();
+      return calls;
+    };
+    const tell = (custom: number) => {
+      act(() => {
+        heard.tell?.({
+          ...saved,
+          corners: { custom },
+          cornerSlider: { ...saved.cornerSlider, now: custom },
+        });
+      });
+    };
+    expect(slider()).toBeNull();
+    // Custom begins where the bar is.
+    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    expect(sent()).toEqual([{ corners: { custom: 387 } }]);
+    tell(387);
+    const input = slider();
+    if (!input) throw new Error("no slider");
+    expect([input.min, input.max, input.value]).toEqual(["64", "500", "387"]);
+    expect(input.getAttribute("aria-valuetext")).toBe("Rounded, 24 px");
+
+    // A drag: shown at each step, caught at a named one, saved at the end.
+    fireEvent.change(input, { target: { value: "300" } });
+    fireEvent.change(input, { target: { value: "200" } });
+    expect(input.value).toBe("193");
+    expect(sent()).toEqual([{ tryCorners: 300 }, { tryCorners: 193 }]);
+    expect(input.getAttribute("aria-valuetext")).toBe("Slight, 12 px");
+    fireEvent.pointerUp(input);
+    fireEvent.blur(input);
+    expect(sent()).toEqual([{ corners: { custom: 193 } }]);
+    // It stands where it was let go until the core has answered.
+    expect(input.value).toBe("193");
+    tell(193);
+    expect(input.value).toBe("193");
+    tell(250);
+    expect(input.value).toBe("250");
+
+    // A key held down: a pixel each, saved when it is let go.
+    fireEvent.keyDown(input, { key: "ArrowLeft" });
+    fireEvent.keyDown(input, { key: "ArrowLeft" });
+    fireEvent.keyUp(input, { key: "ArrowLeft" });
+    expect(sent()).toEqual([{ tryCorners: 241 }, { tryCorners: 225 }, { corners: { custom: 225 } }]);
+    // Tab is no key of the slider's.
+    fireEvent.keyDown(input, { key: "Tab" });
+    fireEvent.keyUp(input, { key: "Tab" });
+    expect(sent()).toEqual([]);
+
+    fireEvent.doubleClick(input);
+    expect(sent()).toEqual([{ corners: { custom: 387 } }]);
+    expect(input.value).toBe("387");
+  });
+
+  it("sets how round the dock's corners are, right under its size", async () => {
+    const { core, heard } = await open("Dock");
+    const corners = screen.getByRole("radiogroup", { name: "Corners" });
+    const choices = within(corners).getAllByRole<HTMLInputElement>("radio");
+    expect(choices.map((choice) => choice.labels?.[0]?.textContent)).toEqual(["Slight", "Rounded", "Pill", "Custom"]);
+    expect(choices.map((choice) => choice.checked)).toEqual([false, true, false, false]);
+    const rows = screen.getAllByRole("radiogroup").map((row) => {
+      const title = document.getElementById(row.getAttribute("aria-labelledby") ?? "");
+      return title?.textContent;
+    });
+    expect(rows[rows.indexOf("Size") + 1]).toBe("Corners");
+    fireEvent.click(within(corners).getByRole("radio", { name: "Slight" }));
+    fireEvent.click(within(corners).getByRole("radio", { name: "Pill" }));
+    expect(core.change.mock.calls).toEqual([[{ corners: "slight" }], [{ corners: "pill" }]]);
+    for (const [choice, text] of [
+      ["slight", "Nearly square. The tiles in the dock go with it."],
+      ["rounded", "The default."],
+      ["pill", "The dock’s ends are half circles."],
+    ] as const) {
+      act(() => {
+        heard.tell?.({ ...saved, edge: "left", corners: choice });
+      });
+      expect(within(corners.closest<HTMLElement>(".kd-set-row") ?? corners).getByText(text)).toBeTruthy();
+    }
   });
 
   it("says how tall the dock is, and on the left and right how wide", async () => {

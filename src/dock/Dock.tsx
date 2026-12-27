@@ -10,7 +10,7 @@ import type { DockEditCore } from "../edit/core";
 import { EditingDock, useDockEdited } from "./editing";
 import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
-import { atScreenEdge, glassStyle, hiddenStyle, onSide } from "./glassLayout";
+import { atScreenEdge, cornerStyle, glassStyle, hiddenStyle, onSide, tileStyle } from "./glassLayout";
 import { tabStays, useKeysOnNothing } from "./keysStay";
 import type { Press } from "./keysStay";
 import { openerOf } from "./opener";
@@ -107,6 +107,7 @@ export function Dock({ core, tray, widgets, probe = false, edit }: DockProps) {
       data-edge={placement.edge}
       data-size={placement.size}
       data-editing={editing ? "" : undefined}
+      style={tileStyle(placement)}
       onPointerEnter={onPointerEnter}
       onPointerLeave={() => {
         setHovering(false);
@@ -120,6 +121,7 @@ export function Dock({ core, tray, widgets, probe = false, edit }: DockProps) {
         aria-label="Kaleo Dock"
         style={{
           ...glassStyle(placement, window.devicePixelRatio, moving || hovering, page),
+          ...cornerStyle(placement, window.devicePixelRatio),
           ...dockFrostAt(placement, window.devicePixelRatio, atScreenEdge(placement, moving || hovering)),
           ...hiddenStyle(placement, window.devicePixelRatio, reduced),
         }}
