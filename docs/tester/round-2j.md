@@ -2578,3 +2578,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-568's check** is red for exactly one picture of eight, Alt+Tab over the dark wallpaper.
 - **The In the way check** asks for the new patch rule now (lane 2, d47dce06, read, right).
 - **KD-458** (S3, lane 3, [#535](https://github.com/ZemichaelX/kaleodock-app/pull/535) draft): Alt+Tab leaves out dialogs like System Properties. Last in the row for the 28th, else after launch.
+
+**15:52: the second build of the day runs, 52111342609, started 15:52.** Commit a0efd96bba656284bf82013a1b9f54b93b9e2b68 = 54b7995f + the run-only ci.yml; contents compared by me: KD-448, 557, 559, 560, 561, 563 and 1af4a437 are in. The Lead's quick checks are green (1964 Rust tests, 4355 page tests), the rest runs beside it. Not in it: KD-550 for a slow PC, KD-568, KD-565, and d47dce06, a change to a check only.
