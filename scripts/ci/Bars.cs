@@ -162,26 +162,57 @@ namespace KaleoCi
         }
 
         /// <summary>
-        /// Percent of the pixels that have the dock's own ink: as light (or
-        /// as dark) as its ink is, and not so in `away`, the same place
-        /// without the dock. The words of a page behind don't count. On a
-        /// page as light (or dark) as the ink itself its words can't be
-        /// taken for it, and all of it counts.
+        /// The dock's own ink and how it reads. Its own: as light (or as
+        /// dark) as its ink is, and not so in `away`, the same place without
+        /// the dock, so the words of a page or a name behind don't count.
+        /// Where the ground itself is that light, the pixels that were
+        /// ground are its own. Percent of the place, then its contrast
+        /// against what is 2 to 5 pixels off, the middle and the worst tenth.
         /// </summary>
-        public static double Ink(byte[] picture, byte[] away, bool lightInk)
+        public static double[] Own(byte[] picture, byte[] away, int width, int height, bool lightInk)
         {
-            Func<byte[], int, int> at = (p, i) => (p[i] + p[i + 1] + p[i + 2]) / 3;
-            var ground = new int[away.Length / 4];
-            for (int n = 0; n < ground.Length; n++) ground[n] = at(away, n * 4);
-            Array.Sort(ground);
-            int middle = ground[ground.Length / 2], own = 0;
-            bool all = lightInk ? middle >= 180 : middle <= 90;
-            for (int i = 0; i + 3 < picture.Length; i += 4)
+            Func<byte[], int, int> at = (p, n) => (p[n * 4] + p[n * 4 + 1] + p[n * 4 + 2]) / 3;
+            var ground = new int[width * height];
+            for (int n = 0; n < ground.Length; n++) ground[n] = at(away, n);
+            var sorted = (int[])ground.Clone();
+            Array.Sort(sorted);
+            int middle = sorted[sorted.Length / 2];
+            bool same = lightInk ? middle >= 180 : middle <= 90;
+            var own = new bool[ground.Length];
+            var ink = new System.Collections.Generic.List<double>();
+            Func<int, double> light = n => 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+            for (int n = 0; n < ground.Length; n++)
             {
-                int now = at(picture, i), was = at(away, i);
-                if (lightInk ? now >= 180 && (all || now - was >= 90) : now <= 90 && (all || was - now >= 90)) own++;
+                int now = at(picture, n), was = ground[n];
+                bool plain = same && Math.Abs(was - middle) < 40;
+                own[n] = lightInk ? now >= 180 && (plain || now - was >= 90) : now <= 90 && (plain || was - now >= 90);
+                if (own[n]) ink.Add(light(n));
             }
-            return 400.0 * own / picture.Length;
+            double share = 100.0 * ink.Count / own.Length;
+            var around = new System.Collections.Generic.List<double>();
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int near = 99;
+                    for (int dy = -5; dy <= 5 && near > 2; dy++)
+                    {
+                        for (int dx = -5; dx <= 5; dx++)
+                        {
+                            int ox = x + dx, oy = y + dy;
+                            if (ox < 0 || oy < 0 || ox >= width || oy >= height || !own[oy * width + ox]) continue;
+                            near = Math.Min(near, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                        }
+                    }
+                    if (near > 2 && near <= 5) around.Add(light(y * width + x));
+                }
+            }
+            if (around.Count == 0) return new double[] { share, 1, 1 };
+            ink.Sort();
+            around.Sort();
+            double has = ink[ink.Count / 2];
+            double worst = around[(int)((around.Count - 1) * (lightInk ? 0.9 : 0.1))];
+            return new[] { share, To(has, around[around.Count / 2]), To(has, worst) };
         }
 
         static double To(double a, double b)
