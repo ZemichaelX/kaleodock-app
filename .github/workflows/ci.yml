@@ -79,6 +79,10 @@ on:
         description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
         type: boolean
         default: false
+      behind_cost:
+        description: "With build_only: also what the dock over a window costs, untouched and while typing (dock-behind-cost.ps1, 25 minutes), and no other Windows job"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -1043,10 +1047,11 @@ jobs:
   dock-behind-cost:
     # What the soft patches behind the dock's texts cost with a window there
     # (KD-479): ten minutes nobody touches the PC and a minute of typing,
-    # each with and without them.
+    # each with and without them. By hand only, with behind_cost: it holds a
+    # machine for 25 minutes and measures one thing.
     name: What the dock over a window costs (untouched, and while typing)
     needs: windows
-    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    if: ${{ inputs.behind_cost }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
