@@ -2024,3 +2024,22 @@ Checks that measured something else than the text, and the greens they put in do
 - **KD-525, new (S4, lane 2, only if a start shows it):** a wrong first picture where the wallpaper wasn't read yet.
 
 **09:40: KD-516's mend read, [#509](https://github.com/ZemichaelX/kaleodock-app/pull/509) at ade10bc7, for the build of the 28th. Open until Windows shows it.** Two causes: the watch left out all of Kaleo's own windows, and Settings counted as a part of the dock. So the dock had the fault too, not only the Island. One question to lane 4: who tells the watch that a slowly opening Settings has become visible.
+
+**09:45: the corrected start check on the stopped small build (52069475045, 161000734650), pictures opened: red in 7 of 7 starts it judged,** and the two returns after a slide read, 14 to 17 to 1. The 8th start was asked too early and is NOT JUDGED, one arrow was a false red; both mended, it runs once more (52070620791) and judges nothing before it has 8 of 8.
+- **KD-526, new (S4 for now, lane 2):** one of three equal starts over the dark window drew nearly solid light tiles behind song, network, time and date, the other two thin ones. Probably the filled tiles that go with #499; to be looked for in tonight's build.
+- Edit dock opened after 147 ms this time, 208 before (KD-487): at the limit.
+
+**Greens in doubt, with their runs** (completes the table above):
+
+| Check | Runs that were green | What that doesn't say |
+|---|---|---|
+| Tones at the start | 52067957805 | false. Earlier runs: only the return after a slide is right by the pictures |
+| First ink of the dock | 52067957805 | false |
+| Window beside or behind, the dock's half | 52067957805, 52069475045, 52063150347 | that the dock's text reads; only the bar was measured |
+| First ink of the widgets | 52067957805, 52069475045 | that it reads; that was seen by eye |
+| Same bar, starts in a row | 52060969231, 52060971271, 52063824863, 52064151309, 52064642525 | that the text reads; two pictures were compared with each other |
+| Patches' colour and place | 52065928278, 52067159200 | nothing about letters, and it doesn't claim to |
+| Full round, "WRONG 0" | build B's round | texts over a window |
+| Tone after a Scene change | 52061461756 | search, song, arrow, network and date; the clock was measured |
+
+Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these have the fault, on a picture with the wrong ink where no build has it.
