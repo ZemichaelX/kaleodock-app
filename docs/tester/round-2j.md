@@ -2366,3 +2366,7 @@ The Windows jobs go on.
 - The look round's pictures run: [52092900724](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52092900724).
 
 **13:15: lane 2's [#528](https://github.com/ZemichaelX/kaleodock-app/pull/528) 2b3ac3af read** (KD-549, KD-525's remains, KD-550). The start's mends are right as read: nothing is read through the dock while Windows' own bar lies there, and the first look the page gets is the one read before. **KD-553, new (S3, lane 2), by log and code:** icons handed over between the page's question and its listener are lost; in one start they were there 0.3 s before the dock and came 1 s after it, and a pinned app would keep its letter until the next start. Asked for with the new head. The popups' 5.4 in Light goes to lane 4, who changes the same place.
+
+**13:15: the core chat's answers.** da623eb6 is skipped, the owner gets the 28th's build once it passes. The build of 18:00 needs KD-549, KD-550, KD-448 and #520; one that is late stays out and is named. KD-532 and KD-538 after launch. The dock's right end: single tiles where there is room, one pill on a narrow screen. On Auto the glass stays as clear as today; more only for a tone picked by hand. Passed on to all lanes; lane 3 writes a check that compares Auto's glass with 8f734e87. A list of what still stands between that build and a pass is due at 18:00.
+- **Wallpaper on 8f734e87: 45 of 45** (161068410225, log read).
+- #527's Checks job (161074504777) went red at "Generated files are current", as found by reading.
