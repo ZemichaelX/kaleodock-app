@@ -16,7 +16,7 @@ const TONES: [ToneChoice; 4] = [
 ];
 
 /// Colours on a coarse grid of the whole cube.
-fn colours() -> Vec<[u8; 3]> {
+pub(super) fn colours() -> Vec<[u8; 3]> {
     grid(&[0, 64, 128, 192, 255])
 }
 
@@ -36,7 +36,7 @@ fn grid(steps: &[u8]) -> Vec<[u8; 3]> {
 }
 
 /// Pictures with detail: what no one tone reads on.
-fn busy() -> Vec<Ground> {
+pub(super) fn busy() -> Vec<Ground> {
     let checks = |x: f64, y: f64| (x * 24.0).floor() + (y * 14.0).floor();
     vec![
         wallpaper(|x, _| {
@@ -69,7 +69,7 @@ fn most(look: TextLook) -> bool {
 }
 
 /// One of each widget, in one place, and a few docks.
-fn each_widget() -> Vec<Surface> {
+pub(super) fn each_widget() -> Vec<Surface> {
     let kinds = WidgetKind::ALL.into_iter();
     let all = kinds.flat_map(|kind| {
         SIZES.map(|size| Surface {
@@ -80,7 +80,7 @@ fn each_widget() -> Vec<Surface> {
     apart(all.collect())
 }
 
-fn some_docks() -> Vec<Surface> {
+pub(super) fn some_docks() -> Vec<Surface> {
     let of = |kinds: &[WidgetKind], tray| Surface {
         shows: Shows::Dock(kinds.to_vec(), tray),
         area: DOCK,

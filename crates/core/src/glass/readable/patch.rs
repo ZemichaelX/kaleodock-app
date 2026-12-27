@@ -50,51 +50,49 @@ const SOFT: f64 = 3.0;
 const BETWEEN: f64 = 5.0;
 
 /// Thin strokes come out fainter on the screen than their ink is: so much
-/// more contrast a text or a sign has to have, worked out, to have what it
-/// needs when it is measured there. Read from Windows' own screen, 0.81 is
-/// left of a dark letter's and 0.89 of a light one's (KD-533, KD-539); and
-/// the fewer pixels a stroke has, the less. Measured with a DIP of the design
-/// at 1.25, 1, 0.97 and 0.77 pixels.
-const FAINTER_IN_LIGHT: f64 = 1.24;
-const FAINTER_IN_DARK: f64 = 1.15;
+/// more contrast a text or a sign has to have on bare glass, worked out, to
+/// have what it needs when it is measured there; and the fewer pixels a
+/// stroke has, the more. Measured with a DIP of the design at 1.25, 1, 0.97
+/// and 0.77 pixels.
+const FAINTER: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
-/// In a tone the user picked against the wallpaper the letters of a widget and
-/// of the Island stand on a panel, and there Windows leaves a light one less:
-/// of the lowest texts in 240 pictures of all widgets 0.82 of it at a tenth,
-/// and 0.79 of a dark one's (KD-484). So 5.5 to 1 is worked out in Dark and
-/// 5.8 in Light. Not on Auto and in no popup: those read with less.
-const PICKED_LIGHT: f64 = 1.29;
-const PICKED_DARK: f64 = 1.23;
-/// A dark letter on a tile of the dock comes out fainter still. The right end
-/// has one strength, so it goes by its weakest text, the language's second
-/// line (KD-533).
-const FAINTER_ON_TILE: f64 = 1.07;
+/// A dark letter's edges come out fainter still, on a tile of the dock: so
+/// much more there. The right end has one strength, so it goes by its weakest
+/// text, the language's second line (KD-533).
+const FAINTER_IN_LIGHT: f64 = 1.15;
 
-/// How much more contrast a letter has to have in `tone` where a DIP of the
-/// design is `drawn` in so many pixels: the display's scale, and in the dock
-/// its size as well.
-pub(super) fn fainter(tone: Tone, drawn: f64) -> f64 {
-    thinner(drawn)
-        * match tone {
-            Tone::Light => FAINTER_IN_LIGHT,
-            Tone::Dark => FAINTER_IN_DARK,
-        }
-}
-
-/// [`fainter`] for a letter of a widget or the Island in a `tone` the user
-/// picked.
-pub(super) fn fainter_picked(tone: Tone, drawn: f64) -> f64 {
-    thinner(drawn)
-        * match tone {
-            Tone::Light => PICKED_LIGHT,
-            Tone::Dark => PICKED_DARK,
-        }
+/// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
+/// display's scale, and in the dock its size as well.
+pub(super) fn fainter(drawn: f64) -> f64 {
+    FAINTER * thinner(drawn)
 }
 
 /// What a stroke loses to having few pixels.
 fn thinner(drawn: f64) -> f64 {
     1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER
+}
+
+/// In a tone the user picked against the wallpaper the letters of a widget and
+/// of the Island stand on a panel, and there Windows leaves less of them: of
+/// the lowest texts in 240 pictures of all widgets 0.82 of a light one's at a
+/// tenth, and 0.79 of a dark one's (KD-484). So 5.5 to 1 is worked out in Dark
+/// and 5.8 in Light. Only there: on Auto the glass and what lies behind a
+/// text stay as thin as they were.
+pub(super) fn fainter_picked(tone: Tone, drawn: f64) -> f64 {
+    thinner(drawn)
+        * match tone {
+            Tone::Light => 1.29,
+            Tone::Dark => 1.23,
+        }
+}
+
+/// The same for one on wells of its own, which can't have all of that.
+pub(super) fn fainter_on_wells(tone: Tone) -> f64 {
+    match tone {
+        Tone::Light => 1.24,
+        Tone::Dark => 1.15,
+    }
 }
 
 /// How deep the M dock is, in DIP: the size its texts are designed at.
@@ -171,11 +169,10 @@ pub fn right_behind(
     }
     let seen = if seen.is_empty() { &UNREAD } else { seen };
     let fill = fill_in(glass.style, look);
-    let fainter = fainter(look.tone, drawn)
-        * match look.tone {
-            Tone::Light => FAINTER_ON_TILE,
-            Tone::Dark => 1.0,
-        };
+    let fainter = match look.tone {
+        Tone::Light => fainter(drawn) * FAINTER_IN_LIGHT,
+        Tone::Dark => fainter(drawn),
+    };
     let reads = |percent: u8, what: What| {
         seen.iter().all(|seen| {
             let bar = over(fill, seen.map(f64::from));

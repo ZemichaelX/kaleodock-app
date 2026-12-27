@@ -1,3 +1,4 @@
+mod auto;
 mod clear;
 mod names;
 mod patches;
@@ -519,7 +520,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
     assert!(held > 0, "no grey where only the ring needs more glass");
 }
 
-/// The accent and a letter on a tile are fainter than the main ink: over this
+/// A faint line and a letter on a tile are fainter than the main ink: over this
 /// grey the main ink still reads and they don't.
 #[test]
 fn the_faintest_text_decides_and_not_the_main_ink() {
@@ -537,7 +538,7 @@ fn the_faintest_text_decides_and_not_the_main_ink() {
     let plain = |texts: &[Text]| text_look(glass, Tone::Light, &cells, texts).guard;
     assert_eq!(plain(&[main]), None);
     for (kind, size) in [
-        (WidgetKind::Calculator, WidgetSize::L),
+        (WidgetKind::Weather, WidgetSize::L),
         (WidgetKind::QuickLauncher, WidgetSize::M),
     ] {
         assert!(plain(&Shows::Widget(kind, size).texts("desktop")).is_some());

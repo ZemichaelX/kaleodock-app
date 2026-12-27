@@ -219,14 +219,13 @@ impl By {
 
     /// [`By::guard`], and the least contrast its texts have there with it.
     fn glass(&self, tone: Tone, cells: &[Linear]) -> Glass {
-        Glass::of(&popup_look_drawn(
-            self.asking(tone),
-            cells,
-            self.apps_dark,
-            NAME,
-            self.scene,
-            DRAWN,
-        ))
+        let (glass, dark, scene) = (self.asking(tone), self.apps_dark, self.scene);
+        // More only in a tone picked by hand: on Auto Clear stays as it was.
+        Glass::of(&if self.glass.tone == ToneChoice::Auto {
+            popup_look(glass, cells, dark, NAME, scene)
+        } else {
+            popup_look_drawn(glass, cells, dark, NAME, scene, DRAWN)
+        })
     }
 
     /// The same over the bare desktop's own `cells`, closed or `open`.
@@ -586,7 +585,7 @@ mod tests {
             ..PILL
         };
         let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
-        assert_eq!(as_it_was(&sight, open), (Tone::Light, 86));
+        assert_eq!(as_it_was(&sight, open), (Tone::Light, 82));
 
         let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(DARK_RED));
         let plain = Look {
