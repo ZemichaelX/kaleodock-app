@@ -3159,3 +3159,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Eight small widgets over icons: Dark right. Light NOT JUDGED for the picture, as the same number stood there already; the check types another one from now on.
 - KD-609: the open calendar of the date field in Dark reads, light on dark, and its sign has 12.5. But Windows was in light mode there. With Windows in dark mode, where the sign was black, it is still NOT JUDGED; that comes on the morning installer, which has the mend.
 - KD-510 is measured next, at four places over three greys.
+
+**00:39: KD-510 reaches further than one grey** (lane 4's count with the code of the build to sell, nothing of it seen on Windows).
+- The band where a small word on Auto in Clear is under 4.5 by its own colour is about grey 99 to 141, widest around 106 and up. The first word, 123 to 133, was too narrow. The app stops adding glass when the ink's colour has 4.5, and small letters come out a little paler.
+- Kaleo's own pictures have it in parts: at the top left of Night 13 of 110 widgets in M, 2 in L; one on Chill; none there on Focus, Create and Code, but elsewhere on them up to a fifth of the places. Not counted: Game, Stream, Desktop and Windows' own pictures. Lane 3 measures the worst ones on the morning build.
+- The mend is ready on lane-4/kd-510-ink, not in any build: the full ink instead of the fainter one, no more glass. 2216 cases red without it, none with it. It changes how a widget's labels look beside another's. Not started on Windows. Lane 4's advice is the first update, mine too, unless a middle of four places comes out under 4.3 on one of Kaleo's own pictures.
+- The Lead's local full check of 56523ccd is green, 15 steps. The run's own Checks count, they run.
