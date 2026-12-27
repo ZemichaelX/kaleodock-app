@@ -587,9 +587,35 @@ impl Shown {
 }
 
 /// The ground of `rows` at each place along them, without what is written
-/// on it, from the colours up to `near` pixels away. The next place has all
-/// but one column of these: that one goes and another comes (KD-522).
+/// on it, from the colours up to `near` pixels away. Where none of them has
+/// the half of it, small bold letters stand close together, and they can be
+/// more than what they stand on (KD-563): that is then what it is a little
+/// further around, if any of it is there.
 fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
+    let wide = along(rows, near * WIDER, |_, around| around.plain());
+    along(rows, near, |at, around| {
+        let own = around.plain().unwrap_or_default();
+        let wide = wide.get(at).copied().flatten().unwrap_or(own);
+        let letters = around.like(own) * 2 < around.many;
+        if letters && around.like(wide) * 10 >= around.many {
+            wide
+        } else {
+            own
+        }
+    })
+}
+
+/// How much further around: a word of Settings' own fits in twice.
+const WIDER: usize = 4;
+
+/// `each` place along `rows` with the colours up to `near` pixels away. The
+/// next place has all but one column of these: that one goes and another
+/// comes (KD-522).
+fn along<T>(
+    rows: &[Vec<[u8; 3]>],
+    near: usize,
+    mut each: impl FnMut(usize, &Counts) -> T,
+) -> Vec<T> {
     let long = rows.first().map_or(0, Vec::len);
     let column = |at: usize| rows.iter().filter_map(move |row| row.get(at).copied());
     let mut around = Counts::default();
@@ -600,7 +626,7 @@ fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
             if let Some(gone) = at.checked_sub(near + 1) {
                 around.take(column(gone));
             }
-            around.plain().unwrap_or_default()
+            each(at, &around)
         })
         .collect()
 }
@@ -635,6 +661,8 @@ const TINTS: usize = 16;
 /// So far from the middle one a colour is still the same paper, as a camera
 /// or a compressed picture has it.
 const GRAIN: usize = 2;
+/// And so far is still the same where a page shades off a little.
+const ALIKE: usize = 8;
 
 fn brightness([red, green, blue]: [u8; 3]) -> usize {
     (2126 * usize::from(red) + 7152 * usize::from(green) + 722 * usize::from(blue)) / 10_000
@@ -680,6 +708,14 @@ impl Counts {
                 *sum -= u32::from(value);
             }
         }
+    }
+
+    /// How many are about as bright as `colour`.
+    fn like(&self, colour: [u8; 3]) -> u32 {
+        let at = brightness(colour);
+        self.of[at.saturating_sub(ALIKE)..=(at + ALIKE).min(255)]
+            .iter()
+            .sum()
     }
 
     /// See [`plain`].
@@ -1304,7 +1340,7 @@ mod tests {
             let rows: Vec<Vec<[u8; 3]>> = (0..deep)
                 .map(|_| (0..long).map(|_| value()).collect())
                 .collect();
-            let counted = paper(&rows, near);
+            let counted = along(&rows, near, |_, around| around.plain().unwrap());
             assert_eq!(counted.len(), long);
             for (at, counted) in counted.iter().enumerate() {
                 let around = at.saturating_sub(near)..(at + near + 1).min(long);
@@ -1315,6 +1351,47 @@ mod tests {
         }
         assert_eq!(plain(std::iter::empty()), None);
         assert!(paper(&[], 15).is_empty());
+    }
+
+    /// Settings' "Smart moments" as it stood in the margin (KD-563): bold and
+    /// small, its letters fill more of the place than what they stand on, and
+    /// the patches behind Start and search were grey on a nearly black bar.
+    #[test]
+    fn the_paper_under_bold_letters_is_not_their_colour() {
+        const WORDS: [&str; 4] = [
+            "+##+-....+##########+.+#####+.-#########+....###########+.-+#####-.###########+.+#####+.#######-+####++#",
+            "-#####+..##+-+##+.+##.+#+--##.-##+..+##......###.+##+.+##.+##--##+.##+.+##+.+#+.##+.-##-+##--##+.+#+..##",
+            "..++###+.+#+..##-.-##..-+++##.+##-..-##......+#+..##-.-##.+#+..+##.##-.-##-.+##-#######-##+..+#+.+##..##",
+            "-+...-##-##+..##-.-##.+######.-##...-##......##+..##+.-##.##+..+##.##-.-##-.+##-#######-##+..+#+.+#+..-+",
+        ];
+        for turned in [false, true] {
+            let colour = |sign: char| {
+                let value = match sign {
+                    '#' => 215,
+                    '+' => 130,
+                    '-' => 60,
+                    _ => 14,
+                };
+                [if turned { 255 - value } else { value }; 3]
+            };
+            let rows: Vec<Vec<[u8; 3]>> = WORDS
+                .iter()
+                .map(|row| {
+                    let around = || std::iter::repeat_n('.', 60);
+                    around()
+                        .chain(row.chars())
+                        .chain(around())
+                        .map(colour)
+                        .collect()
+                })
+                .collect();
+            let wrong: Vec<_> = paper(&rows, 15)
+                .into_iter()
+                .enumerate()
+                .filter(|(_, paper)| *paper != colour('.'))
+                .collect();
+            assert!(wrong.is_empty(), "{turned}: {wrong:?}");
+        }
     }
 
     /// A table's stripes and a chessboard, on the build of 27 December: the
