@@ -780,11 +780,11 @@ function Test-ShownDesktop([string]$Hide, [string]$Wallpaper = 'Light', [switch]
 
 # A dock in one glass style and one way of hiding, started fresh, as glass
 # or as the solid card; if it is not what was asked for, the check stops.
-function Start-Styled([string]$Style, [string]$Hide, [switch]$Solid) {
+function Start-Styled([string]$Style, [string]$Hide, [switch]$Solid, [string]$Tone = 'auto') {
     Edit-Settings {
         param($settings)
         $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Hide -Force
-        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $Style; tone = 'auto' }) -Force
+        $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $Style; tone = $Tone }) -Force
     }
     Send-PointerTo 100 60
     $script:lookAt = Get-LogLength
@@ -995,6 +995,17 @@ try {
             Stop-Dock $dock $run.Process
             $run = $null
         }
+        # The other tone than the wallpaper's, picked by hand.
+        Start-Neighbours
+        try {
+            foreach ($picked in @{ On = 'flat-light'; Tone = 'Dark' }, @{ On = 'flat-dark'; Tone = 'Light' }) {
+                Set-Wallpaper $wallpapers[$picked.On]
+                $run = Start-Styled 'clear' 'always' -Tone $picked.Tone.ToLowerInvariant()
+                Test-PickedTone "patch-picked-$($picked.Tone.ToLowerInvariant())" $picked.Tone
+                Stop-Dock $dock $run.Process
+                $run = $null
+            }
+        } finally { Stop-Neighbours }
         # A Scene's own wallpaper: the test build, with the made-up pictures
         # beside it, a light one at Alt+4 and a dark one at Alt+6.
         if ($BenchDir) {

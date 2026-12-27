@@ -19,7 +19,11 @@
 # - the wallpaper changes while the dock shows over a name, set by another
 #   program and by a Scene of Kaleo's: the patch has the new bar's colour;
 # - the icon is moved away and back, renamed and deleted: the patch goes
-#   with the name and none stays behind.
+#   with the name and none stays behind;
+# - Light picked by hand on the dark wallpaper and Dark on the light one,
+#   with a name under the clock (KD-484): search, the arrow for hidden icons
+#   and the input language have no patch and read by their shade. With one
+#   name under the bar the shade was off for all of them.
 #
 # Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
 # search sign 3:1) against the lightest and the darkest there is around it,
@@ -106,6 +110,55 @@ public static class DesktopIcons {
     public static double Middle(System.Drawing.Bitmap picture) {
         double[] all = Sorted(picture, 0, picture.Width, new[] { 0, picture.Height });
         return all[all.Length / 2];
+    }
+    static bool[] Grown(bool[] mask, int w, int h, int by) {
+        var grown = new bool[mask.Length];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (mask[y * w + x])
+                    for (int v = Math.Max(0, y - by); v <= Math.Min(h - 1, y + by); v++)
+                        for (int u = Math.Max(0, x - by); u <= Math.Min(w - 1, x + by); u++) grown[v * w + u] = true;
+        return grown;
+    }
+    // A sign or a few letters on a flat ground: their contrast to what is
+    // right beside the strokes, `from` to `to` pixels from them, in the worst
+    // quarter. A shade counts as far as it is there, and so does a gap in it.
+    public static double Sign(System.Drawing.Bitmap picture, bool lightInk, int from, int to) {
+        int w = picture.Width, h = picture.Height;
+        var all = new double[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                var c = picture.GetPixel(x, y);
+                all[y * w + x] = 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+            }
+        var sorted = (double[])all.Clone();
+        Array.Sort(sorted);
+        double ground = sorted[sorted.Length / 2];
+        double ink = lightInk ? sorted[sorted.Length - 1 - sorted.Length / 100] : sorted[sorted.Length / 100];
+        if (Apart(ink, ground) < 1.2) return Apart(ink, ground);
+        double low = Math.Sqrt(ground), span = Math.Sqrt(ink) - low;
+        var strokes = new bool[all.Length];
+        var core = new System.Collections.Generic.List<double>();
+        for (int n = 0; n < all.Length; n++) {
+            double share = (Math.Sqrt(all[n]) - low) / span;
+            strokes[n] = share > 0.12;
+            if (share > 0.8) core.Add(all[n]);
+        }
+        core.Sort();
+        double own = core[core.Count / 2], worst = 21;
+        bool[] near = Grown(strokes, w, h, to), taken = Grown(strokes, w, h, from);
+        int left = w, right = 0, top = h, bottom = 0;
+        for (int n = 0; n < all.Length; n++)
+            if (strokes[n]) { left = Math.Min(left, n % w); right = Math.Max(right, n % w); top = Math.Min(top, n / w); bottom = Math.Max(bottom, n / w); }
+        for (int part = 0; part < 4; part++) {
+            var there = new System.Collections.Generic.List<double>();
+            for (int n = 0; n < all.Length; n++)
+                if (near[n] && !taken[n] && (n % w > (left + right) / 2) == (part % 2 == 1) && (n / w > (top + bottom) / 2) == (part > 1)) there.Add(Apart(all[n], own));
+            if (there.Count < 12) continue;
+            there.Sort();
+            worst = Math.Min(worst, there[there.Count / 10]);
+        }
+        return worst;
     }
     public static double Between(double one, double other) { return Apart(one, other); }
 }
@@ -513,6 +566,81 @@ function Find-ClockHere {
 # Alt+$Number, a Scene; 0 is the desktop's own again.
 function Send-SceneKey([int]$Number) {
     [KaleoCi.DesktopIcons]::PressAlt([byte](0x30 + $Number))
+}
+
+# What the dock shows only on some PCs: the arrow for hidden icons, with a
+# test app's icon turned on in Windows as a person does it, and the input
+# language, with a second keyboard. Stop-Neighbours puts both back.
+function Start-Neighbours {
+    $script:neighbours = [pscustomobject]@{ App = $null; Log = (Join-Path $OutDir 'tray-test-app.log'); Promoted = @{}; Languages = $null }
+    $tip = 'Kaleo test icon'
+    try {
+        $script:neighbours.Languages = Get-WinUserLanguageList
+        $two = New-WinUserLanguageList 'en-US'
+        $two.Add('de-DE')
+        Set-WinUserLanguageList $two -Force -WarningAction SilentlyContinue
+        Remove-Item "$($script:neighbours.Log)*" -ErrorAction SilentlyContinue
+        $script:neighbours.App = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden `
+            -ArgumentList "-NoProfile -STA -File `"$(Join-Path $PSScriptRoot 'tray-test-app.ps1')`" -Log `"$($script:neighbours.Log)`" -Tip `"$tip`""
+        Wait-Until -What "Windows' record of the test icon" -Condition {
+            $script:records = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).InitialTooltip -eq $tip })
+            $script:records.Count -gt 0
+        } | Out-Null
+        foreach ($record in $script:records) {
+            $script:neighbours.Promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+    } catch { Write-Host "  the arrow or the input language may be missing: $($_.Exception.Message)" }
+}
+function Stop-Neighbours {
+    $was = $script:neighbours
+    if ($null -eq $was) { return }
+    foreach ($path in $was.Promoted.Keys) {
+        if ($null -eq $was.Promoted[$path]) { Remove-ItemProperty $path -Name IsPromoted -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty $path -Name IsPromoted -Value $was.Promoted[$path] -Type DWord }
+    }
+    if ($was.App -and -not $was.App.HasExited) {
+        New-Item "$($was.Log).stop" -Force | Out-Null
+        if (-not $was.App.WaitForExit(5000)) { $was.App | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+    if ($was.Languages) { try { Set-WinUserLanguageList $was.Languages -Force -WarningAction SilentlyContinue } catch { Write-Host "  the languages stay as they are: $($_.Exception.Message)" } }
+    $script:neighbours = $null
+}
+
+# KD-484: a tone picked by hand against the wallpaper. What lies on bare
+# glass reads by its shade, with no patch, also while the clock has one.
+function Test-PickedTone([string]$Case, [string]$Tone) {
+    Write-Host "== $Case"
+    try {
+        Find-ClockHere
+        Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone, as picked (logged: $((Get-LoggedLook).Tone))"
+        $x, $y = Get-Middle $script:clockAt
+        $scale = Get-DisplayScale
+        foreach ($name in $false, $true) {
+            $when = if ($name) { "$Case-b-name" } else { "$Case-a-no-name" }
+            Hide-DockHere
+            if ($name) { Set-Icons $x $y } else { Set-Icons }
+            Show-DockHere
+            Save-Band $when
+            Test-ClockAlone $when (Get-Patches) $name
+            foreach ($sign in @(
+                    @{ What = 'the search sign'; Name = '^Search$'; Needs = 3 }
+                    @{ What = 'the arrow'; Name = '^Show hidden icons$'; Needs = 3 }
+                    @{ What = 'the input language'; Name = '^Keyboard: '; Needs = 4.5 })) {
+                $rect = Get-NamedRect $sign.Name
+                if ($null -eq $rect) { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, $($sign.What) was not in the dock"; continue }
+                $bitmap = Get-ScreenBitmap $rect.Left $rect.Top ($rect.Right - $rect.Left) ($rect.Bottom - $rect.Top)
+                $is = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', [int][math]::Round(1.2 * $scale), [int][math]::Round(3.2 * $scale)), 2)
+                $close = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', 0, [int][math]::Round(1.6 * $scale)), 2)
+                $bitmap.Dispose()
+                Assert ($is -ge $sign.Needs) "$when, $Tone, $($sign.What) with nothing behind it: $is to 1 ($($sign.Needs) or more; $close right at its strokes)"
+            }
+        }
+        $now = Read-Text (Get-Clock) $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, $Tone, the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    }
 }
 
 # All of it on one wallpaper, on which the dock is $Tone.
