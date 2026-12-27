@@ -149,6 +149,7 @@ public static class LookDesk {
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -1497,8 +1498,7 @@ function Test-SlowPicture {
     finally { $script:Dock = $ordinary; Write-Host '::endgroup::' }
 }
 # KD-458: a dialog whose owner is hidden has no button on the taskbar, and
-# Windows' own Alt+Tab lists it: System Properties is one. Kaleo's has to list
-# it too, go back to it by its last use, and let it go when it closes. One
+# Windows' own Alt+Tab lists it. Kaleo's has to list it too, go back to it by its last use, and let it go when it closes. One
 # whose owner is on the screen is reached with that window.
 function Test-LoneDialog {
     $script:state = 'lone-dialog'
@@ -1561,7 +1561,14 @@ function Test-LoneDialog {
             if ($round -eq 1) {
                 foreach ($name in $listed) {
                     # From the dialog to an app, and back with a quick Alt+Tab.
-                    foreach ($to in $name, $app) { [void][KaleoCi.LookDesk]::SetForegroundWindow((& $find $to)); Start-Sleep -Milliseconds 900 }
+                    # By a click on its title bar: Windows gives the front to
+                    # a script that didn't have the last input only now and then.
+                    foreach ($to in $name, $app) {
+                        [void][KaleoCi.LookDesk]::SetForegroundWindow((& $find $to))
+                        Start-Sleep -Milliseconds 400
+                        if ([KaleoCi.Native]::GetForegroundWindow() -ne (& $find $to)) { [void][KaleoCi.LookDesk]::SetWindowPos((& $find $to), [IntPtr]::Zero, 0, 0, 0, 0, 0x0043); $box = Get-WindowRect (& $find $to); Send-Click ([int](($box.Left + $box.Right) / 2)) ($box.Top + 14) }
+                        Start-Sleep -Milliseconds 700
+                    }
                     $from = [KaleoCi.Native]::GetForegroundWindow() -eq (& $find $app)
                     & $key 0x12 $false; & $key 0x09 $false; & $key 0x09 $true; Start-Sleep -Milliseconds 40; & $key 0x12 $true
                     Start-Sleep -Milliseconds 1500
