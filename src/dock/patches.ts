@@ -168,12 +168,13 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     for (const tile of tiles) tile.remove();
     const views = texts.map(({ element }) => said.get(element));
     const view = views.find((one) => one?.tile);
+    // The tray is one: as soon as one text in it needs help, all have it.
+    const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
+    layer.toggleAttribute("data-tray", tray);
     if (!view) {
       tiles = [];
       return [];
     }
-    // The tray is one: as soon as one text in it needs help, all have it.
-    const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
     const behind = texts.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
     tiles = tilesOf(behind, side).map(({ place, round, own }) => {
       const tile = glass.ownerDocument.createElement("i");
