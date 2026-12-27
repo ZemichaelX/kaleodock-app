@@ -3001,3 +3001,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Island pointer (161282369513): green,** 50 pictures, opened: steps aside 38 of 38, look 55 of 55, lowest text 6.3 to 1. NOT JUDGED 8, all with a number and a place: an administrator's window, KD-461, KD-419 (3), KD-496, KD-441 (2). Its 5-second stalls are the frozen-app case's own.
 - Why yes: both start checks sound, the 3.8 s stall not repeated; both taskbar jobs green; Win+D, full screen, wallpaper, In the way and Island pointer read; no red that could cost a taskbar, a wallpaper or a setting.
 - Still open on it for selling: the Island and the dock over icon names at the right scale (KD-591), KD-581, comes-dark-flat, the Island's KD-590, and what the owner's PC shows tonight.
+
+**22:53: the trial goes with [#555](https://github.com/ZemichaelX/kaleodock-app/pull/555)** (e4e93f32, read, right: one check script) on top of 6f1cc97c, if it hasn't started yet. The app is the same. It answers KD-581 and comes-dark-flat tonight. KD-594's cause is confirmed by lane 2 from the pixels: the patch takes the blue of Windows' coloured letter edges; after launch, with KD-563's rest.
