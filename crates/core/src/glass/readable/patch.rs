@@ -56,6 +56,9 @@ const BETWEEN: f64 = 5.0;
 const FAINTER: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
+/// A dark letter's edges come out fainter still, on a tile of the dock: so
+/// much more there (KD-533).
+const FAINTER_IN_LIGHT: f64 = 1.1;
 
 /// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
 /// display's scale, and in the dock its size as well.
@@ -137,6 +140,10 @@ pub fn right_behind(
     }
     let seen = if seen.is_empty() { &UNREAD } else { seen };
     let fill = fill_in(glass.style, look);
+    let fainter = match look.tone {
+        Tone::Light => fainter(drawn) * FAINTER_IN_LIGHT,
+        Tone::Dark => fainter(drawn),
+    };
     let reads = |percent: u8, what: What| {
         seen.iter().all(|seen| {
             let bar = over(fill, seen.map(f64::from));
@@ -144,7 +151,7 @@ pub fn right_behind(
                 look.tone,
                 over(guard_at(look.tone, percent), bar),
                 what,
-                fainter(drawn),
+                fainter,
             )
         })
     };

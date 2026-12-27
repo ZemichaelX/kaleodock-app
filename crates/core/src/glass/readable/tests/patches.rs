@@ -635,6 +635,38 @@ fn a_name_under_a_tile_is_covered_in_the_bars_own_colour() {
     );
 }
 
+/// On test Windows (27 December, 125 %) a dark letter on a light tile had
+/// 0.81 of the contrast worked out, a light one on a dark tile 0.89: with the
+/// same margin for both the date had 4.2 to 1 in Light (KD-533).
+#[test]
+fn a_dark_letter_has_more_right_behind_it_than_a_light_one() {
+    for (tone, choice, paper, ink, comes_out) in [
+        (Tone::Light, ToneChoice::Light, DARK, INK_LIGHT, 0.81),
+        (Tone::Dark, ToneChoice::Dark, LIGHT, INK_DARK, 0.89),
+    ] {
+        let glass = GlassSettings {
+            style: GlassStyle::Clear,
+            tone: choice,
+        };
+        let look = TextLook {
+            tone,
+            guard: Some(DESKTOP_MOST),
+            help: 40,
+        };
+        let percent = right_behind(glass, look, &[paper], Asks::Sign, 1.25).unwrap_or(0);
+        let bar = over(guard_at(tone, DESKTOP_MOST), paper.map(f64::from));
+        let pair = Pair {
+            ink,
+            ground: [0; 4],
+        };
+        let on = contrast(pair, over(guard_at(tone, percent), bar)) * comes_out;
+        assert!(
+            (GLYPH_CONTRAST..GLYPH_CONTRAST * 1.12).contains(&on),
+            "{tone:?}: {on:.2}"
+        );
+    }
+}
+
 #[test]
 fn what_is_right_behind_is_enough_and_no_more_than_that() {
     let glass = GlassSettings {

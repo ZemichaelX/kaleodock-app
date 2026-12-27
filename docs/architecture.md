@@ -1146,7 +1146,8 @@ event that was newer (KD-514). Which text has one:
   read has none. `glass::right_behind` says how much; the shade around the
   letters isn't counted and goes where the tile is. Thin letters measure
   fainter than their ink, the more so the fewer pixels they have, so size S
-  and a screen at 100% get a little more. A name under the pill is covered in
+  and a screen at 100% get a little more, and dark letters more than light
+  ones. A name under the pill is covered in
   the bar's plain colour, so that its patch can't be told from the pill.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
