@@ -510,12 +510,14 @@ function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string
             if ($Strength) {
                 Assert ($covered.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
             } else {
-                Assert ($covered.Count -eq 0) "$Case`: the text reads on the picture as it is and has no patch ($(Format-Patches $patches))"
+                $known = if ($Case -like '*-light-picture' -and $covered.Count -eq 1 -and $mine -eq 60) { 'KD-535, after launch' }
+                Assert ($covered.Count -eq 0) "$Case`: the text reads on the picture as it is and has no patch ($(Format-Patches $patches))" $known
             }
             if ($there) {
                 $now = Read-Text $Rect $Tone
                 Assert ($now.Text -ge $Needs) "$Case`: it has $($now.Text) to 1 on the screen ($Needs or more)"
-                if (-not $Picture) { Assert ($now.Behind -le 1.3) "$Case`: the name stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
+                $known = if ($Case -like '*-dark-search' -and $now.Behind -le 1.4) { 'KD-580' }
+                if (-not $Picture) { Assert ($now.Behind -le 1.3) "$Case`: the name stands out by $($now.Behind) to 1 behind it (1.3 at most)" $known }
             }
         }
         # The rest of the dock is as it is with no icon near it.
@@ -554,7 +556,9 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Assert ((Get-PatchAt $patches $Clock) -eq 100) "$Case`: the clock has one, on the name"
         if ($there) {
             $now = Read-Text $Clock $Tone
-            Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+            # The text itself reads, or it is another fault.
+            $known = if ($Case -like '*-dark-half' -and $now.Text -ge 4.5 -and $now.Behind -le 2.6) { 'KD-534, after launch' }
+            Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it" $known
         }
         $gone = [Diagnostics.Stopwatch]::StartNew()
         $window | Stop-Process -Force
@@ -675,15 +679,20 @@ function Get-Middle($Rect) { return [int](($Rect.Left + $Rect.Right) / 2), [int]
 # The clock alone has a patch, or none has one. $Nth: which of the texts the
 # clock is, where the dock may have moved since the app last said where they
 # are. It says so with the patches, and only when one of them is news.
-function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true, $Clock = $script:clockAt, [int]$Nth = -1) {
+# -ByProgram: a program moved the icon while the dock stayed. That it wasn't
+# noticed, and the patches are as before, is KD-509; anything else is not.
+function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true, $Clock = $script:clockAt, [int]$Nth = -1, [switch]$ByProgram) {
     $Patches = @($Patches)
     if ($Has -and $Nth -ge 0) {
         Assert (@($Patches | Where-Object { $_ -gt 0 }).Count -eq 1 -and $Nth -lt $Patches.Count -and $Patches[$Nth] -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches), the clock is number $($Nth + 1))"
         return
     }
     $there = @($Patches | Where-Object { $_ -gt 0 })
-    if ($Has) { Assert ($there.Count -eq 1 -and (Get-PatchAt $Patches $Clock) -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches))" }
-    else { Assert ($there.Count -eq 0) "$What`: none stays behind ($(Format-Patches $Patches))" }
+    $alone = $there.Count -eq 1 -and (Get-PatchAt $Patches $Clock) -eq 100
+    $asBefore = if ($Has) { $there.Count -eq 0 } else { $alone }
+    $known = if ($ByProgram -and $asBefore) { 'KD-509, after launch' }
+    if ($Has) { Assert $alone "$What`: the clock alone has a patch ($(Format-Patches $Patches))" $known }
+    else { Assert ($there.Count -eq 0) "$What`: none stays behind ($(Format-Patches $Patches))" $known }
 }
 
 # KD-479: one text half on light and half on dark. Each half is measured for
@@ -805,7 +814,7 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         Set-Icons $x $y -Name $name
         $ms = & $wait $true
         Save-Band "$Case-a-moved-there"
-        Test-ClockAlone "$Case, moved under the clock by a program, $ms ms after it stood there (KD-509)" (Get-Patches) $true $clock
+        Test-ClockAlone "$Case, moved under the clock by a program, $ms ms after it stood there" (Get-Patches) $true $clock -ByProgram
         # Whether or not that was noticed, it is by the time the dock comes.
         Hide-DockHere
         $there = Test-NameThere "$Case, moved there" $clock
@@ -816,7 +825,7 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         Set-Icons
         $ms = & $wait $false
         Save-Band "$Case-b-moved-away"
-        Test-ClockAlone "$Case, moved away, $ms ms after it stood elsewhere" (Get-Patches) $false
+        Test-ClockAlone "$Case, moved away, $ms ms after it stood elsewhere" (Get-Patches) $false $clock -ByProgram
         $now = Read-Text $clock $Tone
         $apart = [KaleoCi.DesktopIcons]::Between($now.Ground, $bare.Ground)
         Assert ($apart -le 1.02) "$Case, moved away: the clock's ground is as before ($([math]::Round($apart, 3)) to 1 apart, 1.02 at most)"
@@ -860,7 +869,9 @@ function Test-IconDragged([string]$Case, [string]$Tone) {
         $from = [KaleoCi.DesktopView]::Where($script:iconName)
         $corner = [KaleoCi.DesktopIcons]::Corner()
         $handX = $from.X + $corner.X + [int](24 * (Get-ScaleHere)); $handY = $from.Y + $corner.Y + [int](8 * (Get-ScaleHere))
-        Test-ClockAlone "$Case, the icon high over the dock" (Get-Patches) $false $clock
+        # The case before this one left it under the clock, and Set-Icons took it
+        # away while the dock stayed: a program moved it, not the mouse.
+        Test-ClockAlone "$Case, the icon high over the dock" (Get-Patches) $false $clock -ByProgram
         Send-PointerTo $handX $handY
         Start-Sleep -Milliseconds 200
         [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # LEFTDOWN
@@ -1061,8 +1072,9 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
                 $under = Get-ScreenBitmap $low.Left $low.Top $low.Width $low.Height
                 $rest = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
                 $under.Dispose()
-                if ($was -lt 3 -or $script:iconAt -ne 'there') { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, no line of the name was strong under the clock before the dock came ($was to 1; the icon stands $($script:iconAt))" }
-                else { Assert ($rest -le 1.3) "$when, $Tone, the name's second line in the bar under the clock: $rest to 1, $was before the dock came (1.3 at most)" }
+                # No text of the dock stands there. The rule is for what lies
+                # behind its letters, judged right above (KD Tester, 27 December).
+                Write-Host "  the name's second line in the bar under the clock, no verdict: $rest to 1, $was before the dock came; the icon stands $($script:iconAt)"
             }
         }
     } catch {

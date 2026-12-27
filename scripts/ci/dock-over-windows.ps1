@@ -80,7 +80,9 @@
 # reads in it, takes no guard and lets nothing through.
 #
 # A case that can't be judged says NOT JUDGED, never ok; the last line
-# counts them.
+# counts them. A red whose fault has a number is as red as any other and says
+# the number, only where it looks as that fault does; the last line counts
+# those with a number and those without one.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [string]$BenchDir = '',
@@ -141,9 +143,13 @@ public static class OverWindows {
 
 $script:passed = 0
 $script:failures = [System.Collections.Generic.List[string]]::new()
+$script:known = [System.Collections.Generic.List[string]]::new()
 $script:notJudged = [System.Collections.Generic.List[string]]::new()
-function Assert([bool]$Condition, [string]$What) {
-    if ($Condition) { Write-Host "  ok   $What"; $script:passed++ } else { Write-Host "  FAIL $What"; $script:failures.Add($What) }
+# $Known: the number of the fault this would be, '' for one nobody knows.
+function Assert([bool]$Condition, [string]$What, [string]$Known = '') {
+    if ($Condition) { Write-Host "  ok   $What"; $script:passed++ }
+    elseif ($Known) { Write-Host "  FAIL $What [known: $Known]"; $script:known.Add("$What [known: $Known]") }
+    else { Write-Host "  FAIL $What"; $script:failures.Add($What) }
 }
 function Write-NotJudged([string]$What) {
     Write-Host "  NOT JUDGED: $What"
@@ -400,7 +406,11 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         # first of two stood there says whether anybody can see it.
         $since = Read-LogSince $script:lookAt
         $changes = [regex]::Matches($since, "[^\n]*glass: the dock's look look=[^\n]*")
-        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^\s*\S*T([\d:]+\.\d{3})\S*.*tone: (\w+), guard: ([^,}]+).*$', '$2 $3 at $1' }) -join ', '))"
+        # KD-566: over a window with no words the right tone comes at once, with
+        # thicker glass that goes again a moment later.
+        $steps = @($changes | ForEach-Object { [regex]::Match($_.Value, 'tone: (\w+), guard: (None|Some)').Value }) -join ' | '
+        $known = if (-not $Ink -and $steps -eq "tone: $Tone, guard: Some | tone: $Tone, guard: None") { 'KD-566, after launch' }
+        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^\s*\S*T([\d:]+\.\d{3})\S*.*tone: (\w+), guard: ([^,}]+).*$', '$2 $3 at $1' }) -join ', '))" $known
         if ($changes.Count -ne 1) {
             [regex]::Matches($since, "[^\n]*(dock: read |another window is behind|glass: the dock's look)[^\n]*") | ForEach-Object { Write-Host "  log | $($_.Value.Trim())" }
         }
@@ -636,8 +646,9 @@ function Test-ChangesOver([string]$Case, [string]$Tone, [scriptblock]$Change, [s
 
 # KD-478: nobody sees the dock for a while. $Hide begins that, and gives
 # $Show what it needs to end it once the log has $Began. After $Ended what is
-# behind the dock is read, and the look is the window's again.
-function Test-Unseen([string]$Case, [string]$Tone, [scriptblock]$Hide, [scriptblock]$Show, [string]$Began, [string]$Ended) {
+# behind the dock is read, and the look is the window's again. $Paper: the
+# colour of that window, which nothing else may stand in front of.
+function Test-Unseen([string]$Case, [string]$Tone, [scriptblock]$Hide, [scriptblock]$Show, [string]$Began, [string]$Ended, [string]$Paper = '') {
     Write-Host "== $Case"
     $at = Get-LogLength
     $reads = 'dock: read (the window behind it while it shows|what is behind it before it comes in)'
@@ -657,9 +668,86 @@ function Test-Unseen([string]$Case, [string]$Tone, [scriptblock]$Hide, [scriptbl
         # The recycle says that it is done after the page has drawn again.
         if ($to -gt $from) { Assert ($log.Substring($from, $to - $from) -notmatch $reads) "$Case`: nothing is read while nobody sees the dock" }
         Assert ($log.Substring($to) -match $reads) "$Case`: what is behind the dock is read after it"
+        if ($Paper) {
+            $strange = @(Get-StrangePlaces (Get-DockGlassRect) $Paper)
+            if ($strange.Count) { throw "the check itself: something else than the $Paper window stands behind the dock, at x $($strange -join ', ')" }
+        }
         $look = Get-LoggedLook
         Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the dock is $Tone, with glass over the words (logged last: $($look.Tone), guard '$($look.Guard)')"
     } catch { Assert $false "$Case`: $($_.Exception.Message)" }
+}
+
+# Where along the dock something else than a window in the colour $Paper
+# stands: seen in the 60 DIP right above the $Glass, block by block. A line of
+# words leaves most of a block as it is. The x of each such block.
+function Get-StrangePlaces($Glass, [string]$Paper) {
+    if ($null -eq $Glass) { throw 'the check itself: the glass was not found' }
+    $scale = Get-DisplayScale
+    $side = [int](28 * $scale)
+    $top = $Glass.Top - 2 * $side - [int](8 * $scale)
+    $from = [Drawing.ColorTranslator]::FromHtml($Paper)
+    $paperIs = ($from.R + $from.G + $from.B) / 3
+    $picture = Get-ScreenBitmap $Glass.Left $top ($Glass.Right - $Glass.Left) (2 * $side)
+    try {
+        for ($x = 0; $x + $side -le $picture.Width; $x += $side) {
+            foreach ($y in 0, $side) {
+                $all = for ($dy = 0; $dy -lt $side; $dy += 4) { for ($dx = 0; $dx -lt $side; $dx += 4) { $c = $picture.GetPixel($x + $dx, $y + $dy); ($c.R + $c.G + $c.B) / 3 } }
+                if ([math]::Abs(@($all | Sort-Object)[[int]($all.Count / 2)] - $paperIs) -gt 60) { $Glass.Left + $x; break }
+            }
+        }
+    } finally { $picture.Dispose() }
+}
+
+# KD-581: the pointer rests on one of the taskbar's buttons as Kaleo starts, and
+# Windows' own large preview of it stands open over the dark window, where the
+# dock comes. The pointer moves on: the preview has to go, and the dock has to be
+# Dark with glass over the words, within 2 s.
+function Test-StartsUnderPreview([string]$Case, [string]$Paper) {
+    Write-Host "== $Case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $wasLookAt = $script:lookAt
+    $run = $null
+    $dark = { param($look) $look.Tone -eq 'Dark' -and $look.Guard -ne '' -and [int]$look.Guard -ge 55 }
+    try {
+        # Off the bar first: a preview opens when the pointer comes to its button.
+        Send-PointerTo 100 60
+        Start-Sleep -Milliseconds 800
+        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        $script:lookAt = Get-LogLength
+        $run = Start-Dock $script:dock
+        Start-Sleep -Milliseconds 5000
+        $glass = Get-DockGlassRect
+        $before = @(Get-StrangePlaces $glass $Paper)
+        $look = Get-LoggedLook
+        Write-Host "  before the pointer moves: $(if ($before.Count) { "a preview stands behind the dock, at x $($before -join ', ')" } else { 'no preview' }); the dock is $($look.Tone), guard '$($look.Guard)'"
+        Save-Band "$Case-a-pointer-rests" $height
+        if (-not $before.Count) { Write-NotJudged "$Case`: KD-581, lane 2, the next run of this job: Windows showed no preview of the button under the pointer" }
+        # Along the screen's edge, so that the dock stays.
+        Send-PointerTo ([int]($width * 0.77)) ($height - 1)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $goneAfter = -1; $darkAfter = -1
+        while ($clock.ElapsedMilliseconds -lt 6000 -and ($goneAfter -lt 0 -or $darkAfter -lt 0)) {
+            $at = $clock.ElapsedMilliseconds
+            if ($darkAfter -lt 0 -and (& $dark (Get-LoggedLook))) { $darkAfter = $at }
+            if ($goneAfter -lt 0 -and -not @(Get-StrangePlaces $glass $Paper).Count) { $goneAfter = $at }
+            Start-Sleep -Milliseconds 50
+        }
+        Start-Sleep -Milliseconds 1500
+        Save-Band "$Case-b-pointer-away" $height
+        @([string](Read-LogSince $script:lookAt) -split "`n" | Where-Object { $_ -match "dock: read |another window is behind|glass: the dock's look|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        if ($before.Count) { Assert ($goneAfter -ge 0 -and $goneAfter -le 2000) "$Case`: the pointer moves on and Windows' preview goes (KD-581; $(if ($goneAfter -ge 0) { "after $goneAfter ms" } else { 'not within 6 s' }), 2000 at most)" }
+        Assert ($darkAfter -ge 0 -and $darkAfter -le 2000) "$Case`: the dock is Dark, with glass over the words (KD-581; $(if ($darkAfter -ge 0) { "after $darkAfter ms" } else { 'not within 6 s' }), 2000 at most)"
+        $look = Get-LoggedLook
+        Assert (& $dark $look) "$Case`: and so it stays (logged last: $($look.Tone), guard '$($look.Guard)')"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        Send-PointerTo 100 60
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $script:dock $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        Start-Sleep -Milliseconds 800
+    }
 }
 function Send-Bench([string]$Name) {
     $handle = [Threading.EventWaitHandle]::OpenExisting("Local\$Name")
@@ -776,6 +864,13 @@ function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
             $want = if ($step.Over) { $overIt } else { $onDesktop }
             $look = Wait-Look $want 4000
             Save-Band "$case-$($step.Name -replace ' ', '-')"
+            if ($step.Name -like 'opened again*') {
+                # What a buyer does: minimise it and open it from the dock again.
+                Save-Band "$case-$($step.Name -replace ' ', '-')-whole-screen" ([KaleoCi.Native]::GetSystemMetrics(1))
+                Assert ([KaleoCi.Native]::GetForegroundWindow() -eq (Get-SettingsWindow)) "$case`: Settings $($step.Name) is in front of every other window"
+                $now = Get-WindowRect (Get-SettingsWindow)
+                Assert ([math]::Abs($now.Left - $r.Left) -le 4 -and [math]::Abs($now.Top - $behind) -le 4) "$case`: Settings $($step.Name) stands there ($($now.Left), $($now.Top); $($r.Left), $behind wanted)"
+            }
             Assert (Test-DockAtRest) "$case`: Settings $($step.Name) and the dock is there"
             Assert (& $want $look) "$case`: Settings $($step.Name) and the dock has the look for $(if ($step.Over) { 'it' } else { 'the bare desktop' }) ($(& $said $look))"
             Assert-InInk "$case, $($step.Name)" 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
@@ -1221,15 +1316,21 @@ try {
         Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
         $window = Open-ColourWindow $dark $darkInk
         try {
-            Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+            # The pointer stays off Windows' taskbar until that has gone: over
+            # one of its buttons Windows' own large preview opens, and it lay
+            # behind the dock in run 161219532333.
+            Send-PointerTo 100 60
             # The start on Never above leaves that in the settings.
             Edit-Settings { param($settings) $settings.dock.hide = 'always' }
             $script:lookAt = Get-LogLength
             $run = Start-Dock $testBuild 'renderer-limit,recycle-now'
+            Wait-Until -TimeoutMs 15000 -What "Windows' taskbar gone" -Condition { -not (Test-TaskbarVisible) } | Out-Null
+            Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
             Start-Sleep -Seconds 8
-            Test-Unseen 'unseen-page-drawn-again' 'Dark' { Send-Bench 'KaleoBenchRecycle' } { Send-Bench 'KaleoBenchUnlock' } 'memory: recycled page process' 'memory: the dock page drew again'
+            Test-Unseen 'unseen-page-drawn-again' 'Dark' { Send-Bench 'KaleoBenchRecycle' } { Send-Bench 'KaleoBenchUnlock' } 'memory: recycled page process' 'memory: the dock page drew again' $dark
             Stop-Dock $testBuild $run.Process
             $run = $null
+            Test-StartsUnderPreview 'starts-under-a-preview' $dark
         } finally {
             Send-PointerTo 100 60
             if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
@@ -1419,8 +1520,9 @@ try {
     Write-Shots
 }
 
-$line = "The dock over windows: $($script:passed) check(s) passed, $($script:failures.Count) failed, $($script:notJudged.Count) judged nothing"
+$failed = $script:failures.Count + $script:known.Count
+$line = "The dock over windows: $($script:passed) check(s) passed, $failed failed ($($script:known.Count) known by a number, $($script:failures.Count) not known), $($script:notJudged.Count) judged nothing"
 Write-Host $line
 if ($script:notJudged.Count) { $script:notJudged | ForEach-Object { Write-Host "  judged nothing: $_" } }
 if ($env:GITHUB_STEP_SUMMARY) { "### $line" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
-if ($script:failures.Count) { throw "$($script:failures.Count) failed:`n$($script:failures -join "`n")" }
+if ($failed) { throw "$failed failed, $($script:failures.Count) of them not known:`n$(@($script:failures) + @($script:known) -join "`n")" }
