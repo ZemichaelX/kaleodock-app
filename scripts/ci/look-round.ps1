@@ -1850,10 +1850,16 @@ function Test-DockInk([string]$Name, [string]$Tone) {
     $light = $Tone -eq 'dark'
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
-    $parts = @(foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+    # The song stands left of its Pause, 19 to 91 DIP from its middle.
+    $parts = @(foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.36, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
         $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
         if (-not $one) { throw "$($sign[0]) is not in the dock" }
         $at = $one.Current.BoundingRectangle
+        if ($sign[0] -eq 'song') {
+            $middle = @(($at.Left + $at.Width / 2), ($at.Top + $at.Height / 2))
+            [pscustomobject]@{ Name = 'song'; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($middle[0] - 91 * $script:scale), [int]($middle[1] - 14 * $script:scale), [int](72 * $script:scale), [int](28 * $script:scale)) }
+            continue
+        }
         [pscustomobject]@{ Name = $sign[0]; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($at.Left + $sign[3] * $at.Width), [int]($at.Top + 0.15 * $at.Height), [int](($sign[4] - $sign[3]) * $at.Width), [int](0.7 * $at.Height)) }
     })
     Save-Picture "$Name-ink"
