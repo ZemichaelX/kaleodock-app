@@ -8270,6 +8270,7 @@ fn report_dock_texts(texts: glass::DockTexts) -> glass::DockPatches {
     glass::DockPatches {
         nth: texts.nth,
         tone: glass::ToneName::Auto,
+        turn: 0,
         patches: vec![None; texts.boxes.len()],
     }
 }
