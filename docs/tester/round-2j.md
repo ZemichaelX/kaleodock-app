@@ -2703,3 +2703,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **18:00: the core chat's word of 17:57.** The open Island's own tiles stay for the launch unless the owner says otherwise. KD-570 is drawn first, two versions over the pictures of 52122848548, closed and hovered, light and dark: A, the soft patch behind each line that needs it; B, no patch and no inner shape, the whole glass evenly a little denser. The core chat picks from the sheet tonight; lane 4 builds after that. In both nothing where no icon or name lies behind the words.
 
 **18:01: tonight's branch is complete: 8aa8c8709ba8ca77c5171aba79c951b56ebeaafa** = 573a1fc1 + KD-568, 572, 571 and #527. Compared: the last step is #527 and nothing else, contains 1af4a437. #527's own Checks are green without a known red. The Lead's full check runs on it, #540's Checks too, then the Windows build.
+
+**18:20: the five mends are all right on test Windows** (52128035707, 16 of 16 cells, pictures opened): KD-485 in Light too, 6.5; KD-502, the old song after Next, 6.6 or more in Light and 10.3 in Dark; KD-496, 497, 501 as before. Red first shown for all but KD-485 in Light.
+- **KD-570 with an icon only beside the pill** (52128012197): red in both tones, 625 and 645 px of edge, the ground covered though nothing lies behind.
+- **KD-575, new (S4, lane 4, on the 28th only if it rides along with KD-570, else after launch):** in the open Island's Do not disturb tile the line "Waiting for Windows" ends about 3 px from the tile's right edge, on the left it has 15. Light and Dark, 2 of 2.
+- The measure for version B is ready (ISLAND EVEN), switched on if B is picked. KD-571's round goes first on tonight's build.
