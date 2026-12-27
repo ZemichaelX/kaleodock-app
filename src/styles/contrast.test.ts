@@ -2,7 +2,7 @@
 // in the CSS and the tokens behind them, in both tones, and fails if one
 // falls under WCAG's ratio again (3:1 for rings, marks and controls,
 // 4.5:1 for text), in every Scene.
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { tokens as design } from "../design/tokens";
 
@@ -366,6 +366,26 @@ describe.each(SCENES)("a dock tile's track where the texts have help, in %s", (s
     const mark = over([own[0], own[1], own[2], 0.7], ink);
     expect(ratio(mark, track), "what is filled").toBeGreaterThanOrEqual(3);
   });
+});
+
+// Words in the light ink on an accent came out at 0.755 to 0.78 of what is
+// worked out on test Windows: 4.3 of 5.63 (KD-548). The dark ink keeps more.
+describe.each(SCENES)("words on the accent in the light look, in %s", (scene) => {
+  const map = tokens("light", scene);
+  const get = (name: string) => resolve(map, `var(${name})`);
+
+  it.each([
+    ["a tile or a main button", "--kd-accent-tile", "--kd-accent-on-tile"],
+    ["what is picked", "--kd-accent-mark", "--kd-accent-on-mark"],
+  ])("read as the screen shows them: %s", (_, fill, ink) => {
+    const drawn = luminance(get(ink)) > luminance(get(fill)) ? 0.755 : 0.86;
+    expect(ratio(get(ink), get(fill)) * drawn).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+it("no words stand on the accent as Figma has it, which is lighter", () => {
+  const found = globSync("src/**/*.css").filter((file) => !/tokens\.css|forced\.css/.test(file) && readFileSync(file, "utf8").includes("var(--kd-accent-chip)"));
+  expect(found).toEqual([]);
 });
 
 /** A colour in CIELAB, under daylight (D65). */

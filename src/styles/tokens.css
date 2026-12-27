@@ -286,7 +286,8 @@
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #2a5bba;
+  --kd-accent-mark-on-light: #2857b2;
+  --kd-accent-tile-on-light: #2857b2;
 }
 
 :root {
@@ -325,7 +326,7 @@
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;
-  --kd-accent-tile: var(--kd-accent-chip);
+  --kd-accent-tile: var(--kd-accent-tile-on-light);
   --kd-nav-active: #f8f6f199;
   --kd-nav-active-rim: #16181b99;
   --kd-rim-top: #fbfaf78c;
@@ -411,7 +412,8 @@
   --kd-rim-prism-side: #7fd8c64d;
   --kd-rim-prism-bottom: #7fd8c60f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #1b6a5d;
+  --kd-accent-mark-on-light: #1a665a;
+  --kd-accent-tile-on-light: #1a665a;
 }
 
 [data-scene="game"] {
@@ -426,7 +428,8 @@
   --kd-rim-prism-side: #ff9b824d;
   --kd-rim-prism-bottom: #ff9b820f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #bc1424;
+  --kd-accent-mark-on-light: #b51322;
+  --kd-accent-tile-on-light: #a83015;
 }
 
 [data-scene="stream"] {
@@ -441,7 +444,8 @@
   --kd-rim-prism-side: #c6f24e4d;
   --kd-rim-prism-bottom: #c6f24e0f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #4b680d;
+  --kd-accent-mark-on-light: #48630c;
+  --kd-accent-tile-on-light: #48630c;
 }
 
 [data-scene="chill"] {
@@ -456,7 +460,8 @@
   --kd-rim-prism-side: #f5b39a4d;
   --kd-rim-prism-bottom: #f5b39a0f;
   --kd-accent-on-chip: #1c1210;
-  --kd-accent-mark-on-light: #97431a;
+  --kd-accent-mark-on-light: #96421a;
+  --kd-accent-tile-on-light: #de6e4f;
 }
 
 [data-scene="night"] {
@@ -471,7 +476,8 @@
   --kd-rim-prism-side: #ffd99a4d;
   --kd-rim-prism-bottom: #ffd99a0f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #815209;
+  --kd-accent-mark-on-light: #805109;
+  --kd-accent-tile-on-light: #7e520e;
 }
 
 [data-scene="code"] {
@@ -486,7 +492,8 @@
   --kd-rim-prism-side: #cfc8ff4d;
   --kd-rim-prism-bottom: #cfc8ff0f;
   --kd-accent-on-chip: #14102e;
-  --kd-accent-mark-on-light: #5a47cc;
+  --kd-accent-mark-on-light: #5845c8;
+  --kd-accent-tile-on-light: #8d7ef6;
 }
 
 [data-scene="create"] {
@@ -501,7 +508,8 @@
   --kd-rim-prism-side: #ffc2d84d;
   --kd-rim-prism-bottom: #ffc2d80f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #ab2c60;
+  --kd-accent-mark-on-light: #a52a5d;
+  --kd-accent-tile-on-light: #a42c5e;
 }
 
 [data-scene="desktop"] {
@@ -516,7 +524,8 @@
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #2a5bba;
+  --kd-accent-mark-on-light: #2857b2;
+  --kd-accent-tile-on-light: #2857b2;
 }
 
 [data-tone="light"] {
@@ -555,7 +564,7 @@
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;
-  --kd-accent-tile: var(--kd-accent-chip);
+  --kd-accent-tile: var(--kd-accent-tile-on-light);
   --kd-nav-active: #f8f6f199;
   --kd-nav-active-rim: #16181b99;
   --kd-rim-top: #fbfaf78c;
