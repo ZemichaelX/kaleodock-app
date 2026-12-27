@@ -173,6 +173,14 @@ pub fn behind<W: Asked>(
     found
 }
 
+/// The frames of all of `windows` that stand behind `place`.
+pub fn all_behind<W: Asked>(windows: impl IntoIterator<Item = W>, place: Rect) -> Vec<Rect> {
+    let windows = windows.into_iter();
+    windows
+        .filter_map(|window| stands(&window, Some(place)))
+        .collect()
+}
+
 /// One name for a window and those `over` it.
 fn together(over: isize, its: Rect, handle: isize) -> isize {
     [its.left, its.top, its.right, its.bottom]
