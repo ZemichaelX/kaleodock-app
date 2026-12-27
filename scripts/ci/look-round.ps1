@@ -3689,9 +3689,17 @@ function Test-LetterLands {
         foreach ($next in 'Medium', 'Large', 'Small') {
             $name = "letter-lands-$($next.ToLowerInvariant())"
             try {
-                Send-Click 1450 480
-                Start-Sleep -Milliseconds 500
-                if ([KaleoCi.Native]::GetForegroundWindow() -ne $note) { throw 'the window for writing did not come to the front' }
+                # Where it really is, in the middle of its field.
+                $r = Get-WindowRect $note
+                $x = [int](($r.Left + $r.Right) / 2)
+                $y = [int](($r.Top + $r.Bottom) / 2)
+                Send-Click $x $y
+                $front = [Diagnostics.Stopwatch]::StartNew()
+                while ([KaleoCi.Native]::GetForegroundWindow() -ne $note -and $front.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 100 }
+                if ([KaleoCi.Native]::GetForegroundWindow() -ne $note) {
+                    Save-Picture "$name-not-in-front"
+                    throw "the window for writing did not come to the front: it is at $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom), seen: $([KaleoCi.Native]::IsWindowVisible($note)), away: $([KaleoCi.Native]::IsIconic($note)); at $x,$y lies '$([KaleoCi.LookDesk]::TitleOf((Get-WindowAtPoint $x $y)))', in front is '$([KaleoCi.LookDesk]::TitleOf([KaleoCi.Native]::GetForegroundWindow()))'"
+                }
                 $was = & $count
                 $at = (Read-Settings).widgets.items[0]
                 [void](Open-ContextMenu ([int](($at.x + 9) * $script:scale)) ([int](($at.y + 9) * $script:scale)))
