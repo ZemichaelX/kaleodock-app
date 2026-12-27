@@ -2147,3 +2147,20 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-529 is wider:** the tray letter is under 4.5 in 10 of the 14, 3.2 at the lowest. **KD-530:** 7 of 7 on Always, none on Never or Auto.
 - **Which measure counts, decided:** the letters as drawn on the screen, soft edges too. The pure ink colour would give 5.2 to 5.7 and turn KD-533 green, but the launch rule says measured from the screen, and the widgets' panels are built to the same measure.
 - Language and battery NOT JUDGED.
+
+**10:41: the next PC build, run 52070893997 (da623eb6): both taskbar jobs green, the start check not passed yet.** Taskbar 161017903237 and, beside TranslucentTB, 161017903287. Start check 161018145226, pictures and films opened by me:
+- 5 of 5 starts sound for 60 seconds, 7 of 7 panels within 200 ms (Edit dock 192).
+- **Starts over a light or a dark window: 7 of 8 judged, all 7 right,** six signs each, lowest 13.6 to 1. The same check was red 8 of 8 on the stopped build.
+- **One start NOT JUDGED:** "the dock has no clock", no picture kept. Either the dock came without its clock or Windows' tree of names was late. Lane 3 mends the line and runs the starts again on this installer. No pass before that.
+- KD-511 red as known, look only; the texts read there, 7.8 at the lowest.
+- In one of three starts over a light window the dock was dark and grey for about 50 to 100 ms before the taskbar went (KD-525's family).
+
+**10:41: In the way on tonight's test build (161012302329): 873 passed, 31 failed, 23 NOT JUDGED.** Pictures of every kind of red opened.
+- **KD-517 PASSED on test Windows:** the next icon's name shows, 12 of 12, 443 to 470 ms.
+- **KD-484, the dock on flat wallpapers with a tone picked against them:** S, M, L, 125 % and a wide screen, both tones, all signs over their limits. Lowest: arrow 4.87, language 4.91, weekday 5.1, clock 5.14, date 5.15, search 5.25, network 5.32. The sound sign NOT JUDGED, these machines have none.
+- **On a wide screen the dock's right end is a tile each, on a narrow one it is one pill.** The core chat's word was one pill. On a wide screen the network and the bell have tiles of their own on Auto too. Shown to the core chat.
+- **KD-534, new (S4, lane 2):** a window over half of the dock and an icon's picture behind the clock beside it: a light grey cloud behind "AM". It reads, 6.6 to 1.
+- **KD-535, new (S4, lane 2, after launch):** in Light a white page behind the clock gets a 60 percent patch, by the rule it may need none.
+- 9 reds are a name's second line under the clock, at the bar's lower edge: no fault, decided by me. The others are the check's own or KD-509, asked of lane 2.
+
+**10:41: KD-528, [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) now 2f255c1a: read, no fault found, into this evening's build.** After Win+D the widgets are taken out of the group that is always on top. That Windows puts them there is lane 2's reading. NOT JUDGED on Windows.
