@@ -3329,3 +3329,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **02:50: site pull request 58: its ink-order job never ran on 00c2c348**, it hung for 20 minutes while GitHub fetched the code. No result, so no pass. The Site Builder pushes the sturdier set-up now (baa0e72, script only; 8 of 8 on the fix, the old fault red at 1.84 and 2.00), and all checks run anew, about 80 minutes.
 
 **02:52: a second red on 00c2c348, the site's speed check** (161381028381): the home page on a laptop answers a click after 392 ms (limit 300), 14.3 frames a second. The same site code had 224 ms and 23.4 an hour before (5d5dfd4c), and 224 to 280 in the green runs of the last day, so a slow machine is the likely reason, not shown. The next head's own run decides; red again on that line is a finding.
+
+**02:52: KD-617 (S4, found by lane 3, pictures seen by me): in some starts the closed Island's letters are a little soft, for that whole start.** They stand half a pixel sideways, so each stroke is spread over two. rest-texts 52187949477 on the morning installer: 2 of 12 starts; over all pictures lane 3 holds 13 of 163 starts, the first build and the second build included, so not new. It still reads. The figure misses only with Light picked by hand over a dark window: the artist's name 4.2 (Prism) and 4.4 (Clear), where a sharp start has 6.7 to 6.9; on Auto far above.
+- Suspected and not shown: the pill's content is centred by half its own width, which can end between two pixels (Island.css, `translate: -50% 0`). Does a real PC do it too: not known. Line 127 of the real PC list.
+- 4.2 is under 4.3, so by the rule it's red until the core chat calls it an exception. Asked. No mend tonight: the cause isn't shown.
+
+**The same run, the rest of it:** 266 pictures. Alt+Tab 4.7, Settings 4.6, the dock over windows 5.0 or more in all four glasses, toast 6.8, tooltip 5.0. Two red lines: a toast that stands while the wallpaper changes still had the old ink after 0.6 s and was right at 1.0 s (4.1 at the lowest in between). A moment on a slow machine; named under KD-569, after launch.
+
+**'of 25 min' is right:** at four places on the half and half edge its middle is 13.6; 4.0 was one unlucky place (edge-words 52189871398, 56 texts, none faint, two named exceptions).
