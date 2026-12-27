@@ -111,6 +111,7 @@ param(
     [switch]$LateIcons,
     [switch]$WordPlaces,
     [switch]$FrostWords,
+    [switch]$NameRoom,
     # #548, widgets over icons without boxes: the field you type in, a song
     # that plays, a drag and a tone picked by hand; and processor time.
     [switch]$WidgetCases,
@@ -354,6 +355,33 @@ public static class LookDesk {
     [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr hwnd, int thing, int child);
     // EVENT_OBJECT_LOCATIONCHANGE of the list's first item, OBJID_CLIENT.
     public static void SayMoved(IntPtr icons) { NotifyWinEvent(0x800B, icons, -4, 1); }
+    // How Windows' own means measure an icon's name, as Kaleo does it.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct LogFont { public int Height, Width, Escapement, Orientation, Weight; public byte Italic, Underline, StrikeOut, Letters, OutPrecision, ClipPrecision, Quality, PitchAndFamily; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName; }
+    [StructLayout(LayoutKind.Sequential)] public struct Room { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoForDpi(uint action, uint size, ref LogFont font, uint flags, uint dpi);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontIndirectW(ref LogFont font);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawTextW(IntPtr dc, string words, int count, ref Room at, uint how);
+    public static string NameRoom(IntPtr icons, uint dpi, string name) {
+        UIntPtr result;
+        SendNumbers(icons, 0x1033, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out result);
+        int across = (int)(result.ToUInt32() & 0xFFFF), down = (int)(result.ToUInt32() >> 16);
+        var font = new LogFont();
+        bool has = SystemParametersInfoForDpi(0x1F, (uint)Marshal.SizeOf(typeof(LogFont)), ref font, 0, dpi);
+        IntPtr made = CreateFontIndirectW(ref font), dc = CreateCompatibleDC(IntPtr.Zero), before = SelectObject(dc, made);
+        var says = new StringBuilder("spacing " + across + " x " + down + ", font " + has + " " + font.FaceName + " " + font.Height);
+        foreach (int room in new[] { 0, across - (int)(8 * dpi / 96), across })
+            foreach (uint how in room == 0 ? new uint[] { 0x20 } : new uint[] { 0x10 | 0x2000, 0x10 }) {
+                var at = new Room { Right = room };
+                int high = DrawTextW(dc, name, name.Length, ref at, how | 0x400 | 0x1 | 0x800);
+                says.Append(room == 0 ? "; in one line " : (how & 0x2000) != 0 ? "; as Kaleo asks in " + room + ": " : "; plain in " + room + ": ").Append(at.Right - at.Left).Append(" x ").Append(high);
+            }
+        SelectObject(dc, before); DeleteObject(made); DeleteDC(dc);
+        return says.ToString();
+    }
     [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     // There, visible and with every icon in its place, and nothing of it drawn.
@@ -1752,7 +1780,12 @@ function Write-Track([string]$Name, $Track, [string]$Picture) {
         if ($low.Is -lt 3) { Write-Wrong $line } else { Write-Host "  $line" }
     } catch { Write-NotJudged "TRACK ${Name}: $_ (KD-570)" }
 }
+function Write-NameRoom {
+    $icons = Get-Icons
+    foreach ($name in 'Fieldnote draft 80', 'Reading list 84', 'Invoice 35', 'Release notes 57') { Write-Host "  NAME ROOM '$name': $([KaleoCi.LookDesk]::NameRoom($icons, [uint32](96 * $script:scale), $name))" }
+}
 function Test-IslandShape {
+    Write-NameRoom
     $kinds = [ordered]@{ closed = { Send-PointerAside }; hovered = { Open-IslandHover }; open = { Open-Island } }
     $judged = 0
     $cells = 0
@@ -1790,6 +1823,11 @@ function Test-IslandShape {
                             $shots["$kind $pass"] = @(, (Get-Bytes $name $place))
                             if ($pass -eq 'icons') {
                                 $shots["$kind place"] = $place
+                                for ($i = 0; $i -lt 8; $i++) {
+                                    $shots["$kind faces"] = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and $_.Left -ge $place.Left -and $_.Right -le $place.Right -and $_.Bottom -le $place.Bottom })
+                                    if ($shots["$kind faces"].Count -ge 2) { break }
+                                    Start-Sleep -Milliseconds 500
+                                }
                                 if ($kind -eq 'hovered') {
                                     # Told later than drawn, now and then.
                                     $told = [Diagnostics.Stopwatch]::StartNew()
@@ -1830,6 +1868,16 @@ function Test-IslandShape {
                             elseif ($kind -eq 'hovered' -and $shots.track -and $is.Tall[0] -ge $shots.track.Middle - 10 * $script:scale -and $is.Tall[1] -le $shots.track.Middle + 10 * $script:scale) { "the help of the song's own track, no launch red" }
                         if ($is.Edge -gt 12 -and $its) { Write-Host "  $line; NAMED: $its" } elseif ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
                         $bareAlone = Get-Bytes "$script:state-bare-1-alone" $place
+                        $whole, $away, $clean = foreach ($one in "$script:state-$kind", "$script:state-icons-alone", "$script:state-bare-1-alone") { , (Get-Whole $one) }
+                        $across = [KaleoCi.Native]::GetSystemMetrics(0)
+                        $stand = @($shots["$kind faces"] | Where-Object { $_ -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object {
+                                [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $whole $across $_), (Get-Cut $away $across $_)), 2); Picture = [KaleoCi.Bars]::Solid($away, $clean, $across, [int]$_.Left, [int]$_.Top, [int]$_.Right, [int]$_.Bottom) }
+                            })
+                        if (-not $stand.Count) { Write-NotJudged "BEHIND ${name}: the Island tells Windows of no text (KD-576)" }
+                        else {
+                            $line = "BEHIND ${name}: what stands out behind $(($stand | ForEach-Object { "'$($_.Name)' $($_.Stands)$(if ($_.Picture) { ' (a picture)' })" }) -join ', ') to 1 (a name at most 1.3, KD-576)"
+                            if (@($stand | Where-Object { -not $_.Picture -and $_.Stands -gt 1.3 }).Count) { Write-Wrong $line } else { Write-Host "  $line" }
+                        }
                         $pale = [KaleoCi.Bars]::Cloud($with, (Get-Bytes "$script:state-icons-alone" $place), $bare, $bareAlone, $place.Width, $place.Height)
                         Write-Host "    ISLAND CLOUD ${name}: where no letter and no icon lies its ground is up to $($pale[0]) of 255 from the bare one, round $($place.Left + $pale[1]),$($place.Top + $pale[2]), of $($pale[3]) pixels (a figure and no verdict, KD-586)"
                         # The closed pill has hardly any room beside its lines:
@@ -5461,6 +5509,7 @@ function Test-WidgetBeside {
 # others stand on the clear glass and read there. And an icon beside a widget
 # that gets a long name and its short one back: the box comes and goes.
 function Test-WidgetNames {
+    Write-NameRoom
     $title = 'Kaleo Dock widgets'
     $judged = 0
     $of = 0
@@ -8126,6 +8175,8 @@ try {
         Test-SlowPicture
     } elseif ($LateIcons) {
         Test-LateIcons
+    } elseif ($NameRoom) {
+        Write-NameRoom
     } elseif ($FrostWords) {
         Test-FrostWords
     } elseif ($WordPlaces) {
