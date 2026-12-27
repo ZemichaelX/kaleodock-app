@@ -2710,3 +2710,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - The measure for version B is ready (ISLAND EVEN), switched on if B is picked. KD-571's round goes first on tonight's build.
 
 **18:20: KD-539's last text**, [#542](https://github.com/ZemichaelX/kaleodock-app/pull/542) 382edb1a on 585ac9ed, read, right as read: a preview's title in Dark a touch brighter, the glass the same in 46,656 cases by lane 5's count. For the second build of the 28th, merges into 8aa8c870 without a clash. #540's Checks (161180189740): only KD-547's 16 lines, which #527 takes away.
+
+**18:20: the first build of the 28th is started, TEST BUILD, NOT OFFERED:** run [52129260070](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52129260070), commit 0741a927fe8dec66e241fd81f50c304de67bda10 = 8aa8c870 plus the run's own ci.yml, compared by me. The Lead's full check on 8aa8c870 is green in every step, 1970 Rust and 4363 page tests, no known red. After the installer: start check, taskbar, desktop jobs, lane 3's rounds with KD-571 first.
