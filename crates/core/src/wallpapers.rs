@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use crate::scenes::SceneId;
 use serde::{Deserialize, Serialize};
 
+pub mod copies;
 pub mod desk;
 pub mod fetch;
 pub mod folder;

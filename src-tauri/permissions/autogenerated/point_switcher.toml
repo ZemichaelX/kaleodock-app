@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-point-switcher"
+description = "Enables the point_switcher command without any pre-configured scope."
+commands.allow = ["point_switcher"]
+
+[[permission]]
+identifier = "deny-point-switcher"
+description = "Denies the point_switcher command without any pre-configured scope."
+commands.deny = ["point_switcher"]

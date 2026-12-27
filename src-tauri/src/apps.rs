@@ -5,17 +5,19 @@
 //! The service starts with the watchdog, before the dock window exists, so
 //! its first list is usually ready when the UI asks for it.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::apps::{Identity, PinnedApp};
+use kaleo_core::edit::AppsBefore;
 use kaleo_core::jumplist::ItemKind;
 use kaleo_core::menu::RowIds;
 use kaleo_core::scenes::{Pins, SavePins, SceneId, ShowPins};
 use kaleo_core::settings::Settings;
 use kaleo_core::win::apps::{
-    AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, WindowAction,
+    AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, PutIn,
+    WindowAction,
 };
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -64,6 +66,23 @@ const JUMP: u32 = 100;
 /// In "More apps", row `n` is item `n`, and its app's own menu `OWN_MENU + n`.
 const OWN_MENU: u32 = 1000;
 
+/// How many icons the dock's own apps have, -1 while they are read for the
+/// first time: the dock comes with them (KD-550).
+static FILLED: AtomicI32 = AtomicI32::new(0);
+
+pub fn filled() -> i32 {
+    FILLED.load(Ordering::SeqCst)
+}
+
+/// They were all read, or none will come. The dock's page is told.
+fn fill() {
+    let icons = ICONS.lock().map_or(0, |icons| icons.len());
+    FILLED.store(i32::try_from(icons).unwrap_or(0), Ordering::SeqCst);
+    if let Some(app) = HANDLE.get() {
+        crate::glass::dock_filled(app);
+    }
+}
+
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
 pub fn start(settings: &Settings, icon_px: u32) {
@@ -71,9 +90,16 @@ pub fn start(settings: &Settings, icon_px: u32) {
     if crate::bench::no_apps() {
         return;
     }
+    FILLED.store(-1, Ordering::SeqCst);
     let listener = Listener {
+        filled: Box::new(fill),
         apps: Box::new(|views| {
             let windows = views.iter().flat_map(|app| &app.windows);
+            crate::now_playing::windows_changed(
+                windows
+                    .clone()
+                    .map(|one| (&one.identity, one.title.as_str())),
+            );
             let windows: Vec<Identity> = windows.map(|one| one.identity.clone()).collect();
             let front = views.iter().find(|app| app.active);
             let front = front.map(|app| (app.key.clone(), app.name.clone()));
@@ -91,10 +117,14 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::menu::refresh_more_apps(more_rows);
                 crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
+                crate::edit::changed();
                 crate::preview::apps_changed();
+                crate::switcher::apps_changed();
             }
         }),
         icons: Box::new(|icons| {
+            #[cfg(feature = "bench")]
+            crate::bench::hold_icons();
             let icons: Vec<AppIcon> = icons
                 .into_iter()
                 .map(|(key, png)| AppIcon {
@@ -111,6 +141,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
             }
         }),
         pins: Box::new(save_pins),
+        changing: Box::new(crate::edit::apps_changing),
         clicked: Box::new(|key, previews| {
             let anchor = CLICKED.lock().ok().and_then(|clicked| {
                 clicked
@@ -133,7 +164,10 @@ pub fn start(settings: &Settings, icon_px: u32) {
         Ok(service) => {
             let _ = SERVICE.set(service);
         }
-        Err(err) => warn!(%err, "apps service failed to start; the dock shows no apps"),
+        Err(err) => {
+            warn!(%err, "apps service failed to start; the dock shows no apps");
+            fill();
+        }
     }
 }
 
@@ -188,6 +222,22 @@ pub fn pin_shown(key: String, on: bool) {
 /// the dock doesn't show.
 pub fn pin_listed(app: PinnedApp) {
     send(Command::PinListed(app));
+}
+
+/// Edit dock: an app goes in at place `to` of the dock's apps, or behind
+/// the last pinned one.
+pub fn put_in(app: PutIn, to: Option<usize>) {
+    send(Command::PutIn(app, to));
+}
+
+/// Edit dock's minus: its pin in `place` goes, as from its menu.
+pub fn unpin(place: Option<SceneId>, key: String) {
+    send(Command::Unpin(place, key));
+}
+
+/// Edit dock's Undo: the pins of `place` and the dock's order as before.
+pub fn take_back(place: Option<SceneId>, before: AppsBefore) {
+    send(Command::TakeBack(place, before));
 }
 
 /// Esc in the dock: the keyboard goes back to the window that had it.
@@ -297,6 +347,8 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         return;
     };
     let key = key.to_owned();
+    // The dock stays while this waits.
+    let _asking = crate::menu::asking();
     let Some(Some(menu)) = service.ask(|reply| Command::Menu(key, reply), MENU_WAIT) else {
         return;
     };

@@ -20,11 +20,21 @@ then names the old one for each screen. Kaleo waits for that, up to two
 seconds, before it reads or goes on, so a Scene's picture is never mistaken
 for the user's.
 
+- **In the size of the screens (KD-444).** The files are 5120 pixels wide.
+  Windows gets a copy that just covers the largest screen, so a change has
+  far less to read (`crates/core/src/wallpapers/copies.rs`). They are made
+  once: 8 seconds after a start, at the lowest priority, for every wallpaper
+  on this PC, the Scenes' first; for a download as it lands; and again when
+  a larger screen comes, after which what is up in a smaller one comes up
+  once more. They lie in `%LOCALAPPDATA%\KaleoDock\wallpapers\sized`, with
+  `copies.json` saying what each was made from. Until there is one, or where
+  a copy would save less than a fifth of the width, Windows gets the file
+  itself. A picture from the user's own folder is always shown as it is.
 - **Picked for the desktop**, from the library or the user's own folder: the
   user's change. It stays after quit, and Kaleo never sets one by itself. A
-  library wallpaper is copied to `Pictures\Kaleo Dock` first, so Windows
-  never points at a file the uninstaller deletes; the next pick deletes the
-  copy before it.
+  library wallpaper is copied to `Pictures\Kaleo Dock` first (the copy in
+  the size of the screens, once there is one), so Windows never points at a
+  file the uninstaller deletes; the next pick deletes the copy before it.
 - **Shown by a Scene**: Kaleo's change. Before the first one, a journal
   (`%LOCALAPPDATA%\KaleoDock\wallpapers\wallpaper-journal.json`) keeps each
   connected screen's file, the position, the background colour and the
@@ -189,9 +199,9 @@ one release of their own, separate from the installer's releases:
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
 - A file whose size or SHA-256 doesn't match is deleted and not shown: it
-  is checked as it lands, and again each time before it is set. The page
-  then has it as not downloaded, and it downloads again as above, or with a
-  click. Kaleo checks and deletes only in that folder, never in the user's.
+  is checked as it lands, and again before it is set if its length or its
+  time is another than it was then. The page then has it as not downloaded,
+  and it downloads again as above, or with a click. Kaleo checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 
