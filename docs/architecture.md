@@ -935,7 +935,16 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    Windows' app theme.
 5. The tone goes to every web view as its `prefers-color-scheme`
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
-   scheme), so the CSS is unchanged, and to the native shadow.
+   scheme), so the CSS is unchanged. WebView2 keeps that scheme per profile,
+   and all our windows share one: making a window, or telling one, sets it for
+   every page. So it is always the desk's tone. The dock can have the other
+   tone (over a window, or where its texts can't be read in the desk's), and
+   its page is told that by name with its guard (`GlassView::dock_tone`, set
+   as `data-tone` on the page), as the widgets, the Island, the toast and the
+   popups are. Until 27 December the dock had its tone from the scheme too,
+   and the popups' window, made a second after the start, turned the dock's
+   page to the desk's tone; the read of the window behind it then took a dark
+   window for a light one (KD-478).
 
 **The ink is kept from one start to the next (KD-357).** A run's first read
 of the wallpaper's pixels takes about a second while the web view starts
@@ -996,6 +1005,18 @@ windows is read on what the screen shows at its place
   `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
   read on the wallpaper alone: the names of the desktop's icons pick no tone
   and add no glass.
+- **Without a slide** (KD-478). As Kaleo starts, the dock is shown over
+  Windows' taskbar, which goes once the dock has drawn. What will be behind it
+  is read before its page draws, right beside the taskbar, the card of a slow
+  start and the dock itself (`glass::comes::beside_what_goes`: the last lines
+  of a window in full size, which ends there), on a thread of its own, so the
+  start doesn't wait for it, and the watch runs from then on. It is read once
+  more as it shows, though Windows tells of nothing: once the taskbar has
+  gone, after Hide goes from Never to another choice, a new size or screen, a
+  full-screen app, the lock screen, a dark display and a page drawn again. On
+  a new edge it is read before it slides in.
+  While its page isn't drawn, an app has the whole screen or the PC is locked
+  no read is waited for.
 - **While it shows**, a watch on its place (`win::behind`: the window in
   front, minimise and restore, cloak, and the move, hide or end of the window
   under it; it tells at once and once more half a second after the last of
