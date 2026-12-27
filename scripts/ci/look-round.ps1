@@ -4618,7 +4618,7 @@ function Get-InkOf($Whole, [int]$Wide, $Box) {
 }
 # KD-568: on Auto, over the bare desktop, what opens has the desktop's tone.
 # Alt+Tab's card was light over a dark wallpaper, with all else on it dark.
-function Write-DeskTone([string]$Name, $Faces, [string]$Paper, [switch]$Told) {
+function Write-DeskTone([string]$Name, $Faces, [string]$Paper) {
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $whole = Get-Whole $Name
     $inks = @($Faces | Where-Object Kind -eq 'Text')
@@ -4627,7 +4627,7 @@ function Write-DeskTone([string]$Name, $Faces, [string]$Paper, [switch]$Told) {
     if (-not $inks.Count) { Write-NotJudged "DESK TONE ${Name}: it has no text (KD-568)"; return }
     $due = if ($Paper -eq 'dark') { 'light' } else { 'dark' }
     $line = "DESK TONE ${Name}: $(($inks | ForEach-Object { "$($_.Count) of its texts in $($_.Name) ink" }) -join ', ') over a $Paper wallpaper, $due is due"
-    if ($inks[0].Name -eq $due -or $Told) { Write-Host "  $line" } else { Write-Wrong "$line (KD-568)" }
+    if ($inks[0].Name -eq $due) { Write-Host "  $line" } else { Write-Wrong "$line (KD-568)" }
 }
 # KD-448: on Auto a panel out of the dock has the dock's tone. By the ink: as
 # light as most of the panel's texts are, so has the dock's clock to be.
@@ -4743,7 +4743,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at."
 }
 # Kaleo's settings with these widgets on the desktop, and nothing in the dock.
 # KD-576: every widget in S, M and L with an icon just left of it, whose cell
@@ -5908,7 +5908,10 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         @{ Name = 'dark-wallpaper'; Paper = 'dark' }
         @{ Name = 'light-window'; Paper = 'dark'; Page = $Pages[0].Colour }
         @{ Name = 'dark-window'; Paper = 'light'; Page = $Pages[1].Colour }
+        # KD-569: a dark picture, bright where the toast lies.
+        @{ Name = 'lime-discs'; Paper = 'dark'; Own = 'lime'; Only = 'toast' }
     )
+    $script:own.lime = Copy-Wallpaper 'stream' 'own-lime'
     $cells = 0
     $settled = 0
     foreach ($tone in $Tones -split ',') {
@@ -5929,12 +5932,14 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
             Start-Sleep -Seconds 6
             foreach ($ground in $grounds) {
                 try {
-                    [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
+                    if ($ground.Only -and $tone -ne 'auto') { continue }
+                    [KaleoCi.Walls]::Set($script:own[$(if ($ground.Own) { $ground.Own } else { $ground.Paper })], 4)
                     if ($ground.Page) { Open-Plain $ground.Page }
                     Send-PointerAside
                     Start-Sleep -Seconds 4
                 } catch { Write-NotJudged "$script:state over the $($ground.Name): $_"; continue }
                 foreach ($one in $opens) {
+                    if ($ground.Only -and $one.Kind -ne $ground.Only) { continue }
                     $name = "$script:state-$($ground.Name)-$($one.Kind)"
                     try {
                         foreach ($hwnd in $script:windows) { if (-not [KaleoCi.Native]::IsIconic($hwnd)) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) } }
@@ -5972,10 +5977,11 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                         Start-Sleep -Milliseconds 700
                         Save-Picture "$name-without"
                         Write-Faces $name $faces $name "$name-without"
-                        # Alt+Tab over a window too; a toast's is told only
-                        # (the core chat, 2026-12-27).
+                        # Alt+Tab over a window too (the core chat,
+                        # 2026-12-27); a toast counts since KD-569. The words
+                        # "Test Mode" behind it are the test machine's own.
                         if ($tone -eq 'auto' -and $one.Kind -eq 'tooltip') { Write-SameTone $name $faces }
-                        if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper  }
+                        if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper }
                         foreach ($page in $pages.Keys) { Write-Faces $page $pages[$page] $page "$name-without"; $settled++ }
                         $cells++
                     } catch { Write-NotJudged "${name}: $_"; & $one.Shut; Send-PointerAside }
@@ -5992,7 +5998,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at, and $settled more pages of Settings."
+    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at, and $settled more pages of Settings."
 }
 # KD-548: words on the Scene's own colour, picked ones in Settings and the
 # picked card of Alt+Tab, in every Scene. With the installed app, not the
