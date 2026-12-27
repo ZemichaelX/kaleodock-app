@@ -16,6 +16,7 @@ pub mod apps;
 pub mod aside;
 pub mod attempt;
 pub mod autohide;
+pub mod background;
 pub mod battery;
 pub mod beat;
 pub mod calc;

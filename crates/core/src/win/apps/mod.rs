@@ -56,8 +56,10 @@ pub use self::windows::is_minimized;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::background::{Background, Waited};
 use crate::edit::AppsBefore;
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
+use crate::search::in_parts;
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
 use crate::tracker::{
@@ -66,6 +68,9 @@ use crate::tracker::{
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long icons that are read wait for the next ones: where Windows takes
+/// long for each, they come as they are ready (KD-550).
+const ICONS_EVERY: Duration = Duration::from_millis(60);
 const PUBLISH_TIMER: usize = 1;
 /// Fires when the app started longest ago stops counting as starting.
 const STARTING_TIMER: usize = 2;
@@ -394,7 +399,8 @@ fn run(
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     // The first pass (finding apps, their names and icons) runs while
     // WebView2 starts. In background mode it gets only CPU and disk time
-    // nothing else wants, so it never slows the dock onto the screen.
+    // nothing else wants, so it never slows the dock onto the screen. Once
+    // the page is there and asks for them, it does ([`hurry`]).
     set_background(true);
     let Some(hwnd) = create_window() else {
         warn!("apps: could not create the service window; the dock shows no apps");
@@ -485,9 +491,32 @@ fn import_pins(state: &mut State) {
     (state.listener.pins)(state.pins.changed());
 }
 
+/// The dock's page waits for the apps and their icons (KD-550).
+static WAITED: Waited = Waited::new();
+
+thread_local! {
+    static QUIET: Background = const { Background::new() };
+}
+
+/// The dock's page is there and has asked for the icons: what is left of
+/// the first pass is no background work any more. Any thread.
+pub fn waited_for() {
+    WAITED.wait();
+}
+
+/// Between two apps or windows of the first pass. Costs nothing later.
+fn hurry() {
+    QUIET.with(|quiet| quiet.look(&WAITED, background_mode));
+}
+
+/// Into background mode, or out of it, unless [`hurry`] was first.
+fn set_background(on: bool) {
+    QUIET.with(|quiet| quiet.go(on, background_mode));
+}
+
 /// Background mode lowers this thread's CPU, disk and memory priority
 /// below every normal thread on the PC, the dock's start-up included.
-fn set_background(on: bool) {
+fn background_mode(on: bool) {
     let mode = if on {
         THREAD_MODE_BACKGROUND_BEGIN
     } else {
@@ -1238,22 +1267,30 @@ fn view(state: &State, app: &DockApp) -> AppView {
 }
 
 fn send_icons(state: &mut State) {
-    let mut icons = Vec::new();
-    for app in &state.apps {
-        if state.icons_sent.contains(&app.key) {
-            continue;
-        }
-        state.icons_sent.insert(app.key.clone());
+    let sent = &mut state.icons_sent;
+    let new = state.apps.iter().filter(|app| sent.insert(app.key.clone()));
+    let new: Vec<&DockApp> = new.collect();
+    if new.is_empty() {
+        return;
+    }
+    let (started, asked) = (Instant::now(), new.len());
+    let read = |app: &DockApp| {
+        hurry();
         let sources = shell::icon_sources(&app.identity, app.launch.as_ref(), &state.index);
-        if let Some(png) = shell::icon_png(&sources, state.icon_px) {
-            icons.push((app.key.clone(), png));
-        } else {
+        let png = shell::icon_png(&sources, state.icon_px);
+        if png.is_none() {
             debug!(app = %app.name, "apps: no icon");
         }
-    }
-    if !icons.is_empty() {
+        Some((app.key.clone(), png?))
+    };
+    in_parts(new, ICONS_EVERY, read, |icons| {
         (state.listener.icons)(icons);
-    }
+    });
+    debug!(
+        asked,
+        ms = started.elapsed().as_millis(),
+        "apps: icons read"
+    );
 }
 
 fn handle(state: &mut State, command: Command) {
