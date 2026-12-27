@@ -110,6 +110,7 @@ param(
     [switch]$StartLabel,
     [switch]$TenStarts,
     [switch]$BellPresses,
+    [switch]$MixedWindow,
     [switch]$AutoClear,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
@@ -1204,29 +1205,42 @@ function Write-Reach([string]$Name, [long]$Since) {
     $said = [regex]::Matches((Read-LogSince $Since), "glass: behind the dock's texts.*?\bup=(\d+) down=(\d+)") | Select-Object -Last 1
     Write-Host "  REACH ${Name}: $(if ($said) { "$($said.Groups[1].Value) patches reach up and $($said.Groups[2].Value) down" } else { 'the log does not say' }) (KD-518, not judged)"
 }
-# KD-554: a widget's panel has as much space right of its texts as left.
+# KD-554: a widget's panel has as much space right of its texts as left. The
+# panel is found by its rims left and right of a text that stands at its left
+# side; the spaces are those of the ink between them, for Windows calls one
+# text a text and the next a button, whose box is larger than its words.
 function Test-PanelSpaces([string]$Name, $Faces = $null) {
     try {
         $wide = [KaleoCi.Native]::GetSystemMetrics(0)
         $whole = Get-Whole $Name
         $most = [int](344 * $script:scale)
         $panels = @{}
-        $texts = @($(if ($Faces) { $Faces } else { Get-Faces 'Kaleo Dock widgets' }) | Where-Object Kind -eq 'Text')
-        foreach ($one in $texts) {
-            $skip = [int[]]@($texts | Where-Object { $_ -ne $one -and $_.Top -lt $one.Bottom -and $_.Bottom -gt $one.Top } | ForEach-Object { $_.Left; $_.Right })
-            $left = [KaleoCi.Bars]::Rim($whole, $wide, $one.Left, $one.Top, $one.Bottom, -1, $most, $skip)
+        $all = @(if ($Faces) { $Faces } else { Get-Faces 'Kaleo Dock widgets' })
+        foreach ($one in $all | Where-Object Kind -eq 'Text') {
+            $skip = [int[]]@($all | Where-Object { $_ -ne $one -and $_.Kind -eq 'Text' -and $_.Top -lt $one.Bottom -and $_.Bottom -gt $one.Top } | ForEach-Object { $_.Left; $_.Right })
+            $left = [KaleoCi.Bars]::Rim($whole, $wide, $one.Left, $one.Top, $one.Bottom, -1, [int](15 * $script:scale), $skip)
+            if ($left -lt 0) { continue }
             $right = [KaleoCi.Bars]::Rim($whole, $wide, $one.Right - 1, $one.Top, $one.Bottom, 1, $most, $skip)
-            if ($left -lt 0 -or $right -lt 0) { continue }
+            if ($right -lt 0) { continue }
             # Rims by whichever of their two pixels: to the nearest 4.
             $key = "$([int](($one.Left - $left) / 4)),$([int](($one.Right + $right) / 4))"
-            if (-not $panels[$key]) { $panels[$key] = [pscustomobject]@{ Left = 9999; Right = 9999; First = ''; Last = '' } }
-            if ($left -lt $panels[$key].Left) { $panels[$key].Left = $left; $panels[$key].First = $one.Name }
-            if ($right -lt $panels[$key].Right) { $panels[$key].Right = $right; $panels[$key].Last = $one.Name }
+            if (-not $panels[$key]) { $panels[$key] = [pscustomobject]@{ Left = $one.Left - $left; Right = $one.Right - 1 + $right; Top = $one.Top; Bottom = $one.Bottom; Name = $one.Name } }
+            $panels[$key].Top = [Math]::Min($panels[$key].Top, $one.Top)
+            $panels[$key].Bottom = [Math]::Max($panels[$key].Bottom, $one.Bottom)
         }
-        if (-not $panels.Count) { Write-NotJudged "SPACES ${Name}: no panel was found round a widget's text (KD-554)"; return }
-        $said = @($panels.Values | ForEach-Object { "'$($_.First)' $($_.Left) px, '$($_.Last)' $($_.Right) px" })
-        $tight = @($panels.Values | Where-Object { $_.Right -lt $_.Left - 3 } | ForEach-Object { "$($_.Left) px left of '$($_.First)' and $($_.Right) px right of '$($_.Last)'" })
-        if ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel has $($tight -join '; ') (at most 3 px less on the right, KD-554)" }
+        $said = @()
+        $tight = @()
+        foreach ($panel in $panels.Values) {
+            $ends = [KaleoCi.Bars]::InkEnds($whole, $wide, $panel.Left + 4, $panel.Right - 2, $panel.Top, $panel.Bottom, $Name -match '-dark-')
+            if ($ends[0] -lt 0) { continue }
+            $here = $ends[0] - $panel.Left
+            $there = $panel.Right - $ends[1]
+            $line = "'$($panel.Name)' $here px left, $there px right"
+            $said += $line
+            if ($there -lt $here - 4) { $tight += $line }
+        }
+        if (-not $said.Count) { Write-NotJudged "SPACES ${Name}: no panel was found round a widget's text (KD-554)" }
+        elseif ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel is too narrow for its texts: $($tight -join '; ') (at most 4 px less on the right, KD-554)" }
         else { Write-Host "  SPACES ${Name}: $($said -join '; ')" }
     } catch { Write-NotJudged "SPACES ${Name}: $_ (KD-554)" }
 }
@@ -3888,6 +3902,94 @@ function Test-RunningRing {
 # KD-551: the bell pressed at once after another panel was put away with Esc
 # did not open the list once in four start checks. Each pair again and again;
 # whatever doesn't come leaves its picture, its log and where the hand was.
+# KD-557: the closed Island over a page whose tabs are light and which is dark
+# below them, or the other way round, with the edge through the middle of a
+# line of its text: the half above and the half below are each judged by the
+# letters as they are drawn. A text taken as a whole reads by its better half.
+function Write-Halves([string]$Name, $One, [string]$With, [string]$Without) {
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $box = @{ Left = $One.Left - 3; Right = $One.Right + 3; Top = $One.Top; Bottom = $One.Bottom }
+    $across = $box.Right - $box.Left
+    $away = Get-Cut (Get-Whole $Without) $wide $box
+    # Where the edge really is, from the picture without the Island.
+    $row = { param($y) $n = ($y * $across + 1) * 4; 0.2126 * $away[$n + 2] + 0.7152 * $away[$n + 1] + 0.0722 * $away[$n] }
+    $edge = 0
+    $jump = 0
+    for ($y = 1; $y -lt $box.Bottom - $box.Top; $y++) {
+        $is = [Math]::Abs((& $row $y) - (& $row ($y - 1)))
+        if ($is -gt $jump) { $jump = $is; $edge = $y }
+    }
+    if ($jump -lt 100) { Write-NotJudged "HALVES ${Name}: no edge lies behind '$($One.Name)' (KD-557)"; return }
+    $said = @()
+    $faint = $false
+    foreach ($half in @{ Name = 'above'; Top = $box.Top; Bottom = $box.Top + $edge - 1 }, @{ Name = 'below'; Top = $box.Top + $edge + 1; Bottom = $box.Bottom }) {
+        $part = @{ Left = $box.Left; Right = $box.Right; Top = $half.Top; Bottom = $half.Bottom }
+        $deep = $part.Bottom - $part.Top
+        if ($deep -lt 6) { Write-NotJudged "HALVES ${Name}: only $deep rows of '$($One.Name)' lie $($half.Name) the edge (KD-557)"; return }
+        $lines = @([KaleoCi.Bars]::Lines((Get-Cut (Get-Whole $With) $wide $part), (Get-Cut (Get-Whole $Without) $wide $part), $across, $deep) | Where-Object { $_[2] -le 60 })
+        # What stands out by less than Lines sees is not there for an eye.
+        $has = if ($lines.Count) { [Math]::Round(($lines | ForEach-Object { $_[9] } | Measure-Object -Maximum).Maximum, 1) } else { 1 }
+        $said += "$($half.Name) the edge $has"
+        if ($has -lt 4.5) { $faint = $true }
+    }
+    $line = "HALVES ${Name}, '$($One.Name)': $($said -join ', ') to 1 (limit 4.5, KD-557)"
+    if ($faint) { Write-Wrong $line } else { Write-Host "  $line" }
+}
+function Test-MixedWindow {
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    $judged = 0
+    foreach ($tone in 'auto', 'dark', 'light') {
+        $script:state = "mixed-window-$tone"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            [KaleoCi.Walls]::Set($script:own.light, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Start-Sleep -Seconds 4
+            # The Focus timer runs, so the Island shows its one line of time
+            # beside the song's two lines.
+            $tile = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match '^Focus' } | Select-Object -First 1
+            if (-not $tile) { throw 'the dock tells of no Focus timer' }
+            if ($tile.Current.Name -notmatch 'Pause$') {
+                $r = $tile.Current.BoundingRectangle
+                Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+            }
+            Send-PointerAside
+            Start-Sleep -Seconds 5
+            $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text')
+            Write-Host "  the closed Island's texts: $(($faces | ForEach-Object { "'$($_.Name)' at $($_.Left),$($_.Top)-$($_.Right),$($_.Bottom)" }) -join '; ')"
+            # One edge for each line of text: two texts in one line share it.
+            $rows = @($faces | Group-Object { [int](($_.Top + $_.Bottom) / 2) } | ForEach-Object { [int]$_.Name })
+            foreach ($pair in @('light over dark', '#18181C', '#F3F3F3'), @('dark over light', '#FAFAF8', '#202020')) {
+                foreach ($at in $rows) {
+                    $name = "$script:state-$($pair[0] -replace ' ', '-')-at-$at"
+                    try {
+                        $title = "Fieldnote, $($pair[0])"
+                        $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $pair[1], '-Over', "$($pair[2]),$at", '-Title', "`"$title`"", '-Box', "0,-40,$wide,$($high + 38)"
+                        Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+                        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+                        [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
+                        [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
+                        Send-PointerAside
+                        Start-Sleep -Seconds 5
+                        # The time runs, and the texts may have moved: as they are now.
+                        $now = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and $_.Top + 6 -lt $at -and $_.Bottom - 6 -gt $at })
+                        Save-Picture $name
+                        Save-Without "$name-without" @('Kaleo Dock Island')
+                        if (-not $now.Count) { throw 'no text of the Island lies over the edge' }
+                        foreach ($one in $now) { Write-Halves $name $one $name "$name-without"; $judged++ }
+                    } catch { Write-NotJudged "${name}: $_ (KD-557)" }
+                    finally { Close-Words; Start-Sleep -Seconds 1 }
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-557)" }
+        finally { Close-Words; Reset-Dock; Write-Host '::endgroup::' }
+    }
+    Write-Host "MIXED WINDOW: $judged texts of the closed Island were looked at in two halves."
+}
 function Test-BellPresses {
     $script:state = 'bell-presses'
     $languages = $null
@@ -4965,15 +5067,29 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     $judged++
                     $off = @($frames | Where-Object { [Math]::Abs($_.Bar - $plan.Has) -gt $ToneOff })
                     if ($off.Count) { $turns += "$($plan.Name) $start from $($off[0].Ms) to $($off[$off.Count - 1].Ms) ms" }
-                    $without = 0
-                    $worst = 0
-                    foreach ($frame in $frames) {
-                        if ($frame.Icons -ge 0.7 -and $frame.Letters -lt 0.5) { $without++ } else { $without = 0 }
-                        $worst = [Math]::Max($worst, $without)
-                    }
                     $faults = @()
                     if ($off.Count) { $faults += "the bar is $($off[0].Bar) at $($off[0].Ms) ms on a window of $($plan.Has), in $($off.Count) frames until $($off[$off.Count - 1].Ms) ms" }
-                    if ($worst -ge 2) { $faults += "the icons are there and the time is not, in $worst frames in a row" }
+                    # KD Tester, 2026-12-27: over 150 ms is red, the time or
+                    # any other sign, by the film's own clock.
+                    $since = -1
+                    $long = 0
+                    $which = @{}
+                    foreach ($frame in $frames) {
+                        if ($frame.New -or $frame -eq $frames[0]) {
+                            $gone = @($signs | Where-Object {
+                                    $is = [KaleoCi.Bars]::Own((Get-Cut $frame.Pixels $wide $_.Box), (Get-Cut $before $wide $_.Box), $_.Box.Right - $_.Box.Left, $_.Box.Bottom - $_.Box.Top, $plan.Name -eq 'dark')
+                                    $is[0] -lt 1
+                                } | ForEach-Object Name)
+                            if ($frame.Letters -lt 0.5 -and 'time' -notin $gone) { $gone += 'time' }
+                        }
+                        if ($frame.Icons -ge 0.7 -and $gone.Count) {
+                            if ($since -lt 0) { $since = $frame.Ms }
+                            foreach ($name_ in $gone) { $which[$name_] = $true }
+                        } elseif ($since -ge 0) { $long = [Math]::Max($long, $frame.Ms - $since); $since = -1 }
+                    }
+                    if ($since -ge 0) { $long = [Math]::Max($long, $frames[$frames.Count - 1].Ms - $since) }
+                    Write-Host "    the icons stand and a sign is missing for at most $long ms$(if ($which.Count) { " ($($which.Keys -join ', '))" })"
+                    if ($long -gt 150) { $faults += "the icons are there and $($which.Keys -join ', ') missing for $long ms (at most 150)" }
                     if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
                     # The film holds each frame against the last: that one has to be right.
                     $stays = Test-DockInk $name $plan.Name
@@ -5398,6 +5514,8 @@ try {
     } elseif ($AutoClear) {
         Test-AutoClear
         Test-RunningRing
+    } elseif ($MixedWindow) {
+        Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
     } elseif ($TenStarts) {

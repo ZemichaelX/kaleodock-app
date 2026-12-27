@@ -6,7 +6,9 @@
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
 # size but at that place, in screen pixels. With -Stripes the lowest part is
 # upright lines in -Ink, 3 pixels wide and 3 apart, in place of words. With
-# -Write it is one field to write in. Runs in its own process so it
+# -Write it is one field to write in. With -Over '#F3F3F3,47' it is of that
+# colour down to that row of the screen and in -Color below it, as a page
+# under its tabs is (KD-557). Runs in its own process so it
 # keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
@@ -14,6 +16,7 @@ param(
     [string]$Title = 'Kaleo CI window',
     [string]$Box = '',
     [switch]$Stripes,
+    [string]$Over = '',
     [switch]$Write
 )
 # Physical pixels at every display scale, as backdrop.ps1.
@@ -80,5 +83,14 @@ if ($Write) {
         $columns.Controls.Add($words, $column, 0)
     }
     $form.Controls.Add($columns)
+}
+if ($Over) {
+    $part = $Over -split ','
+    $head = New-Object Windows.Forms.Panel
+    $head.Dock = 'Top'
+    $head.BackColor = [Drawing.ColorTranslator]::FromHtml($part[0])
+    $form.Controls.Add($head)
+    # Its title bar's height is known once it is there.
+    $form.Add_Shown({ $head.Height = [int]$part[1] - $form.PointToScreen([Drawing.Point]::Empty).Y })
 }
 [Windows.Forms.Application]::Run($form)

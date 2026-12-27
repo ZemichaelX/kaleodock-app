@@ -481,6 +481,31 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// The first and the last column between two rims in which ink stands,
+        /// in the rows from top to bottom: 50 darker than the middle of the
+        /// place, or lighter for a light ink. -1 and -1 without any.
+        /// </summary>
+        public static int[] InkEnds(byte[] picture, int width, int left, int right, int top, int bottom, bool lightInk)
+        {
+            var all = new int[256];
+            int many = 0;
+            for (int y = top; y < bottom; y++) for (int x = left; x < right; x++) { all[Grey(picture, y * width + x)]++; many++; }
+            int ground = 0;
+            for (int seen = all[0]; seen < many / 2; seen += all[++ground]) { }
+            int first = -1, last = -1;
+            for (int x = left; x < right; x++)
+                for (int y = top; y < bottom; y++)
+                {
+                    int off = Grey(picture, y * width + x) - ground;
+                    if ((lightInk ? off : -off) < 50) continue;
+                    if (first < 0) first = x;
+                    last = x;
+                    break;
+                }
+            return new[] { first, last };
+        }
+
+        /// <summary>
         /// Percent of the pixels with a tint on them: a colour, but fainter
         /// than an app's or a cover's own. Of the middle colour of 8 by 4 pixels,
         /// for Windows gives a page's letters coloured edges, left the one and
