@@ -3375,12 +3375,17 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         @{ Name = 'dark-window'; Paper = 'light'; Page = $Pages[1].Colour }
     )
     $cells = 0
+    $settled = 0
     foreach ($tone in $Tones -split ',') {
         $script:state = "rest-texts-$tone"
         Write-Host "::group::$script:state"
         try {
             Set-StartSettings $tone
-            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            Edit-Settings {
+                param($settings)
+                $settings.dock.hide = 'never'
+                $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+            }
             [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'dark') { 'dark' } else { 'light' })], 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Switch-DeskIcons $false
@@ -3402,14 +3407,37 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                         Wait-Until -TimeoutMs 10000 -What $one.Title -Condition { -not (& $gone $one.Title) } | Out-Null
                         Start-Sleep -Milliseconds 700
                         $watch = [Diagnostics.Stopwatch]::StartNew()
-                        do { $faces = @(Get-Faces $one.Title); if (-not $faces.Count) { Start-Sleep -Milliseconds 200 } } while (-not $faces.Count -and $watch.ElapsedMilliseconds -lt 3000)
+                        if ($one.Kind -eq 'tooltip') {
+                            # It tells Windows of no text; its word lies in
+                            # the middle of its window.
+                            $r = Get-WindowRect (Get-FlyoutHwnd)
+                            $x = [int](0.12 * ($r.Right - $r.Left)); $y = [int](0.2 * ($r.Bottom - $r.Top))
+                            $faces = @([pscustomobject]@{ Name = 'Search'; Kind = 'Text'; Left = $r.Left + $x; Top = $r.Top + $y; Right = $r.Right - $x; Bottom = $r.Bottom - $y })
+                        } else {
+                            do { $faces = @(Get-Faces $one.Title); if (-not $faces.Count) { Start-Sleep -Milliseconds 200 } } while (-not $faces.Count -and $watch.ElapsedMilliseconds -lt 3000)
+                        }
                         Save-Picture $name
+                        # Settings' other pages, where the tone is not simply
+                        # picked to match what lies behind.
+                        $pages = [ordered]@{}
+                        if ($one.Kind -eq 'settings' -and ($tone -eq 'auto' -or $ground.Name -notlike "$tone-*")) {
+                            $aside = $faces | Where-Object Name -match '^(Dock|Scenes|Glass|Widgets|Wallpapers|Smart moments|Keyboard|License|About)$' | Sort-Object Left | Group-Object Name | ForEach-Object { $_.Group[0] }
+                            foreach ($row in $aside) {
+                                Send-Click ([int](($row.Left + $row.Right) / 2)) ([int](($row.Top + $row.Bottom) / 2))
+                                Send-PointerAside
+                                Start-Sleep -Milliseconds 1500
+                                $page = "$name-$($row.Name.ToLower() -replace ' ', '-')"
+                                $pages[$page] = @(Get-Faces $one.Title | Where-Object { $_.Left -gt $row.Right })
+                                Save-Picture $page
+                            }
+                        }
                         if (& $gone $one.Title) { throw 'it had gone before its picture was taken' }
                         & $one.Shut
                         Wait-Until -TimeoutMs 15000 -What "$($one.Title) gone" -Condition { & $gone $one.Title } | Out-Null
                         Start-Sleep -Milliseconds 700
                         Save-Picture "$name-without"
                         Write-Faces $name $faces $name "$name-without"
+                        foreach ($page in $pages.Keys) { Write-Faces $page $pages[$page] $page "$name-without"; $settled++ }
                         $cells++
                     } catch { Write-NotJudged "${name}: $_"; & $one.Shut; Send-PointerAside }
                 }
@@ -3425,7 +3453,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at, and $settled more pages of Settings."
 }
 # The dock and the closed Island over a plain window in the three glasses the
 # rounds over windows leave out. The window goes on under the dock, down to
