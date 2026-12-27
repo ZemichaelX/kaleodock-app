@@ -2554,7 +2554,7 @@ function Get-PatchPlaces {
     $start = Get-DockPoint '^Start$'
     $at = @([pscustomobject]@{ Name = 'Start'; X = [int]$start[0]; Y = [int]$start[1]; Half = [int](13 * $script:scale) })
     foreach ($one in Get-DockTexts) {
-        $half = switch ($one.Name) { 'search' { 13 * $script:scale } 'arrow' { 11 * $script:scale } 'tray letter' { 8 * $script:scale } 'time' { $one.Part.Width / 2 + 2 * $script:scale } default { 0 } }
+        $half = switch ($one.Name) { 'search' { 11 * $script:scale } 'arrow' { 11 * $script:scale } 'tray letter' { 8 * $script:scale } 'time' { $one.Part.Width / 2 + 2 * $script:scale } default { 0 } }
         # The others have a tile of their own.
         if ($half) { $at += [pscustomobject]@{ Name = $one.Name; X = [int]($one.Part.Left + $one.Part.Width / 2); Y = [int]($one.Part.Top + $one.Part.Height / 2); Half = [int]$half } }
     }
@@ -2571,8 +2571,11 @@ function Write-Smudges([string]$Name, $Places, [string]$Picture) {
     foreach ($one in $Places.Signs) {
         $four = [int](4 * $script:scale)
         $ten = [int](10 * $script:scale)
+        # Wider than the sign: a window's words may run through a row.
+        $wide = [int](40 * $script:scale)
+        $from = [Math]::Max([int](50 * $script:scale), $one.X - $one.Half - $wide)
         $sides = foreach ($x in ($one.X - $one.Half - $four), ($one.X + $one.Half)) { , [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new($x, $one.Y - $ten, $four, 2 * $ten)))) }
-        $rows = foreach ($y in ($Places.Top + 3), ($Places.Bottom - 3 - $four)) { , [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new($one.X - $one.Half, $y, 2 * $one.Half, $four)))) }
+        $rows = foreach ($y in ($Places.Top + 3), ($Places.Bottom - 3 - $four)) { , [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new($from, $y, $one.X + $one.Half + $wide - $from, $four)))) }
         # One side can lie at a tile or an edge: the nearer row of either.
         $is = ($sides | ForEach-Object { $side = $_; ($rows | ForEach-Object { [KaleoCi.Bars]::Contrast($side, $_) } | Measure-Object -Minimum).Minimum } | Measure-Object -Minimum).Minimum
         $most = [Math]::Max($most, $is)
