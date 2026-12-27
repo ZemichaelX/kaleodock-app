@@ -101,7 +101,11 @@ function Layer({ name, drawn, beside }: { name: string; drawn: (surface: HTMLEle
     widget.addEventListener("input", draw);
     widget.addEventListener("scroll", draw, { capture: true, passive: true });
     widget.addEventListener("animationend", draw);
+    // Drawn first in the font that stands in for ours: its letters are another width.
+    const fonts = widget.ownerDocument.fonts as FontFaceSet | undefined;
+    fonts?.addEventListener("loadingdone", draw);
     return () => {
+      fonts?.removeEventListener("loadingdone", draw);
       changes.disconnect();
       sizes.disconnect();
       widget.removeEventListener("transitionend", draw);
