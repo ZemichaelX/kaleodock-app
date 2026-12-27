@@ -3127,3 +3127,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - A better reading on the owner's PC than by eye: Task Manager, Details, column "CPU time" for the six Kaleo Dock lines, noted once and again five minutes later with a song and the timer on.
 
 **00:17: KD-609's own checks (#558) are green to the end.** Lane 4's list of what is in the build to sell agrees with mine. KD-595 (the Analog clock's hands) can't show in it, as it needs #548. Still NOT JUDGED on Windows from lane 4's work: KD-609 with the open calendar, KD-582's words; both are in lane 3's round on the new installer.
+
+**00:18: setup's pages with "Kaleo Dock starts with Windows" are right on test Windows** (trial e21269a6, job 161327235615, green; pictures at 100, 175 and 200 % opened by me). The Finish page says it and where to turn it off, whole at every size from 100 to 200 %. 250 and 300 % NOT JUDGED, the machine has no such mode. The morning build has the same pages and runs the same job again. Whether it really starts with Windows, and stays off when turned off, is the License job's to say; it runs.
