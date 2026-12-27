@@ -1445,6 +1445,57 @@ function Write-TurnTime([string]$Name, [object[]]$Shots, [int]$From, [int]$Wide,
     $line = "TURNS ${Name}: the dock's texts $(if ($null -eq $ready) { 'never read' } else { "read $ready ms" }) after the window stood still (at most 500), it came $($came - $begins) ms before that$(if ($said.Count) { "; $($said -join '; ')" })$(if ($again.Count) { "; and again $($again -join '; ')" })"
     if ($null -eq $ready -or $ready -gt 500 -or $again.Count) { Write-Wrong "$line (KD-566)" } else { Write-Host "  $line" }
 }
+# KD-561: a first start whose wallpaper takes long to read, as the very first
+# one on a PC did (2.7 s): the dock comes in the look it keeps. One that takes
+# longer than Kaleo waits (9 s) still brings a dock, and its texts read before
+# and after its look is known. With the test build, whose read can be held up.
+function Test-SlowPicture {
+    $script:state = 'slow-picture'
+    $script:step = 0
+    $slow = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $high = 2 * [int](70 * $script:scale)
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $top = [KaleoCi.Native]::GetSystemMetrics(1) - $high
+    $ordinary = $script:Dock
+    Write-Host "::group::$script:state"
+    try {
+        Set-StartSettings 'auto'
+        Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+        $script:Dock = $slow
+        foreach ($wall in 'dark', 'light') {
+            foreach ($late in 2600, 9000) {
+                $name = "slow-picture-$wall-$late"
+                $film = $null
+                try {
+                    [KaleoCi.Walls]::Set($script:own.$wall, 4)
+                    (New-Object -ComObject Shell.Application).MinimizeAll()
+                    Remove-Item (Join-Path $script:DataDir 'tone.json') -ErrorAction SilentlyContinue
+                    Start-Sleep -Seconds 2
+                    Send-PointerAside
+                    $film = [KaleoCi.Film+Camera]::new(0, $top, $wide, $high, 'no panel here', 'Kaleo Dock', $true)
+                    Start-Sleep -Milliseconds 300
+                    Start-LookDock "slow-wallpaper=$late"
+                    Start-Sleep -Milliseconds ([Math]::Max(5000, $late + 2000))
+                    $cuts = @(Get-AppCuts $top)
+                    $is = Get-FilmFrames $film 'Dock'
+                    Save-Film @($is.Frames | Where-Object New | Select-Object -First 16) $film.Width $film.Height "$name-film"
+                    Save-Picture "$name-after"
+                    $said = Read-LogSince $script:startedAt
+                    $held = $said -match 'the dock starts before the wallpaper was read'
+                    Write-Host "  ${name}: $(if ($held) { 'a first start, its wallpaper held up' } else { 'the log has no line of a start before its wallpaper was read: this build may not know the switch' })"
+                    $said -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|before the wallpaper was read|read ahead of the dock|step=`"(drawn_on_screen|taskbar_hidden)" } | Select-Object -First 10 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    Save-WithoutDock "$name-without"
+                    $gone = Write-BothBars $name $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
+                    # Later than it waits, its look has to change once.
+                    if ($late -lt 5000) { Write-FirstLook $name $is.Frames $film.Width (Get-DockPlaces $top $film.Height $cuts) }
+                    Write-StartTexts $name $is.Frames $gone @(Get-DockLines) "$name-without" $wide $top
+                } catch { Write-NotJudged "SLOW PICTURE ${name}: $_ (KD-561)" }
+                finally { if ($film) { $film.Dispose() }; Reset-Dock }
+            }
+        }
+    } catch { Write-NotJudged "SLOW PICTURE: $_ (KD-561)" }
+    finally { $script:Dock = $ordinary; Write-Host '::endgroup::' }
+}
 # KD-458: a dialog whose owner is hidden has no button on the taskbar, and
 # Windows' own Alt+Tab lists it: System Properties is one. Kaleo's has to list
 # it too, go back to it by its last use, and let it go when it closes. One
@@ -6078,6 +6129,7 @@ try {
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
     if ($FirstStart) {
         Write-Host 'The first starts were judged before the desk stood.'
+        Test-SlowPicture
     } elseif ($BarChange) {
         Test-NeverStarts
         Test-StartLabel
