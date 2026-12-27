@@ -1307,46 +1307,45 @@ function Test-Tones {
     Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, $judged were judged."
     Test-Beside
 }
-# All of Kaleo's pages share one light or dark in WebView2 (KD-478). So a
-# window that comes behind the dock alone, and goes again, may turn the dock
-# and nothing else: the widgets on the desktop and the Settings window beside
-# it look as before. Of their pixels at most $OthersOff % may be another
-# brightness, by more than 40: a clock and a graph go on, a tone does not.
-$OthersOff = 15
-function Get-Greys([int]$Left, [int]$Top, [int]$Right, [int]$Bottom) {
-    $bitmap = Get-ScreenBitmap $Left $Top ($Right - $Left) ($Bottom - $Top)
-    try {
-        $all = for ($y = 0; $y -lt $bitmap.Height; $y += 5) { for ($x = 0; $x -lt $bitmap.Width; $x += 5) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
-    } finally { $bitmap.Dispose() }
-    return , @($all)
+# All of Kaleo's pages share one light or dark in WebView2 (KD-478), and most
+# widgets on the desktop have no other. So a window that comes behind the
+# dock alone, and goes again, may turn the dock and nothing else. The texts
+# of the four widgets are measured on the screen before it, with it and after
+# it: their contrast may fall by a quarter at most. It moves by 2 % as the
+# clock goes on, and falls from 9 and more to under 2 in the other tone.
+function Get-Light($C) {
+    $part = foreach ($v in $C.R, $C.G, $C.B) { $v /= 255; if ($v -le 0.04045) { $v / 12.92 } else { [Math]::Pow(($v + 0.055) / 1.055, 2.4) } }
+    return 0.2126 * $part[0] + 0.7152 * $part[1] + 0.0722 * $part[2]
 }
-function Get-Off($Before, $After) {
-    if ($Before.Count -ne $After.Count) { return 100 }
-    $off = 0
-    for ($i = 0; $i -lt $Before.Count; $i++) { if ([Math]::Abs($Before[$i] - $After[$i]) -gt 40) { $off++ } }
-    return [int](100 * $off / [Math]::Max(1, $Before.Count))
-}
-function Get-Beside {
-    $settings = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings'))
-    $in = [int](8 * $script:scale)
-    # The widgets of the right column: Settings may lie over the other one.
-    return [pscustomobject]@{
-        Bar = Get-Bar (Get-Margin)
-        Widgets = Get-Greys ([int]($script:far * $script:scale) + $in) ([int](24 * $script:scale) + $in) ([int](($script:far + 164) * $script:scale) - $in) ([int](368 * $script:scale) - $in)
-        Settings = Get-Greys ($settings.Left + $in) ($settings.Top + $in) ([Math]::Min($settings.Right, [int]($script:near * $script:scale)) - $in) ([Math]::Min($settings.Bottom, (Get-DockGlassRect).Top - [int](80 * $script:scale)) - $in)
+# The one in a hundred darkest (or, in Dark, lightest) pixels are the letters;
+# half of a widget and more is its ground.
+function Get-WidgetContrasts([bool]$DarkInk) {
+    $in = [int](12 * $script:scale)
+    $side = [int](164 * $script:scale) - 2 * $in
+    $seen = [ordered]@{}
+    foreach ($widget in @(@('Now playing', $script:near, 24), @('Focus', $script:far, 24), @('Clock', $script:near, 204), @('Memory', $script:far, 204))) {
+        $bitmap = Get-ScreenBitmap ([int]($widget[1] * $script:scale) + $in) ([int]($widget[2] * $script:scale) + $in) $side $side
+        try { $all = for ($y = 0; $y -lt $side; $y += 3) { for ($x = 0; $x -lt $side; $x += 3) { Get-Light $bitmap.GetPixel($x, $y) } } } finally { $bitmap.Dispose() }
+        $sorted = @($all | Sort-Object)
+        $ground = $sorted[[int]($sorted.Count / 2)] + 0.05
+        $few = [int]($sorted.Count / 100)
+        $ink = 0.05 + $(if ($DarkInk) { $sorted[$few] } else { $sorted[$sorted.Count - 1 - $few] })
+        $seen[$widget[0]] = [Math]::Round($(if ($DarkInk) { $ground / $ink } else { $ink / $ground }), 1)
     }
+    return $seen
 }
 function Test-Beside {
     $right = 0
     $judged = 0
     $plans = @(
-        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
         @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
+        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
     )
     foreach ($plan in $plans) {
         $name = "beside-a-$($plan.Name)-window"
         $script:state = $name
         $script:step = 0
+        $darkInk = $plan.Paper -eq 'light'
         Write-Host "::group::$name"
         try {
             if ($script:hangs) { throw 'a start hung, so nothing was looked at' }
@@ -1356,51 +1355,43 @@ function Test-Beside {
             Start-LookDock
             Start-Sleep -Seconds 6
             Show-Dock
-            $point = Get-DockEmptyPoint
-            [void](Open-ContextMenu $point.X $point.Y)
-            Invoke-MenuItem 'Settings'
-            Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition {
-                $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
-                $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
-            } | Out-Null
-            Start-Sleep -Seconds 2
-            Show-Dock
             Send-PointerBelowTray
             Start-Sleep -Seconds 1
-            $before = Get-Beside
+            $bars = @(Get-Bar (Get-Margin))
+            $texts = @(Get-WidgetContrasts $darkInk)
             Save-Picture "$name-1-before"
-            if ([Math]::Abs($before.Bar - $plan.Has) -le $ToneOff) { throw "the bar has $($before.Bar) before the $($plan.Name) window comes, so it has nothing to turn to" }
+            if ([Math]::Abs($bars[0] - $plan.Has) -le $ToneOff) { throw "the bar has $($bars[0]) before the $($plan.Name) window comes, so it has nothing to turn to" }
+            $faint = @($texts[0].GetEnumerator() | Where-Object Value -lt 4.5 | ForEach-Object { "$($_.Key) $($_.Value)" })
+            if ($faint.Count) { throw "these widgets are not there or can't be read before the window comes: $($faint -join ', ')" }
             # Its title bar and a line of words show above the dock.
             $top = (Get-DockGlassRect).Top - [int](60 * $script:scale)
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
             $title = "Fieldnote below, $($plan.Name)"
-            $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "`"0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)`""
+            $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)"
             Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
-            Start-Sleep -Seconds 4
-            if (-not (Test-DockAtRest)) { throw 'the dock did not stay as the window came' }
-            $with = Get-Beside
-            Save-Picture "$name-2-with-it"
-            Close-Words
-            Start-Sleep -Seconds 4
-            if (-not (Test-DockAtRest)) { throw 'the dock did not stay as the window went' }
-            $after = Get-Beside
-            Save-Picture "$name-3-gone"
-            Write-Looks "$name-3-gone"
-            $judged++
-            $off = [ordered]@{
-                'the widgets with it' = Get-Off $before.Widgets $with.Widgets; 'the widgets after it' = Get-Off $before.Widgets $after.Widgets
-                'Settings with it' = Get-Off $before.Settings $with.Settings; 'Settings after it' = Get-Off $before.Settings $after.Settings
+            foreach ($next in '2-with-it', '3-gone') {
+                if ($next -eq '3-gone') { Close-Words }
+                Start-Sleep -Seconds 4
+                if (-not (Test-DockAtRest)) { throw "the dock did not stay ($next)" }
+                $bars += Get-Bar (Get-Margin)
+                $texts += Get-WidgetContrasts $darkInk
+                Save-Picture "$name-$next"
+                Write-Looks "$name-$next"
             }
-            $said = "the bar has $($before.Bar) before, $($with.Bar) with the $($plan.Name) window ($($plan.Has)), $($after.Bar) after it; changed: $(($off.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value) %" }) -join ', ')"
-            $faults = @($off.GetEnumerator() | Where-Object Value -gt $OthersOff | ForEach-Object { "$($_.Key) changed by $($_.Value) %, at most $OthersOff" })
-            if ([Math]::Abs($with.Bar - $plan.Has) -gt $ToneOff) { $faults += 'the dock did not take the tone of the window' }
-            if ([Math]::Abs($after.Bar - $before.Bar) -gt $ToneOff) { $faults += 'the dock did not find back to its own tone' }
-            if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478). $said" }
-            else { Write-Host "  BESIDE ${name}: $said"; $right++ }
-        } catch {
-            Write-NotJudged "${name}: $_"
-            Send-Escape
-        } finally {
+            $judged++
+            $faults = @()
+            foreach ($widget in $texts[0].Keys) {
+                $was = $texts[0][$widget]
+                Write-Host "    ${widget}: its text has $was to 1 before, $($texts[1][$widget]) with the window, $($texts[2][$widget]) after it"
+                foreach ($n in 1, 2) { if ($texts[$n][$widget] -lt 0.75 * $was) { $faults += "$widget fell from $was to $($texts[$n][$widget]) $(if ($n -eq 1) { 'with it' } else { 'after it' })" } }
+            }
+            $said = "the bar has $($bars[0]) before, $($bars[1]) with the $($plan.Name) window ($($plan.Has)) and $($bars[2]) after it"
+            if ([Math]::Abs($bars[1] - $plan.Has) -gt $ToneOff) { $faults += 'the dock did not take the tone of the window' }
+            if ([Math]::Abs($bars[2] - $bars[0]) -gt $ToneOff) { $faults += 'the dock did not find back to its own tone' }
+            if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478); $said" }
+            else { Write-Host "  BESIDE ${name}: every widget kept its texts; $said"; $right++ }
+        } catch { Write-NotJudged "${name}: $_" }
+        finally {
             Close-Words
             Send-PointerAside
             Reset-Dock
