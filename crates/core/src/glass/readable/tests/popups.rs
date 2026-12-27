@@ -303,6 +303,36 @@ fn a_stronger_ink_takes_no_glass_away() {
     }
 }
 
+/// A panel's links are drawn stronger than accent/text for the same reason:
+/// the glass stays what accent/text needs, in every Scene (KD-539).
+#[test]
+fn a_stronger_link_takes_no_glass_away() {
+    let glass = GlassSettings::default().opened_from(Tone::Light);
+    for scene in SCENES {
+        let panel = in_scene(scene, of_popup("panel"));
+        let usual: Vec<Text> = panel.iter().filter_map(|t| t.as_accent_text()).collect();
+        assert!(!usual.is_empty(), "{scene}: no link");
+        let links: Vec<Text> = panel
+            .into_iter()
+            .filter(|text| text.as_accent_text().is_some())
+            .collect();
+        for scale in [1.0, 1.25, 1.5] {
+            let look = popup_look_drawn(glass, &[grey(20)], false, "panel", scene, scale).look;
+            let fill = drawn(GlassStyle::Clear, look);
+            let on = |texts: &[Text]| least_contrast(fill, Tone::Light, [20; 3], texts);
+            let (usual, link) = (on(&usual), on(&links));
+            assert!(
+                usual >= TEXT_CONTRAST * patch::fainter(scale),
+                "{scene}, {scale}: {usual}"
+            );
+            assert!(
+                link >= usual * 1.07,
+                "{scene}, {scale}: {link}, {usual} in accent/text"
+            );
+        }
+    }
+}
+
 /// The Settings window can be moved over anything, so its cover can't be
 /// picked from what is behind it.
 #[test]
