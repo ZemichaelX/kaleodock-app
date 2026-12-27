@@ -6,7 +6,9 @@
 param([Parameter(Mandatory)] [string]$Box, [string]$Title = 'Kaleo CI clear window')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
-Add-Type -Namespace KaleoClear -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);'
+Add-Type -Namespace KaleoClear -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);'
+# Per-monitor aware before the first window, as ColourWindow.ps1 is.
+[void][KaleoClear.Native]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
 $left, $top, $width, $height = $Box -split ',' | ForEach-Object { [int]$_ }
 $window = [Windows.Window]@{
     Title = $Title; WindowStyle = 'None'; ResizeMode = 'NoResize'; AllowsTransparency = $true
