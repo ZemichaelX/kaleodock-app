@@ -302,6 +302,10 @@ public static class DesktopIcons {
 # Get-DisplayScale knows the one it was started at.
 $script:scaleHere = 0
 function Get-ScaleHere { if ($script:scaleHere) { $script:scaleHere } else { Get-DisplayScale } }
+# How many pixels a DIP of the design has in a text's place $High pixels high.
+# A tile is 40 of them. In a dock of size S it is smaller than the screen's
+# scale says, and the rows read beside the letters ran through them.
+function Get-ScaleIn([int]$High) { return [math]::Min((Get-ScaleHere), $High / 40.0) }
 
 # Blots of a few colours, the same ones each time.
 function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
@@ -383,7 +387,7 @@ function Set-Icons([int]$X = -1, [int]$Y = -1, [switch]$Picture, [string]$Name =
 # later. Nothing else is worth judging, and where it doesn't this says so.
 function Test-NameThere([string]$What, $Rect, [string]$Number = 'KD-479') {
     $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
-    $scale = Get-ScaleHere
+    $scale = Get-ScaleIn $h
     $middle = [int]($h / 2); $half = [int](5 * $scale); $near = [int](4 * $scale); $far = [int](10 * $scale)
     $bitmap = Get-ScreenBitmap $Rect.Left $Rect.Top $w $h
     try {
@@ -429,8 +433,8 @@ function Format-Patches($Patches) { "[$($Patches -join ' ')]" }
 # A text in $Rect as the screen shows it now, or as it is in $From, a picture
 # of the screen that begins at $Left, $Top.
 function Read-Text($Rect, [string]$Tone, $From = $null, [int]$Left = 0, [int]$Top = 0) {
-    $scale = Get-ScaleHere
     $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
+    $scale = Get-ScaleIn $h
     if ($From) {
         $bitmap = $From.Clone((New-Object Drawing.Rectangle ($Rect.Left - $Left), ($Rect.Top - $Top), $w, $h), $From.PixelFormat)
     } else {
@@ -549,6 +553,8 @@ function Test-PageTurns([string]$Case, [string]$Colour, [string]$Ink, [string]$T
         Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) 300
         Show-DockHere
         Start-Sleep -Milliseconds 2500
+        # The window's button can take the room the date had: the clock moves.
+        $Clock = Get-Clock
         Save-Band "$Case-a-before"
         $glass = Get-DockGlassRect
         $look = Get-LoggedLook
@@ -633,9 +639,15 @@ function Get-Clock {
 }
 function Get-Middle($Rect) { return [int](($Rect.Left + $Rect.Right) / 2), [int](($Rect.Top + $Rect.Bottom) / 2) }
 
-# The clock alone has a patch, or none has one.
-function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true, $Clock = $script:clockAt) {
+# The clock alone has a patch, or none has one. $Nth: which of the texts the
+# clock is, where the dock may have moved since the app last said where they
+# are. It says so with the patches, and only when one of them is news.
+function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true, $Clock = $script:clockAt, [int]$Nth = -1) {
     $Patches = @($Patches)
+    if ($Has -and $Nth -ge 0) {
+        Assert (@($Patches | Where-Object { $_ -gt 0 }).Count -eq 1 -and $Nth -lt $Patches.Count -and $Patches[$Nth] -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches), the clock is number $($Nth + 1))"
+        return
+    }
     $there = @($Patches | Where-Object { $_ -gt 0 })
     if ($Has) { Assert ($there.Count -eq 1 -and (Get-PatchAt $Patches $Clock) -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches))" }
     else { Assert ($there.Count -eq 0) "$What`: none stays behind ($(Format-Patches $Patches))" }
@@ -698,6 +710,7 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         [void](Test-NameThere "$Case, before" $script:clockAt)
         Show-DockHere
         Test-ClockAlone "$Case, before" (Get-Patches)
+        $nth = Get-NthAt $script:clockAt
         Save-Band "$Case-a-before"
         $before = (Get-LoggedLook).Tone
         if ($before -eq $Tone) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the dock was $Tone already" }
@@ -716,7 +729,7 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
             Select-Object -First 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone on the new one, after $ms ms"
         $clock = Get-Clock
-        Test-ClockAlone "$Case, after" (Get-Patches) $true $clock
+        Test-ClockAlone "$Case, after" (Get-Patches) $true $clock $nth
         $now = Read-Text $clock $Tone
         Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
         $glass = Get-DockGlassRect
