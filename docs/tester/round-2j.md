@@ -2769,3 +2769,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **19:30: KD-576, the names' places on real Windows** (Desktop icons job 161216400343 on bf0b4484, picture opened): all 12 names lie inside the place measured for them, a one-letter name takes 17 px and no longer the whole square, asked and measured in 32 ms, at 100 %. My word for the second build of the 28th; the widgets themselves are judged there, by lane 3's 160 cells.
 - **KD-570, the smaller help drawn** (lane-4/drawings a60c6660, opened): no cloud under the song's track any more, only its own line; none in Light; the times as small as the digits. Drawn: words 7.2 and more, played part 3.5 and more, no name left behind a line. The 2.86 reported before was the measure's own mistake, lane 4 says. Code not pushed yet.
+
+**19:30: both taskbar jobs of tonight's build are green:** plain 38 of 38, beside TranslucentTB 40 of 40 (161214370761), the frozen Explorer judged in both, no stall of the page. The five desktop jobs run now.
