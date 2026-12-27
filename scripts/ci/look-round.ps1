@@ -423,6 +423,12 @@ function Start-LookDock {
     if ($said -notmatch "surfaces $want\b") { throw "the dock has to start $want here, and says: '$("$said".Trim())'" }
 }
 function Stop-LookDock {
+    # KD-473: a throw to the edge that only Windows saw. It is the one proof
+    # that the mend was needed and held, so it is said wherever it happens.
+    if ($script:run) {
+        $told = [regex]::Matches([string](Read-LogSince $script:startedAt), "Windows said that the pointer is at the edge, the page didn't").Count
+        if ($told) { Write-Host "  KD-473, ${script:state}: the page had missed the pointer $told times, Windows told" }
+    }
     if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $script:Dock $script:run.Process }
     $script:run = $null
 }
