@@ -2229,6 +2229,16 @@ function Test-NameCloses {
                     Send-PointerTo $point[0] $point[1]
                     Wait-Until -TimeoutMs 4000 -What "the name of $($what[0])" -Condition $shown | Out-Null
                     Start-Sleep -Milliseconds 600
+                    if (-not (& $shown)) {
+                        # Said, and asked for once more: run 52130324186's first.
+                        Write-Host "    to look at: ${name}: the name went by itself within 0.6 s, the pointer still on it"
+                        Save-Picture "$name-gone-by-itself"
+                        Send-PointerAside
+                        Start-Sleep -Milliseconds 800
+                        Send-PointerTo $point[0] $point[1]
+                        Wait-Until -TimeoutMs 4000 -What "the name of $($what[0]) a second time" -Condition $shown | Out-Null
+                        Start-Sleep -Milliseconds 600
+                    }
                     $box = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
                     $from = $box.Top - 8
                     $film = [KaleoCi.Film+Camera]::new(0, $from, $wide, 2 * [int](($high - $from) / 2), $title, 'Kaleo Dock')
@@ -3379,6 +3389,10 @@ function Write-StepReads($Texts) {
     $name = $script:lastStep
     try {
         if (-not $name) { throw 'its picture was not taken' }
+        # Windows is told of them later than they are drawn, twice in 42 cells
+        # not at once (run 52130346364).
+        $told = [Diagnostics.Stopwatch]::StartNew()
+        while (-not @($Texts).Count -and $told.ElapsedMilliseconds -lt 6000) { Start-Sleep -Milliseconds 300; $Texts = @(Get-DockLines) }
         if (-not @($Texts).Count) { throw 'the dock tells Windows of no text' }
         Save-WithoutDock "$name-without"
         Write-Reads $name $Texts $name "$name-without" 'the launch table' -Twice
