@@ -217,16 +217,20 @@ fn read_shown(app: &AppHandle, under: Under) {
         let (shown, monitor) = crate::dock::shown(made)?;
         let area = shown.place(monitor)?;
         let (bgra, ..) = screen::pixels_in(area)?;
-        shown.behind(Shot { bgra: &bgra, area }, under.1)
+        let shot = Shot { bgra: &bgra, area };
+        if crate::glass::only_wallpaper(&shown, shot, under.1) {
+            return Some(Behind::Clear(under));
+        }
+        let ground = shown.behind(shot, under.1)?;
+        Some(Behind::Seen(ground, Some(under)))
     });
     debug!(
         read = seen.is_some(),
+        clear = matches!(seen, Some(Behind::Clear(_))),
         ms = started.elapsed().as_secs_f64() * 1000.0,
         "dock: read the window behind it while it shows"
     );
-    let now = seen.map_or(Behind::Unread(under), |ground| {
-        Behind::Seen(ground, Some(under))
-    });
+    let now = seen.unwrap_or(Behind::Unread(under));
     take(app, |_| now, Some(under));
 }
 
