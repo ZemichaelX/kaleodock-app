@@ -1394,6 +1394,14 @@ function Get-WidgetContrasts([bool]$DarkInk) {
     }
     return $seen
 }
+function Open-Below($Plan, [int]$Top) {
+    $title = "Fieldnote below, $($Plan.Name)"
+    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Plan.Colour, '-Ink', $Plan.Ink, '-Title', "`"$title`"", '-Box', "0,$Top,$([KaleoCi.Native]::GetSystemMetrics(0)),$([KaleoCi.Native]::GetSystemMetrics(1) - $Top)"
+    Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+    # Its process was started without a console window, and Windows hides its
+    # first window with that unless it is in full size.
+    [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
+}
 function Test-WindowBehind {
     $right = 0
     $judged = 0
@@ -1429,13 +1437,7 @@ function Test-WindowBehind {
             # stayed Light over the dark one (KD-511). High: from right below
             # the widgets.
             $top = if ($plan.High) { [int](400 * $script:scale) } else { (Get-DockGlassRect).Top - [int](60 * $script:scale) }
-            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
-            $title = "Fieldnote below, $($plan.Name)"
-            $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)"
-            Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
-            # Its process was started without a console window, and Windows
-            # hides its first window with that unless it is in full size.
-            [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
+            Open-Below $plan $top
             Write-Host "  ${name}: shown at $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) UTC. What the log has of the dock until it is gone:"
             foreach ($next in '2-with-it', '3-gone') {
                 if ($next -eq '3-gone') { Close-Words }
@@ -1482,17 +1484,19 @@ function Test-WindowBehind {
 # on the last frame. Letters in the desk's ink have the window's colour, so
 # they show as missing. Red: a bar more than $ToneOff from the window's, or
 # the icons drawn and the clock's letters not, in two frames in a row.
-function Get-Part($Shot, [int]$Wide, $Settled, $Before, $Box, $Ground) {
+# Without a ground of one brightness, what was there before is the ground.
+function Get-Part($Shot, [int]$Wide, $Settled, $Before, $Box, [int]$Ground = -1) {
     $ink = 0
     $drawn = 0
     for ($y = $Box.Top; $y -lt $Box.Bottom; $y++) {
         for ($x = $Box.Left; $x -lt $Box.Right; $x++) {
             $i = 4 * ($y * $Wide + $x) + 1
-            $far = $Settled[$i] - $Ground
+            $under = if ($Ground -ge 0) { $Ground } else { $Before[$i] }
+            $far = $Settled[$i] - $under
             # The window's own words were there before the dock.
-            if ([Math]::Abs($far) -lt 60 -or [Math]::Abs($Before[$i] - $Ground) -ge 60) { continue }
+            if ([Math]::Abs($far) -lt 60 -or [Math]::Abs($Before[$i] - $under) -ge 60) { continue }
             $ink++
-            if (($Shot[$i] - $Ground) / $far -ge 0.5) { $drawn++ }
+            if (($Shot[$i] - $under) / $far -ge 0.5) { $drawn++ }
         }
     }
     return $(if ($ink) { $drawn / $ink } else { -1 })
@@ -1616,6 +1620,68 @@ function Test-FirstInk {
         }
     }
     Write-Host "FIRST INK: $right of $($plans.Count * 3) starts come in the dock's own tone, $judged were judged."
+    foreach ($plan in $plans) { Test-FirstWidgets $plan }
+}
+# The same second of the four widgets, with the window from right below them
+# down, so that it lies behind the dock alone. Their letters are looked for
+# where the last frame has them and the wallpaper had none. Red: a widget
+# whose letters were there and go again.
+function Test-FirstWidgets($Plan) {
+    $name = "first-ink-of-the-widgets-$($Plan.Name)-window-below"
+    $script:state = $name
+    $film = $null
+    Write-Host "::group::$name"
+    try {
+        if ($script:hangs) { throw 'a start hung, so no first second was looked at' }
+        Set-StartSettings 'auto'
+        [KaleoCi.Walls]::Set($script:own[$Plan.Paper], 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Open-Below $Plan ([int](400 * $script:scale))
+        Start-Sleep -Seconds 1
+        Send-PointerBelowTray
+        Reset-Looks
+        $script:startedAt = Get-LogLength
+        $left = [int]($script:near * $script:scale)
+        $side = [int](164 * $script:scale)
+        $film = [KaleoCi.Film+Camera]::new($left, 0, 2 * [int]((($script:far - $script:near) * $script:scale + $side) / 2), 2 * [int](190 * $script:scale), 'no panel here', 'Kaleo Dock')
+        $script:run = Start-Dock $script:Dock
+        Start-Sleep -Milliseconds 3000
+        $shots = @($film.Cut())
+        $new = @($shots | Where-Object { $_.Pixels })
+        $bare = $new[0].Pixels
+        $last = $new[$new.Count - 1].Pixels
+        $first = @($shots | Where-Object { $_.Dock.Seen })[0].At
+        $cards = [ordered]@{ 'Now playing' = @($script:near, 24); Focus = @($script:far, 24); Clock = @($script:near, 204); Memory = @($script:far, 204) }
+        $were = @{}
+        $faults = @()
+        foreach ($shot in $new) {
+            $shares = foreach ($card in $cards.Keys) {
+                $x = [int](($cards[$card][0] - $script:near) * $script:scale / 2)
+                $y = [int]($cards[$card][1] * $script:scale / 2)
+                $half = [int]($side / 2)
+                $box = @{ Left = $x + 6; Right = [Math]::Min($x + $half - 6, $film.Width); Top = $y + 6; Bottom = [Math]::Min($y + $half - 6, $film.Height) }
+                $share = Get-Part $shot.Pixels $film.Width $last $bare $box
+                if ($share -ge 0.7) { $were[$card] = $true }
+                if ($share -ge 0 -and $share -lt 0.5 -and $were[$card]) { $faults += "$card's letters go again at $([int]($shot.At - $first)) ms" }
+                "$([int](100 * $share))%"
+            }
+            Write-Host "    $([int]($shot.At - $first)) ms from the dock's first frame: $(@($cards.Keys) -join ', ') $($shares -join ' ')"
+        }
+        Save-Film @($new | Select-Object -First 8 | ForEach-Object { [pscustomobject]@{ Ms = [int]($_.At - $first); Pixels = $_.Pixels } }) $film.Width $film.Height "$name-film"
+        Save-Picture "$name-after"
+        Write-DockLines $script:startedAt
+        $unseen = @($cards.Keys | Where-Object { -not $were[$_] })
+        if ($unseen.Count) { throw "no letters of these widgets stood out: $($unseen -join ', ')" }
+        if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
+        else { Write-Host "  FIRST INK ${name}: every widget's letters stay once they are there" }
+    } catch { Write-NotJudged "${name}: $_" }
+    finally {
+        if ($film) { $film.Dispose() }
+        Close-Words
+        Send-PointerAside
+        Reset-Dock
+        Write-Host '::endgroup::'
+    }
 }
 
 # KD-512: on Auto the dock stayed Light with dark ink for over 8 s after a
