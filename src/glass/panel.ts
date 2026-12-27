@@ -153,9 +153,13 @@ function blocksOf(pieces: readonly Piece[], grounds: readonly Ground[]): Block[]
   /** What would lie under a panel round these two: with them all or not at all. */
   const all = (one: Block, other: Block): Block => {
     let both = { ...joined(one, other), needs: one.needs || other.needs };
-    for (let before = -1; before !== both.left + both.top + both.right + both.bottom;) {
-      before = both.left + both.top + both.right + both.bottom;
-      for (const third of blocks) if (cross(both, third)) both = { ...joined(both, third), needs: both.needs || third.needs };
+    for (let more = true; more;) {
+      more = false;
+      for (const third of blocks) {
+        if (!cross(both, third)) continue;
+        more ||= !holds(both, third);
+        both = { ...joined(both, third), needs: both.needs || third.needs };
+      }
     }
     return both;
   };
@@ -403,7 +407,7 @@ export function drawPill(pill: HTMLElement, layer: HTMLElement): void {
 
 /** `boxes` in `layer`, where they are not what it shows already. */
 function show(widget: HTMLElement, layer: HTMLElement, boxes: readonly Cover[]): void {
-  const say = boxes.map(({ left, top, right, bottom }) => [left, top, right, bottom].join(" ")).join(", ");
+  const say = boxes.map(({ left, top, right, bottom, radius }) => [left, top, right, bottom, radius].join(" ")).join(", ");
   if (layer.dataset.drawn === say) return;
   layer.dataset.drawn = say;
   layer.replaceChildren(
