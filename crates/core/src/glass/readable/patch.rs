@@ -61,18 +61,6 @@ const THINNER: f64 = 1.35;
 /// text, the language's second line (KD-533).
 const FAINTER_IN_LIGHT: f64 = 1.15;
 
-/// The same on a popup's own ground, where they lose less: "Language
-/// settings" had 4.3 of 5.18 on test Windows (27 December).
-const FAINTER_ON_A_POPUP: f64 = 1.05;
-
-/// [`fainter`] for the texts of a popup in `tone`.
-pub(super) fn fainter_on_a_popup(drawn: f64, tone: Tone) -> f64 {
-    match tone {
-        Tone::Light => fainter(drawn) * FAINTER_ON_A_POPUP,
-        Tone::Dark => fainter(drawn),
-    }
-}
-
 /// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
 /// display's scale, and in the dock its size as well.
 pub(super) fn fainter(drawn: f64) -> f64 {
