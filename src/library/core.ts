@@ -51,6 +51,11 @@ export interface LibraryCore {
   remove: (id: number) => void;
   /** What a widget that waits for room goes on doing, for the ones the core does it for. */
   doing: Doing;
+  /**
+   * The app's own city list. The previews of Clock and Sunrise and sunset
+   * name this PC's town and show its time, so their sun is that town's too.
+   */
+  searchCities: LocalCore["searchCities"];
   /** The registry's own drawing of a widget (src/widgets/Desktop.tsx). */
   Face: ComponentType<{
     item: WidgetView;

@@ -133,6 +133,7 @@ function fakeCore(
         clips: undefined,
         alarm: undefined,
       },
+      searchCities: () => Promise.resolve([]),
       Face: () => null,
     },
     scenes: {

@@ -621,6 +621,7 @@ const parts: Partial<WidgetsCore> = {
     // No readUse or setNudge: with them a preview would write to the user's
     // own day (src/widgets/local/activity.ts) or ask for reminders.
     // Any city, somewhere in this PC's time zone, so the sun has a place.
+    // The library's previews ask the app's own list instead (Preview.tsx).
     searchCities: (name) =>
       Promise.resolve([
         {

@@ -146,6 +146,7 @@ export function WidgetLibrary({
                   widget={widget}
                   place="s"
                   calendar={view.out.calendar}
+                  searchCities={core.searchCities}
                   Face={core.Face}
                 />
                 <button
@@ -241,6 +242,7 @@ function WidgetPage({
             widget={widget}
             place={place}
             calendar={view.out.calendar}
+            searchCities={core.searchCities}
             Face={core.Face}
           />
         )}
