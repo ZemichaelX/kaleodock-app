@@ -154,7 +154,10 @@ namespace KaleoCi
         /// pixels known beyond `reach`, those of them that are covered, and
         /// pixels in which an icon lies behind. An edge is a line: pixels that
         /// touch 11 others at least, one after the other, not single ones where
-        /// two pictures aren't quite alike. `later` is the glass over the icons
+        /// two pictures aren't quite alike. Last, for a glass that is denser as a
+        /// whole: how much shows through at 5 and at 95 of a hundred of those
+        /// pixels beyond `reach`, and how far (of 255) the ground there is from
+        /// the glass over the bare desk, at the same two. `later` is the glass over the icons
         /// once more, or null: what has moved between the two is its content.
         /// </summary>
         public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later)
@@ -222,6 +225,8 @@ namespace KaleoCi
             clear.Sort();
             double best = clear.Count == 0 ? 0 : clear[(int)(0.95 * (clear.Count - 1))];
             var edges = new bool[all];
+            var shows = new List<double>();
+            var grounds = new List<double>();
             int hard = 0, left = wide, top = high, right = -1, bottom = -1, beyond = 0, covered = 0;
             for (int y = 1; y < high - 1; y++)
                 for (int x = 1; x < wide - 1; x++)
@@ -237,8 +242,14 @@ namespace KaleoCi
                     }
                     edges[i] = edge;
                     if (still[i] <= reach) continue;
-                    if (!double.IsNaN(through[i])) { beyond++; if (through[i] < 0.75 * best) covered++; }
-                    else if (off[i] != null) { beyond++; if (Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8) covered++; }
+                    if (!double.IsNaN(through[i])) { beyond++; shows.Add(through[i]); if (through[i] < 0.75 * best) covered++; }
+                    else if (off[i] != null)
+                    {
+                        int most = Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2])));
+                        beyond++;
+                        grounds.Add(most);
+                        if (most > 8) covered++;
+                    }
                 }
             for (int first = 0; first < all; first++)
             {
@@ -252,7 +263,10 @@ namespace KaleoCi
                 hard += line.Count;
                 foreach (int i in line) { left = Math.Min(left, i % wide); right = Math.Max(right, i % wide); top = Math.Min(top, i / wide); bottom = Math.Max(bottom, i / wide); }
             }
-            return new[] { known, best, hard, left, top, right, bottom, beyond, covered, (double)icons };
+            shows.Sort();
+            grounds.Sort();
+            Func<List<double>, double, double> at = (list, part) => list.Count < 20 ? double.NaN : list[(int)(part * (list.Count - 1))];
+            return new[] { known, best, hard, left, top, right, bottom, beyond, covered, (double)icons, at(shows, 0.05), at(shows, 0.95), at(grounds, 0.05), at(grounds, 0.95) };
         }
 
         /// <summary>
