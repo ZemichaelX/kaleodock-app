@@ -930,12 +930,13 @@ function Test-NameAfterWindow([string]$Tone) {
         # The same app over the bare desk: without that, a name that doesn't
         # come later says nothing.
         if (-not (& $name $to)) { throw 'the name of an app without a window did not come over the bare desk either' }
-        Send-PointerTo $at[0] $at[1]
-        Wait-Until -TimeoutMs 5000 -What "Start's name" -Condition { Test-FlyoutShown } | Out-Null
+        if (-not (& $name $at)) { throw "Start's name did not come" }
         Step 'name-before-the-window' { Start-Sleep -Milliseconds 400 }
         if ($Tone -eq 'dark') { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' } else { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' }
         Start-Sleep -Milliseconds 700
         if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
+        # The window has its own icon in the dock, so the others moved.
+        $to = Get-DockPoint ', not running\b'
         $since = Get-LogLength
         $came = & $name $to
         Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 400 }
