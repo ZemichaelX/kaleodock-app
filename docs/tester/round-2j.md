@@ -2346,3 +2346,5 @@ The Windows jobs go on.
 - Misread by the check: sticky's "Write a note", the analog clock's 9:41.
 
 **12:56: KD-448 counted on 8f734e87:** on Auto 17 of 40 panels have another tone than the dock, 16 of them with Hide on Never over a full-size window, one is Search in Light on Night. All red by the rule of 26 December (the dock's tone, more glass if needed). The mend, #471, is asked for tonight's head. Lane 3 read the other four runs too and came to the same faults.
+
+**12:56: KD-482 PASSED on test Windows for 8f734e87** (job 161068410147, log read): 14 of 15 widget cases, among them Win+M twenty-two times, no widget over a window as they come back; the same job was red on every earlier build. Win+comma NOT JUDGED as known. No stall.
