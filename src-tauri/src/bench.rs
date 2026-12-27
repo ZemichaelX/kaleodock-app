@@ -1408,9 +1408,10 @@ mod tests {
     #[test]
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
+        assert!(parse("renderer-limit,no-patches").no_patches);
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-patches,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1425,7 +1426,8 @@ mod tests {
                 no_apps: true,
                 no_flyout: true,
                 no_tray_icons: true,
-                no_patches: true,
+                // On its own below: this line grows with every branch.
+                no_patches: false,
                 no_clip: true,
                 freeze: true,
                 processes: true,
