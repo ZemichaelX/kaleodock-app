@@ -19,10 +19,13 @@ export interface PatchCore {
 
 /**
  * What has a text or a sign in the ink: the search button, "More apps", the
- * arrow and the tiles; and Start, which stands on words as they do. An app's
- * own picture needs nothing behind it.
+ * arrow and the tiles; the letter of another app's icon without a picture;
+ * and Start, which stands on words as they do. An app's own picture needs
+ * nothing behind it.
  */
-const TEXTS = ".app-start, .app-search, .app-more, .overflow, .tile";
+const TEXTS = ".app-start, .app-search, .app-more, .overflow, .mirror:has(> .mirror-blank), .tile";
+/** Such a letter: on bare glass it has a square of its own and no tile (patches.css). */
+const LETTER = ".mirror";
 /** Signs alone, in a slot bigger than they are: their patch is as wide as it. */
 const SIGN = ".app, .overflow";
 /** A tile is 40 px high in the M dock, an app's slot 44 (Apps.css). */
@@ -203,17 +206,18 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
 
   const drawTiles = () => {
     for (const tile of tiles) tile.remove();
-    const views = texts.map(({ element }) => said.get(element));
+    const tiled = texts.filter(({ element }) => !element.matches(LETTER));
+    const views = tiled.map(({ element }) => said.get(element));
     const view = views.find((one) => one?.tile);
     // The tray is one: as soon as one text in it needs help, all have it.
-    const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
+    const tray = tiled.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
     if (!view) {
       layer.removeAttribute("data-tray");
       layer.removeAttribute("data-letters");
       tiles = [];
       return [];
     }
-    const behind = texts.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
+    const behind = tiled.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
     const places = tilesOf(behind, side);
     // Other apps' icons stand on the tray's tile, or between tiles of their
     // own on the bare glass.
@@ -243,7 +247,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     if (!one || !other) return 0;
     const covered = ({ element }: Text) => {
       const view = said.get(element);
-      return !!element.closest(".tray") && !isTile(element) && view?.strength === 100 && view.tile;
+      return !!element.closest(".tray") && !element.matches(LETTER) && !isTile(element) && view?.strength === 100 && view.tile;
     };
     if (!covered(one) || !covered(other)) return 0;
     const [first, last] = step > 0 ? [one.place, other.place] : [other.place, one.place];

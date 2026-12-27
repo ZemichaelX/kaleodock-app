@@ -120,6 +120,30 @@ describe("the patches behind the dock's texts", () => {
     expect(clock.dataset).not.toHaveProperty("help");
   });
 
+  // KD-555: a window's words ran right up to the letter of a tray icon
+  // without a picture, which had its small square alone behind it.
+  it("draws one behind the letter of another app's icon, as wide as its place, and none behind a picture", async () => {
+    const { glass, layer, sound } = dock();
+    const mirrors = document.createElement("div");
+    mirrors.className = "mirrors";
+    mirrors.innerHTML = `<button class="mirror"><span class="mirror-blank">A</span></button><button class="mirror"><img alt=""></button>`;
+    sound.before(mirrors);
+    const [letter, picture] = mirrors.children as HTMLCollectionOf<HTMLElement>;
+    if (!letter || !picture) throw new Error("no icons");
+    for (const [at, one] of [mirrors, letter, picture].entries()) {
+      Object.defineProperty(one, "offsetParent", { configurable: true, value: glass });
+      put(one, 300 + 40 * at, 40);
+    }
+    const { core, said } = fake(({ boxes }) => boxes.map((_, at) => (at === 2 ? view() : null)));
+    drawPatches(core, glass, layer, false);
+    await settled();
+    expect(said.at(-1)?.kinds).toEqual(["start", "sign", "own", "sign", "own"]);
+    expect(layer.children).toHaveLength(1);
+    expect((layer.children[0] as HTMLElement).style).toMatchObject({ left: "340px", width: "40px" });
+    expect(letter.hasAttribute("data-backed")).toBe(true);
+    expect(picture.hasAttribute("data-backed")).toBe(false);
+  });
+
   // KD-521: Search slid 25 px along beside the enlarged Start and its patch
   // stayed, so the sign stood half off it over a page's words.
   it("goes along with a sign that magnify moves and grows, and back again", async () => {
