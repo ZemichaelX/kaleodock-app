@@ -2732,3 +2732,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Dark, B (whole glass denser):** 0 to 61 and 64 % closed, 49 to 61 and 63 % hovered; words 4.65 to 5.8, names behind them still at 3.2 to 3.6 (limit 1.3), the rest of the track nearly gone. For the names it needs 90 %, near the solid look again.
 - My advice: A, in all four.
 - KD-576 is being built by lane 4: a name is found from the screen's own pixels, not from the icon's square.
+
+**18:52: KD-576, another way than said above:** lane 4 measures each name with Windows' own icon font and counts only the space it fills, for widgets, Island and dock alike; nothing is read from the screen and no name is kept. Agreed. To be shown: a selected icon's long name, file endings, a second screen at another scale.
