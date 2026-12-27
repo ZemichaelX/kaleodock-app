@@ -3269,3 +3269,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Two screens can't be shown on the machines: real PC list.
 
 **01:58: 0b28eb1d is held back, before its build.** Lane 2's own reading, asked for by the Lead and me: a window that fills the screen and is kept under the desktop on purpose, a rare kind, would keep the new guard on without a game and would also silence Windows' own word on a real game, so the dock could lie over it. I had read the code as fine; I missed this. Red test and mend are being written, new head by about 02:40; the check gets the case with Explorer restarted too. 10:00 still holds.
+
+**02:07: put right: "In the way" was not wholly read.** I had read its first step and its summary line; its second step, "Windows over the dock, off it, maximised and minimised", stopped at once with "the dock's glass was not found", so its ten cases of 20 tries each never ran on the morning build. Lane 5 found it. In the trial all ten were 20 of 20. By the script the check asks once, too early (**KD-615**, the check's own, lane 2). The job is run again on the same code; until then those ten are NOT JUDGED.
+- **Island pointer green** (161356138800, log read by me, every step): 38 and 55 right, none red, no stall, 7 NOT JUDGED that belong to a real PC. So 52172500922 has ended, with two red jobs, both named: In the way, and Win+D (KD-614).
+- From now on I check the result of every step of a job, not only its summary lines. Lane 5 goes through this run's steps against the two builds before it.
