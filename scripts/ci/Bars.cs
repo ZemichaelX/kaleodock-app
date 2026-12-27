@@ -164,28 +164,31 @@ namespace KaleoCi
         /// <summary>
         /// The dock's own ink and how it reads. Its own: as light (or as
         /// dark) as its ink is, and not so in `away`, the same place without
-        /// the dock, so the words of a page or a name behind don't count.
-        /// Where the ground itself is that light, the pixels that were
-        /// ground are its own. Percent of the place, then its contrast
-        /// against what is 2 to 5 pixels off, the middle and the worst tenth.
+        /// the dock: the words of a page or a name behind don't count. Where
+        /// the glass dims all that was so light behind it, whatever is that
+        /// light now is its own, over a letter of the page too. Percent of
+        /// the place, then its contrast against what is 2 to 5 pixels off,
+        /// the middle and the worst tenth.
         /// </summary>
         public static double[] Own(byte[] picture, byte[] away, int width, int height, bool lightInk)
         {
             Func<byte[], int, int> at = (p, n) => (p[n * 4] + p[n * 4 + 1] + p[n * 4 + 2]) / 3;
-            var ground = new int[width * height];
-            for (int n = 0; n < ground.Length; n++) ground[n] = at(away, n);
-            var sorted = (int[])ground.Clone();
-            Array.Sort(sorted);
-            int middle = sorted[sorted.Length / 2];
-            bool same = lightInk ? middle >= 180 : middle <= 90;
-            var own = new bool[ground.Length];
+            Func<int, bool> like = v => lightInk ? v >= 180 : v <= 90;
+            var own = new bool[width * height];
+            int behind = 0, still = 0;
+            for (int n = 0; n < own.Length; n++)
+            {
+                if (!like(at(away, n))) continue;
+                behind++;
+                if (like(at(picture, n))) still++;
+            }
+            bool dimmed = 2 * still < behind;
             var ink = new System.Collections.Generic.List<double>();
             Func<int, double> light = n => 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
-            for (int n = 0; n < ground.Length; n++)
+            for (int n = 0; n < own.Length; n++)
             {
-                int now = at(picture, n), was = ground[n];
-                bool plain = same && Math.Abs(was - middle) < 40;
-                own[n] = lightInk ? now >= 180 && (plain || now - was >= 90) : now <= 90 && (plain || was - now >= 90);
+                int now = at(picture, n), more = lightInk ? now - at(away, n) : at(away, n) - now;
+                own[n] = like(now) && (dimmed || more >= 90);
                 if (own[n]) ink.Add(light(n));
             }
             double share = 100.0 * ink.Count / own.Length;

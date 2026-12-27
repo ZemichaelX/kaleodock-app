@@ -1823,6 +1823,7 @@ function Test-Panels {
 # while (right: 7, turned: 163). A dock that turns and turns back is wrong.
 $ToneOff = 60
 $InkLeast = 2
+$InkMost = 40
 function Get-Middle([int]$Left, [int]$Top, [int]$Width, [int]$Height, [int]$Down = 1) {
     $bitmap = Get-ScreenBitmap $Left $Top $Width $Height
     try {
@@ -1846,7 +1847,7 @@ function Send-PointerBelowTray {
     Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.77)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
 }
 function Write-DockLines([long]$Since) {
-    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "tone: |glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
 }
 # The dock's texts in its own ink over the window: a bar in the window's
 # colour says nothing of them. The page's words are light on dark as well, so
@@ -1872,16 +1873,14 @@ function Test-Ink([string]$Name, $Texts, [string]$With, [string]$Without, [strin
     $light = $Tone -eq 'dark'
     $right = $true
     foreach ($one in $Texts) {
-        $is = [KaleoCi.Bars]::Own((Get-Bytes $With $one.Part), (Get-Bytes $Without $one.Part), $one.Part.Width, $one.Part.Height, $light)
+        $pictures = @((Get-Bytes $With $one.Part), (Get-Bytes $Without $one.Part))
+        $is = [KaleoCi.Bars]::Own($pictures[0], $pictures[1], $one.Part.Width, $one.Part.Height, $light)
         $line = "${Name}: $($one.Name) has $([Math]::Round($is[0], 1)) % of its place in $(if ($light) { 'light' } else { 'dark' }) ink of its own"
-        if ($is[0] -lt $InkLeast) {
-            Write-Wrong "INK $line (at least $InkLeast), over ${Over}: it is in the other tone's ink, too faint or not there (KD-478)"
-            $right = $false
-            continue
-        }
-        # Letters fill a fifth of it at most.
-        if ($is[0] -gt 40) {
-            Write-Wrong "INK $line (at most 40), over ${Over}: the bar itself has that tone (KD-478)"
+        # Letters fill a fifth of it at most; more is a tile of that tone.
+        if ($is[0] -lt $InkLeast -or $is[0] -gt $InkMost) {
+            $other = [KaleoCi.Bars]::Own($pictures[0], $pictures[1], $one.Part.Width, $one.Part.Height, -not $light)
+            $reads = $other[0] -ge $InkLeast -and $other[0] -le $InkMost -and $other[1] -ge $one.Limit
+            Write-Wrong "INK $line ($InkLeast to $InkMost), over ${Over}: $(if ($reads) { "it is in the other tone's, and reads at $([Math]::Round($other[1], 1)) to 1" } else { 'it does not read' }) (KD-478)"
             $right = $false
             continue
         }
@@ -1935,7 +1934,8 @@ function Test-Tones {
                         Send-PointerBelowTray
                     }
                     $at = $script:looksAt
-                    Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                    # Its page can be a moment later than its window.
+                    Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { (Test-DockAtRest) -and (Get-DockGlassRect) } | Out-Null
                     $out = [Diagnostics.Stopwatch]::StartNew()
                     $outAt = [DateTime]::UtcNow
                     $margin = Get-Margin
@@ -2217,6 +2217,12 @@ function Test-FirstInk {
                     Write-Host "  ${name}: $($frames.Count) frames from the dock's first, $([int][KaleoCi.Film]::LongestGap($shots)) ms between two at most. By ms, the bar, the icons and the time drawn:"
                     Write-Host "    $(($frames | Where-Object { $_.Ms -le 1500 } | ForEach-Object { "$($_.Ms):$($_.Bar)/$([int](100 * $_.Icons))%/$([int](100 * $_.Letters))%" }) -join ' ')"
                     Write-DockLines $script:startedAt
+                    # KD-525: a wrong first frame that turns later can be a
+                    # wallpaper not read yet as the dock was drawn.
+                    $log = Read-LogSince $script:startedAt
+                    $drawn = $log.IndexOf('step="drawn_on_screen"')
+                    $picked = [regex]::Match($log, 'tone: picked')
+                    Write-Host "    the wallpaper's tone was picked $(if (-not $picked.Success) { 'without a line in the log' } elseif ($drawn -lt 0) { 'and no mark says when the dock was drawn' } elseif ($picked.Index -gt $drawn) { 'only AFTER the dock was drawn (KD-525)' } else { 'before the dock was drawn' })"
                     if ($read -lt 0) { throw "the clock's letters do not stand out in the last frame" }
                     $judged++
                     $off = @($frames | Where-Object { [Math]::Abs($_.Bar - $plan.Has) -gt $ToneOff })
