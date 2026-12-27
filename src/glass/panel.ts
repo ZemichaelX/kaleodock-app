@@ -29,11 +29,11 @@ export interface Ground extends Box {
 /** The air round what stands on a panel, beside and above and below. */
 const BESIDE = 10;
 const ABOVE = 8;
-/** The least of it, where something else is near. */
-const LEAST = 4;
-/** What a panel keeps clear of the widget's edge, and of a ground beside it. */
-const EDGE = 7;
-const GAP = 4;
+/** The least of it: where there is less room the panel takes in what is near. */
+const LEAST = 6.5;
+/** What a panel keeps clear of the widget's edge, and of what is beside it. */
+const EDGE = 4;
+const GAP = 3;
 const RADIUS = 14;
 /** What lies in one row this high is one line, also one of two lines and a picture. */
 const LINE = 48;
@@ -45,6 +45,10 @@ const RIM = 3;
 const FACE = 44;
 /** Ends this near are on one line. */
 const COLUMN = 3;
+/** Panels under each other whose ends are this near end on one line, where there is room. */
+const LINED = 12;
+/** A well this near beside a block is a pair with it. */
+const PAIR = 14;
 /** Words of one row this near are one. */
 const ROW = 64;
 /** Texts under each other this near are one block. */
@@ -52,7 +56,15 @@ const STACK = 28;
 /** An empty thing with a ground of its own that is narrower is a bar of a graph, a sample or a sign, and wider a well. */
 const BAR = 64;
 /** From this size on a figure's own height shows. */
-const LARGE = 24;
+const LARGE = 15;
+/** Where in a line's height its letters stand, and how high its capitals and its tall letters are to its size: Funnel's own, for where a font can't be asked. */
+const FUNNEL = { foot: 0.8, capital: 0.69, tall: 0.73 };
+/** Taller than a capital. */
+const TALL = /[bdfhkl]/;
+/** These reach under the line. */
+const TAILED = /[gjpqyQ,;()]/;
+/** How far in from the closed Island's edge its panel is. */
+const PILL = 4;
 /** A button from this height on is a ground of its own, and lower it is a sign or a day. */
 const BUTTON = 26;
 
@@ -60,8 +72,10 @@ const BUTTON = 26;
 const GRAPHS = ".kd-spark, .kd-batt-gauge, .kd-on-curve, .kd-on-squares, .kl-wave";
 /** These have their own ground, and stand beside a block and not in it. */
 const PRESSED = "button, a, input, textarea, [role='button']";
+/** A circle that breathes. */
+const ORBS = ".kl-breath";
 /** What these draw may be all in their pseudo-elements. */
-const DRAWN = "input[type='range'], [role='slider'], [role='progressbar'], [role='switch']";
+const DRAWN = "input[type='range'], [role='slider'], [role='progressbar'], [role='switch'], .kd-on-bar, .kl-month-event";
 
 const joined = (one: Box, other: Box): Box => ({
   left: Math.min(one.left, other.left),
@@ -72,6 +86,31 @@ const joined = (one: Box, other: Box): Box => ({
 const grown = ({ left, top, right, bottom }: Box, beside: number, above: number): Box => ({ left: left - beside, top: top - above, right: right + beside, bottom: bottom + above });
 const cross = (one: Box, other: Box) => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;
 const holds = (one: Box, other: Box) => one.left <= other.left && one.top <= other.top && one.right >= other.right && one.bottom >= other.bottom;
+
+const fonts = new Map<string, typeof FUNNEL>();
+let brush: CanvasRenderingContext2D | null | undefined;
+/** The same of the font in `style`: a code's letters stand elsewhere in their line than Funnel's. Asked once for each font. */
+function fontOf({ fontFamily, fontWeight }: CSSStyleDeclaration): typeof FUNNEL {
+  const name = `${fontWeight} 100px ${fontFamily}`;
+  const known = fonts.get(name);
+  if (known) return known;
+  if (!(document.fonts as FontFaceSet | undefined)?.check(name)) return FUNNEL;
+  brush ??= document.createElement("canvas").getContext("2d");
+  if (!brush) return FUNNEL;
+  brush.font = name;
+  const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down, actualBoundingBoxAscent: capital } = brush.measureText("H");
+  const { actualBoundingBoxAscent: tall } = brush.measureText("b");
+  const font = up + down > 0 ? { foot: up / (up + down), capital: capital / 100, tall: tall / 100 } : FUNNEL;
+  fonts.set(name, font);
+  return font;
+}
+
+/** Where a switch is drawn: the edge round it is only there to be hit. */
+const painted = (rect: Box, style: CSSStyleDeclaration): Box => {
+  if (style.backgroundClip !== "content-box") return rect;
+  const [above, beside] = [parseFloat(style.borderTopWidth) || 0, parseFloat(style.borderLeftWidth) || 0];
+  return { left: rect.left + beside, top: rect.top + above, right: rect.right - beside, bottom: rect.bottom - above };
+};
 
 interface Block extends Box {
   needs: boolean;
@@ -138,75 +177,104 @@ function blocksOf(pieces: readonly Piece[], grounds: readonly Ground[]): Block[]
   }
 }
 
-/** `box` with less air on the side `other` is on: a gap stays between them, or half of one each where `both` have a panel. */
-function apart(box: Box, letters: Box, other: Box, both: boolean): Box {
-  if (!cross(grown(box, GAP + BESIDE, GAP + ABOVE), other)) return box;
-  const room: [keyof Box, number][] = [
-    ["left", letters.left - other.right],
-    ["right", other.left - letters.right],
-    ["top", letters.top - other.bottom],
-    ["bottom", other.top - letters.bottom],
-  ];
-  const [side, space] = room.reduce((most, one) => (one[1] > most[1] ? one : most));
-  // They lie on each other, as a word on a picture does.
-  if (space < 0) return box;
-  const air = both ? Math.max(0, (space - (space < 3 * GAP ? GAP / 2 : GAP)) / 2) : Math.max(space / 2, space - GAP);
-  const at = side === "left" || side === "top" ? Math.max(box[side], letters[side] - air) : Math.min(box[side], letters[side] + air);
-  return { ...box, [side]: at };
+/** How far apart two are, across and down; less than 0 where they share some of it. */
+const between = (one: Box, other: Box) => ({
+  across: Math.max(one.left - other.right, other.left - one.right),
+  down: Math.max(one.top - other.bottom, other.top - one.bottom),
+});
+
+interface Card extends Block {
+  /** What it has taken in. */
+  grounds: Ground[];
 }
 
-/** `box` ends where the well right beside it does, if there is room: the two are a pair. */
-function level(box: Box, letters: Box, taken: readonly Box[], wells: readonly Ground[]): Box {
-  const beside = wells.find(
-    (well) => well.well && Math.max(well.left - box.right, box.left - well.right) <= BESIDE && !cross(well, letters) && letters.bottom <= well.bottom - LEAST && letters.bottom > well.top && letters.top < well.bottom,
-  );
-  if (!beside) return box;
-  const both = { ...box, top: letters.top >= beside.top + LEAST ? beside.top : box.top, bottom: beside.bottom };
-  return taken.some((other) => cross(grown(both, 0, GAP), other)) ? box : both;
+/** What needs a panel, each with all that is too near for one of its own to have air. */
+function cardsOf(blocks: readonly Block[], grounds: readonly Ground[]): Card[] {
+  const cards: Card[] = blocks.map((block) => ({ ...block, grounds: [] }));
+  /** Too near for a panel round the one that ends beside the other, with `room` between them. */
+  const crowds = (one: Box, other: Box, room: number) => {
+    const { across, down } = between(one, other);
+    return across < room && down < room;
+  };
+  const pair = (card: Card, well: Ground) => {
+    const { across, down } = between(card, well);
+    return well.well === true && across >= 0 && across <= PAIR && down < 0 && card.bottom - card.top <= well.bottom - well.top + 2 * COLUMN;
+  };
+  for (;;) {
+    let more = false;
+    for (const card of cards) {
+      if (!card.needs) continue;
+      for (const ground of grounds) {
+        if (card.grounds.includes(ground) || !(crowds(card, ground, LEAST + GAP) || pair(card, ground))) continue;
+        Object.assign(card, joined(card, ground));
+        card.grounds.push(ground);
+        more = true;
+      }
+      const other = cards.find((one) => one !== card && crowds(card, one, one.needs ? 2 * LEAST + GAP : LEAST + GAP));
+      if (!other) continue;
+      Object.assign(card, joined(card, other));
+      card.grounds.push(...other.grounds.filter((ground) => !card.grounds.includes(ground)));
+      cards.splice(cards.indexOf(other), 1);
+      more = true;
+      break;
+    }
+    if (!more) return cards;
+  }
+}
+
+/** The air `card` has above and below, as much on both, and on its left and right, beside `others`. */
+function airOf(card: Card, others: readonly (Box & { needs?: boolean })[], width: number, height: number): { left: number; right: number; above: number } {
+  const air = { left: Math.min(BESIDE, card.left - EDGE), right: Math.min(BESIDE, width - EDGE - card.right), above: Math.min(ABOVE, card.top - EDGE, height - EDGE - card.bottom) };
+  for (const other of others) {
+    const { across, down } = between(card, other);
+    if (across >= BESIDE + GAP + BESIDE || down >= ABOVE + GAP + ABOVE) continue;
+    // Each has half of what is between them, or what stands there has none.
+    const room = (space: number) => (other.needs === true ? (space - GAP) / 2 : space - GAP);
+    if (down >= across) air.above = Math.min(air.above, room(down));
+    else if (other.right <= card.left) air.left = Math.min(air.left, room(across));
+    else air.right = Math.min(air.right, room(across));
+  }
+  return { left: Math.max(0, air.left), right: Math.max(0, air.right), above: Math.max(0, air.above) };
 }
 
 /** The panels behind `pieces` on a widget `width` by `height`. */
 export function panels(all: readonly Piece[], wells: readonly Ground[], width: number, height: number): Cover[] {
-  const discs: Cover[] = [];
   const beside = (piece: Piece) =>
     piece.button && piece.part !== null && wells.some((well) => all.some((other) => other.part === piece.part && cross(joined(other, piece), well)));
   const grounds: Ground[] = [...wells, ...all.filter(beside).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }))];
   const free = all.filter((piece) => !beside(piece));
+  const discs: { ground: Ground; needs: boolean }[] = [];
   for (const ground of grounds) {
     if (!ground.round) continue;
     const inside = free.filter((piece) => holds(ground, piece));
     for (const piece of inside) free.splice(free.indexOf(piece), 1);
-    if (inside.some(({ needs }) => needs)) discs.push({ ...grown(ground, 0, 0), radius: (ground.right - ground.left) / 2 });
+    discs.push({ ground, needs: inside.some(({ needs }) => needs) });
   }
-  const blocks = blocksOf(free, grounds);
-  const needing = blocks.filter(({ needs }) => needs);
-  const drawn = needing.map((block) => {
-    let box = grown(block, BESIDE, ABOVE);
-    for (const ground of grounds) if (!cross(ground, block)) box = apart(box, block, ground, false);
-    for (const other of blocks) if (other !== block) box = apart(box, block, other, other.needs);
-    box = level(box, block, [...grounds, ...blocks].filter((other) => other !== block), grounds);
-    return {
-      left: Math.max(EDGE, box.left),
-      top: Math.max(EDGE, box.top),
-      right: Math.min(width - EDGE, box.right),
-      bottom: Math.min(height - EDGE, box.bottom),
-    };
+  const cards = cardsOf(blocksOf(free, grounds), grounds);
+  const needing = cards.filter(({ needs }) => needs);
+  const around = (card: Card) => [...grounds.filter((ground) => !card.grounds.includes(ground)), ...cards.filter((other) => other !== card)];
+  const drawn = needing.map((card) => {
+    const { left, right, above } = airOf(card, around(card), width, height);
+    return { left: card.left - left, top: card.top - above, right: card.right + right, bottom: card.bottom + above };
   });
   // Panels over each other end on one line where they nearly do.
   for (const side of ["left", "right"] as const) {
-    for (const box of drawn) {
-      const near = drawn.filter((other) => Math.abs(other[side] - box[side]) <= COLUMN).map((other) => other[side]);
-      box[side] = side === "left" ? Math.min(...near) : Math.max(...near);
+    for (const [nth, box] of drawn.entries()) {
+      const card = needing[nth];
+      const near = drawn.map((other) => other[side]).filter((at) => Math.abs(at - box[side]) <= LINED);
+      const at = side === "left" ? Math.min(...near) : Math.max(...near);
+      const wider = { ...box, [side]: at };
+      const free = (other: Box) => !cross(grown(wider, GAP, 0), other);
+      if (card && around(card).every(free) && drawn.every((other) => other === box || free(other))) box[side] = at;
     }
   }
-  const round = (box: Box, letters: Box | undefined) => Math.min(RADIUS, (box.bottom - box.top) / 2, letters ? roundest(box, letters) : RADIUS);
-  return [...discs, ...drawn.map((box, nth) => ({ ...box, radius: round(box, needing[nth]) }))].map(({ left, top, right, bottom, radius }) => ({
-    left: Math.round(left),
-    top: Math.round(top),
-    right: Math.round(right),
-    bottom: Math.round(bottom),
-    radius,
-  }));
+  // To a tenth: a whole px would take air on one side and give it on the other.
+  const fine = (value: number) => Math.round(value * 10) / 10;
+  const whole = ({ left, top, right, bottom }: Box, radius: number): Cover => ({ left: fine(left), top: fine(top), right: fine(right), bottom: fine(bottom), radius: fine(radius) });
+  return [
+    ...discs.filter(({ ground, needs }) => needs && !needing.some((card) => card.grounds.includes(ground))).map(({ ground }) => whole(ground, (ground.right - ground.left) / 2)),
+    ...drawn.map((box, nth) => whole(box, Math.min(RADIUS, (box.bottom - box.top) / 2, roundest(box, needing[nth] ?? box)))),
+  ];
 }
 
 /** What `widget` shows, and the grounds of its own on it. */
@@ -235,10 +303,13 @@ export function piecesOf(widget: HTMLElement, layer: HTMLElement, guard: string,
     if (box) wells.push({ ...box, ...more });
   };
   const range = widget.ownerDocument.createRange();
-  /** A line of words `size` high, without the air above and below its letters: a large figure has some in its own height too. */
-  const words = (line: Box, size: number, clip: Box, part: object | null, own: boolean) => {
-    const air = Math.max(0, (line.bottom - line.top - size) / 2) + (size >= LARGE * scale ? size * 0.12 : 0);
-    add({ left: line.left, top: line.top + air, right: line.right, bottom: line.bottom - Math.max(0, (line.bottom - line.top - size) / 2) }, clip, part, own);
+  /** A line of `letters` `size` high, from the top of its capitals. */
+  const words = (line: Box, size: number, { foot: at, capital, tall }: typeof FUNNEL, letters: string, clip: Box, part: object | null, own: boolean) => {
+    const foot = line.top + (line.bottom - line.top) * at;
+    // A small letter's tail is within the air below it, and a large one's would touch the edge.
+    const tailed = TAILED.test(letters);
+    const tail = size < LARGE * scale ? (tailed ? 0.13 : 0.06) : tailed ? 0.2 : 0;
+    add({ left: line.left, top: foot - size * (TALL.test(letters) ? tall : capital), right: line.right, bottom: foot + size * tail }, clip, part, own);
   };
   const walk = (element: Element, outside: Box, whole: object | null, under: boolean) => {
     if (element.classList.contains(PATCHES)) return;
@@ -276,26 +347,35 @@ export function piecesOf(widget: HTMLElement, layer: HTMLElement, guard: string,
             right: Math.min(outside.right, rect.right),
             bottom: Math.min(outside.bottom, rect.bottom + 4),
           };
+    if (shown && element.matches(ORBS) && element instanceof HTMLElement) {
+      // It grows and shrinks: its panel is as large as it gets.
+      const [x, y, r] = [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, (element.offsetWidth / 2 + RIM) * scale];
+      const most = { left: x - r, top: y - r, right: x + r, bottom: y + r };
+      ground(most, outside, { round: true });
+      add(most, outside, null, under);
+      return;
+    }
     const own = under || grounds(style, colour, help);
     const paints = own ? !under : (colourOf(style.backgroundColor)?.[3] ?? 0) > 0;
     if (shown && paints) {
       // A chip or a bar is a part of its line. A well is a ground of its own.
       const pressed = element.closest(PRESSED) !== null;
       const bar = !pressed && rect.width <= BAR * scale && !element.textContent.trim();
-      if (bar || (low && !(whole === null && rect.height >= BUTTON * scale && pressed))) add(rect, outside, part, true, pressed);
+      // How full a bar is has to be seen against the glass too.
+      if (bar || (low && !(whole === null && rect.height >= BUTTON * scale && pressed))) add(painted(rect, style), outside, part, element.textContent.trim() !== "" || pressed, pressed);
       else ground(rect, outside, { well: !pressed && parseFloat(style.borderTopLeftRadius) * scale < rect.height / 2 });
-    } else if (shown && (element.matches(DRAWN) || (parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderLeftWidth) > 0 && element.parentElement !== widget))) add(rect, outside, part, true);
+    } else if (shown && (element.matches(DRAWN) || (parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderLeftWidth) > 0 && element.parentElement !== widget))) add(painted(rect, style), outside, part, true);
     if (own && !under) return;
     const size = parseFloat(style.fontSize) * scale;
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-      if (shown && element.type !== "range") for (const line of typed(element, layer)) words(line, size, clip, part, own);
+      if (shown && element.type !== "range") for (const line of typed(element, layer)) words(line, size, fontOf(style), element.value, clip, part, own);
       return;
     }
     for (const node of element.childNodes) {
       if (node instanceof Element) walk(node, clip, part, own);
       else if (shown && node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
         range.selectNodeContents(node);
-        for (const line of range.getClientRects()) words(line, size, clip, part, own);
+        for (const line of range.getClientRects()) words(line, size, fontOf(style), node.textContent, clip, part, own);
       }
     }
   };
@@ -309,10 +389,20 @@ export function panelsOf(widget: HTMLElement, layer: HTMLElement, guard: string,
   return panels(pieces, wells, widget.offsetWidth, widget.offsetHeight);
 }
 
-/** Draws `widget`'s panels into `layer`, where they are not what it shows already. */
+/** Draws `widget`'s panels into `layer`. */
 export function drawPanels(widget: HTMLElement, layer: HTMLElement, alone: readonly Line[]): void {
   const style = getComputedStyle(layer);
-  const boxes = panelsOf(widget, layer, style.color, parseFloat(style.getPropertyValue("--kd-help")) || 0, alone);
+  show(widget, layer, panelsOf(widget, layer, style.color, parseFloat(style.getPropertyValue("--kd-help")) || 0, alone));
+}
+
+/** The closed Island has one line: its panel is as round as the pill, the same way in from its edge all round. */
+export function drawPill(pill: HTMLElement, layer: HTMLElement): void {
+  const [right, bottom] = [pill.offsetWidth - PILL, pill.offsetHeight - PILL];
+  show(pill, layer, right > PILL && bottom > PILL ? [{ left: PILL, top: PILL, right, bottom, radius: (bottom - PILL) / 2 }] : []);
+}
+
+/** `boxes` in `layer`, where they are not what it shows already. */
+function show(widget: HTMLElement, layer: HTMLElement, boxes: readonly Cover[]): void {
   const say = boxes.map(({ left, top, right, bottom }) => [left, top, right, bottom].join(" ")).join(", ");
   if (layer.dataset.drawn === say) return;
   layer.dataset.drawn = say;

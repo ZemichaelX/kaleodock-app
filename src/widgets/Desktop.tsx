@@ -2,7 +2,8 @@ import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Guard, Later } from "../fault/Guard";
-import { Covers, Panels } from "../glass/Covers";
+import { useAsked } from "../glass/asked";
+import { Covers, Panels, Patches } from "../glass/Covers";
 import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -117,6 +118,7 @@ function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
 export function Desktop({ core }: { core: WidgetsCore }) {
   const view = useCoreValue(core.getWidgets, core.onWidgets);
   const unsaved = useCoreValue(core.getUnsaved, core.onUnsaved);
+  const asked = useAsked();
   const [drag, setDrag] = useState<Drag | null>(null);
   // Where a dropped widget is drawn until the core's new layout arrives
   // (any view after the one it was dropped on), so it never jumps back for
@@ -230,6 +232,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-help={item.look?.help || item.look?.backed ? "" : undefined}
             data-backed={item.look?.backed ? "" : undefined}
             data-patched={item.look?.help && !item.look.backed ? "" : undefined}
+            data-panels={asked && item.look?.help && !item.look.backed ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
             data-arriving={turn >= 0 ? "" : undefined}
             data-widget={item.id}
@@ -273,7 +276,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
                 <Widget item={item} calendar={view.calendar} core={core} />
               </Guard>
             </NotSaved>
-            {item.look?.backed ? <Covers /> : item.look?.help ? <Panels alone={item.look.alone} /> : null}
+            {item.look?.backed ? <Covers /> : item.look?.help ? asked ? <Panels alone={item.look.alone} /> : <Patches alone={item.look.alone} /> : null}
           </div>
         );
       })}

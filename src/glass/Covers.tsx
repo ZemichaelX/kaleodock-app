@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { drawCovers, LAYER } from "./cover";
-import { drawPanels } from "./panel";
-import { drawPatches, PATCHES } from "./patch";
+import { drawPanels, drawPill } from "./panel";
+import { drawPatches, PANELS, PATCHES } from "./patch";
 import type { Line } from "./patch";
 
 /** The covers of the widget it stands in (cover.ts). */
@@ -10,6 +10,7 @@ export function Covers() {
 }
 
 const NONE: readonly Line[] = [];
+const CRISP = `${PATCHES} ${PANELS}`;
 
 /** What `draw` puts behind a surface's texts, and nothing for the lines `alone`. */
 function useDrawn(draw: (surface: HTMLElement, layer: HTMLElement, alone: readonly Line[]) => void, alone: readonly Line[]) {
@@ -28,9 +29,14 @@ export function Patches({ alone = NONE }: { alone?: readonly Line[] | undefined 
   return <Layer name={PATCHES} drawn={useDrawn(drawPatches, alone)} />;
 }
 
-/** The crisp panels behind the blocks of texts of the widget it stands in (panel.ts): none for a block all `alone`. */
+/** The crisp panels behind the blocks of texts of the surface it stands in (panel.ts): none for a block all `alone`. */
 export function Panels({ alone = NONE }: { alone?: readonly Line[] | undefined }) {
-  return <Layer name={PATCHES} drawn={useDrawn(drawPanels, alone)} />;
+  return <Layer name={CRISP} drawn={useDrawn(drawPanels, alone)} />;
+}
+
+/** The one crisp panel of the closed Island, or of a half of it. */
+export function PillPanel() {
+  return <Layer name={CRISP} drawn={drawPill} />;
 }
 
 /**

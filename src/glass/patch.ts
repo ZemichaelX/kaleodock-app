@@ -41,6 +41,8 @@ const EVEN = 3;
 export const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
 /** The layer the patches are in. */
 export const PATCHES = "kd-patches";
+/** And what it is called too where they are crisp panels (panel.ts). */
+export const PANELS = "kd-panels";
 
 type Colour = readonly [number, number, number, number];
 

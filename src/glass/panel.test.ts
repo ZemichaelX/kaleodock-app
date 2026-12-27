@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { panels, panelsOf } from "./panel";
+import { drawPill, panels, panelsOf } from "./panel";
 import type { Ground, Piece } from "./panel";
 import { PATCHES } from "./patch";
 import type { Line } from "./patch";
@@ -51,7 +51,7 @@ describe("the panels behind a widget's texts (KD-484)", () => {
   });
 
   it("never reach over the widget's rim", () => {
-    expect(sides([text([10, 9, 340, 160])])).toEqual([[7, 7, 337, 157]]);
+    expect(sides([text([10, 10, 334, 154])])).toEqual([[4, 4, 340, 160]]);
   });
 
   it("have none where every text of the block reads, and one under all of it where one doesn't", () => {
@@ -62,13 +62,33 @@ describe("the panels behind a widget's texts (KD-484)", () => {
 
   it("stay beside a well and never go under it", () => {
     const [panel] = sides([text([30, 30, 120, 42])], [well([130, 10, 300, 80])]);
-    expect(panel).toEqual([20, 22, 126, 50]);
+    expect(panel).toEqual([20, 22, 127, 50]);
     // Two texts with a well between them are no block.
-    expect(sides([text([30, 30, 120, 42]), text([30, 60, 120, 72])], [well([20, 46, 330, 56])])).toHaveLength(2);
+    expect(sides([text([30, 30, 120, 42]), text([30, 70, 120, 82])], [well([20, 54, 330, 58])])).toHaveLength(2);
   });
 
-  it("end where the well beside them does", () => {
-    expect(sides([text([30, 30, 120, 42])], [well([126, 20, 300, 80], { well: true })])).toEqual([[20, 20, 123, 80]]);
+  it("take in the well they are a pair with, as in Holidays", () => {
+    expect(sides([text([30, 30, 120, 42])], [well([126, 20, 300, 80], { well: true })])).toEqual([[20, 12, 310, 88]]);
+  });
+
+  it("take in what is too near for air above the letters, as in Convert", () => {
+    expect(sides([text([30, 88, 120, 98])], [well([20, 20, 320, 80])])).toEqual([[10, 12, 330, 106]]);
+    // With room for it they stand below the well.
+    expect(sides([text([30, 92, 120, 102])], [well([20, 20, 320, 80])])).toEqual([[20, 84, 130, 110]]);
+  });
+
+  it("have as much air above as below, whatever is near on one side", () => {
+    for (const top of [88, 90, 92, 96, 110]) {
+      const [[, above = 0, , below = 0] = []] = sides([text([30, top, 120, top + 10])], [well([20, 20, 320, 80])]);
+      const from = above < 80 ? 20 : top;
+      expect(from - above).toBeCloseTo(below - top - 10);
+      expect(from - above).toBeGreaterThanOrEqual(6.5);
+    }
+  });
+
+  it("end on one line under each other where they nearly do", () => {
+    const [upper = [], lower = []] = sides([text([30, 20, 120, 32]), text([36, 110, 126, 122])]);
+    expect([upper[0], upper[2]]).toEqual([lower[0], lower[2]]);
   });
 
   it("are round under a ring, with what is in it", () => {
@@ -77,22 +97,30 @@ describe("the panels behind a widget's texts (KD-484)", () => {
     expect(more).toEqual([]);
   });
 
-  it("hold the names under a row of pictures together, also where one has two lines", () => {
+  it("hold a row of pictures and the names under it, also where one has two lines", () => {
     const pictures = [well([20, 40, 92, 108]), well([100, 40, 172, 108]), well([180, 40, 252, 108])];
     const names = [text([20, 114, 68, 126]), text([100, 114, 130, 126]), text([100, 128, 142, 140]), text([180, 114, 248, 126])];
-    expect(sides(names, pictures)).toEqual([[10, 111, 258, 148]]);
+    expect(sides(names, pictures)).toEqual([[10, 32, 262, 148]]);
   });
 
   it("are less round where a corner would take from a letter", () => {
-    const [panel] = panels([text([30, 30, 120, 42])], [well([10, 10, 24, 80]), well([10, 0, 200, 26])], 344, 164);
-    // 3 px beside the letters and 2 px above them.
-    expect(panel).toMatchObject({ left: 27, top: 28 });
-    expect(panel?.radius).toBeCloseTo(5 + Math.sqrt(12));
+    const [panel] = panels([text([5, 30, 120, 42])], [], 344, 164);
+    // 1 px beside the letters, at the widget's rim, and 8 px above them.
+    expect(panel).toMatchObject({ left: 4, top: 22, radius: 13 });
   });
 
   it("have a gap between two of them", () => {
     const [upper = [], lower = []] = sides([text([30, 20, 120, 32]), text([30, 70, 200, 82])]);
-    expect(Number(lower[1]) - Number(upper[3])).toBeGreaterThanOrEqual(4);
+    expect(Number(lower[1]) - Number(upper[3])).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("the closed Island's panel", () => {
+  it("is as round as the pill and as far in on every side", () => {
+    const [pill, layer] = [document.createElement("div"), document.createElement("span")];
+    drawPill(pill, layer);
+    const { left, top, width, height, borderRadius } = (layer.firstElementChild as HTMLElement).style;
+    expect({ left, top, width, height, borderRadius }).toEqual({ left: "4px", top: "4px", width: "336px", height: "156px", borderRadius: "78px" });
   });
 });
 
@@ -108,7 +136,11 @@ describe("what a widget's panels are made of", () => {
   const words = (at: string, rest = "") => `<p style="font-size:16px;${rest}" data-at="${at}">Set your city</p>`;
 
   it("are the letters, from the widget's own corner", () => {
-    expect(drawn(words("130 80 220 96") + words("130 100 300 116"))).toEqual([[20, 22, 210, 74]]);
+    expect(drawn(words("130 80 220 96") + words("130 100 300 116"))).toEqual([[20, 23.8, 210, 74]]);
+  });
+
+  it("hold the mark before an event, which is drawn on its row, as in Calendar", () => {
+    expect(drawn(`<div class="kd-on-bar" data-at="119 80 300 96">${words("130 80 220 96")}</div>`)).toEqual([[9, 22, 210, 54]]);
   });
 
   it("leave out a block that reads on the glass alone, and what isn't seen", () => {
