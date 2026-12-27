@@ -2,7 +2,7 @@
 
 A launch rule since 26 December, 19:50, the owner's wish: **text must be readable on every background, in every case, for good.** No launch while a cell here is red or known from a drawing only.
 
-Nothing is filled in yet. The first version comes on 27 December with the overnight pictures, gaps shown openly.
+**First version, 27 December, from the evening build aae92bc8** (the look round's pictures, run 52002108797, measured by lane 3 from the screen). Most of it is still a gap. No cell is green yet, because each one also stands for glasses and tones nobody has measured. What is good so far is written beside it.
 
 ## What a cell says
 
@@ -29,8 +29,49 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-**Rows, every surface with text:** the dock, its tiles, the Island closed, hovered and open, every widget, menus, tooltips, toasts, Control Center, clock and calendar, hidden icons, search, Alt+Tab, the Edit panel, Settings, the license window, setup.
+**Measured so far:** Clear glass, the dock, its tiles, the closed Island and the small texts of the widgets on the wallpapers of seven Scenes. Prism, Frost and Solid: not measured anywhere, a gap in every row.
 
-**Columns, what lies behind:** a light, a dark, a busy and a half light half dark wallpaper; icon names; a light, a dark and a mixed window.
+| Surface | Light wallpaper | Dark wallpaper | Busy | Half light, half dark | Icon names behind | Light window | Dark window | Mixed window |
+|---|---|---|---|---|---|---|---|---|
+| **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-479, KD-499: words run through | **red**, KD-479, KD-499 | gap |
+| **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | gap. The app asks only 3 of a text's two ends there | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
+| **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | gap |
+| **Island, hovered** | gap | gap | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
+| **Island, open** | **red**, KD-485 (waiting tile), KD-502 (song on its way out) | **red**, KD-485, KD-502 | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
+| **Widgets** | **red**, KD-484: 2.01 with the tone picked against the wallpaper; matching 5.87 or more | **red**, KD-484: 2.60; matching 5.87 or more | gap | gap | gap. Clear 14.5 or more with their cover | not possible | not possible | not possible |
+| **Menus** | gap | gap | gap | gap | not judged, no blur there: a name stood out by 1.9 | not judged | not judged | gap |
+| **Tooltips, toasts** | gap | gap | gap | gap | gap | gap | gap | gap |
+| **Control Center** | **red**, KD-501 (waiting tile, 2.0 to 2.8 reckoned) | **red**, KD-501 (2.7 to 4.1 reckoned) | gap | gap | not judged | not judged | not judged | gap |
+| **Clock and calendar, hidden icons, search** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
+| **Alt+Tab, Edit panel** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
+| **Settings, license window, setup** | not judged. Settings' lowest is 4.52 by the app's own value, KD-449 | the same | gap | gap | gap | gap | gap | gap |
 
-**A second table, after each event:** Scene change, wallpaper change from inside and from outside, a window comes or goes behind it, hide and reveal, Win+D, restart.
+"Not judged" means that the test machine has no blur, so only a real PC can say. It blocks the launch like a gap. KD-501 and KD-502 are worked out from the colours, not measured.
+
+## After each event
+
+| Event | Dock | Island, closed | Widgets |
+|---|---|---|---|
+| Scene change | gap | gap | gap |
+| Wallpaper changed from inside | **red** in a tone picked by hand, KD-484: arrow 2.25 to 2.36 | gap | **red** in a tone picked by hand, KD-484 |
+| Wallpaper changed from outside | gap | gap | gap |
+| A window comes or goes behind it | **red**, KD-479 | **red**, KD-496 | not possible |
+| Hide and reveal | gap. The same red as at the start | does not hide | does not hide |
+| Win+D | gap | gap | gap |
+| Restart | gap | gap | gap |
+
+## What closes the red cells
+
+| Number | Where the mend is |
+|---|---|
+| KD-479, KD-499 | #499, build B |
+| KD-484 | Lane 4, on top of #499, build B if it's ready in time |
+| KD-496 | #493 and #495, build B |
+| KD-485, KD-497 | #497 and #498, the build after B |
+| KD-501, KD-502 | Lane 4, the build after B |
+
+## What closes the gaps
+
+1. Build B's look round, with lane 3's `states.py` and `signs.py`: the dock, the closed Island and the widgets again, with the three states of KD-484 and their twins on Auto.
+2. One night with the whole table, about 1,780 pictures by lane 3's estimate: the four glasses, the busy and the half light half dark wallpaper, everything that opens, and every event.
+3. The owner's PC, for all that blurs: menus, tooltips, previews, Control Center, calendar, hidden icons, search, Alt+Tab, the Edit panel, Settings, the license window and setup.
