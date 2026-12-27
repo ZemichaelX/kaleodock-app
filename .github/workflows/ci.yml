@@ -403,7 +403,7 @@ jobs:
   safety:
     name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
     needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -987,7 +987,7 @@ jobs:
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
     needs: windows
-    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    if: ${{ !inputs.design_only && !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1091,7 +1091,7 @@ jobs:
     # (widgets-on-desktop.ps1).
     name: The widgets stay on the desktop when Windows shows it (Win+D)
     needs: windows
-    if: ${{ !inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
+    if: ${{ !inputs.design_only && !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -1843,7 +1843,7 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true' }}
+    if: ${{ !inputs.design_only && !inputs.build_only && needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
