@@ -33,9 +33,12 @@ fn least(style: GlassStyle, grey: u8, on: &Surface, look: TextLook, inked: bool)
         .filter(|text| !text.mark && !text.in_colour(look.tone))
         .map(|text| text.in_tone(look.tone))
         .filter(|pair| !pair.has_ground())
-        .map(|pair| match inked {
-            true => pair.in_full_ink(look.tone),
-            false => pair,
+        .map(|pair| {
+            if inked {
+                pair.in_full_ink(look.tone)
+            } else {
+                pair
+            }
         })
         .map(|pair| contrast(pair, glass))
         .fold(f64::INFINITY, f64::min)
