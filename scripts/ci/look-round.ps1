@@ -73,7 +73,9 @@ param(
     # Only Chill in Dark, all of its steps: a try of the round itself.
     [switch]$OneState,
     # Only the pointer's jumps from Start to an app without a window (KD-517).
-    [switch]$NameJumps
+    [switch]$NameJumps,
+    # Only the colours of the patches over a window (KD-520).
+    [switch]$PatchColours
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -763,7 +765,9 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         }
         foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
         Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
+        Test-PatchColour 'as it came in'
         Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
+        Test-PatchColour 'as it came in'
         Step 'both-closed' { Hide-Dock; Close-Words; Start-Sleep -Seconds 1; Show-Dock }
         Test-SameBar $Name
         Step 'win-d' { Hide-Dock; Send-WinD; Start-Sleep -Seconds 2; Show-Dock }
@@ -836,6 +840,71 @@ function Get-Bytes([string]$Name, $Part) {
         $picture.UnlockBits($lock)
         return , $bytes
     } finally { $picture.Dispose() }
+}
+# KD-520: over a window the patches behind the bare signs have the bar's own
+# colour: 0 to 3 of 255 off in 48 pictures, 19 and 68 in the faulty ones,
+# where the pointer was among the icons on the left.
+function Test-PatchColour([string]$Pointer) {
+    $name = $script:lastStep
+    if (-not $name) { Write-NotJudged "$script:state, the patches' colours, ${Pointer}: their picture was not taken"; return }
+    try {
+        $glass = Get-DockGlassRect
+        # Below the icons, where the bar has only the window behind it.
+        $below = [Drawing.Rectangle]::new($glass.Left + 80, $glass.Bottom - [int](13 * $script:scale), $glass.Right - $glass.Left - 160, [int](8 * $script:scale))
+        $bar = [KaleoCi.Bars]::Ground((Get-Bytes $name $below))
+        $half = [int](12 * $script:scale)
+        foreach ($sign in @('search', '^Search$'), @('arrow', '^Show hidden icons$'), @('clock', '^\d{1,2}:\d{2}\b')) {
+            $at = Get-DockPoint $sign[1]
+            $patch = [KaleoCi.Bars]::Ground((Get-Bytes $name ([Drawing.Rectangle]::new($at[0] - $half, $at[1] - $half, 2 * $half, 2 * $half))))
+            $most = (0..2 | ForEach-Object { [Math]::Abs($patch[$_] - $bar[$_]) } | Measure-Object -Maximum).Maximum
+            $light = [KaleoCi.Bars]::Contrast($patch, $bar)
+            $line = "$name, ${Pointer}: the patch behind $($sign[0]) is $($patch -join ','), the bar $($bar -join ','): $most of 255 apart (limit 8), $([Math]::Round($light, 2)) to 1 (limit 1.1)"
+            if ($most -le 8 -and $light -le 1.1) { Write-Host "  PATCH $line" } else { Write-Wrong "PATCH $line (KD-520)" }
+        }
+    } catch { Write-NotJudged "$name, the patches' colours, ${Pointer}: $_ (KD-520)" }
+}
+# KD-520 in every tone, over a light and a dark page, with the pointer on the
+# first, a middle and the last icon and then on the clock.
+function Test-PatchColours {
+    foreach ($tone in 'dark', 'light', 'auto') {
+        $script:state = "patch-colours-$tone"
+        $script:step = 0
+        try {
+            Set-StartSettings $tone
+            $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
+            Start-State 'chill'
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            foreach ($page in @('light', '#FAFAF8', '#1C1C20'), @('dark', '#18181C', '#ECECF0')) {
+                try {
+                    Hide-Dock
+                    Show-Dock
+                    $start = Get-DockPoint '^Start$'
+                    Send-PointerTo $start[0] $start[1]
+                    Start-Sleep -Milliseconds 700
+                    Open-Words $page[1] $page[2] "Fieldnote in $($page[0])"
+                    Start-Sleep -Milliseconds 700
+                    if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
+                    foreach ($on in 'the first icon', 'a middle icon', 'the last icon', 'the clock') {
+                        if ($on -ne 'the first icon') {
+                            $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+                            $apps = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match ', (\d+ windows?|not running)\b' -and $_.Current.BoundingRectangle.Width -gt 0 } | Sort-Object { $_.Current.BoundingRectangle.Left })
+                            if ($apps.Count -lt 3) { throw "only $($apps.Count) apps in the dock" }
+                            $to = if ($on -eq 'the clock') { Get-DockPoint '^\d{1,2}:\d{2}\b' } else {
+                                $r = $apps[$(if ($on -eq 'the last icon') { -1 } else { [int][Math]::Floor($apps.Count / 2) })].Current.BoundingRectangle
+                                @([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))
+                            }
+                            Send-PointerTo $to[0] $to[1]
+                        }
+                        # Read again within a second or so of the pointer's move.
+                        Step "$($page[0])-page-$($on -replace ' ', '-')" { Start-Sleep -Milliseconds 2500 }
+                        Test-PatchColour "the pointer on $on"
+                    }
+                } catch { Write-NotJudged "${script:state}, over a $($page[0]) page: $_ (KD-520)" }
+                finally { Close-Words; Send-PointerAside }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-520)" }
+        finally { Reset-Dock }
+    }
 }
 function Get-BarsApart([string]$One, [string]$Settled) {
     $glass = Get-DockGlassRect
@@ -939,9 +1008,13 @@ function Test-NameAfterWindow([string]$Tone) {
         if ($Tone -eq 'dark') { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' } else { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' }
         Start-Sleep -Milliseconds 700
         if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
+        # The colours behind the signs are read again within a second or so.
+        Step 'pointer-on-start-over-the-window' { Start-Sleep -Milliseconds 1200 }
+        Test-PatchColour 'the pointer on Start'
         $since = Get-LogLength
         $came = & $name $to
-        Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 400 }
+        Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 1200 }
+        Test-PatchColour 'the pointer on an app'
         if ($came) { Write-Host "  NAME ${script:state}: the name of an app without a window comes after a window came behind the dock" }
         else {
             Write-Wrong "${script:state}: no name within 4 s at an app without a window, after a window came behind the dock (KD-517)"
@@ -950,6 +1023,12 @@ function Test-NameAfterWindow([string]$Tone) {
             Write-Host "    then at Search: $(if ($search) { 'its name comes' } else { 'none' }); at the app once more: $(if ($again) { 'its name comes' } else { 'none' })"
             (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|preview|menu' } | Select-Object -First 30 | ForEach-Object { Write-Host "    $("$_".Trim())" }
         }
+        # And does it come right again once the pointer has left the icons?
+        # On the clock it stays on the dock.
+        $away = Get-DockPoint '^\d{1,2}:\d{2}\b'
+        Send-PointerTo $away[0] $away[1]
+        Step 'pointer-on-the-clock-over-the-window' { Start-Sleep -Milliseconds 2500 }
+        Test-PatchColour 'the pointer on the clock, 2.5 s later'
     } catch { Write-NotJudged "$script:state, a name after a window came: $_ (KD-517)" }
     finally { Close-Words; Send-PointerAside }
 }
@@ -979,6 +1058,7 @@ function Test-NameJumps {
         Write-Host "  JUMP ${What}: to x $X; the app stood $before, and stands $(& $place) now; 'left an app' $lines times; $(if ($came) { "its name after $ms ms" } else { "no name while the pointer lay still for $ms ms" })"
         (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|previews' } | Select-Object -First 12 | ForEach-Object { Write-Host "    $("$_".Trim())" }
         Step ($What -replace '[ ,]+', '-') { }
+        if ($What -match '\d window') { Test-PatchColour $What }
     }
     $start = {
         Hide-Dock
@@ -2396,7 +2476,9 @@ try {
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     if (-not ($PatchStarts -or $SceneTones -or $EditDock -or $Starts)) { Set-SecondKeyboard }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($NameJumps) {
+    if ($PatchColours) {
+        Test-PatchColours
+    } elseif ($NameJumps) {
         Test-NameJumps
     } elseif ($OneState) {
         Set-StartSettings 'dark'

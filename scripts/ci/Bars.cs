@@ -57,6 +57,28 @@ namespace KaleoCi
             return new[] { count, far, first, last };
         }
 
+        /// <summary>How far two colours (red, green, blue) are apart in light: 1 is none.</summary>
+        public static double Contrast(int[] one, int[] other)
+        {
+            Func<int[], double> light = c => 0.2126 * Linear((byte)c[0]) + 0.7152 * Linear((byte)c[1]) + 0.0722 * Linear((byte)c[2]);
+            double a = light(one), b = light(other);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+
+        /// <summary>The middle red, green and blue: the ground, whatever little stands on it.</summary>
+        public static int[] Ground(byte[] picture)
+        {
+            var middle = new int[3];
+            for (int part = 0; part < 3; part++)
+            {
+                var all = new byte[picture.Length / 4];
+                for (int i = 0; i < all.Length; i++) all[i] = picture[i * 4 + 2 - part];
+                Array.Sort(all);
+                middle[part] = all[all.Length / 2];
+            }
+            return middle;
+        }
+
         /// <summary>
         /// How a sign or a text stands out from what is right around its
         /// strokes, 2 to 5 pixels off: the middle of that, and its worst
