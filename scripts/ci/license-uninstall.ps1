@@ -26,7 +26,12 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    # Run-only (first-install-red.ps1): the KD-584 cases alone, and with
+    # -TellAgain the fault that they are there for, staged: before each start
+    # that has to leave it off, the PC looks like a first install again.
+    [switch]$FirstInstallOnly,
+    [switch]$TellAgain
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -155,6 +160,10 @@ function Set-StartOff([string]$Where) {
 # Starts the dock, leaves it time to make an entry it must not make, and
 # quits it. Returns whether Windows starts it then.
 function Test-OnAfterAStart {
+    if ($TellAgain) {
+        New-Item -ItemType File -Force -Path (Join-Path $script:DataDir 'first-install') | Out-Null
+        Remove-ItemProperty -Path $approvedKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue
+    }
     $run = Start-Dock $script:dock
     Start-Sleep -Seconds 5
     $on = Test-StartIsOn
@@ -191,6 +200,7 @@ try {
     $env:KALEO_BENCH_LICENSE_PUBLIC_KEY = $api.publicKey
     Install-Bench
 
+    if (-not $FirstInstallOnly) {
     Write-Host '== --release-license with no key'
     Set-Mode 'ok'
     Write-State @{ trialStartedMs = (Get-Started 1) }
@@ -399,6 +409,8 @@ try {
     Start-Process -FilePath $script:dock -ArgumentList '--quit' -Wait -NoNewWindow
     $run = $null
     Wait-Until -TimeoutMs 15000 -What 'the last copy ended' -Condition { -not (Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue) } | Out-Null
+
+    }
 
     Write-Host '== a first install starts with Windows (KD-584)'
     Set-Mode 'ok'
