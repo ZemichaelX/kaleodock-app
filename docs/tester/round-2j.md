@@ -2170,3 +2170,9 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-529** is worse than written at 10:35: the tray letter is under 4.5 in 12 of the 14 cells with a tone against the wallpaper, 2.3 to 3.8. On Auto it reads, 7.6 and more.
 - Language and letter are cut out of the pictures by hand, no run has judged them.
 - The measure got easier to satisfy, so it has to be red again on the stopped build's pictures and on KD-524's before it may pass anything.
+
+**10:45: the widgets on the next PC build (161022103471): 3 of 13 cases red, all KD-482,** a widget flashes over a window for a moment as windows come back (Win+M 1 of 2 and 1 of 8 rounds, the dock's Show desktop 1 of 2). On the test build it was 6 of 8 rounds. Known, mend in this evening's build. KD-528 was not seen in this run. Win+comma NOT JUDGED, known.
+
+**10:45: lane 2's picked-tone branch (3700e9ef) read.** KD-530, Start's smudge: right by the code. KD-533: right in kind but too little, the input language would still have about 4.1. Sent back.
+
+**10:45: this evening's branch, lane-4/build-28 at ded69b61, looked at.** The merges are the ones I read, except #494 and #511, which have newer heads; the panels (#506), #510, #513, #514 and the test switch are still missing. Asked of lane 4, also a check of the dock and the Island over Settings on Auto, which nothing measures yet.
