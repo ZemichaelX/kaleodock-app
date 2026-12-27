@@ -3945,8 +3945,11 @@ function Test-MixedWindow {
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $high = [KaleoCi.Native]::GetSystemMetrics(1)
     $judged = 0
-    foreach ($tone in 'auto', 'dark', 'light') {
-        $script:state = "mixed-window-$tone"
+    # The song alone has its title and artist; beside a timer only its bars.
+    # The timer runs on from one start to the next, so the song comes first.
+    foreach ($case in @(foreach ($what in 'song', 'timer') { foreach ($tone in 'auto', 'dark', 'light') { , @($what, $tone) } })) {
+        $what, $tone = $case
+        $script:state = "mixed-window-$what-$tone"
         Write-Host "::group::$script:state"
         try {
             Set-StartSettings $tone
@@ -3955,13 +3958,14 @@ function Test-MixedWindow {
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Start-LookDock
             Start-Sleep -Seconds 4
-            # The Focus timer runs, so the Island shows its one line of time
-            # beside the song's two lines.
-            $tile = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match '^Focus' } | Select-Object -First 1
-            if (-not $tile) { throw 'the dock tells of no Focus timer' }
-            if ($tile.Current.Name -notmatch 'Pause$') {
-                $r = $tile.Current.BoundingRectangle
-                Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+            if ($what -eq 'timer') {
+                # The Focus timer in the dock, pressed.
+                $tile = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match '^Focus' } | Select-Object -First 1
+                if (-not $tile) { throw 'the dock tells of no Focus timer' }
+                if ($tile.Current.Name -notmatch 'Pause$') {
+                    $r = $tile.Current.BoundingRectangle
+                    Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+                }
             }
             Send-PointerAside
             Start-Sleep -Seconds 5
