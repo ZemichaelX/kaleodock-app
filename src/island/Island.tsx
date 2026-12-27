@@ -11,7 +11,7 @@ import {
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
-import { Covers } from "../glass/Covers";
+import { Covers, Patches } from "../glass/Covers";
 import type { IslandGlass, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
@@ -2121,7 +2121,11 @@ export function Island({
   // Where a desktop icon lies behind it, its texts cover the icon's name
   // (KD-462): closed as it lies behind the pill, open as behind the rest.
   const behind = (at: Level) => (at === "compact" || at === "split" ? look?.backed : look?.backedOpen) === true;
-  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : {});
+  // And where the bare desktop calls for more than its glass may have, each
+  // text has the rest right behind it (KD-484).
+  const helped = (look?.help ?? 0) > 0;
+  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : helped ? { "data-patched": "" } : {});
+  const beneath = (at: Level) => (behind(at) ? <Covers /> : helped ? <Patches /> : null);
   return (
     <div
       className="island"
@@ -2164,7 +2168,7 @@ export function Island({
               }}
             >
               <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
-              {behind("split") ? <Covers /> : null}
+              {beneath("split")}
             </div>
           ),
         )}
@@ -2243,7 +2247,7 @@ export function Island({
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
-                        {behind(each) ? <Covers /> : null}
+                        {beneath(each)}
                       </div>
                     ),
                   ),
@@ -2273,7 +2277,7 @@ export function Island({
                       actions={actions}
                     />
                   </Guarded>
-                  {behind("panel") ? <Covers /> : null}
+                  {beneath("panel")}
                 </div>
               </div>
             </div>
