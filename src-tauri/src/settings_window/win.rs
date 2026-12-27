@@ -9,6 +9,7 @@ use std::sync::{Mutex, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::first_install;
 use kaleo_core::page_scale;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{autostart, monitor, popup, theme, watch};
@@ -198,6 +199,10 @@ pub fn change(app: &AppHandle, change: SettingChange) {
         SettingChange::Glass(style) => crate::glass::choose_style(app, style.into()),
         SettingChange::Tone(tone) => crate::glass::choose_tone(app, tone.into()),
         SettingChange::StartWithWindows(on) => {
+            // The user's own choice: no first install makes it any more.
+            if let Err(err) = first_install::decided(&taskbar_guard::paths::data_dir()) {
+                warn!(%err, "settings window: a first install is still marked");
+            }
             if let Err(err) = autostart::set(on) {
                 warn!(%err, on, "settings window: starting with Windows not changed");
             }

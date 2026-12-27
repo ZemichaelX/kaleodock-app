@@ -1917,6 +1917,7 @@ its first page says so. The "Also remove my settings" checkbox there (or
 | What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
 | The license key | Kept, and the start after a reinstall takes the PC's spot back |
 | Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
+| Start with Windows, first time | A first install turns it on once, when its dock has drawn for the first time (KD-584, `crates/core/src/first_install.rs`). The empty file `first-install`, made before the first settings and never beside any that are there, says that it is still to do; it goes before the entry is made, or when the user uses the switch. So an update and a reinstall that kept the settings never turn it on, and "Also remove my settings" makes the next install a first one. An entry Windows' Startup page has turned off is never touched |
 | Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
 | Accounts connected in widgets, and the calendar's secret link (KD-296) | Go, from Windows Credential Manager and from `calendar.json`; the uninstaller says so. If another program holds that file it is emptied, or marked with `calendar.removed` as the app does it |
 
@@ -2057,6 +2058,14 @@ itself (`STILL_ON` in `LicenseWindow.tsx`).
 **The days left are the hours left, rounded up** (KD-288): 7 at the start. In
 the last 24 hours the time stands in their place, "Ends today at 18:40". The
 reminder comes with 48 hours left and once more with 24.
+
+**At sign-in (KD-584).** Started by Windows (`--at-sign-in`) with the trial
+over and never a key here, the license window opens once. `endShown` in
+`license.json` keeps that it was on screen, from whatever start. After that
+such a start shows nothing: it puts back what an ended copy may have left
+(the taskbar, a wallpaper) and quits (`license::Start::Quiet`). A start by
+hand meanwhile opens the window and it stays. With a key, or after one,
+every start is as above.
 
 **Clock.** The trial and the token are judged by the latest time this PC has
 seen, so days that passed don't come back. A clock that is held back does

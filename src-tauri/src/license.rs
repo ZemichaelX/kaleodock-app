@@ -425,11 +425,14 @@ pub fn gated() -> bool {
 /// it ends the trial on time and checks the key daily; with the dock held
 /// back for a saved key, it checks that key until the site answers. With
 /// the dock off, or with license files that can't be read, the license
-/// window opens. Returns whether the dock stays off.
-pub fn start(app: &AppHandle) -> bool {
+/// window opens, but not at every sign-in ([`Start::Quiet`]).
+pub fn start(app: &AppHandle) -> Start {
     let _ = APP.set(app.clone());
     let gated = gated();
-    if gated || seen(|state| state.unread.is_some()).unwrap_or(false) {
+    let unread = seen(|state| state.unread.is_some()).unwrap_or(false);
+    let at_sign_in = kaleo_core::starting::at_sign_in(std::env::args());
+    let quiet = !unread && seen(|state| state.held.ends_quietly(at_sign_in)).unwrap_or(false);
+    if (gated || unread) && !quiet {
         open(app);
     }
     match std::thread::Builder::new()
@@ -441,7 +444,35 @@ pub fn start(app: &AppHandle) -> bool {
         }
         Err(err) => warn!(%err, "license: no watcher thread"),
     }
-    gated
+    match (gated, quiet) {
+        (false, _) => Start::Dock,
+        (true, false) => Start::Window,
+        (true, true) => Start::Quiet,
+    }
+}
+
+/// How a start goes on ([`start`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Dock,
+    /// The dock stays off; the license window opens.
+    Window,
+    /// The dock stays off, and Windows started this copy after a trial whose
+    /// end the user has already read about: nothing shows, and it quits once
+    /// nothing is left to put back ([`end_quietly`]).
+    Quiet,
+}
+
+/// Quits a [`Start::Quiet`], unless the user started Kaleo Dock meanwhile:
+/// then the license window is there, and stays.
+pub fn end_quietly(app: &AppHandle) {
+    let handle = app.clone();
+    crate::surfaces::on_main_when_free(app, move || {
+        if handle.get_webview_window(LABEL).is_none() {
+            info!("license: the trial is over, as shown before; this start with Windows ends");
+            crate::quit(&handle);
+        }
+    });
 }
 
 /// The dock menu's entry: the key while the trial runs, else the license.
@@ -1152,8 +1183,9 @@ pub fn sized(height: u32) {
         // the shape that lifts the veil. Made before the window was on
         // screen, the blur came out black on some PCs (KD-343).
         popup::veil(hwnd);
-        if let Err(err) = window.show() {
-            warn!(%err, "license: not shown");
+        match window.show() {
+            Ok(()) => note_shown(),
+            Err(err) => warn!(%err, "license: not shown"),
         }
         popup::settle();
     }
@@ -1163,6 +1195,23 @@ pub fn sized(height: u32) {
     crate::popup_blur::ask_window(app, hwnd, crate::popup_blur::LICENSE);
     if first {
         popup::take_foreground(hwnd);
+    }
+}
+
+/// The window is on screen: keeps that it has said that the trial is over.
+/// On a thread of its own, as a save can take a while.
+fn note_shown() {
+    let spawned = std::thread::Builder::new()
+        .name("license-shown".into())
+        .spawn(|| {
+            if let Some(mut state) = state()
+                && state.held.window_shown()
+            {
+                save(&mut state);
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "license: the next sign-in shows the window again");
     }
 }
 
