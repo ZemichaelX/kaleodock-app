@@ -2325,7 +2325,7 @@ impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
 }
 
 /// One widget on the desktop, at DIP from the work area's top-left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetView {
     pub id: u32,
@@ -2340,7 +2340,7 @@ pub struct WidgetView {
 
 /// How a widget is drawn where the wallpaper behind it calls for more than
 /// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetLook {
     pub dark: bool,
@@ -2355,6 +2355,11 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::names`).
     #[specta(optional)]
     pub backed: bool,
+    /// Its lines that read without that patch and get none: left, top, right
+    /// and bottom of each in the widget's own DIP. A line that isn't here,
+    /// or isn't known, has the patch.
+    #[specta(optional)]
+    pub alone: Vec<[i32; 4]>,
 }
 
 /// How the user's regional format counts the calendar.

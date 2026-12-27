@@ -139,9 +139,53 @@
   text-shadow: none;
 }
 
+/* Where the bare desktop calls for more than 30%, each text and sign of a
+   widget or the Island that needs it has a soft patch of the glass's own
+   colour right behind it (glass/patch.ts), in place of the shade above
+   (KD-484). A shade follows the letters, and a thin letter blurred is next to
+   nothing: beside a small text there was a quarter of the glass's colour at
+   most, whatever `--kd-help` asked for. The patch has all of it there, and
+   its blurred edge takes a hundredth and a sixth of it: that is on top.
+   scripts/help.mjs measures what arrives beside the letters. */
+[data-patched][data-patched] {
+  --kd-halo: none;
+
+  text-shadow: none;
+}
+
+/* A well has as much, so what is in it needs no patch: tokens.css has 42%. */
+[data-patched][data-tone="light"],
+[data-tone="light"] [data-patched] {
+  --kd-fill-well: rgb(from var(--kd-glass-guard) r g b / max(42%, calc(var(--kd-help) * 1.18 + 1%)));
+}
+
+[data-patched] :is(.kd-icon, .kd-on-logo, .kd-on-signal) {
+  --kd-halo-art: none;
+}
+
+.kd-patches {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  color: rgb(from var(--kd-glass-guard) r g b / 1);
+  opacity: calc(var(--kd-help) * 1.18 + 1%);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+/* A half of the split Island has nothing around it that cuts it off. */
+.island-content > .kd-patches {
+  clip-path: inset(0 round 22px);
+}
+
+.kd-patches > i {
+  position: absolute;
+  background: currentColor;
+}
+
 /* The covers of a widget or the Island (glass/cover.ts), over its glass and under all it
    draws. Two that lie on each other are no darker there. */
-:is(.kd-widget, .island-content)[data-backed] {
+:is(.kd-widget, .island-content):is([data-backed], [data-patched]) {
   isolation: isolate;
 }
 
