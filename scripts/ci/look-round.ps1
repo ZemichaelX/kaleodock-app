@@ -115,6 +115,8 @@ param(
     [switch]$GreyWords,
     # The same over Kaleo's own pictures, where lane 4 reckons them worst.
     [switch]$OwnWords,
+    # The widgets' words at the edge of a half and half wallpaper, at four places.
+    [switch]$EdgeWords,
     [switch]$NameRoom,
     [switch]$NameGrid,
     # #548, widgets over icons without boxes: the field you type in, a song
@@ -7242,6 +7244,40 @@ function Test-GreyWords {
         Test-WordsFourTimes 'auto' 'clear' $paper 4.3 'S,M'
     }
 }
+# The widgets on Auto with a half light, half dark wallpaper's edge through
+# them or beside them, each word at four places.
+function Test-EdgeWords {
+    $title = 'Kaleo Dock widgets'
+    Test-WordsFourTimes -Draw {
+        $script:state = "edge-words-$script:shift"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never'; foreach ($one in $settings.widgets.items) { $one.x += $script:shift } }
+            $edge = [int](($script:far + 82) * $script:scale)
+            Set-FlatPaper 'edge-words-first' '#F2F0EA' '#F2F0EA' 1
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            Start-LookDock
+            Start-Sleep -Seconds 3
+            foreach ($paper in @('widget-light-then-dark', '#F2F0EA', '#18181C', $edge), @('widget-dark-then-light', '#18181C', '#F2F0EA', $edge), @('dock-end-light-then-dark', '#F2F0EA', '#18181C', [int](1230 * $script:scale)), @('dock-end-dark-then-light', '#18181C', '#F2F0EA', [int](1230 * $script:scale))) {
+                $name = "edge-words-$($paper[0])-at-$script:shift"
+                try {
+                    Set-FlatPaper "edge-words-$($paper[0])" $paper[1] $paper[2] $paper[3]
+                    Send-PointerAside
+                    Start-Sleep -Seconds 4
+                    $faces = @(Get-Faces $title)
+                    Save-Picture $name
+                    Save-Without "$name-without" @($title)
+                    if (-not $faces.Count) { throw 'the widgets tell Windows of no text' }
+                    Write-Faces "$name, widgets" $faces $name "$name-without" -NoVerdict
+                } catch { Write-NotJudged "${name}: $_ (KD-582)" }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-582)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+}
 # KD-510: the widgets that lie worst on Kaleo's own pictures by lane 4's
 # reckoning, on Auto and Clear, each word at four places. Picture, kind, size
 # and place in Kaleo's own units on 1536 x 864, one at a time: they share the
@@ -8915,6 +8951,8 @@ try {
         Test-GreyWords
     } elseif ($OwnWords) {
         Test-WallWords
+    } elseif ($EdgeWords) {
+        Test-EdgeWords
     } elseif ($FrostWords) {
         Test-FrostWords
     } elseif ($WordPlaces) {
