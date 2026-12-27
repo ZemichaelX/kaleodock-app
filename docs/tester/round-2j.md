@@ -2570,3 +2570,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-563, red first on Windows** (52108510853, 289b4cc5): a patch over the bare wallpaper in all 8 cells with a window under one half, in 2 with large words and in all 4 with Settings; and the wrong colour beside Start and search, 1.62 and 1.92 where 1.3 is allowed, on Never and on Always. So the next build's green will mean something.
 - **KD-566:** 261 to 373 ms on 289b4cc5 (52109997340), 271 to 367 on 8f734e87 (52110018397), from the window as it stays to the first picture in which search, song, network and time read. Within the 500 ms, 4 of 4 on each.
 - KD-557's film runs on the old build first, as the "before" (52110334268).
+
+**15:47: KD-550 read** (lane-2/icons-first fe1ea472, on KD-561): the dock's own icons are read at the ordinary priority, and the dock comes with them, once they can be drawn, a second at most; Windows' taskbar is there until then. Right as read, for the 28th's head once lane 2's full check is green. Could make worse: the dock may come a little later on a slow PC; measured against the starts of today. Lane 2's full check on KD-563 is green.
