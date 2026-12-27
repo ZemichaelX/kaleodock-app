@@ -138,6 +138,11 @@
   background: none;
 }
 
+/* Over a window it has a patch as wide as the arrow's, and no box in it. */
+.mirror[data-backed] .mirror-blank {
+  background: none;
+}
+
 /* Between tiles of their own it stands on bare glass and keeps its square,
    made as the tiles are: its own is a tint of the ink in Dark, and takes from
    the letter (dock/patches.ts). */
