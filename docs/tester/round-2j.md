@@ -2597,3 +2597,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-569 (S4, after launch, not seen on Windows):** by reckoning a toast can come in the other tone than the desk too, over a bright spot in a dark wallpaper.
 
 **16:29: the second build's own Checks job read** (161134842911): red with the 16 known air lines of KD-547 and nothing else. Its tests on Windows are green; the bench build runs, the installer comes after it. **KD-568:** its wired test has not run anywhere yet, since the draft's Windows build was skipped. It has to show green in the 28th's build, by name: alt_tab_on_auto_has_the_desks_tone_whatever_is_behind_it.
+
+**16:36: two checks red first, and one check at fault (lane 3).**
+- The moving hand (KD-520, KD-555) is red 6 of 6 on an old build with the fault (52113115264), so its green 6 of 6 on 52100548116 counts. Ten starts for the patches are red there too (52113136903); for KD-514, the black patches, the red stays the older run's.
+- **The check of the first texts (START TEXTS) could be red for one picture right at the change of bars,** while the text still lay over Windows' fading bar. That touches KD-560 (4 of 10) and KD-561 (1 of 3) on the first build: both are judged again with the mended check before a green on the new build may count.
