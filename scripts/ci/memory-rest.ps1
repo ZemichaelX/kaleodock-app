@@ -24,6 +24,10 @@
 # lays over names behind a widget's words is the second one's share. It says after the last reading, too, what the pointer on the dock and
 # away again gives back: that much was only not trimmed, not held.
 #
+# The surfaces are glass, as on the owner's PC: without a graphics card Kaleo
+# makes them solid, and then nothing it lays behind words is there to be read.
+# KALEO_BLUR=off keeps the glass and leaves Windows' blur alone out.
+#
 # About 35 minutes a case. No graphics card here.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -127,18 +131,22 @@ function Get-WidgetsOverNames([long]$Since) {
     $said = [regex]::Matches((Read-LogSince $Since), 'desktop icons: asked where they are.*\bwidgets=(\d+)') | Select-Object -Last 1
     if ($said) { [int]$said.Groups[1].Value }
 }
-# With the dock running, so Explorer tells it and it says what it found.
+# With the dock running, so Explorer tells it and it says what it found. A
+# build that looks for names has the words in its program: it has to say them.
 function Confirm-Names([long]$Since, [bool]$Names) {
-    if ($Names) {
-        $from = Get-LogLength
-        Set-DeskFiles $true
-        if ((Read-LogSince $Since) -match 'desktop icons: ') {
-            Wait-Until -TimeoutMs 30000 -What 'a name behind a widget''s words' -Condition { (Get-WidgetsOverNames $from) -ge 1 } | Out-Null
-        } else { Start-Sleep -Seconds 10 }
+    $looks = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dock)).Contains('desktop icons: asked where they are')
+    $from = if ($Names) { Get-LogLength } else { $Since }
+    if ($Names) { Set-DeskFiles $true }
+    if (-not $looks) {
+        Start-Sleep -Seconds 10
+        Write-Host 'KALEO_REST_NAMES this build does not look for names'
+        return
     }
-    $over = Get-WidgetsOverNames $Since
-    if (-not $Names -and $over) { throw "$over widgets have a name behind them on the empty desk" }
-    Write-Host "KALEO_REST_NAMES widgets with a name behind their words: $(if ($null -eq $over) { 'this build does not look for them' } else { $over })"
+    Wait-Until -TimeoutMs 30000 -What "$(if ($Names) { 'a name' } else { 'no name' }) behind a widget's words" -Condition {
+        $over = Get-WidgetsOverNames $from
+        $null -ne $over -and $Names -eq ($over -ge 1)
+    } | Out-Null
+    Write-Host "KALEO_REST_NAMES widgets with a name behind their words: $(Get-WidgetsOverNames $from)"
 }
 
 # Every process now, the largest first, as one line.
@@ -175,6 +183,9 @@ function Read-Case($Case) {
             $waiting = Get-WaitingWidgets
             if ($waiting) { throw "$waiting of the $count widgets wait for room and aren't drawn" }
         }
+        if ((Read-LogSince $offset) -match 'surfaces solid') { throw 'the surfaces are solid here, not glass' }
+        # What the runner's own windows cover isn't drawn.
+        (New-Object -ComObject Shell.Application).MinimizeAll()
         if ($LikeOwner) { Confirm-Names $offset $Case.Names }
         Use-Dock
         if ($Case.Timer) { Use-FocusTimer }
@@ -241,7 +252,11 @@ Start-Sleep -Seconds 2
 $settingsWere = Get-Content $settingsFile -Raw
 $screenWas = Get-DisplayResolution
 $zoneWas = "$(tzutil /g)".Trim()
+$personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$transparencyWas = (Get-ItemProperty -Path $personalize -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency
+$env:KALEO_BLUR = 'off'
 try {
+    Set-ItemProperty -Path $personalize -Name EnableTransparency -Value 1 -Type DWord
     [void](Set-DisplayResolution $Width $Height)
     $screen = Get-DisplayResolution
     # As in measure.ps1: the runner's own zone names no city for Weather.
@@ -255,6 +270,9 @@ try {
         }
     }
 } finally {
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    if ($null -eq $transparencyWas) { Remove-ItemProperty -Path $personalize -Name EnableTransparency -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty -Path $personalize -Name EnableTransparency -Value ([int]$transparencyWas) -Type DWord }
     tzutil /s $zoneWas
     Set-Content -Path $settingsFile -Value $settingsWere -Encoding utf8NoBOM -NoNewline
     [void](Set-DisplayResolution $screenWas.Width $screenWas.Height)
