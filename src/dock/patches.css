@@ -133,10 +133,18 @@
 }
 
 /* The square of an app's icon without a picture would be a second box in the
-   tray's tile. Its letter reads there as the clock does. Between tiles of
-   their own it stands on bare glass and keeps it (dock/patches.ts). */
+   tray's tile. Its letter reads there as the clock does. */
 .dock:has(> .dock-patches[data-tray]) .mirror-blank {
   background: none;
+}
+
+/* Between tiles of their own it stands on bare glass and keeps its square,
+   made as the tiles are: its own is a tint of the ink in Dark, and takes from
+   the letter (dock/patches.ts). */
+.dock:has(> .dock-patches[data-letters]) .mirror-blank {
+  background: linear-gradient(var(--kd-patch-dense) 0 0), var(--kd-glass-style);
+
+  --kd-patch-dense: rgb(from var(--kd-glass-guard) r g b / var(--kd-patch-share));
 }
 
 /* Its tile is there and lies over this. */

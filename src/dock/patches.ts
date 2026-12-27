@@ -209,6 +209,7 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
     if (!view) {
       layer.removeAttribute("data-tray");
+      layer.removeAttribute("data-letters");
       tiles = [];
       return [];
     }
@@ -218,10 +219,10 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     // own on the bare glass.
     const mirrors = glass.querySelector<HTMLElement>(".mirrors");
     const icons = mirrors && placeIn(glass, mirrors);
-    layer.toggleAttribute(
-      "data-tray",
-      places.some(({ place, own, element }) => !own && !element && (!icons || holds(place, icons, side))),
-    );
+    const under = places.some(({ place, own, element }) => !own && !element && (!icons || holds(place, icons, side)));
+    layer.toggleAttribute("data-tray", under);
+    layer.toggleAttribute("data-letters", tray && !under);
+    glass.style.setProperty("--kd-patch-share", `${String(view.denser)}%`);
     tiles = places.map(({ place, round, element, own }) => {
       const tile = glass.ownerDocument.createElement("i");
       tile.setAttribute("data-tile", own ? "own" : "");
