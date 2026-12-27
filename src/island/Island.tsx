@@ -13,7 +13,7 @@ import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
 import { useAsked } from "../glass/asked";
 import { NamesBehind, Patches, PillPanel } from "../glass/Covers";
-import type { IslandGlass, IslandName, MediaButton, NowPlayingView } from "../ipc/bindings";
+import type { IslandGlass, IconBehind, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -270,7 +270,7 @@ const LEVELS: readonly StateLevel[] = ["compact", "hover", "split"];
 const LASTING: readonly Kind[] = ["music", "timer", "event", "quiet"];
 /** Two capsules sit this far apart (Figma Level=Split 729:74122). */
 const SPLIT_GAP = 6;
-const NO_NAMES: readonly IslandName[] = [];
+const NO_NAMES: readonly IconBehind[] = [];
 /** What shows of the split Island: how wide one half is says where the other rests. */
 const HALVES = '.island-content[data-level="split"][data-live="true"]';
 

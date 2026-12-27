@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { IslandName } from "../ipc/bindings";
+import type { IconBehind } from "../ipc/bindings";
 import { behindLine, drawNamed, NAMED, namedOf } from "./named";
 
 /** jsdom lays nothing out: an element is where its `data-at` says, its words with it. */
@@ -24,7 +24,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const name = (left: number, top: number, right: number, bottom: number, more: Partial<IslandName> = {}): IslandName => ({ left, top, right, bottom, colour: [40, 44, 60], strength: 100, seen: null, ...more });
+const name = (left: number, top: number, right: number, bottom: number, more: Partial<IconBehind> = {}): IconBehind => ({ left, top, right, bottom, colour: [40, 44, 60], strength: 100, seen: null, ...more });
 const line = (at: string) => `<p style="font-size:12px" data-at="${at}">A song</p>`;
 
 /** Drawn 380 wide, its left edge at 50 in the window. */
@@ -89,7 +89,7 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
 
   it("is behind what reads on a picture only where it doesn't read there", () => {
     // Behind dark ink: the sign needs 3 to 1, the words 4.5.
-    const seen = (grey: number): Partial<IslandName> => ({ strength: 60, seen: [[grey, grey, grey], [250, 250, 250]] });
+    const seen = (grey: number): Partial<IconBehind> => ({ strength: 60, seen: [[grey, grey, grey], [250, 250, 250]] });
     const has = (body: string, grey: number) => {
       const [content, layer] = surface(body);
       return namedOf(content, layer, [name(140, 10, 240, 40, seen(grey))], 50).length;
@@ -124,6 +124,62 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     expect(namedOf(tile, layer, behind, 50)).toHaveLength(1);
     const [solid, other] = surface(`<div style="background:rgb(20, 20, 20)">${words}</div><div class="kd-np-art">${words}</div>`);
     expect(namedOf(solid, other, behind, 50)).toEqual([]);
+  });
+
+  it("is behind a chip's words, whose ground is thin and drawn as a gradient", () => {
+    const words = line("150 20 230 32");
+    const on = (ground: string) => {
+      const [chip, layer] = surface(`<span class="kd-chip" style="background-image:${ground}">${words}</span>`);
+      return namedOf(chip, layer, [name(150, 20, 230, 32)], 50).length;
+    };
+    const thin = "linear-gradient(rgba(14, 16, 20, 0.3), rgba(14, 16, 20, 0.3))";
+    expect(on(`${thin}, linear-gradient(rgba(14, 16, 20, 0.45), rgba(14, 16, 20, 0.45))`)).toBe(1);
+    expect(on("linear-gradient(rgb(14, 16, 20), rgba(14, 16, 20, 0.2))")).toBe(1);
+    // One of them whole is a ground, and so is a picture.
+    expect(on(`${thin}, linear-gradient(rgb(14, 16, 20), rgb(14, 16, 20))`)).toBe(0);
+    expect(on("url(paper.png)")).toBe(0);
+  });
+
+  it("is behind the note where a song has no cover, and not under a cover", () => {
+    const note = '<svg class="kd-icon" style="color:rgb(230, 230, 230)" data-at="150 20 170 40"></svg>';
+    const has = (art: string) => {
+      const [song, layer] = surface(`<span class="${art}">${note}</span>`);
+      return namedOf(song, layer, [name(150, 20, 230, 32)], 50).length;
+    };
+    expect([has("kd-np-art kd-np-art-none"), has("kd-np-art")]).toEqual([1, 0]);
+  });
+
+  it("is a narrow one behind a widget's bars, and none where they are seen on the picture", () => {
+    const document = name(100, 10, 200, 60, { strength: 60, seen: [[240, 240, 240], [250, 250, 250]] });
+    for (const bar of ["kd-np-track", "kd-mem-bar", "kd-cpu-meter-track", "kl-bar"]) {
+      const of = (ink: string) => {
+        const [widget, layer] = surface(`<span class="${bar}" data-at="150 26 250 30"><span style="background:${ink}"></span><span></span></span>`);
+        return namedOf(widget, layer, [document], 50).map(({ top, bottom, fine }) => [top, bottom, fine]);
+      };
+      expect(of("rgb(157, 189, 255)"), bar).toEqual([[23.5, 32.5, true]]);
+      expect(of("rgb(40, 87, 178)"), bar).toEqual([]);
+    }
+  });
+
+  it("covers a picture with no more of the glass's colour than the line needs, a button's thin ground counted", () => {
+    const document = name(140, 10, 240, 40, { colour: [14, 16, 20], strength: 60, seen: [[14, 16, 20], [205, 205, 205]] });
+    const strength = (ink: string, ground: string) => {
+      const [content, layer] = surface(`<button style="color:${ink};background-color:${ground}">${line("150 20 230 32")}</button>`);
+      return namedOf(content, layer, [document], 50)[0]?.colours[0]?.split(" / ")[1];
+    };
+    expect(strength("rgb(244, 241, 234)", "transparent")).toBe("60%)");
+    // The button lets the ink through its own ground: more has to go under it.
+    expect(strength("rgb(226, 222, 214)", "rgba(244, 241, 234, 0.2)")).toBe("80%)");
+    expect(strength("rgb(60, 60, 60)", "transparent")).toBe("100%)");
+  });
+
+  it("is behind the letters in a drawing, as a compass has them", () => {
+    const has = (letter: string) => {
+      const [content, layer] = surface(`<svg data-at="140 10 220 90"><text data-at="175 20 185 32" ${letter}>N</text></svg>`);
+      return namedOf(content, layer, [name(100, 22, 240, 38)], 50).map(({ left, right }) => [left, right]);
+    };
+    expect(has("")).toEqual([[118, 142]]);
+    expect(has('style="display:none"')).toEqual([]);
   });
 
   it("is drawn once, and gone with the name", () => {

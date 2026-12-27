@@ -30,32 +30,38 @@ fn at(left: i32, top: i32) -> Rect {
     }
 }
 
+/// What of `icons` a line of `widget` on Auto has to be covered from.
+fn behind(desk: &Desk, widget: &Surface, icons: Option<&[Placed]>) -> Vec<Rect> {
+    let look = desk.look(widget);
+    desk.behind_widget(look, widget, false, icons)
+        .into_iter()
+        .filter(|name| name.seen.is_none())
+        .map(|name| name.area)
+        .collect()
+}
+
 #[test]
-fn a_widget_covers_only_where_a_line_of_it_lies_on_a_name() {
+fn a_name_behind_a_widget_is_told_where_it_is_and_nowhere_else() {
     let desk = desk(&bright(), GlassStyle::Prism, ToneChoice::Dark, "desktop");
     let widget = widget(WidgetSize::M);
-    let covers = |name: Rect| {
+    let named = |name: Rect| {
         let icon = Placed {
-            picture: name,
+            picture: at(900, 900),
             name,
             whole: name,
         };
-        desk.over_names(&Behind::Wallpaper, &widget, false, Some(&[icon]))
+        behind(&desk, &widget, Some(&[icon]))
     };
-    let lines = widget.text_boxes();
-    assert!(!lines.is_empty());
-    for line in &lines {
-        assert!(covers(at(line.left, line.top)), "{line:?}");
-    }
-    // Its corner holds no text.
-    let corner = at(widget.area.right - 21, widget.area.top + 1);
-    assert!(
-        lines
-            .iter()
-            .all(|line| line.intersection(&corner).is_none())
+    let line = widget.text_boxes()[0];
+    let under = at(line.left, line.top);
+    assert_eq!(named(under), [under]);
+    // Half under it: the half.
+    let half = at(widget.area.right - 10, widget.area.top + 20);
+    assert_eq!(
+        named(half),
+        [half.intersection(&widget.area).unwrap_or_default()]
     );
-    assert!(!covers(corner));
-    assert!(!covers(at(600, 600)));
+    assert_eq!(named(at(600, 600)), []);
 }
 
 /// The desk of KD-576: a widget in M, one folder to the left of it, and
@@ -70,15 +76,16 @@ fn a_folder_beside_a_widget_covers_nothing_on_it() {
         icon: (48, 60),
         line: 20,
     };
+    let lines = widget.text_boxes();
     let covers = |icon: Placed| {
-        let icons = [icon];
-        desk.over_names(&Behind::Wallpaper, &widget, false, Some(&icons))
+        let names = behind(&desk, &widget, Some(&[icon]));
+        let on = |line: &Rect| names.iter().any(|name| name.intersection(line).is_some());
+        lines.iter().any(on)
     };
     let label = Some(Label {
         width: 44,
         height: 20,
     });
-    let lines = widget.text_boxes();
     let (left, top) = lines
         .iter()
         .fold((i32::MAX, i32::MAX), |(left, top), line| {
@@ -96,18 +103,19 @@ fn a_folder_beside_a_widget_covers_nothing_on_it() {
 
 #[test]
 fn glass_no_name_shows_through_needs_no_cover() {
-    let covers = |style, behind: &Behind, pictured| {
+    let covers = |style, pictured| {
         let desk = desk(&bright(), style, ToneChoice::Auto, "desktop");
-        desk.over_names(behind, &widget(WidgetSize::M), pictured, None)
+        let widget = widget(WidgetSize::M);
+        // Windows didn't say where they are: anywhere, so all of it.
+        !desk
+            .behind_widget(desk.look(&widget), &widget, pictured, None)
+            .is_empty()
     };
-    assert!(covers(GlassStyle::Clear, &Behind::Wallpaper, false));
-    assert!(covers(GlassStyle::Prism, &Behind::Wallpaper, false));
-    assert!(!covers(GlassStyle::Solid, &Behind::Wallpaper, false));
-    assert!(!covers(GlassStyle::Frost, &Behind::Wallpaper, true));
-    // A window covers the desktop and its icons; its own words have their
-    // own rule (KD-411).
-    let window: Under = (0x50, MONITOR);
-    assert!(!covers(GlassStyle::Clear, &Behind::Unread(window), false));
+    assert!(covers(GlassStyle::Clear, false));
+    assert!(covers(GlassStyle::Prism, false));
+    assert!(covers(GlassStyle::Frost, false), "without its picture");
+    assert!(!covers(GlassStyle::Solid, false));
+    assert!(!covers(GlassStyle::Frost, true));
 }
 
 /// A name is Windows' own light ink on a dark shadow: the two ends there

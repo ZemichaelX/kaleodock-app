@@ -330,10 +330,8 @@ mod win {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct WidgetOn {
         pub look: TextLook,
-        /// A desktop icon's name lies behind a text of it.
-        pub backed: bool,
-        /// The icons' pictures and names behind it, on the screen.
-        pub over: Vec<Rect>,
+        /// What of the desktop's icons lies behind it, on the screen.
+        pub names: Vec<Named>,
         /// Its lines that read without the help the look has, on the screen
         /// (`Desk::read_alone`).
         pub alone: Vec<Rect>,
@@ -377,7 +375,7 @@ mod win {
         /// Where the desktop's icons are, as far as Windows has said (KD-462).
         icons: Known,
         /// So many widgets have one of their names behind a text.
-        widgets_backed: usize,
+        widgets_named: usize,
         /// Where the dock's texts are, and what stands behind them.
         texts: DockTexts,
         patches: DockPatches,
@@ -419,7 +417,7 @@ mod win {
         windows: Vec::new(),
         widgets: Looks::new(),
         icons: Known::Asked,
-        widgets_backed: 0,
+        widgets_named: 0,
         texts: DockTexts {
             nth: 0,
             side: false,
@@ -1160,14 +1158,10 @@ mod win {
             let looks = together(&each);
             let pictured = state.picture.is_some();
             let icons = state.icons.placed();
-            let over: Vec<_> = placed
-                .iter()
-                .map(|widget| {
-                    desk.over_names(&Behind::Wallpaper, widget, pictured, icons)
-                        .then(|| kaleo_core::glass::names::within(icons, widget.area))
-                })
+            let names: Vec<_> = (placed.iter().zip(&looks))
+                .map(|(widget, look)| desk.behind_widget(*look, widget, pictured, icons))
                 .collect();
-            state.widgets_backed = over.iter().flatten().count();
+            state.widgets_named = names.iter().filter(|names| !names.is_empty()).count();
             // Which of its lines need no patch where the others have one.
             let alone: Vec<_> = (placed.iter().zip(&looks))
                 .map(|(widget, look)| match look.help {
@@ -1191,15 +1185,10 @@ mod win {
             state.thicker = thicker;
             looks
                 .into_iter()
-                .zip(over)
+                .zip(names)
                 .zip(alone)
-                .map(|((look, over), alone)| {
-                    (look != plain || over.is_some()).then_some(WidgetOn {
-                        look,
-                        backed: over.is_some(),
-                        over: over.unwrap_or_default(),
-                        alone,
-                    })
+                .map(|((look, names), alone)| {
+                    (look != plain || !names.is_empty()).then_some(WidgetOn { look, names, alone })
                 })
                 .collect()
         })
@@ -1337,7 +1326,7 @@ mod win {
     pub fn backed() -> (usize, usize) {
         with(|state| {
             let patches = state.patches.patches.iter().flatten().count();
-            (patches, state.widgets_backed)
+            (patches, state.widgets_named)
         })
     }
 

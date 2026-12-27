@@ -20,7 +20,6 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::made::Made;
-use super::names::Placed;
 mod named;
 mod patch;
 mod pill;
@@ -1551,26 +1550,6 @@ impl Desk {
         alone.retain(|at| !shared(at));
         alone.dedup();
         alone
-    }
-
-    /// Whether the name or the picture of one of the desktop's `icons` lies
-    /// behind a text of `surface` and shows through its glass (KD-462): then what is right
-    /// behind the texts covers it. The dock has its own rule, text by text
-    /// ([`Desk::dock_patches`]). `icons` in physical pixels; `None` where Windows
-    /// didn't say.
-    #[must_use]
-    pub fn over_names(
-        &self,
-        behind: &Behind,
-        surface: &Surface,
-        pictured: bool,
-        icons: Option<&[Placed]>,
-    ) -> bool {
-        let bare = matches!(
-            behind,
-            Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_)
-        );
-        bare && self.shows_through(pictured) && super::names::behind(icons, &surface.text_boxes())
     }
 
     /// Whether `surface` has a tone the user picked. The dock has its own rule

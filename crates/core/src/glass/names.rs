@@ -1,9 +1,9 @@
 //! The names of the desktop's icons behind a text (KD-462). Windows draws
 //! them sharp behind Clear and Prism glass, so a name runs through the text
 //! that lies on it, whatever its colours. Where one does, what is right
-//! behind the text covers it (`src/styles/legible.css`, `data-backed`): in
-//! the dock every tile, all alike; on a widget its lines. The glass between
-//! them stays as clear as it is.
+//! behind the text covers it, in the colour the glass has there: in the dock
+//! ([`super::readable`]'s patches), and on a widget and in the Island (its
+//! `named`). The glass between them stays as clear as it is.
 //!
 //! Boxes in, yes or no out: `kaleo_core::win::desktop_icons` asks Windows
 //! where the icons are.
@@ -97,16 +97,6 @@ pub struct Placed {
     pub whole: Rect,
 }
 
-impl Placed {
-    /// Whether its picture or its name lies behind `text`.
-    #[must_use]
-    pub fn is_behind(&self, text: &Rect) -> bool {
-        [self.picture, self.name]
-            .iter()
-            .any(|part| part.intersection(text).is_some())
-    }
-}
-
 /// What of an icon lies behind a text, the least first (KD-479). A picture
 /// only takes from the text's contrast; a name is words behind words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -180,7 +170,7 @@ impl Known {
         }
     }
 
-    /// For [`behind`] and [`behind_each`].
+    /// For [`behind_each`].
     #[must_use]
     pub fn placed(&self) -> Option<&[Placed]> {
         match self {
@@ -189,31 +179,6 @@ impl Known {
             Self::At(icons, _) => Some(icons),
         }
     }
-}
-
-/// The pictures and names of `icons` that lie behind `area`: its page asks
-/// line by line. `None`: Windows didn't say where they are, so all of it.
-#[must_use]
-pub fn within(icons: Option<&[Placed]>, area: Rect) -> Vec<Rect> {
-    let Some(icons) = icons else {
-        return vec![area];
-    };
-    icons
-        .iter()
-        .flat_map(|icon| [icon.picture, icon.name])
-        .filter(|part| part.intersection(&area).is_some())
-        .collect()
-}
-
-/// Whether the picture or the name of one of `icons` lies behind one of
-/// `texts`. `None`: Windows didn't say where they are, so one may.
-#[must_use]
-pub fn behind(icons: Option<&[Placed]>, texts: &[Rect]) -> bool {
-    icons.is_none_or(|icons| {
-        icons
-            .iter()
-            .any(|icon| texts.iter().any(|text| icon.is_behind(text)))
-    })
 }
 
 #[cfg(test)]
@@ -296,10 +261,10 @@ mod tests {
         let icon = CELLS.placed(36, 1000, None);
         let on_name = rect(20, 1100, 200, 1120);
         let beside = rect(140, 1100, 300, 1120);
-        assert!(behind(Some(&[icon]), &[beside, on_name]));
-        assert!(!behind(Some(&[icon]), &[beside]));
-        assert!(!behind(Some(&[]), &[on_name]), "no icons, no names");
-        assert!(!behind(Some(&[icon]), &[]));
+        assert_eq!(
+            behind_each(Some(&[icon]), &[beside, on_name]),
+            [None, Some(Behind::Name)]
+        );
     }
 
     #[test]
@@ -317,16 +282,18 @@ mod tests {
         assert_eq!(long.name, CELLS.placed(36, 2, None).name);
         // Beside a picture as large as its cell there is nothing.
         let text = rect(100, 60, 130, 80);
-        assert!(!short.is_behind(&text) && full.is_behind(&text));
+        assert_eq!(short.name.intersection(&text), None);
+        assert!(full.name.intersection(&text).is_some());
     }
 
     #[test]
     fn what_windows_never_said_may_be_there() {
         let text = [rect(0, 0, 1, 1)];
         let mut known = Known::default();
-        assert!(!behind(known.placed(), &text), "asked, and nothing yet");
+        let name = [Some(Behind::Name)];
+        assert_eq!(behind_each(known.placed(), &text), [None], "nothing yet");
         assert!(known.hear(None));
-        assert!(behind(known.placed(), &text));
+        assert_eq!(behind_each(known.placed(), &text), name);
         assert!(!known.hear(None), "still silent is no news");
     }
 
@@ -341,10 +308,11 @@ mod tests {
         let mut known = Known::default();
         assert!(known.hear(Some(vec![alone])));
         assert!(!known.hear(None), "no answer changes nothing");
-        assert!(behind(known.placed(), &[left]));
-        assert!(!behind(known.placed(), &[right]), "and covers nothing more");
+        let name = Some(Behind::Name);
+        let now = behind_each(known.placed(), &[left, right]);
+        assert_eq!(now, [name, None], "and covers nothing more");
         assert!(!known.hear(Some(vec![alone])));
         assert!(known.hear(Some(vec![])), "hidden is an answer");
-        assert!(!behind(known.placed(), &[left]));
+        assert_eq!(behind_each(known.placed(), &[left]), [None]);
     }
 }

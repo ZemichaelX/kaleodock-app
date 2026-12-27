@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sendFaults } from "../fault/tell";
-import type { CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
+import type { IconBehind, CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { sampleCore } from "../library/sample";
 import { Desktop } from "./Desktop";
@@ -147,6 +147,9 @@ beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = () => undefined;
 });
 
+/** A desktop icon's name behind all of a widget. */
+const NAME: IconBehind = { left: 0, top: 0, right: 164, bottom: 164, colour: [40, 40, 44], strength: 100, seen: null };
+
 describe("Desktop widgets", () => {
   it("draws each widget at its place", async () => {
     await mounted();
@@ -171,19 +174,21 @@ describe("Desktop widgets", () => {
     expect(light?.dataset).not.toHaveProperty("guarded");
     expect(guarded?.dataset).toMatchObject({ tone: "dark", guarded: "" });
     expect(guarded?.style.getPropertyValue("--kd-guard")).toBe("68%");
-    expect(guarded?.dataset).not.toHaveProperty("backed");
-    // Over a desktop icon's name its lines cover it, in full ink (KD-462).
+    expect(guarded?.dataset).not.toHaveProperty("named");
+    // Where a desktop icon's name lies behind it, a line has a patch in the
+    // glass's own colour (KD-462, KD-570), in the ink it has.
     act(() => {
-      fake.publish({ ...base, items: [{ ...date, look: { dark: true, guard: 0, backed: true } }] });
+      fake.publish({ ...base, items: [{ ...date, look: { dark: true, guard: 0, names: [NAME] } }] });
     });
-    expect(screen.getByRole("group", { name: "Date widget" }).dataset).toMatchObject({ backed: "", help: "" });
-    // What draws its covers is there with it, and gone with it.
-    expect(document.querySelectorAll(".kd-covers")).toHaveLength(1);
+    expect(screen.getByRole("group", { name: "Date widget" }).dataset).toMatchObject({ named: "" });
+    expect(screen.getByRole("group", { name: "Date widget" }).dataset).not.toHaveProperty("help");
+    // What draws them is there with it, and gone with it.
+    expect(document.querySelectorAll(".kd-named")).toHaveLength(1);
     // Dropped where it reads, it is as the desk again.
     act(() => {
       fake.publish(base);
     });
-    expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
+    expect(document.querySelectorAll(".kd-named")).toHaveLength(0);
     const back = screen.getByRole("group", { name: "Date widget" });
     expect(back.dataset).not.toHaveProperty("tone");
   });
@@ -210,19 +215,18 @@ describe("Desktop widgets", () => {
       await Promise.resolve();
     });
     expect(widget().querySelectorAll(":scope > .kd-panels")).toHaveLength(1);
-    // Over a desktop icon's name the covers do both.
+    // A desktop icon's name is covered under them, and they stay.
     act(() => {
-      fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 30, help: 26, backed: true } }] });
+      fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 30, help: 26, names: [NAME] } }] });
     });
-    expect(widget().dataset).not.toHaveProperty("patched");
-    expect(document.querySelectorAll(".kd-patches")).toHaveLength(0);
-    expect(document.querySelectorAll(".kd-covers")).toHaveLength(1);
+    expect(widget().dataset).toMatchObject({ patched: "", panels: "", named: "" });
+    expect([...widget().children].slice(-2).map((layer) => layer.className)).toEqual(["kd-named", "kd-patches kd-panels"]);
     // Its glass is enough.
     act(() => {
       fake.publish({ ...base, items: [{ ...date, look: { dark: true, guard: 20 } }] });
     });
     expect(widget().dataset).not.toHaveProperty("patched");
-    expect(document.querySelectorAll(".kd-patches, .kd-covers")).toHaveLength(0);
+    expect(document.querySelectorAll(".kd-patches, .kd-named")).toHaveLength(0);
     document.documentElement.removeAttribute("data-asked");
   });
 

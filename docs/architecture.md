@@ -1110,28 +1110,31 @@ have their own (`right_behind`, below), on Auto too.
 
 **A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
 Windows draws the names sharp, and on many PCs nothing blurs them behind
-clear glass. Where one lies behind a text, what is right behind the text
-covers it (`WidgetLook::backed`, `data-backed`): 95% of the
-glass's own colour, so the name stands out by 1.3:1 at most and full ink
-reads. On a widget an icon behind
-one of its lines gives one plain rounded box behind each block of what it
-draws, 9 px past it beside and 6 px above and below, and boxes that touch are
-one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
-A line with a value at its right end is one box across. Tracks and wells on a
-cover are the ink's, or they would vanish on it. `scripts/readable.mjs` checks
-in a real browser that every text of every widget, at every size, lies on a
-box. The Island has no boxes (KD-570): they were a second shape with a hard edge
-inside the pill. Its core reads the screen once behind the place it opens to and
-says where a name's letters and an icon's picture really are and what colour the
-glass has there (`readable/named.rs`, `IslandGlass::names`), and its page puts a
-soft patch in that colour behind the piece of a line a name runs behind, and
-none behind the rest (`src/glass/named.ts`). A picture stays, and is dimmed to
-60% only behind a text that would miss 4.5 on it or a sign that would miss 3.
-Behind a song's line and its times the patch is no wider than they are. An icon
-nobody saw there, or that wasn't drawn yet when the screen was read (KD-579),
-counts with all of its place, so a name is never left through.
-The glass between stays clear. Only for Clear and
-Prism on the bare desktop: over a window the rule above holds.
+clear glass. Where one runs behind a line of a widget or of the Island, a soft
+patch in the colour the glass has there lies behind that piece of the line, and
+none behind the rest (KD-570, `readable/named.rs`, `src/glass/named.ts`). It was
+a solid box behind each block of words: a second shape with a hard edge, over
+bare wallpaper too. The core says where a name's letters and an icon's picture
+are and what the glass shows there (`WidgetLook::names`, `IslandGlass::names`),
+the page which line has a patch. A name goes whole. A picture stays, and is
+dimmed only behind a text that would miss 4.5 on it or a sign that would miss
+3: to 60%, and further, in steps of 10, only where the line needs it, as on a
+button, whose own thin ground lies in between. Behind a bar, a song's line and
+its times the patch is no wider than they are.
+
+The Island opens for a moment, so its core reads the screen once behind the
+place it opens to. An icon nobody saw there, or that wasn't drawn yet when the
+screen was read (KD-579), counts with all of its place, so a name is never left
+through. A widget is on the desktop all the time and nobody sees what is under
+it, so its icons count as Windows tells them: a name with the room its letters
+take (KD-576), a picture as black and as bright as one may be. That one's patch
+always has the glass's own colour: made paler for the words it was a light spot
+around the picture.
+
+`scripts/readable.mjs` checks in a real browser that every line of every widget,
+at every size, has a patch where a name runs behind it, and none where none
+does. The glass between stays clear. Only for Clear and Prism on the bare
+desktop: over a window the rule above holds.
 
 **What lies behind the dock's texts** (KD-479, KD-499,
 `Desk::dock_patches`, src/dock/patches.ts). Each text and sign can have a soft
