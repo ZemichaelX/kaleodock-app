@@ -2512,6 +2512,47 @@ function Test-WidgetCases {
 function Test-WidgetCpu([int]$Seconds = 300) {
     . "$PSScriptRoot\Memory.ps1"
     $title = 'Kaleo Dock widgets'
+    # Windows' processor time counts whole clock ticks: work of a millisecond
+    # once a second is seldom hit, or counted as 16. The processor's own cycles
+    # are exact, turned into ms by a loop that keeps one core busy.
+    if (-not ('KaleoCi.Cycles' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+public static class Cycles {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+    [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+    // PROCESS_QUERY_LIMITED_INFORMATION. -1 where it can't be asked.
+    public static double Of(int id) {
+        IntPtr process = OpenProcess(0x1000, false, id);
+        if (process == IntPtr.Zero) return -1;
+        try { ulong cycles; return QueryProcessCycleTime(process, out cycles) ? cycles : -1; }
+        finally { CloseHandle(process); }
+    }
+    // The most of five loops of 200 ms: another program can only take away.
+    public static double PerMs() {
+        double most = 0;
+        for (int n = 0; n < 5; n++) {
+            ulong from, to;
+            QueryThreadCycleTime(GetCurrentThread(), out from);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 200) { }
+            double ms = watch.Elapsed.TotalMilliseconds;
+            QueryThreadCycleTime(GetCurrentThread(), out to);
+            most = Math.Max(most, (to - from) / ms);
+        }
+        return most;
+    }
+}
+}
+'@
+    }
+    $perMs = [KaleoCi.Cycles]::PerMs()
+    Write-Host "  this machine's processor: $([int]$perMs) cycles a millisecond"
     $cores = [Environment]::ProcessorCount
     $rows = @()
     $script:state = 'widget-cpu'
@@ -2549,7 +2590,7 @@ function Test-WidgetCpu([int]$Seconds = 300) {
                     $slug = $said -replace '[ ,]+', '-'
                     Save-Picture "widget-cpu-$slug"
                     $tree = @(Get-DockProcessTree $script:run.Process.Id)
-                    $spent = { $all = @{}; foreach ($p in $tree) { $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($proc) { $all[[int]$p.ProcessId] = $proc.TotalProcessorTime.TotalMilliseconds } }; $all }
+                    $spent = { $all = @{}; foreach ($p in $tree) { $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($proc) { $all[[int]$p.ProcessId] = @($proc.TotalProcessorTime.TotalMilliseconds, [KaleoCi.Cycles]::Of([int]$p.ProcessId)) } }; $all }
                     $before = & $spent
                     $watch = [Diagnostics.Stopwatch]::StartNew()
                     Start-Sleep -Seconds $Seconds
@@ -2557,18 +2598,21 @@ function Test-WidgetCpu([int]$Seconds = 300) {
                     $ms = $watch.Elapsed.TotalMilliseconds
                     Save-Picture "widget-cpu-$slug-end"
                     $used = 0.0
+                    $ticks = 0.0
                     $by = @{}
                     foreach ($p in $tree) {
                         $id = [int]$p.ProcessId
                         if (-not $after.ContainsKey($id)) { throw "a process of Kaleo's, $($p.Name), ended in between" }
-                        $of = $after[$id] - $before[$id]
+                        if ($after[$id][1] -lt 0 -or $before[$id][1] -lt 0) { throw "Windows does not tell the cycles of $($p.Name)" }
+                        $of = ($after[$id][1] - $before[$id][1]) / $perMs
                         $used += $of
+                        $ticks += $after[$id][0] - $before[$id][0]
                         $kind = if ("$($p.CommandLine)" -match '--type=([\w-]+)') { $Matches[1] } else { $p.Name -replace '\.exe$' }
                         $by[$kind] = [double]$by[$kind] + $of
                     }
                     $row = [pscustomobject]@{ Said = $said; Icons = $icons; Share = 100 * $used / $ms / $cores; Minute = $used / ($ms / 60000) }
                     $rows += $row
-                    $line = "CPU ${said}: $([Math]::Round($row.Share, 2)) % of all $cores cores (budget 1), $([int]$row.Minute) ms of processor time a minute, over $([int]($ms / 1000)) s: $(($by.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key) $([int]($_.Value / ($ms / 60000)))" }) -join ', ')"
+                    $line = "CPU ${said}: $([Math]::Round($row.Share, 2)) % of all $cores cores (budget 1), $([int]$row.Minute) ms of processor time a minute by its cycles ($([Math]::Round(100 * $ticks / $ms / $cores, 2)) % and $([int]($ticks / ($ms / 60000))) ms by Windows' clock ticks), over $([int]($ms / 1000)) s: $(($by.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key) $([int]($_.Value / ($ms / 60000)))" }) -join ', ')"
                     if ($row.Share -ge 1) { Write-Wrong $line } else { Write-Host "  $line" }
                 } catch { Write-NotJudged "CPU ${said}: $_" }
             }
@@ -6301,6 +6345,14 @@ function Test-ToastTurns($Toast, $Gone) {
             foreach ($one in $at | Select-Object -SkipLast 1) { Write-Faces $one.Name $faces $one.Name "$name-without" -NoVerdict }
             Write-Faces "$name-3000" $faces "$name-3000" "$name-without"
             Write-DeskTone "$name-3000" $faces $to
+            # Its tone counts from 600 ms on, in the first picture in which the
+            # new wallpaper stands: a corner of the desk without a widget.
+            $spot = [pscustomobject]@{ Left = 40; Top = 160; Right = 440; Bottom = 560 }
+            $last = Get-Cut (Get-Whole "$name-3000") $wide $spot
+            $stood = $at | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole $_.Name) $wide $spot), $last, 12) -lt 2 } | Select-Object -First 1
+            Write-Host "  TURNS ${name}: the new wallpaper stands in the picture at $($stood.Ms) ms"
+            $due = $at | Where-Object { $_.Ms -ge 600 -and $_.Ms -ge $stood.Ms } | Select-Object -First 1
+            if ($due.Name -ne "$name-3000") { Write-DeskTone $due.Name $faces $to }
         } catch { Write-NotJudged "${name}: $_ (KD-569)" }
     }
 }
