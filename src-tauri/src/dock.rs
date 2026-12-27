@@ -978,6 +978,7 @@ impl DockController {
         );
         self.arrival = Arrival::Shown { running, frames: 0 };
         self.shadow_deferred = true;
+        crate::dock_behind::hides(self.settings.hide != DockHide::Never);
         // Where it will stay: the band isn't claimed until the taskbar is
         // hidden, so nothing moves meanwhile.
         self.place();
@@ -1124,7 +1125,7 @@ impl DockController {
             self.show_shadow();
         } else {
             self.keep_on_top("the full-screen app is gone");
-            if self.over_windows() {
+            if self.over_the_desk() {
                 crate::dock_behind::uncovered(&self.app);
             }
         }
@@ -1550,7 +1551,9 @@ impl DockController {
         }
         self.place();
         // The taskbar was behind the dock, or is there again.
-        crate::dock_behind::look_again(&self.app);
+        if self.over_the_desk() {
+            crate::dock_behind::settled(&self.app);
+        }
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
@@ -1887,7 +1890,7 @@ impl DockController {
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
         let over = settings.hide != DockHide::Never;
-        if crate::dock_behind::mode(&self.app, over, self.over_windows()) {
+        if crate::dock_behind::mode(&self.app, over, self.over_the_desk()) {
             self.redraw_shadow();
         }
         self.watch_in_the_way();
@@ -2332,13 +2335,11 @@ impl DockController {
         self.arrival == Arrival::TookOver && !self.fullscreen && !self.reloading
     }
 
-    /// The dock can lie over windows, and is there now: not hidden, on its
-    /// way out or under a full-screen app.
-    fn over_windows(&self) -> bool {
-        self.settings.hide != DockHide::Never
-            && self.arrival == Arrival::TookOver
-            && !self.fullscreen
-            && !self.autohide.hidden()
+    /// The dock is there now, not hidden, on its way out or under a
+    /// full-screen app: a window can lie behind it. With Hide on Never too,
+    /// where only one in full size keeps clear of it (KD-524).
+    fn over_the_desk(&self) -> bool {
+        self.arrival == Arrival::TookOver && !self.fullscreen && !self.autohide.hidden()
     }
 
     fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
@@ -2406,8 +2407,7 @@ impl DockController {
     fn slide(&mut self, hidden: bool) {
         // Before anything of the dock is back on the screen: a dock that
         // lies over windows reads what is behind it there (KD-404).
-        let over = self.settings.hide != DockHide::Never;
-        let toned = crate::dock_behind::slides(&self.app, hidden, over);
+        let toned = crate::dock_behind::slides(&self.app, hidden);
         // On the top edge the Island has no edge of its own: it comes
         // with the dock, and goes with it (KD-419).
         crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
