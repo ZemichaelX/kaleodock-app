@@ -117,6 +117,7 @@ param(
     # that plays, a drag and a tone picked by hand; and processor time.
     [switch]$WidgetCases,
     [switch]$TypedWords,
+    [switch]$NameDock,
     [switch]$DarkSmall,
     [switch]$WidgetCpu,
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
@@ -1853,7 +1854,7 @@ function Write-NameRoom {
 # KD-591: do names lie behind Kaleo's words where Windows itself puts the
 # icons, on its own grid, medium and large, and do they stand out? The dock on
 # Never and on Always hide, the Island closed and hovered, two widgets.
-function Test-NameGrid {
+function Test-NameGrid([switch]$Dock) {
     $titles = 'Kaleo Dock', 'Kaleo Dock Island', 'Kaleo Dock widgets'
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $bag = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
@@ -1861,6 +1862,7 @@ function Test-NameGrid {
     $of = 0
     $met = [ordered]@{ dock = 0; Island = 0; widgets = 0 }
     foreach ($icon in @('M', 48), @('L', 96)) {
+        if ($Dock -and $icon[0] -eq 'L') { continue }
         if (-not (Test-Path $bag)) { $null = New-Item $bag -Force }
         # Read when Explorer begins; one that is ended, not asked to quit,
         # doesn't write its own over it.
@@ -1868,9 +1870,12 @@ function Test-NameGrid {
         Restart-Explorer
         Write-NameRoom
         foreach ($wall in 'light', 'dark') {
-            # On this screen Windows' last row ends above the dock; on a higher
-            # one it doesn't. 'under-dock' lays a row's names behind its texts.
-            foreach ($hide in $(if ($icon[0] -eq 'M') { 'never', 'always', 'under-dock' } else { 'never', 'always' })) {
+            # On Never the desktop's icons end where the dock begins, by
+            # Windows itself: none can lie behind it (run 52167712388). On
+            # Always hide their place goes down to the screen's edge, though
+            # this screen's last row ends above the dock. 'under-dock' lays a
+            # row's names behind its texts there.
+            foreach ($hide in $(if ($Dock) { 'under-dock' } elseif ($icon[0] -eq 'M') { 'never', 'always', 'under-dock' } else { 'never', 'always' })) {
                 $script:state = "name-grid-$($icon[0])-$wall-$hide"
                 Write-Host "::group::$script:state"
                 $of += 2
@@ -1879,7 +1884,7 @@ function Test-NameGrid {
                     foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                     Switch-DeskIcons $true
                     Set-StartSettings 'auto'
-                    Edit-Settings { param($settings) $settings.dock.hide = $(if ($hide -eq 'always') { 'always' } else { 'never' }) }
+                    Edit-Settings { param($settings) $settings.dock.hide = $(if ($hide -eq 'never') { 'never' } else { 'always' }) }
                     Set-Widgets @(
                         [pscustomobject]@{ id = 1; kind = 'clock'; size = 'M'; x = 60; y = 150 }
                         [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 460; y = 150 }
@@ -1887,7 +1892,7 @@ function Test-NameGrid {
                     Start-LookDock
                     Send-PointerAside
                     Start-Sleep -Seconds 6
-                    if ($hide -eq 'always') { Show-Dock }
+                    if ($hide -ne 'never') { Show-Dock }
                     Set-Icons
                     if ($hide -eq 'under-dock') {
                         $time = Get-DockTexts | Where-Object Name -eq 'time' | Select-Object -First 1
@@ -1902,7 +1907,7 @@ function Test-NameGrid {
                         if ($pass -eq 'bare') { Switch-DeskIcons $false; Start-Sleep -Seconds 3 }
                         foreach ($shot in 'closed', 'hovered') {
                             $name = "$script:state-$shot$(if ($pass -eq 'bare') { '-bare' })"
-                            if ($shot -eq 'hovered') { Open-IslandHover } elseif ($hide -eq 'always') { Show-Dock } else { Send-PointerAside; Start-Sleep -Seconds 1 }
+                            if ($shot -eq 'hovered') { Open-IslandHover } elseif ($hide -ne 'never') { Show-Dock } else { Send-PointerAside; Start-Sleep -Seconds 1 }
                             if ($pass -eq 'names') {
                                 $its = @()
                                 $place = Get-IslandPlace
@@ -8502,6 +8507,8 @@ try {
         Test-LateIcons
     } elseif ($NameGrid) {
         Test-NameGrid
+    } elseif ($NameDock) {
+        Test-NameGrid -Dock
     } elseif ($NameRoom) {
         # The scale was set while Explorer ran. A PC that starts at 125 % has an
         # Explorer that began with it.
