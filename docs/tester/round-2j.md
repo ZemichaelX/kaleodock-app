@@ -3102,3 +3102,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-612, new (S3, after launch):** Kaleo doesn't notice when the page of its widgets stands still, nothing in the log for 40 s.
 - KD-611's mend is a draft, [#562](https://github.com/ZemichaelX/kaleodock-app/pull/562), for after launch; its memory baseline was set on solid surfaces.
 - The morning head is 676fd83360d203bf95c00a77e8c3315ecf23c918 (c6edc1b1 and #561), looked at, right; its run starts when the page checks are green.
+
+**00:00: KD-608, checked a second time by lane 4 in a browser with the real page:** without the mend no answer in 4 of 4 cases, Light M among them, so it isn't Dark alone; with #561 all five cases run, nothing drawn again afterwards. Lane 4 reads the mend as right too. Windows still has to show it; lane 3 adds Light S and M there.
