@@ -2427,3 +2427,5 @@ The Windows jobs go on.
 
 **14:18, decided by the core chat:** the Windows build of 289b4cc5 doesn't wait for 18:00; it starts once #529's Checks are read. The second build, with KD-448 and what comes out of this one, starts when both are read, 18:00 or earlier. KD-557: more glass in the Island on Auto only while a window's edge lies behind its text, gone again with it, agreed; with pictures before and after. KD-554 and the three widget texts before the cut-off if ready, else the texts first.
 **14:17: #529's Checks read (161090461702): the same 17 known lines as #528's, nothing new.** The Lead's full local checks on 289b4cc5 are green. Go given for its Windows build. It has to show KD-515, 525, 549, 550, 553 and 555.
+
+**14:18: the Windows build of 289b4cc5 runs: [52100548116](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52100548116)** (run branch c20eb337, compared: only the run's own ci.yml change on top). A test build, not offered to anybody.
