@@ -13,8 +13,9 @@
 //
 // Without --write it also fails if a face isn't drawn alike on every page of
 // the app as it is built (orders.mjs), can't be made out in Windows' high
-// contrast (forced.mjs), isn't laid out as the others are (layout.mjs), or has
-// less help behind a text than the core counts on (help.mjs).
+// contrast (forced.mjs), isn't laid out as the others are (layout.mjs), has
+// less help behind a text than the core counts on (help.mjs), or has letters
+// at the edge of a panel (air.mjs).
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
@@ -24,6 +25,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
+import { aired } from "./air.mjs";
 import { browser, drawn, say } from "./faces.mjs";
 import { hidden } from "./forced.mjs";
 import { helped } from "./help.mjs";
@@ -292,9 +294,10 @@ try {
   const plain = write ? null : hidden(first, chrome, url);
   const even = write ? null : crooked(first, chrome, url);
   const help = write ? null : helped(first, folder, url);
+  const air = write ? null : aired(first, folder, url);
   // If anything here fails, the browser closes under these: that must not
   // be the error that ends the check, and hide the one that did it.
-  for (const beside of [alike, plain, even, help]) beside?.catch(() => undefined);
+  for (const beside of [alike, plain, even, help, air]) beside?.catch(() => undefined);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
@@ -328,6 +331,11 @@ try {
   if (help) {
     const { lines, said } = await help;
     wrong.push(...lines.map((line) => `help: ${line}`));
+    console.log(said);
+  }
+  if (air) {
+    const { lines, said } = await air;
+    wrong.push(...lines.map((line) => `air: ${line}`));
     console.log(said);
   }
   if (alike) {

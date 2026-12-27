@@ -11,7 +11,8 @@ import {
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
-import { Covers, Patches } from "../glass/Covers";
+import { useAsked } from "../glass/asked";
+import { Covers, Patches, PillPanel } from "../glass/Covers";
 import type { IslandGlass, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
@@ -2122,10 +2123,15 @@ export function Island({
   // (KD-462): closed as it lies behind the pill, open as behind the rest.
   const behind = (at: Level) => (at === "compact" || at === "split" ? look?.backed : look?.backedOpen) === true;
   // And where the bare desktop calls for more than its glass may have, each
-  // text has the rest right behind it (KD-484).
+  // text has the rest right behind it (KD-484): a soft patch, and closed one
+  // crisp panel as round as the pill where the tone was picked by hand. Open
+  // its glass is twice as strong and needs next to nothing more: a panel
+  // there would be a rim round nothing.
   const helped = (look?.help ?? 0) > 0;
-  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : helped ? { "data-patched": "" } : {});
-  const beneath = (at: Level) => (behind(at) ? <Covers /> : helped ? <Patches /> : null);
+  const asked = useAsked();
+  const crisp = (at: Level) => asked && (at === "compact" || at === "split");
+  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : helped ? { "data-patched": "", ...(crisp(at) ? { "data-panels": "" } : {}) } : {});
+  const beneath = (at: Level) => (behind(at) ? <Covers /> : !helped ? null : crisp(at) ? <PillPanel /> : <Patches />);
   return (
     <div
       className="island"
