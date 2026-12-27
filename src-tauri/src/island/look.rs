@@ -296,7 +296,9 @@ fn picked(kept: &Kept) {
 
 fn glass_look(kept: &Kept) -> IslandGlass {
     let look = kept.look();
-    let names = crate::glass::with_icons(|icons| kept.names(&by(), icons));
+    // `by` asks glass.rs too, so it is asked first.
+    let by = by();
+    let names = kept.names(&by, crate::glass::icons().as_deref());
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,

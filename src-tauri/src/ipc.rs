@@ -1779,7 +1779,10 @@ pub struct GlassLook {
     /// As [`WidgetLook`] has it.
     pub guard: u8,
     /// How strong the patch right behind its texts is, in percent
-    /// (`kaleo_core::glass::TextLook::help`); 0 is none.
+    /// (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+    /// ways: a page that echoes a look without it means none, and is not
+    /// refused (a refused `panelDrawn` left every panel a second late).
+    #[serde(default)]
     #[specta(optional)]
     pub help: u8,
 }
@@ -8844,6 +8847,26 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// A panel's page echoes the look it drew in, and one without `help`
+    /// (the type says it is optional) is that look with none, not refused:
+    /// refused, `panelDrawn` never came and every panel showed a second
+    /// late (night run 51987494719).
+    #[test]
+    fn a_look_without_help_is_read_as_none() -> Result<(), serde_json::Error> {
+        let look: GlassLook = serde_json::from_str(r#"{"dark":true,"guard":40}"#)?;
+        assert_eq!(
+            look,
+            GlassLook {
+                dark: true,
+                guard: 40,
+                help: 0
+            }
+        );
+        let look: GlassLook = serde_json::from_str(r#"{"dark":false,"guard":0,"help":30}"#)?;
+        assert_eq!(look.help, 30);
+        Ok(())
+    }
 
     /// KD-063, the whole way: a settings file from a newer version, loaded,
     /// gives the page this view, and the page's own test

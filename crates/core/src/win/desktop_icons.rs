@@ -21,8 +21,8 @@ use tracing::{debug, warn};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
-    CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-    IServiceProvider,
+    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
+    CoInitializeEx, CoUninitialize, IServiceProvider,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Variant::VARIANT;
@@ -37,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, MSG, OBJID_CARET, OBJID_CURSOR, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
     SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
-use windows::core::{Interface, PCWSTR, w};
+use windows::core::{Error, HRESULT, Interface, PCWSTR, w};
 
 use super::monitor;
 use crate::appbar::Rect;
@@ -72,7 +72,21 @@ struct Answer {
     window: isize,
 }
 
-type Asked = windows::core::Result<Answer>;
+/// Which of the calls Windows refused, and how. A code and no more: an
+/// [`Error`] may hold an object of the thread that asked.
+struct Refused {
+    call: &'static str,
+    code: HRESULT,
+}
+
+fn refused(call: &'static str) -> impl Fn(Error) -> Refused {
+    move |err| Refused {
+        call,
+        code: err.code(),
+    }
+}
+
+type Asked = Result<Answer, Refused>;
 
 struct State {
     heard: Heard,
@@ -209,8 +223,8 @@ fn look(state: &mut State) {
             Some(answer.icons)
         }
         failed => {
-            if let Some(Err(err)) = failed {
-                debug!(%err, "desktop icons: Windows did not say where they are");
+            if let Some(Err(Refused { call, code })) = failed {
+                debug!(call, err = %code.message(), code = %format_args!("{:#010X}", code.0), "desktop icons: Windows did not say where they are");
             }
             if state.again < AGAIN {
                 state.again += 1;
@@ -259,16 +273,10 @@ fn asker() -> Option<(Sender<()>, Receiver<Asked>)> {
     std::thread::Builder::new()
         .name("desktop-icons-ask".into())
         .spawn(move || {
-            // SAFETY: this thread's first COM call, matched below.
-            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             for () in asked {
                 if answer.send(read()).is_err() {
                     break;
                 }
-            }
-            if com.is_ok() {
-                // SAFETY: matches the call above; no COM object is left.
-                unsafe { CoUninitialize() };
             }
         })
         .inspect_err(|err| warn!(%err, "desktop icons: no thread to ask on"))
@@ -276,14 +284,30 @@ fn asker() -> Option<(Sender<()>, Receiver<Asked>)> {
     Some((ask, answers))
 }
 
+/// One question, in an apartment of its own. Single-threaded: the view's
+/// `GetWindow` is an input-synchronous call, and Windows refuses those to
+/// another program from a multithreaded one (KD-471). Such an apartment has
+/// a window that other programs' broadcasts wait for, so it is gone again
+/// before this thread waits for the next question.
+fn read() -> Asked {
+    // SAFETY: matched below, on this thread.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    com.ok().map_err(refused("CoInitializeEx"))?;
+    let said = icons();
+    // SAFETY: matches the call above; `icons` let go of every COM object.
+    unsafe { CoUninitialize() };
+    said
+}
+
 /// The desktop's own view, as the shell has it registered.
-fn view() -> windows::core::Result<(IFolderView2, HWND)> {
+fn view() -> Result<(IFolderView2, HWND), Refused> {
     let desktop = VARIANT::from(CSIDL_DESKTOP.cast_signed());
     let nowhere = VARIANT::default();
     let mut handle = 0;
     // SAFETY: a documented class of the shell's, by its own interface.
     let windows: IShellWindows =
-        unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }?;
+        unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }
+            .map_err(refused("ShellWindows"))?;
     // SAFETY: both variants and `handle` outlive the call.
     let found = unsafe {
         windows.FindWindowSW(
@@ -293,18 +317,21 @@ fn view() -> windows::core::Result<(IFolderView2, HWND)> {
             &raw mut handle,
             SWFO_NEEDDISPATCH,
         )
-    }?;
-    let services: IServiceProvider = found.cast()?;
+    }
+    .map_err(refused("FindWindowSW"))?;
+    let services: IServiceProvider = found.cast().map_err(refused("IServiceProvider"))?;
     // SAFETY: a documented service of the desktop's window.
-    let browser: IShellBrowser = unsafe { services.QueryService(&SID_STopLevelBrowser) }?;
+    let browser: IShellBrowser =
+        unsafe { services.QueryService(&SID_STopLevelBrowser) }.map_err(refused("QueryService"))?;
     // SAFETY: plain call on a live interface.
-    let view = unsafe { browser.QueryActiveShellView() }?;
+    let view =
+        unsafe { browser.QueryActiveShellView() }.map_err(refused("QueryActiveShellView"))?;
     // SAFETY: as above.
-    let window = unsafe { view.GetWindow() }?;
-    Ok((view.cast()?, window))
+    let window = unsafe { view.GetWindow() }.map_err(refused("GetWindow"))?;
+    Ok((view.cast().map_err(refused("IFolderView2"))?, window))
 }
 
-fn read() -> Asked {
+fn icons() -> Asked {
     let (view, window) = view()?;
     // The list inside the view draws the icons. "Show desktop icons" off
     // hides it.
@@ -318,7 +345,8 @@ fn read() -> Asked {
     // SAFETY: plain query on a window handle.
     let shown = unsafe { IsWindowVisible(list) }.as_bool();
     // SAFETY: plain call on a live interface.
-    let flags = unsafe { view.GetCurrentFolderFlags() }?;
+    let flags =
+        unsafe { view.GetCurrentFolderFlags() }.map_err(refused("GetCurrentFolderFlags"))?;
     if !shown || flags & FWF_NOICONS.0.cast_unsigned() != 0 {
         return Ok(none);
     }
@@ -327,7 +355,7 @@ fn read() -> Asked {
     let _ = unsafe { ClientToScreen(list, &raw mut origin) };
     let cells = cells(&view, list)?;
     // SAFETY: plain call on a live interface.
-    let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }?;
+    let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.map_err(refused("ItemCount"))?;
     let mut icons = Vec::new();
     for nth in 0..count {
         // One that went meanwhile is left out: an event tells of it.
@@ -346,13 +374,14 @@ fn read() -> Asked {
     Ok(Answer { icons, ..none })
 }
 
-fn cells(view: &IFolderView2, list: HWND) -> windows::core::Result<Cells> {
+fn cells(view: &IFolderView2, list: HWND) -> Result<Cells, Refused> {
     let mut spacing = POINT::default();
     // SAFETY: `spacing` is a valid out-pointer.
-    unsafe { view.GetSpacing(&raw mut spacing) }?;
+    unsafe { view.GetSpacing(&raw mut spacing) }.map_err(refused("GetSpacing"))?;
     let (mut mode, mut icon) = (FOLDERVIEWMODE::default(), 0);
     // SAFETY: both are valid out-pointers.
-    unsafe { view.GetViewModeAndIconSize(&raw mut mode, &raw mut icon) }?;
+    unsafe { view.GetViewModeAndIconSize(&raw mut mode, &raw mut icon) }
+        .map_err(refused("GetViewModeAndIconSize"))?;
     let scale = monitor::scale_for(list);
     Ok(Cells {
         spacing: (spacing.x, spacing.y),
