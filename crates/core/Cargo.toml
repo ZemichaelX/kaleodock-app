@@ -122,6 +122,7 @@ windows = { workspace = true, features = [
 
 [dev-dependencies]
 tempfile.workspace = true
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "smallvec"] }
 
 [lints]
 workspace = true
