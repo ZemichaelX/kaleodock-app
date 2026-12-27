@@ -22,6 +22,7 @@
   --kd-ink-secondary: var(--kd-ink-primary);
   --kd-ink-tertiary: var(--kd-ink-primary);
   --kd-accent-text: var(--kd-ink-primary);
+  --kd-accent-link: var(--kd-ink-primary);
   /* What a bar or a ring in the accent stands on. */
   --kd-fill-track: rgb(from var(--kd-glass-guard) r g b / 50%);
 

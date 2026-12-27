@@ -303,7 +303,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--kd-accent-text);
+  color: var(--kd-accent-link);
   cursor: default;
 }
 

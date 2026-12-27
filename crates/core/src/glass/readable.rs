@@ -32,7 +32,7 @@ pub use pill::pill_look;
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT};
+use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT, LINKS_ON_LIGHT};
 use crate::tone::{Fit, Linear, Placement, TEXT_CONTRAST, Tone, pick_patch_on, shown_at};
 use crate::widgets::{WidgetKind, WidgetSize};
 
@@ -89,6 +89,14 @@ impl Text {
     fn is_plain(&self) -> bool {
         let in_ink = self.light.ink == INK_LIGHT && self.dark.ink == INK_DARK;
         in_ink && self.light.ground[3] == 0 && !self.mark
+    }
+
+    /// A link of a panel (accent/link) in accent/text, which it is drawn
+    /// stronger than in the light tone.
+    fn as_accent_text(mut self) -> Option<Self> {
+        let of = |(link, text): &([u8; 4], [u8; 4])| (*link == self.light.ink).then_some(*text);
+        self.light.ink = LINKS_ON_LIGHT.iter().find_map(of)?;
+        Some(self)
     }
 
     /// How much more than its ink's contrast this text is asked for where a
@@ -204,11 +212,14 @@ fn in_scene(scene: &str, nths: &[usize]) -> Vec<Text> {
 /// The texts of the popup `name`, and beside them one in the tone's plain
 /// ink. A text drawn stronger than that, as a preview's title is, then reads
 /// better on the same glass; without it the glass got thinner by as much, and
-/// nothing was won (KD-539).
+/// nothing was won (KD-539). A link, drawn stronger than accent/text, has
+/// that beside it too.
 fn popup_texts(scene: &str, name: &str) -> Vec<Text> {
     let plain = TEXTS[0].iter().copied().filter(Text::is_plain);
     in_scene(scene, of_popup(name))
         .into_iter()
+        .flat_map(|text| [Some(text), text.as_accent_text()])
+        .flatten()
         .chain(plain)
         .collect()
 }
