@@ -397,7 +397,7 @@ pub struct IslandWay {
 pub struct IslandLook(pub IslandGlass);
 
 /// As [`GlassLook`], and where the Island's texts cover the name of a
-/// desktop icon behind them (`kaleo_core::island::look::Names`).
+/// desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {

@@ -399,7 +399,8 @@ fn glass_look(kept: &Kept) -> IslandGlass {
     let look = kept.look();
     // `by` asks glass.rs too, so it is asked first.
     let by = by();
-    let names = kept.names(&by, crate::glass::icons().as_deref());
+    let icons = crate::glass::icons();
+    let names = kept.names(&by, icons.as_deref(), &crate::glass::widget_texts());
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
@@ -409,8 +410,8 @@ fn glass_look(kept: &Kept) -> IslandGlass {
     }
 }
 
-/// Windows said where the desktop's icons are. Hidden, the Island takes it
-/// in before it shows.
+/// Windows said where the desktop's icons are, or a widget came, went or
+/// moved. Hidden, the Island takes it in before it shows.
 ///
 /// A window may have been taken for one only because nobody knew that yet
 /// (KD-496): closed over one it looks again.

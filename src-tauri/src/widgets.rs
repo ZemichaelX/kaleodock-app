@@ -1244,6 +1244,8 @@ fn publish() {
         with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
     );
     tell_wanted(&app);
+    // The view above says where their texts are: one may lie under the Island.
+    crate::island::names_heard();
     // The dock draws the pinned widgets' tiles, and has to be read with them.
     crate::tone::settle_dock(&app, Some(docked_kinds()));
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
