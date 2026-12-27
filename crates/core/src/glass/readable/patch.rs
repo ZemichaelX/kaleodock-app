@@ -9,7 +9,8 @@
 //!   of it over the icon's name, and over its picture a share of it, only
 //!   where the text would be too faint without.
 //! - In a tone the user picked against the wallpaper Clear stays clear, and
-//!   a text can be too faint on the bare glass alone (KD-484). Then that one
+//!   a text can be too faint on the bare glass alone (KD-484), and on Auto
+//!   where a wallpaper is light and dark at once. Then that one
 //!   text has as much of glass/guard's colour behind it as it needs, and one
 //!   that reads has none ([`right_behind`], the same rule for the dock, the
 //!   widgets and the Island). That one can be seen, so it isn't soft: it is
@@ -20,7 +21,7 @@
 //! (`src/dock/patches.ts`).
 
 use super::super::names::{Behind as Icon, Placed, behind_each};
-use super::super::{GlassSettings, GlassStyle, ToneChoice};
+use super::super::{GlassSettings, GlassStyle};
 use super::{
     Behind, Desk, GLYPH_CONTRAST, Ground, Pair, Place, Shows, Surface, Text, TextLook, UNREAD,
     What, contrast, fill_of, guard_at, in_scene, looks_in, luminance, of, over, reads_at,
@@ -57,7 +58,7 @@ const THINNER: f64 = 1.35;
 
 /// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
 /// display's scale, and in the dock its size as well.
-fn fainter(drawn: f64) -> f64 {
+pub(super) fn fainter(drawn: f64) -> f64 {
     FAINTER * (1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER)
 }
 
@@ -116,10 +117,11 @@ impl Asks<'_> {
 
 /// How much of glass/guard's colour one text or sign needs right behind it
 /// on a surface in `look`, in percent; `None` where it reads as it is, on
-/// every colour in `seen` that is there behind the glass. Only in a tone the
-/// user picked, which can go against the wallpaper: on Auto the surface goes
-/// with it. The shade around the letters (`TextLook::help`) isn't counted:
-/// measured on the screen it hardly is any, and it goes where this is.
+/// every colour in `seen` that is there behind the glass. On Auto too: a
+/// wallpaper that is light and dark at once leaves some of its texts on the
+/// wrong half. The shade around the letters isn't counted: measured on the
+/// screen it is a quarter of what it was asked for at most, and it goes where
+/// this is.
 /// `drawn`: how many pixels a DIP of the design has there.
 #[must_use]
 pub fn right_behind(
@@ -129,7 +131,7 @@ pub fn right_behind(
     asks: Asks<'_>,
     drawn: f64,
 ) -> Option<u8> {
-    if glass.tone == ToneChoice::Auto || glass.style == GlassStyle::Solid {
+    if glass.style == GlassStyle::Solid {
         return None;
     }
     let seen = if seen.is_empty() { &UNREAD } else { seen };

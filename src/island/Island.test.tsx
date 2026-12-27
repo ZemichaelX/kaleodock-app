@@ -744,6 +744,28 @@ describe("Island look", () => {
     expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
   });
 
+  it("puts a soft patch behind its texts at every level where its glass isn't enough (KD-484)", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const patched = () => [...new Set([...document.querySelectorAll<HTMLElement>(".island-content[data-patched]")].map(({ dataset }) => dataset.level))].sort();
+    tell({ dark: false, guard: 30 });
+    expect(patched()).toEqual([]);
+    expect(document.querySelectorAll(".kd-patches")).toHaveLength(0);
+    tell({ dark: false, guard: 30, help: 32 });
+    expect(patched()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    expect(document.querySelectorAll(".island-content[data-patched] > .kd-patches")).toHaveLength(document.querySelectorAll(".island-content[data-patched]").length);
+    // Over an icon's name the covers do both; the levels it isn't behind keep their patches.
+    tell({ dark: false, guard: 30, help: 32, backedOpen: true });
+    expect(patched()).toEqual(expect.not.arrayContaining(["hover", "panel"]));
+    expect(patched()).toContain("compact");
+    expect(document.querySelectorAll("[data-patched][data-backed]")).toHaveLength(0);
+    tell({ dark: true, guard: 30 });
+    expect(patched()).toEqual([]);
+  });
+
   it("takes the tone of what is behind it, not the dock's", async () => {
     const { core: island, tell } = lookCore();
     render(<Island core={island} />);

@@ -1075,11 +1075,22 @@ windows is read on what the screen shows at its place
   the dock's ink on the wallpaper, never the one it has over a window.
 
 Where a text needs more than those 30% it gets the rest right behind its
-letters and nowhere else (`TextLook::help`, `data-help`,
-src/styles/legible.css): a soft halo in the glass's own colour, as strong as
-the core works out, with full ink in place of faint ink and the wells in the
-glass's own colour. Where the texts read as they are, as in Auto over a plain
-picture, there is none of it.
+letters and nowhere else (`TextLook::help`, `data-help`), with full ink in
+place of faint ink and the wells in the glass's own colour. Where the texts
+read as they are, as in Auto over a plain picture, there is none of it.
+
+In a widget and in the Island that is a soft patch behind each line
+(`data-patched`, src/glass/patch.ts, KD-484): the glass's own colour, blurred,
+12 px past the letters beside and 8 px above and below. A line that reads on
+the glass alone has none (`Desk::read_alone`, `WidgetLook::alone`), nor has one
+on a ground of its own. A shade in the letters' shape
+used to do this, and it was a quarter of what the core asked for at most: a
+thin letter blurred is next to nothing. So what counts is what the screen
+shows. `scripts/help.mjs` (with `scripts/readable.mjs`) asks for 40% behind
+every text of every widget in a real browser, takes a picture and fails where
+less than that lies beside the letters. The patches are drawn when the look or
+what the surface shows changes, and nothing runs in between. The dock's texts
+have their own (`right_behind`, below), on Auto too.
 
 **A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
 Windows draws the names sharp, and on many PCs nothing blurs them behind

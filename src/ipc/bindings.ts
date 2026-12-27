@@ -7194,6 +7194,12 @@ export type WidgetLook = {
 	 *  (`kaleo_core::glass::names`).
 	 */
 	backed?: boolean,
+	/**
+	 *  Its lines that read without that patch and get none: left, top, right
+	 *  and bottom of each in the widget's own DIP. A line that isn't here,
+	 *  or isn't known, has the patch.
+	 */
+	alone?: ([number, number, number, number])[],
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

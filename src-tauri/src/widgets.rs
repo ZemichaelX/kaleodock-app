@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::edit::WidgetsChange;
-use kaleo_core::glass::{Shows, Surface, TextLook};
+use kaleo_core::glass::{Shows, Surface};
 use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
@@ -39,6 +39,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
+use crate::glass::WidgetOn;
 use crate::ipc::{CalendarView, KeysToWidget, WidgetLook, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
@@ -275,30 +276,56 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
     let Some((area, scale)) = area else {
         return Vec::new();
     };
-    let surfaces = items.iter().map(|item| {
-        let (left, top) = (
-            area.left + to_px(item.x, scale),
-            area.top + to_px(item.y, scale),
-        );
-        let (width, height) = item.size.dip();
-        Surface {
-            shows: Shows::Widget(item.kind, item.size),
-            area: Rect {
-                left,
-                top,
-                right: left + to_px(width, scale),
-                bottom: top + to_px(height, scale),
-            },
+    let surfaces: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let (left, top) = (
+                area.left + to_px(item.x, scale),
+                area.top + to_px(item.y, scale),
+            );
+            let (width, height) = item.size.dip();
+            Surface {
+                shows: Shows::Widget(item.kind, item.size),
+                area: Rect {
+                    left,
+                    top,
+                    right: left + to_px(width, scale),
+                    bottom: top + to_px(height, scale),
+                },
+            }
+        })
+        .collect();
+    let corners: Vec<_> = surfaces
+        .iter()
+        .map(|surface| (surface.area.left, surface.area.top))
+        .collect();
+    let looks = crate::glass::widget_looks(surfaces);
+    let drawn = |(on, (left, top)): (WidgetOn, (i32, i32))| {
+        let dip = |px: i32| to_dip(px, scale);
+        WidgetLook {
+            dark: on.look.tone.is_dark(),
+            guard: on.look.guard.unwrap_or(0),
+            help: on.look.help,
+            backed: on.backed,
+            alone: on
+                .alone
+                .iter()
+                .map(|line| {
+                    [
+                        dip(line.left - left),
+                        dip(line.top - top),
+                        dip(line.right - left),
+                        dip(line.bottom - top),
+                    ]
+                })
+                .collect(),
         }
-    });
-    let looks = crate::glass::widget_looks(surfaces.collect());
-    let drawn = |(look, backed): (TextLook, bool)| WidgetLook {
-        dark: look.tone.is_dark(),
-        guard: look.guard.unwrap_or(0),
-        help: look.help,
-        backed,
     };
-    looks.into_iter().map(|look| look.map(drawn)).collect()
+    looks
+        .into_iter()
+        .zip(corners)
+        .map(|(on, corner)| Some(drawn((on?, corner))))
+        .collect()
 }
 
 /// The widgets whose tiles the dock shows, in their order: those that wait
