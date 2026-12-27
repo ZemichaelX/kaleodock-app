@@ -2504,3 +2504,11 @@ The Windows jobs go on.
 - **Widgets (52106714611):** the crisp panels look right in S, M and L, both picked tones. **Texts under the limit in 52 widgets of all pictures, lane 4 (KD-544, KD-548):** with Dark picked on a light wallpaper nearly all are 4.2 to 4.4, one figure mends most; the lowest a "T" in Date L, 3.1. With Light picked on a dark one 15 texts, "Write a note" 3.7 the lowest. On Auto two: "Plenty free" 4.2, the calculator's bracket 4.4.
 - **KD-546: switched-off buttons in widgets read, right on test Windows** ("Copy result" 1.9 before, 3.7 now; "Empty bin" 2.1 before, 4.5 now). "Activate" in the license window still to be seen. KD-554 once more, "12:15".
 - **KD-564, new (S3, lane 4, asked): on Auto a widget's text over the dark seams of Kaleo's own Desktop picture.** Disk space M: "GB" 3.2 and "free" 3.4 at their worst letters, 4.5 is the limit. Found by me in the picture; the check averages over the text and says 7.3 and 6.1. Only where somebody puts the widget over the stones, not at its first place. More glass on Auto is not allowed, so what may be done is asked.
+
+**15:21: the start check once more on a fresh machine (52106559036), same installer and desk: log read, films opened by me. The slowness was the machine, not the build.**
+- **5 of 5 starts sound, 7 of 7 panels within 200 ms** (Edit dock 172).
+- **The dock comes after 692 to 927 ms** (1421 to 3210 on the slow machine, 1016 to 1954 on 8f734e87).
+- **KD-550: right here, icons with the time in 6 of 6; red in 4 of 6 on a slow machine.** Windows gives the icons in 0.14 to 0.36 s here, in 2.2 to 3.5 s there. It stays open for a slow PC.
+- Texts within 57 to 126 ms in 6 of 6. Only red: KD-511, known, and its widgets' texts NOT JUDGED.
+- Lane 2's order: KD-563, which shows on every PC, before KD-550 unless that one is nearly done, then KD-561.
+- Widgets, exact count (lane 3): 63 with at least one text under the limit, of 237 judged; 61 with a picked tone, 2 on Auto. I had counted about 50 lines.
