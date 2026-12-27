@@ -1075,8 +1075,13 @@ windows is read on what the screen shows at its place
   the patches' colours and nothing else. Nothing looks over the bare desktop,
   under a clear gadget or while the dock is hidden.
   `scripts/ci/dock-behind-cost.ps1` measures it with and without.
-- **Never**: nothing is read and nothing watched. Nor while the dock is
-  hidden.
+- **Never** (KD-524): Windows keeps the windows in full size clear of the
+  dock, and any other can be dragged under it. The same watch runs, and
+  nothing is read until a window reaches 8 DIP into the glass
+  (`stands::well_within`). One in full size never counts there: at a start it
+  still lies under the dock until the band is granted, and the dock would
+  turn its ink and back. The watch starts once the taskbar has gone.
+- While the dock is hidden nothing is read and nothing watched.
 - Other apps' tray icons are judged on the same ground. `tone.json` keeps
   the dock's ink on the wallpaper, never the one it has over a window.
 

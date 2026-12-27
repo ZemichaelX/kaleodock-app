@@ -321,6 +321,13 @@ pub fn solid(place: Rect) -> Option<(isize, Rect)> {
     behind(windows.map(|hwnd| (hwnd.0 as isize, Shown(hwnd))), place)
 }
 
+/// Whether the window `named` by [`solid`] is in full size. `false` for a
+/// name that is no handle.
+#[must_use]
+pub fn in_full_size(named: isize) -> bool {
+    cover::is_maximised(HWND(named as *mut core::ffi::c_void))
+}
+
 /// A window, for the rule to ask ([`stands`]).
 struct Shown(HWND);
 

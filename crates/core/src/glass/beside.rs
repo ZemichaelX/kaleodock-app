@@ -16,6 +16,13 @@
 //!   the dock is, between it and the screen's edge, and just beyond its
 //!   margin. The dock's shadow lies there, so no colour is taken from it.
 //!
+//! A window can end in the middle of the dock, so that its edge runs along
+//! it, through every text of two lines (KD-524). The margin tells of the side
+//! away from the screen's edge only. Beyond the window is what Windows says is
+//! there: the wallpaper, taken from the picture of it. Another window there,
+//! or one that begins in the middle of the dock, can't be told from the
+//! margin.
+//!
 //! From both a picture of the place behind the glass is put together, and
 //! the dock's own rule reads that one, as it does before a reveal. What it
 //! can't find is a word that lies behind the middle of the dock with none
@@ -328,11 +335,121 @@ impl Shown {
         (!columns.is_empty() && !rows.is_empty()).then_some(rows)
     }
 
-    /// What is behind the glass, with the window `under` there, from what
-    /// `shot` shows through it and around it. `None` where that can't be
-    /// told: nothing of the glass is free, or nothing shows through it.
+    /// The part of the glass `under` covers, as a piece of it.
+    fn covered(&self, under: Rect) -> Option<Piece> {
+        let glass = &self.glass;
+        let there = under.intersection(glass)?;
+        let across = (there.left - glass.left, there.right - glass.left);
+        let down = (there.top - glass.top, there.bottom - glass.top);
+        let turned = |(from, to): (i32, i32), of: i32| (of - to, of - from);
+        Some(match self.edge {
+            Edge::Bottom => Piece {
+                along: across,
+                deep: down,
+            },
+            Edge::Top => Piece {
+                along: across,
+                deep: turned(down, glass.height()),
+            },
+            Edge::Left => Piece {
+                along: down,
+                deep: turned(across, glass.width()),
+            },
+            Edge::Right => Piece {
+                along: down,
+                deep: across,
+            },
+        })
+    }
+
+    /// The part of the glass between the end of the window `under` it and the
+    /// screen's edge, where the window's edge runs along the dock. What is
+    /// there isn't what the margin shows. `None` where the window goes on to
+    /// the end, but for a sliver nobody sees.
+    fn past(&self, under: Rect) -> Option<Piece> {
+        let (_, deep) = self.size();
+        let covered = self.covered(under)?;
+        let long = covered.along.1 - covered.along.0;
+        (long >= self.px(CELL) && covered.deep.1 <= deep - self.px(CELL)).then_some(Piece {
+            along: covered.along,
+            deep: (covered.deep.1, deep),
+        })
+    }
+
+    /// The same on the screen: whoever is asked what is there tells
+    /// [`Shown::behind`].
     #[must_use]
-    pub fn behind(&self, shot: Shot<'_>, under: Rect) -> Option<Ground> {
+    pub fn beyond(&self, under: Rect) -> Option<Rect> {
+        self.past(under).map(|piece| self.rect(piece))
+    }
+
+    /// `piece` on the screen.
+    fn rect(&self, piece: Piece) -> Rect {
+        let one = self.on_screen(piece.along.0, piece.deep.0);
+        let two = self.on_screen(piece.along.1 - 1, piece.deep.1 - 1);
+        Rect {
+            left: one.0.min(two.0),
+            top: one.1.min(two.1),
+            right: one.0.max(two.0) + 1,
+            bottom: one.1.max(two.1) + 1,
+        }
+    }
+
+    /// The window begins below the margin: its edge runs along the dock, and
+    /// nothing of it shows where the glass is read.
+    fn begins_past_the_margin(&self, under: Rect) -> bool {
+        let (_, deep) = self.size();
+        let margin = whole(f64::from(deep) * MARGIN).max(self.px(RIM) + 2);
+        self.covered(under).is_some_and(|covered| {
+            covered.along.1 - covered.along.0 >= self.px(CELL)
+                && covered.deep.0 >= margin
+                && covered.deep.0 <= deep - self.px(CELL)
+        })
+    }
+
+    /// Lays the `wallpaper` over `rows` at `piece`, square by square.
+    fn lay(&self, rows: &mut [Vec<[u8; 3]>], piece: Piece, wallpaper: &Ground) -> Option<()> {
+        let side = self.px(CELL).max(1);
+        let step = usize::try_from(side).ok()?;
+        for deep in (piece.deep.0..piece.deep.1).step_by(step) {
+            for along in (piece.along.0..piece.along.1).step_by(step) {
+                let cell = Piece {
+                    along: (along, (along + side).min(piece.along.1)),
+                    deep: (deep, (deep + side).min(piece.deep.1)),
+                };
+                let colour = wallpaper.average_in(self.rect(cell))?;
+                let range = |(from, to): (i32, i32)| {
+                    Some(usize::try_from(from).ok()?..usize::try_from(to).ok()?)
+                };
+                for row in rows.get_mut(range(cell.deep)?)? {
+                    row.get_mut(range(cell.along)?)?.fill(colour);
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// What is behind the glass, with the window `under` there, from what
+    /// `shot` shows through it and around it, and from the `wallpaper` where
+    /// that window ends before the screen's edge and no other is there
+    /// ([`Shown::beyond`]). `None` where it can't be told: nothing of the
+    /// glass is free, nothing shows through it, or nobody knows what is
+    /// beside the window.
+    #[must_use]
+    pub fn behind(
+        &self,
+        shot: Shot<'_>,
+        under: Rect,
+        wallpaper: Option<&Ground>,
+    ) -> Option<Ground> {
+        if self.begins_past_the_margin(under) {
+            return None;
+        }
+        let past = self.past(under);
+        let wallpaper = match past {
+            Some(_) => Some(wallpaper?),
+            None => None,
+        };
         let through = self.through(shot).filter(|rows| !rows.is_empty())?;
         let (_, deep) = self.size();
         let paper = paper(&through, usize::try_from(self.px(LETTERS)).ok()?);
@@ -346,6 +463,11 @@ impl Shown {
             .filter(|(_, rows)| has_words(rows, self.scale));
         for (piece, words) in words {
             write(&mut rows, &words, piece.along.0);
+        }
+        if let Some((piece, wallpaper)) = past.zip(wallpaper) {
+            self.lay(&mut rows, piece, wallpaper)?;
+            // One paper for each place along the dock says nothing here.
+            return Some(self.ground(&rows));
         }
         Some(self.ground(&rows).on_paper(&paper))
     }
@@ -794,6 +916,7 @@ mod tests {
         edge: Edge,
         was: TextLook,
         under: Rect,
+        beyond: Option<&Ground>,
         window: &dyn Fn(i32, i32) -> [u8; 3],
     ) -> (Option<TextLook>, TextLook) {
         let dock = dock(edge);
@@ -801,7 +924,7 @@ mod tests {
         let while_shown = desk.dock_made(was, false).and_then(|made| {
             let shown = shown(edge, made);
             let (bgra, area) = screen(&shown, window);
-            shown.behind(Shot { bgra: &bgra, area }, under)
+            shown.behind(Shot { bgra: &bgra, area }, under, beyond)
         });
         let area = dock.area;
         let away: Vec<u8> = (area.top..area.bottom)
@@ -834,14 +957,14 @@ mod tests {
                     assert_eq!(milky.tone, was.tone);
                     assert!(milky.guard >= Some(55), "{milky:?}");
 
-                    let (now, reveal) = looks(&desk, edge, was, MONITOR, &|_, _| window);
+                    let (now, reveal) = looks(&desk, edge, was, MONITOR, None, &|_, _| window);
                     assert_eq!(now, Some(reveal), "{style:?} {edge:?}");
                     assert_eq!((reveal.tone, reveal.guard), (tone, None), "{style:?}");
                     // Read again, for one that draws late, it stays so.
-                    let (now, _) = looks(&desk, edge, reveal, MONITOR, &|_, _| window);
+                    let (now, _) = looks(&desk, edge, reveal, MONITOR, None, &|_, _| window);
                     assert_eq!(now, Some(reveal), "again, {style:?} {edge:?}");
                     // And out of the milky look too.
-                    let (now, _) = looks(&desk, edge, milky, MONITOR, &|_, _| window);
+                    let (now, _) = looks(&desk, edge, milky, MONITOR, None, &|_, _| window);
                     assert_eq!(now, Some(reveal), "{style:?} {edge:?}");
                 }
             }
@@ -853,7 +976,7 @@ mod tests {
     fn a_picked_tone_stays_over_a_window_that_comes() {
         let desk = desk(LIGHT, GlassStyle::Clear, ToneChoice::Light);
         let was = desk.look(&dock(Edge::Bottom));
-        let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, &|_, _| DARK);
+        let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, None, &|_, _| DARK);
         assert_eq!(now, Some(reveal));
         assert_eq!(reveal.tone, Tone::Light);
     }
@@ -997,7 +1120,7 @@ mod tests {
                         paper
                     }
                 };
-                let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, &page);
+                let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, None, &page);
                 assert_eq!(now, Some(reveal), "a page, {step}");
                 assert!(reveal.guard >= Some(55), "{reveal:?}");
             }
@@ -1009,7 +1132,7 @@ mod tests {
                         paper
                     }
                 };
-                let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, &bar);
+                let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, None, &bar);
                 assert_eq!(
                     now.map(|look| look.tone),
                     Some(reveal.tone),
@@ -1250,6 +1373,7 @@ mod tests {
                     area: place,
                 },
                 MONITOR,
+                None,
             );
             let behind = seen.map_or(unread.clone(), |seen| {
                 Behind::Seen(seen, Some((1, MONITOR)))
@@ -1299,8 +1423,141 @@ mod tests {
         for right in [700, 960, 1300] {
             let under = Rect { right, ..MONITOR };
             let window = move |x: i32, _: i32| if x < right { DARK } else { LIGHT };
-            let (now, reveal) = looks(&desk, Edge::Bottom, was, under, &window);
+            let (now, reveal) = looks(&desk, Edge::Bottom, was, under, None, &window);
             assert_eq!(now, Some(reveal), "up to {right}");
+        }
+    }
+
+    /// The part of the screen a window covers that comes `deep` into the dock
+    /// from the side away from the screen's edge.
+    fn into(edge: Edge, deep: i32) -> Rect {
+        let glass = glass(edge);
+        match edge {
+            Edge::Bottom => Rect {
+                bottom: glass.top + deep,
+                ..MONITOR
+            },
+            Edge::Top => Rect {
+                top: glass.bottom - deep,
+                ..MONITOR
+            },
+            Edge::Left => Rect {
+                left: glass.right - deep,
+                ..MONITOR
+            },
+            Edge::Right => Rect {
+                right: glass.left + deep,
+                ..MONITOR
+            },
+        }
+    }
+
+    /// A dock over a window that comes `deep` into it from the side away
+    /// from the screen's edge, and past its end the wallpaper `beyond`.
+    fn along_the_dock(edge: Edge, paper: [u8; 3], window: [u8; 3], deep: i32, beyond: &Ground) {
+        let case = format!("{window:?} on {paper:?}, {edge:?}, {deep} px");
+        let desk = desk(paper, GlassStyle::Clear, ToneChoice::Auto);
+        let (dock, frame) = (dock(edge), into(edge, deep));
+        let there = move |x: i32, y: i32| if frame.contains(x, y) { window } else { paper };
+        let was = desk.look(&dock);
+        let (now, reveal) = looks(&desk, edge, was, frame, Some(beyond), &there);
+        assert_eq!(now, Some(reveal), "{case}");
+
+        let shown = desk.dock_made(was, false).map(|made| shown(edge, made));
+        let seen = shown.as_ref().and_then(|shown| {
+            let (bgra, area) = screen(shown, &there);
+            shown.behind(Shot { bgra: &bgra, area }, frame, Some(beyond))
+        });
+        let behind = seen.map_or(Behind::Wallpaper, |seen| {
+            Behind::Seen(seen, Some((1, frame)))
+        });
+        let lines: Vec<_> = [(8, deep - 2), (deep + 2, 56)]
+            .into_iter()
+            .filter_map(|deep| {
+                let along = (60, 160);
+                let line = shown.as_ref()?.rect(Piece { along, deep });
+                Some((line, PatchKind::Own))
+            })
+            .collect();
+        let under = PatchUnder {
+            behind: &behind,
+            now: None,
+            pictured: false,
+            icons: None,
+            desktop: None,
+        };
+        let side = matches!(edge, Edge::Left | Edge::Right);
+        let patches = desk.dock_patches(&dock, reveal, &under, (side, 1.0), &lines);
+        assert_eq!(patches.iter().flatten().count(), 2, "{case}");
+        let ink = match reveal.tone {
+            Tone::Light => crate::tokens::INK_LIGHT,
+            Tone::Dark => crate::tokens::INK_DARK,
+        };
+        let made = desk.dock_made(reveal, false);
+        let [red, green, blue, share] = made.map_or([0.0; 4], |made| made.at(edge, 30.0));
+        let light = |colour: [f64; 3]| 0.05 + crate::glass::readable::luminance(colour);
+        let apart = |one: f64, two: f64| one.max(two) / one.min(two);
+        for (patch, under) in patches.iter().flatten().zip([window, paper]) {
+            assert_eq!(patch.strength, 100, "{case}");
+            let glass = [red, green, blue];
+            let bar = [0, 1, 2]
+                .map(|at| glass[at] * 255.0 * share + f64::from(under[at]) * (1.0 - share));
+            for colour in patch.colours {
+                let on = light(colour.map(f64::from));
+                let reads = apart(on, light([ink[0], ink[1], ink[2]].map(f64::from)));
+                assert!(reads >= 4.5, "{case}: {reads} on {colour:?}");
+                let seen = apart(on, light(bar));
+                assert!(seen <= 1.3, "{case}: {colour:?} is seen, {seen}");
+            }
+        }
+    }
+
+    /// KD Tester's picture of run 161009399685: a window ends in the middle
+    /// of the dock, and one line of each text is over it and the other over
+    /// the wallpaper. Both read, the patch behind each is the bar's own
+    /// colour there, and the dock has the look it would have come in with.
+    #[test]
+    fn a_window_that_ends_along_the_dock_leaves_both_lines_readable() {
+        for (paper, window) in [(LIGHT, DARK), (DARK, LIGHT)] {
+            let beyond = wallpaper(&|_, _| paper);
+            for edge in EDGES {
+                for deep in [22, 32, 40] {
+                    along_the_dock(edge, paper, window, deep, &beyond);
+                }
+            }
+        }
+    }
+
+    /// What is beside a window whose edge runs along the dock isn't made up:
+    /// another window past its end, or one that begins below the margin.
+    #[test]
+    fn what_is_beside_a_window_along_the_dock_is_not_made_up() {
+        let paper = wallpaper(&|_, _| LIGHT);
+        for edge in EDGES {
+            let desk = desk(LIGHT, GlassStyle::Clear, ToneChoice::Auto);
+            let made = desk.dock_made(desk.look(&dock(edge)), false);
+            let shown = made.map(|made| shown(edge, made));
+            let ask = |under: Rect, wallpaper: Option<&Ground>| {
+                let there = |x, y| if under.contains(x, y) { DARK } else { LIGHT };
+                shown.as_ref().is_some_and(|shown| {
+                    let (bgra, area) = screen(shown, &there);
+                    let shot = Shot { bgra: &bgra, area };
+                    shown.behind(shot, under, wallpaper).is_some()
+                })
+            };
+            let ends = into(edge, 32);
+            assert!(ask(ends, Some(&paper)), "{edge:?}");
+            assert!(!ask(ends, None), "{edge:?}");
+            assert!(ask(into(edge, 60), None), "a sliver, {edge:?}");
+            let rest = shown.as_ref().and_then(|shown| shown.beyond(ends));
+            assert!(
+                rest.is_some_and(|rest| rest.intersection(&ends).is_none()),
+                "{edge:?}"
+            );
+            assert!(
+                rest.is_some_and(|rest| !ask(rest, Some(&paper))),
+                "{edge:?}"
+            );
         }
     }
 
@@ -1312,9 +1569,15 @@ mod tests {
         let mut shown = shown(Edge::Bottom, solid(40));
         shown.raised = vec![shown.glass];
         let (bgra, area) = screen(&shown, &|_, _| DARK);
-        assert_eq!(shown.behind(Shot { bgra: &bgra, area }, MONITOR), None);
+        assert_eq!(
+            shown.behind(Shot { bgra: &bgra, area }, MONITOR, None),
+            None
+        );
         shown.raised = Vec::new();
         shown.made = solid(255);
-        assert_eq!(shown.behind(Shot { bgra: &bgra, area }, MONITOR), None);
+        assert_eq!(
+            shown.behind(Shot { bgra: &bgra, area }, MONITOR, None),
+            None
+        );
     }
 }

@@ -905,6 +905,13 @@ impl Ground {
         Linear(sum)
     }
 
+    /// Its colour in `area` taken together, as finely as it was looked at;
+    /// `None` where `area` is not on it.
+    pub(super) fn average_in(&self, area: Rect) -> Option<[u8; 3]> {
+        let Mixed { parts, .. } = self.mixed_in(area)?;
+        Some(parts.map(|(part, _)| u8::try_from(whole(part)).unwrap_or(u8::MAX)))
+    }
+
     /// Its colours in `area`, cell by cell; `None` where `area` is on
     /// another screen.
     #[must_use]

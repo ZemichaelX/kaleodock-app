@@ -1,4 +1,4 @@
-//! What is behind a dock that can lie over windows (KD-404).
+//! What is behind the dock where it lies over windows (KD-404).
 //!
 //! With Hide on Always or In the way the dock keeps no room of its own: it
 //! comes in over whatever is there. Its ink was picked from the wallpaper
@@ -36,7 +36,12 @@
 //!   (`kaleo_core::glass::comes::Comes::looks`, KD-479). That moves the
 //!   patches' colours, never the dock's tone or its glass.
 //! - Nothing else polls: a wait runs only from a change until the window has
-//!   been read. With Hide on Never nothing is read or watched.
+//!   been read.
+//! - With Hide on Never Windows keeps the windows in full size clear of the
+//!   dock, and any other can still be dragged under it (KD-524). The same
+//!   watch runs, and nothing is read until one reaches 8 DIP into the glass
+//!   (`kaleo_core::glass::stands::well_within`). One in full size never
+//!   counts there: it lies under the dock only on its way, at a start.
 //!
 //! All of it is on the main thread.
 
@@ -44,10 +49,10 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::Rect;
+use kaleo_core::appbar::{self, Rect};
 use kaleo_core::glass::beside::{Shot, Shown};
 use kaleo_core::glass::comes::{Comes, Next, beside_what_goes};
-use kaleo_core::glass::{Behind, Ground, Small, Under};
+use kaleo_core::glass::{Behind, Ground, Small, Under, stands};
 use kaleo_core::win::behind::{self, BehindWatch};
 use kaleo_core::win::{monitor, screen, starting};
 use tauri::{AppHandle, Manager};
@@ -63,6 +68,12 @@ static AWAY: AtomicBool = AtomicBool::new(false);
 pub static LOCKED: AtomicBool = AtomicBool::new(false);
 pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
 
+/// Hide is on Never: Windows keeps the windows in full size clear of the
+/// dock, and any other can be dragged under it (KD-524).
+static NEVER: AtomicBool = AtomicBool::new(false);
+/// So far one has to reach into the glass then, in DIP.
+const WELL_WITHIN: f64 = 8.0;
+
 thread_local! {
     /// The dock's glass, in physical pixels: from the dock itself, since
     /// the tone thread hears of a new place a little later.
@@ -73,6 +84,22 @@ thread_local! {
     static COMES: RefCell<Comes> = RefCell::new(Comes::default());
     /// When the window behind it was read last.
     static READ: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Whether the dock `hides` at all, or its Hide is on Never.
+pub fn hides(hides: bool) {
+    NEVER.store(!hides, Ordering::SeqCst);
+}
+
+/// The window that is behind the dock now, as far as it counts there.
+fn there(app: &AppHandle) -> Option<Under> {
+    let glass = PLACE.get();
+    if !NEVER.load(Ordering::SeqCst) {
+        return behind::solid(glass);
+    }
+    let by = appbar::to_px(WELL_WITHIN, scale(app));
+    let found = behind::solid(stands::well_within(glass, by));
+    stands::in_the_band(found, behind::in_full_size)
 }
 
 /// The glass has slid out past the edge, or is not drawn on its new one.
@@ -142,6 +169,15 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
     });
 }
 
+/// The taskbar has gone, or is there again, and the dock shows. With Hide on
+/// Never the watch starts here, once the band is the dock's: before that a
+/// window in full size still lies under it, and the dock starts in the ink it
+/// will have.
+pub fn settled(app: &AppHandle) {
+    watch(app);
+    look_again(app);
+}
+
 /// The PC was locked, or its display went off (`dark`), or is back.
 pub fn screen_dark(app: &AppHandle, why: &AtomicBool, dark: bool) {
     if why.swap(dark, Ordering::SeqCst) && !dark && !unseen() {
@@ -153,15 +189,11 @@ fn unseen() -> bool {
     LOCKED.load(Ordering::SeqCst) || DISPLAY_OFF.load(Ordering::SeqCst)
 }
 
-/// The glass begins to slide, out (`hidden`) or back in; `over`: the dock
-/// can lie over windows (Hide on Always or In the way). Called before
+/// The glass begins to slide, out (`hidden`) or back in. Called before
 /// anything of the dock is put back on the screen. `true` where the dock's
 /// tone changed: the caller, the dock's controller, draws its shadow
 /// again.
-pub fn slides(app: &AppHandle, hidden: bool, over: bool) -> bool {
-    if !over {
-        return on_wallpaper(app);
-    }
+pub fn slides(app: &AppHandle, hidden: bool) -> bool {
     if hidden {
         // Its look stays while it goes; nobody sees a change behind it.
         stop();
@@ -177,11 +209,14 @@ pub fn slides(app: &AppHandle, hidden: bool, over: bool) -> bool {
 /// dock is there now, so what is behind it counts at once.
 pub fn mode(app: &AppHandle, over: bool, shows: bool) -> bool {
     crate::desktop_names::dock_over(app, over);
-    if over && shows && WATCH.with_borrow(Option::is_none) {
+    let turned = NEVER.swap(!over, Ordering::SeqCst) == over;
+    if shows && (turned || WATCH.with_borrow(Option::is_none)) {
+        // From or to Never another window may count, with none that moved.
         watch(app);
         look_again(app);
     }
-    !over && on_wallpaper(app)
+    // To Never most of the time none does: that is seen at once.
+    !over && there(app).is_none() && on_wallpaper(app)
 }
 
 /// An app took the whole screen: nobody sees the dock, and nothing is
@@ -199,7 +234,7 @@ pub fn uncovered(app: &AppHandle) {
 
 /// The dock has changed itself, or what hid it is gone: what is behind it
 /// is read though Windows tells of no change there. Nothing where nothing
-/// is watched: with Hide on Never, and while the dock is away.
+/// is watched: while the dock is away.
 pub fn look_again(app: &AppHandle) {
     if WATCH.with_borrow(Option::is_none) {
         return;
@@ -208,7 +243,7 @@ pub fn look_again(app: &AppHandle) {
         if WATCH.with_borrow(Option::is_none) {
             return;
         }
-        let now = behind::solid(PLACE.get());
+        let now = there(app);
         let known = crate::glass::dock_under();
         go_on(
             app,
@@ -227,11 +262,8 @@ fn soon(app: &AppHandle, work: fn(&AppHandle)) {
     });
 }
 
-/// Windows keep clear of the dock from here on: it is read on the
-/// wallpaper, as it always was.
+/// Windows keep clear of the dock: it is read on the wallpaper.
 fn on_wallpaper(app: &AppHandle) -> bool {
-    stop();
-    AWAY.store(false, Ordering::SeqCst);
     crate::glass::dock_behind(|_| Behind::Wallpaper) && crate::tone::settle_dock_in_place(app, None)
 }
 
@@ -241,6 +273,9 @@ fn read(app: &AppHandle) -> bool {
     let area = PLACE.get();
     if area.width() <= 0 || area.height() <= 0 {
         return false;
+    }
+    if NEVER.load(Ordering::SeqCst) && there(app).is_none() {
+        return on_wallpaper(app);
     }
     let started = Instant::now();
     let now = see(area, area, scale(app));
@@ -318,7 +353,7 @@ fn changed(app: &AppHandle) {
     if WATCH.with_borrow(Option::is_none) {
         return;
     }
-    let now = behind::solid(PLACE.get());
+    let now = there(app);
     let known = crate::glass::dock_under();
     let next = COMES.with_borrow_mut(|comes| comes.heard(known, now));
     if !matches!(next, Next::Nothing | Next::Follow(..)) {
@@ -351,7 +386,7 @@ fn go_on(app: &AppHandle, next: Next) {
             let started = Instant::now();
             let under = crate::glass::dock_under();
             if let Some(ground) =
-                under.and_then(|under| shot(|shown, shot| shown.behind(shot, under.1)))
+                under.and_then(|under| shot(|shown, shot| seen_behind(shown, shot, under.1)))
             {
                 crate::glass::dock_now(app, ground);
             }
@@ -411,7 +446,7 @@ fn rang(app: &AppHandle, token: u32) {
         COMES.with_borrow_mut(Comes::stop);
         return;
     }
-    let now = behind::solid(PLACE.get());
+    let now = there(app);
     let free = !behind::window_in_hand()
         && crate::glass::dock_made().is_none_or(|made| crate::dock::shown(made).is_some());
     go_on(
@@ -427,7 +462,7 @@ fn read_shown(app: &AppHandle, under: Under) {
         if crate::glass::only_wallpaper(shown, shot, under.1) {
             return Some(Behind::Clear(under));
         }
-        let ground = shown.behind(shot, under.1)?;
+        let ground = seen_behind(shown, shot, under.1)?;
         Some(Behind::Seen(ground, Some(under)))
     });
     debug!(
@@ -438,6 +473,16 @@ fn read_shown(app: &AppHandle, under: Under) {
     );
     let now = seen.unwrap_or(Behind::Unread(under));
     take(app, |_| now, Some(under));
+}
+
+/// What is behind the dock that shows, over the window `under` it. That one
+/// may end in the middle of the dock (KD-524): then Windows is asked what
+/// lies past its end.
+fn seen_behind(shown: &Shown, shot: Shot<'_>, under: Rect) -> Option<Ground> {
+    let alone = shown
+        .beyond(under)
+        .is_none_or(|rest| behind::solid(rest).is_none());
+    crate::glass::behind_shown(shown, shot, under, alone)
 }
 
 /// What `seen` makes of the dock and what the screen shows around it, for
