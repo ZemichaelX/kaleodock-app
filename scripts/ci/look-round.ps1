@@ -109,6 +109,7 @@ param(
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
     [switch]$TenStarts,
+    [switch]$PanelTimes,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -2048,7 +2049,7 @@ function Test-Panels {
         @{ Kind = 'Edit'; Title = 'Kaleo Dock Edit dock'; Tile = '' }
     )
     $quick = 0
-    $script:panelTimes = @()
+    $script:panelsCame = @()
     $script:late = 0
     $script:state = 'panels'
     $script:step = 0
@@ -2094,7 +2095,8 @@ function Test-Panels {
                 if (-not $took.Success) { Write-NotJudged "${name}: its line has no time" }
                 else {
                     $ms = [int]$took.Groups[1].Value
-                    $script:panelTimes += "$($panel.Kind) $ms"
+                    $script:panelsCame += "$($panel.Kind) $ms"
+                    Write-Host "    $($took.Value)"
                     # Without its page's word it stands at a guessed size.
                     $late = if ($said -match 'the UI did not draw the panel in time' -or $said -match "panels: shown.* kind=$($panel.Kind)\b.* page=-1\b") { ', and its page never said that it was drawn, nor how big it is' }
                     if ($ms -gt $PanelMs -or $late) { $script:late++; Write-Wrong "${name}: on screen $ms ms after the press, at most $PanelMs$late" }
@@ -2118,7 +2120,7 @@ function Test-Panels {
         if ($languages) { try { Set-WinUserLanguageList $languages -Force -WarningAction SilentlyContinue } catch { Write-Host "  the languages stay as they are: $_" } }
         Write-Host '::endgroup::'
     }
-    Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms: $($script:panelTimes -join ', ')."
+    Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms: $($script:panelsCame -join ', ')."
 }
 # KD-478: on Auto the dock takes the tone of the window behind it, and keeps
 # it. It once came out right and turned to the wallpaper's tone 1.3 s later,
@@ -2222,6 +2224,39 @@ function Test-StartSquare([string]$Name, [string]$Picture) {
     if ($is -le 1.3) { Write-Host "  $line"; return $true }
     Write-Wrong "$line (KD-530)"
     return $false
+}
+# Where each sign's patch can be measured, while the dock is there.
+function Get-PatchPlaces {
+    $glass = Get-DockGlassRect
+    $start = Get-DockPoint '^Start$'
+    $at = @([pscustomobject]@{ Name = 'Start'; X = [int]$start[0]; Y = [int]$start[1]; Half = [int](13 * $script:scale) })
+    foreach ($one in Get-DockTexts) {
+        $half = switch ($one.Name) { 'search' { 13 * $script:scale } 'arrow' { 11 * $script:scale } 'tray letter' { 8 * $script:scale } 'time' { $one.Part.Width / 2 + 2 * $script:scale } default { 0 } }
+        # The others have a tile of their own.
+        if ($half) { $at += [pscustomobject]@{ Name = $one.Name; X = [int]($one.Part.Left + $one.Part.Width / 2); Y = [int]($one.Part.Top + $one.Part.Height / 2); Half = [int]$half } }
+    }
+    [pscustomobject]@{ Top = $glass.Top; Bottom = $glass.Bottom; Signs = $at }
+}
+# A patch has the bar's own colour at its place and isn't to be seen: beside
+# the sign the bar has to be as it is right under its upper rim or right over
+# its lower one, at most 1.3 to 1. Two sound rounds gave 1.10 at most, white
+# blotches at a window's other end 1.9 and grey ones over Settings 1.5 (run
+# 52104804308). On Auto alone: a tone picked by hand has tiles there.
+function Write-Smudges([string]$Name, $Places, [string]$Picture) {
+    $said = @()
+    $most = 0.0
+    foreach ($one in $Places.Signs) {
+        $four = [int](4 * $script:scale)
+        $ten = [int](10 * $script:scale)
+        $sides = foreach ($x in ($one.X - $one.Half - $four), ($one.X + $one.Half)) { , [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new($x, $one.Y - $ten, $four, 2 * $ten)))) }
+        $rows = foreach ($y in ($Places.Top + 3), ($Places.Bottom - 3 - $four)) { , [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new($one.X - $one.Half, $y, 2 * $one.Half, $four)))) }
+        # One side can lie at a tile or an edge: the nearer row of either.
+        $is = ($sides | ForEach-Object { $side = $_; ($rows | ForEach-Object { [KaleoCi.Bars]::Contrast($side, $_) } | Measure-Object -Minimum).Minimum } | Measure-Object -Minimum).Minimum
+        $most = [Math]::Max($most, $is)
+        $said += "$($one.Name) $([Math]::Round($is, 2))"
+    }
+    $line = "PATCH ${Name}: beside each sign against the bar above and below it: $($said -join ', ') to 1 (at most 1.3)"
+    if ($most -gt 1.3) { Write-Wrong "$line (KD-563)" } else { Write-Host "  $line" }
 }
 function Test-DockInk([string]$Name, [string]$Tone, [string]$Over = "the $Tone window") {
     $texts = @(Get-DockTexts)
@@ -2634,10 +2669,13 @@ function Test-NeverHides([string]$Hide = 'never') {
             $other = @($Pages | Where-Object { $_.Name -ne $page.Name })[0]
             $deep = $glass.Bottom + 60 - $top
             $cases += foreach ($part in @('left', 0, $half), @('right', $half, ($wide - $half))) { [pscustomobject]@{ Name = "a-$($other.Name)-one-over-it-$($part[0])"; Box = "0,$top,$wide,$deep"; Left = 0; Right = $wide; Over = "$($part[1]),$($top + 80),$($part[2]),$($deep - 80)" } }
+            # KD-563: a line of large words, as Settings' own list has them,
+            # where Start and search stand.
+            $cases += [pscustomobject]@{ Name = 'large-words-under-left'; Box = "0,$top,$half,$($glass.Top + 120 - $top)"; Left = 0; Right = $half; Over = ''; Size = 15 }
             $open = {
                 param($Case)
                 $title = "Fieldnote dragged, $($page.Name)"
-                $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $page.Colour, '-Ink', $page.Ink, '-Title', "`"$title`"", '-Box', $Case.Box
+                $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $page.Colour, '-Ink', $page.Ink, '-Title', "`"$title`"", '-Box', $Case.Box, '-Size', $(if ($Case.Size) { $Case.Size } else { 10 })
                 Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
                 [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
                 if (-not $Case.Over) { return }
@@ -2654,6 +2692,7 @@ function Test-NeverHides([string]$Hide = 'never') {
                 Save-Picture "$script:state-$($case.Name)-now"
                 Start-Sleep -Seconds 5
                 Save-Picture "$script:state-$($case.Name)-after-5-s"
+                try { Write-Smudges "$script:state-$($case.Name)-after-5-s" (Get-PatchPlaces) "$script:state-$($case.Name)-after-5-s" } catch { Write-NotJudged "PATCH $script:state-$($case.Name): $_" }
                 Close-Words
                 Start-Sleep -Seconds 2
             }
@@ -2862,9 +2901,12 @@ function Test-NeverSettings {
                 Save-Picture "$name-now"
                 Start-Sleep -Seconds 5
                 Save-Picture "$name-after-5-s"
+                try { Write-Smudges "$name-after-5-s" (Get-PatchPlaces) "$name-after-5-s" } catch { Write-NotJudged "PATCH ${name}: $_" }
                 Save-WithoutDock "$name-without"
                 $page = [KaleoCi.Bars]::Ground((Get-Bytes "$name-without" ([Drawing.Rectangle]::new($case.Left + 60, $glass.Top - 100, $case.Right - $case.Left - 120, 60))))[1]
-                if (($plan.Name -eq 'dark') -ne ($page -lt 110)) { Write-NotJudged "${name}: Settings has $page of 255 there, not $($plan.Name) (KD-524)" }
+                # On Auto Settings goes by the wallpaper, not by Windows' mode.
+                Write-Host "    Settings is $(if ($page -lt 110) { 'dark' } else { 'light' }) there, $page of 255"
+                if ($page -ge 110 -and $page -le 150) { Write-NotJudged "${name}: Settings has $page of 255 there, neither light nor dark (KD-524)" }
                 else { foreach ($when in 'now', 'after-5-s') { Write-Reads "$name-$when" $texts "$name-$when" "$name-without" 'KD-524' -OverWords { param($Lies) if ($Lies.Left -ge $case.Left -and $Lies.Right -le $case.Right) { '' } else { ' (no window there)' } } } }
                 & $pull $rests.Left ([Math]::Min($rests.Top, $glass.Top - $high - 20))
                 Start-Sleep -Milliseconds 800
@@ -3218,6 +3260,55 @@ function Write-StartTexts([string]$Name, $Frames, [int]$Gone, $Texts, [string]$W
     if ($red.Count) { Write-Wrong "START TEXTS ${Name}, Windows' bar gone at $Gone ms: $($red -join ', ') (limit 4.5, signs 3, KD-525)" }
     else { Write-Host "  START TEXTS ${Name}: all $($Texts.Count) read in all $seen pictures from Windows' bar gone at $Gone ms on" }
 }
+# In the film's own pixels: the search sign, and the bar between the last app
+# and the tray, where nothing stands.
+function Get-DockPlaces([int]$Top, $Cuts) {
+    $texts = @(Get-DockTexts)
+    $search = ($texts | Where-Object Name -eq 'search').Part
+    $arrow = ($texts | Where-Object Name -eq 'arrow').Part
+    $y = [int](($arrow.Top + $arrow.Height / 2 - $Top) / 2)
+    @{
+        Search = @{ Left = [int]($search.Left / 2); Right = [int]($search.Right / 2); Top = [int](($search.Top - $Top) / 2); Bottom = [int](($search.Bottom - $Top) / 2) }
+        Bar = @{ Left = [int]($Cuts | Measure-Object { $_.Right } -Maximum).Maximum + 12; Right = [int]($arrow.Left / 2) - 16; Top = $y - 8; Bottom = $y + 8 }
+    }
+}
+# KD-561: the dock came light and milky over a dark wallpaper and turned dark
+# 0.9 s later. From the first picture without Windows' bar on it has to have
+# the ink it stays with, by the search sign, and be as it settles within
+# 150 ms. Before that it still stands lower, over that bar's upper edge.
+function Write-FirstLook([string]$Name, $Frames, [int]$Gone, [int]$Wide, $Places) {
+    $ink = {
+        param($Pixels)
+        $cut = Get-Cut $Pixels $Wide $Places.Search
+        $ground = [KaleoCi.Bars]::Ground($cut)[1]
+        $up = 0
+        $down = 0
+        for ($i = 1; $i -lt $cut.Length; $i += 4) { if ($cut[$i] - $ground -gt 25) { $up++ } elseif ($ground - $cut[$i] -gt 25) { $down++ } }
+        if ($up + $down -lt 12) { '-' } elseif ($up -gt $down) { 'light' } else { 'dark' }
+    }
+    $last = $Frames[$Frames.Count - 1].Pixels
+    $stays = & $ink $last
+    if ($stays -eq '-' -or $Places.Bar.Right - $Places.Bar.Left -lt 40) { Write-NotJudged "FIRST LOOK ${Name}: $(if ($stays -eq '-') { 'no ink found in the search sign' } else { 'no empty place in the bar' }) (KD-561)"; return }
+    $settled = Get-Cut $last $Wide $Places.Bar
+    $had = @()
+    $said = @()
+    $other = 0
+    $most = 0.0
+    $new = @($Frames | Where-Object New)
+    for ($n = 0; $n -lt $new.Count; $n++) {
+        $tone = & $ink $new[$n].Pixels
+        $cut = Get-Cut $new[$n].Pixels $Wide $Places.Bar
+        $sum = 0
+        for ($i = 0; $i -lt $cut.Length; $i++) { if ($i % 4 -ne 3) { $sum += [Math]::Abs([int]$cut[$i] - [int]$settled[$i]) } }
+        $off = $sum / ($cut.Length * 0.75)
+        if ($new[$n].Ms -ge $Gone -and $tone -ne '-' -and $tone -ne $stays) { $had += "$($new[$n].Ms) ms" }
+        if ($new[$n].Ms -ge $Gone -and $off -gt 12) { $other += $(if ($n + 1 -lt $new.Count) { $new[$n + 1].Ms } else { $new[$n].Ms }) - $new[$n].Ms; $most = [Math]::Max($most, $off) }
+        $said += "$($new[$n].Ms):$tone/$([int]$off)"
+    }
+    Write-Host "    by ms, the search sign's ink and how far the bar is from how it settles (of 255): $($said -join ' ')"
+    if ($had.Count) { Write-Wrong "FIRST LOOK ${Name}: the dock changes its tone once Windows' bar has gone: not $stays ink at $($had -join ', ') (KD-561)" } else { Write-Host "  FIRST LOOK ${Name}: $stays ink from the first picture without Windows' bar on" }
+    if ($other -gt 150) { Write-Wrong "FIRST GLASS ${Name}: another glass than it settles with for $other ms after Windows' bar has gone, up to $([int]$most) of 255 off (at most 150 ms, KD-561)" } else { Write-Host "  FIRST GLASS ${Name}: as it settles within $other ms" }
+}
 function Test-FirstStart {
     $script:state = 'first-start'
     $script:step = 0
@@ -3250,6 +3341,7 @@ function Test-FirstStart {
                 Save-WithoutDock "first-start-$start-without"
                 $gone = Write-BothBars "first-start-$start" $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
                 Write-BarGaps "first-start-$start" $is.Before $is.Early $is.At $is.Frames $film.Width $film.Height (Get-DockGlassRect) $top
+                Write-FirstLook "first-start-$start" $is.Frames $gone $film.Width (Get-DockPlaces $top $cuts)
                 Write-StartTexts "first-start-$start" $is.Frames $gone @(Get-DockLines) "first-start-$start-without" $screen[0] $top
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
@@ -4161,8 +4253,31 @@ function Test-AutoClear {
             Save-Picture $shot
             Save-Without "$shot-without" @('Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island')
             $dockTone = $null
-            foreach ($key in @($boxes.Keys) + 'menu', 'panel') {
+            foreach ($key in @($boxes.Keys) + 'menu', 'panel', 'previews', 'tooltip') {
                 $name = "$($ground[0])/$key"
+                # Kept from 8f734e87 for the others alone: these two are held
+                # to the dock's tone and to the most KD-448 may give them.
+                if ($key -in 'previews', 'tooltip') {
+                    $line = "AUTO CLEAR $name"
+                    try {
+                        if ($ground[1]) { Show-Dock }
+                        $at = Get-LogLength
+                        $point = Get-DockPoint $(if ($key -eq 'previews') { '^File Explorer, ' } else { '^Search$' })
+                        Send-PointerTo $point[0] $point[1]
+                        Wait-Open "Kaleo Dock $key"
+                        Save-Picture "$on-$key"
+                        $said = & $look (Read-LogSince $at) $key
+                        if (-not $said) { throw 'the log tells of no tone and guard' }
+                        $most = @{ previews = 65; tooltip = 70 }[$key]
+                        $line = "${line}: $($said.tone), guard $($said.guard), help $($said.help); the dock is $dockTone (at most $most)"
+                        if ($said.guard -gt $most) { $more += $name; Write-Wrong "$line (KD-448)" }
+                        elseif ($said.tone -ne $dockTone) { $tones += $name; Write-Wrong "$line; not the dock's tone (KD-448)" }
+                        else { Write-Host "  $line" }
+                    } catch { Write-NotJudged "${line}: $_ (KD-448)" }
+                    Send-PointerAside
+                    Start-Sleep -Seconds 1
+                    continue
+                }
                 $of++
                 try {
                     $at = $start
@@ -4920,7 +5035,7 @@ function Get-Letters($Frames, [int]$Wide, $Before, $Cuts) {
     })
     $first = -1
     $end = -1
-    $most = 0
+    $most = 0.0
     $seen = $null
     $now = 0
     $row = 0
@@ -4979,8 +5094,13 @@ function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [i
     if ($falls -lt 4) { Write-Host "    the dock's shadow can't be seen on this window" }
     elseif ($empty -gt 0) { Write-Wrong "SHADOW ${Name}: a dock's shadow with no dock in it for $([int]$empty) ms (KD-525)" }
     else { Write-Host "  SHADOW ${Name}: none before the dock" }
-    # Its page gives up after 1000 ms.
-    if ($Own -ge 950) { Write-Wrong "WAITS ${Name}: the dock's window was there for $Own ms before anything of it was drawn, the whole second (KD-525)" }
+    # KD Tester, 2026-12-27: no fault by itself while Windows' bar stands,
+    # which NO BAR above tells. The dock may wait 2 s for its look, its place
+    # and its icons, and 4 where the wallpaper was read for the first time.
+    $slow = [regex]::Match((Read-LogSince $script:startedAt), 'the wallpaper was read ahead of the dock.s first look ms=(\d+)')
+    $most = if ($slow.Success -and [int]$slow.Groups[1].Value -ge 1000) { 4000 } else { 2000 }
+    $line = "WAITS ${Name}: the dock's window was there for $Own ms before anything of it was drawn (at most $most)"
+    if ($Own -gt $most) { Write-Wrong "$line (KD-525)" } else { Write-Host "  $line" }
 }
 # When the dock was on screen in the same ten starts of 8f734e87
 # (52096055745, filmed as fast as here), over the dark and over the light
@@ -5109,7 +5229,7 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                         if (-not $not.Count) { $ready = $frame; break }
                         $said += "$($frame.Ms): not $($not -join ', ')"
                     }
-                    Write-Arrival $name $shots $first $before $last $wide $deep $glass $top $its $(if ($own) { $own.Ms } else { 1000 })
+                    Write-Arrival $name $shots $first $before $last $wide $deep $glass $top $its $(if ($own) { $own.Ms } else { 9999 })
                     if (-not $own -or -not $ready) { Write-NotJudged "OWN TONE ${name}: $(if ($own) { "its texts never read in this film ($($said -join '; '))" } else { 'no pixel of its own was found' }) (KD-525)" }
                     else {
                         $line = "OWN TONE ${name}: first pixel of its own at $($own.Ms) ms, its texts read from $($ready.Ms) ms, $($ready.Ms - $own.Ms) ms later (at most 150, KD-525)$(if ($said.Count) { "; $($said -join '; ')" })"
@@ -5468,6 +5588,39 @@ function Test-EditDock {
     }
     Write-Host "EDIT DOCK: $came of $($starts.Count * 3) presses brought the panel, $asked were made."
 }
+# KD-563: a window that reaches 40 px under the dock's right end, and the
+# patches of Start and search, at its other end, where none lies.
+function Test-LowWindow {
+    foreach ($plan in @{ Page = $Pages[1]; Paper = 'light' }, @{ Page = $Pages[0]; Paper = 'dark' }) {
+        $script:state = "low-window-$($plan.Page.Name)"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            if ($script:hangs) { throw 'a start hung' }
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Send-PointerAside
+            Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { (Test-DockAtRest) -and (Get-DockGlassRect) } | Out-Null
+            Start-Sleep -Seconds 4
+            $glass = Get-DockGlassRect
+            $half = [int](($glass.Left + $glass.Right) / 2)
+            $high = [int](400 * $script:scale)
+            Open-Words $plan.Page.Colour $plan.Page.Ink "Fieldnote low, $($plan.Page.Name)" @('-Box', "$half,$high,$([KaleoCi.Native]::GetSystemMetrics(0) - $half),$($glass.Top + 40 - $high)")
+            [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, "Fieldnote low, $($plan.Page.Name)"), 5)
+            Start-Sleep -Seconds 5
+            Save-Picture "$script:state-after-5-s"
+            Write-Smudges "$script:state-after-5-s" (Get-PatchPlaces) "$script:state-after-5-s"
+        } catch { Write-NotJudged "PATCH ${script:state}: $_ (KD-563)" }
+        finally {
+            Close-Words
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+}
 function Test-Starts {
     $script:hangs = 0
     $script:sound = 0
@@ -5487,6 +5640,7 @@ function Test-Starts {
     }
     Write-Host "START CHECK: $script:sound of $($plans.Count) starts are sound, $script:hangs hang, ended or did not quit."
     Test-Panels
+    Test-LowWindow
     # The pictures run behind it only on a build that stays up and opens its
     # panels in time. A panel that nobody could judge is red, but holds
     # nothing up.
@@ -5584,6 +5738,9 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($PanelTimes) {
+        # Each time on a dock that has just started, as in the start check.
+        foreach ($n in 1..4) { Test-Panels }
     } elseif ($TenStarts) {
         Test-FirstInk 5 -DockOnly
     } elseif ($StartLabel) {
@@ -5682,5 +5839,5 @@ Write-Host ''
 Write-Host "NOT SEEN here, $($unseen.Count):"
 $unseen | ForEach-Object { Write-Host "  $_" }
 Add-Content -Path $sheet -Value (@('', 'NOT SEEN here:') + @($unseen | ForEach-Object { "  $_" })) -Encoding utf8NoBOM
-Write-Host "$(if ($script:panelTimes) { "PANELS in ms, at most ${PanelMs}: $($script:panelTimes -join ', '). " })$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" }). NOT JUDGED: $($unjudged.Count)$(if ($unjudged.Count) { " ($($unjudged -join '; '))" })"
+Write-Host "$(if ($script:panelsCame) { "PANELS in ms, at most ${PanelMs}: $($script:panelsCame -join ', '). " })$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" }). NOT JUDGED: $($unjudged.Count)$(if ($unjudged.Count) { " ($($unjudged -join '; '))" })"
 if ($missing.Count -or $wrong.Count -or $unjudged.Count) { exit 1 }

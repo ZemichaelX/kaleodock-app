@@ -17,6 +17,7 @@ param(
     [string]$Box = '',
     [switch]$Stripes,
     [string]$Over = '',
+    [float]$Size = 10,
     [switch]$Write
 )
 # Physical pixels at every display scale, as backdrop.ps1.
@@ -68,7 +69,7 @@ if ($Write) {
     $columns.RowCount = 1
     $columns.BackColor = $form.BackColor
     [void]$columns.RowStyles.Add((New-Object Windows.Forms.RowStyle ([Windows.Forms.SizeType]::Percent), 100))
-    $font = New-Object Drawing.Font 'Segoe UI', 10
+    $font = New-Object Drawing.Font 'Segoe UI', $Size
     $line = 'The quick brown fox jumps over the lazy dog, then reads the release notes twice and files what it found. '
     foreach ($column in 0, 1) {
         [void]$columns.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle ([Windows.Forms.SizeType]::Percent), 50))
