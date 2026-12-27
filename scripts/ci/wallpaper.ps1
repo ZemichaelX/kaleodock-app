@@ -622,10 +622,27 @@ function Get-SettingsBrightness {
     } finally { $bitmap.Dispose() }
     return @($all | Sort-Object)[[int](@($all).Count / 2)]
 }
+# Into $OutDir, and at half its size into the log (KALEO_SHOT), for those who
+# read the run without its files.
 function Save-Settings([string]$Name) {
     $r = Get-WindowRect (Get-SettingsWindow)
     $bitmap = Get-ScreenBitmap ($r.Left - 40) ($r.Top - 40) ($r.Right - $r.Left + 80) ($r.Bottom - $r.Top + 80)
-    try { $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+    try {
+        $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $half = [Drawing.Bitmap]::new([int]($bitmap.Width / 2), [int]($bitmap.Height / 2))
+        $drawing = [Drawing.Graphics]::FromImage($half)
+        $stream = [IO.MemoryStream]::new()
+        try {
+            $drawing.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $drawing.DrawImage($bitmap, 0, 0, $half.Width, $half.Height)
+            $half.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $data = [Convert]::ToBase64String($stream.ToArray())
+        } finally { $stream.Dispose(); $drawing.Dispose(); $half.Dispose() }
+    } finally { $bitmap.Dispose() }
+    $count = [Math]::Ceiling($data.Length / 12000)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+    }
 }
 # What is wrong, if anything: the others of the case are looked at as well.
 function Test-SettingsTone([string]$Tone, [string]$When, [string]$Shot) {
