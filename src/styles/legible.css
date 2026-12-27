@@ -229,6 +229,13 @@
   background: rgb(from var(--kd-glass-guard) r g b / var(--kd-help-drawn, var(--kd-help)));
 }
 
+/* Of a small dark title ("Memory") and of a weekday's one letter Windows leaves
+   less than of a line of words: a little heavier there, not more glass. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels])
+  :is(.kd-w-label:not(.kd-chip, .kd-on-chip), .kl-month > span:not(.kl-month-day), .kd-date-names) {
+  font-weight: 600;
+}
+
 /* `--kd-help` has what Windows takes from a thin letter in it already
    (readable/patch.rs, `fainter`). At 100% a letter is less than a pixel wide
    and loses an eighth more: the Island isn't told the scale, so that is added
