@@ -1862,10 +1862,12 @@ function Get-DockTexts {
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
     # The song stands left of its Pause, 19 to 91 DIP from its middle.
-    foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('language', '^Keyboard: ', 4.5, 0.25, 0.75), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
-        $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
-        # Night's own dock has no song.
-        if (-not $one -and $sign[0] -eq 'song') { continue }
+    foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('letter', 'mirror', 4.5, 0.25, 0.75), @('language', '^Keyboard: ', 4.5, 0.1, 0.9), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+        # The runner's one icon of another app has no picture, so its letter
+        # stands there; it is found by its class, its name is the app's.
+        $one = $all | Where-Object { $(if ($sign[0] -eq 'letter') { $_.Current.ClassName } else { $_.Current.Name }) -match $sign[1] } | Select-Object -First 1
+        # Night's own dock has no song, and one keyboard has no language tile.
+        if (-not $one -and $sign[0] -in 'song', 'letter', 'language') { continue }
         if (-not $one) { throw "$($sign[0]) is not in the dock" }
         $at = $one.Current.BoundingRectangle
         # With an input language beside it a narrow dock leaves the date out.
