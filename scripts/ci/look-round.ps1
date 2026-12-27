@@ -1855,7 +1855,7 @@ function Write-NameRoom {
 # KD-591: do names lie behind Kaleo's words where Windows itself puts the
 # icons, on its own grid, medium and large, and do they stand out? The dock on
 # Never and on Always hide, the Island closed and hovered, two widgets.
-function Test-NameGrid([switch]$Dock) {
+function Test-NameGrid([switch]$UnderDock) {
     $titles = 'Kaleo Dock', 'Kaleo Dock Island', 'Kaleo Dock widgets'
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $bag = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
@@ -1863,7 +1863,7 @@ function Test-NameGrid([switch]$Dock) {
     $of = 0
     $met = [ordered]@{ dock = 0; Island = 0; widgets = 0 }
     foreach ($icon in @('M', 48), @('L', 96)) {
-        if ($Dock -and $icon[0] -eq 'L') { continue }
+        if ($UnderDock -and $icon[0] -eq 'L') { continue }
         if (-not (Test-Path $bag)) { $null = New-Item $bag -Force }
         # Read when Explorer begins; one that is ended, not asked to quit,
         # doesn't write its own over it.
@@ -1876,7 +1876,7 @@ function Test-NameGrid([switch]$Dock) {
             # Always hide their place goes down to the screen's edge, though
             # this screen's last row ends above the dock. 'under-dock' lays a
             # row's names behind its texts there.
-            foreach ($hide in $(if ($Dock) { 'under-dock' } elseif ($icon[0] -eq 'M') { 'never', 'always', 'under-dock' } else { 'never', 'always' })) {
+            foreach ($hide in $(if ($UnderDock) { 'under-dock' } elseif ($icon[0] -eq 'M') { 'never', 'always', 'under-dock' } else { 'never', 'always' })) {
                 $script:state = "name-grid-$($icon[0])-$wall-$hide"
                 Write-Host "::group::$script:state"
                 $of += 2
@@ -2863,7 +2863,7 @@ function Test-DarkSmall {
 # note and a to-do over an icon's name have to read (the core chat,
 # 2026-12-27); a song that plays over documents for ten seconds; a widget
 # dropped on icons, by picture (KD-583); and a tone picked by hand.
-function Test-WidgetCases([switch]$Typed) {
+function Test-WidgetCases([switch]$WordsOnly) {
     $title = 'Kaleo Dock widgets'
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $judged = 0
@@ -2895,7 +2895,7 @@ function Test-WidgetCases([switch]$Typed) {
     $behind = { param($Face, [string]$With, [string]$Bare) Get-Named (Get-Whole $With) (Get-Whole "$With-alone") (Get-Whole $Bare) (Get-Whole "$Bare-alone") $wide $Face }
     # Alone, Dark comes first: red there in runs 52160330986 and 52166707448,
     # after Light, so it is the tone or the turn.
-    foreach ($wall in $(if ($Typed) { 'dark', 'light' } else { 'light', 'dark' })) {
+    foreach ($wall in $(if ($WordsOnly) { 'dark', 'light' } else { 'light', 'dark' })) {
         $name = "widget-cases-$wall-typed"
         Write-Host "::group::$name"
         $of += 4
@@ -2933,7 +2933,7 @@ function Test-WidgetCases([switch]$Typed) {
             Send-IconsMoved
             Start-Sleep -Seconds 2
             Confirm-Icons $script:startedAt
-            if ($Typed) {
+            if ($WordsOnly) {
                 Write-Host "  Kaleo's log since this start:"
                 (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match 'desktop icons|widgets: |glass: ' } | Select-Object -Last 45 | ForEach-Object { Write-Host "    $("$_".Trim())" }
             }
@@ -2964,7 +2964,7 @@ function Test-WidgetCases([switch]$Typed) {
             }
         } catch { Write-NotJudged "${name}: $_ (KD-462)" }
         finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
-        if ($Typed) { continue }
+        if ($WordsOnly) { continue }
 
         # Right click, Sort by, Name, as a person does it, with the Island and
         # two widgets over icons: 3 s later both have to be as a fresh start
@@ -8635,7 +8635,7 @@ try {
     } elseif ($NameGrid) {
         Test-NameGrid
     } elseif ($NameDock) {
-        Test-NameGrid -Dock
+        Test-NameGrid -UnderDock
     } elseif ($NameRoom) {
         # The scale was set while Explorer ran. A PC that starts at 125 % has an
         # Explorer that began with it.
@@ -8652,7 +8652,7 @@ try {
     } elseif ($WidgetCases) {
         Test-WidgetCases
     } elseif ($TypedWords) {
-        Test-WidgetCases -Typed
+        Test-WidgetCases -WordsOnly
     } elseif ($DarkSmall) {
         Test-DarkSmall
     } elseif ($PageDraws) {
