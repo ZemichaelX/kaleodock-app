@@ -2580,3 +2580,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-458** (S3, lane 3, [#535](https://github.com/ZemichaelX/kaleodock-app/pull/535) draft): Alt+Tab leaves out dialogs like System Properties. Last in the row for the 28th, else after launch.
 
 **15:52: the second build of the day runs, 52111342609, started 15:52.** Commit a0efd96bba656284bf82013a1b9f54b93b9e2b68 = 54b7995f + the run-only ci.yml; contents compared by me: KD-448, 557, 559, 560, 561, 563 and 1af4a437 are in. The Lead's quick checks are green (1964 Rust tests, 4355 page tests), the rest runs beside it. Not in it: KD-550 for a slow PC, KD-568, KD-565, and d47dce06, a change to a check only.
+
+**15:54: the first build's last job, the Island (161118965395), read, all 50 pictures opened.** Steps aside 38 of 38 (4 judged nothing: real PC list), look 54 of 55 (3 judged nothing), no UI stall. The one red, the license window under the Island, is the check's own: it reads the window as light, puts the dark wallpaper up, and the window rightly turns dark with it; in the picture both are dark and read. The same line will be red in the second build. So all five desktop jobs of 52100548116 are read, with no new finding.
+- **KD-550** (fe1ea472) is green in full at lane 2: first onto the 28th's head.
+- **KD-516 over Settings on Auto** stays NOT JUDGED on both builds of today: the check had no room on its screen. Its mend, b80c51e5, scripts only, read; it runs with the 28th's build.
