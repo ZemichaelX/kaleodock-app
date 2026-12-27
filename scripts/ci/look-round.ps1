@@ -759,15 +759,17 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
-            if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
+            if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }; Test-RoundInk 'light' }
             if ($Short -and $Scene -eq 'chill') { Close-Words; Test-NameAfterWindow 'auto' }
             return
         }
         foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
         Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock }
         Test-PatchColour 'as it came in'
+        Test-RoundInk 'light'
         Step 'over-a-dark-window' { Hide-Dock; Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark'; Show-Dock }
         Test-PatchColour 'as it came in'
+        Test-RoundInk 'dark'
         Step 'both-closed' { Hide-Dock; Close-Words; Start-Sleep -Seconds 1; Show-Dock }
         Test-SameBar $Name
         Step 'win-d' { Hide-Dock; Send-WinD; Start-Sleep -Seconds 2; Show-Dock }
@@ -1846,15 +1848,17 @@ function Write-DockLines([long]$Since) {
 # colour says nothing of them. The page's words are light on dark as well, so
 # only ink counts that isn't there once the dock is away. Then how it reads.
 # Leaves the dock away. True when every sign and text is right.
-function Test-DockInk([string]$Name, [string]$Tone) {
+function Test-DockInk([string]$Name, [string]$Tone, [string]$Over = "the $Tone window") {
     $light = $Tone -eq 'dark'
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
     # The song stands left of its Pause, 19 to 91 DIP from its middle.
-    $parts = @(foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.36, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+    $parts = @(foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
         $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
         if (-not $one) { throw "$($sign[0]) is not in the dock" }
         $at = $one.Current.BoundingRectangle
+        # With an input language beside it a narrow dock leaves the date out.
+        if ($sign[0] -eq 'date' -and $at.Width -lt 120 * $script:scale) { Write-Host "  INK ${Name}: no date in this dock"; continue }
         if ($sign[0] -eq 'song') {
             $middle = @(($at.Left + $at.Width / 2), ($at.Top + $at.Height / 2))
             [pscustomobject]@{ Name = 'song'; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($middle[0] - 91 * $script:scale), [int]($middle[1] - 14 * $script:scale), [int](72 * $script:scale), [int](28 * $script:scale)) }
@@ -1873,14 +1877,21 @@ function Test-DockInk([string]$Name, [string]$Tone) {
         $line = "${Name}: $($one.Name) has $([Math]::Round($own, 1)) % of its place in $(if ($light) { 'light' } else { 'dark' }) ink of its own"
         if ($own -lt $InkLeast) {
             $other = [KaleoCi.Bars]::Sign($with, $one.Part.Width, $one.Part.Height, -not $light)
-            Write-Wrong "INK $line (at least $InkLeast): it is in the other tone's ink, $([Math]::Round($other[0], 1)) to 1 over the $Tone window (KD-478)"
+            Write-Wrong "INK $line (at least $InkLeast): it is in the other tone's ink, $([Math]::Round($other[0], 1)) to 1 over $Over (KD-478)"
             $right = $false
         } elseif ($is[0] -lt $one.Limit) {
-            Write-Wrong "INK $line, $([Math]::Round($is[0], 1)) to 1 over the $Tone window (limit $($one.Limit)) (KD-478)"
+            Write-Wrong "INK $line, $([Math]::Round($is[0], 1)) to 1 over $Over (limit $($one.Limit)) (KD-478)"
             $right = $false
-        } else { Write-Host "  INK $line, $([Math]::Round($is[0], 1)) to 1 over the $Tone window (limit $($one.Limit))" }
+        } else { Write-Host "  INK $line, $([Math]::Round($is[0], 1)) to 1 over $Over (limit $($one.Limit))" }
     }
     return $right
+}
+# In the round: the window's own tone on Auto, else the picked one.
+function Test-RoundInk([string]$Window) {
+    $name = $script:lastStep
+    if (-not $name) { Write-NotJudged "$script:state, the dock's texts over a $Window window: their picture was not taken"; return }
+    try { [void](Test-DockInk $name $(if ($script:picked -eq 'auto') { $Window } else { $script:picked }) "a $Window window, on $script:picked") }
+    catch { Write-NotJudged "$name, the dock's texts over a $Window window: $_" }
 }
 function Test-Tones {
     $right = 0
@@ -2049,6 +2060,7 @@ function Test-WindowBehind {
             foreach ($widget in $texts[0].Keys) {
                 $was = $texts[0][$widget]
                 Write-Host "    ${widget}: its text has $was to 1 before, $($texts[1][$widget]) with the window, $($texts[2][$widget]) after it"
+                foreach ($n in 0, 1, 2) { if ($texts[$n][$widget] -lt 4.5) { $faults += "$widget reads at $($texts[$n][$widget]) to 1 only, $(('before it', 'with it', 'after it')[$n]) (limit 4.5)" } }
                 foreach ($n in 1, 2) { if ($texts[$n][$widget] -lt 0.75 * $was) { $faults += "$widget fell from $was to $($texts[$n][$widget]) $(if ($n -eq 1) { 'with it' } else { 'after it' }) (KD-478)" } }
             }
             $said = "the bar has $($bars[0]) before, $($bars[1]) with the $($plan.Name) window ($($plan.Has)) and $($bars[2]) after it"
@@ -2286,6 +2298,10 @@ function Test-FirstWidgets($Plan) {
         Save-Film @($new | Select-Object -First 8 | ForEach-Object { [pscustomobject]@{ Ms = [int]($_.At - $first); Pixels = $_.Pixels } }) $film.Width $film.Height "$name-film"
         Save-Picture "$name-after"
         Write-DockLines $script:startedAt
+        # The film holds each frame against the last: that one has to read.
+        $stays = Get-WidgetContrasts ($Plan.Paper -eq 'light')
+        Write-Host "    as they stay, to 1: $(@($stays.Keys | ForEach-Object { "$_ $($stays[$_])" }) -join ', ') (limit 4.5)"
+        foreach ($card in $stays.Keys) { if ($stays[$card] -lt 4.5) { $faults += "$card stays at $($stays[$card]) to 1" } }
         $unseen = @($cards.Keys | Where-Object { -not $were[$_] })
         if ($unseen.Count) { throw "no letters of these widgets stood out: $($unseen -join ', ')" }
         foreach ($card in $cards.Keys) {

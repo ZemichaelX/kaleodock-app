@@ -164,15 +164,22 @@ namespace KaleoCi
         /// <summary>
         /// Percent of the pixels that have the dock's own ink: as light (or
         /// as dark) as its ink is, and not so in `away`, the same place
-        /// without the dock. The words of a page behind don't count.
+        /// without the dock. The words of a page behind don't count. On a
+        /// page as light (or dark) as the ink itself its words can't be
+        /// taken for it, and all of it counts.
         /// </summary>
         public static double Ink(byte[] picture, byte[] away, bool lightInk)
         {
-            int own = 0;
+            Func<byte[], int, int> at = (p, i) => (p[i] + p[i + 1] + p[i + 2]) / 3;
+            var ground = new int[away.Length / 4];
+            for (int n = 0; n < ground.Length; n++) ground[n] = at(away, n * 4);
+            Array.Sort(ground);
+            int middle = ground[ground.Length / 2], own = 0;
+            bool all = lightInk ? middle >= 180 : middle <= 90;
             for (int i = 0; i + 3 < picture.Length; i += 4)
             {
-                int now = (picture[i] + picture[i + 1] + picture[i + 2]) / 3, was = (away[i] + away[i + 1] + away[i + 2]) / 3;
-                if (lightInk ? now >= 180 && now - was >= 90 : now <= 90 && was - now >= 90) own++;
+                int now = at(picture, i), was = at(away, i);
+                if (lightInk ? now >= 180 && (all || now - was >= 90) : now <= 90 && (all || was - now >= 90)) own++;
             }
             return 400.0 * own / picture.Length;
         }
