@@ -2737,3 +2737,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **18:55: KD-577's mend read, right as read:** [#543](https://github.com/ZemichaelX/kaleodock-app/pull/543) 3e1c3b9e, one commit on 8aa8c870, for the second build of the 28th. "ENG" gets the weight "US" and the weekday already have; glass, tile, ink and size stay. Windows gives the figure. The battery's figure stands on a lens of its own, 5.9 or more drawn, never seen on a real PC.
 - In the way's 4 lines with the old rule: the script in tonight's build already asks the new one, so they have to be green.
+
+**18:58: the core chat's pick for KD-570: version A in all four** (closed and hovered, light and dark). Behind the song's track only its own line gets help, no cloud over a document; none at all if the played part has 3 without it; behind the times only as large as the digits. Built with KD-543's bars and KD-576.
+- **KD-576 has to be in for the widgets** in the second build of the 28th. Version A for the widgets only if lane 3's round over icons in S, M and L is green before the cut-off, else first thing of the first update.
+- Passed on to lane 4 (KD-576 first, then the Island, then the widgets, a commit each) and lane 3 (their cells).
