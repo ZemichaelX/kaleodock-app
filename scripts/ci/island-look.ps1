@@ -22,8 +22,9 @@
 #    text reads on the screen at 4.5 to 1, and once the window is gone it is
 #    clear again: also for one that never came to the front, and for one that
 #    closes while another window is in front. Guards: under a clear overlay
-#    the pointer goes through it stays as on the desktop, and over Kaleo's own
-#    Settings it reads.
+#    the pointer goes through, and over a smaller window that is clear where
+#    the Island stands (a gadget, a recorder's controls), it stays as on the
+#    desktop; over Kaleo's own Settings it reads.
 #
 # On a build without the change (a6c0bf9f) the first three fail; on aae92bc8
 # the fourth does.
@@ -290,27 +291,32 @@ function Test-NoButton([string]$Case, $Scene, [string]$Color, [string[]]$More = 
         Start-Sleep -Milliseconds 800
     }
 }
-# A clear overlay over the whole screen, as a recorder's or a graphics
-# card's: the pointer goes through it, and nothing is drawn on it.
-function Test-ClearOverlay {
-    Write-Host '  -- a clear overlay over the whole screen'
+# A window with nothing to be seen where the Island stands: the Island has to
+# stay as on the desktop, 30 % glass at most. $File and $More start it.
+function Test-SeeThrough([string]$Case, [string]$File, [string[]]$More, [string]$Title) {
+    Write-Host "  -- $Case"
     $over = $null
     try {
         Set-ScenePicture $scenes[1]
         $before = Wait-Look { param($look) $look.Guard -le 30 }
+        if ($null -eq $before -or $before.Guard -gt 30) { throw "the check itself: on the desktop it has to be clear before the window comes ($(Format-Looks $before))" }
         $at = Get-LogLength
-        $over = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'clear'
-        Wait-Until -TimeoutMs 30000 -What 'the overlay' -Condition { $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI over all'); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
+        $over = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList (@('-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot $File)`"") + $More)
+        Wait-Until -TimeoutMs 30000 -What 'the see-through window' -Condition { $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
         Start-Sleep -Milliseconds 2500
+        $r = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $Title))
+        $on = Get-Surface $script:started
+        if ($r.Left -gt $on.Left -or $r.Right -lt $on.Right -or $r.Top -gt $on.Top -or $r.Bottom -lt $on.Bottom) { throw 'the check itself: the window has to lie under all of the Island, and does not' }
         $looks = @(Get-Looks $at)
         $island = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
         if (-not [KaleoCi.Native]::IsWindowVisible($island)) {
-            Write-NotJudged 'KD-496, lane 4, the next run of this job: the Island under a clear overlay: it was not on the screen'
+            Write-NotJudged "KD-496, lane 4, the next run of this job: the Island under $Case`: it was not on the screen"
         } else {
-            Assert (@($looks | Where-Object { $_.Guard -gt 30 -or $_.Dark -ne $before.Dark }).Count -eq 0) "a clear overlay: the Island stays as on the desktop ($(Format-Looks $before), then $(Format-Looks $looks))"
+            Save-Place "4-$($Case -replace '[^a-z]+', '-')"
+            Assert (@($looks | Where-Object { $_.Guard -gt 30 -or $_.Dark -ne $before.Dark }).Count -eq 0) "$Case`: the Island stays as on the desktop ($(Format-Looks $before), then $(Format-Looks $looks))"
         }
     } catch {
-        Assert $false "a clear overlay: $($_.Exception.Message)"
+        Assert $false "$Case`: $($_.Exception.Message)"
     } finally {
         Close-Window $over
         Start-Sleep -Milliseconds 800
@@ -544,7 +550,9 @@ try {
     Test-NoButton 'a dark dialog' $scenes[0] '#18181C'
     Test-NoButton 'a floating panel that never came to the front' $scenes[1] '#F4F4F6' @('-Tool', '-Behind')
     Test-NoButton 'a dialog that closes while another window is in front' $scenes[1] '#F4F4F6' -InFront
-    Test-ClearOverlay
+    Test-SeeThrough 'a clear overlay over the whole screen' 'over-all.ps1' @('-Look', 'clear') 'Kaleo CI over all'
+    $box = "$($middle - [int](330 * $scale)),0,$([int](660 * $scale)),$([int](600 * $scale))"
+    Test-SeeThrough 'a gadget that is clear where the Island stands' 'ClearWindow.ps1' @('-Box', $box) 'Kaleo CI clear window'
     Test-OverSettings
     Stop-Dock $bench $run.Process
     $run = $null
