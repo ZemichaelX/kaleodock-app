@@ -147,10 +147,15 @@ fn what_opens_from_the_dock_has_the_docks_tone_and_reads() {
 
 /// Alt+Tab's look in Auto on a desk with the tone `desk`.
 fn alt_tab(desk: Tone, cells: &[Linear]) -> PopupLook {
+    on_a_desk("switcher", desk, cells)
+}
+
+/// The look in Auto of what has the desk's tone, on a desk with `desk`'s.
+fn on_a_desk(name: &str, desk: Tone, cells: &[Linear]) -> PopupLook {
     let auto = GlassSettings::default();
     assert_eq!(auto.tone, ToneChoice::Auto);
     let glass = auto.opened_from(desk);
-    popup_look(glass, cells, !desk.is_dark(), "switcher", "desktop")
+    popup_look(glass, cells, !desk.is_dark(), name, "desktop")
 }
 
 /// Kaleo's own moon: a night sky with a bright rim through it. By what is
@@ -201,6 +206,49 @@ fn alt_tab_over_a_plain_wallpaper_has_no_more_glass_than_by_itself() {
                 assert!((115..=136).contains(&value), "{value} {apps_dark}");
                 assert_eq!(of_the_desk.guard, Some(least_guard(desk)), "{value}");
             }
+        }
+    }
+}
+
+/// Dark pictures with something bright at a toast's place, as Kaleo's own
+/// have: lime discs, a violet nebula, red strokes, a sleeping town, a moonlit
+/// sea. By what is
+/// behind it alone the toast came Light over each, on a Dark desk (KD-569).
+/// It has the desk's tone, and reads.
+#[test]
+fn a_toast_over_a_dark_picture_with_bright_spots_is_dark_as_the_desk_is() {
+    for (ground, spot) in [
+        ([14, 20, 10], [199, 240, 70]),
+        ([24, 14, 52], [214, 190, 255]),
+        ([22, 8, 10], [255, 150, 130]),
+        ([10, 14, 34], [255, 214, 140]),
+        ([8, 20, 36], [236, 242, 250]),
+    ] {
+        let cells: Vec<Linear> = std::iter::repeat_n(ground, 17)
+            .chain([spot; 3])
+            .map(Linear::from_rgb)
+            .collect();
+        // One with a tone of its own turns there, or the rest says nothing.
+        let own = popup_look(GlassSettings::default(), &cells, true, "toast", "desktop").look;
+        assert_eq!(own.tone, Tone::Light, "{ground:?}: {own:?}");
+        let PopupLook { look, worst } = on_a_desk("toast", Tone::Dark, &cells);
+        assert_eq!(look.tone, Tone::Dark, "{ground:?}: {look:?}");
+        assert!(worst >= TEXT_CONTRAST, "{ground:?}: {look:?}: {worst}");
+    }
+}
+
+/// Nor does a window turn it, and it reads there.
+#[test]
+fn a_toast_over_a_window_of_the_other_tone_keeps_the_desks_and_reads() {
+    for (desk, window) in [(Tone::Light, 0), (Tone::Dark, 255)] {
+        for scale in [1.0, 1.25, 1.5] {
+            let glass = GlassSettings::default().opened_from(desk);
+            let cells = [grey(window)];
+            let PopupLook { look, worst } =
+                popup_look_drawn(glass, &cells, true, "toast", "desktop", scale);
+            assert_eq!(look.tone, desk, "{scale}: {look:?}");
+            assert!(look.guard.is_some(), "{scale}: {look:?}");
+            assert!(worst >= TEXT_CONTRAST, "{scale}: {look:?}: {worst}");
         }
     }
 }

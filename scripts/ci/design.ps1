@@ -1743,16 +1743,16 @@ function Test-IslandTone {
 }
 
 # The toast lies over other programs' windows too (KD-070): over a light
-# window with a dark wallpaper it kept the dock's Dark tone, white words on
-# pale glass. It picks its tone from what is behind it, as the Island does:
-# over a white window Light and over a black one Dark, whatever the dock's
-# tone, with its ink at 4.5:1 on the glass and on its two buttons; and it
-# turns when the window under it changes while it shows.
+# window with a dark wallpaper it had bare Dark glass, white words on pale
+# glass. On Auto it has the desk's tone, whatever is behind it (KD-569), and
+# glass/guard over a window of the other tone, with its ink at 4.5:1 on the
+# glass and on its two buttons; and when the window under it changes while it
+# shows, its glass follows and its tone stays.
 function Test-ToastTone {
     if (-not $BenchDir) { Write-Host '== Toast tone: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     Set-DisplayScale 100
-    Write-Host '== The toast picks its tone from what is behind it'
+    Write-Host "== The toast has the desk's tone, whatever is behind it"
     $themeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     $appsWere = (Get-ItemProperty -Path $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
     $wallWas = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
@@ -1773,6 +1773,7 @@ function Test-ToastTone {
     )
     foreach ($mode in $modes) {
         $script:prefix = "100-toast-$($mode.Letter)-windows-$($mode.Windows)"
+        $desk = if ($mode.Wallpaper -eq 'dark') { 'Dark' } else { 'Light' }
         Set-AppTheme $mode.Windows
         Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
         Start-Sleep -Seconds 2
@@ -1800,8 +1801,9 @@ function Test-ToastTone {
                 $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: box' })[-1]
                 if ($look -and "$line" -match 'left=(-?\d+) top=(-?\d+) right=(-?\d+) bottom=(-?\d+)') {
                     $left = [int]$Matches[1]; $top = [int]$Matches[2]; $right = [int]$Matches[3]; $bottom = [int]$Matches[4]
-                    Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the toast is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
-                    Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
+                    Assert ($look.Tone -eq $desk) "$script:prefix $what`: the toast is $($look.Tone) (wanted $desk, the desk's), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
+                    $other = $step.Tone -ne $desk
+                    Assert ($look.Guard -eq $other) "$script:prefix $what`: $(if ($other) { 'glass/guard' } else { 'Clear glass, no guard' })"
                     Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
                     # On the glass, clear of the icon and the words: just
                     # inside the left edge at mid-height, and just under the
@@ -1825,8 +1827,10 @@ function Test-ToastTone {
                 $backdrop = $null
             }
             # And while it shows: the white window under it goes and a
-            # black one is there, and the toast turns Dark without being
-            # hidden and shown again. The toast stays 6 s, so the black
+            # black one is there, and the toast's glass follows, in the
+            # desk's tone still (a Dark one needs no guard any more, a Light
+            # one needs it now), without being hidden and shown again. The
+            # toast stays 6 s, so the black
             # window waits under the white one from the start: the white
             # one only has to go.
             $under = Start-Backdrop '#000000'
@@ -1840,13 +1844,14 @@ function Test-ToastTone {
             $since = Get-LogLength
             Stop-Backdrop $backdrop
             $backdrop = $null
+            $follows = if ($desk -eq 'Dark') { 'toast: look dark=true guard=0\b' } else { 'toast: look dark=false guard=[1-9]' }
             try {
-                Wait-Until -TimeoutMs 4000 -What 'the toast told of a new look' -Condition { (Read-LogSince $since) -match 'toast: look dark=true' } | Out-Null
+                Wait-Until -TimeoutMs 4000 -What 'the toast told of a new look' -Condition { (Read-LogSince $since) -match $follows } | Out-Null
             } catch { Write-Host "  $($_.Exception.Message)" }
             Start-Sleep -Milliseconds 600
             $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: look' })
-            Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix a black window came under the toast while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no new look in the log' }))"
-            Assert ((Read-LogSince $since) -notmatch 'toast: hidden') "$script:prefix the toast stayed on screen while its tone changed"
+            Assert ($told.Count -gt 0 -and "$($told[-1])" -match $follows) "$script:prefix a black window came under the toast while it showed, its glass followed and it stayed $desk ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no new look in the log' }))"
+            Assert ((Read-LogSince $since) -notmatch 'toast: hidden') "$script:prefix the toast stayed on screen while its glass changed"
             $toast = Get-WindowRect $script:toastHwnd
             Save-Region $toast.Left $toast.Top $toast.Right $toast.Bottom "$script:prefix-a-black-window-came-under"
         } catch {
