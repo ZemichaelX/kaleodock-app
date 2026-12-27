@@ -2429,3 +2429,10 @@ The Windows jobs go on.
 **14:17: #529's Checks read (161090461702): the same 17 known lines as #528's, nothing new.** The Lead's full local checks on 289b4cc5 are green. Go given for its Windows build. It has to show KD-515, 525, 549, 550, 553 and 555.
 
 **14:18: the Windows build of 289b4cc5 runs: [52100548116](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52100548116)** (run branch c20eb337, compared: only the run's own ci.yml change on top). A test build, not offered to anybody.
+
+**14:21: lane 3 on 8f734e87, three pictures opened by me.**
+- **KD-557 is worse than I had it (52100122311):** with a song in the Island and a light top over a dark page behind it, or the other way round, the whole title stands at 1.5 to 1 on Auto, not only half of it. 16 of 30 lines red. An ordinary app with light tabs over a dark page does this. It goes second at lane 4, right after KD-448.
+- **KD-538, Windows' "Start" label on the dock, came once more, this time with the pointer away from the bar**, about 9 s after a start, gone 20 s later; 1 of 6 starts. Does a real PC do this too? It stays after launch, its mend works on the hiding of the taskbar; the core chat is told.
+- **KD-559, new (S4, the Lead): the small engraved "Kaleo Dock" in the installer reads 2.3 to 1.** All other texts of the installer 10 or more, its switched-off buttons 3.1 to 3.2 (52099264379). First time the installer was measured.
+- **KD-546:** "Activate" in the license window, switched off, 1.8 in Light and 2.5 in Dark; switched-off buttons in widgets on Auto 1.9 to 2.4 (limit 3). Mend #524 is in 52100548116. "Empty bin" 3.8 counts as such a button and is right.
+- **KD-478's rule was seen red (52099059358, da623eb6)** and may judge from now on.
