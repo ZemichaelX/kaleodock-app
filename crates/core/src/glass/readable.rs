@@ -20,6 +20,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::made::Made;
+mod patch;
+pub use patch::{OVER_PICTURE, Patch, STEPS, Under as PatchUnder};
+
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
@@ -1086,9 +1089,8 @@ impl Desk {
 
     /// Whether the name of one of the desktop's `icons` lies behind a text of
     /// `surface` and shows through its glass (KD-462): then what is right
-    /// behind the texts covers it. In the dock any icon behind its glass
-    /// counts, as all its tiles look alike. Not over a window, which covers
-    /// the desktop itself. `icons` in physical pixels; `None` where Windows
+    /// behind the texts covers it. The dock has its own rule, text by text
+    /// ([`Desk::dock_patches`]). `icons` in physical pixels; `None` where Windows
     /// didn't say.
     #[must_use]
     pub fn over_names(
@@ -1164,12 +1166,7 @@ impl Desk {
     /// A flat place gets none for that.
     #[must_use]
     pub fn dock_look(&self, behind: &Behind, surface: &Surface, pictured: bool) -> TextLook {
-        let window = match behind {
-            Behind::Wallpaper | Behind::Seen(_, None) => false,
-            Behind::Seen(ground, Some(_)) => ground.covers() == surface.area,
-            Behind::Unread(_) => true,
-        };
-        if !window || !self.shows_through(pictured) {
+        if !behind.is_window(surface.area) || !self.shows_through(pictured) {
             return self.look(surface);
         }
         let over = self.behind_dock(behind, surface.area, pictured);

@@ -1051,10 +1051,9 @@ picture, there is none of it.
 **A desktop icon's name behind a text** (KD-462, `kaleo_core::glass::names`).
 Windows draws the names sharp, and on many PCs nothing blurs them behind
 clear glass. Where one lies behind a text, what is right behind the text
-covers it (`dockBacked`, `WidgetLook::backed`, `data-backed`): 95% of the
+covers it (`WidgetLook::backed`, `data-backed`): 95% of the
 glass's own colour, so the name stands out by 1.3:1 at most and full ink
-reads. In the dock any icon behind its glass covers under every tile, each in
-its own shape, the clock's too, so none stands out; on a widget an icon behind
+reads. On a widget an icon behind
 one of its lines gives one plain rounded box behind each block of what it
 draws, 9 px past it beside and 6 px above and below, and boxes that touch are
 one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
@@ -1066,6 +1065,33 @@ icon is behind the pill, open where one is behind the place it opens to, both
 known before it opens. Its panel's cards and tiles are no glass and need none.
 The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
+
+**What lies behind the dock's texts** (KD-479, KD-499,
+`Desk::dock_patches`, src/dock/patches.ts). Each text and sign can have a soft
+patch right behind it, in the colour the bar shows at that very place, so what
+is behind is covered and the patch isn't seen. The page says where its texts
+are (`report_dock_texts`), the core which have one:
+
+- Over a window all of them, in the same turn, and none once it is gone.
+- On the bare desktop only the text that lies on an icon. Over the icon's
+  name the patch is whole and reaches past the text as far as the bar goes, so
+  no line is cut through its letters. Over its picture it is 60%
+  (`OVER_PICTURE`): that has no words to hide, and signs keep 3:1 and texts
+  4.5:1 on any picture.
+- Behind solid glass and Frost's picture none. The bar's own glass, tone and
+  guard are the same with and without.
+
+The colour is the glass's fill over what is there, in five steps along the
+text: over a wallpaper the average, over a window the middle one, its paper
+and not its letters. Where the ink wouldn't have 6:1 on it, it goes towards
+glass/guard's colour until it has.
+
+A window that is scrolled tells nobody. While one is behind the dock, Kaleo
+asks Windows once a second whether there was any input since the last read
+(`GetLastInputInfo`; every 5 s after a minute without), and only then copies
+the strip again (`Comes::looks`). That moves the patches' colours alone, from
+one to the next in 240 ms. A film that plays there without any input isn't
+followed.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,
 `IFolderView`): places only, never a name, on a thread of its own with 1 s at

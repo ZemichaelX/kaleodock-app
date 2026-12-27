@@ -9,6 +9,14 @@
 //! there is one more read after [`DRAWN`]. Nothing runs after that.
 //!
 //! No window any more needs no read: that is the wallpaper, at once.
+//!
+//! What a window draws inside itself, a page that is scrolled above all,
+//! raises no event Windows tells of. So once the window is read the dock
+//! looks every [`FOLLOW`] whether the user did anything since; only then
+//! the colours behind its texts are read again ([`Next::Colours`], KD-479).
+//! That moves the patches' colours and nothing else: the dock's tone and
+//! its glass stay as they are while the user scrolls. After a minute
+//! without input it looks every [`REST`].
 
 use std::time::Duration;
 
@@ -21,6 +29,12 @@ pub const STILL: Duration = Duration::from_millis(300);
 /// The second read comes this long after the first.
 pub const DRAWN: Duration = Duration::from_millis(1200);
 
+/// How often it looks whether the user did anything, with a window there.
+pub const FOLLOW: Duration = Duration::from_secs(1);
+/// The same once nobody has for [`AWAY`].
+pub const REST: Duration = Duration::from_secs(5);
+const AWAY: Duration = Duration::from_mins(1);
+
 /// What to do next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -32,6 +46,12 @@ pub enum Next {
     /// Read what is behind the dock, with this window there, then say so
     /// ([`Comes::read`]).
     Read(Under),
+    /// The same window is still there. Ask [`Comes::looks`] with this token
+    /// after this long.
+    Follow(u32, Duration),
+    /// Read only the colours behind the dock's texts, then ask
+    /// [`Comes::looks`] as with [`Next::Follow`].
+    Colours(u32, Duration),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +67,8 @@ struct Waiting {
 pub struct Comes {
     token: u32,
     waiting: Option<Waiting>,
+    /// The window that is read, and the token it is looked at with.
+    follows: Option<(u32, Under)>,
 }
 
 impl Comes {
@@ -54,7 +76,7 @@ impl Comes {
     /// `now` is there.
     pub fn heard(&mut self, known: Option<Under>, now: Option<Under>) -> Next {
         let Some(now) = now else {
-            self.waiting = None;
+            self.stop();
             return if known.is_some() {
                 Next::Bare
             } else {
@@ -66,7 +88,7 @@ impl Comes {
             _ if known == Some(now) => {
                 // Another one only passed.
                 self.waiting = None;
-                Next::Nothing
+                self.follow(now)
             }
             _ => self.wait(now, false),
         }
@@ -91,7 +113,10 @@ impl Comes {
         };
         self.waiting = None;
         match now {
-            None => Next::Bare,
+            None => {
+                self.stop();
+                Next::Bare
+            }
             Some(now) if now != waiting.under => self.wait(now, false),
             Some(now) if !free => self.wait(now, waiting.again),
             Some(now) => {
@@ -105,16 +130,47 @@ impl Comes {
     pub fn read(&mut self) -> Next {
         match self.waiting.take() {
             Some(waiting) if !waiting.again => self.wait(waiting.under, true),
-            _ => Next::Nothing,
+            Some(waiting) => self.follow(waiting.under),
+            None => Next::Nothing,
+        }
+    }
+
+    /// The time of [`Next::Follow`] with `token` is over. `free` as for
+    /// [`Comes::rang`]; `idle`: how long ago the user's last input was;
+    /// `since`: how long ago the colours were read.
+    pub fn looks(&mut self, token: u32, free: bool, idle: Duration, since: Duration) -> Next {
+        if self.follows.is_none_or(|(mine, _)| mine != token) {
+            return Next::Nothing;
+        }
+        let after = if idle < AWAY { FOLLOW } else { REST };
+        if free && self.waiting.is_none() && idle < since {
+            Next::Colours(token, after)
+        } else {
+            Next::Follow(token, after)
         }
     }
 
     /// The dock goes: nothing is waited for any more.
     pub fn stop(&mut self) {
         self.waiting = None;
+        self.follows = None;
+    }
+
+    /// Looks at `under` from here on, if it doesn't already.
+    fn follow(&mut self, under: Under) -> Next {
+        if self.follows.is_some_and(|(_, known)| known == under) {
+            return Next::Nothing;
+        }
+        self.token = self.token.wrapping_add(1);
+        self.follows = Some((self.token, under));
+        Next::Follow(self.token, FOLLOW)
     }
 
     fn wait(&mut self, under: Under, again: bool) -> Next {
+        // The same window goes on being looked at while it is read again.
+        if self.follows.is_some_and(|(_, known)| known != under) {
+            self.follows = None;
+        }
         self.token = self.token.wrapping_add(1);
         self.waiting = Some(Waiting {
             token: self.token,
@@ -186,7 +242,34 @@ mod tests {
         assert_eq!(comes.heard(there, there), Next::Nothing);
         assert_eq!(comes.rang(1, there, true), Next::Nothing, "an old wait");
         assert_eq!(comes.rang(2, there, true), Next::Read(window(1, 0)));
-        assert_eq!(comes.read(), Next::Nothing, "and nothing runs after it");
+        let next = comes.read();
+        assert_eq!(next, Next::Follow(3, FOLLOW), "from now on only colours");
+        assert_eq!(comes.heard(there, there), Next::Nothing);
+    }
+
+    /// The user scrolls what is behind the dock: Windows says nothing. The
+    /// colours are read again after input, and only then (KD-479).
+    #[test]
+    fn a_window_that_scrolls_is_followed_only_while_the_user_does_something() {
+        let mut comes = Comes::default();
+        let there = Some(window(1, 0));
+        let second = Duration::from_secs;
+        assert_eq!(comes.heard(there, there), Next::Follow(1, FOLLOW));
+        let read = Next::Colours(1, FOLLOW);
+        let not = Next::Follow(1, FOLLOW);
+        assert_eq!(comes.looks(1, true, second(0), second(1)), read);
+        assert_eq!(comes.looks(1, true, second(3), second(1)), not);
+        assert_eq!(comes.looks(1, false, second(0), second(2)), not, "held");
+        let rest = Next::Follow(1, REST);
+        assert_eq!(comes.looks(1, true, second(90), second(80)), rest);
+        // Another window comes: nothing of the old one is read any more.
+        let next = comes.heard(there, Some(window(2, 0)));
+        assert_eq!(next, Next::Wait(2, STILL));
+        assert_eq!(comes.looks(1, true, second(0), second(1)), Next::Nothing);
+        // It only passed.
+        assert_eq!(comes.heard(there, there), Next::Follow(3, FOLLOW));
+        assert_eq!(comes.heard(there, None), Next::Bare);
+        assert_eq!(comes.looks(3, true, second(0), second(1)), Next::Nothing);
     }
 
     /// One the user drags behind the dock is one change, when it is let go,
@@ -230,7 +313,7 @@ mod tests {
     fn the_same_window_is_read_again_when_the_dock_changed() {
         let mut comes = Comes::default();
         let there = Some(window(1, 0));
-        assert_eq!(comes.heard(there, there), Next::Nothing);
+        assert_eq!(comes.heard(there, there), Next::Follow(1, FOLLOW));
         let wait = comes.look_again(there, there);
         assert_eq!(wait, Next::Wait(token(wait), STILL));
         assert_eq!(
@@ -325,7 +408,11 @@ mod tests {
         let mut comes = Comes::default();
         let known = Some(window(1, 0));
         let wait = token(comes.heard(known, Some(window(2, 0))));
-        assert_eq!(comes.heard(known, known), Next::Nothing);
+        let next = comes.heard(known, known);
+        assert!(
+            matches!(next, Next::Follow(..)),
+            "nothing is read: {next:?}"
+        );
         assert_eq!(comes.rang(wait, known, true), Next::Nothing);
         let wait = token(comes.heard(known, Some(window(2, 0))));
         comes.stop();

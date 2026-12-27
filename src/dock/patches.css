@@ -1,0 +1,99 @@
+/* The patches behind the dock's texts (dock/patches.ts, KD-479): in the
+   colour the bar shows at that place, so what lies behind the dock is covered
+   and the patch isn't seen. Under all the dock draws, and never past its
+   glass. */
+.dock {
+  isolation: isolate;
+}
+
+.dock-patches {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.dock-patches > i {
+  position: absolute;
+
+  /* Over a window the colours follow what is scrolled there: from one to the
+     next, never in a step. A patch itself comes and goes at once. */
+  transition:
+    --kd-patch-1 240ms linear,
+    --kd-patch-2 240ms linear,
+    --kd-patch-3 240ms linear,
+    --kd-patch-4 240ms linear,
+    --kd-patch-5 240ms linear;
+}
+
+.dock-patches > i::before {
+  content: "";
+  position: absolute;
+  inset: -1px 1px;
+  border-radius: 16px;
+  background: linear-gradient(
+    90deg,
+    var(--kd-patch-1) 10%,
+    var(--kd-patch-2) 30%,
+    var(--kd-patch-3) 50%,
+    var(--kd-patch-4) 70%,
+    var(--kd-patch-5) 90%
+  );
+  filter: blur(3px);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-patches > i::before {
+  background: linear-gradient(
+    180deg,
+    var(--kd-patch-1) 10%,
+    var(--kd-patch-2) 30%,
+    var(--kd-patch-3) 50%,
+    var(--kd-patch-4) 70%,
+    var(--kd-patch-5) 90%
+  );
+}
+
+/* A sign alone, in the middle of its slot: as big as its slot, or a word
+   behind it shows at the sign's corners. */
+.dock-patches > i[data-sign]::before {
+  inset: 2px;
+  border-radius: 14px;
+}
+
+/* A name goes on above or below it, and is covered as far as the bar goes. */
+.dock-patches > i[data-sign][data-reaches]::before {
+  inset: 2px 0;
+  border-radius: 16px;
+}
+
+@property --kd-patch-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-5 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}

@@ -1,0 +1,263 @@
+//! What stands right behind each of the dock's texts where something lies
+//! behind the dock (KD-479): a soft patch in the colour the bar shows at that
+//! place, so what is behind is covered and the patch itself isn't seen.
+//!
+//! - Over a window every text has one, all of them together. The window may
+//!   be scrolled to other words at any time, and Windows doesn't say so: the
+//!   patches don't go by its words, only by its being there.
+//! - On the bare desktop only a text that lies on an icon has one, the whole
+//!   of it over the icon's name and a share of it over its picture.
+//!
+//! Boxes and a picture in, patches out; the page draws them
+//! (`src/dock/patches.ts`).
+
+use super::super::names::{Behind as Icon, Placed, behind_each};
+use super::{
+    Behind, Desk, Ground, Pair, Shows, Surface, TextLook, contrast, fill_of, guard_at, looks_in,
+    luminance, over,
+};
+use crate::appbar::{Rect, to_px};
+use crate::tokens::{INK_DARK, INK_LIGHT};
+use crate::tone::{TEXT_CONTRAST, Tone};
+
+/// In so many steps along the dock a patch follows the colour of the bar.
+pub const STEPS: usize = 5;
+/// How much of a patch there is over an icon's picture, in percent. That one
+/// has no words to hide and only has to leave the text its contrast: signs
+/// keep 3:1 and texts 4.5:1 on any picture, and it stays one picture.
+pub const OVER_PICTURE: u8 = 60;
+/// The contrast a text has on a whole patch. More than it needs: the patch
+/// is soft, and thinner at its rim.
+const ON_PATCH: f64 = 6.0;
+/// A patch that reaches past its text ends this far from the bar's own edge,
+/// in DIP, and this far beyond the name it covers: its rim is soft.
+const RIM: f64 = 4.0;
+const SOFT: f64 = 3.0;
+/// How far it reaches at most towards the next text on a side dock, in DIP.
+const BETWEEN: f64 = 5.0;
+
+/// What stands behind one of the dock's texts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patch {
+    /// How much of it there is, in percent.
+    pub strength: u8,
+    /// Its colours along the dock.
+    pub colours: [[u8; 3]; STEPS],
+    /// How far it reaches past the text, up and down, in physical pixels: a
+    /// line of a name isn't cut through its letters.
+    pub up: i32,
+    pub down: i32,
+}
+
+/// What is behind the dock, for its patches.
+#[derive(Clone, Copy, Debug)]
+pub struct Under<'a> {
+    pub behind: &'a Behind,
+    /// The window there as it was read last, where it has scrolled since.
+    pub now: Option<&'a Ground>,
+    /// Frost has its picture of the wallpaper.
+    pub pictured: bool,
+    /// The desktop's icons; `None` where Windows never said where they are.
+    pub icons: Option<&'a [Placed]>,
+}
+
+impl Desk {
+    /// The patch behind each of `texts` (physical pixels) of the dock
+    /// `surface` as it stands in `look`; `side`: at the left or the right of
+    /// the screen.
+    #[must_use]
+    pub fn dock_patches(
+        &self,
+        surface: &Surface,
+        look: TextLook,
+        under: &Under<'_>,
+        (side, scale): (bool, f64),
+        texts: &[Rect],
+    ) -> Vec<Option<Patch>> {
+        if !self.shows_through(under.pictured) || !matches!(surface.shows, Shows::Dock(..)) {
+            return vec![None; texts.len()];
+        }
+        let window = under.behind.is_window(surface.area);
+        let icons = if window {
+            vec![Some(Icon::Name); texts.len()]
+        } else {
+            behind_each(under.icons, texts)
+        };
+        let read = self
+            .behind_dock(under.behind, surface.area, under.pictured)
+            .ground;
+        let ground = under.now.filter(|_| window).or(read.as_ref());
+        let fill = look.guard.map_or_else(
+            || fill_of(self.glass.style.fills(), look.tone),
+            |guard| guard_at(look.tone, guard),
+        );
+        icons
+            .into_iter()
+            .zip(texts)
+            .map(|(icon, text)| {
+                let icon = icon?;
+                let reads = |colour: [u8; 3]| match icon {
+                    Icon::Name => ink_on(look.tone, colour.map(f64::from)) >= ON_PATCH,
+                    // Over the darkest and the brightest there is.
+                    Icon::Picture => [0.0, 255.0].into_iter().all(|picture| {
+                        let bar = over(fill, [picture; 3]);
+                        let patched = over(shaded(colour, OVER_PICTURE), bar);
+                        ink_on(look.tone, patched) >= TEXT_CONTRAST
+                    }),
+                };
+                let colours = steps(*text, side).map(|step| {
+                    let ground = ground.and_then(|ground| ground.plain_in(step));
+                    let bar = ground.map_or_else(
+                        || full(look.tone),
+                        |ground| over(fill, ground.map(f64::from)),
+                    );
+                    toned(bar, look.tone, reads)
+                });
+                let (up, down) = match under.icons {
+                    Some(icons) if !window && icon == Icon::Name => {
+                        reach(icons, *text, surface.area, side, scale)
+                    }
+                    _ => (0, 0),
+                };
+                Some(Patch {
+                    strength: match icon {
+                        Icon::Name => 100,
+                        Icon::Picture => OVER_PICTURE,
+                    },
+                    colours,
+                    up,
+                    down,
+                })
+            })
+            .collect()
+    }
+}
+
+impl Behind {
+    /// Whether a window is behind the dock at `area`.
+    pub(super) fn is_window(&self, area: Rect) -> bool {
+        match self {
+            Self::Wallpaper | Self::Seen(_, None) => false,
+            Self::Seen(ground, Some(_)) => ground.covers() == area,
+            Self::Unread(_) => true,
+        }
+    }
+}
+
+impl Ground {
+    /// Its colour in `area` as a plain one. Of the wallpaper the average; of
+    /// what was read off the screen the middle one, which is the paper there
+    /// and not its letters.
+    fn plain_in(&self, area: Rect) -> Option<[u8; 3]> {
+        let area = area.intersection(&self.monitor)?;
+        let grid = self.fine.as_deref().unwrap_or(&self.grid);
+        let on = self.monitor;
+        let across = looks_in(area.left, area.right, on.left, on.right, grid.width);
+        let down = looks_in(area.top, area.bottom, on.top, on.bottom, grid.height);
+        let mut looks: Vec<[u8; 3]> = down
+            .flat_map(|y| across.clone().map(move |x| y * grid.width + x))
+            .filter_map(|at| grid.rgb.get(usize::try_from(at).ok()?).copied())
+            .collect();
+        if self.seen {
+            looks.sort_by(|one, two| {
+                luminance(one.map(f64::from)).total_cmp(&luminance(two.map(f64::from)))
+            });
+            return looks.get(looks.len() / 2).copied();
+        }
+        let count = u32::try_from(looks.len()).ok().filter(|count| *count > 0)?;
+        let sum = looks.iter().fold([0_u32; 3], |sum, look| {
+            [0, 1, 2].map(|at| sum[at] + u32::from(look[at]))
+        });
+        Some(sum.map(|sum| u8::try_from((sum + count / 2) / count).unwrap_or(u8::MAX)))
+    }
+}
+
+/// `text` in [`STEPS`] along the dock, which is `down` the screen on a side.
+fn steps(text: Rect, down: bool) -> [Rect; STEPS] {
+    std::array::from_fn(|step| {
+        let at = |from: i32, to: i32, step: usize| {
+            let part = |of: usize| i32::try_from(of).unwrap_or(1);
+            from + (to - from) * part(step) / part(STEPS)
+        };
+        if down {
+            Rect {
+                top: at(text.top, text.bottom, step),
+                bottom: at(text.top, text.bottom, step + 1),
+                ..text
+            }
+        } else {
+            Rect {
+                left: at(text.left, text.right, step),
+                right: at(text.left, text.right, step + 1),
+                ..text
+            }
+        }
+    })
+}
+
+/// The contrast of the tone's full ink on `colour`: a text on a patch is in
+/// that one (src/styles/legible.css).
+fn ink_on(tone: Tone, colour: [f64; 3]) -> f64 {
+    let ink = match tone {
+        Tone::Light => INK_LIGHT,
+        Tone::Dark => INK_DARK,
+    };
+    let pair = Pair {
+        ink,
+        ground: [0; 4],
+    };
+    contrast(pair, colour)
+}
+
+/// `percent` of `colour`.
+fn shaded(colour: [u8; 3], percent: u8) -> [u8; 4] {
+    let [red, green, blue] = colour;
+    let alpha = u8::try_from(u16::from(percent) * 255 / 100).unwrap_or(u8::MAX);
+    [red, green, blue, alpha]
+}
+
+/// glass/guard's colour, all of it.
+fn full(tone: Tone) -> [f64; 3] {
+    let [red, green, blue, _] = guard_at(tone, 100);
+    [red, green, blue].map(f64::from)
+}
+
+/// `bar`, or as much nearer to glass/guard's colour as its text needs.
+fn toned(bar: [f64; 3], tone: Tone, reads: impl Fn([u8; 3]) -> bool) -> [u8; 3] {
+    let to = full(tone);
+    let mixed = |share: u8| {
+        let share = f64::from(share) / 20.0;
+        [0, 1, 2].map(|at: usize| byte(bar[at] + (to[at] - bar[at]) * share))
+    };
+    (0..20)
+        .map(mixed)
+        .find(|colour| reads(*colour))
+        .unwrap_or_else(|| mixed(20))
+}
+
+fn byte(value: f64) -> u8 {
+    // Within a byte by the clamp.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte = value.round().clamp(0.0, 255.0) as u8;
+    byte
+}
+
+/// How far the patch behind `text` reaches up and down over the names it
+/// lies on, within the bar.
+fn reach(icons: &[Placed], text: Rect, bar: Rect, side: bool, scale: f64) -> (i32, i32) {
+    let (rim, soft) = (to_px(RIM, scale), to_px(SOFT, scale));
+    let most = if side {
+        to_px(BETWEEN, scale)
+    } else {
+        i32::MAX
+    };
+    let names = icons
+        .iter()
+        .map(|icon| icon.name)
+        .filter(|name| name.intersection(&text).is_some());
+    names.fold((0, 0), |(up, down), name| {
+        let above = text.top - (name.top - soft).max(bar.top + rim);
+        let below = (name.bottom + soft).min(bar.bottom - rim) - text.bottom;
+        (up.max(above.min(most)), down.max(below.min(most)))
+    })
+}

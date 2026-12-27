@@ -15,11 +15,14 @@
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use tracing::{debug, warn};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
@@ -260,6 +263,23 @@ pub fn window_in_hand() -> bool {
     };
     // SAFETY: thread 0 is the one in front; `info` has its size set.
     unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
+}
+
+/// How long ago the user's last input was, with any device; none where
+/// Windows doesn't say.
+#[must_use]
+pub fn idle() -> Duration {
+    let mut info = LASTINPUTINFO {
+        cbSize: u32::try_from(size_of::<LASTINPUTINFO>()).unwrap_or(0),
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a local one with its size set.
+    if !unsafe { GetLastInputInfo(&raw mut info) }.as_bool() {
+        return Duration::ZERO;
+    }
+    // SAFETY: takes no arguments. Both are milliseconds that wrap together.
+    let now = unsafe { GetTickCount() };
+    Duration::from_millis(now.wrapping_sub(info.dwTime).into())
 }
 
 /// Follows the window that is under the place now, and the one in front: it

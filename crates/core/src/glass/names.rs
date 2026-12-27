@@ -124,17 +124,21 @@ pub enum Known {
     Asked,
     /// Windows has never said, and an icon may be anywhere.
     Silent,
-    /// Where they are, or were when Windows last said.
-    At(Vec<Rect>),
+    /// Where they are, or were when Windows last said: each, and the whole
+    /// of each.
+    At(Vec<Placed>, Vec<Rect>),
 }
 
 impl Known {
     /// Windows said where they are, or gave no answer (`None`): the last
     /// places stand then. `true` if that is news.
-    pub fn hear(&mut self, icons: Option<Vec<Rect>>) -> bool {
+    pub fn hear(&mut self, icons: Option<Vec<Placed>>) -> bool {
         let next = match (icons, &*self) {
-            (Some(icons), _) => Self::At(icons),
-            (None, Self::At(_)) => return false,
+            (Some(icons), _) => {
+                let whole = icons.iter().map(Placed::whole).collect();
+                Self::At(icons, whole)
+            }
+            (None, Self::At(..)) => return false,
             (None, _) => Self::Silent,
         };
         let news = *self != next;
@@ -148,7 +152,17 @@ impl Known {
         match self {
             Self::Asked => Some(&[]),
             Self::Silent => None,
-            Self::At(icons) => Some(icons),
+            Self::At(_, whole) => Some(whole),
+        }
+    }
+
+    /// For [`behind_each`].
+    #[must_use]
+    pub fn placed(&self) -> Option<&[Placed]> {
+        match self {
+            Self::Asked => Some(&[]),
+            Self::Silent => None,
+            Self::At(icons, _) => Some(icons),
         }
     }
 }
@@ -263,12 +277,16 @@ mod tests {
     #[test]
     fn a_silent_explorer_leaves_the_last_places() {
         let (left, right) = (rect(0, 0, 10, 10), rect(90, 0, 100, 10));
+        let alone = Placed {
+            picture: left,
+            name: left,
+        };
         let mut known = Known::default();
-        assert!(known.hear(Some(vec![left])));
+        assert!(known.hear(Some(vec![alone])));
         assert!(!known.hear(None), "no answer changes nothing");
         assert!(behind(known.places(), &[left]));
         assert!(!behind(known.places(), &[right]), "and covers nothing more");
-        assert!(!known.hear(Some(vec![left])));
+        assert!(!known.hear(Some(vec![alone])));
         assert!(known.hear(Some(vec![])), "hidden is an answer");
         assert!(!behind(known.places(), &[left]));
     }
