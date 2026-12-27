@@ -1844,3 +1844,13 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - With an icon's name under it, it reads, but the soft patch sticks out past the pill's rim a little. Asked: cut it to the pill's shape, after tonight.
 - **KD-504 (S4):** by lane 4's measuring no fault of the app, the words are 104 px wide and have 108; the picture had a stand-in font. Stays open for one look at a real picture.
 - The cost measurement for the patches in widgets runs with the last build.
+
+**08:09, from the core chat, decided for the owner:**
+- **aae92bc8 is withdrawn,** it does not go on the owner's PC. The small build with KD-478's mend takes its place, once it has passed.
+- **KD-484 in widgets:** crisp panels, one per block of text, every widget and size, in the build of 28 December, as thin as the text limit allows. On Auto nothing changes. The soft patch stays in tonight's build and for good behind an icon's name. If they aren't right in every size by the evening of the 28th, the core chat decides.
+- **KD-506:** the pill, and the soft patch cut to its shape after tonight.
+- **A patch only in the tone the dock has at that moment:** a must for tonight's build.
+
+**Build B, two jobs read by me:**
+- **KD-482: STILL FAILING on Windows** (6da79e3d, job 160966031463, lane 2, before launch). Win+M and back: 1 of 2 and 6 of 8 rounds red. A widget stands over a window for about 2 to 15 ms, 22 to 28 ms after the key, after all were under it. The app places them twice, 14.5 to 19 ms apart. My reading, not proven: the second placing lifts them, as it lays them under a window that is still on its way up. Win+D, the strip and the menu passed. Win+comma NOT JUDGED, Windows shows no desktop there.
+- **Wallpaper job (160966030909): 34 of 36,** both reds known. KD-483 is mended in [#486](https://github.com/ZemichaelX/kaleodock-app/pull/486), not in B. The sharpness check looks beside the screen: the machine stayed at 1024 x 768 and the check takes its part at 1100 across. So how sharp the copies are is NOT JUDGED (line 99). Lane 5 mends both today.
