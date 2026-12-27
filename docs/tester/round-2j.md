@@ -1998,3 +1998,21 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - The films of the start, the starts in a row and the Scene changes compared one picture with a later one: a dock that is wrong in both passed. Mended before tonight's round.
 - **By eye only until the 28th:** panels, docks at the side, a wallpaper of two halves, Edit dock, the Island's states, the ink over the icons.
 - From now on a new check has to be red on a picture with the wrong ink before it counts.
+
+**09:36: decided by the core chat for the owner.**
+- **A mend counts as right only when a real start over a light and a dark window has shown it, never from reading.** That start is the first check on the next build for the owner's PC (d6b20e9b with KD-520 and KD-521), judged by the text against what lies behind it.
+- **No check passes anything before it was red on a build with the fault:** the start check has to be red on 711c44a1 in all 8 starts (run 52069475045). The same for each check that measured the bar and not the text.
+- **KD-484, the Island:** crisp panels too, with a tone picked against the wallpaper, fully rounded in the closed pill, on the 28th with the widgets'. Auto stays as it is. Switched-off buttons 3 to 1: agreed.
+- **KD-522** only if done and read in time. **KD-520's film:** the pointer moves along the icons without a stop while a light and then a dark window opens behind.
+
+Checks that measured something else than the text, and the greens they put in doubt so far (lane 3 completes it):
+
+| Check | In doubt |
+|---|---|
+| Start check, "TONES" and "FIRST INK" | 711c44a1: 4 of 4 and 2 of 6. Every earlier "4 of 4" of the tones |
+| Full round over a light and a dark window (Test-State) | "WRONG 0" of build B's 444 pictures, for texts over a window |
+| Four signs with names behind (Test-FourSigns) | build B's figures with names, not those on a bare wallpaper |
+| Starts in a row, first patches, same bar | build B's ten starts: right for black patches, silent on a wrong tone |
+| First ink of the widgets | 711c44a1: 2 of 2, but measured a second way at 7.9 to 16.5, so they stand |
+| Window behind the dock (Test-WindowBehind) | every "turned" of the dock, judged by the bar alone |
+| Tone after a Scene change (Test-SceneTones) | measured the clock only, not the other five signs |
