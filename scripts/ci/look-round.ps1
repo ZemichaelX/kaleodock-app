@@ -74,6 +74,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Win32.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Film.cs')
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -328,11 +329,14 @@ function Save-Picture([string]$Name) {
         $script:behind = Get-BehindDock
         Write-Host "  BEHIND THE DOCK ${Name}: $script:behind"
         if (Test-Blank $bitmap) { throw 'the picture is one colour all over' }
-        $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
-        $memory = New-Object IO.MemoryStream
-        $bitmap.Save($memory, $jpeg, $quality)
-        $data = [Convert]::ToBase64String($memory.ToArray())
+        Save-Bitmap $bitmap $Name
     } finally { $bitmap.Dispose() }
+}
+function Save-Bitmap($Bitmap, [string]$Name) {
+    $Bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $memory = New-Object IO.MemoryStream
+    $Bitmap.Save($memory, $jpeg, $quality)
+    $data = [Convert]::ToBase64String($memory.ToArray())
     $script:taken++
     $size = 12000
     $count = [Math]::Ceiling($data.Length / $size)
@@ -1360,6 +1364,8 @@ function Test-Tones {
     }
     Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, $judged were judged."
     Test-WindowBehind
+    Test-FirstInk
+    Write-NotSeen 'the battery tile and its number in Dark, NOT JUDGED: this machine has no battery'
 }
 # All of Kaleo's pages share one light or dark in WebView2 (KD-478), and most
 # widgets on the desktop have no other. So a window that comes behind the
@@ -1468,6 +1474,150 @@ function Test-WindowBehind {
     }
     Write-Host "BESIDE: with $right of $($plans.Count) windows behind it the dock alone turned, $judged were judged."
 }
+# KD-478: whether the dock shows in the desk's tone before it has its own, in
+# the first second after a start: on Auto, a window full of words of the
+# other tone behind it. A film of the screen's lower edge, a frame every 50
+# ms from before the start. Per frame, once the dock is there: the bar's
+# brightness, and how much of the icons and of the clock's time is drawn as
+# on the last frame. Letters in the desk's ink have the window's colour, so
+# they show as missing. Red: a bar more than $ToneOff from the window's, or
+# the icons drawn and the clock's letters not, in two frames in a row.
+function Get-Part($Shot, [int]$Wide, $Settled, $Before, $Box, $Ground) {
+    $ink = 0
+    $drawn = 0
+    for ($y = $Box.Top; $y -lt $Box.Bottom; $y++) {
+        for ($x = $Box.Left; $x -lt $Box.Right; $x++) {
+            $i = 4 * ($y * $Wide + $x) + 1
+            $far = $Settled[$i] - $Ground
+            # The window's own words were there before the dock.
+            if ([Math]::Abs($far) -lt 60 -or [Math]::Abs($Before[$i] - $Ground) -ge 60) { continue }
+            $ink++
+            if (($Shot[$i] - $Ground) / $far -ge 0.5) { $drawn++ }
+        }
+    }
+    return $(if ($ink) { $drawn / $ink } else { -1 })
+}
+function Save-Film([object[]]$Frames, [int]$Wide, [int]$High, [string]$Name) {
+    $sheet = [Drawing.Bitmap]::new($Wide, ($High + 16) * $Frames.Count)
+    $draw = [Drawing.Graphics]::FromImage($sheet)
+    $font = [Drawing.Font]::new('Arial', 8)
+    try {
+        $draw.Clear([Drawing.Color]::Black)
+        for ($n = 0; $n -lt $Frames.Count; $n++) {
+            $one = [Drawing.Bitmap]::new($Wide, $High, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+            $lock = $one.LockBits([Drawing.Rectangle]::new(0, 0, $Wide, $High), [Drawing.Imaging.ImageLockMode]::WriteOnly, $one.PixelFormat)
+            [Runtime.InteropServices.Marshal]::Copy($Frames[$n].Pixels, 0, $lock.Scan0, $Frames[$n].Pixels.Length)
+            $one.UnlockBits($lock)
+            $draw.DrawString("$($Frames[$n].Ms) ms", $font, [Drawing.Brushes]::Yellow, 2, $n * ($High + 16) + 1)
+            $draw.DrawImageUnscaled($one, 0, $n * ($High + 16) + 16)
+            $one.Dispose()
+        }
+        Save-Bitmap $sheet $Name
+    } finally { $font.Dispose(); $draw.Dispose(); $sheet.Dispose() }
+}
+function Test-FirstInk {
+    $right = 0
+    $judged = 0
+    $plans = @(
+        @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
+        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
+    )
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = 2 * [int](70 * $script:scale)
+    $top = [KaleoCi.Native]::GetSystemMetrics(1) - $high
+    foreach ($plan in $plans) {
+        $script:state = "first-ink-over-a-$($plan.Name)-window"
+        Write-Host "::group::$script:state"
+        try {
+            if ($script:hangs) { throw 'a start hung, so no first second was looked at' }
+            Set-StartSettings 'auto'
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Open-Words $plan.Colour $plan.Ink "Fieldnote in $($plan.Name)"
+            foreach ($start in 1..3) {
+                $name = "$script:state-$start"
+                $film = $null
+                try {
+                    Send-PointerBelowTray
+                    Reset-Looks
+                    $script:startedAt = Get-LogLength
+                    $film = [KaleoCi.Film+Camera]::new(0, $top, $width, $high, 'no panel here', 'Kaleo Dock')
+                    $script:run = Start-Dock $script:Dock
+                    Start-Sleep -Milliseconds 2000
+                    if (-not (Test-DockAtRest)) { throw 'the dock was not at rest 2 s after its start' }
+                    $shots = @($film.Cut())
+                    $wide = $film.Width
+                    $deep = $film.Height
+                    $glass = Get-DockGlassRect
+                    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+                    $clock = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match '^\d{1,2}:\d{2}\b' } | Select-Object -First 1
+                    if (-not $clock) { throw 'the dock has no clock' }
+                    $r = $clock.Current.BoundingRectangle
+                    $letters = @{ Left = [int]($r.Left / 2); Right = [int](($r.Left + $r.Width / 2) / 2); Top = [int](($r.Top + $r.Height / 4 - $top) / 2); Bottom = [int](($r.Bottom - $r.Height / 4 - $top) / 2) }
+                    $icons = @{ Left = [int](($glass.Left + 14 * $script:scale) / 2); Right = [int](($glass.Left + 330 * $script:scale) / 2); Top = $letters.Top; Bottom = $letters.Bottom }
+                    # A frame that changed nothing has no picture of its own.
+                    $first = -1
+                    $pixels = $null
+                    $before = $null
+                    $frames = [Collections.Generic.List[object]]::new()
+                    foreach ($shot in $shots) {
+                        if ($first -lt 0 -and $shot.Dock.Seen) { $first = $shot.At; $before = $pixels }
+                        if ($shot.Pixels) { $pixels = $shot.Pixels }
+                        if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; New = [bool]$shot.Pixels; Bar = 0; Icons = 0.0; Letters = 0.0 }) }
+                    }
+                    if (-not $before) { throw 'no frame from before the dock' }
+                    if ($frames.Count -lt 15) { throw "only $($frames.Count) frames have the dock" }
+                    $last = $frames[$frames.Count - 1].Pixels
+                    # The bar between its rim and what stands in it.
+                    $row = [int](($glass.Top + 5 - $top) / 2)
+                    foreach ($frame in $frames) {
+                        if ($frame.New -or $frame -eq $frames[0]) {
+                            $margin = @(for ($x = [int](($glass.Left + 24 * $script:scale) / 2); $x -lt ($glass.Right - 24 * $script:scale) / 2; $x += 3) { $frame.Pixels[4 * ($row * $wide + $x) + 1] }) | Sort-Object
+                            $bar = [int]$margin[[int]($margin.Count / 2)]
+                            $shown = Get-Part $frame.Pixels $wide $last $before $icons $plan.Has
+                            $read = Get-Part $frame.Pixels $wide $last $before $letters $plan.Has
+                        }
+                        $frame.Bar = $bar
+                        $frame.Icons = $shown
+                        $frame.Letters = $read
+                    }
+                    $new = @($frames | Where-Object New | Select-Object -First 14)
+                    if (-not $new.Count) { $new = @($frames[0]) }
+                    Save-Film $new $wide $deep "$name-film"
+                    Save-Picture "$name-after"
+                    Write-Host "  ${name}: $($frames.Count) frames from the dock's first, $([int][KaleoCi.Film]::LongestGap($shots)) ms between two at most. By ms, the bar, the icons and the time drawn:"
+                    Write-Host "    $(($frames | Where-Object { $_.Ms -le 1500 } | ForEach-Object { "$($_.Ms):$($_.Bar)/$([int](100 * $_.Icons))%/$([int](100 * $_.Letters))%" }) -join ' ')"
+                    Write-DockLines $script:startedAt
+                    if ($read -lt 0) { throw "the clock's letters do not stand out in the last frame" }
+                    $judged++
+                    $off = @($frames | Where-Object { [Math]::Abs($_.Bar - $plan.Has) -gt $ToneOff })
+                    $without = 0
+                    $worst = 0
+                    foreach ($frame in $frames) {
+                        if ($frame.Icons -ge 0.7 -and $frame.Letters -lt 0.5) { $without++ } else { $without = 0 }
+                        $worst = [Math]::Max($worst, $without)
+                    }
+                    $faults = @()
+                    if ($off.Count) { $faults += "the bar is $($off[0].Bar) at $($off[0].Ms) ms on a window of $($plan.Has), in $($off.Count) frames until $($off[$off.Count - 1].Ms) ms" }
+                    if ($worst -ge 2) { $faults += "the icons are there and the time is not, in $worst frames in a row" }
+                    if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
+                    else { Write-Host "  FIRST INK ${name}: the dock comes in its own tone"; $right++ }
+                } catch { Write-NotJudged "${name}: $_" }
+                finally {
+                    if ($film) { $film.Dispose() }
+                    Send-PointerAside
+                    Reset-Dock
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            Close-Words
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "FIRST INK: $right of $($plans.Count * 3) starts come in the dock's own tone, $judged were judged."
+}
+
 # KD-512: on Auto the dock stayed Light with dark ink for over 8 s after a
 # Scene took the wallpaper from a light one to a dark one, once in two. So:
 # the bare desktop with the dock out, and Scenes with a light and a dark
@@ -1493,7 +1643,7 @@ function Get-ClockOnScreen {
     }
     throw 'the dock has no clock'
 }
-function Test-SceneTones {
+function Test-SceneTones([int]$Rounds = 4) {
     $ring = 'focus', 'night', 'chill', 'code', 'create', 'game', 'desktop', 'stream'
     $right = 0
     $judged = 0
@@ -1505,7 +1655,7 @@ function Test-SceneTones {
         foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
         Start-Sleep -Seconds 8
         $was = 'desktop'
-        foreach ($round in 1..4) {
+        foreach ($round in 1..$Rounds) {
             foreach ($scene in $ring) {
                 $name = "round-$round-$was-to-$scene"
                 Write-Host "::group::$name"
@@ -1549,7 +1699,7 @@ function Test-SceneTones {
         Send-PointerAside
         Reset-Dock
     }
-    Write-Host "SCENE TONES: after $right of $($ring.Count * 4) Scene changes the clock reads in the dock's own tone at 4 and 9 s, $judged were judged."
+    Write-Host "SCENE TONES: after $right of $($ring.Count * $Rounds) Scene changes the clock reads in the dock's own tone at 4 and 9 s, $judged were judged."
 }
 
 # Edit dock from the dock's menu, three times after each of six fresh
@@ -1758,6 +1908,7 @@ try {
                     Test-State 'desktop' "glass-$one-$style" -Glass
                 }
             }
+            Test-SceneTones 1
         }
     }
 } catch {
