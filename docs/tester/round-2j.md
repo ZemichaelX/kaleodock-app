@@ -2771,3 +2771,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-570, the smaller help drawn** (lane-4/drawings a60c6660, opened): no cloud under the song's track any more, only its own line; none in Light; the times as small as the digits. Drawn: words 7.2 and more, played part 3.5 and more, no name left behind a line. The 2.86 reported before was the measure's own mistake, lane 4 says. Code not pushed yet.
 
 **19:30: both taskbar jobs of tonight's build are green:** plain 38 of 38, beside TranslucentTB 40 of 40 (161214370761), the frozen Explorer judged in both, no stall of the page. The five desktop jobs run now.
+
+**19:37: KD-571 PASSED on test Windows (the Island stuck in the wrong tone after a start)** ([52138289670](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52138289670), tonight's build, 40 pictures of the ten starts opened by me):
+- Fault put back: red in 2 of 2 starts, song and artist 1 to 1.4 and still so after 10 s, over a light and over a dark window. That is what the owner saw.
+- Island's page made late, mend in: the first picture is wrong, the next one 1.5 s later is right and stays (8.7 or more over light, 10.6 or more over dark), 2 of 2.
+- As installed: 6 of 6 right from the first picture to the last at 10 s.
+- The run before it, 52137690021, had four red lines over the dark window. Lane 3 says that was the check's own (bold letters left out). I didn't open that run.
+- **Ten starts** ([52137719577](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52137719577)): 10 of 10 in the right tone, dock texts 0 to 44 ms after the first pixel (limit 150), app icons 0 ms late, nothing wrong, nothing not judged. The Island's lowest text 5.1. The ten last pictures opened, dock and Island read in each.
+- Still to see on the owner's PC: his own start, as with every mend.
