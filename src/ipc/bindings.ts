@@ -2160,6 +2160,17 @@ export type DockPulse = null;
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
 
+/**  `kaleo_core::glass::PatchKind` for the page. */
+export type DockTextKind = 
+/**  Start, a picture itself. */
+"start" | 
+/**  A sign alone. */
+"sign" | 
+/**  One of the dock's own texts. */
+"own" | 
+/**  A widget's. */
+"widget";
+
 /**
  *  Where the dock's texts are, from its page: the search button, the tiles,
  *  the arrow before other apps' icons (KD-479).
@@ -2175,6 +2186,8 @@ export type DockTexts = {
 	 *  physical pixels.
 	 */
 	boxes: ([number, number, number, number])[],
+	/**  What each of them is. */
+	kinds: DockTextKind[],
 };
 
 /**  One window of an app in the dock. */

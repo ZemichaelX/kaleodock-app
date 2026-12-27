@@ -8259,6 +8259,7 @@ fn report_tray(app: AppHandle, px: i32) {
 /// start and when a text comes, goes or moves (KD-479).
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn report_dock_texts(texts: glass::DockTexts) -> glass::DockPatches {
     #[cfg(windows)]
     return crate::glass::dock_texts(texts);
