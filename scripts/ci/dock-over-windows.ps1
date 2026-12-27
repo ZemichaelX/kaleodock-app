@@ -35,7 +35,11 @@
 # first frames is seen in those pictures and judged by no number here:
 # that line says NOT JUDGED.
 #
-# Then Hide on Never, the dark window open: nothing is read at all.
+# Then Hide on Never (KD-524). Kaleo starts with the dark window in full size
+# already there, once more with the card of a slow start: Windows ends the
+# window at the dock's band, so nothing is read and the ink doesn't turn, not
+# even for a moment. A small window dragged under the dock counts, and one
+# that only touches the glass doesn't.
 #
 # Then windows that come behind a dock that shows: an app's (KD-470), and a
 # small one the taskbar doesn't show, as a dialog is (KD-496), which also
@@ -471,6 +475,63 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 800
+    }
+}
+
+# KD-524: Kaleo starts with Hide on Never and a window in full size there. It
+# lies under the dock until Windows has given the dock its band.
+function Test-StartsOnNever([string]$Case, [string]$Colour, [string]$Ink, [string]$Program, [string]$Bench) {
+    Write-Host "== $Case"
+    $window = $null; $run = $null
+    $wasLookAt = $script:lookAt
+    try {
+        Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
+        $window = Open-ColourWindow $Colour $Ink
+        Start-Sleep -Milliseconds 1000
+        $script:lookAt = Get-LogLength
+        $run = Start-Dock $Program $Bench
+        foreach ($n in 1..3) { Save-Band "$Case-a-first-moment-$n"; Start-Sleep -Milliseconds 200 }
+        Start-Sleep -Milliseconds 3500
+        Save-Band "$Case-b-at-rest"
+        $log = [string](Read-LogSince $script:lookAt)
+        if ($Bench -and $log -notmatch 'starting: slow, so a card says so') { Write-NotJudged "$Case`: KD-524, lane 2, the next run of this job: the start showed no card" }
+        Assert (-not ($log -match 'dock: read |another window is behind')) "$Case`: nothing behind the dock is read"
+        $looks = [regex]::Matches($log, "glass: the dock's look look=Some\(TextLook \{ tone: (Light|Dark), guard: (None|Some\((\d+)\))")
+        $said = ($looks | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)" }) -join ', '
+        $other = @($looks | Where-Object { $_.Groups[1].Value -ne 'Light' -or $_.Groups[2].Value -ne 'None' })
+        Assert ($looks.Count -gt 0 -and $other.Count -eq 0) "$Case`: the dock is as on the wallpaper from its first look on, Light with no more glass ($said)"
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Light'
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 800
+    }
+}
+
+# KD-524: a small window whose lower edge is 4 px into the glass.
+function Test-OnlyTouches([string]$Case, [string]$Colour) {
+    Write-Host "== $Case"
+    $window = $null
+    $wasLookAt = $script:lookAt
+    try {
+        $script:lookAt = Get-LogLength
+        $glass = Get-DockGlassRect
+        if ($null -eq $glass) { throw 'the glass was not found' }
+        $left = $glass.Left - 60; $top = $glass.Top - 260
+        $window = Open-ColourWindow $Colour '' -Title 'Kaleo CI dialog' -Box "$left,$top,$($glass.Right - $glass.Left + 120),264"
+        Start-Sleep -Milliseconds 3000
+        Save-Band $Case
+        $log = [string](Read-LogSince $script:lookAt)
+        Assert (-not ($log -match "dock: read |another window is behind|glass: the dock's look")) "$Case`: the dock doesn't turn for it"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1200
     }
 }
 
@@ -1000,22 +1061,13 @@ try {
     Test-Over 'inTheWay-clear-light-words' $light $lightInk 'Light' 'yes'
     Stop-Dock $dock $run.Process
     $run = $null
-    # Never: windows keep clear of the dock, and it is read on the
-    # wallpaper as it always was.
-    Write-Host '== never, a dark window full of words'
-    $at = Get-LogLength
+    # Never: a window in full size keeps clear of the dock, and any other can
+    # lie under it (KD-524).
+    Test-StartsOnNever 'never-starts-over-dark-words' $dark $darkInk $dock ''
     $run = Start-Styled 'clear' 'never'
-    $window = Open-ColourWindow $dark $darkInk
-    try {
-        Start-Sleep -Seconds 3
-        Save-Band 'never-clear-dark-words-at-rest'
-        $log = [string](Read-LogSince $at)
-        Assert (-not ($log -match 'dock: read what is behind|another window is behind')) 'never: the dock reads nothing behind it and watches nothing'
-        $look = Get-LoggedLook
-        Assert ($look.Tone -eq 'Light' -and $look.Guard -eq '') "never: the dock is as on the wallpaper, Light with no more glass (logged last: $($look.Tone), guard '$($look.Guard)')"
-    } finally {
-        if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
-    }
+    Test-Small 'never-small-dark-over-desktop' $dark 'Dark'
+    Test-Small 'never-small-dark-over-light-app' $dark 'Dark' $light
+    Test-OnlyTouches 'never-small-dark-only-touches' $dark
     Stop-Dock $dock $run.Process
     $run = $null
     # A window that comes behind a dock that shows, in each tone.
@@ -1072,6 +1124,7 @@ try {
     if ($BenchDir) {
         $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
         Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
+        Test-StartsOnNever 'never-starts-slowly-over-dark-words' $dark $darkInk $testBuild 'start-slow=4000'
         $window = Open-ColourWindow $dark $darkInk
         try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
@@ -1087,7 +1140,7 @@ try {
             if ($run) { try { Stop-Dock $testBuild $run.Process } catch { Assert $false "the test build: $($_.Exception.Message)" }; $run = $null }
         }
     } else {
-        Write-NotJudged 'starts-slowly-over-dark-words and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
+        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
     }
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'

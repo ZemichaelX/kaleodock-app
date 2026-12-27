@@ -12,6 +12,7 @@
 //! Which app window is there is another question
 //! ([`crate::win::behind::under`]), and stays one.
 
+use super::Under;
 use crate::appbar::Rect;
 
 /// How a window is blended with what is under it.
@@ -119,6 +120,27 @@ pub fn stands(window: &impl Asked, place: Option<Rect>) -> Option<Rect> {
         && !window.cloaked()
         && window.whose() != Whose::Ours;
     counts.then_some(frame)
+}
+
+/// The place a window has to reach to count behind a dock Windows keeps clear
+/// of (Hide on Never, KD-524): its `glass` without the outer `by` pixels. One
+/// that only touches it changes nothing of how the dock looks.
+#[must_use]
+pub const fn well_within(glass: Rect, by: i32) -> Rect {
+    Rect {
+        left: glass.left + by,
+        top: glass.top + by,
+        right: glass.right - by,
+        bottom: glass.bottom - by,
+    }
+}
+
+/// What of a window that is found there counts then. One in full size never
+/// does: Windows ends it at the dock's band, and what still lies there is on
+/// its way (a start, a new size). The dock would turn its ink and back.
+#[must_use]
+pub fn in_the_band(found: Option<Under>, full_size: impl FnOnce(isize) -> bool) -> Option<Under> {
+    found.filter(|(window, _)| !full_size(*window))
 }
 
 /// Whether another window may be seen through it: a gadget, a recorder's
@@ -277,6 +299,26 @@ mod tests {
         };
         assert!(!beside.counts());
         assert!(stands(&beside, None).is_some());
+    }
+
+    /// Hide on Never (KD-524): a dialog dragged under the dock counts, one
+    /// that only touches it doesn't, and a window in full size is on its way
+    /// off the band.
+    #[test]
+    fn on_never_a_window_counts_once_it_reaches_well_into_the_glass() {
+        let there = |bottom: i32, full: bool| {
+            let window = Window {
+                frame: Some(Rect { bottom, ..DIALOG }),
+                ..dialog()
+            };
+            let found = behind([(7, window)], well_within(DOCK, 8));
+            in_the_band(found, |window| window == 7 && full).is_some()
+        };
+        assert!(!there(DOCK.top, false), "beside it");
+        assert!(!there(DOCK.top + 8, false), "only touches it");
+        assert!(there(DOCK.top + 9, false));
+        assert!(there(DIALOG.bottom, false));
+        assert!(!there(DIALOG.bottom, true), "it still shrinks");
     }
 
     #[test]

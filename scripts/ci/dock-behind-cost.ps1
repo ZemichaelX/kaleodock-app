@@ -20,6 +20,11 @@
 # Windows charges CPU time in ticks of 15.6 ms. One run of each, so a small
 # difference between two rows says nothing; both rows are in the log.
 #
+# And once more as it ships with Hide on Never (KD-524): the window ends at
+# the dock's band, so nothing is behind the dock and nothing is ever read,
+# while the watch for one that comes there sleeps. The same row on a build
+# from before says what that watch costs.
+#
 # A row that isn't what it says (no window behind the dock, no patches in
 # the first, the display off) is NOT JUDGED, never ok.
 param(
@@ -112,8 +117,15 @@ try {
     $bitmap.Dispose()
     [void][KaleoCi.CostKeys]::SystemParametersInfoW(0x0014, 0, $paper, 3)
 
-    foreach ($case in @{ Name = 'with'; Bench = 'renderer-limit' }, @{ Name = 'without'; Bench = 'renderer-limit,no-patches' }) {
+    $cases = @(
+        @{ Name = 'with'; Hide = 'always'; Bench = 'renderer-limit' }
+        @{ Name = 'without'; Hide = 'always'; Bench = 'renderer-limit,no-patches' }
+        @{ Name = 'never'; Hide = 'never'; Bench = 'renderer-limit' }
+    )
+    foreach ($case in $cases) {
         $name = $case.Name
+        $settings.dock.hide = $case.Hide
+        Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
         Write-Host "== $name the patches"
         $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', '#18181C', '-Ink', '#ECECF0', '-Typed')
         $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
@@ -134,7 +146,7 @@ try {
         $said = [regex]::Matches($log, "glass: behind the dock's texts.*?strengths=\[([\d, ]*)\]")
         $strong = @(if ($said.Count) { $said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { [int]$_ -gt 0 } }).Count
         $over = $log -match 'another window is behind it' -or $log -match 'read what is behind it before it comes in.*?window=true'
-        $right = $over -and (($name -eq 'with') -eq ($strong -gt 0))
+        $right = if ($name -eq 'never') { -not $over } else { $over -and (($name -eq 'with') -eq ($strong -gt 0)) }
         if (-not $right) { Write-NotJudged "$name the patches: KD-479, lane 2, the next run of this job: the check itself: a window behind the dock $over, $strong texts with a patch" }
         $idle = Measure-While $run.Process.Id { Start-Sleep -Seconds $IdleSeconds }
         $typed = Measure-While $run.Process.Id { Send-Typing $TypeSeconds }
@@ -148,7 +160,7 @@ try {
         }
         Assert ($idle.Reads -eq 0) "untouched, $name`: the colours are never read ($($idle.Reads) times)"
         if ($name -eq 'with') { Assert ($typed.Reads -gt 0 -and $typed.Reads -le $TypeSeconds + 1) "typing: the colours follow, once a second at most ($($typed.Reads) times in $($typed.Seconds) s, $($typed.ReadMs) ms on average, $($typed.SlowestMs) ms the slowest)" }
-        else { Assert ($typed.Reads -eq 0) "typing, without: the switch is off ($($typed.Reads) reads)" }
+        else { Assert ($typed.Reads -eq 0) "typing, $name`: no colours are read ($($typed.Reads) reads)" }
         Send-PointerTo 100 60
         Stop-Dock $bench $run.Process
         $run = $null
