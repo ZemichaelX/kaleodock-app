@@ -10,10 +10,16 @@
 //! broadcasts nothing for one set through its own `IDesktopWallpaper`,
 //! Kaleo's or another app's (KD-460, `kaleo_core::win::wallpaper_watch`).
 //! No polling. The picked tone goes to every web view as its
-//! `prefers-color-scheme` and to the native shadow. It is the desk's: where
-//! the dock or the widgets can't be read in it, the dock takes the other one
-//! and so do the widgets, all together, or their glass gets thicker
-//! (`crate::glass`).
+//! `prefers-color-scheme`. It is the desk's: where the dock or the widgets
+//! can't be read in it, the dock takes the other one and so do the widgets,
+//! all together, or their glass gets thicker (`crate::glass`).
+//!
+//! That scheme is WebView2's for the whole profile, and all our web views
+//! share one: a window made or told in another tone would turn every page.
+//! So only the desk's tone ever goes there. What has a tone of its own is
+//! told it by name and sets `data-tone`: the dock's page with its glass
+//! (`GlassView::dock_tone`), a widget, the Island, the toast and a popup
+//! with their look.
 //!
 //! A run's first read of the wallpaper takes about a second, so the pick is
 //! kept from one start to the next (`kaleo_core::tone_kept`, KD-357): where
@@ -406,7 +412,7 @@ impl KeptInk {
             return true;
         };
         // What the windows have until now: Windows' app theme.
-        let before = dock();
+        let before = (current(), dock());
         CURRENT.store(code(inks.desk), Ordering::SeqCst);
         DOCK_STARTS.store(code(inks.dock), Ordering::SeqCst);
         self.started = Some(inks);
@@ -415,9 +421,9 @@ impl KeptInk {
             desk = ?inks.desk,
             "tone: the dock starts in the ink it picked last time"
         );
-        if inks.desk != before || inks.dock != before {
+        if (inks.desk, inks.dock) != before {
             let handle = app.clone();
-            let redraw = inks.dock != before;
+            let redraw = inks.dock != before.1;
             let handed = Instant::now();
             let _ = app.run_on_main_thread(move || start_in(&handle, redraw, handed));
         }
@@ -485,8 +491,9 @@ impl KeptInk {
 fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
     let windows = app.webview_windows();
     for window in windows.values() {
-        give(window, window_tone(window.label()));
+        give(window, current());
     }
+    crate::glass::dock_starts(app);
     if redraw {
         crate::dock::tone_changed();
     }
@@ -640,9 +647,7 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
 fn apply(app: &AppHandle, tone: Option<Tone>) {
     if let Some(tone) = tone {
         for window in app.webview_windows().values() {
-            if window.label() != crate::dock::LABEL {
-                give(window, tone);
-            }
+            give(window, tone);
         }
     }
     settle_dock(app, None);
@@ -653,6 +658,8 @@ fn apply(app: &AppHandle, tone: Option<Tone>) {
     crate::notifications::desk_changed();
 }
 
+/// The desk's `tone`, for every page at once: the windows share one profile,
+/// and its scheme is that of the last one told.
 fn give(window: &WebviewWindow, tone: Tone) {
     if let Err(err) = window.set_theme(Some(theme_for(tone))) {
         warn!(%err, label = window.label(), "tone: a window kept its old tone");
@@ -660,8 +667,8 @@ fn give(window: &WebviewWindow, tone: Tone) {
 }
 
 /// The dock looks whether it can be read, with the widgets `docked` in it
-/// (`None`: the ones it had). Its page and its shadow take its tone. Main
-/// thread.
+/// (`None`: the ones it had). Its page is told its tone with its glass, and
+/// its shadow takes it. Main thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
     if settle_dock_in_place(app, docked) {
         crate::dock::tone_changed();
@@ -677,9 +684,6 @@ pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) ->
     // now: a new wallpaper, style or guard can change that without the
     // tone changing.
     crate::tray_icons::look_changed();
-    if toned && let Some(window) = app.get_webview_window(crate::dock::LABEL) {
-        give(&window, dock());
-    }
     toned
 }
 
@@ -687,8 +691,13 @@ pub fn settle_dock_in_place(app: &AppHandle, docked: Option<Vec<WidgetKind>>) ->
 /// kept from the last run, or the desk's.
 pub fn dock() -> Tone {
     crate::glass::dock_tone()
-        .or_else(|| coded(DOCK_STARTS.load(Ordering::SeqCst)))
+        .or_else(dock_starts)
         .unwrap_or_else(current)
+}
+
+/// The dock's own ink from the last run, until it is looked at in this one.
+pub fn dock_starts() -> Option<Tone> {
+    coded(DOCK_STARTS.load(Ordering::SeqCst))
 }
 
 fn theme_for(tone: Tone) -> Theme {
@@ -709,10 +718,11 @@ pub fn current() -> Tone {
     })
 }
 
-/// The theme the window `label` starts with, if it is made later (the
-/// previews, a menu, the dock's page after it was lost).
-pub fn window_theme(label: &str) -> Theme {
-    theme_for(window_tone(label))
+/// The theme a window starts with, if it is made later (the previews, a
+/// menu, the dock's page after it was lost): the desk's for every one of
+/// them, as making it gives that theme to all the pages there are.
+pub fn window_theme() -> Theme {
+    theme_for(current())
 }
 
 /// A window is built, with the theme `took` (`window_theme`, asked before
@@ -721,7 +731,7 @@ pub fn window_theme(label: &str) -> Theme {
 /// handed out in between passed it by. It takes its tone once more. Main
 /// thread, right after the making.
 pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) {
-    let now = window_theme(window.label());
+    let now = window_theme();
     if took == Some(now) {
         return;
     }
@@ -732,14 +742,6 @@ pub fn built<R: tauri::Runtime>(window: &WebviewWindow<R>, took: Option<Theme>) 
     );
     if let Err(err) = window.set_theme(Some(now)) {
         warn!(%err, label = window.label(), "tone: a window kept its old tone");
-    }
-}
-
-fn window_tone(label: &str) -> Tone {
-    if label == crate::dock::LABEL {
-        dock()
-    } else {
-        current()
     }
 }
 
