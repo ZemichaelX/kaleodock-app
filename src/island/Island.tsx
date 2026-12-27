@@ -12,9 +12,8 @@ import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
 import { useAsked } from "../glass/asked";
-import { isOver } from "../glass/cover";
-import { Covers, Patches, PillPanel } from "../glass/Covers";
-import type { IslandGlass, MediaButton, NowPlayingView } from "../ipc/bindings";
+import { NamesBehind, Patches, PillPanel } from "../glass/Covers";
+import type { IslandGlass, IslandName, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -267,29 +266,23 @@ type StateLevel = "compact" | "hover" | "split";
 type Level = StateLevel | "panel";
 const LEVELS: readonly StateLevel[] = ["compact", "hover", "split"];
 
-/** Nothing is said of what lies behind it. */
-const NOWHERE: NonNullable<IslandGlass["over"]> = [];
-
 /** The states that stay while they are live. The others pass by in seconds. */
 const LASTING: readonly Kind[] = ["music", "timer", "event", "quiet"];
 /** Two capsules sit this far apart (Figma Level=Split 729:74122). */
 const SPLIT_GAP = 6;
+const NO_NAMES: readonly IslandName[] = [];
 /** What shows of the split Island: how wide one half is says where the other rests. */
 const HALVES = '.island-content[data-level="split"][data-live="true"]';
 
-const isSecond = (content: HTMLElement) => content.closest(".island-second") !== null;
-
 /** Where the left edge of `content` rests in the window: in its middle, or as a half of the split Island beside the other one. */
 function restsAt(content: HTMLElement): number {
-  const middle = (STAGE.width - content.offsetWidth) / 2;
+  const wide = content.offsetWidth;
+  const middle = (STAGE.width - wide) / 2;
   if (content.dataset.level !== "split" || content.dataset.live !== "true") return middle;
-  const second = isSecond(content);
-  const other = [...(content.closest(".island")?.querySelectorAll<HTMLElement>(HALVES) ?? [])].find((half) => isSecond(half) !== second);
+  const second = content.closest(".island-second") !== null;
+  const other = [...(content.closest(".island")?.querySelectorAll<HTMLElement>(HALVES) ?? [])].find((half) => (half.closest(".island-second") !== null) !== second);
   return middle + ((second ? 1 : -1) * (SPLIT_GAP + (other?.offsetWidth ?? 0))) / 2;
 }
-
-/** One of the Island's contents by name. */
-const nameOf = (level: string, kind = "", second = false) => [second ? "second" : "", level, kind].join(".");
 
 /**
  * The live states in the order they became live, oldest first: `was`
@@ -2138,22 +2131,10 @@ export function Island({
   const shownKind = level === "split" && older ? older : kind;
   const quietView = sources.tray?.quiet ?? null;
 
-  // Where a desktop icon lies behind it, its texts cover the icon's name
-  // (KD-462): closed as it lies behind the pill, open as behind the rest.
-  // Each shape is asked for its own lines, where it rests: an icon near the
-  // Island, or behind another of its shapes, is no reason (KD-576).
-  const places = look?.over ?? NOWHERE;
-  const [lying, setLying] = useState("");
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- any draw may move a line; the same answer draws nothing again
-  useLayoutEffect(() => {
-    if (places.length === 0) return;
-    const contents = [...(root.current?.querySelectorAll<HTMLElement>(".island-content") ?? [])];
-    const found = contents.filter((content) => isOver(content, places, restsAt(content)));
-    setLying(found.map((content) => nameOf(content.dataset.level ?? "", content.dataset.kind, isSecond(content))).join(" "));
-  });
-  const behind = (at: Level, of?: Kind, second = false) =>
-    (at === "compact" || at === "split" ? look?.backed : look?.backedOpen) === true && (places.length === 0 || lying.split(" ").includes(nameOf(at, of, second)));
-  // And where the bare desktop calls for more than its glass may have, each
+  // Where a desktop icon's name runs behind a line of its words, that line
+  // has a soft patch in the glass's own colour (KD-570), and no other line.
+  const names = look?.names ?? NO_NAMES;
+  // Where the bare desktop calls for more than its glass may have, each
   // text has the rest right behind it (KD-484): a soft patch, and closed one
   // crisp panel as round as the pill where the tone was picked by hand. Open
   // its glass is twice as strong and needs next to nothing more: a panel
@@ -2161,8 +2142,13 @@ export function Island({
   const helped = (look?.help ?? 0) > 0;
   const asked = useAsked();
   const crisp = (at: Level) => asked && (at === "compact" || at === "split");
-  const backing = (at: Level, of?: Kind, second = false) => (behind(at, of, second) ? { "data-backed": "", "data-help": "" } : helped ? { "data-patched": "", ...(crisp(at) ? { "data-panels": "" } : {}) } : {});
-  const beneath = (at: Level, of?: Kind, second = false) => (behind(at, of, second) ? <Covers over={helped ? undefined : places} from={restsAt} /> : !helped ? null : crisp(at) ? <PillPanel /> : <Patches />);
+  const backing = (at: Level) => (helped ? { "data-patched": "", ...(crisp(at) ? { "data-panels": "" } : {}) } : {});
+  const beneath = (at: Level) => (
+    <>
+      {names.length > 0 ? <NamesBehind key={at === "split" ? `${level} ${newer ?? ""}` : at} names={names} from={restsAt} beside={HALVES} /> : null}
+      {!helped ? null : crisp(at) ? <PillPanel /> : <Patches />}
+    </>
+  );
   return (
     <div
       className="island"
@@ -2198,14 +2184,14 @@ export function Island({
               data-level="split"
               data-kind={kindOf}
               data-live={level === "split" && newer === kindOf}
-              {...backing("split", kindOf, true)}
+              {...backing("split")}
               data-playing={kindOf === "music" ? view?.playing : undefined}
               ref={(element) => {
                 secondLayers.current[kindOf] = element;
               }}
             >
               <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
-              {beneath("split", kindOf, true)}
+              {beneath("split")}
             </div>
           ),
         )}
@@ -2273,7 +2259,7 @@ export function Island({
                         data-level={each}
                         data-kind={kindOf}
                         data-live={level === each && shownKind === kindOf}
-                        {...backing(each, kindOf)}
+                        {...backing(each)}
                         data-playing={kindOf === "music" ? view?.playing : undefined}
                         aria-hidden={!(level === each && shownKind === kindOf)}
                         ref={(element) => {
@@ -2284,7 +2270,7 @@ export function Island({
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
-                        {beneath(each, kindOf)}
+                        {beneath(each)}
                       </div>
                     ),
                   ),

@@ -263,6 +263,16 @@
   animation: island-bar 0.9s ease-in-out infinite alternate;
 }
 
+/* On the soft patch they have over a wallpaper of two halves (KD-543), nearer to
+   the ink than what stands on more of the glass's colour (legible.css, 70%). */
+[data-patched]:not([data-panels]) .island-bars {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+}
+
+[data-tone="dark"] [data-patched]:not([data-panels]) .island-bars {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-hi) 40%, var(--kd-ink-primary));
+}
+
 .island-bars > i:nth-child(2n) {
   animation-duration: 0.7s;
   animation-delay: -0.3s;
@@ -382,6 +392,11 @@
 .island-content[data-level="hover"]:not([data-kind="music"]) .island-text[data-grow="true"] {
   flex: 0 1 auto;
   max-width: 160px;
+}
+
+/* A half of the split Island has nothing around it that cuts it off. */
+.island-content > .kd-named {
+  clip-path: inset(0 round 22px);
 }
 
 /* The controls. They take the pointer only while their layer shows. */
