@@ -2310,6 +2310,14 @@ function Test-WidgetCases {
         param([string]$Words)
         foreach ($ch in $Words.ToUpperInvariant().ToCharArray()) { [KaleoCi.LookDesk]::Key([byte][char]$ch, $false); [KaleoCi.LookDesk]::Key([byte][char]$ch, $true); Start-Sleep -Milliseconds 40 }
     }
+    # What an earlier start left in the note goes with the first letter.
+    $clear = { [KaleoCi.LookDesk]::Key(0x11, $false); [KaleoCi.LookDesk]::Key(0x41, $false); [KaleoCi.LookDesk]::Key(0x41, $true); [KaleoCi.LookDesk]::Key(0x11, $true); Start-Sleep -Milliseconds 200 }
+    # Only the line typed into: the field is wider and higher than its words.
+    $typed = {
+        param($Field, [bool]$First)
+        $mid = if ($First) { $Field.Top + 13 * $script:scale } else { ($Field.Top + $Field.Bottom) / 2 }
+        [pscustomobject]@{ Name = $Field.Name; Kind = 'Text'; Left = $Field.Left; Top = [int]($mid - 12 * $script:scale); Right = [int]($Field.Left + 110 * $script:scale); Bottom = [int]($mid + 12 * $script:scale) }
+    }
     $press = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Start-Sleep -Milliseconds 900 }
     $behind = { param($Face, [string]$With, [string]$Without) [Math]::Round([KaleoCi.Bars]::Through((Get-Cut (Get-Whole $With) $wide $Face), (Get-Cut (Get-Whole $Without) $wide $Face)), 2) }
     foreach ($wall in 'light', 'dark') {
@@ -2328,6 +2336,7 @@ function Test-WidgetCases {
             Start-LookDock
             Start-Sleep -Seconds 6
             & $press (& $field 'Write a note')
+            & $clear
             & $type 'call the printer'
             $add = Get-Faces $title | Where-Object { $_.Name -match 'Add a to-do|Add to-do|New to-do' } | Select-Object -First 1
             if (-not $add) { throw 'the to-dos have no button to add one' }
@@ -2336,16 +2345,14 @@ function Test-WidgetCases {
             & $type 'buy a new lamp'
             Send-PointerAside
             Start-Sleep -Seconds 1
-            $fields = @((& $field 'Write a note'), (& $field 'To do'))
+            $fields = @((& $typed (& $field 'Write a note') $true), (& $typed (& $field 'To do') $false))
             Save-Picture "$name-bare"
             Save-Without "$name-bare-alone" @($title)
             Switch-DeskIcons $true
             $icons = Get-Icons
             $count = [KaleoCi.LookDesk]::SetOut($icons, [int](60 * $script:scale), 0, 0, 19)
             for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
-            # The note's first line lies at its field's top, the to-do's in the
-            # middle of its own.
-            $line = @(($fields[0].Top + [int](4 * $script:scale)), [int](($fields[1].Top + $fields[1].Bottom) / 2 - 9 * $script:scale))
+            $line = @($fields | ForEach-Object { [int](($_.Top + $_.Bottom) / 2 - 9 * $script:scale) })
             foreach ($k in 0, 1) { [KaleoCi.LookDesk]::SetOne($icons, 5 + $k, [int]($fields[$k].Left + 14 * $script:scale), [int]($line[$k] - 52 * $script:scale)) }
             Start-Sleep -Seconds 4
             foreach ($step in 'there', 'typed-on') {
@@ -2366,7 +2373,7 @@ function Test-WidgetCases {
                     $lies = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-$step-alone") $wide $one), (Get-Cut (Get-Whole "$name-bare-alone") $wide $one), 20), 1)
                     if ($lies -lt 2) { Write-NotJudged "$name-$step, $($one.Name): no icon's name lies behind it ($lies % of its place)"; continue }
                     $stands = & $behind $one "$name-$step" "$name-$step-alone"
-                    $said = "TYPED $name-$step, $($one.Name): what lies behind stands out by $stands (at most 1.3, KD-462), it fills $lies % of the field"
+                    $said = "TYPED $name-$step, $($one.Name): what lies behind stands out by $stands (at most 1.3, KD-462), it fills $lies % of the line's place"
                     if ($stands -gt 1.3) { Write-Wrong $said } else { Write-Host "  $said" }
                     $judged++
                 }
