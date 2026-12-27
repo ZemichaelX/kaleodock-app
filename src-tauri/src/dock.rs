@@ -1554,6 +1554,7 @@ impl DockController {
         self.place();
         // The taskbar was behind the dock, or is there again.
         crate::dock_behind::look_again(&self.app);
+        crate::desktop_names::taskbar_settled(&self.app);
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
