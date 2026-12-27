@@ -26,7 +26,7 @@ use kaleo_core::appbar::to_px;
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::calc::{self, Marks};
 use kaleo_core::edit::Listed;
-use kaleo_core::search::{Named, best, fold, rank};
+use kaleo_core::search::{Named, best, fold, in_parts, rank};
 use kaleo_core::taskband::is_packaged_aumid;
 use kaleo_core::win::apps::{ClickInput, PutIn, shell};
 use tauri::AppHandle;
@@ -52,6 +52,9 @@ const QUICK_READ: Duration = Duration::from_millis(50);
 const STALE_AFTER: Duration = Duration::from_mins(10);
 /// Icons are loaded at the size the details show them (Figma 689:65104).
 const ICON_DIP: f64 = 48.0;
+/// How long icons that are read wait for the next ones: where Windows takes
+/// long for each, they come as they are ready (KD-515).
+const ICONS_EVERY: Duration = Duration::from_millis(60);
 const DOCK_ID: &str = "dock:";
 const START_ID: &str = "start:";
 
@@ -556,26 +559,28 @@ pub fn icons(keys: Vec<String>) {
 }
 
 fn load_icons(keys: Vec<String>, px: u32) {
-    let loaded: Vec<AppIcon> = keys
-        .into_iter()
-        .filter_map(|key| {
-            let app_id = key.strip_prefix(START_ID)?;
-            let png = shell::icon_png(&[format!("shell:AppsFolder\\{app_id}")], px)?;
-            let url = format!("data:image/png;base64,{}", crate::apps::base64(&png));
-            Some(AppIcon { key, url })
-        })
-        .collect();
-    if loaded.is_empty() {
-        return;
-    }
-    if let Ok(mut open) = OPEN.lock()
-        && let Some(open) = open.as_mut()
-    {
-        for icon in &loaded {
-            open.icons.insert(icon.key.clone(), icon.url.clone());
+    let started = Instant::now();
+    let asked = keys.len();
+    let mut first_ms = None;
+    let read = |key: String| {
+        let app_id = key.strip_prefix(START_ID)?;
+        let png = shell::icon_png(&[format!("shell:AppsFolder\\{app_id}")], px)?;
+        let url = format!("data:image/png;base64,{}", crate::apps::base64(&png));
+        Some(AppIcon { key, url })
+    };
+    in_parts(keys, ICONS_EVERY, read, |loaded| {
+        first_ms.get_or_insert_with(|| started.elapsed().as_millis());
+        if let Ok(mut open) = OPEN.lock()
+            && let Some(open) = open.as_mut()
+        {
+            for icon in &loaded {
+                open.icons.insert(icon.key.clone(), icon.url.clone());
+            }
         }
-    }
-    tell_icons(loaded);
+        tell_icons(loaded);
+    });
+    let ms = started.elapsed().as_millis();
+    debug!(asked, first_ms, ms, "search: icons read");
 }
 
 fn tell_icons(icons: Vec<AppIcon>) {

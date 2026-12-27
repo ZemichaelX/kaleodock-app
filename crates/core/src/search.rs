@@ -14,6 +14,7 @@
 //! Ties go to the shorter name, then to the name in alphabetical order.
 
 use std::cmp::Ordering;
+use std::time::{Duration, Instant};
 
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 
@@ -179,6 +180,30 @@ fn by_name<T: Named>(a: &T, b: &T) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
+/// Reads `keys` one after the other and tells what is there each time
+/// `every` has gone by, and at the end. On a PC where no program asked for
+/// them yet Windows takes long for the icons, and all of them together came
+/// after the last one (KD-515).
+pub fn in_parts<K, T>(
+    keys: Vec<K>,
+    every: Duration,
+    mut read: impl FnMut(K) -> Option<T>,
+    mut tell: impl FnMut(Vec<T>),
+) {
+    let mut ready = Vec::new();
+    let mut told = Instant::now();
+    for key in keys {
+        ready.extend(read(key));
+        if !ready.is_empty() && told.elapsed() >= every {
+            tell(std::mem::take(&mut ready));
+            told = Instant::now();
+        }
+    }
+    if !ready.is_empty() {
+        tell(ready);
+    }
+}
+
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
@@ -202,6 +227,27 @@ mod tests {
             .into_iter()
             .map(|at| names[at].to_owned())
             .collect()
+    }
+
+    #[test]
+    fn slow_icons_come_one_after_the_other_and_quick_ones_together() {
+        let said = |every| {
+            let said = std::cell::RefCell::new(Vec::new());
+            in_parts(
+                vec!["a", "none", "b"],
+                every,
+                |key| {
+                    said.borrow_mut().push(format!("read {key}"));
+                    (key != "none").then_some(key)
+                },
+                |icons| said.borrow_mut().push(format!("tell {}", icons.join(" "))),
+            );
+            said.into_inner()
+        };
+        let slow = ["read a", "tell a", "read none", "read b", "tell b"];
+        assert_eq!(said(Duration::ZERO), slow);
+        let quick = ["read a", "read none", "read b", "tell a b"];
+        assert_eq!(said(Duration::MAX), quick);
     }
 
     #[test]
