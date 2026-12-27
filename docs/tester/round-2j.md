@@ -2438,3 +2438,13 @@ The Windows jobs go on.
 - **KD-478's rule was seen red (52099059358, da623eb6)** and may judge from now on.
 
 **14:22: [#530](https://github.com/ZemichaelX/kaleodock-app/pull/530) 9e35cafa read (KD-559): one line, right.** The installer's engraved line is blank now, the copyright stays in the file's details. For the second build; its pages are looked at there.
+
+**14:47: the running build's own Checks (161100233282, 289b4cc5) read: only KD-547's 16 air lines are red.** Its installer is still being built.
+
+**14:47: KD-448 ([#471](https://github.com/ZemichaelX/kaleodock-app/pull/471), d0a5efd1) read whole: right as read.** It is the build branch 80950509 (289b4cc5 with #530) plus KD-448 alone, 13 files. Not started on Windows.
+- **What it does:** on Auto, what opens from the dock (menus, panels, previews, tooltip, a dragged icon) has the dock's tone, a desktop widget's menu the desk's. Toast and Alt+Tab pick their own, Settings follows the wallpaper. A tone picked by hand stays.
+- **More glass only where the dock's tone goes against what lies behind,** at 125 % at most: menu 62 to 70, tooltip 55 to 70, previews 28 to 65, panel 71 to 89. At 100 % up to 93 for a panel. Where the tone was the dock's anyway a new test holds today's figure on every grey.
+- **What it could make worse:** a panel over a window of the other tone is nearly solid.
+- **Missing, by itself later:** KD-507, the tooltip that is open while a window comes.
+- **The log line has a new word,** so lane 3's reader would have taken every menu and panel as clear. Tried, told lane 3 before the run.
+- My word for the second build holds once its Checks (161108489178) show only the 16 air lines.
