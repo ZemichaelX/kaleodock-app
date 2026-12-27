@@ -981,6 +981,11 @@ can't be read in the desk's.
 - Where no kept ink is likely to hold (a first start, a new wallpaper), the
   thread reads the wallpaper as it starts, before the dock is placed: the
   same work, a little earlier.
+- On a PC that has just got Kaleo that read took 3.4 s, 0.6 s longer than the
+  dock took to be drawn, with dark texts on a dark wallpaper (KD-525). So
+  where nothing is kept the dock starts in the ink of Windows' app theme and
+  in the glass that reads over anything (`Desk::before_a_look`), until its
+  first look. The order of the start is the same.
 - Uninstall deletes `tone.json`, also where the user keeps their settings.
 
 A thread does the reading. It sleeps on a channel and is woken when the dock
