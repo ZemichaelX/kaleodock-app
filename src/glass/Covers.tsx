@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { drawCovers, LAYER } from "./cover";
+import { drawPanels } from "./panel";
 import { drawPatches, PATCHES } from "./patch";
 import type { Line } from "./patch";
 
@@ -10,17 +11,26 @@ export function Covers() {
 
 const NONE: readonly Line[] = [];
 
-/** The soft patches behind the texts of the surface it stands in (patch.ts): none for the lines `alone`. */
-export function Patches({ alone = NONE }: { alone?: readonly Line[] | undefined }) {
+/** What `draw` puts behind a surface's texts, and nothing for the lines `alone`. */
+function useDrawn(draw: (surface: HTMLElement, layer: HTMLElement, alone: readonly Line[]) => void, alone: readonly Line[]) {
   // Told again with each look: the same lines are no change.
   const lines = JSON.stringify(alone);
-  const drawn = useMemo(() => {
+  return useMemo(() => {
     const known = JSON.parse(lines) as Line[];
     return (surface: HTMLElement, layer: HTMLElement) => {
-      drawPatches(surface, layer, known);
+      draw(surface, layer, known);
     };
-  }, [lines]);
-  return <Layer name={PATCHES} drawn={drawn} />;
+  }, [draw, lines]);
+}
+
+/** The soft patches behind the texts of the surface it stands in (patch.ts): none for the lines `alone`. */
+export function Patches({ alone = NONE }: { alone?: readonly Line[] | undefined }) {
+  return <Layer name={PATCHES} drawn={useDrawn(drawPatches, alone)} />;
+}
+
+/** The crisp panels behind the blocks of texts of the widget it stands in (panel.ts): none for a block all `alone`. */
+export function Panels({ alone = NONE }: { alone?: readonly Line[] | undefined }) {
+  return <Layer name={PATCHES} drawn={useDrawn(drawPanels, alone)} />;
 }
 
 /**

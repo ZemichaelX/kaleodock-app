@@ -188,7 +188,7 @@ describe("Desktop widgets", () => {
     expect(back.dataset).not.toHaveProperty("tone");
   });
 
-  it("puts a soft patch behind a widget's texts where its glass isn't enough, and nothing where it is (KD-484)", async () => {
+  it("puts crisp panels behind a widget's blocks of texts where its glass isn't enough, and nothing where it is (KD-484)", async () => {
     const [date] = base.items;
     if (!date) throw new Error("no widget");
     const fake = await mounted({ ...base, items: [{ ...date, look: { dark: false, guard: 30, help: 26, alone: [[16, 16, 90, 40]] } }] });

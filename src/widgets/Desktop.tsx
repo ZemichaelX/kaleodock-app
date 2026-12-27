@@ -2,7 +2,7 @@ import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Guard, Later } from "../fault/Guard";
-import { Covers, Patches } from "../glass/Covers";
+import { Covers, Panels } from "../glass/Covers";
 import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -273,7 +273,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
                 <Widget item={item} calendar={view.calendar} core={core} />
               </Guard>
             </NotSaved>
-            {item.look?.backed ? <Covers /> : item.look?.help ? <Patches alone={item.look.alone} /> : null}
+            {item.look?.backed ? <Covers /> : item.look?.help ? <Panels alone={item.look.alone} /> : null}
           </div>
         );
       })}
