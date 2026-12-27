@@ -3129,3 +3129,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **00:17: KD-609's own checks (#558) are green to the end.** Lane 4's list of what is in the build to sell agrees with mine. KD-595 (the Analog clock's hands) can't show in it, as it needs #548. Still NOT JUDGED on Windows from lane 4's work: KD-609 with the open calendar, KD-582's words; both are in lane 3's round on the new installer.
 
 **00:18: setup's pages with "Kaleo Dock starts with Windows" are right on test Windows** (trial e21269a6, job 161327235615, green; pictures at 100, 175 and 200 % opened by me). The Finish page says it and where to turn it off, whole at every size from 100 to 200 %. 250 and 300 % NOT JUDGED, the machine has no such mode. The morning build has the same pages and runs the same job again. Whether it really starts with Windows, and stays off when turned off, is the License job's to say; it runs.
+
+**00:18: every widget in S, M and L on the second build, Clear, with Dark, Light and Auto: the words read** (run 52170544961, 1685 texts, each drawn at four places a quarter of a pixel apart, 124 pictures, 15 opened by me).
+- No word's middle is under 4.3. One at 4.45: the 23 in the small Month widget on Dark, a named exception (KD-582). 62 more fall under 4.5 at one or two places only.
+- The panels for a tone picked by hand look right in every size, one per block of text. On Auto the glass is clear and has no panels. Words over the wallpaper's petals on Auto are the weakest to the eye, known (KD-564, after launch).
+- NOT JUDGED by four places: nine short ones, five day numbers of Month and Date, three commas, a dash. Their neighbours in the same colour and size read. 'Empty' at 1.1 at one place is the check's own.
+- NOT JUDGED: Frost, it runs now. The same round runs again on the morning build.
+- The start check now types into widgets over icons. It counts only once it has come out red on the build with KD-608.
