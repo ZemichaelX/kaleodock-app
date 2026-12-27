@@ -10,8 +10,9 @@
 #   patch on the dark dock, where it would be too faint, and none on the
 #   light one, where it reads as it is;
 # - a window over the left half of the dock, with a name under the clock:
-#   every text has one, in one change. The window closes, with the dock at
-#   rest: at once the clock alone;
+#   the texts over the window have one and the clock on its name, and none of
+#   those that have only the wallpaper behind them (KD-563). The window closes,
+#   with the dock at rest: at once the clock alone;
 # - a window whose page turns from light to dark at a key (dark to light on
 #   the dark wallpaper): the patches take the bar's new colour, filmed;
 # - a wallpaper light on one side of the clock's middle and dark on the
@@ -433,12 +434,17 @@ function Get-Tiles {
     if (-not $said.Count) { return @() }
     return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
 }
+# Where the middle of each text is, in pixels from the left of the screen.
+function Get-TextsAt {
+    $said = [regex]::Matches([string](Read-LogSince $script:lookAt), "glass: behind the dock's texts.*?\bat=\[([-\d, ]*)\]")
+    if (-not $said.Count) { return @() }
+    return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+}
 # Which of them belongs to the text in $Rect: by its place on the screen. The
 # last one is the bell's, not the clock's.
 function Get-NthAt($Rect) {
-    $said = [regex]::Matches([string](Read-LogSince $script:lookAt), "glass: behind the dock's texts.*?\bat=\[([-\d, ]*)\]")
-    if (-not $said.Count) { return -1 }
-    $at = @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+    $at = @(Get-TextsAt)
+    if (-not $at.Count) { return -1 }
     foreach ($nth in 0..([math]::Max(0, $at.Count - 1))) { if ($at.Count -and $at[$nth] -ge $Rect.Left -and $at[$nth] -le $Rect.Right) { return $nth } }
     throw "none of the dock's texts stands between $($Rect.Left) and $($Rect.Right) (they are at $($at -join ' '))"
 }
@@ -537,7 +543,15 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Start-Sleep -Milliseconds 2500
         Save-Band "$Case-a-window"
         $patches = Get-Patches
-        Assert ($patches.Count -ge 5 -and @($patches | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text has a patch ($(Format-Patches $patches))"
+        # One across the window's end can be either.
+        $at = @(Get-TextsAt); $mine = Get-NthAt $Clock; $ends = [int]($width / 2)
+        $over = @(); $beside = @()
+        for ($nth = 0; $nth -lt [math]::Min($at.Count, $patches.Count); $nth++) {
+            if ($at[$nth] -le $ends - 80) { $over += $patches[$nth] } elseif ($at[$nth] -ge $ends + 80 -and $nth -ne $mine) { $beside += $patches[$nth] }
+        }
+        Assert ($over.Count -ge 2 -and @($over | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text over it has a patch ($(Format-Patches $over))"
+        Assert ($beside.Count -ge 2 -and @($beside | Where-Object { $_ -ne 0 }).Count -eq 0) "$Case`: none of those beside it has one ($(Format-Patches $beside))"
+        Assert ((Get-PatchAt $patches $Clock) -eq 100) "$Case`: the clock has one, on the name"
         if ($there) {
             $now = Read-Text $Clock $Tone
             Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
