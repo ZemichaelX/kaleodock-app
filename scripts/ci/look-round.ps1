@@ -1833,6 +1833,15 @@ function Restart-Explorer {
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
     Wait-Until -TimeoutMs 30000 -What "Explorer's icons" -Condition { (Get-Icons) -ne [IntPtr]::Zero } | Out-Null
     Start-Sleep -Seconds 6
+    # This machine's one tray icon of another program, Azure Arc's, doesn't
+    # come back by itself; without it the dock has no arrow and no letter.
+    # Its program begins anew, as at sign-in.
+    $arc = Get-Process AzureArcSysTray -ErrorAction SilentlyContinue | Select-Object -First 1
+    $its = if ($arc -and $arc.Path) { $arc.Path } else { Join-Path $env:windir 'System32\AzureArcSysTray.exe' }
+    Get-Process AzureArcSysTray -ErrorAction SilentlyContinue | Stop-Process -Force
+    if (Test-Path $its) { Start-Process $its; Start-Sleep -Seconds 4 }
+    $icons = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { $one = Get-ItemProperty $_.PSPath; "$(Split-Path "$($one.ExecutablePath)" -Leaf)$(if ($one.IsPromoted) { ' (shown)' })" })
+    Write-Host "  Explorer began anew; Azure Arc's icon: $(if ($arc) { 'its program ran' } else { 'its program did not run' }), now $(if (Get-Process AzureArcSysTray -ErrorAction SilentlyContinue) { 'runs' } else { "doesn't ($its)" }); Windows' records of tray icons: $($icons -join ', ')"
 }
 function Write-NameRoom {
     $icons = Get-Icons
@@ -1893,7 +1902,7 @@ function Test-NameGrid {
                                 $faces[$shot] = @{
                                     Island = $its
                                     widgets = @(Get-Faces 'Kaleo Dock widgets' | Where-Object Kind -eq 'Text')
-                                    dock = if ($shot -eq 'closed') { @(Get-DockTexts | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Kind = 'Text'; Left = $_.Part.Left; Top = $_.Part.Top; Right = $_.Part.Right; Bottom = $_.Part.Bottom } }) } else { @() }
+                                    dock = if ($shot -eq 'closed') { @($(try { Get-DockTexts } catch { Write-NotJudged "$name, the dock: $_ (KD-591)" }) | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Kind = 'Text'; Left = $_.Part.Left; Top = $_.Part.Top; Right = $_.Part.Right; Bottom = $_.Part.Bottom } }) } else { @() }
                                 }
                             }
                             Save-Picture $name
