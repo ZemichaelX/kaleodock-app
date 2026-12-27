@@ -25,7 +25,9 @@
   color: var(--kd-ink-secondary);
   font-family: var(--kd-type-text-caption-family);
   font-size: var(--kd-type-text-caption-size);
-  font-weight: var(--kd-type-text-caption-weight);
+  /* As heavy as the date, which is as small: at 500 it was the dock's
+     weakest text (KD-533). */
+  font-weight: 600;
   line-height: var(--kd-type-text-caption-line);
   letter-spacing: var(--kd-type-text-caption-tracking);
 }
