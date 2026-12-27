@@ -2043,3 +2043,6 @@ Checks that measured something else than the text, and the greens they put in do
 | Tone after a Scene change | 52061461756 | search, song, arrow, network and date; the clock was measured |
 
 Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these have the fault, on a picture with the wrong ink where no build has it.
+
+**09:48: the next build for the owner's PC runs** (52070893997, da623eb6; [#508](https://github.com/ZemichaelX/kaleodock-app/pull/508) is lane 2's draft for its two mends).
+- **KD-524, lane 2's plan read and agreed, if Windows shows the fault:** on Never the dock listens to the same Windows events as with the other two settings and reads nothing as long as no window reaches the glass. Asked for: at least 8 pixels before it turns, a readable text also where a window lies under only a part of the bar, not one turn of the ink at a normal start, and the cost at rest before and after. For the build of the 28th.
