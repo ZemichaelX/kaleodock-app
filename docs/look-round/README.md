@@ -57,7 +57,10 @@ From KD Tester, 27 December 2026, with the core chat's decision. Lane 4 mends th
 
 - 4.5 to 1 for every small text, 3 to 1 for the dock's signs, measured from the screen and not from what the app reckons.
 - A stronger shade at the letters, if that gets there without a visible halo. Else a soft patch right at each text, in the picked tone's own glass colour, and none where the text reads without it.
-- Clear glass stays at 30 %. No patch for a sign on bare glass.
+- Clear glass stays at 30 %.
+- The dock's right end is one shared shape, not six spots. Where the help can be seen (a tone picked against the wallpaper) it is one pill from the arrow to the clock with the height, corners, fill and rim of the tiles next to it, and search gets the same as a round one. A spot of its own under a single sign there is red.
+- Where the help is meant not to be seen (an icon's name behind, in the bar's own colour) it stays soft. On Auto, where the texts read, there is none.
+- In widgets and the Island: one patch per line.
 - The proof is Night in Light, Chill in Dark and Focus in Dark, with their twins on Auto: `states.py`. It ends with one line per state on whether a shade or patch may be seen where the text reads without. That line says where to look; the picture decides.
 - Before: aae92bc8 (round 52002108797) has 9 red of 17, 9 of 19 and 11 of 20 in these three.
 
