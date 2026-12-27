@@ -24,10 +24,18 @@
 #    closes while another window is in front. Guards: under a clear overlay
 #    the pointer goes through, and over a smaller window that is clear where
 #    the Island stands (a gadget, a recorder's controls), it stays as on the
-#    desktop; over Kaleo's own Settings it reads.
+#    desktop.
+# 5. Kaleo's own Settings, with no icon under the Island (KD-516), in Light on
+#    a dark wallpaper and in Dark on a pale one: opened for the first time
+#    after a start and under the Island before its page has drawn, dragged
+#    away and back with the mouse, minimised, opened again and closed. Each
+#    time the Island takes the look for what is under it now. And the license
+#    window. How many events of Kaleo's own windows reach the watch in a
+#    minute of use is counted, and that its own looks bring none.
 #
 # On a build without the change (a6c0bf9f) the first three fail; on aae92bc8
-# the fourth does.
+# the fourth does; on 922ede1a the fifth: Settings was taken for a part of
+# the dock and no word of it was heard.
 #
 # A case that can't be judged here says NOT JUDGED, never ok; the last line
 # counts them.
@@ -38,6 +46,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\SettingsWindow.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -TypeDefinition @'
@@ -148,13 +157,13 @@ function Send-SceneKey([int]$Number) {
 
 # The looks the Island was told since $Offset, in order.
 function Get-Looks([long]$Offset) {
-    @([regex]::Matches([string](Read-LogSince $Offset), 'island: look dark=(true|false) guard=(\d+)') | ForEach-Object {
-            [pscustomobject]@{ Dark = $_.Groups[1].Value -eq 'true'; Guard = [int]$_.Groups[2].Value }
+    @([regex]::Matches([string](Read-LogSince $Offset), 'island: look dark=(true|false) guard=(\d+)(?: help=(\d+))?') | ForEach-Object {
+            [pscustomobject]@{ Dark = $_.Groups[1].Value -eq 'true'; Guard = [int]$_.Groups[2].Value; Help = [int]"0$($_.Groups[3].Value)" }
         })
 }
 function Format-Looks($Looks) {
     if (-not @($Looks).Count) { return 'none' }
-    return (@($Looks) | ForEach-Object { "$(if ($_.Dark) { 'Dark' } else { 'Light' }) $($_.Guard)" }) -join ', '
+    return (@($Looks) | ForEach-Object { "$(if ($_.Dark) { 'Dark' } else { 'Light' }) $($_.Guard)$(if ($_.Help) { ", $($_.Help) help" })" }) -join ', '
 }
 # The surface at rest that was logged last since $Offset, or $null.
 function Get-Surface([long]$Offset) {
@@ -334,42 +343,133 @@ function Test-SeeThrough([string]$Case, [string]$File, [string[]]$More, [string]
         Start-Sleep -Milliseconds 800
     }
 }
-# Kaleo's own Settings is a window as any other: the Island reads over it.
-function Test-OverSettings {
-    Write-Host '  -- over Settings'
-    $hwnd = [IntPtr]::Zero
+# KD-516. A minute as a person has it: names of icons, the dock's menu, the
+# Island opened and closed. And twenty seconds with nothing done, while
+# Settings lies under the Island: a look that set off an event of its own
+# would come back every half second.
+function Test-OwnEvents([switch]$AtRest) {
+    $count = [KaleoCi.OwnEvents]::new($script:run.Process.Id)
     try {
-        $at = Get-DockEmptyPoint
-        [void](Open-ContextMenu $at.X $at.Y)
-        Invoke-MenuItem 'Settings'
-        Wait-Until -TimeoutMs 15000 -What 'the Settings window' -Condition { $script:settings = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings'); $script:settings -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:settings) } | Out-Null
-        $hwnd = $script:settings
-        Start-Sleep -Milliseconds 800
-        $r = Get-WindowRect $hwnd
-        $judged = $false
-        foreach ($scene in $scenes[1], $scenes[0]) {
-            Set-ScenePicture $scene
-            [void][KaleoCi.Native]::MoveWindow($hwnd, $middle - [int](($r.Right - $r.Left) / 2), 0, $r.Right - $r.Left, $r.Bottom - $r.Top, $true)
-            Send-PointerTo 5 ([int](300 * $scale))
-            Start-Sleep -Milliseconds 2500
-            if ((Get-WindowAtPoint ($middle - [int](200 * $scale)) ([int](30 * $scale))) -ne $hwnd) { throw 'the check itself: Settings has to lie under the Island, and does not' }
-            # What of Settings is beside the pill.
-            $beside = @(Get-Blocks ($middle - [int](200 * $scale)) ([int](16 * $scale)) 48 32 | Sort-Object)
-            $dark = $beside[[int]($beside.Count / 2)] -lt 128
-            if ($dark -eq $scene.Dark) { continue }
-            $judged = $true
-            $look = Get-LastLook
-            $reads = Get-PillContrast
-            Save-Place '4-over-settings'
-            Assert ($look.Dark -eq $dark) "over Settings, which is $(if ($dark) { 'dark' } else { 'light' }) there, the Island has the look for it ($(Format-Looks $look))"
-            Assert ($reads -ge 4.5) "over Settings its text stands out at $reads to 1 (4.5 at least)"
-            break
+        if ($count.Hooks -ne 8) { throw "the check itself: Windows gave $($count.Hooks) of 8 hooks" }
+        $at = Get-LogLength
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        if ($AtRest) {
+            Start-Sleep -Seconds 20
+        } else {
+            $dock = Get-DockGlassRect
+            $row = [int](($dock.Top + $dock.Bottom) / 2)
+            while ($clock.ElapsedMilliseconds -lt 60000) {
+                for ($x = $dock.Left + [int](30 * $scale); $x -lt $dock.Right -and $clock.ElapsedMilliseconds -lt 60000; $x += [int](50 * $scale)) { Send-PointerTo $x $row; Start-Sleep -Milliseconds 600 }
+                $empty = Get-DockEmptyPoint
+                [void](Open-ContextMenu $empty.X $empty.Y)
+                Start-Sleep -Milliseconds 500
+                [KaleoCi.Icons]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [KaleoCi.Icons]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+                [void](Open-Island $at)
+                [void](Close-Island $at)
+            }
         }
-        if (-not $judged) { Write-NotJudged 'KD-496, lane 4, the next run of this job: the Island over Settings: Settings was as dark or light as the wallpaper both times' }
+        $what = if ($AtRest) { "in $([int]$clock.Elapsed.TotalSeconds) s at rest over Settings" } else { "in $([int]$clock.Elapsed.TotalSeconds) s of use" }
+        Write-Host "  own events $what`: $($count.AlwaysHeard) reach the watch, and $($count.WhileFollowed) more only while Settings or the license window is followed"
+        if ($AtRest) {
+            $looks = @(Get-Looks $at)
+            Assert ($count.AlwaysHeard -le 10) "$what Kaleo's own windows make no event for its watch again and again ($($count.AlwaysHeard), 10 at most)"
+            Assert ($looks.Count -eq 0) "$what the Island keeps its look ($(Format-Looks $looks))"
+        }
+    } finally { $count.Stop() }
+}
+# The app started again with $Tone picked by hand, and the Island at rest.
+function Start-InTone([string]$Tone) {
+    if ($script:run) { Stop-Dock $bench $script:run.Process; $script:run = $null }
+    $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = $Tone.ToLowerInvariant() }) -Force
+    Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    $script:started = Get-LogLength
+    $script:run = Start-Dock $bench 'renderer-limit,island-timer-cue'
+    Start-Sleep -Seconds 3
+    Send-Cue 'KaleoBench.IslandTimer'
+    Wait-Until -TimeoutMs 15000 -What 'the Island at rest' -Condition { $null -ne (Get-Surface $script:started) } | Out-Null
+    Start-Sleep -Milliseconds 1500
+    $script:pill = Get-Surface $script:started
+}
+function Test-SettingsMoves([string]$Tone) {
+    $dark = $Tone -eq 'Dark'
+    $under = @($scenes | Where-Object { $_.Dark -ne $dark })[0]
+    $case = "$Tone Settings over $($under.Name)"
+    Write-Host "  -- $case"
+    $away = [int](480 * $scale)
+    $onDesktop = { param($look) $look.Dark -eq $dark -and $look.Guard -le 30 -and $look.Help -gt 0 }
+    $overIt = { param($look) $look.Dark -eq $dark -and $look.Help -eq 0 }
+    try {
+        Start-InTone $Tone
+        Set-ScenePicture $under
+        Send-PointerTo 5 ([int](300 * $scale))
+        $look = Wait-Look $onDesktop
+        if (-not (& $onDesktop $look)) { throw "the check itself: $Tone against this wallpaper has to have help on the desktop, and has none ($(Format-Looks $look))" }
+        if ($dark) { Test-OwnEvents }
+        $steps = @(
+            [pscustomobject]@{ Name = 'opened for the first time'; Over = $true; Do = {
+                    $veiled = Open-SettingsVeiled
+                    $ms = [regex]::Match([string](Read-LogSince $script:started), 'settings window: shown ms=\D*(\d+)').Groups[1].Value
+                    Write-Host "  its page had drawn after $ms ms"
+                    if (-not $veiled) { Write-NotJudged "KD-516, lane 4, the next run of this job: $Tone Settings under the Island before its page has drawn: it had drawn already" }
+                } }
+            [pscustomobject]@{ Name = 'dragged clear of it'; Over = $false; Do = { Move-SettingsTo $away } }
+            [pscustomobject]@{ Name = 'dragged under it'; Over = $true; Do = { Move-SettingsTo 0 } }
+            [pscustomobject]@{ Name = 'minimised'; Over = $false; Do = { Invoke-SettingsButton 'Minimise' } }
+            [pscustomobject]@{ Name = 'opened again where it was'; Over = $true; Do = { [void](Open-Settings) } }
+            [pscustomobject]@{ Name = 'closed'; Over = $false; Do = { Invoke-SettingsButton 'Close' } }
+        )
+        foreach ($step in $steps) {
+            & $step.Do
+            Send-PointerTo 5 ([int](300 * $scale))
+            $want = if ($step.Over) { $overIt } else { $onDesktop }
+            $look = Wait-Look $want
+            Save-Place "5-$($Tone.ToLowerInvariant())-settings-$($step.Name -replace '[^a-z]+', '-')"
+            if ($step.Over) {
+                if ((Get-WindowAtPoint ($middle - [int](200 * $scale)) ([int](30 * $scale))) -ne (Get-SettingsWindow)) { throw 'the check itself: Settings has to lie under the Island, and does not' }
+                if ((Test-SettingsDark) -ne $dark) { throw "the check itself: Settings has to be $Tone, and is not" }
+                Assert (& $want $look) "$tone Settings $($step.Name): the Island has the look for it ($(Format-Looks $look))"
+            } else {
+                Assert (& $want $look) "$tone Settings $($step.Name): the Island is as on the bare desktop ($(Format-Looks $look))"
+            }
+            $reads = Get-PillContrast
+            Assert ($reads -ge 4.5) "$tone Settings $($step.Name): the Island's text stands out at $reads to 1 (4.5 at least)"
+            if ($dark -and $step.Name -eq 'dragged under it') { Test-OwnEvents -AtRest }
+        }
     } catch {
-        Assert $false "over Settings: $($_.Exception.Message)"
+        Assert $false "$case`: $($_.Exception.Message)"
     } finally {
-        if ($hwnd -ne [IntPtr]::Zero) { [void][KaleoCi.Native]::SendMessageW($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+        Close-OwnWindow 'Kaleo Dock settings'
+        Start-Sleep -Milliseconds 800
+    }
+}
+# The license window can't be dragged, and on a screen of this size it opens
+# below the closed Island: the check puts it there.
+function Test-LicenseWindow {
+    Write-Host '  -- the license window'
+    try {
+        Set-ScenePicture $scenes[0]
+        $hwnd = Open-FromDockMenu '.*[Ll]icense.*' 'Kaleo Dock license'
+        $r = Get-WindowRect $hwnd
+        $wide = $r.Right - $r.Left; $high = $r.Bottom - $r.Top
+        [void][KaleoCi.Native]::MoveWindow($hwnd, $middle - [int]($wide / 2), 0, $wide, $high, $true)
+        Send-PointerTo 5 ([int](300 * $scale))
+        Start-Sleep -Milliseconds 1200
+        $blocks = @(Get-Blocks ($middle - [int](150 * $scale)) ([int](70 * $scale)) ([int](300 * $scale)) ([int](48 * $scale)) | Sort-Object)
+        $dark = $blocks[[int]($blocks.Count / 2)] -lt 128
+        $under = @($scenes | Where-Object { $_.Dark -ne $dark })[0]
+        Set-ScenePicture $under
+        $look = Wait-Look { param($look) $look.Dark -eq $dark }
+        Save-Place '5-license-window-under-it'
+        Assert ($look.Dark -eq $dark) "the license window, $(if ($dark) { 'dark' } else { 'light' }) there, is under it and the Island has the look for it ($(Format-Looks $look))"
+        Close-OwnWindow 'Kaleo Dock license'
+        $look = Wait-Look { param($look) $look.Dark -eq $under.Dark -and $look.Guard -le 30 }
+        Save-Place '5-license-window-closed'
+        Assert ($look.Dark -eq $under.Dark -and $look.Guard -le 30) "the license window closed and the Island is as on the bare desktop ($(Format-Looks $look))"
+    } catch {
+        Assert $false "the license window: $($_.Exception.Message)"
+    } finally {
+        Close-OwnWindow 'Kaleo Dock license'
         Start-Sleep -Milliseconds 800
     }
 }
@@ -565,7 +665,19 @@ try {
     Test-SeeThrough 'a clear overlay over the whole screen' 'over-all.ps1' @('-Look', 'clear') 'Kaleo CI over all'
     $box = "$($middle - [int](330 * $scale)),0,$([int](660 * $scale)),$([int](600 * $scale))"
     Test-SeeThrough 'a gadget that is clear where the Island stands' 'ClearWindow.ps1' @('-Box', $box) 'Kaleo CI clear window' -Under
-    Test-OverSettings
+
+    Write-Host "== 5. Kaleo's own windows, with no icon under the Island"
+    if ($list -ne [IntPtr]::Zero -and $icons) {
+        # Down the screen's left side: Settings doesn't reach there.
+        for ($i = 0; $i -lt 28; $i++) {
+            [KaleoCi.Icons]::Move($list, $i, [int]((14 + 98 * ($i % 4)) * $scale), [int](14 * $scale) + [math]::Floor($i / 4) * [int](92 * $scale))
+        }
+        Start-Sleep -Seconds 2
+    }
+    # On Auto still, as the parts before.
+    Test-LicenseWindow
+    Test-SettingsMoves 'Light'
+    Test-SettingsMoves 'Dark'
     Stop-Dock $bench $run.Process
     $run = $null
 
