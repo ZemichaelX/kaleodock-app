@@ -785,6 +785,7 @@ pub(super) fn behind(seen: [u8; 3], glass: [f64; 4]) -> Option<[u8; 3]> {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::glass::{
