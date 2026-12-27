@@ -2637,3 +2637,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-572:** lane 2 confirmed the cause from log and film. The dock waits for its look being read; 4 s are only the end for a look that never comes, with Windows' taskbar there until then. For the 28th.
 - KD-565 at 253 ms doesn't hold the launch.
 - The first Windows build of the 28th starts tonight: 573a1fc1 + KD-571, with KD-568 once KD-448 is shown right, and KD-572 if ready.
+
+**17:13: the panels' times on a machine of ordinary speed (52120266332, lane 3's reading and the log).**
+- **KD-565:** Edit dock 175 to 202 ms in four rounds, the other six panels 42 to 104. The 253 ms came on the slow machine only. It doesn't hold the launch.
+- Put right: the 21 letters in Edit dock at 0.3 s come at its first opening right after a start, not at a third opening; the later ones have every picture at 0.3 s. After launch, as before.
+- KD-448's panels (52120864063) and the glass on Auto (52120887963) run.
