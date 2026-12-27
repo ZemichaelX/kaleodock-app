@@ -8,7 +8,9 @@
 //!   shows ([`Written`]). An icon's place alone doesn't say it: it is a whole
 //!   cell of the desktop with room for four lines, and an icon beside the
 //!   Island gave it a solid shape over its bare wallpaper.
-//! - An icon that came since, or a place nobody read, counts as a whole.
+//! - An icon that came since, or a place nobody read, counts as a whole. So
+//!   does one the screen showed nothing of: at a sign-in the Island may look
+//!   before Explorer has drawn the icons (KD-579).
 //!
 //! Boxes and a picture in, boxes and colours out; the page lays them behind
 //! its lines (`src/glass/named.ts`).
@@ -64,6 +66,8 @@ pub struct Written {
     /// Cell by cell: whether something in it can be read, and its colour, all
     /// of it taken together.
     cells: Vec<(bool, [u8; 3])>,
+    /// Where that surely isn't the wallpaper's own: a busy one says nothing.
+    drawn: Vec<Rect>,
     /// Where the icons were then, as far as it was known.
     icons: Option<Vec<Placed>>,
 }
@@ -90,23 +94,29 @@ impl Written {
         let cell = (to_px(CELL.0, scale).max(1), to_px(CELL.1, scale).max(1));
         let across = count(area.width(), cell.0);
         let down = count(area.height(), cell.1);
+        let mut drawn = Vec::new();
         let cells = (0..down * across).map(|nth| {
             let at = cell_at(area, cell, (nth % across, nth / across));
-            let paper = paper
-                .and_then(|paper| on_paper(paper, at))
-                .map(apart)
-                .filter(|paper| *paper < BUSY);
+            let paper = paper.and_then(|paper| on_paper(paper, at)).map(apart);
+            let busy = paper.is_some_and(|paper| paper >= BUSY);
+            let paper = paper.filter(|_| !busy);
             let (seen, all) = on_screen(bgra, wide, (area, at))?;
             let own = apart(seen);
             let more = paper.is_none_or(|paper| own >= paper * MORE_THAN_PAPER);
-            Some((own >= STANDS_OUT && more, all))
+            let written = own >= STANDS_OUT && more;
+            if written && !busy {
+                drawn.push(at);
+            }
+            Some((written, all))
         });
+        let cells = cells.collect::<Option<_>>()?;
         Some(Self {
             area,
             bare,
             cell,
             across,
-            cells: cells.collect::<Option<_>>()?,
+            cells,
+            drawn,
             icons: icons.map(<[Placed]>::to_vec),
         })
     }
@@ -118,9 +128,15 @@ impl Written {
     }
 
     /// Whether `icon` was there as it is now. Where they were wasn't known
-    /// yet: then it was as it is told now.
+    /// yet: then it was as it is told now, if anything of it was drawn.
     fn has(&self, icon: &Placed) -> bool {
-        self.icons.as_ref().is_none_or(|icons| icons.contains(icon))
+        let known = self.icons.as_ref().is_none_or(|icons| icons.contains(icon));
+        known && self.shows(icon.whole)
+    }
+
+    /// Whether anything was drawn on the wallpaper in `area`.
+    fn shows(&self, area: Rect) -> bool {
+        self.drawn.iter().any(|at| at.intersection(&area).is_some())
     }
 
     /// The cells in `area`, row by row.
@@ -204,7 +220,7 @@ impl Desk {
         };
         let Some(icons) = icons else {
             // Then any letters there may be a name's.
-            let seen = written.filter(|seen| seen.covers(area));
+            let seen = written.filter(|seen| seen.covers(area) && seen.shows(area));
             let letters = seen.map_or_else(|| vec![area], |seen| seen.letters(area, &[]));
             return letters
                 .into_iter()
@@ -421,7 +437,7 @@ fn pieces(area: Rect, scale: f64) -> impl Iterator<Item = Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glass::names::Cells;
+    use crate::glass::names::{Cells, Label};
     use crate::glass::{GlassSettings, Small, ToneChoice};
     use crate::tone::{Fit, Placement, Tone};
 
@@ -580,6 +596,38 @@ mod tests {
         assert!(overlaps(&pictures, picture));
     }
 
+    /// KD-579: the look came before Explorer had drawn the icons.
+    #[test]
+    fn an_icon_not_drawn_yet_counts_as_a_whole() {
+        let label = Label {
+            width: 44,
+            height: 16,
+        };
+        let icon = CELLS.placed(840, 20, Some(label));
+        for (ground, tone) in [(PALE, Tone::Light), (NIGHT, Tone::Dark)] {
+            let desk = desk(ground, ToneChoice::Auto);
+            let paper = desk.ground.as_ref();
+            let words = |icons: &[Placed], written: Option<&Written>| {
+                desk.behind_words(look(tone), (PLACE, 1.0), Some(icons), &[], written)
+            };
+            let unseen = words(&[icon], None);
+            assert!(overlaps(&unseen, rect(842, 74, 886, 84)), "its name");
+            assert!(unseen.iter().any(|one| one.seen.is_some()), "its picture");
+            assert!(!overlaps(&unseen, rect(900, 16, 1160, 440)), "nor more");
+            // Where it is was known by then, or not.
+            for known in [None, Some(&[icon][..])] {
+                let bare = Written::new(&drawn(ground, &[]), paper, (PLACE, PLACE, 1.0), known);
+                assert!(bare.is_some());
+                let found = words(&[icon], bare.as_ref());
+                assert_eq!(found, unseen, "{ground:?} {known:?}");
+                // And Windows never says where they are.
+                let nowhere =
+                    |written| desk.behind_words(look(tone), (PLACE, 1.0), None, &[], written);
+                assert_eq!(nowhere(bare.as_ref()), nowhere(None));
+            }
+        }
+    }
+
     #[test]
     fn an_icon_nobody_saw_there_counts_as_a_whole() {
         let desk = desk(NIGHT, ToneChoice::Auto);
@@ -608,7 +656,9 @@ mod tests {
         let icon = CELLS.placed(840, 20, None);
         let on = |ground: [u8; 3], tone, picture: [u8; 3]| {
             let desk = desk(ground, ToneChoice::Auto);
-            let art = drawn(ground, &[(rect(840, 20, 888, 68), picture)]);
+            let mut boxes = name(rect(842, 74, 886, 84));
+            boxes.push((rect(840, 20, 888, 68), picture));
+            let art = drawn(ground, &boxes);
             let at = (PLACE, 1.0);
             let written = Written::new(
                 &art,
@@ -616,7 +666,9 @@ mod tests {
                 (PLACE, PLACE, 1.0),
                 Some(&[icon]),
             );
-            desk.behind_words(look(tone), at, Some(&[icon]), &[], written.as_ref())
+            let mut found = desk.behind_words(look(tone), at, Some(&[icon]), &[], written.as_ref());
+            found.retain(|one| one.seen.is_some());
+            found
         };
         // A dark one behind light ink, a pale one behind dark ink.
         assert_eq!(on(NIGHT, Tone::Dark, [20, 40, 90]), []);

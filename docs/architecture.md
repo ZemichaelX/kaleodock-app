@@ -1128,7 +1128,8 @@ soft patch in that colour behind the piece of a line a name runs behind, and
 none behind the rest (`src/glass/named.ts`). A picture stays, and is dimmed to
 60% only behind a text that would miss 4.5 on it or a sign that would miss 3.
 Behind a song's line and its times the patch is no wider than they are. An icon
-nobody saw there counts with all of its place, so a name is never left through.
+nobody saw there, or that wasn't drawn yet when the screen was read (KD-579),
+counts with all of its place, so a name is never left through.
 The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
 

@@ -12,8 +12,8 @@
 //!   `kaleo_core::glass::stands`). One that is clear there is none: what
 //!   was read is the wallpaper ([`kaleo_core::glass::pill`]).
 //! - Before it shows over the bare desktop it reads where the letters of the
-//!   icons' names are, if an icon lies there at all (KD-570). What came since
-//!   is covered by its whole place until the next read.
+//!   icons' names are, if an icon lies there at all (KD-570). What came since,
+//!   or wasn't drawn yet, is covered by its whole place until the next read.
 //! - The tone over the bare desktop is the wallpaper's own, from the
 //!   picture the dock is read on too.
 //!
@@ -514,17 +514,13 @@ pub fn names_heard() {
 
 /// Tells the page `look` where that is not the one it has.
 fn tell(look: &IslandGlass, shown: bool) -> bool {
-    let Some(Some((app, open, pill))) = with(|state| {
-        if state.look.look() == Some(look) {
-            return None;
-        }
-        state.look = Told::Waiting(look.clone());
-        state.told = state.told.wrapping_add(1);
-        // Where the closed pill ends, in the window's own px.
-        let ((closed, scale), (_, top, ..)) = (closed(state)?, state.frame?);
-        let pill = f64::from(closed.bottom - top) / scale;
-        Some((state.app.clone()?, state.looks.open, pill))
-    }) else {
+    let Some((app, open, pill)) = with(|state| {
+        let fresh = is_news(state, look);
+        fresh
+            .then(|| Some((state.app.clone()?, state.looks.open, pill(state))))
+            .flatten()
+    })
+    .flatten() else {
         return false;
     };
     info!(
@@ -533,10 +529,46 @@ fn tell(look: &IslandGlass, shown: bool) -> bool {
         help = look.help,
         shown,
         open,
-        names = look.names.iter().any(|name| f64::from(name.top) < pill),
+        names = pill.map(|pill| look.names.iter().any(|name| f64::from(name.top) < pill)),
         names_open = !look.names.is_empty(),
         "island: look"
     );
     super::say_look(&app, look);
     true
+}
+
+/// Notes `look` as the one the page is told now. False where it has it.
+fn is_news(state: &mut State, look: &IslandGlass) -> bool {
+    if state.look.look() == Some(look) {
+        return false;
+    }
+    state.look = Told::Waiting(look.clone());
+    state.told = state.told.wrapping_add(1);
+    true
+}
+
+/// Where the closed pill ends, in the window's own px, for the log alone: not
+/// known yet, it keeps nothing from the page.
+fn pill(state: &State) -> Option<f64> {
+    let ((closed, scale), (_, top, ..)) = (closed(state)?, state.frame?);
+    Some(f64::from(closed.bottom - top) / scale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A look noted as told and not sent would never be sent again: the next
+    /// one like it is no news.
+    #[test]
+    fn a_look_before_the_window_has_its_place_is_news_all_the_same() {
+        let mut state = State::default();
+        let look = IslandGlass {
+            dark: true,
+            ..IslandGlass::default()
+        };
+        assert!(pill(&state).is_none(), "nothing for the log");
+        assert!(is_news(&mut state, &look), "and the page is told");
+        assert!(!is_news(&mut state, &look), "once");
+    }
 }
