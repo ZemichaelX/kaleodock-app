@@ -237,7 +237,8 @@ namespace KaleoCi
         /// The lines of text in a place, in any colour, each against what is
         /// right beside its strokes: top, height, percent of the line that is
         /// ink, contrast (the middle, then the worst tenth), 1 for light ink,
-        /// and the ink's red, green and blue. What stood out just as much
+        /// the ink's red, green and blue, and last the contrast of the letters
+        /// as they are drawn, soft edges and all. What stood out just as much
         /// before (`away`, the same place without the window) is not its own.
         /// None where nothing stands out: a text that can't be seen at all.
         /// </summary>
@@ -329,7 +330,12 @@ namespace KaleoCi
             if (around.Count == 0) return null;
             around.Sort();
             double worst = around[(int)((around.Count - 1) * (lightInk ? 0.9 : 0.1))];
-            return new[] { top, bottom - top, 100.0 * far.Count / ((bottom - top) * width), To(has, around[around.Count / 2]), To(has, worst), lightInk ? 1 : 0, picture[middle * 4 + 2], picture[middle * 4 + 1], picture[middle * 4] };
+            // As Own takes a dock's sign: every pixel at least half as strong
+            // as the strongest is ink, and the middle one of them counts.
+            var drawn = new System.Collections.Generic.List<double>();
+            for (int n = top * width; n < bottom * width; n++) if (off[n] >= 0.5 * full) drawn.Add(light(n));
+            drawn.Sort();
+            return new[] { top, bottom - top, 100.0 * far.Count / ((bottom - top) * width), To(has, around[around.Count / 2]), To(has, worst), lightInk ? 1 : 0, picture[middle * 4 + 2], picture[middle * 4 + 1], picture[middle * 4], To(drawn[drawn.Count / 2], around[around.Count / 2]) };
         }
 
         /// <summary>Percent of the pixels that have a colour, not a grey: an app's icon has them, a letter doesn't.</summary>

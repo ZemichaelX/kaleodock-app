@@ -2046,12 +2046,13 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         $lines = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)
         if (-not $lines.Count) { $unseen += $one.Name; continue }
         # A text's worst line; a button's words or sign are what stands out
-        # most in it, not a rim.
-        $worst = $lines | Sort-Object { $_[3] } -Descending:($one.Kind -ne 'Text') | Select-Object -First 1
+        # most in it, not a rim. The letters as they are drawn judge, soft
+        # edges and all, as in the dock; their own colour is a help beside it.
+        $worst = $lines | Sort-Object { $_[9] } -Descending:($one.Kind -ne 'Text') | Select-Object -First 1
         $limit = if ($one.Kind -ne 'Text' -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
-        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Limit = $limit; Contrast = [Math]::Round($worst[3], 1); Worst = [Math]::Round($worst[4], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
+        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
-    $say = { param($Of) @($Of | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $($_.Contrast) ($($_.Worst) at its worst tenth, $($_.Ink))" }) -join ', ' }
+    $say = { param($Of) @($Of | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $($_.Contrast) ($($_.Own) by its own colour, $($_.Ink))" }) -join ', ' }
     $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit })
     $between = @($reads | Where-Object { $_.Kind -ne 'Text' -and $_.Contrast -ge 3 -and $_.Contrast -lt 4.5 })
     $texts = @($reads | Where-Object Kind -eq 'Text')
