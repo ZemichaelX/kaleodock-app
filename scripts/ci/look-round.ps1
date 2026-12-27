@@ -64,7 +64,8 @@ param(
     [switch]$Starts,
     # Only Edit dock, opened three times after each of four starts.
     [switch]$EditDock,
-    # Only the dock away and back, after this many starts (KD-473).
+    # Only the dock away and back, after this many starts, or until it has
+    # stayed away three times (KD-473).
     [int]$Aways = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -1241,6 +1242,7 @@ function Test-Aways {
             Reset-Dock
             Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
         }
+        if ($wrong.Count -ge 3) { Write-Host "Three times without the dock: it ends here, after $n starts"; break }
     }
     foreach ($which in $throws.Keys) { Write-Host "AWAY AND BACK, $which`: $($throws[$which].All) throws, $($throws[$which].Lost) without the dock, $($throws[$which].Told) the page had missed and Windows told" }
 }
