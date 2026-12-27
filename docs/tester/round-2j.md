@@ -1840,7 +1840,7 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Edit dock 207 ms, limit 200 (KD-487).
 
 **08:04: KD-506, the drawing looked at (lane-4/drawings, kd506-dock.png). In tonight's last build, NOT JUDGED until Windows shows it.**
-- Auto, a wallpaper half light and half dark: the clock and the date take the pill only where they need it, date 2.4 to 3.1 before, 5.2 and more after (lane 4's figures). It looks right. With the edge elsewhere there is no pill.
+- Auto, a wallpaper half light and half dark: the clock and the date take the pill only where they need it, date 2.4 to 3.1 before, 5.2 and more after (lane 4's figures). It looks right. Where the whole right end lies on the half that goes against the tone, every tile there gets it; where it lies on the other half, none.
 - With an icon's name under it, it reads, but the soft patch sticks out past the pill's rim a little. Asked: cut it to the pill's shape, after tonight.
 - **KD-504 (S4):** by lane 4's measuring no fault of the app, the words are 104 px wide and have 108; the picture had a stand-in font. Stays open for one look at a real picture.
 - The cost measurement for the patches in widgets runs with the last build.
