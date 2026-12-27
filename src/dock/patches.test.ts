@@ -1,0 +1,225 @@
+// The patches behind the dock's texts (KD-479): where the texts are goes to
+// the core, and what it says is drawn under these texts and no others.
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DockPatches, DockTexts, PatchView } from "../ipc/bindings";
+import { drawPatches } from "./patches";
+
+const view = (more: Partial<PatchView> = {}): PatchView => ({
+  strength: 100,
+  colours: ["#102030", "#112131", "#122232", "#132333", "#142434"],
+  up: 0,
+  down: 0,
+  ...more,
+});
+
+/** jsdom lays nothing out: a place for each, as offsets have it. */
+function put(element: HTMLElement, left: number, width: number, top = 11, height = 40) {
+  for (const [name, value] of Object.entries({ offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height }))
+    Object.defineProperty(element, name, { configurable: true, value });
+}
+
+function dock() {
+  document.body.innerHTML = `<nav class="dock"><span class="dock-patches"></span>
+    <button class="app app-start"></button><button class="app app-search"></button><button class="app"></button>
+    <button class="tile tile-sound"></button><button class="tile tile-clock">00:56</button></nav>`;
+  const one = (selector: string) => {
+    const found = document.querySelector<HTMLElement>(selector);
+    if (!found) throw new Error(selector);
+    return found;
+  };
+  const [glass, layer, start, search, sound, clock] = [".dock", ".dock-patches", ".app-start", ".app-search", ".tile-sound", ".tile-clock"].map(one);
+  if (!glass || !layer || !start || !search || !sound || !clock) throw new Error("the dock");
+  for (const element of glass.children)
+    Object.defineProperty(element, "offsetParent", { configurable: true, value: glass });
+  put(start, 12, 44, 9, 44);
+  put(search, 60, 44, 9, 44);
+  put(sound, 300, 150);
+  put(clock, 456, 118);
+  return { glass, layer, search, sound, clock };
+}
+
+function fake(answer: (texts: DockTexts) => (PatchView | null)[]) {
+  let tell: (patches: DockPatches) => void = () => undefined;
+  const said: DockTexts[] = [];
+  return {
+    said,
+    tell: (patches: DockPatches) => {
+      tell(patches);
+    },
+    core: {
+      reportTexts: vi.fn((texts: DockTexts) => {
+        said.push(texts);
+        return Promise.resolve({ nth: texts.nth, patches: answer(texts) });
+      }),
+      onPatches: (listener: (patches: DockPatches) => void) => {
+        tell = listener;
+        return Promise.resolve(() => {
+          tell = () => undefined;
+        });
+      },
+    },
+  };
+}
+
+const settled = () => new Promise((done) => setTimeout(done, 0));
+
+describe("the patches behind the dock's texts", () => {
+  beforeEach(() => {
+    vi.stubGlobal("devicePixelRatio", 1.25);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("tells the core where each text is, in the screen's pixels, and leaves the apps' own pictures out", async () => {
+    const { glass, layer } = dock();
+    const { core, said } = fake(() => []);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    expect(said).toEqual([
+      {
+        nth: 1,
+        side: false,
+        scale: 1.25,
+        boxes: [
+          [15, 11, 70, 66],
+          [75, 11, 130, 66],
+          [375, 14, 563, 64],
+          [570, 14, 718, 64],
+        ],
+        kinds: ["start", "sign", "sign", "own"],
+      },
+    ]);
+  });
+
+  it("draws one behind the clock alone when a name lies there, and takes it away at once", async () => {
+    const { glass, layer, search, sound, clock } = dock();
+    const { core, tell } = fake(() => [null, null, null, view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    expect(layer.children).toHaveLength(1);
+    const [patch] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(patch?.style).toMatchObject({ left: "456px", width: "118px", opacity: "1" });
+    expect(patch?.style.getPropertyValue("--kd-patch-5")).toBe("#142434");
+    expect(clock.dataset).toMatchObject({ backed: "", help: "" });
+    for (const other of [search, sound, glass]) expect(other.dataset).not.toHaveProperty("backed");
+    tell({ nth: 1, patches: [null, null, null, null] });
+    expect(layer.children).toHaveLength(0);
+    expect(clock.dataset).not.toHaveProperty("backed");
+    expect(clock.dataset).not.toHaveProperty("help");
+  });
+
+  // KD-484: one name under the clock took the shade off every sign of the
+  // dock, and in a tone picked by hand search and the arrow couldn't be seen.
+  it("leaves the shade on the texts and signs that have none", async () => {
+    const { glass, layer, search, clock } = dock();
+    const arrow = document.createElement("button");
+    arrow.className = "overflow";
+    glass.insertBefore(arrow, clock);
+    Object.defineProperty(arrow, "offsetParent", { configurable: true, value: glass });
+    put(arrow, 270, 24);
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = `:root { --kd-glass-guard: #101418; } ${readFileSync("src/styles/legible.css", "utf8")}`;
+    const root = document.documentElement;
+    root.setAttribute("data-help", "");
+    const shade = (element: HTMLElement) => getComputedStyle(element).getPropertyValue("--kd-halo-art").trim();
+    const { core } = fake(() => [null, null, null, null, view()]);
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    expect(layer.children).toHaveLength(1);
+    for (const element of [search, arrow]) expect(shade(element)).toContain("drop-shadow");
+    expect(shade(clock)).toBe("none");
+    end();
+    expect(shade(clock)).toContain("drop-shadow");
+    root.removeAttribute("data-help");
+    sheet.remove();
+  });
+
+  // The widgets and the tray are zoomed with the dock's size, and an offset
+  // is in the element's own zoomed px: at S and L their patches lay beside them.
+  it("lies right behind a tile on a dock of another size", async () => {
+    const { glass, layer, search, sound, clock } = dock();
+    const tray = document.createElement("div");
+    glass.append(tray);
+    tray.append(sound, clock);
+    put(tray, 200, 200, 5);
+    const zoomed = (element: HTMLElement, offsetParent: HTMLElement, currentCSSZoom: number) => {
+      Object.defineProperty(element, "offsetParent", { configurable: true, value: offsetParent });
+      Object.defineProperty(element, "currentCSSZoom", { configurable: true, value: currentCSSZoom });
+    };
+    zoomed(search, glass, 1);
+    zoomed(tray, glass, 0.5);
+    zoomed(sound, tray, 0.5);
+    zoomed(clock, tray, 0.5);
+    const { core, said } = fake(() => [null, view(), null, view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [other, patch] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(other?.style).toMatchObject({ left: "60px", width: "44px" });
+    // (200 + 456) / 2, (5 + 11) / 2, and half of 118 by 40.
+    expect(patch?.style).toMatchObject({ left: "328px", top: "8px", width: "59px", height: "20px" });
+    expect(said[0]?.boxes[3]).toEqual([410, 10, 484, 35]);
+  });
+
+  it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {
+    const { glass, layer } = dock();
+    const { core, tell } = fake(() => [view(), view(), view(), view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const before = [...layer.children];
+    expect(before).toHaveLength(4);
+    const other = view({ colours: ["#a0a0a0", "#a1a1a1", "#a2a2a2", "#a3a3a3", "#a4a4a4"] });
+    tell({ nth: 1, patches: [other, other, other, other] });
+    expect([...layer.children]).toEqual(before);
+    expect((before[0] as HTMLElement).style.getPropertyValue("--kd-patch-1")).toBe("#a0a0a0");
+  });
+
+  it("reaches over a name's line where the core says so, and is thinner over a picture", async () => {
+    const { glass, layer } = dock();
+    const { core } = fake(() => [null, view({ down: 10 }), view({ strength: 60 }), null]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [search, sound] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(search?.style).toMatchObject({ top: "9px", height: "52px" });
+    expect(search?.dataset).toHaveProperty("reaches");
+    expect(search?.dataset).toHaveProperty("sign");
+    expect(sound?.style.opacity).toBe("0.6");
+  });
+
+  it("follows a text that moved and drops the answer for its old place", async () => {
+    const { glass, layer, sound, clock } = dock();
+    const { core, said, tell } = fake(({ boxes }) => boxes.map(() => view()));
+    drawPatches(core, glass, layer, false);
+    await settled();
+    put(sound, 260, 150);
+    clock.remove();
+    await settled();
+    expect(said.map(({ nth, boxes }) => [nth, boxes.length])).toEqual([
+      [1, 4],
+      [2, 3],
+    ]);
+    expect((layer.children[2] as HTMLElement).style.left).toBe("260px");
+    expect(layer.children).toHaveLength(3);
+    tell({ nth: 1, patches: [null, null, null, null] });
+    expect(layer.children).toHaveLength(3);
+  });
+
+  it("leaves nothing behind when the dock's page goes", async () => {
+    const { glass, layer, clock } = dock();
+    const { core } = fake(() => [view(), view(), view(), view()]);
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    end();
+    expect(layer.children).toHaveLength(0);
+    expect(clock.dataset).not.toHaveProperty("backed");
+  });
+});

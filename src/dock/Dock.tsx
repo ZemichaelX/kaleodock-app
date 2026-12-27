@@ -17,6 +17,7 @@ import { openerOf } from "./opener";
 import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
 import { useDrawnOnScreen } from "./useDrawnOnScreen";
+import { usePatches } from "./patches";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
@@ -56,6 +57,8 @@ export function Dock({ core, tray, widgets, probe = false, edit }: DockProps) {
   useTrayBegins(glass, placement.edge === "left" || placement.edge === "right", core.reportTray);
   const reduced = useReducedMotion();
   useAutoHide(placement, glass, core.slid, reduced);
+  const patches = useRef<HTMLSpanElement>(null);
+  usePatches(core, glass, patches, onSide(placement.edge));
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
@@ -137,6 +140,7 @@ export function Dock({ core, tray, widgets, probe = false, edit }: DockProps) {
           }
         }}
       >
+        <span ref={patches} className="dock-patches" aria-hidden="true" />
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
         <Apps core={core} edge={placement.edge} onRaised={onRaised} onWidgetsBehind={setWidgetsBehind} />

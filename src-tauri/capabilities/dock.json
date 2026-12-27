@@ -128,6 +128,7 @@
     "allow-report-motion",
     "allow-report-page-fit",
     "allow-report-tray",
+    "allow-report-dock-texts",
     "allow-return-keyboard",
     "allow-keys-on",
     "allow-set-dock-active",

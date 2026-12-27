@@ -54,15 +54,23 @@ describe("the glass on a page's root", () => {
     expect(root.style.getPropertyValue("--kd-help")).toBe("");
   });
 
-  it("says that a desktop icon's name lies behind the dock's texts, and takes it back", async () => {
-    const { source, heard } = fake({ ...clear, helpDock: 0, dockBacked: true });
+  it("gives the dock its own tone, whatever colour scheme the pages share (KD-478)", async () => {
+    const { source, heard } = fake({ ...clear, dockTone: "dark", guardDock: 67 });
     await followGlass(source, { over: "dock" }, root);
-    expect(root.dataset).toMatchObject({ backed: "", help: "" });
-    heard.tell({ ...clear, helpDock: 12 });
-    expect(root.dataset).not.toHaveProperty("backed");
-    expect(root.dataset).toHaveProperty("help");
-    heard.tell(clear);
-    expect(root.dataset).not.toHaveProperty("help");
+    expect(root.dataset).toMatchObject({ tone: "dark", guarded: "" });
+    heard.tell({ ...clear, dockTone: "light", guardDock: 72 });
+    expect(root.dataset.tone).toBe("light");
+    // Not looked at yet: it follows the desk's.
+    heard.tell({ ...clear, dockTone: "auto" });
+    expect(root.dataset).not.toHaveProperty("tone");
+  });
+
+  it("keeps the dock's tone off every other page", async () => {
+    for (const over of ["widgets", "desk", null] as const) {
+      const { source } = fake({ ...clear, dockTone: "dark" });
+      await followGlass(source, { over }, root);
+      expect(root.dataset).not.toHaveProperty("tone");
+    }
   });
 
   it("guards the dock, and leaves the widgets and what moves over the desk to theirs", async () => {
