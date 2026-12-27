@@ -2164,3 +2164,9 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - 9 reds are a name's second line under the clock, at the bar's lower edge: no fault, decided by me. The others are the check's own or KD-509, asked of lane 2.
 
 **10:41: KD-528, [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) now 2f255c1a: read, no fault found, into this evening's build.** After Win+D the widgets are taken out of the group that is always on top. That Windows puts them there is lane 2's reading. NOT JUDGED on Windows.
+
+**10:43: the 48 cells on the Scenes' wallpapers, last count (lane 3, same pictures, the ink now found where it is weak): 44 green, 4 red.** Search on Chill in Dark 5.3, the arrow on Code in Light 6.5, both right.
+- **KD-533** (Light on Stream and Night, Never and Always) is the input language too, 3.7 to 4.1.
+- **KD-529** is worse than written at 10:35: the tray letter is under 4.5 in 12 of the 14 cells with a tone against the wallpaper, 2.3 to 3.8. On Auto it reads, 7.6 and more.
+- Language and letter are cut out of the pictures by hand, no run has judged them.
+- The measure got easier to satisfy, so it has to be red again on the stopped build's pictures and on KD-524's before it may pass anything.
