@@ -7,6 +7,7 @@ import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
 import { drawCovers, LAYER } from "../glass/cover";
+import { drawPanels } from "../glass/panel";
 import { drawPatches, PATCHES } from "../glass/patch";
 import { heldStates, hold } from "./held";
 import { laid, signOf, titled, worded } from "./layout";
@@ -252,7 +253,8 @@ function help(percent: number, tone: "light" | "dark"): void {
     const layer = document.createElement("span");
     layer.className = PATCHES;
     face.append(layer);
-    drawPatches(face, layer, []);
+    // A widget has crisp panels, the Island soft patches.
+    (face.classList.contains("kd-widget") ? drawPanels : drawPatches)(face, layer, []);
   }
   const bare = document.createElement("style");
   bare.id = "help";

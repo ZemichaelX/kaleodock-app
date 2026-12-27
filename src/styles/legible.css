@@ -173,6 +173,84 @@
   pointer-events: none;
 }
 
+/* A widget's are crisp panels, one a block (glass/panel.ts): all of it
+   arrives beside the letters, and they have a rim as the glass has. */
+.kd-widget > .kd-patches {
+  opacity: 1;
+  filter: none;
+}
+
+.kd-widget > .kd-patches > i {
+  box-sizing: border-box;
+  border: 1px solid var(--kd-rim-edge);
+  background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 2%));
+}
+
+/* A thin letter is drawn a little fainter than its ink: those 2% are for that.
+   At 100% it is less than a pixel wide and loses more, a dark one on a light
+   panel most, and a single letter over a column of days has to be bold.
+   Measured on every widget, at 100% and 125%: 4.5 to 1 at least. */
+@media (max-resolution: 1.1dppx) {
+  .kd-widget > .kd-patches > i {
+    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 4%));
+  }
+
+  .kd-widget[data-tone="light"] > .kd-patches > i {
+    background: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) + 8%));
+  }
+
+  .kd-widget[data-patched] :is(.kl-month > span:not(.kl-month-day), .kd-date-names) {
+    font-weight: 700;
+  }
+}
+
+/* A ring, a dial or a line of a graph stands on one too: no shade of its own. */
+.kd-widget[data-patched] {
+  --kd-halo-art: none;
+}
+
+/* A panel is as thin as the ink needs for 4.5 to 1. On it a coloured mark is
+   so much nearer to the ink that it has its 3 to 1, in every Scene. */
+.kd-widget[data-patched][data-tone="light"] {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+  --kd-state-up: color-mix(in oklab, #0f6340 50%, var(--kd-ink-primary));
+  --kd-state-down: color-mix(in oklab, #9a2b18 50%, var(--kd-ink-primary));
+  --kd-state-warn: color-mix(in oklab, #6a4208 50%, var(--kd-ink-primary));
+}
+
+/* A chip's own ground is enough for its colour. */
+.kd-widget[data-patched][data-tone="light"] :is(.kd-chip, .kd-on-chip) {
+  --kd-state-up: #0f6340;
+  --kd-state-down: #9a2b18;
+  --kd-state-warn: #6a4208;
+}
+
+.kd-widget[data-patched][data-tone="dark"] {
+  --kd-state-down: color-mix(in oklab, #ffad9e 70%, var(--kd-ink-primary));
+}
+
+/* The accent's own tint takes from what the ink on it needs: a well under it. */
+.kd-widget[data-patched] .kd-week-cell[data-state="gone"] {
+  background: linear-gradient(var(--kd-accent-soft), var(--kd-accent-soft)) var(--kd-fill-well);
+}
+
+/* A coloured word has the ink: what it says is in its sign or its letters too. */
+.kd-widget[data-patched]
+  :is(
+    .kd-on-verdict,
+    .kd-on-moved,
+    .kd-on-told[data-wrong],
+    .kd-agenda-note[data-failed],
+    .kd-wbtn[data-danger],
+    .kl-export-done,
+    .kl-git-added,
+    .kl-git-removed,
+    .kl-code-line,
+    .kl-code-line > [data-colour]
+  ) {
+  color: var(--kd-ink-primary);
+}
+
 /* A half of the split Island has nothing around it that cuts it off. */
 .island-content > .kd-patches {
   clip-path: inset(0 round 22px);
