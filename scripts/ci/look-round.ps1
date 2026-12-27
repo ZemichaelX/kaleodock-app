@@ -2796,7 +2796,7 @@ function Test-PageDraws {
 # seconds and away again, then typed on; the fields of small widgets over
 # icons; and the date field's own calendar in Dark (KD-609). The round hides
 # Kaleo's window only for that last one's sign.
-function Test-PageFields {
+function Test-PageFields([string[]]$Cases = @('window-dark', 'window-light', 'small-dark', 'small-light', 'calendar-dark')) {
     $title = 'Kaleo Dock widgets'
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $edit = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
@@ -2822,7 +2822,7 @@ function Test-PageFields {
         [void][KaleoCi.LookDesk]::SetOut((Get-Icons), [int](20 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)
         Start-Sleep -Seconds 1
     }
-    foreach ($case in 'window-dark', 'window-light', 'small-dark', 'small-light', 'calendar-dark') {
+    foreach ($case in $Cases) {
         $what, $wall = $case -split '-'
         $name = "page-fields-$case"
         $script:state = $name
@@ -8706,6 +8706,9 @@ function Test-Starts {
     if (-not $script:hangs -and -not $script:late -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
     # The wrong tone is red too, and holds no picture up: they show it.
     Test-Tones
+    # KD-608: a build whose page stood still once words were typed over an icon
+    # was sound in everything above. No build goes on without this.
+    Test-PageFields 'window-dark', 'small-dark'
 }
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
