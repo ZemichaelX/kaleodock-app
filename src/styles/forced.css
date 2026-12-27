@@ -31,6 +31,7 @@
   [data-context],
   .kd-glass {
     --kd-ink-primary: var(--hc-ink) !important;
+    --kd-ink-strong: var(--hc-ink) !important;
     --kd-ink-secondary: var(--hc-ink) !important;
     --kd-ink-tertiary: var(--hc-ink) !important;
     --kd-accent-base: var(--hc-pick) !important;
@@ -124,6 +125,7 @@
     --kd-fill-well: color-mix(in srgb, var(--hc-on-pick) 12%, var(--hc-pick)) !important;
     --kd-fill-well-strong: color-mix(in srgb, var(--hc-on-pick) 18%, var(--hc-pick)) !important;
     --kd-ink-primary: var(--hc-on-pick) !important;
+    --kd-ink-strong: var(--hc-on-pick) !important;
     --kd-ink-secondary: var(--hc-on-pick) !important;
     --kd-ink-tertiary: var(--hc-on-pick) !important;
     --kd-accent-text: var(--hc-on-pick) !important;

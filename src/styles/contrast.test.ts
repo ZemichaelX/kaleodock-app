@@ -130,6 +130,24 @@ function painted(body: string, property: string): string {
 
 const TONES: Tone[] = ["light", "dark"];
 
+describe("a preview's title (KD-539)", () => {
+  // The glass is as thin as the plain ink allows: that has 4.5 to 1 and 0.15
+  // more of it (kaleo_core::glass, popup_look_drawn at 125%). On test Windows
+  // the letters kept so much of that, at 125%.
+  const LEAVES = 4.5 * 1.15;
+  const KEPT = 0.86;
+  const AIM = 4.7;
+
+  it("reads as the screen shows it, in every Scene", () => {
+    for (const scene of SCENES) {
+      const map = tokens("dark", scene);
+      const ground = (luminance(resolve(map, "var(--kd-ink-primary)")) + 0.05) / LEAVES;
+      const ink = luminance(resolve(map, painted(rule("src/preview/Previews.css", "\n.preview-title"), "color")));
+      expect(((ink + 0.05) / ground) * KEPT, scene).toBeGreaterThanOrEqual(AIM);
+    }
+  });
+});
+
 describe("states stay easy to see", () => {
   it("working hours stand out from the others in Time zones (KD-248)", () => {
     const seen = (state: string, tone: Tone, scene: Scene, ground: Rgba) => {
