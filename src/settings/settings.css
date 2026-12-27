@@ -452,7 +452,7 @@ html:not([data-surface="solid"]) .kd-set[data-tone="dark"] {
 }
 
 .kd-set-button:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 .kd-set-button:not(:disabled, [aria-disabled="true"]):hover {

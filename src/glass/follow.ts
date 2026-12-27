@@ -2,10 +2,12 @@
 // Solid; Clear is none), `data-asked` when they picked the tone too, and on
 // the pages over the wallpaper (the dock; the widgets; the Island and the
 // toast) Frost's blurred wallpaper as custom properties. The dock also gets
-// how much guard it needs (`data-guarded`, `--kd-guard`), the Island and the
-// toast whether they do (`data-guard`). The rules that use them are in
-// styles/glass.css. Each widget and popup is told its own guard, and Windows
-// blurs behind a popup, so it needs no picture.
+// its own tone (`data-tone`), how much guard it needs (`data-guarded`,
+// `--kd-guard`) and how much help its texts do (`data-help`, `--kd-help`,
+// styles/legible.css). The rules that use them are in styles/glass.css. Each
+// widget and popup, the Island and the
+// toast are told their own guard, and Windows blurs behind a popup, so it
+// needs no picture.
 import type { FrostView, GlassView } from "../ipc/bindings";
 
 /** Where the glass comes from: the core, or a fake in tests. */
@@ -19,6 +21,38 @@ const FROST = ["url", "size", "left", "top", "tint"] as const;
 
 /** How long the window holds still before its place is asked again. */
 const SETTLED_MS = 100;
+
+/**
+ * How long the dock's page draws nothing for want of its look. Windows' own
+ * taskbar is there until it has drawn (dock/useDrawnOnScreen.ts), so nobody
+ * is without one, however long it takes.
+ */
+export const WAITS_MS = 1000;
+
+/** Whether the dock's page still waits for its look (dock/Dock.css). */
+export function dockWaits(root: HTMLElement = document.documentElement): boolean {
+  return root.hasAttribute("data-waits");
+}
+
+/** Has the page wait until its look is known, once: it never goes again. */
+function waiting(root: HTMLElement): (waits: boolean) => void {
+  let over = false;
+  let late: number | undefined;
+  const end = () => {
+    over = true;
+    window.clearTimeout(late);
+    root.removeAttribute("data-waits");
+  };
+  return (waits) => {
+    if (over) return;
+    if (!waits) {
+      end();
+      return;
+    }
+    root.setAttribute("data-waits", "");
+    late ??= window.setTimeout(end, WAITS_MS);
+  };
+}
 
 function set(root: HTMLElement, name: string, value: string | boolean) {
   if (value === false) root.removeAttribute(name);
@@ -56,6 +90,7 @@ export async function followGlass(
   const seen = { event: false };
   let shown = 0;
   let asked = 0;
+  const wait = waiting(root);
   const readFrost = async () => {
     asked += 1;
     const mine = asked;
@@ -67,12 +102,21 @@ export async function followGlass(
     set(root, "data-glass", glass.style === "clear" ? false : glass.style);
     set(root, "data-asked", glass.asked);
     if (!over) return;
-    if (over === "desk") set(root, "data-guard", glass.guardDesk);
     if (over === "dock") {
-      const { guardDock } = glass;
-      set(root, "data-guarded", guardDock > 0);
-      if (guardDock > 0) root.style.setProperty("--kd-guard", `${String(guardDock)}%`);
-      else root.style.removeProperty("--kd-guard");
+      // The pages share one colour scheme, the desk's: any window of ours
+      // that is made sets it for all of them. The dock's own tone, which can
+      // be the other one, is said here, with the guard that goes with it.
+      const own = glass.dockTone === "light" || glass.dockTone === "dark";
+      set(root, "data-tone", own ? (glass.dockTone ?? false) : false);
+      const percent = (attribute: string, name: string, value: number) => {
+        set(root, attribute, value > 0);
+        if (value > 0) root.style.setProperty(name, `${String(value)}%`);
+        else root.style.removeProperty(name);
+      };
+      percent("data-guarded", "--kd-guard", glass.guardDock);
+      percent("data-help", "--kd-help", glass.helpDock ?? 0);
+      // Last: it shows with all of the above.
+      wait(glass.dockWaits ?? false);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;

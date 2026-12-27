@@ -143,20 +143,18 @@ pub fn settings_changed(app: &AppHandle) {
     }
     info!(solid, "transparency effects changed: {}", describe(why));
     crate::ipc::solid_changed(app, now());
+    crate::desktop_names::ask(app);
     crate::popups::effects_changed();
     if solid {
         // What is open turns solid in place and takes the dock's tone, as
         // anything opened from now on does (`tone::look_behind`). Back on,
         // it keeps that look until it closes: read again, the screen
         // behind it would be itself.
-        let look = crate::ipc::GlassLook {
-            dark: crate::tone::current().is_dark(),
-            guard: 0,
-        };
+        let look = crate::tone::OpensFrom::Dock.bare();
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
-        crate::switcher::retone(look);
+        crate::switcher::retone(crate::tone::OpensFrom::Itself.bare());
     }
 }
 

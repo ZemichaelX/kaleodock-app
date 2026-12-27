@@ -130,7 +130,8 @@ namespace KaleoCi
                 return span > 0 ? (Shots.Count - 1) * 1000.0 / span : 0;
             }
 
-            public void Dispose() { grabber.Dispose(); }
+            /// <summary>Stops grabbing first: the thread still copies from the grabber's picture.</summary>
+            public void Dispose() { Finish(); grabber.Dispose(); }
         }
 
         /// <summary>

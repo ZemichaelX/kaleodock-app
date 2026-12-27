@@ -87,7 +87,7 @@ export const commands = {
 	 *  the popups' page that asks, it can draw them from now on: a rest or a
 	 *  click on an app from before then opens them (`preview::page_loaded`).
 	 */
-	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
+	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview_Serialize | null>("get_preview", undefined, options),
 	/**
 	 *  What is drawn solid. A page asks once, as it starts, then follows
 	 *  `SolidChanged`.
@@ -187,9 +187,21 @@ export const commands = {
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
 	/**
 	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
-	 *  boxes for the windows' pictures.
+	 *  boxes for the windows' pictures, `page_ms` after it heard of it.
 	 */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], pageMs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes, pageMs }, options),
+	/**
+	 *  The pointer moved on the switcher's card of window `id`, or pressed it
+	 *  (`down`). The core chooses it once the pointer has really moved.
+	 */
+	pointSwitcher: (id: string, down: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("point_switcher", { id, down }, options),
+	/**  The switcher's card of window `id` was clicked: it comes forward. */
+	chooseInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_in_switcher", { id }, options),
+	/**
+	 *  The close button on the switcher's card of window `id`. The switcher
+	 *  stays open.
+	 */
+	closeInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_in_switcher", { id }, options),
 	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
@@ -307,6 +319,12 @@ export const commands = {
 	 *  changes.
 	 */
 	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
+	/**
+	 *  Where the dock's texts are; what stands right behind each of them comes
+	 *  back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+	 *  start and when a text comes, goes or moves (KD-479).
+	 */
+	reportDockTexts: (texts: DockTexts, options?: InvokeOptions) => __TAURI_INVOKE<DockPatches>("report_dock_texts", { texts }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
@@ -382,10 +400,12 @@ export const commands = {
 	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
-	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-	 *  placed and shown.
+	 *  The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+	 *  `look`: its card is placed, and shown once that is the look it has. One that changed while it shows glides there over
+	 *  `glide` ms (0: at once), and the page starts to draw the glide when this
+	 *  has returned: the window has room for it by then.
 	 */
-	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, look: GlassLook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide, look }, options),
 	/**  Panel `seq` faded out (`leave`): its window goes. */
 	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */
@@ -426,6 +446,11 @@ export const commands = {
 	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
 	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
 	/**
+	 *  The user is using this page (`src/used.ts`): a key, a press, the wheel or
+	 *  the pointer moving over it. Memory goes back 10 s after the last use.
+	 */
+	pageUsed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("page_used", undefined, options),
+	/**
 	 *  Keeps a copy of what a widget saved in the page's storage, which can't
 	 *  say when the disk is full. No value takes it away.
 	 */
@@ -440,6 +465,25 @@ export const commands = {
 	 *  closing (`false`): its window shows or hides.
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
+	/**
+	 *  What the app knows of the Island's place now ([`IslandWay`]), for the
+	 *  page as it starts.
+	 */
+	islandWay: (options?: InvokeOptions) => __TAURI_INVOKE<IslandWay_Serialize>("island_way", undefined, options),
+	/**
+	 *  The Island's page has something lasting that is live (a song, a timer,
+	 *  an event, Do Not Disturb), shown or not, or nothing any more. Only
+	 *  while it has is anyone watching for windows under the Island (KD-419).
+	 */
+	islandWaits: (waits: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_waits", { waits }, options),
+	/**
+	 *  The Island's page asks to be told when `at_ms` (ms since 1970) has
+	 *  come, in place of any moment asked for before; `None`: no moment any
+	 *  more. The app keeps the time, not the page: a hidden page's own timers
+	 *  are woken as rarely as once a minute, and a timer's last 10 s would
+	 *  come late or not at all (KD-419).
+	 */
+	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
 	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
@@ -1049,6 +1093,35 @@ export const commands = {
 	 */
 	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
 	/**
+	 *  What the panel shows; `null` while it is closed. Main thread, where the
+	 *  widgets live, as all of these.
+	 */
+	editView: (options?: InvokeOptions) => __TAURI_INVOKE<EditView_Serialize | null>("edit_view", undefined, options),
+	/**
+	 *  A tile of the panel goes into the dock (`on`) or out of it. `to`: at
+	 *  that place among the dock's apps, or among its widgets; without one an
+	 *  app goes behind the last pinned one and a widget behind the last widget.
+	 */
+	editPut: (tile: EditTile, on: boolean, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_put", { tile, on, to }, options),
+	/**  The minus on an app or a widget in the dock. */
+	editTakeOut: (item: EditItem, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_take_out", { item }, options),
+	/**
+	 *  A drag of a widget's tile in the dock ended: it goes to place `to` among
+	 *  the tiles, or nothing moves.
+	 */
+	editMoveWidget: (id: number, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_move_widget", { id, to }, options),
+	/**  Undo: the last change to this dock since the panel opened is taken back. */
+	editUndo: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_undo", undefined, options),
+	/**
+	 *  A tile is dragged out of the panel, the pointer at `x`, `y` physical
+	 *  pixels in its window.
+	 */
+	editDrag: (tile: EditTile, x: number, y: number, step: EditDragStep, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_drag", { tile, x, y, step }, options),
+	/**  The keyboard goes on from the panel to the dock, or back. */
+	editKeys: (toDock: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_keys", { toDock }, options),
+	/**  Esc in the dock while it is edited: the panel closes. */
+	editClose: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_close", undefined, options),
+	/**
 	 *  The settings as they are saved; then the page follows
 	 *  [`SettingsChanged`]. `None` if the file can't be read now.
 	 */
@@ -1145,10 +1218,13 @@ export const events = {
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
+	dockPatchesChanged: makeEvent<DockPatchesChanged, DockPatchesChanged>("dock-patches-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
+	editChanged: makeEvent<EditChanged, EditChanged>("edit-changed"),
+	editDragged: makeEvent<EditDragged_Serialize, EditDragged_Deserialize>("edit-dragged"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -1164,6 +1240,8 @@ export const events = {
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
+	islandTurn: makeEvent<IslandTurn, IslandTurn>("island-turn"),
+	islandWay: makeEvent<IslandWay_Serialize, IslandWay_Deserialize>("island-way"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
@@ -1193,7 +1271,7 @@ export const events = {
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	timeSet: makeEvent<TimeSet, TimeSet>("time-set"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
-	toastLook: makeEvent<ToastLook, ToastLook>("toast-look"),
+	toastLook: makeEvent<ToastLook_Serialize, ToastLook_Deserialize>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
@@ -2011,6 +2089,29 @@ export type DockDragOver_Serialize = DragPlace | null;
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
+/**  What stands right behind each of them. */
+export type DockPatches = {
+	/**  [`DockTexts::nth`]. */
+	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
+	/**
+	 *  Counts up with each change. The answer to the page's own report and
+	 *  the event of a change go different ways, and the older one can come
+	 *  last: with the colours of the wallpaper there was before, it stayed
+	 *  until the next change (KD-514).
+	 */
+	turn?: number,
+	patches: (PatchView | null)[],
+};
+
+/**  Something came behind one of the dock's texts, or went. */
+export type DockPatchesChanged = DockPatches;
+
 /**
  *  Where the dock sits, how big it is and where the glass is inside the
  *  dock window. The UI lays itself out from this. Pixel values are physical
@@ -2071,6 +2172,36 @@ export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
+
+/**  `kaleo_core::glass::PatchKind` for the page. */
+export type DockTextKind = 
+/**  Start, a picture itself. */
+"start" | 
+/**  A sign alone. */
+"sign" | 
+/**  One of the dock's own texts. */
+"own" | 
+/**  A widget's. */
+"widget";
+
+/**
+ *  Where the dock's texts are, from its page: the search button, the tiles,
+ *  the arrow before other apps' icons (KD-479).
+ */
+export type DockTexts = {
+	/**  Counts the times the page said so: an answer is for one of them. */
+	nth: number,
+	/**  The dock is at the left or the right of the screen. */
+	side: boolean,
+	scale: number | null,
+	/**
+	 *  Left, top, right and bottom from the corner of the dock's glass, in
+	 *  physical pixels.
+	 */
+	boxes: ([number, number, number, number])[],
+	/**  What each of them is. */
+	kinds: DockTextKind[],
+};
 
 /**  One window of an app in the dock. */
 export type DockWindowInfo = {
@@ -2140,6 +2271,136 @@ export type DragPlace = {
  *  told, once as the file comes over it.
  */
 export type DropPlacesAsked = null;
+
+/**  An app that is in the dock or can be. */
+export type EditApp = {
+	/**  The same whether it is in the dock or not. */
+	id: string,
+	name: string,
+	/**
+	 *  The key of its icon: the dock's own, or one to ask for with
+	 *  `searchIcons`.
+	 */
+	icon: string,
+	/**  In the dock to stay. One that only runs isn't. */
+	pinned: boolean,
+};
+
+/**  What [`edit_view`] says is another now. */
+export type EditChanged = null;
+
+/**  How far a drag of a tile out of the panel is. */
+export type EditDragStep = "moved" | "dropped" | 
+/**  Esc, or Windows took the pointer: nothing changes. */
+"cancelled";
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged = EditDragged_Serialize | EditDragged_Deserialize;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Deserialize = EditOver_Deserialize | null;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Serialize = EditOver_Serialize | null;
+
+/**  Something in the dock with a minus. */
+export type EditItem = { type: "app"; key: string } | { type: "widget"; id: number };
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver = EditOver_Serialize | EditOver_Deserialize;
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Deserialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name?: string | null,
+	icon?: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key?: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Serialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name: string | null,
+	icon: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**  A tile of the panel. */
+export type EditTile = { type: "app"; id: string } | { type: "widget"; kind: WidgetKind };
+
+/**  What the panel shows. */
+export type EditView = EditView_Serialize | EditView_Deserialize;
+
+/**  What the panel shows. */
+export type EditView_Deserialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene?: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
+
+/**  What the panel shows. */
+export type EditView_Serialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {
@@ -2466,7 +2727,7 @@ export type FlyoutView = FlyoutView_Serialize | FlyoutView_Deserialize;
 export type FlyoutView_Deserialize = {
 	seq: number,
 	content: FlyoutContent_Deserialize,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
 };
 
 /**
@@ -2476,7 +2737,7 @@ export type FlyoutView_Deserialize = {
 export type FlyoutView_Serialize = {
 	seq: number,
 	content: FlyoutContent_Serialize,
-	look: GlassLook,
+	look: GlassLook_Serialize,
 };
 
 /**
@@ -2971,10 +3232,40 @@ export type GlassChanged = GlassView;
  *  How a popup draws its glass: the tone picked from what is behind it, and
  *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
  */
-export type GlassLook = {
+export type GlassLook = GlassLook_Serialize | GlassLook_Deserialize;
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
+ */
+export type GlassLook_Deserialize = {
 	dark: boolean,
 	/**  As [`WidgetLook`] has it. */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+	 *  ways: a page that echoes a look without it means none, and is not
+	 *  refused (a refused `panelDrawn` left every panel a second late).
+	 */
+	help?: number,
+};
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
+ */
+export type GlassLook_Serialize = {
+	dark: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+	 *  ways: a page that echoes a look without it means none, and is not
+	 *  refused (a refused `panelDrawn` left every panel a second late).
+	 */
+	help?: number,
 };
 
 /**  A glass style, as the pages name it. */
@@ -2983,20 +3274,27 @@ export type GlassName = "clear" | "prism" | "frost" | "solid";
 /**  The glass of every surface on a page. */
 export type GlassView = {
 	style: GlassName,
-	/**
-	 *  The user picked the tone: where a popup, the Island or the toast needs
-	 *  glass/guard, the guard lies over the style's own fill
-	 *  (`Fills::guarded`).
-	 */
+	/**  The user picked the tone. */
 	asked: boolean,
 	/**
+	 *  The dock's own tone, light or dark: the pages' colour scheme is the
+	 *  desk's for all of them (`crate::tone`). Auto until it has one.
+	 */
+	dockTone?: ToneName,
+	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
-	 *  style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
-	 *  says for itself.
+	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
+	 *  and the toast (`GlassLook`) say for themselves.
 	 */
 	guardDock: number,
-	/**  The Island and the toast need glass/guard. */
-	guardDesk: boolean,
+	/**  The help the dock's texts need (`WidgetLook::help`). */
+	helpDock?: number,
+	/**
+	 *  The dock's look isn't known yet: what lies behind it is still being
+	 *  read as Kaleo starts. Its page draws nothing until then, for a second
+	 *  at most, as the first look stood there in the wrong tone (KD-525).
+	 */
+	dockWaits?: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -3210,6 +3508,26 @@ export type IconWindow = "dock" | "hidden";
 export type IslandButton = "left" | "right" | "middle";
 
 /**
+ *  Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+ *  the pages.
+ */
+export type IslandChoice = "automatic" | "always" | "off";
+
+/**
+ *  As [`GlassLook`], and where the Island's texts cover the name of a
+ *  desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
+ */
+export type IslandGlass = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**  Behind the closed pill. */
+	backed?: boolean,
+	/**  Behind the place it opens to. */
+	backedOpen?: boolean,
+};
+
+/**
  *  What the pointer did on the Island's surface. The Island's window
  *  never takes the pointer: a sensor shaped like the surface does, and
  *  the page is told what happened there and acts on it.
@@ -3243,7 +3561,7 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
-export type IslandLook = GlassLook;
+export type IslandLook = IslandGlass;
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;
@@ -3324,6 +3642,50 @@ export type IslandStartTimer_Serialize = {
 	minutes: number,
 	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
 	focusWidget: number | null,
+};
+
+/**
+ *  The moment the Island's page asked to be told of has come
+ *  (`island_wake_at`): it looks again which of its states show.
+ */
+export type IslandTurn = null;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay = IslandWay_Serialize | IslandWay_Deserialize;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Deserialize = {
+	mode: IslandChoice,
+	covered?: boolean | null,
+	called: boolean,
+};
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Serialize = {
+	mode: IslandChoice,
+	covered: boolean | null,
+	called: boolean,
 };
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
@@ -4037,16 +4399,22 @@ export type MenuSection_Serialize = {
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView = MenuView_Serialize | MenuView_Deserialize;
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Deserialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Deserialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Deserialize[],
@@ -4054,15 +4422,21 @@ export type MenuView_Deserialize = {
 	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
 };
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Serialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Serialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Serialize[],
@@ -4070,7 +4444,7 @@ export type MenuView_Serialize = {
 	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Serialize,
 };
 
 /**
@@ -4458,6 +4832,16 @@ export type NowPlayingView_Deserialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  What is playing, from Windows' media session. */
@@ -4479,6 +4863,16 @@ export type NowPlayingView_Serialize = {
 	positionMs: number | null,
 	durationMs: number | null,
 	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
 };
 
 /**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
@@ -4750,6 +5144,21 @@ export type PanelChanged_Deserialize = PanelView_Deserialize | null;
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
 export type PanelChanged_Serialize = PanelView_Serialize | null;
 
+/**
+ *  The window an open panel is drawn in, in physical pixels. It takes the
+ *  room beside the dock and stays still while the panel is open: only the
+ *  card in it changes size, from its edge at the dock.
+ */
+export type PanelFrame = {
+	/**  The window's height. */
+	height: number,
+	/**
+	 *  How far the card's bottom edge stays above the window's, less where
+	 *  the card needs that room itself.
+	 */
+	foot: number,
+};
+
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
@@ -4768,7 +5177,9 @@ export type PanelKind =
  *  The keyboard layouts (Figma "Language flyout" 462:27482), from the
  *  tray's language tile.
  */
-"language";
+"language" | 
+/**  Edit dock (KD-417), from the dock's own menu. */
+"edit";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -4817,7 +5228,7 @@ export type PanelView_Deserialize = {
 	tile?: TrayTile | null,
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
 	/**  The edge the dock is on: the panel comes in from there. */
 	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
@@ -4830,6 +5241,8 @@ export type PanelView_Deserialize = {
 	room?: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across?: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame?: PanelFrame | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4844,7 +5257,7 @@ export type PanelView_Serialize = {
 	tile: TrayTile | null,
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Serialize,
 	/**  The edge the dock is on: the panel comes in from there. */
 	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
@@ -4857,6 +5270,8 @@ export type PanelView_Serialize = {
 	room: number | null,
 	/**  The most width it may take, in DIP, as `room` is for its height. */
 	across: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame: PanelFrame | null,
 };
 
 /**  A moment on a chart. */
@@ -4864,6 +5279,23 @@ export type PastView = {
 	/**  Milliseconds ago. */
 	ago: number,
 	value: number,
+};
+
+/**  `kaleo_core::glass::Patch` for the page. */
+export type PatchView = {
+	/**  In percent. */
+	strength: number,
+	/**  `#rrggbb`, along the dock. */
+	colours: string[],
+	/**  How far it reaches past the text, in physical pixels. */
+	up: number,
+	down: number,
+	/**
+	 *  Its text stands on a tile, `denser` than the dock's own by so much, in
+	 *  percent.
+	 */
+	tile: boolean,
+	denser: number,
 };
 
 /**  What became of a waiting widget the user asked to place. */
@@ -4962,19 +5394,22 @@ export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformanc
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
 /**  The previews changed, or closed (`None`). */
-export type PreviewChanged_Deserialize = WindowPreview | null;
+export type PreviewChanged_Deserialize = WindowPreview_Deserialize | null;
 
 /**  The previews changed, or closed (`None`). */
-export type PreviewChanged_Serialize = WindowPreview | null;
+export type PreviewChanged_Serialize = WindowPreview_Serialize | null;
 
 /**
  *  One window in the previews: its tile, and where DWM draws its live
- *  thumbnail (the UI leaves that part clear; for a minimised window it
- *  shows the app's icon there instead).
+ *  thumbnail (the UI leaves that part clear).
  */
 export type PreviewTile = {
 	id: string,
 	title: string,
+	/**
+	 *  It is minimised and Windows has no picture of it: the app's icon is
+	 *  in the thumbnail's place.
+	 */
 	minimized: boolean,
 	frame: PxRect,
 	thumb: PxRect,
@@ -5570,7 +6005,7 @@ export type SearchWindowHit = {
 export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ island: IslandChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -5615,11 +6050,13 @@ export type SettingsTile = "airplaneMode" |
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
 	/**
-	 *  The tone the user asked for, or the one picked from what was behind
-	 *  the window as it opened.
+	 *  The tone the user asked for, or on Auto the wallpaper's, also as that
+	 *  changes while the window is open.
 	 */
 	dark: boolean,
 	hide: HideChoice,
+	/**  "Island": whether it lies over windows (KD-419). */
+	island: IslandChoice,
 	/**  "Position": the screen edge the dock is on. */
 	edge: DockEdge,
 	size: DockSizeName,
@@ -5976,9 +6413,13 @@ export type SwitcherItem_Deserialize = {
 	icon?: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -5992,9 +6433,30 @@ export type SwitcherItem_Serialize = {
 	icon: string | null,
 	/**
 	 *  Windows draws the window's live picture in the box left for it.
-	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
 	 */
 	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow = SwitcherRow_Serialize | SwitcherRow_Deserialize;
+
+/**  A row of the switcher. */
+export type SwitcherRow_Deserialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Deserialize[],
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow_Serialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Serialize[],
 };
 
 /**
@@ -6008,18 +6470,27 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Deserialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Deserialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
-	look: GlassLook,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
+	look: GlassLook_Deserialize,
 };
 
 /**
@@ -6027,18 +6498,33 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
-	/**  How many rows of windows the screen has room for. */
-	rows: number,
 	seq: number,
-	/**  The windows the filter lets through, most recent first. */
-	windows: SwitcherItem_Serialize[],
-	/**  Where the selection is in `windows`. */
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Serialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
 	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
 	/**  What was typed while Alt is held. */
 	filter: string,
 	/**  How many windows are open, filtered or not. */
 	total: number,
-	look: GlassLook,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
+	look: GlassLook_Serialize,
+};
+
+/**  A widget that was only in the dock and was taken out of it. */
+export type TakenOutWidget = {
+	id: number,
+	kind: WidgetKind,
 };
 
 /**
@@ -6070,7 +6556,23 @@ export type ToastInput = IslandInput;
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `toast_look_drawn`; a show waits for that.
  */
-export type ToastLook = GlassLook;
+export type ToastLook = ToastLook_Serialize | ToastLook_Deserialize;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook_Deserialize = GlassLook_Deserialize;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook_Serialize = GlassLook_Serialize;
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
 export type ToastNote = ToastNote_Serialize | ToastNote_Deserialize;
@@ -6701,6 +7203,22 @@ export type WidgetLook = {
 	 *  0 is the style's own fill.
 	 */
 	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
+	/**
+	 *  A desktop icon's name lies behind a text of it, and is covered there
+	 *  (`kaleo_core::glass::names`).
+	 */
+	backed?: boolean,
+	/**
+	 *  Its lines that read without that patch and get none: left, top, right
+	 *  and bottom of each in the widget's own DIP. A line that isn't here,
+	 *  or isn't known, has the patch.
+	 */
+	alone?: ([number, number, number, number])[],
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
@@ -6770,10 +7288,17 @@ export type WidgetsView_Deserialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.
@@ -6796,10 +7321,17 @@ export type WidgetsView_Serialize = {
 	 */
 	waiting: WaitingWidget[],
 	/**
-	 *  Widgets put away with the Desktop or another Scene: what they keep
-	 *  stays, and those that ring or remind still do.
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
 	 */
 	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
 	/**
 	 *  What a widget that isn't here kept can go. `false` when the user may
 	 *  have widgets this run doesn't know of: their settings couldn't be read.
@@ -6826,7 +7358,13 @@ bars: number } |
  *  The previews of one app's windows. `seq` changes with every layout; the
  *  UI answers `preview_drawn(seq)` once it has painted it.
  */
-export type WindowPreview = {
+export type WindowPreview = WindowPreview_Serialize | WindowPreview_Deserialize;
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview_Deserialize = {
 	seq: number,
 	key: string,
 	name: string,
@@ -6837,7 +7375,25 @@ export type WindowPreview = {
 	 */
 	first: number,
 	visible: number,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
+};
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview_Serialize = {
+	seq: number,
+	key: string,
+	name: string,
+	tiles: PreviewTile[],
+	/**
+	 *  With more windows than fit: the first tile in view, and how many
+	 *  are. The card scrolls by whole tiles.
+	 */
+	first: number,
+	visible: number,
+	look: GlassLook_Serialize,
 };
 
 /**  How far a wired connection reaches. */

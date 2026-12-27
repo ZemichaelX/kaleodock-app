@@ -97,6 +97,39 @@ export async function matchSaved(from: SavedCore): Promise<void> {
   }
 }
 
+/**
+ * The numbers of the widgets that were taken out of the dock and are nowhere
+ * now. What they keep stays under its keys for the next one of their kind,
+ * and who looks through all that is kept passes it over meanwhile: a timer
+ * no widget has isn't one the Island shows.
+ */
+export const TAKEN_OUT = "kaleo.takenOut";
+
+/** Sent in this page when an entry is saved: a storage event only reaches the other pages. */
+export const SAVED = "kl-saved";
+
+export function takenOut(): ReadonlySet<number> {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(TAKEN_OUT) ?? "[]");
+    return new Set(Array.isArray(kept) ? kept.filter((id): id is number => typeof id === "number") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function noteTakenOut(ids: readonly number[]): void {
+  try {
+    const was = window.localStorage.getItem(TAKEN_OUT);
+    const now = ids.length === 0 ? null : JSON.stringify([...ids].sort((a, b) => a - b));
+    if (now === was) return;
+    if (now === null) window.localStorage.removeItem(TAKEN_OUT);
+    else window.localStorage.setItem(TAKEN_OUT, now);
+    window.dispatchEvent(new CustomEvent(SAVED, { detail: TAKEN_OUT }));
+  } catch {
+    // Storage off: nothing is kept.
+  }
+}
+
 /** Forgets what is kept under `prefix` for widgets that are gone, so a new one given an old id starts fresh. */
 export function pruneSaved(prefix: string, ids: readonly number[]): void {
   try {
