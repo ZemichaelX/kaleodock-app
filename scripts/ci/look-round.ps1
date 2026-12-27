@@ -2610,6 +2610,44 @@ function Test-WidgetIcons([string]$Walls = 'light,dark', [string]$Sizes = 'three
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "WIDGET ICONS: $judged of $of widgets were judged; with a hard edge $($bad.edge), covered beside their texts $($bad.covered), an icon's name standing out behind a text $($bad.behind)."
 }
+# KD-599: 'Temp' in the converter in M over a document, Dark: 4.0 twice. The
+# word at four places a quarter of a pixel apart, each over the same part of a
+# document; the middle of the four counts, as for KD-582's words.
+function Test-TempPlaces {
+    $title = 'Kaleo Dock widgets'
+    $name = 'widget-icons-temp'
+    Write-Host "::group::$name"
+    try {
+        Set-StartSettings 'auto'
+        [KaleoCi.Walls]::Set($script:own.dark, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Switch-DeskIcons $true
+        Set-Widgets (0..3 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = 'unitConverter'; size = 'M'; x = 24 + 361 * $_; y = 300 } })
+        Start-LookDock
+        Send-PointerAside
+        Start-Sleep -Seconds 8
+        $words = @(Get-Faces $title | Where-Object Name -eq 'Temp' | Sort-Object Left)
+        if ($words.Count -ne 4) { throw "Windows is told of $($words.Count) of the 4 words" }
+        $icons = Get-Icons
+        $count = [KaleoCi.LookDesk]::SetOut($icons, 0, 0, 0, 19)
+        for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
+        # The list's later ones are documents, not folders.
+        foreach ($k in 0..3) { [KaleoCi.LookDesk]::SetOne($icons, 60 + $k, [int]($words[$k].Left - 4 * $script:scale), [int]($words[$k].Top - 11 * $script:scale)) }
+        Start-Sleep -Seconds 1
+        Send-IconsMoved
+        Start-Sleep -Seconds 2
+        Save-Picture $name
+        Save-Without "$name-alone" @($title)
+        $script:collect = [Collections.Generic.List[object]]::new()
+        Write-Faces $name $words $name "$name-alone" -NoVerdict -EveryOne
+        $its = @($script:collect | ForEach-Object { $_.Read.Contrast } | Sort-Object)
+        if ($its.Count -ne 4) { throw "$($its.Count) of the 4 words were found in the picture" }
+        $middle = [Math]::Round(($its[1] + $its[2]) / 2, 2)
+        $line = "TEMP: $($its -join ', ') to 1 over a document at four places, the middle $middle (limit 4.5; 4.3 and 4.4 a named one, KD-599)"
+        if ($middle -lt 4.3) { Write-Wrong $line } else { Write-Host "  $line" }
+    } catch { Write-NotJudged "TEMP: $_ (KD-599)" }
+    finally { $script:collect = $null; Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
+}
 # KD-462, #548: what the round over icons leaves out. The words typed into a
 # note and a to-do over an icon's name have to read (the core chat,
 # 2026-12-27); a song that plays over documents for ten seconds; a widget
@@ -8433,6 +8471,7 @@ try {
         Test-WidgetBeside
     } elseif ($WidgetIcons) {
         Test-WidgetIcons
+        Test-TempPlaces
     } elseif ($IslandShape) {
         Test-IslandShape
     } elseif ($LoneDialog) {
