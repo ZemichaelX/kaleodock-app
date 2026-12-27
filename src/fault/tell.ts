@@ -20,7 +20,11 @@ function wordsOf(error: unknown): string {
 }
 
 export function tellFault(what: string, error: unknown): void {
-  const why = wordsOf(error);
+  tellWords(what, wordsOf(error));
+}
+
+/** The same with a reason that is ours to word. */
+export function tellWords(what: string, why: string): void {
   const key = `${what} ${why}`;
   const times = (told.get(key) ?? 0) + 1;
   told.set(key, times);
