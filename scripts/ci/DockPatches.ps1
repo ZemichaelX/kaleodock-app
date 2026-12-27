@@ -674,6 +674,7 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         Save-Band "$Case-a-before"
         $before = (Get-LoggedLook).Tone
         if ($before -eq $Tone) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the dock was $Tone already" }
+        $changedAt = Get-LogLength
         $clockwork = [Diagnostics.Stopwatch]::StartNew()
         & $Change
         while ((Get-LoggedLook).Tone -ne $Tone -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
@@ -683,6 +684,9 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         [void][KaleoCi.DesktopIcons]::Ink($(if ($Tone -eq 'Light') { 0x181410 } else { 0xFFF4EE }))
         Start-Sleep -Milliseconds 300
         Save-Band "$Case-b-after"
+        # What the app made of the change, line by line.
+        (Read-LogSince $changedAt) -split "`n" | Where-Object { $_ -match ' (tone|glass|scenes|wallpapers?): ' -and $_ -notmatch "behind the dock's texts" } |
+            Select-Object -First 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone on the new one, after $ms ms"
         $clock = Get-Clock
         Test-ClockAlone "$Case, after" (Get-Patches) $true $clock
