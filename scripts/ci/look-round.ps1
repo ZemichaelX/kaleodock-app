@@ -110,6 +110,10 @@ param(
     # sign-in, and Explorer restarts under it.
     [switch]$LateIcons,
     [switch]$WordPlaces,
+    # #548, widgets over icons without boxes: the field you type in, a song
+    # that plays, a drag and a tone picked by hand; and processor time.
+    [switch]$WidgetCases,
+    [switch]$WidgetCpu,
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
     [switch]$TenStarts,
@@ -2281,6 +2285,295 @@ function Test-WidgetIcons {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "WIDGET ICONS: $judged of $of widgets were judged; with a hard edge $($bad.edge), covered beside their texts $($bad.covered), an icon's name standing out behind a text $($bad.behind)."
+}
+# KD-462, #548: what the round over icons leaves out. The words typed into a
+# note and a to-do over an icon's name have to read (the core chat,
+# 2026-12-27); a song that plays over documents for ten seconds; a widget
+# dropped on icons, by picture (KD-583); and a tone picked by hand.
+function Test-WidgetCases {
+    $title = 'Kaleo Dock widgets'
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $judged = 0
+    $of = 0
+    $field = {
+        param([string]$Named)
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        $edit = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+        foreach ($one in [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $edit)) {
+            if ($one.Current.Name -ne $Named) { continue }
+            $r = $one.Current.BoundingRectangle
+            return [pscustomobject]@{ Name = "typed in '$Named'"; Kind = 'Text'; Left = [int]$r.Left; Top = [int]$r.Top; Right = [int]$r.Right; Bottom = [int]$r.Bottom }
+        }
+        throw "Windows is told of no field '$Named'"
+    }
+    $type = {
+        param([string]$Words)
+        foreach ($ch in $Words.ToUpperInvariant().ToCharArray()) { [KaleoCi.LookDesk]::Key([byte][char]$ch, $false); [KaleoCi.LookDesk]::Key([byte][char]$ch, $true); Start-Sleep -Milliseconds 40 }
+    }
+    $press = { param($Face) Send-Click ([int](($Face.Left + $Face.Right) / 2)) ([int](($Face.Top + $Face.Bottom) / 2)); Start-Sleep -Milliseconds 900 }
+    $behind = { param($Face, [string]$With, [string]$Without) [Math]::Round([KaleoCi.Bars]::Through((Get-Cut (Get-Whole $With) $wide $Face), (Get-Cut (Get-Whole $Without) $wide $Face)), 2) }
+    foreach ($wall in 'light', 'dark') {
+        $name = "widget-cases-$wall-typed"
+        Write-Host "::group::$name"
+        $of += 4
+        try {
+            [KaleoCi.Walls]::Set($script:own.$wall, 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            Set-StartSettings 'auto'
+            Set-Widgets @(
+                [pscustomobject]@{ id = 1; kind = 'quickNote'; size = 'M'; x = 150; y = 200 }
+                [pscustomobject]@{ id = 2; kind = 'todos'; size = 'M'; x = 590; y = 200 }
+            )
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            & $press (& $field 'Write a note')
+            & $type 'call the printer'
+            $add = Get-Faces $title | Where-Object { $_.Name -match 'Add a to-do|Add to-do|New to-do' } | Select-Object -First 1
+            if (-not $add) { throw 'the to-dos have no button to add one' }
+            & $press $add
+            & $press (& $field 'To do')
+            & $type 'buy a new lamp'
+            Send-PointerAside
+            Start-Sleep -Seconds 1
+            $fields = @((& $field 'Write a note'), (& $field 'To do'))
+            Save-Picture "$name-bare"
+            Save-Without "$name-bare-alone" @($title)
+            Switch-DeskIcons $true
+            $icons = Get-Icons
+            $count = [KaleoCi.LookDesk]::SetOut($icons, [int](60 * $script:scale), 0, 0, 19)
+            for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
+            # The note's first line lies at its field's top, the to-do's in the
+            # middle of its own.
+            $line = @(($fields[0].Top + [int](4 * $script:scale)), [int](($fields[1].Top + $fields[1].Bottom) / 2 - 9 * $script:scale))
+            foreach ($k in 0, 1) { [KaleoCi.LookDesk]::SetOne($icons, 5 + $k, [int]($fields[$k].Left + 14 * $script:scale), [int]($line[$k] - 52 * $script:scale)) }
+            Start-Sleep -Seconds 4
+            foreach ($step in 'there', 'typed-on') {
+                if ($step -eq 'typed-on') {
+                    # More words, while the name lies there.
+                    & $press (& $field 'Write a note')
+                    [KaleoCi.LookDesk]::Key(0x23, $false); [KaleoCi.LookDesk]::Key(0x23, $true)
+                    & $type ' today'
+                    & $press (& $field 'To do')
+                    [KaleoCi.LookDesk]::Key(0x23, $false); [KaleoCi.LookDesk]::Key(0x23, $true)
+                    & $type ' today'
+                    Send-PointerAside
+                    Start-Sleep -Milliseconds 1500
+                }
+                Save-Picture "$name-$step"
+                Save-Without "$name-$step-alone" @($title)
+                foreach ($one in $fields) {
+                    $lies = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut (Get-Whole "$name-$step-alone") $wide $one), (Get-Cut (Get-Whole "$name-bare-alone") $wide $one), 20), 1)
+                    if ($lies -lt 2) { Write-NotJudged "$name-$step, $($one.Name): no icon's name lies behind it ($lies % of its place)"; continue }
+                    $stands = & $behind $one "$name-$step" "$name-$step-alone"
+                    $said = "TYPED $name-$step, $($one.Name): what lies behind stands out by $stands (at most 1.3, KD-462), it fills $lies % of the field"
+                    if ($stands -gt 1.3) { Write-Wrong $said } else { Write-Host "  $said" }
+                    $judged++
+                }
+                Write-Faces "$name-$step, its fields" $fields "$name-$step" "$name-$step-alone" -EveryOne
+                Write-Faces "$name-$step, all" @(Get-Faces $title) "$name-$step" "$name-$step-alone"
+            }
+        } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
+
+        $name = "widget-cases-$wall-song"
+        Write-Host "::group::$name"
+        $of += 6
+        try {
+            Switch-DeskIcons $true
+            [void](Set-IconsOut)
+            Set-StartSettings 'auto'
+            Set-Widgets @([pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 480; y = 180 })
+            Start-LookDock
+            Send-PointerAside
+            Start-Sleep -Seconds 8
+            $dip = $WidgetDips['M']
+            $place = [Drawing.Rectangle]::new([int](480 * $script:scale), [int](180 * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
+            $faces = @(Get-Faces $title)
+            $since = [Diagnostics.Stopwatch]::StartNew()
+            foreach ($n in 0..5) {
+                while ($since.ElapsedMilliseconds -lt 2000 * $n) { Start-Sleep -Milliseconds 50 }
+                Save-Picture "$name-$($n * 2)-s"
+            }
+            Save-Without "$name-alone" @($title)
+            Switch-DeskIcons $false
+            Start-Sleep -Seconds 3
+            foreach ($n in 0..2) { Save-Picture "$name-bare-$n"; Start-Sleep -Milliseconds 1100 }
+            Save-Without "$name-bare-alone" @($title)
+            $bare = [byte[][]]@(foreach ($n in 0..2) { , (Get-Bytes "$name-bare-$n" $place) })
+            foreach ($n in 0..5) {
+                $its = "$name-$($n * 2)-s"
+                try {
+                    $later = "$name-$($(if ($n -lt 5) { $n + 1 } else { 4 }) * 2)-s"
+                    $is = Get-Shape (Get-Bytes $its $place) (Get-Bytes "$name-alone" $place) $bare (Get-Bytes "$name-bare-alone" $place) $place ([int](28 * $script:scale)) (Get-Bytes $later $place)
+                    $said = "SONG ${its}: $($is.Edge) pixels on a hard edge$($is.At) (at most 12, KD-462), $($is.Covered) % beside its texts covered, $($is.Says)"
+                    if ($is.Edge -gt 12) { Write-Wrong $said } else { Write-Host "  $said" }
+                    $judged++
+                } catch { Write-NotJudged "${its}: $_ (KD-462)" }
+                Write-Faces $its $faces $its "$name-alone"
+            }
+        } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+
+        $name = "widget-cases-$wall-drop"
+        Write-Host "::group::$name"
+        try {
+            Switch-DeskIcons $true
+            [void](Set-IconsOut)
+            Set-StartSettings 'auto'
+            # Right of the last icons, dropped among them.
+            Set-Widgets @([pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 1150; y = 480 })
+            Start-LookDock
+            Send-PointerAside
+            Start-Sleep -Seconds 6
+            $from = @([int](1159 * $script:scale), [int](489 * $script:scale))
+            Send-PointerTo $from[0] $from[1]
+            Start-Sleep -Milliseconds 500
+            [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            foreach ($n in 1..24) {
+                Send-PointerTo ([int]($from[0] - 640 * $script:scale * $n / 24)) ([int]($from[1] - 280 * $script:scale * $n / 24))
+                Start-Sleep -Milliseconds 40
+                if ($n -eq 16) { Save-Picture "$name-on-its-way" }
+            }
+            Start-Sleep -Milliseconds 200
+            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            $since = [Diagnostics.Stopwatch]::StartNew()
+            $shots = @()
+            foreach ($n in 0..9) {
+                $at = $since.ElapsedMilliseconds
+                Save-Picture "$name-$n"
+                $shots += [pscustomobject]@{ Name = "$name-$n"; Ms = $at }
+                if ($n -ge 6) { Start-Sleep -Milliseconds 400 }
+            }
+            Send-PointerAside
+            Start-Sleep -Seconds 1
+            $faces = @(Get-Faces $title)
+            Save-Picture "$name-still"
+            Save-Without "$name-alone" @($title)
+            $away = Get-Whole "$name-alone"
+            $texts = @($faces | Where-Object Kind -eq 'Text')
+            $lows = foreach ($shot in $shots) {
+                $there = Get-Whole $shot.Name
+                $low = $null
+                foreach ($one in $texts) {
+                    $lines = @([KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top))
+                    $is = if ($lines.Count) { ($lines | ForEach-Object { $_[9] } | Measure-Object -Minimum).Minimum } else { 0 }
+                    if ($null -eq $low -or $is -lt $low) { $low = $is }
+                }
+                "$($shot.Ms) ms: $([Math]::Round($low, 1))"
+            }
+            Write-Host "  DROPPED ${name}: the lowest text at its new place, by time since it was let go (a picture and no verdict, KD-583): $($lows -join ', ')"
+            Write-Faces "$name-still" $faces "$name-still" "$name-alone"
+        } catch { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+
+        # Light picked over the dark wallpaper and Dark over the light one: its
+        # crisp panels (KD-484) over icons.
+        $tone = if ($wall -eq 'light') { 'dark' } else { 'light' }
+        $name = "widget-cases-$wall-picked-$tone"
+        Write-Host "::group::$name"
+        $of += 8
+        try {
+            Set-StartSettings $tone
+            $kinds = 'clock', 'nowPlaying', 'memory', 'focus', 'timer', 'todos', 'month', 'date'
+            Set-Widgets (0..7 | ForEach-Object { [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = 'M'; x = 24 + 360 * ($_ % 4); y = 90 + 190 * [int][Math]::Floor($_ / 4) } })
+            Start-LookDock
+            Send-PointerAside
+            Start-Sleep -Seconds 8
+            $faces = @(Get-Faces $title)
+            Save-Picture $name
+            Save-Without "$name-alone" @($title)
+            foreach ($item in (Read-Settings).widgets.items) {
+                $its = @($faces | Where-Object { $_.Left -ge $item.x * $script:scale - 2 -and $_.Top -ge $item.y * $script:scale - 2 -and $_.Right -le ($item.x + $WidgetDips['M'][0]) * $script:scale + 2 -and $_.Bottom -le ($item.y + $WidgetDips['M'][1]) * $script:scale + 2 })
+                if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
+                $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = & $behind $_ $name "$name-alone" } } | Sort-Object Stands -Descending)
+                $said = "PICKED $name, $($item.kind): behind its texts at most $(if ($loud.Count) { "$($loud[0].Stands) at '$($loud[0].Name)'" } else { 'nothing' }) stands out (1.3, KD-462)"
+                if ($loud.Count -and $loud[0].Stands -gt 1.3) { Write-Wrong $said } else { Write-Host "  $said" }
+                Write-Faces "$name, $($item.kind)" $its $name "$name-alone"
+                $judged++
+            }
+        } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "WIDGET CASES: $judged of $of were judged: typed words, a song for ten seconds and eight widgets in a picked tone, over icons on both wallpapers."
+}
+# What a playing song and a running timer cost over icons and beside none: all
+# of Kaleo's processes with the web view's, five minutes each, in turns on one
+# machine. As Task Manager counts it, a share of all cores; the budget is 1 %.
+# This machine has no graphics card, so its web view draws on the processor.
+function Test-WidgetCpu([int]$Seconds = 300) {
+    . "$PSScriptRoot\Memory.ps1"
+    $title = 'Kaleo Dock widgets'
+    $cores = [Environment]::ProcessorCount
+    $rows = @()
+    $script:state = 'widget-cpu'
+    Write-Host '::group::widget-cpu'
+    try {
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Switch-DeskIcons $true
+        Set-StartSettings 'auto'
+        Set-Widgets @(
+            [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 480; y = 180 }
+            [pscustomobject]@{ id = 2; kind = 'timer'; size = 'L'; x = 840; y = 180 }
+        )
+        Start-LookDock
+        Send-PointerAside
+        Start-Sleep -Seconds 20
+        $press = {
+            param([string]$Named)
+            $one = Get-Faces $title | Where-Object Name -eq $Named | Sort-Object Left | Select-Object -Last 1
+            if (-not $one) { throw "the timer has no button '$Named'" }
+            Send-Click ([int](($one.Left + $one.Right) / 2)) ([int](($one.Top + $one.Bottom) / 2))
+            Start-Sleep -Milliseconds 700
+        }
+        foreach ($turn in 1, 2) {
+            foreach ($icons in $true, $false) {
+                $said = "$(if ($icons) { 'over icons' } else { 'no icons' }), $turn"
+                try {
+                    Switch-DeskIcons $icons
+                    # Five minutes and four more: it does not ring in between.
+                    if (Get-Faces $title | Where-Object Name -eq 'Pause' | Where-Object Left -ge (840 * $script:scale)) { & $press 'Reset' }
+                    if (-not (Get-Faces $title | Where-Object Name -eq 'Pause' | Where-Object Left -ge (840 * $script:scale))) { & $press 'Start' }
+                    foreach ($n in 1..4) { & $press '+1 min' }
+                    Send-PointerAside
+                    Start-Sleep -Seconds 15
+                    $slug = $said -replace '[ ,]+', '-'
+                    Save-Picture "widget-cpu-$slug"
+                    $tree = @(Get-DockProcessTree $script:run.Process.Id)
+                    $spent = { $all = @{}; foreach ($p in $tree) { $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($proc) { $all[[int]$p.ProcessId] = $proc.TotalProcessorTime.TotalMilliseconds } }; $all }
+                    $before = & $spent
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    Start-Sleep -Seconds $Seconds
+                    $after = & $spent
+                    $ms = $watch.Elapsed.TotalMilliseconds
+                    Save-Picture "widget-cpu-$slug-end"
+                    $used = 0.0
+                    $by = @{}
+                    foreach ($p in $tree) {
+                        $id = [int]$p.ProcessId
+                        if (-not $after.ContainsKey($id)) { throw "a process of Kaleo's, $($p.Name), ended in between" }
+                        $of = $after[$id] - $before[$id]
+                        $used += $of
+                        $kind = if ("$($p.CommandLine)" -match '--type=([\w-]+)') { $Matches[1] } else { $p.Name -replace '\.exe$' }
+                        $by[$kind] = [double]$by[$kind] + $of
+                    }
+                    $row = [pscustomobject]@{ Said = $said; Icons = $icons; Share = 100 * $used / $ms / $cores; Minute = $used / ($ms / 60000) }
+                    $rows += $row
+                    $line = "CPU ${said}: $([Math]::Round($row.Share, 2)) % of all $cores cores (budget 1), $([int]$row.Minute) ms of processor time a minute, over $([int]($ms / 1000)) s: $(($by.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key) $([int]($_.Value / ($ms / 60000)))" }) -join ', ')"
+                    if ($row.Share -ge 1) { Write-Wrong $line } else { Write-Host "  $line" }
+                } catch { Write-NotJudged "CPU ${said}: $_" }
+            }
+        }
+        $mean = { param($With) $its = @($rows | Where-Object Icons -eq $With); if ($its.Count) { ($its | Measure-Object Minute -Average).Average } else { [double]::NaN } }
+        Write-Host "WIDGET CPU: $($rows.Count) of 4 were measured; over icons $([Math]::Round((& $mean $true), 0)) ms a minute, without icons $([Math]::Round((& $mean $false), 0))."
+    } catch { Write-NotJudged "WIDGET CPU: $_" }
+    finally {
+        Reset-Dock
+        try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+        Write-Host '::endgroup::'
+    }
 }
 function Test-LoneDialog {
     $script:state = 'lone-dialog'
@@ -5782,7 +6075,7 @@ function Test-AutoClear {
                         continue
                     }
                     $grown = @('guard', 'help', 'covers', 'moves' | Where-Object { $old[$_] -ge 0 -and $is[$_] - $old[$_] -gt 2 })
-                    if ($grown.Count) { $more += $name; Write-Wrong "$line; more $($grown -join ', ') than 2 points" } else { Write-Host "  $line" }
+                    if ($grown.Count) { $more += $name; Write-Wrong "$line; more $($grown -join ', ') than 2 points$(if ($name -eq 'dark-window/island') { ' (KD-557, agreed: a window''s edge lies behind the pill)' })" } else { Write-Host "  $line" }
                 } catch { Write-NotJudged "AUTO CLEAR ${name}: $_"; Send-Escape; Send-PointerAside }
             }
         } catch { Write-NotJudged "${on}: $_" }
@@ -7307,6 +7600,10 @@ try {
         Test-LateIcons
     } elseif ($WordPlaces) {
         Test-WordPlaces
+    } elseif ($WidgetCases) {
+        Test-WidgetCases
+    } elseif ($WidgetCpu) {
+        Test-WidgetCpu
     } elseif ($BarChange) {
         Test-NeverStarts
         Test-StartLabel
