@@ -52,6 +52,8 @@ namespace KaleoCi
             public bool Blank;
             /// <summary>At half size, top row first, 4 bytes a pixel; null when it is the one before.</summary>
             public byte[] Pixels;
+            /// <summary>The same at full size, when the camera was asked to keep it.</summary>
+            public byte[] Whole;
         }
 
         public sealed class Camera : IDisposable
@@ -61,13 +63,18 @@ namespace KaleoCi
             readonly Stopwatch clock = Stopwatch.StartNew();
             readonly List<Shot> shots = new List<Shot>();
             readonly Thread thread;
+            readonly bool keepsWhole;
             volatile bool stop;
             byte[] last;
             public int Width { get { return grabber.Width / 2; } }
             public int Height { get { return grabber.Height / 2; } }
 
-            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle)
+            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle) : this(x, y, width, height, panelTitle, dockTitle, false) { }
+
+            // whole: keeps each new picture at full size too, for small letters.
+            public Camera(int x, int y, int width, int height, string panelTitle, string dockTitle, bool whole)
             {
+                keepsWhole = whole;
                 grabber = new Frames.Grabber(x, y, width, height);
                 panel = panelTitle; dock = dockTitle;
                 thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
@@ -80,9 +87,10 @@ namespace KaleoCi
                 {
                     double from = clock.Elapsed.TotalMilliseconds;
                     var shot = new Shot { At = from, Panel = Of(panel), Dock = Of(dock) };
-                    byte[] half = Half(grabber.Grab(), grabber.Width, grabber.Height);
+                    byte[] full = grabber.Grab();
+                    byte[] half = Half(full, grabber.Width, grabber.Height);
                     shot.Blank = OneColour(half);
-                    if (last == null || Differs(last, half)) { shot.Pixels = half; last = half; }
+                    if (last == null || Differs(last, half)) { shot.Pixels = half; last = half; if (keepsWhole) shot.Whole = full; }
                     lock (shots) shots.Add(shot);
                     double left = 50 - (clock.Elapsed.TotalMilliseconds - from);
                     if (left > 1) Thread.Sleep((int)left);

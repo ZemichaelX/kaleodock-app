@@ -1978,10 +1978,10 @@ function Save-WithoutDock([string]$Name) {
 # one of them does not read, in whichever ink.
 function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [string]$Number, [scriptblock]$Note = { '' }, [switch]$Twice) {
     $reads = @(Get-Reads $Texts { param($there, $part) , (Get-Bytes $(if ($there) { $With } else { $Without }) $part) })
-    # Get-Reads counts the letters' soft edges as ink, and next to a wallpaper
-    # as light as the ink (Dark on Chill) it finds none or the wrong one. So
-    # the lines' own colour is a second number, and where only that one is
-    # enough, the sign is NOT JUDGED with both: the picture decides.
+    # Get-Reads judges, the letters as they are drawn with their soft edges
+    # (KD Tester, 2026-12-27). The lines' own colour stands beside it as a
+    # help. Where the first says about 1 for a sign that the second can see, it
+    # found no ink, and the sign is NOT JUDGED with both: the picture decides.
     $apart = @()
     if ($Twice) {
         $second = @{}
@@ -1990,11 +1990,12 @@ function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [st
             $by = @([KaleoCi.Bars]::Lines((Get-Bytes $With $part), (Get-Bytes $Without $part), $part.Width, $part.Height) | ForEach-Object { $_[3] } | Sort-Object -Descending:($one.Limit -eq 3))
             $second[$one.Name] = if ($by.Count) { [Math]::Round($by[0], 1) } else { 1.0 }
         }
-        $apart = @($reads | Where-Object { $_.Contrast -lt $_.Limit -and $second[$_.Name] -ge $_.Limit })
+        $apart = @($reads | Where-Object { $_.Contrast -le 1.3 -and $second[$_.Name] -ge $_.Limit })
+        Write-Host "    by the letters' own colour: $(($reads | ForEach-Object { "$($_.Name) $($second[$_.Name])" }) -join ', ')"
     }
     $said = @($reads | ForEach-Object { $one = $_; "$($one.Name) $($one.Contrast)$(& $Note ($Texts | Where-Object Name -eq $one.Name).Part)" }) -join ', '
     $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit -and $_ -notin $apart } | ForEach-Object Name)
-    if ($apart.Count) { Write-NotJudged "READS ${Name}: two measures say two things, with the letters' soft edges and by their own colour: $(($apart | ForEach-Object { "$($_.Name) $($_.Contrast) and $($second[$_.Name])" }) -join ', ') to 1 (limit 4.5, signs 3, $Number)" }
+    if ($apart.Count) { Write-NotJudged "READS ${Name}: no ink found in a sign that is there: $(($apart | ForEach-Object { "$($_.Name) $($_.Contrast) and $($second[$_.Name])" }) -join ', ') to 1 (limit 4.5, signs 3, $Number)" }
     if ($faint.Count) { Write-Wrong "READS ${Name}: $($faint -join ', ') $(if ($faint.Count -eq 1) { 'does' } else { 'do' }) not read; $said to 1 (limit 4.5, signs 3, $Number)" }
     elseif (-not $apart.Count) { Write-Host "  READS ${Name}: $said to 1 (limit 4.5, signs 3)" }
 }
@@ -2467,12 +2468,13 @@ function Test-NeverSettings {
 function Get-FilmFrames($Film, [string]$Of) {
     $before = $null
     $pixels = $null
+    $whole = $null
     $first = -1
     $frames = [Collections.Generic.List[object]]::new()
     foreach ($shot in $Film.Cut()) {
         if ($first -lt 0 -and $shot.$Of.Seen) { $first = $shot.At; $before = $pixels }
-        if ($shot.Pixels) { $pixels = $shot.Pixels }
-        if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; New = [bool]$shot.Pixels }) }
+        if ($shot.Pixels) { $pixels = $shot.Pixels; $whole = $shot.Whole }
+        if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; Whole = $whole; New = [bool]$shot.Pixels }) }
     }
     if (-not $before) { throw "no picture from before the $($Of.ToLowerInvariant())" }
     if ($frames.Count -lt 15) { throw "only $($frames.Count) frames have the $($Of.ToLowerInvariant())" }
@@ -2494,6 +2496,72 @@ function Get-LetterCuts($Pixels, [int]$Wide, $Before, $Last, $Cuts) {
 # KD-515 and KD-527: the very first start after an install and the very first
 # Edit dock, on a machine that never ran Kaleo, both filmed, and each once
 # more. A buyer sees these two before anything else.
+# From when to when Windows' bar and the dock are both drawn at a start: the
+# first by the corner left of the dock, the second by Start's own place.
+# Gives the ms of the first frame without Windows' bar.
+function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep, $Glass, [int]$Top) {
+    $corner = @{ Left = 2; Right = [int]($Glass.Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
+    $start = Get-DockPoint '^Start$'
+    $x = [int]($start[0] / 2)
+    $y = [int](($start[1] - $Top) / 2)
+    $half = [int](8 * $script:scale)
+    $its = @{ Left = $x - $half; Right = $x + $half; Top = $y - $half; Bottom = $y + $half }
+    $last = $Frames[$Frames.Count - 1].Pixels
+    if ([KaleoCi.Bars]::Unlike((Get-Cut $Before $Wide $corner), (Get-Cut $last $Wide $corner)) -lt 50) {
+        Write-NotJudged "BOTH BARS ${Name}: Windows' bar can't be told from what lies behind it here (KD-532)"
+        return 0
+    }
+    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 })
+    $both = @($bar | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $its), (Get-Cut $Before $Wide $its)) -ge 8 })
+    $gone = if ($bar.Count) { ($Frames | Where-Object { $_.Ms -gt $bar[$bar.Count - 1].Ms } | Select-Object -First 1).Ms } else { 0 }
+    if (-not $both.Count) { Write-Host "  BOTH BARS ${Name}: never at once" }
+    else {
+        $long = $gone - $both[0].Ms
+        $line = "BOTH BARS ${Name}: both drawn from $($both[0].Ms) to $gone ms after the dock's first frame, $long ms"
+        if ($long -gt 105) { Write-Wrong "$line (at most 105, KD-532)" } else { Write-Host "  $line" }
+    }
+    $gone
+}
+# The dock's texts in every frame from the one without Windows' bar on, at full
+# size: under the limit is red, not there at all after 300 ms too.
+function Write-StartTexts([string]$Name, $Frames, [int]$Gone, $Texts, [string]$Without, [int]$Wide, [int]$Top) {
+    $bare = Get-Whole $Without
+    $slice = {
+        param($Pixels, $Part, [int]$Off)
+        $bytes = [byte[]]::new($Part.Width * $Part.Height * 4)
+        for ($y = 0; $y -lt $Part.Height; $y++) { [Array]::Copy($Pixels, (($Part.Top - $Off + $y) * $Wide + $Part.Left) * 4, $bytes, $y * $Part.Width * 4, $Part.Width * 4) }
+        , $bytes
+    }
+    $faint = @{}
+    $away = @{}
+    $seen = 0
+    $line = @()
+    $from = @($Frames | Where-Object { $_.Ms -ge $Gone -and $_.Ms -le $Gone + 3000 })
+    foreach ($frame in $from) {
+        if (-not $frame.New -and $frame -ne $from[0]) { continue }
+        $seen++
+        $until = ($from | Where-Object { $_.New -and $_.Ms -gt $frame.Ms } | Select-Object -First 1).Ms
+        if (-not $until) { $until = $from[$from.Count - 1].Ms }
+        $lows = @()
+        foreach ($one in Get-Reads $Texts { param($there, $part) if ($there) { , (& $slice $frame.Whole $part $Top) } else { , (& $slice $bare $part 0) } }) {
+            if ($one.Contrast -ge $one.Limit) { continue }
+            $part = ($Texts | Where-Object Name -eq $one.Name | Select-Object -First 1).Part
+            $drawn = [KaleoCi.Bars]::Unlike((& $slice $frame.Whole $part $Top), (& $slice $bare $part 0)) -ge 2
+            $kept = if ($drawn) { $faint } else { $away }
+            if (-not $kept.ContainsKey($one.Name)) { $kept[$one.Name] = [pscustomobject]@{ From = $frame.Ms; To = 0; Low = 99.0 } }
+            $kept[$one.Name].To = $until
+            $kept[$one.Name].Low = [Math]::Min($kept[$one.Name].Low, $one.Contrast)
+            $lows += "$($one.Name) $(if ($drawn) { $one.Contrast } else { 'not there' })"
+        }
+        $line += "$($frame.Ms): $(if ($lows.Count) { $lows -join ', ' } else { 'all read' })"
+    }
+    if (-not $seen) { Write-NotJudged "START TEXTS ${Name}: no picture after Windows' bar had gone (KD-525)"; return }
+    Write-Host "    texts by ms: $($line -join '; ')"
+    $long = @($away.Keys | Where-Object { $away[$_].To - $Gone -gt 300 })
+    $red = @($faint.Keys | Sort-Object | ForEach-Object { "$_ $($faint[$_].Low) from $($faint[$_].From) to $($faint[$_].To) ms" }) + @($long | Sort-Object | ForEach-Object { "$_ not there until $($away[$_].To) ms" })
+    if ($red.Count) { Write-Wrong "START TEXTS ${Name}, Windows' bar gone at $Gone ms: $($red -join ', ') (limit 4.5, signs 3, KD-525)" }
+    else { Write-Host "  START TEXTS ${Name}: all $($Texts.Count) read in all $seen pictures from Windows' bar gone at $Gone ms on" }
+}
 function Test-FirstStart {
     $script:state = 'first-start'
     $script:step = 0
@@ -2507,7 +2575,7 @@ function Test-FirstStart {
             $film = $null
             try {
                 Send-PointerAside
-                $film = [KaleoCi.Film+Camera]::new(0, $top, $screen[0], $high, 'no panel here', 'Kaleo Dock')
+                $film = [KaleoCi.Film+Camera]::new(0, $top, $screen[0], $high, 'no panel here', 'Kaleo Dock', $true)
                 Start-Sleep -Milliseconds 300
                 $clicked = [Diagnostics.Stopwatch]::StartNew()
                 $process = Start-Dock $script:Dock
@@ -2523,12 +2591,9 @@ function Test-FirstStart {
                 $counts = foreach ($frame in $is.Frames | Where-Object { $_.New -and $_.Ms -le 4000 }) { [pscustomobject]@{ Ms = $frame.Ms; Letters = @(Get-LetterCuts $frame.Pixels $film.Width $is.Before $last $cuts).Count } }
                 $with = @($counts | Where-Object Letters)
                 Write-Host "    letters by ms: $(($counts | ForEach-Object { "$($_.Ms):$($_.Letters)" }) -join ' ')"
-                # The clock's ink can turn late: a number, the limit is KD Tester's.
-                $clock = (Get-DockTexts | Where-Object Name -eq 'time' | Select-Object -First 1).Part
-                $its = @{ Left = [int]($clock.Left / 2); Right = [int]($clock.Right / 2); Top = [int](($clock.Top - $top) / 2); Bottom = [int](($clock.Bottom - $top) / 2) }
-                $settled = Get-Cut $last $film.Width $its
-                $off = $is.Frames | Where-Object { $_.Ms -le 4000 -and [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $film.Width $its), $settled) -ge 8 } | Select-Object -Last 1
-                Write-Host "    to look at: the clock is not yet as it stays until $(if ($off) { $off.Ms } else { 0 }) ms after the dock's first frame"
+                Save-WithoutDock "first-start-$start-without"
+                $gone = Write-BothBars "first-start-$start" $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
+                Write-StartTexts "first-start-$start" $is.Frames $gone @(Get-DockLines) "first-start-$start-without" $screen[0] $top
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
             } catch { Write-NotJudged "first start ${start}: $_ (KD-527)" }

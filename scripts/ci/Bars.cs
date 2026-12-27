@@ -191,6 +191,21 @@ namespace KaleoCi
                 own[n] = like(now) && (dimmed || more >= 90);
                 if (own[n]) ink.Add(light(n));
             }
+            // Light ink next to a wallpaper that is nearly as light (Dark on
+            // Chill), or dark next to one nearly as dark, is hardly lighter
+            // than what was there: then it is what stands off its own ground.
+            if (100.0 * ink.Count / own.Length < 2)
+            {
+                int[] ground = Ground(picture);
+                int middle = (ground[0] + ground[1] + ground[2]) / 3;
+                for (int n = 0; n < own.Length; n++)
+                {
+                    int now = at(picture, n), more = lightInk ? now - at(away, n) : at(away, n) - now, off = lightInk ? now - middle : middle - now;
+                    if (own[n] || !like(now) || more < 40 || off < 80) continue;
+                    own[n] = true;
+                    ink.Add(light(n));
+                }
+            }
             double share = 100.0 * ink.Count / own.Length;
             var around = new System.Collections.Generic.List<double>();
             for (int y = 0; y < height; y++)
