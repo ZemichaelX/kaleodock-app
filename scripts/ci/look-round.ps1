@@ -116,6 +116,8 @@ param(
     [switch]$IslandShape,
     # KD-462: the same for every widget in S, M and L.
     [switch]$WidgetIcons,
+    # KD-485, 501, 502, 496 and 497, each in the state that had the fault.
+    [switch]$Mended,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -1628,6 +1630,192 @@ function Test-IslandShape {
     [void](Set-IconsOut)
     Write-Host "ISLAND SHAPE: $judged of $cells cells were judged."
 }
+# Every text of a surface as Write-Faces reads it, and what lies behind each
+# of them: a word there may stand out at most 1.3 to 1. A tile that waits is
+# switched off for Windows, but its words are read all the same: 4.5.
+function Write-Mended([string]$Name, $Faces, [string]$Number, [switch]$Behind) {
+    foreach ($one in $Faces) { if ($one.Name -match '^Do not disturb|Waiting for Windows') { $one.Off = $false } }
+    Write-Faces "$Name ($Number)" $Faces $Name "$Name-without" -EveryOne
+    if (-not $Behind) { return }
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $there = Get-Whole $Name
+    $away = Get-Whole "$Name-without"
+    $all = @($Faces | Where-Object Kind -eq 'Text' | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } })
+    $line = "MENDED ${Name}: what stands out behind $(($all | ForEach-Object { "'$($_.Name)' $($_.Stands)" }) -join ', ') to 1 (at most 1.3, $Number)"
+    if (@($all | Where-Object Stands -gt 1.3).Count) { Write-Wrong $line } else { Write-Host "  $line" }
+}
+# Five mends that no picture from Windows had shown, each over a light and a
+# dark wallpaper on Auto: the Do not disturb tile that waits for Windows in
+# the Island (KD-485) and in Control Center (KD-501), the old song's words
+# after Next (KD-502), the closed Island over a dialog and a small floating
+# window (KD-496), and a widget's texts under the Island (KD-497).
+function Test-Mended {
+    $island = 'Kaleo Dock Island'
+    $judged = [Collections.Generic.List[string]]::new()
+    $due = 0
+    $stall = Join-Path $env:TEMP 'kaleo-quiet-stall.txt'
+    foreach ($wall in 'light', 'dark') {
+        $script:state = "mended-$wall"
+        Write-Host "::group::$script:state"
+        [KaleoCi.Walls]::Set($script:own.$wall, 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Switch-DeskIcons $false
+        # Windows' Do not disturb doesn't answer from the start on, as
+        # quiet.ps1 has it: both tiles wait.
+        $due += 2
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            Set-Content -Path $stall -Value ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 100000) -NoNewline
+            $env:KALEO_CI_QUIET_STALL = $stall
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            foreach ($one in @('KD-485', 'island', $island, { Open-Island }), @('KD-501', 'control', 'Kaleo Dock Control Center', { $at = Get-DockPoint '^(Ethernet|Wi-Fi|Internet)'; Send-Click $at[0] $at[1]; Send-PointerAside; Start-Sleep -Milliseconds 1500 })) {
+                $number, $kind, $title, $open = $one
+                $name = "$script:state-waiting-$kind"
+                try {
+                    & $open
+                    $faces = @(Get-Faces $title)
+                    $tile = $faces | Where-Object Name -match 'Waiting for Windows' | Select-Object -First 1
+                    if (-not $tile) { throw "nothing in it waits for Windows: $(($faces | ForEach-Object Name) -join ' | ')" }
+                    # Control Center tells of the tile as one button, 160 by
+                    # 52: its sign, its name and the line under it.
+                    if ($kind -eq 'control') {
+                        $left = ($tile.Left + $tile.Right) / 2 - 80 * $script:scale
+                        $top = ($tile.Top + $tile.Bottom) / 2 - 26 * $script:scale
+                        $faces = foreach ($part in @('its sign', 'Button', 10, 14, 38, 38), @('Do not disturb', 'Text', 40, 7, 150, 26), @('Waiting for Windows', 'Text', 40, 27, 150, 45)) {
+                            [pscustomobject]@{ Name = $part[0]; Kind = $part[1]; Off = $false; Left = [int]($left + $part[2] * $script:scale); Top = [int]($top + $part[3] * $script:scale); Right = [int]($left + $part[4] * $script:scale); Bottom = [int]($top + $part[5] * $script:scale) }
+                        }
+                    }
+                    Save-Picture $name
+                    # The sign breathes, 1.6 s each way: the words may not.
+                    Start-Sleep -Milliseconds 900
+                    Save-Picture "$name-later"
+                    Save-Without "$name-without" @($title)
+                    Write-Mended $name $faces $number
+                    Copy-Item (Join-Path $OutDir "$name-without.png") (Join-Path $OutDir "$name-later-without.png") -Force
+                    Write-Mended "$name-later" @($faces | Where-Object Name -match 'its sign|Do not disturb|Waiting for Windows') $number
+                    $judged.Add("$number $wall")
+                } catch { Write-NotJudged "${name}: $_ ($number)" }
+                Send-Escape
+                Send-PointerAside
+                Start-Sleep -Milliseconds 1200
+            }
+        } catch { Write-NotJudged "$script:state, the waiting tile: $_ (KD-485, KD-501)" }
+        finally { Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue; Reset-Dock; Remove-Item $stall -ErrorAction SilentlyContinue }
+        # Next is taken by the player and nothing changes: the old song stands
+        # there on its way out for four seconds.
+        $due += 2
+        try {
+            Set-StartSettings 'auto'
+            $dip = $WidgetDips['M']
+            Edit-Settings {
+                param($settings)
+                $settings.dock.hide = 'never'
+                $settings.widgets.items = @(
+                    [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = 120; y = 240 }
+                    [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'S'; x = 120 + $dip[0] + 16; y = 240 }
+                )
+                $settings.widgets.dock = @(1)
+            }
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            $script:player.StandardInput.WriteLine('next never')
+            $script:player.StandardInput.Flush()
+            foreach ($kind in 'closed', 'hovered') {
+                $name = "$script:state-next-$kind"
+                try {
+                    if ($kind -eq 'hovered') { Open-IslandHover } else { Send-PointerAside; Start-Sleep -Seconds 1 }
+                    Save-Picture "$name-before"
+                    $faces = @(Get-Faces $island) + @(Get-Faces 'Kaleo Dock widgets') | Where-Object Name -match '^Kaleo (song|artist) \d+$'
+                    $dock = @(Get-DockLines | Where-Object Name -in 'song', 'artist')
+                    if (@($faces).Count -lt 6 -or $dock.Count -ne 2) { throw "only $(@($faces).Count) of 6 texts of the song in the Island and the widgets, and $($dock.Count) of 2 in the dock" }
+                    $button = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')).FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new(
+                            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Next'),
+                            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+                    if (-not $button) { throw 'the widget has no Next button' }
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    Start-Sleep -Milliseconds 700
+                    Save-Picture $name
+                    $took = $watch.ElapsedMilliseconds
+                    Write-Host "  ${name}: its picture was done $took ms after Next, the player says: $((Read-FileFrom (Join-Path $desk 'player.txt') 0) -split "`n" | Where-Object { $_ -match 'pressed' } | Select-Object -Last 1)"
+                    if ($took -gt 3600) { throw "its picture was done only $took ms after Next" }
+                    Save-Without "$name-without" @($island, 'Kaleo Dock widgets', 'Kaleo Dock')
+                    # On its way out the title is quieter than before: a
+                    # picture that shows no difference has not caught it.
+                    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+                    $before = Get-Whole "$name-before"
+                    $now = Get-Whole $name
+                    $same = @($faces | Where-Object Name -match 'song' | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $now $wide $_), (Get-Cut $before $wide $_)) -lt 0.5 })
+                    Write-Host "    the titles against before Next: $((@($faces | Where-Object Name -match 'song') | ForEach-Object { [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $now $wide $_), (Get-Cut $before $wide $_)), 2) }) -join ', ')"
+                    if ($same.Count -eq 3) { throw 'no title looks any other than before Next' }
+                    Write-Mended $name $faces 'KD-502'
+                    Write-Reads "$name, the dock's tile" $dock $name "$name-without" 'KD-502' -Twice
+                    $judged.Add("KD-502 $wall $kind")
+                } catch { Write-NotJudged "${name}: $_ (KD-502)" }
+                Send-PointerAside
+                Start-Sleep -Seconds 5
+            }
+        } catch { Write-NotJudged "$script:state, after Next: $_ (KD-502)" }
+        finally { $script:player.StandardInput.WriteLine('next 0'); $script:player.StandardInput.Flush(); Reset-Dock }
+        # A dialog and a small window without a frame, full of words, in the
+        # wallpaper's other tone, under the closed Island.
+        $due += 2
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            $colour, $ink = if ($wall -eq 'light') { '#1E1E1E', '#F0F0F0' } else { '#F6F6F6', '#1A1A1A' }
+            foreach ($kind in 'dialog', 'floating') {
+                $name = "$script:state-over-$kind"
+                $wording = "Fieldnote, a $kind"
+                $box = if ($kind -eq 'dialog') { '700,0,520,230' } else { '790,8,340,200' }
+                try {
+                    $before = Get-IslandSaid
+                    Open-Words $colour $ink $wording @('-Kind', $kind, '-Box', $box)
+                    [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $wording), 5)
+                    Send-PointerAside
+                    Start-Sleep -Seconds 2
+                    Save-Picture $name
+                    Save-Without "$name-without" @($island)
+                    Write-Host "    the Island's look before it: $before; over it: $(Get-IslandSaid)"
+                    Write-Mended $name @(Get-Faces $island) 'KD-496' -Behind
+                    $judged.Add("KD-496 $wall $kind")
+                } catch { Write-NotJudged "${name}: $_ (KD-496)" }
+                Close-Words
+                Start-Sleep -Seconds 2
+                Save-Picture "$name-gone"
+            }
+        } catch { Write-NotJudged "$script:state, over a small window: $_ (KD-496)" }
+        finally { Close-Words; Reset-Dock }
+        # A widget whose name runs under the Island's lines.
+        $due += 2
+        foreach ($kind in 'stopwatch', 'focus') {
+            $name = "$script:state-under-$kind"
+            try {
+                Set-StartSettings 'auto'
+                Set-Widgets @([pscustomobject]@{ id = 1; kind = $kind; size = 'M'; x = 690; y = 24 })
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                Send-PointerAside
+                Save-Picture $name
+                Save-Without "$name-without" @($island)
+                $faces = @(Get-Faces $island)
+                $under = @(Get-Faces 'Kaleo Dock widgets' | Where-Object { $text = $_; @($faces | Where-Object { $_.Kind -eq 'Text' -and $_.Left -lt $text.Right -and $_.Right -gt $text.Left -and $_.Top -lt $text.Bottom -and $_.Bottom -gt $text.Top }).Count })
+                if (-not $under.Count) { throw "none of the widget's texts lies behind the Island's: the widget is at $((Read-Settings).widgets.items | ConvertTo-Json -Compress)" }
+                Write-Host "    behind its texts: $(($under | ForEach-Object Name) -join ', '); its look $(Get-IslandSaid)"
+                Write-Mended $name $faces 'KD-497' -Behind
+                $judged.Add("KD-497 $wall $kind")
+            } catch { Write-NotJudged "${name}: $_ (KD-497)" }
+            finally { Reset-Dock }
+        }
+        Write-Host '::endgroup::'
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "MENDED: $($judged.Count) of $due cases were judged: $($judged -join ', ')."
+}
 # KD-462: every widget in S, M and L over a desk full of icons, on Auto. Its
 # texts read, a name behind one stands out at most 1.3 to 1, and what covers
 # the icons lies at the texts alone, without a hard edge (as KD-570).
@@ -1681,12 +1869,12 @@ function Test-WidgetIcons {
                 Save-Picture "$name-bare-b"
                 Save-Without "$name-bare-alone" @($title)
                 $wide = [KaleoCi.Native]::GetSystemMetrics(0)
-                $there, $away, $bare, $again, $desk = foreach ($one in $name, "$name-alone", "$name-bare", "$name-bare-b", "$name-bare-alone") { , (Get-Whole $one) }
+                $there, $away, $bare, $again, $empty = foreach ($one in $name, "$name-alone", "$name-bare", "$name-bare-b", "$name-bare-alone") { , (Get-Whole $one) }
                 foreach ($item in (Read-Settings).widgets.items) {
                     $place = [Drawing.Rectangle]::new([int]($item.x * $script:scale), [int]($item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
                     $its = @($faces | Where-Object { $_.Left -ge $place.Left - 2 -and $_.Top -ge $place.Top - 2 -and $_.Right -le $place.Right + 2 -and $_.Bottom -le $place.Bottom + 2 })
                     try {
-                        $is = Get-Shape (Get-Cut $there $wide $place) (Get-Cut $away $wide $place) ([byte[][]]@((Get-Cut $bare $wide $place), (Get-Cut $again $wide $place))) (Get-Cut $desk $wide $place) $place ([int](28 * $script:scale))
+                        $is = Get-Shape (Get-Cut $there $wide $place) (Get-Cut $away $wide $place) ([byte[][]]@((Get-Cut $bare $wide $place), (Get-Cut $again $wide $place))) (Get-Cut $empty $wide $place) $place ([int](28 * $script:scale))
                         $judged++
                         $loud = @($its | Where-Object Kind -eq 'Text' | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
                         $faults = @()
@@ -6408,6 +6596,8 @@ try {
         Test-MixedWindow
     } elseif ($BellPresses) {
         Test-BellPresses
+    } elseif ($Mended) {
+        Test-Mended
     } elseif ($WidgetIcons) {
         Test-WidgetIcons
     } elseif ($IslandShape) {

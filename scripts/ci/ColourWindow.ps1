@@ -18,6 +18,9 @@ param(
     [switch]$Stripes,
     [string]$Over = '',
     [float]$Size = 10,
+    # No button on the taskbar: a dialog with its title bar, or a small
+    # floating window without any frame, as a video's is (KD-496).
+    [ValidateSet('', 'dialog', 'floating')] [string]$Kind = '',
     [switch]$Write
 )
 # Physical pixels at every display scale, as backdrop.ps1.
@@ -30,7 +33,8 @@ Add-Type -AssemblyName System.Drawing
 $form = New-Object Windows.Forms.Form
 $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
-$form.ShowInTaskbar = $true
+$form.ShowInTaskbar = -not $Kind
+if ($Kind) { $form.FormBorderStyle = if ($Kind -eq 'dialog') { 'FixedDialog' } else { 'None' } }
 $form.StartPosition = 'Manual'
 if ($Box) {
     $at = $Box -split ',' | ForEach-Object { [int]$_ }
