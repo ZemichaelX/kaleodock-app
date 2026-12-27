@@ -2236,3 +2236,7 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:15: next PC build, "In the way" (161022103405): 872 passed, 32 failed, 23 NOT JUDGED.** The same 31 reds as on tonight's test build (161012302329), line by line, all known: KD-509, 534, 535, nine names at the lower edge (no fault), the check's own, and "comes-*-flat", still unexplained. One more: in Light, size L, a name behind the clock "is not covered". The picture shows it covered, 1.11 to 1, the clock 5.18: the check's own, read too early. KD-484's signs on flat wallpapers all over their limits again.
 
 **11:16: KD-532 and KD-513, the Lead's answer from the code:** no more stalls by it. All that KD-532 changes comes after the dock's first show, and the work area isn't changed earlier than now. Fits the diff I read. Its run gives "dock visible" and "Island made" for each start; until then by reading only.
+
+**11:19: two more heads by lane 2 read, no fault found, nothing on Windows yet.**
+- **KD-533, [#516](https://github.com/ZemichaelX/kaleodock-app/pull/516) 7e4527d1:** in a picked Light the tiles get a little denser and the language's second line is as heavy as the date. Into this evening's build.
+- **KD-515, icons asked for ahead, [#520](https://github.com/ZemichaelX/kaleodock-app/pull/520) 3d64ee93: NOT in this evening's build.** It costs every start something: the app list is read after 6 s and stays in memory. It gets a run of its own only if the first Edit dock still shows letters for more than half a second with #507; else after launch.
