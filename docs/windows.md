@@ -309,6 +309,59 @@ Now (`panel.rs`, `ControlCenter.tsx`):
    is done (`panel_left`); only then is the window hidden. A panel opened
    meanwhile waits for that.
 
+**The window of an open panel never moves (KD-416).** It used to be exactly
+as big as the card, so a card that changed size moved the window's top
+left, and Windows moved what was already drawn with it: for a frame the old
+card stood at the top of the new place over an empty foot. Now the window
+takes all the room beside the dock as the panel opens
+(`flyout::PanelFrame`), and the card is a rounded part of it: the window's
+region, the glass (`popup::round_at`) and the shadow are put round the card.
+The page draws the card at the same place (`PanelFrame.tsx`, told by
+`PanelView.frame`): at the window's foot for a dock at the bottom, at its
+top for a dock at the top, and beside a side dock with its bottom edge
+where it opened, as long as there is room above.
+
+- **A card that changes size while it shows glides**, 240 ms on
+  `--kd-ease-standard`, from its edge at the dock. The page holds it at the
+  old size before anything of the new one is painted
+  (`src/control/panelSize.ts`), says the new size with `panel_drawn(…,
+  glide)`, and starts once the core has answered: the region holds both
+  sizes by then. The core moves the glass and the shadow on the same curve
+  (`flyout::glide`), 32 ms later where the card grows, so bare glass never
+  shows past the card. With animations off in Windows it takes one step.
+- **On Windows 10** the blur follows the region, not a shape of its own, so
+  it is off during a glide and on again at its end.
+- **A first size waits for the window.** The page has the last panel's
+  window until WebView2 hears of the new one; it reports nothing before its
+  own height fits (150 ms at most). A menu's page waits for its window the
+  same way (`Menu.tsx`): in the shorter window of the menu before, its rows
+  stood elsewhere (KD-438).
+- Scripts that ask where a panel is get its card, not its window
+  (`Get-WindowRect` in `scripts/ci/Win32.ps1`).
+
+**The screen is read while the page draws (KD-428).** A panel's tone comes
+from what is behind it, and reading that took 20 to 56 ms on the runner,
+before the page was told anything. Now a thread reads it while the page
+draws the panel in the last panel's look. The panel shows once both are done
+and the page has drawn it in the look that was read (`flyout::Unseen`): after
+a wrong guess the page is told the right look, changes to it without a
+transition while it is still invisible, and says so (`panel_drawn(…, look)`).
+If the reading takes longer than the page may (400 ms), the panel shows with
+guard in Windows' tone. The log has the parts: `panels: shown … ms=` from the
+click, `queued=` until the panel was opened, and from there `read=` and
+`page=` side by side; `relooked=true` is a wrong guess.
+
+The glitch job opens the notifications panel six times with Windows' answer
+held back 600 ms and 24 notifications long (`slow-notes=600` in the
+measurement build), then the Control Center, the clock and Hidden icons. It
+films each opening for a second and a half and fails when the card is on the
+screen later than 100 ms after the press (a frame more on the film, which is
+50 ms coarse; exactly 100 ms from the click by the app's log), fades in
+through another tone than its own, has a second size, moves its
+bottom edge, or has its head, foot or shadow drawn anywhere but where the
+card is. The first opening is over a blue backdrop, where the card's edge can
+be told from what is behind it as it grows (KD-429). What it can't tell it calls NOT JUDGED, which is red too.
+
 Start search (`search.rs`, `src/search/Search.tsx`) is a panel too: the
 same popups window, renamed "Kaleo Dock search" while it holds search, with
 the same stages, clip, shadow and blur. It differs in three ways: it is

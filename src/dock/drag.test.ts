@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampCentre, dropIndex, gaps, movedLabel, onDock, pastThreshold, reorder } from "./drag";
+import { clampCentre, dropAmong, dropIndex, gaps, landing, movedLabel, onDock, pastThreshold, reorder } from "./drag";
 import type { Slot } from "./drag";
 
 // Four apps, 40 px slots every 48 px.
@@ -68,5 +68,27 @@ describe("drag geometry", () => {
 
   it("says where a keyboard move put the app", () => {
     expect(movedLabel("Notepad", 2, 7)).toBe("Notepad, moved to position 3 of 7");
+  });
+});
+
+describe("widgets of different lengths (KD-417)", () => {
+  const row = [
+    { key: "long", start: 0, size: 200 },
+    { key: "short", start: 208, size: 60 },
+    { key: "last", start: 276, size: 60 },
+  ];
+
+  it("a long one reaches the end of the row, and a short one its beginning", () => {
+    expect(dropAmong(row, "long", 0)).toBe(0);
+    expect(dropAmong(row, "long", 37)).toBe(0);
+    expect(dropAmong(row, "long", 39)).toBe(1);
+    expect(dropAmong(row, "long", 136)).toBe(2);
+    expect(dropAmong(row, "last", 101)).toBe(1);
+    expect(dropAmong(row, "last", 99)).toBe(0);
+  });
+
+  it("one from the panel lands behind those it is past the middle of", () => {
+    expect([0, 101, 239, 900].map((at) => landing(row, at))).toEqual([0, 1, 2, 3]);
+    expect(landing([], 40)).toBe(0);
   });
 });

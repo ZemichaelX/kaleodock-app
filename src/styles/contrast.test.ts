@@ -2,7 +2,7 @@
 // in the CSS and the tokens behind them, in both tones, and fails if one
 // falls under WCAG's ratio again (3:1 for rings, marks and controls,
 // 4.5:1 for text), in every Scene.
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { tokens as design } from "../design/tokens";
 
@@ -148,6 +148,47 @@ describe("states stay easy to see", () => {
           expect(ratio(work, seen('[data-state="now"]', tone, scene, ground)), `${scene}, ${tone}, beside now`).toBeGreaterThan(1.5);
         }
       }
+    }
+  });
+
+  it("a tile that waits for Windows keeps its words, only its glyph breathes (KD-501)", () => {
+    const file = "src/control/ControlCenter.css";
+    const css = readFileSync(file, "utf8").replace(/\/\*[^]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]*\[data-pending\][^{}]*)\{([^{}]*)\}/g)].map(([, on = "", body = ""]) => ({ on: on.trim(), body }));
+    const faded = rules.filter(({ body }) => /opacity|filter|animation/.test(body));
+    // Its breath, and how it stands with reduced motion.
+    expect(faded.map(({ on }) => on)).toEqual([".cc-tile[data-pending] > svg", ".cc-tile[data-pending] > svg"]);
+    const breath = css.slice(css.indexOf("@keyframes cc-tile-waiting"), css.indexOf(".cc-tile-split"));
+    const least = Math.min(...[...`${breath}${faded.map(({ body }) => body).join("")}`.matchAll(/opacity:\s*([\d.]+)/g)].map(([, share]) => Number(share)));
+    const words = rules.find(({ on }) => on.includes(".cc-tile-name"))?.body ?? "";
+    for (const tone of TONES) {
+      const map = tokens(tone, design.sceneDefault);
+      const quiet = resolve(map, painted(words, "color"));
+      const [r, g, b, a] = resolve(map, painted(rule(file, ".cc-tile"), "color"));
+      // The panel's glass has as much of the guard as its quietest words
+      // need, 4.5:1. On every ground where they have that, the glyph has 3:1.
+      let judged = 0;
+      for (let grey = 0; grey < 256; grey++) {
+        const ground: Rgba = [grey, grey, grey, 1];
+        if (ratio(quiet, ground) < 4.5 || (tone === "light") !== grey > 127) continue;
+        judged++;
+        expect(ratio(over([r, g, b, a * least], ground), ground), `${tone} on ${String(grey)}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(judged, tone).toBeGreaterThan(20);
+    }
+  });
+
+  it("the words of a song on its way out are never faded, only its cover (KD-502)", () => {
+    for (const file of ["src/island/Island.css", "src/widgets/widgets.css", "src/dock/DockWidgets.css"]) {
+      const css = readFileSync(file, "utf8").replace(/\/\*[^]*?\*\//g, "");
+      const rules = [...css.matchAll(/([^{}]*\[data-changing\][^{}]*)\{([^{}]*)\}/g)].map(([, on = "", body = ""]) => ({ on: on.trim(), body }));
+      const words = rules.filter(({ on }) => on.endsWith("-title"));
+      expect(words, file).toHaveLength(1);
+      // The ink every glass is measured for, also where the words are small.
+      expect(painted(words[0]?.body ?? "", "color"), file).toBe("var(--kd-ink-secondary)");
+      const faded = rules.filter(({ body }) => /opacity|filter/.test(body)).flatMap(({ on }) => on.split(/,(?![^(]*\))/));
+      expect(faded.length, file).toBeGreaterThan(0);
+      for (const one of faded) expect(one, file).toMatch(/-art(?::has\([^)]*\))?$/);
     }
   });
 });
@@ -303,6 +344,48 @@ describe.each(SCENES)("marks over a light wallpaper in %s", (scene) => {
     expect(ratio(get("--kd-accent-on-mark"), mark)).toBeGreaterThanOrEqual(4.5);
     expect(ratio(get("--kd-control-knob"), mark)).toBeGreaterThanOrEqual(3);
   });
+});
+
+// A tile's ring or bar in the dock while its texts have help (KD-545): its
+// track was the glass's own colour, on a tile of that colour. The grounds are
+// what test Windows showed there.
+describe.each(SCENES)("a dock tile's track where the texts have help, in %s", (scene) => {
+  const css = readFileSync("src/dock/DockWidgets.css", "utf8");
+  const share = /:root\[data-help\] \.dock-w\.dock-w \{[^}]*--kd-fill-track: rgb\(from var\(--kd-ink-primary\) r g b \/ (\d+)%\)/.exec(css);
+
+  it.each<[Tone, Rgba, number, string]>([
+    ["dark", [13, 19, 31, 1], 2.5, "--kd-accent-hi"],
+    ["light", [223, 213, 186, 1], 1.95, "--kd-accent-mark-on-light"],
+  ])("%s", (tone, tile, seen, accent) => {
+    const map = tokens(tone, scene);
+    const ink = resolve(map, "var(--kd-ink-primary)");
+    const track = over([ink[0], ink[1], ink[2], Number(share?.[1] ?? 0) / 100], tile);
+    expect(ratio(track, tile), "an empty ring").toBeGreaterThanOrEqual(seen);
+    // legible.css has the accent a step nearer to the ink there.
+    const own = resolve(map, `var(${accent})`);
+    const mark = over([own[0], own[1], own[2], 0.7], ink);
+    expect(ratio(mark, track), "what is filled").toBeGreaterThanOrEqual(3);
+  });
+});
+
+// Words in the light ink on an accent came out at 0.755 to 0.78 of what is
+// worked out on test Windows: 4.3 of 5.63 (KD-548). The dark ink keeps more.
+describe.each(SCENES)("words on the accent in the light look, in %s", (scene) => {
+  const map = tokens("light", scene);
+  const get = (name: string) => resolve(map, `var(${name})`);
+
+  it.each([
+    ["a tile or a main button", "--kd-accent-tile", "--kd-accent-on-tile"],
+    ["what is picked", "--kd-accent-mark", "--kd-accent-on-mark"],
+  ])("read as the screen shows them: %s", (_, fill, ink) => {
+    const drawn = luminance(get(ink)) > luminance(get(fill)) ? 0.755 : 0.86;
+    expect(ratio(get(ink), get(fill)) * drawn).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+it("no words stand on the accent as Figma has it, which is lighter", () => {
+  const found = globSync("src/**/*.css").filter((file) => !/tokens\.css|forced\.css/.test(file) && readFileSync(file, "utf8").includes("var(--kd-accent-chip)"));
+  expect(found).toEqual([]);
 });
 
 /** A colour in CIELAB, under daylight (D65). */

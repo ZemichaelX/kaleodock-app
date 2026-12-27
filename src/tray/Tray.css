@@ -230,6 +230,12 @@ button.tile,
   background: var(--kd-fill-well);
 }
 
+/* In Dark that well is a tint of the ink, and over a light window it left
+   the letter 4.4 to 1. In the dock it is made as the tiles beside it. */
+:where(:root[data-tone="dark"]) .tray .mirror-blank {
+  background: var(--kd-glass-style);
+}
+
 .tile-text {
   color: var(--kd-ink-primary);
 }
@@ -633,8 +639,12 @@ button.tile,
   display: block;
 }
 
+:root[data-tone="dark"] .battery-lens {
+  box-shadow: 0 1px 3px #00000040;
+}
+
 @media (prefers-color-scheme: dark) {
-  .battery-lens {
+  :root:not([data-tone]) .battery-lens {
     box-shadow: 0 1px 3px #00000040;
   }
 }
