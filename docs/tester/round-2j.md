@@ -1861,3 +1861,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-512, new (S2 if real, lane 2):** a Scene changes the wallpaper from light to dark on Auto, nothing behind the dock. The dock stayed light for more than 8 s, dark letters on dark blue, the clock 1.59 to 1. On #499 alone the same case was right, so 1 of 2. Has to be explained before tonight's build is offered.
 - **KD-511** may be KD-478 itself: two more cases end with the same "Light, 72" over a dark window. The small build will tell.
 - Seen once, to watch: the start stood still for 738 ms before the dock's first show, in WebView2's own code.
+
+**08:11:**
+- **KD-513, new (S3, Lead, build of 28 December):** if Windows changes the work area right at the start, Kaleo makes the Island's page before the dock has shown. The start stood still for 738 ms and the dock came after 2133 ms (limit 1000). Seen once, build B, job 160966031428; the cause is read from the log by the Lead.
+- **KD-509:** after launch. By lane 2's reading only an icon moved by another program while the dock shows is missed, a drag with the mouse is noticed 250 ms after letting go. Open again if the new drag case is red.
+- Tonight's last build is held at bc70be47 until patches are drawn only in the dock's current tone. The small build for the owner's PC isn't pushed yet. Lane 3's look round on B runs (52060969231, 52060971271).
