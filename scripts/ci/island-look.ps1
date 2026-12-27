@@ -455,10 +455,27 @@ function Test-LicenseWindow {
         [void][KaleoCi.Native]::MoveWindow($hwnd, $middle - [int]($wide / 2), 0, $wide, $high, $true)
         Send-PointerTo 5 ([int](300 * $scale))
         Start-Sleep -Milliseconds 1200
-        $blocks = @(Get-Blocks ($middle - [int](150 * $scale)) ([int](70 * $scale)) ([int](300 * $scale)) ([int](48 * $scale)) | Sort-Object)
-        $dark = $blocks[[int]($blocks.Count / 2)] -lt 128
+        # The window's own colour where it stands under the Island: the middle block.
+        $readWindow = {
+            $blocks = @(Get-Blocks ($middle - [int](150 * $scale)) ([int](70 * $scale)) ([int](300 * $scale)) ([int](48 * $scale)) | Sort-Object)
+            $blocks[[int]($blocks.Count / 2)]
+        }
+        $dark = (& $readWindow) -lt 128
         $under = @($scenes | Where-Object { $_.Dark -ne $dark })[0]
         Set-ScenePicture $under
+        # The license window takes the desk's tone, so with the other wallpaper
+        # up it turns as well (job 161118965395, picture 5-license-window-under-it).
+        # Read it again once two reads agree, and ask the Island for that one.
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $was = -1.0
+        do {
+            Start-Sleep -Milliseconds 300
+            $now = & $readWindow
+            $still = $was -ge 0 -and [math]::Abs($now - $was) -le 4
+            $was = $now
+        } while (-not $still -and $watch.ElapsedMilliseconds -lt 5000)
+        if (-not $still) { throw "the check itself: the license window's colour did not settle within 5 s" }
+        $dark = $was -lt 128
         $look = Wait-Look { param($look) $look.Dark -eq $dark }
         Save-Place '5-license-window-under-it'
         Assert ($look.Dark -eq $dark) "the license window, $(if ($dark) { 'dark' } else { 'light' }) there, is under it and the Island has the look for it ($(Format-Looks $look))"

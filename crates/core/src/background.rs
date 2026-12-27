@@ -4,7 +4,8 @@
 //! is still being made, with time nothing else wants. On a busy PC there
 //! was none left even once the dock was on the screen, and its icons came
 //! 0.6 to 1.2 s after its clock (KD-550). So the page says when it waits
-//! for them, and the rest is done at the ordinary priority.
+//! for them, and the rest is done at the ordinary priority. That came too
+//! late for the dock's own few icons, which are never read down here.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +44,12 @@ impl Background {
         }
     }
 
+    /// Whether it is there now.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.0.get()
+    }
+
     /// Between two things: comes back by `set` once someone waits.
     pub fn look(&self, waited: &Waited, set: impl FnOnce(bool)) {
         if waited.0.load(Ordering::SeqCst) {
@@ -64,6 +71,7 @@ mod tests {
         let did = RefCell::new(Vec::new());
         let set = |on| did.borrow_mut().push(if on { "down" } else { "up" });
         thread.go(true, set);
+        assert!(thread.on());
         for icon in ["1", "2", "3", "4"] {
             thread.look(&waited, set);
             did.borrow_mut().push(icon);
@@ -71,6 +79,7 @@ mod tests {
                 waited.wait();
             }
         }
+        assert!(!thread.on());
         thread.go(false, set);
         assert_eq!(did.into_inner(), ["down", "1", "2", "up", "3", "4"]);
     }

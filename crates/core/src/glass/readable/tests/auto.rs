@@ -69,23 +69,24 @@ fn written(row: &[(u8, u8)]) -> String {
     runs.collect::<Vec<_>>().join(" ")
 }
 
-fn read(row: &str) -> Vec<(u8, u8)> {
-    let number = |text: &str| text.parse::<u8>().expect("a number");
-    let runs = row.split(' ').map(|run| {
-        let (look, times) = run.split_once('x').expect("how often");
-        let (glass, help) = look.split_once('.').expect("glass and help");
-        ((number(glass), number(help)), usize::from(number(times)))
-    });
-    runs.flat_map(|(look, times)| std::iter::repeat_n(look, times))
-        .collect()
+/// `None` for a row that isn't written so.
+fn read(row: &str) -> Option<Vec<(u8, u8)>> {
+    let mut looks = Vec::new();
+    for run in row.split(' ') {
+        let (look, times) = run.split_once('x')?;
+        let (glass, help) = look.split_once('.')?;
+        let look = (glass.parse().ok()?, help.parse().ok()?);
+        looks.extend(std::iter::repeat_n(look, times.parse().ok()?));
+    }
+    Some(looks)
 }
 
 #[test]
 fn on_auto_nothing_has_more_glass_than_it_had() {
-    let kept: HashMap<&str, Vec<(u8, u8)>> = KEPT
+    let kept: HashMap<&str, &str> = KEPT
         .lines()
         .filter_map(|line| line.split_once(" = "))
-        .flat_map(|(names, row)| names.split("; ").map(|name| (name, read(row))))
+        .flat_map(|(names, row)| names.split("; ").map(move |name| (name, row)))
         .collect();
     let mut held = 0;
     let mut more = Vec::new();
@@ -93,9 +94,10 @@ fn on_auto_nothing_has_more_glass_than_it_had() {
         let Some(had) = kept.get(name.as_str()) else {
             continue;
         };
+        let had = read(had).unwrap_or_default();
         assert_eq!(row.len(), had.len(), "{name}: other backgrounds");
         held += 1;
-        let over = row.iter().zip(had).enumerate();
+        let over = row.iter().zip(&had).enumerate();
         more.extend(
             over.filter(|(_, (has, had))| has.0 > had.0 || has.1 > had.1)
                 .map(|(nth, (has, had))| {
@@ -130,5 +132,5 @@ fn write_auto() {
         env!("CARGO_MANIFEST_DIR"),
         "/src/glass/readable/tests/auto.txt"
     );
-    std::fs::write(path, lines.concat()).expect("the file is written");
+    assert!(std::fs::write(path, lines.concat()).is_ok(), "{path}");
 }

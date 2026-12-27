@@ -23,7 +23,9 @@ use kaleo_core::appbar::Rect;
 use kaleo_core::glass::beside::Shot;
 use kaleo_core::glass::pill::Pill;
 use kaleo_core::glass::{TextLook, Under};
-use kaleo_core::island::look::{Bare, By, Kept, Look, Sight, hides, is_open, opens_to};
+use kaleo_core::island::look::{
+    Bare, Beside, By, Kept, Look, Sight, beside, columns, hides, is_open, opens_to, reads,
+};
 use kaleo_core::island::on_screen;
 use kaleo_core::tone::{Tone, cells};
 use kaleo_core::win::{behind, screen, theme};
@@ -124,21 +126,35 @@ struct Read {
     bgra: Vec<u8>,
     width: u32,
     height: u32,
+    /// What the pill stands on, as far as it can be seen.
+    beside: Beside,
 }
 
-fn read(place: Rect) -> Option<Read> {
+/// Reads the place the pill `closed` opens to, with the Island at `hidden` on
+/// it.
+fn read(closed: Rect, scale: f64, hidden: Option<Rect>) -> Option<Read> {
     let started = Instant::now();
-    let read = screen::pixels_in(place);
+    let place = opens_to(closed, scale);
+    let area = hidden.map_or(place, |hidden| reads(closed, hidden, scale));
+    let read = screen::pixels_in(area);
     debug!(
         read = read.is_some(),
         read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
         "island: read the place it opens to"
     );
     let (bgra, width, height) = read?;
+    let beside = beside(&bgra, area, closed, hidden, scale);
+    // A pill nearly as wide as the place: more was read than is there.
+    let (bgra, width) = if area == place {
+        (bgra, width)
+    } else {
+        columns(&bgra, area, place)?
+    };
     Some(Read {
         bgra,
         width,
         height,
+        beside,
     })
 }
 
@@ -149,7 +165,8 @@ fn sight(read: Option<&Read>, place: Rect, scale: f64, hidden: Option<Rect>) -> 
     let cells = read.map_or_else(Vec::new, |read| {
         cells(&read.bgra, read.width, read.height, cell)
     });
-    Sight::new(place, cell, cells, hidden)
+    let beside = read.map_or_else(Beside::default, |read| read.beside.clone());
+    Sight::new(place, cell, cells, hidden).and_beside(beside)
 }
 
 /// The window under `place`; none where that one was seen to be clear.
@@ -245,7 +262,7 @@ pub(super) fn look_again(shown: bool) -> bool {
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
     let there = behind::solid(place);
-    let mut seen = there.and_then(|_| read(place));
+    let mut seen = there.and_then(|_| read(closed, scale, hidden));
     let clear = there
         .zip(seen.as_ref())
         .is_some_and(|(under, seen)| is_clear(under, seen, place, scale, shown));
@@ -262,7 +279,7 @@ pub(super) fn look_again(shown: bool) -> bool {
     let sight = if by.reads_paper(&bare) {
         unseen(place, scale)
     } else {
-        seen = seen.or_else(|| read(place));
+        seen = seen.or_else(|| read(closed, scale, hidden));
         sight(seen.as_ref(), place, scale, hidden)
     };
     let mut kept = Kept::read(&by, closed, sight, under, bare);

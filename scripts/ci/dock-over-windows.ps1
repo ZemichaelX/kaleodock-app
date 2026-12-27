@@ -560,6 +560,42 @@ function Test-FirstStart([string]$Case, [string]$Program, [int]$SlowMs, [switch]
     }
 }
 
+# KD-550: Windows gives the icons of the dock's apps $SlowMs after its page asked.
+# The dock comes with all of them, and Windows' taskbar stands until then. It
+# doesn't wait for good. Its own icons aren't read in the background.
+function Test-SlowIcons([string]$Case, [string]$Program, [int]$SlowMs, [switch]$TooLong) {
+    Write-Host "== $Case"
+    $run = $null
+    try {
+        Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
+        $offset = Get-LogLength
+        $run = Start-Dock $Program "slow-icons=$SlowMs"
+        foreach ($n in 1..10) { Save-Band "$Case-$('{0:d2}' -f $n)"; Start-Sleep -Milliseconds 300 }
+        Wait-Until -TimeoutMs ($SlowMs + 6000) -What 'the icons and the taskbar' -Condition {
+            $now = [string](Read-LogSince $offset)
+            $now -match 'apps: icons read' -and $now -match 'step="taskbar_hidden"'
+        } | Out-Null
+        Save-Band "$Case-at-rest"
+        $log = [string](Read-LogSince $offset)
+        @($log -split "`n" | Where-Object { $_ -match "apps: icons read|step=`"(page_loaded|apps_listed|drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $drawn = $log.IndexOf('step="drawn_on_screen"')
+        $gone = $log.IndexOf('step="taskbar_hidden"')
+        $read = $log.IndexOf('step="apps_listed"')
+        Assert ($drawn -ge 0 -and $gone -gt $drawn) "$Case`: the dock was drawn, and Windows' taskbar went after that"
+        if ($TooLong) {
+            Assert ($drawn -ge 0 -and ($read -lt 0 -or $drawn -lt $read)) "$Case`: it didn't wait for icons that take $SlowMs ms"
+        } else {
+            Assert ($read -ge 0 -and $read -lt $drawn) "$Case`: its icons were there before it was drawn"
+        }
+        Assert ($log -match 'apps: icons read asked=\d+ ms=\d+ background=false') "$Case`: its own icons were not read in the background"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        Start-Sleep -Milliseconds 800
+    }
+}
+
 # KD-524: a small window whose lower edge is 4 px into the glass.
 function Test-OnlyTouches([string]$Case, [string]$Colour) {
     Write-Host "== $Case"
@@ -721,7 +757,7 @@ function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
         $glass = $script:settingsOver
         $r = Get-WindowRect (Get-SettingsWindow)
         if ($r.Left -gt $glass.Left -or $r.Right -lt $glass.Right) { throw "the check itself: Settings ($($r.Left) to $($r.Right)) has to reach past the dock ($($glass.Left) to $($glass.Right)), and does not" }
-        $away = [int](60 * (Get-DisplayScale))
+        $away = [int](4 * (Get-DisplayScale))
         $behind = $glass.Top - [int](300 * (Get-DisplayScale))
         Write-Host "  Settings is $($r.Right - $r.Left) by $($r.Bottom - $r.Top), the glass begins at $($glass.Top)"
         if ($away + $r.Bottom - $r.Top -gt $glass.Top) { throw 'the check itself: there is no room for Settings clear of the dock on this screen' }
@@ -1141,25 +1177,15 @@ try {
     Test-Small 'small-light-over-dark-app' $light 'Light' $dark
     Stop-Dock $dock $run.Process
     $run = $null
-    # A small dock: Settings has to reach past both its ends.
+    # A small dock: Settings has to stand clear above it. The dock is as wide
+    # as the screen lets it be, and Settings 960: it reaches past both its ends
+    # on the machine's own screen, 1024 wide, and on no wider one.
     Set-DockSize 'S'
     $paleWall = New-PlainWallpaper '#F2F0EA'
     $darkWall = New-PlainWallpaper '#16181D' 'dark'
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    # And it has to stand clear above it: the machine's own screen, 1024 by
-    # 768, is too low for that.
-    $wasScreen = Get-DisplayResolution
-    $answer = Set-DisplayResolution 1280 1024
-    Start-Sleep -Seconds 3
-    $now = Get-DisplayResolution
-    Write-Host "  the screen: 1280 x 1024 asked for (Windows answered $answer), $($now.Width) x $($now.Height) now"
-    try {
-        Test-SettingsBehind 'Light' $darkWall
-        Test-SettingsBehind 'Dark' $paleWall
-    } finally {
-        [void](Set-DisplayResolution $wasScreen.Width $wasScreen.Height)
-        Start-Sleep -Seconds 3
-    }
+    Test-SettingsBehind 'Light' $darkWall
+    Test-SettingsBehind 'Dark' $paleWall
     Set-DockSize 'M'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Over a window without a slide (KD-478), on the light wallpaper and on
@@ -1189,6 +1215,8 @@ try {
         Test-StartsOnNever 'never-starts-slowly-over-dark-words' $dark $darkInk $testBuild 'start-slow=4000'
         Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
         Test-FirstStart 'first-start-slow-picture' $testBuild 2600
+        Test-SlowIcons 'starts-with-slow-icons' $testBuild 700
+        Test-SlowIcons 'starts-with-icons-too-late' $testBuild 3000 -TooLong
         Test-FirstStart 'first-start-picture-too-late' $testBuild 9000 -TooLong
         Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
         $window = Open-ColourWindow $dark $darkInk
@@ -1208,7 +1236,7 @@ try {
             if ($run) { try { Stop-Dock $testBuild $run.Process } catch { Assert $false "the test build: $($_.Exception.Message)" }; $run = $null }
         }
     } else {
-        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words, first-start-slow-picture, first-start-picture-too-late and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
+        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words, first-start-slow-picture, starts-with-slow-icons, starts-with-icons-too-late, first-start-picture-too-late and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
     }
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
