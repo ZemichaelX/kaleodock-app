@@ -2025,8 +2025,8 @@ function Test-EnergySaver {
 }
 
 # Kaleo's own tone in settings.json, for a dock not yet started. With `auto`,
-# as shipped, Settings takes its tone from what is behind it as it opens,
-# whatever Windows' theme: Dark over black, Light over white.
+# as shipped, Settings has the wallpaper's tone, whatever Windows' theme and
+# whatever window is behind it (KD-449).
 function Set-KaleoTone([ValidateSet('auto', 'light', 'dark')][string]$Tone) {
     $file = Join-Path $script:DataDir 'settings.json'
     $settings = Get-Content $file -Raw | ConvertFrom-Json
@@ -2046,7 +2046,7 @@ function Assert-SettingsTone([long]$Since, [string]$Tone) {
 # effects off and with energy saver on, and is glass again after each. Its
 # own stylesheet once kept it see-through. In Light it stands over black and
 # in Dark over white, so glass and solid are far apart; Kaleo's tone is set
-# for that, since Auto would pick the other one.
+# for that.
 function Test-SettingsSolid {
     Write-Host '== Settings while transparency effects are off, and with energy saver on (KD-372)'
     Set-DisplayScale 100

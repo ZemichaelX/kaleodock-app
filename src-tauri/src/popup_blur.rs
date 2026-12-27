@@ -292,6 +292,12 @@ pub fn behind_license(area: Rect, scale: f64) {
     behind(LICENSE, area, cell, screen::cells_in(area, cell), look);
 }
 
+/// What was read behind the window `own` is old, or it is drawn in another
+/// tone by now: its blur is not judged by that. Main thread.
+pub fn outdated(own: &'static str) {
+    drop_place(own);
+}
+
 fn drop_place(place: &str) {
     BEHIND.with_borrow_mut(|open| open.retain(|was| was.place != place));
 }

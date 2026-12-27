@@ -41,7 +41,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::glass::{GlassSettings, GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
 use kaleo_core::tone::{Fit, Linear, Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -653,6 +653,7 @@ fn apply(app: &AppHandle, tone: Option<Tone>) {
         for window in app.webview_windows().values() {
             give(window, tone);
         }
+        crate::settings_window::tone_changed();
     }
     settle_dock(app, None);
     crate::widgets::desk_changed();
@@ -767,6 +768,27 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     solid_look().unwrap_or_else(|| take(rect, what, read_behind(rect, scale, what)))
 }
 
+/// [`look_behind`] for a window that has its tone already, from the
+/// wallpaper: Settings (KD-449). Only its blur is judged by what is there.
+pub fn look_behind_toned(rect: Rect, scale: f64, what: &'static str, dark: bool) {
+    if solid_look().is_some() {
+        return;
+    }
+    let started = Instant::now();
+    let cell = cell(scale);
+    let cells = screen::cells_in(rect, cell);
+    let settings = GlassSettings {
+        tone: if dark {
+            ToneChoice::Dark
+        } else {
+            ToneChoice::Light
+        },
+        ..crate::glass::settings()
+    };
+    let seen = pick_with(settings, cell, cells, what, started);
+    take(rect, what, seen);
+}
+
 /// The look of every popup while the surfaces are solid: nothing behind it
 /// has to be read.
 pub fn solid_look() -> Option<GlassLook> {
@@ -801,7 +823,16 @@ pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
 }
 
 fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
-    let settings = crate::glass::settings();
+    pick_with(crate::glass::settings(), cell, cells, what, started)
+}
+
+fn pick_with(
+    settings: GlassSettings,
+    cell: u32,
+    cells: Vec<Linear>,
+    what: &'static str,
+    started: Instant,
+) -> Seen {
     let apps_dark = theme::apps_use_dark();
     let PopupLook { look, worst } =
         popup_look(settings, &cells, apps_dark, what, crate::glass::scene());
