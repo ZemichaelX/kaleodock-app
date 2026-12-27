@@ -109,6 +109,7 @@ param(
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
     [switch]$TenStarts,
+    [switch]$BellPresses,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -3770,6 +3771,103 @@ function Write-Ring([string]$Name) {
         if ($is[0] -lt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
     } catch { Write-NotJudged "RING ${Name}: $_ (KD-545)" }
 }
+# The part that has run: a timer of 25 minutes shows 14 degrees after one.
+function Test-RunningRing {
+    foreach ($tone in 'dark', 'light') {
+        $script:state = "running-ring-$tone"
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            [KaleoCi.Walls]::Set($script:own[$tone], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Start-Sleep -Seconds 4
+            $tile = { [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match '^Focus' } | Select-Object -First 1 }
+            $one = & $tile
+            if (-not $one) { throw 'the dock tells of no Focus timer' }
+            $r = $one.Current.BoundingRectangle
+            Send-Click ([int]($r.Left + $r.Width / 2)) ([int]($r.Top + $r.Height / 2))
+            Send-PointerAside
+            Start-Sleep -Seconds 110
+            $one = & $tile
+            if ($one.Current.Name -notmatch 'Pause$') { throw "the timer does not run: $($one.Current.Name)" }
+            $r = $one.Current.BoundingRectangle
+            Save-Picture "$script:state-after-110-s"
+            $half = [int](15 * $script:scale)
+            $x = [int]($r.Left + 22 * $script:scale)
+            $y = [int]($r.Top + $r.Height / 2)
+            $has = [KaleoCi.Bars]::RingPart((Get-Bytes "$script:state-after-110-s" ([Drawing.Rectangle]::new($x - $half, $y - $half, 2 * $half, 2 * $half))), 2 * $half, 8 * $script:scale, 4, 20)
+            $line = "RUN PART ${script:state}: $($one.Current.Name -replace '\. .*'), the part that has run stands $([Math]::Round($has, 1)) to 1 on the tile (limit 3, KD-545)"
+            if ($has -lt 3) { Write-Wrong $line } else { Write-Host "  $line" }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-545)" }
+        finally { Reset-Dock; Write-Host '::endgroup::' }
+    }
+}
+# KD-551: the bell pressed at once after another panel was put away with Esc
+# did not open the list once in four start checks. Each pair again and again;
+# whatever doesn't come leaves its picture, its log and where the hand was.
+function Test-BellPresses {
+    $script:state = 'bell-presses'
+    $languages = $null
+    $tiles = @{ Search = '^Search$'; Clock = '^\d{1,2}:\d{2}\b'; Notifications = '^Notifications(,|$)'; Language = '^Keyboard: ' }
+    $sums = @()
+    $shown = { param($At, $Kind, $Ms) try { Wait-Until -TimeoutMs $Ms -What "$Kind shown" -Condition { (Read-LogSince $At) -match "panels: shown.* kind=$Kind\b" } | Out-Null; $true } catch { $false } }
+    Write-Host "::group::$script:state"
+    try {
+        Set-StartSettings 'light'
+        [KaleoCi.Walls]::Set($script:own.light, 4)
+        Set-Windows
+        try {
+            $languages = Get-WinUserLanguageList
+            $two = New-WinUserLanguageList 'en-US'
+            $two.Add('de-DE')
+            Set-WinUserLanguageList $two -Force -WarningAction SilentlyContinue
+        } catch { Write-Host "  no second keyboard layout: $_" }
+        Start-LookDock
+        Start-Sleep -Seconds 8
+        foreach ($pair in @('Search', 'Notifications', 20), @('', 'Notifications', 10), @('Clock', 'Notifications', 10), @('Notifications', 'Language', 10)) {
+            $came = 0
+            $of = 0
+            foreach ($n in 1..$pair[2]) {
+                $name = "bell-presses-$(if ($pair[0]) { "$($pair[0])-then-" })$($pair[1])-$n".ToLowerInvariant()
+                try {
+                    Show-Dock
+                    if ($pair[0]) {
+                        $at = Get-LogLength
+                        $point = Get-DockPoint $tiles[$pair[0]]
+                        Send-Click $point[0] $point[1]
+                        if (-not (& $shown $at $pair[0] 5000)) { Write-Wrong "BELL ${name}: $($pair[0]) itself did not come (KD-551)"; Save-Picture "$name-first"; Send-Escape; Start-Sleep -Seconds 1; continue }
+                        Start-Sleep -Milliseconds 1200
+                        Send-Escape
+                        Show-Dock
+                    }
+                    $at = Get-LogLength
+                    $point = Get-DockPoint $tiles[$pair[1]]
+                    Send-Click $point[0] $point[1]
+                    $under = [KaleoCi.LookDesk]::TitleOf((Get-WindowAtPoint $point[0] $point[1]))
+                    $of++
+                    if (& $shown $at $pair[1] 4000) { $came++; Start-Sleep -Milliseconds 700 }
+                    else {
+                        $log = Read-LogSince $at
+                        Write-Wrong "BELL ${name}: it did not come in 4 s; pressed at $($point -join ','), under it '$under', the tile now at $((Get-DockPoint $tiles[$pair[1]]) -join ','), the press $(if ($log -match 'panels: tile clicked') { 'reached the dock' } else { 'did NOT reach the dock' }) (KD-551)"
+                        Save-Picture $name
+                        $log -split "`r?`n" | Select-Object -First 40 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    }
+                } catch { Write-NotJudged "BELL ${name}: $_ (KD-551)" }
+                Send-Escape
+                Start-Sleep -Milliseconds 900
+            }
+            $sums += "$(if ($pair[0]) { "$($pair[0]) then " })$($pair[1]) $came of $of"
+        }
+    } catch { Write-NotJudged "the bell: $_ (KD-551)" }
+    finally {
+        Reset-Dock
+        if ($languages) { try { Set-WinUserLanguageList $languages -Force -WarningAction SilentlyContinue } catch { Write-Host "  the languages stay as they are: $_" } }
+        Write-Host '::endgroup::'
+    }
+    Write-Host "BELL PRESSES that brought their panel: $($sums -join ', ')"
+}
 function Write-Surfaces([string]$Name, [switch]$NoWidgets) {
     $texts = @(Get-DockLines)
     $widgets = @(if (-not $NoWidgets) { try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${Name}: $_" } })
@@ -4491,6 +4589,8 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
     $right = 0
     $turns = @()
     $empty = @()
+    $waits = @()
+    $slow = 0
     $judged = 0
     $plans = @(
         @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
@@ -4582,7 +4682,38 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     $all = $frames | Where-Object { $frame = $_; $_.New -and @($apps | Where-Object { [KaleoCi.Bars]::Colourful((Get-Cut $frame.Pixels $wide $_.Cut)) -lt $_.Has / 3 }).Count -eq 0 } | Select-Object -First 1
                     $came = $frames | Where-Object { $_.Bar -and [Math]::Abs($_.Letters) -ge 0.5 } | Select-Object -First 1
                     Write-Host "    ICONS THERE ${name}: all $($apps.Count) with a colour from $(if ($all) { "$($all.Ms) ms" } else { 'never in this film' }), the time's letters from $(if ($came) { "$($came.Ms) ms" } else { 'never' })"
-                    $empty += [pscustomobject]@{ Name = "$($plan.Name) $start"; Ms = $(if ($all) { $all.Ms } else { -1 }) }
+                    # KD-525: from the first pixel of the dock's own, Start's
+                    # sign, to the first picture in which its texts read as
+                    # they stay. Before that Windows' bar still stands there.
+                    $signs = @(Get-DockTexts | Where-Object { $_.Name -in 'search', 'song', 'network', 'time' } | ForEach-Object {
+                            [pscustomobject]@{ Name = $_.Name; Limit = $(if ($_.Name -eq 'search') { 3 } else { 4.5 }); Box = @{ Left = [int]($_.Part.Left / 2); Right = [int]($_.Part.Right / 2); Top = [int](($_.Part.Top - $top) / 2); Bottom = [int](($_.Part.Bottom - $top) / 2) } }
+                        })
+                    $logo = Get-DockPoint '^Start$'
+                    $its = @{ Left = [int]($logo[0] / 2) - 8; Right = [int]($logo[0] / 2) + 8; Top = [int](($logo[1] - $top) / 2) - 8; Bottom = [int](($logo[1] - $top) / 2) + 8 }
+                    $own = $null
+                    $ready = $null
+                    $said = @()
+                    foreach ($frame in $frames) {
+                        if (-not $frame.New -and $frame -ne $frames[0]) { continue }
+                        if (-not $own) {
+                            if ([KaleoCi.Bars]::Unlike((Get-Cut $frame.Pixels $wide $its), (Get-Cut $before $wide $its)) -lt 8) { continue }
+                            $own = $frame
+                        }
+                        $not = @($signs | Where-Object {
+                                $is = [KaleoCi.Bars]::Own((Get-Cut $frame.Pixels $wide $_.Box), (Get-Cut $before $wide $_.Box), $_.Box.Right - $_.Box.Left, $_.Box.Bottom - $_.Box.Top, $plan.Name -eq 'dark')
+                                $is[0] -lt 1 -or $is[0] -gt $InkMost -or $is[1] -lt $_.Limit
+                            } | ForEach-Object Name)
+                        if (-not $not.Count) { $ready = $frame; break }
+                        $said += "$($frame.Ms): not $($not -join ', ')"
+                    }
+                    if (-not $own -or -not $ready) { Write-NotJudged "OWN TONE ${name}: $(if ($own) { "its texts never read in this film ($($said -join '; '))" } else { 'no pixel of its own was found' }) (KD-525)" }
+                    else {
+                        $line = "OWN TONE ${name}: first pixel of its own at $($own.Ms) ms, its texts read from $($ready.Ms) ms, $($ready.Ms - $own.Ms) ms later (at most 150, KD-525)$(if ($said.Count) { "; $($said -join '; ')" })"
+                        $waits += "$($plan.Name) $start $($ready.Ms - $own.Ms) ms"
+                        if ($ready.Ms - $own.Ms -gt 150) { $slow++; Write-Wrong $line } else { Write-Host "  $line" }
+                    }
+                    $empty += [pscustomobject]@{ Name = "$($plan.Name) $start"; Ms = $(if (-not $all) { -1 } elseif ($came) { [Math]::Max(0, $all.Ms - $came.Ms) } else { $all.Ms }) }
+                    (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match 'apps: icons read|drawn_on_screen' } | ForEach-Object { Write-Host "    $("$_".Trim())" }
                     Write-DockLines $script:startedAt
                     # KD-525: a wrong first frame that turns later can be a
                     # wallpaper not read yet as the dock was drawn.
@@ -4606,7 +4737,7 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
                     # The film holds each frame against the last: that one has to be right.
                     $stays = Test-DockInk $name $plan.Name
-                    if (-not $faults.Count -and $stays) { Write-Host "  FIRST INK ${name}: the dock comes in its own tone"; $right++ }
+                    if (-not $faults.Count -and $stays) { Write-Host "  FIRST INK ${name}: from the time's first letters on the dock keeps its tone"; $right++ }
                 } catch { Write-NotJudged "${name}: $_" }
                 finally {
                     if ($film) { $film.Dispose() }
@@ -4622,8 +4753,9 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
     }
     Write-Host "FIRST INK: $right of $($plans.Count * $Starts) starts come in the dock's own tone, $judged were judged."
     Write-Host "  THE OTHER TONE for a while (KD-549): $($turns.Count) of $judged starts$(if ($turns.Count) { ": $($turns -join ', ')" })"
+    Write-Host "  OWN TONE (KD-525): later than 150 ms in $slow of $($waits.Count) starts: $($waits -join ', ')"
     $late = @($empty | Where-Object { $_.Ms -lt 0 -or $_.Ms -gt 300 })
-    $line = "EMPTY PLACES (KD-550): the apps' icons came later than 300 ms after the dock's first frame in $($late.Count) of $($empty.Count) starts; by start: $(($empty | ForEach-Object { "$($_.Name) $(if ($_.Ms -lt 0) { 'not in the film' } else { "$($_.Ms) ms" })" }) -join ', ')"
+    $line = "EMPTY PLACES (KD-550): the apps' icons came later than 300 ms after the dock's own time in $($late.Count) of $($empty.Count) starts; by start: $(($empty | ForEach-Object { "$($_.Name) $(if ($_.Ms -lt 0) { 'not in the film' } else { "$($_.Ms) ms" })" }) -join ', ')"
     if ($late.Count) { Write-Wrong $line } elseif ($empty.Count) { Write-Host "  $line" }
     if ($DockOnly) { return }
     foreach ($plan in $plans) { Test-FirstWidgets $plan }
@@ -5012,6 +5144,9 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($BellPresses) {
+        Test-BellPresses
+        Test-RunningRing
     } elseif ($TenStarts) {
         Test-FirstInk 5 -DockOnly
     } elseif ($StartLabel) {

@@ -549,6 +549,35 @@ namespace KaleoCi
             return new[] { stands[36], stands[7] };
         }
 
+        /// <summary>
+        /// The part of such a ring from one angle to another, in degrees from
+        /// its top, clockwise: the middle contrast of what lies on it.
+        /// </summary>
+        public static double RingPart(byte[] picture, int side, double radius, double from, double to)
+        {
+            Func<int, double> light = n => 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+            double middle = (side - 1) / 2.0;
+            var inside = new System.Collections.Generic.List<double>();
+            for (int y = 0; y < side; y++)
+                for (int x = 0; x < side; x++)
+                    if (Math.Sqrt((x - middle) * (x - middle) + (y - middle) * (y - middle)) < radius - 4) inside.Add(light(y * side + x));
+            inside.Sort();
+            double ground = inside[inside.Count / 2];
+            var stands = new System.Collections.Generic.List<double>();
+            for (double turn = from; turn <= to; turn += 2)
+            {
+                double way = (turn - 90) * Math.PI / 180, most = 1;
+                for (double r = radius - 2.5; r <= radius + 2.5; r += 0.5)
+                {
+                    int x = (int)Math.Round(middle + r * Math.Cos(way)), y = (int)Math.Round(middle + r * Math.Sin(way));
+                    if (x >= 0 && y >= 0 && x < side && y < side) most = Math.Max(most, To(light(y * side + x), ground));
+                }
+                stands.Add(most);
+            }
+            stands.Sort();
+            return stands[stands.Count / 2];
+        }
+
         static double To(double a, double b)
         {
             a = Math.Abs(a);
