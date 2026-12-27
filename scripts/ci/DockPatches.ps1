@@ -20,6 +20,7 @@
 #   program and by a Scene of Kaleo's: the patch has the new bar's colour;
 # - the icon is moved away and back, renamed and deleted: the patch goes
 #   with the name and none stays behind;
+# - a name under the clock on a dock of size S and L;
 # - Light picked by hand on the dark wallpaper and Dark on the light one,
 #   with a name under the clock (KD-484): search, the arrow for hidden icons
 #   and the input language read on the bare glass, each by a patch that is
@@ -657,6 +658,20 @@ function Test-PickedTone([string]$Case, [string]$Tone, [switch]$Half) {
             Assert ($now.Text -ge 4.5) "$when, $Tone, the clock: $($now.Text) to 1 (4.5 or more)"
             if ($name) { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
         }
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    }
+}
+
+# A name under the clock on a dock of size S or L.
+function Test-OtherSize([string]$Case, [string]$Tone) {
+    try {
+        Find-ClockHere
+        $playing = Get-NamedRect '^Nothing playing'
+        if ($null -eq $playing) { $playing = Get-NamedRect '^More widgets' }
+        if ($null -eq $playing) { throw 'no widget was found in the dock' }
+        $x, $y = Get-Middle $script:clockAt
+        Test-IconBehind $Case $Tone $x $y 'last' $script:clockAt 4.5 100 $playing
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     }
