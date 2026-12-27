@@ -219,3 +219,39 @@ fn reads_over_anything(name: &str, css: &str, rules: [&str; 2]) {
         }
     }
 }
+
+/// How much of the contrast worked out test Windows showed at least, in an
+/// app's menu and in the language list (27 December, 125 %).
+const COMES_OUT: f64 = 0.88;
+
+#[test]
+fn a_popups_texts_read_as_the_screen_shows_them() {
+    for popup in ["menu", "panel", "previews", "switcher", "tooltip"] {
+        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+            for choice in TONES {
+                for value in (0..=255).step_by(5) {
+                    let glass = GlassSettings {
+                        style,
+                        tone: choice,
+                    };
+                    let cells = [grey(value)];
+                    let before = popup_look(glass, &cells, false, popup, "desktop").look;
+                    let look = popup_look_drawn(glass, &cells, false, popup, "desktop", 1.25).look;
+                    let case = format!("{popup} {glass:?} on {value}: {before:?}, {look:?}");
+                    assert_eq!(look.tone, before.tone, "{case}");
+                    assert!(look.guard >= before.guard, "{case}");
+                    for text in in_scene("desktop", of_popup(popup)) {
+                        let one = [text];
+                        let on = least_contrast(drawn(style, look), look.tone, [value; 3], &one);
+                        let at_best =
+                            least_contrast(guard_at(look.tone, 100), look.tone, [value; 3], &one);
+                        assert!(
+                            text.mark || on * COMES_OUT >= TEXT_CONTRAST || at_best < 5.2,
+                            "{case}: {on:.2}, {at_best:.2} at best"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

@@ -411,6 +411,74 @@ pub fn popup_look(
     popup_look_on(On::Anything, glass, cells, apps_dark, name, scene)
 }
 
+/// [`popup_look`] for a popup whose DIPs are `drawn` in so many pixels each:
+/// a thin letter comes out fainter on the screen than its ink is, so its
+/// texts have as much more as it takes (on test Windows "Recent" in an app's
+/// menu had 4 to 1 where 4.5 was worked out). The tone is the one it has
+/// without that, and there is only more glass, as little as does it.
+#[must_use]
+pub fn popup_look_drawn(
+    glass: GlassSettings,
+    cells: &[Linear],
+    apps_dark: bool,
+    name: &str,
+    scene: &str,
+    drawn: f64,
+) -> PopupLook {
+    let picked = popup_look(glass, cells, apps_dark, name, scene);
+    if glass.style == GlassStyle::Solid {
+        return picked;
+    }
+    let tone = picked.look.tone;
+    let cells = if cells.is_empty() {
+        UNREAD.to_vec()
+    } else {
+        once(cells.iter().map(Linear::to_rgb))
+    };
+    let texts = in_scene(scene, of_popup(name));
+    let needs = TEXT_CONTRAST * patch::fainter(drawn);
+    // One that never has so much, on a ground of its own, has what it had.
+    let gains = |text: &&Text| {
+        let one = std::slice::from_ref(*text);
+        reads_at(
+            [0; 4],
+            tone,
+            patch::full(tone).map(patch::byte),
+            one,
+            What::All,
+            needs,
+        )
+    };
+    let gaining: Vec<Text> = texts.iter().filter(gains).copied().collect();
+    let reads = |fill: [u8; 4]| {
+        cells
+            .iter()
+            .all(|cell| reads_at(fill, tone, *cell, &gaining, What::All, needs))
+    };
+    let bare = fill_of(glass.style.fills(), tone);
+    let has = picked
+        .look
+        .guard
+        .map_or(bare, |guard| guard_at(tone, guard));
+    if reads(has) {
+        return picked;
+    }
+    let from = picked.look.guard.unwrap_or_else(|| above(bare));
+    let guard = (from..100)
+        .find(|percent| reads(guard_at(tone, *percent)))
+        .unwrap_or(100);
+    let contrasts = cells
+        .iter()
+        .map(|cell| least_contrast(guard_at(tone, guard), tone, *cell, &texts));
+    PopupLook {
+        look: TextLook {
+            guard: Some(guard),
+            ..picked.look
+        },
+        worst: contrasts.fold(f64::INFINITY, f64::min),
+    }
+}
+
 fn popup_look_on(
     on: On,
     glass: GlassSettings,

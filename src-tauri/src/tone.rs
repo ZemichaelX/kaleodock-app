@@ -32,7 +32,7 @@
 //! over windows rather than the wallpaper, so it picks its own look just
 //! before it shows: `look_behind` (for a panel `read_behind`, beside its
 //! page's drawing) reads the screen where it will be, cell by cell, and
-//! `kaleo_core::glass::popup_look` chooses its tone and, where its texts
+//! `kaleo_core::glass::popup_look_drawn` chooses its tone and, where its texts
 //! can't be read otherwise, how much glass/guard. Its UI sets it on its root
 //! (`data-tone`, `data-guarded`), over the default above.
 
@@ -43,7 +43,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{GlassSettings, GlassStyle, PopupLook, ToneChoice, desk_look, popup_look};
+use kaleo_core::glass::{
+    GlassSettings, GlassStyle, PopupLook, ToneChoice, desk_look, popup_look_drawn,
+};
 use kaleo_core::tone::{Fit, Linear, Reason, Tone};
 use kaleo_core::tone_kept::{self, Inks, Kept, PickedFor};
 use kaleo_core::widgets::WidgetKind;
@@ -793,7 +795,7 @@ pub fn look_behind_toned(rect: Rect, scale: f64, what: &'static str, dark: bool)
         },
         ..crate::glass::settings()
     };
-    let seen = pick_with(settings, cell, cells, what, started);
+    let seen = pick_with(settings, scale, cells, what, started);
     take(rect, what, seen);
 }
 
@@ -818,32 +820,37 @@ pub struct Seen {
 /// Nothing could be read: Windows' app theme with guard, which reads on
 /// anything.
 pub fn unread(scale: f64, what: &'static str) -> Seen {
-    pick(cell(scale), Vec::new(), what, Instant::now())
+    pick(scale, Vec::new(), what, Instant::now())
 }
 
 /// Reads the screen for the popup `what` at `rect`. Any thread; `take` has
 /// the rest.
 pub fn read_behind(rect: Rect, scale: f64, what: &'static str) -> Seen {
     let started = Instant::now();
-    let cell = cell(scale);
-    let cells = screen::cells_in(rect, cell);
-    pick(cell, cells, what, started)
+    let cells = screen::cells_in(rect, cell(scale));
+    pick(scale, cells, what, started)
 }
 
-fn pick(cell: u32, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
-    pick_with(crate::glass::settings(), cell, cells, what, started)
+fn pick(scale: f64, cells: Vec<Linear>, what: &'static str, started: Instant) -> Seen {
+    pick_with(crate::glass::settings(), scale, cells, what, started)
 }
 
 fn pick_with(
     settings: GlassSettings,
-    cell: u32,
+    scale: f64,
     cells: Vec<Linear>,
     what: &'static str,
     started: Instant,
 ) -> Seen {
     let apps_dark = theme::apps_use_dark();
-    let PopupLook { look, worst } =
-        popup_look(settings, &cells, apps_dark, what, crate::glass::scene());
+    let PopupLook { look, worst } = popup_look_drawn(
+        settings,
+        &cells,
+        apps_dark,
+        what,
+        crate::glass::scene(),
+        scale,
+    );
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,
@@ -860,7 +867,11 @@ fn pick_with(
         guard: look.guard.unwrap_or(0),
         help: look.help,
     };
-    Seen { cell, cells, look }
+    Seen {
+        cell: cell(scale),
+        cells,
+        look,
+    }
 }
 
 /// The popup `what` at `rect` takes the look that was `seen` for it. Main

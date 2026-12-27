@@ -552,7 +552,7 @@ fn shaded(colour: [u8; 3], percent: u8) -> [u8; 4] {
 }
 
 /// glass/guard's colour, all of it.
-fn full(tone: Tone) -> [f64; 3] {
+pub(super) fn full(tone: Tone) -> [f64; 3] {
     let [red, green, blue, _] = guard_at(tone, 100);
     [red, green, blue].map(f64::from)
 }
@@ -570,7 +570,7 @@ fn toned(bar: [f64; 3], tone: Tone, reads: impl Fn([u8; 3]) -> bool) -> [u8; 3] 
         .unwrap_or_else(|| mixed(20))
 }
 
-fn byte(value: f64) -> u8 {
+pub(super) fn byte(value: f64) -> u8 {
     // Within a byte by the clamp.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let byte = value.round().clamp(0.0, 255.0) as u8;
