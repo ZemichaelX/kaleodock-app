@@ -366,7 +366,7 @@ mod win {
             return;
         }
         info!(style = ?after.style, asked = after.asked, "glass: changed");
-        tell(app, after);
+        tell(app);
         // Solid from now on, or no longer.
         crate::solid::settings_changed(app);
         crate::desktop_names::ask(app);
@@ -374,10 +374,29 @@ mod win {
         crate::tone::settings_changed();
     }
 
-    fn tell(app: &AppHandle, view: GlassView) {
-        if let Err(err) = GlassChanged(view).emit(app) {
-            warn!(%err, "glass: the pages were not told");
+    /// Tells the pages the glass, after the state has it. Said twice.
+    ///
+    /// From the main thread an event's script goes to a page at once, ahead
+    /// of what waits in the main thread's queue, and a page that has just
+    /// started may still have its own listener's script in there: nobody
+    /// hears the event, and the page's question was answered before it
+    /// (KD-472). So it is said again from behind that queue. There the page
+    /// either listens or asks later, and each time it hears the newest view.
+    fn tell(app: &AppHandle) {
+        fn say(app: &AppHandle) {
+            if let Err(err) = GlassChanged(view()).emit(app) {
+                warn!(%err, "glass: the pages were not told");
+            }
         }
+        say(app);
+        let app = app.clone();
+        // Asked for on the main thread itself, it would run at once.
+        tauri::async_runtime::spawn(async move {
+            let again = app.clone();
+            if let Err(err) = app.run_on_main_thread(move || say(&again)) {
+                warn!(%err, "glass: the pages were not told again");
+            }
+        });
     }
 
     /// The tone thread looked at the wallpaper `sampler` holds: the desk is
@@ -443,7 +462,7 @@ mod win {
         });
         if before != after {
             debug!(frost = after.frost, "glass: the pages follow");
-            tell(app, after);
+            tell(app);
         }
         again
     }
@@ -495,7 +514,7 @@ mod win {
             info!(?look, tray, backed, "glass: the dock's look");
         }
         if before != after {
-            tell(app, after);
+            tell(app);
         }
         toned
     }
