@@ -7291,10 +7291,17 @@ $WallWords = @(
     , @('focus', 'contrastChecker', 'M', 1168, 384, ':\s*1')
     , @('focus', 'rssFeed', 'S', 1348, 384, 'Feed')
     , @('focus', 'onThisDay', 'M', 1168, 384, '\b\d{4}\b')
-    , @('focus', 'uvIndex', 'M', 1168, 384, '\d\d:00|\d ?[AP]M')
+    , @('focus', 'uvIndex', 'M', 1168, 384, 'Peak')
     , @('chill', 'screenTime', 'L', 1168, 384, '\d\d:00|\d ?[AP]M')
     , @('chill', 'focus', 'L', 1168, 384, 'of ')
 )
+# Words Windows is told of only as a part of their row, or not at all: where
+# they stand in their widget, in Kaleo's units (left, top, right, bottom).
+$WordsWithin = @{
+    'exchangeRates-L' = @{ 'EUR per cent' = 292, 93, 330, 108; 'GBP per cent' = 292, 115, 330, 130; 'JPY per cent' = 292, 137, 330, 152; 'CAD per cent' = 292, 159, 330, 174; 'CHF per cent' = 292, 181, 330, 196 }
+    'uvIndex-M' = @{ 'first hour' = 136, 131, 166, 144; 'middle hour' = 215, 131, 245, 144; 'last hour' = 294, 131, 330, 144 }
+    'onThisDay-M' = @{ 'first year' = 16, 51, 50, 65; 'middle year' = 16, 77, 50, 91; 'last year' = 16, 118, 50, 132 }
+}
 # The three services those ask, answered on this machine from the recorded
 # files: the hosts file leads their names here, a certificate of its own is
 # trusted meanwhile. Both go again at the end, and nothing asks the real ones.
@@ -7358,6 +7365,13 @@ function Test-WallWords {
                     $left = $item.x * $script:scale; $top = $item.y * $script:scale
                     $its = @($faces | Where-Object { $_.Left -ge $left - 2 -and $_.Top -ge $top - 2 -and $_.Right -le $left + $dip[0] * $script:scale + 2 -and $_.Bottom -le $top + $dip[1] * $script:scale + 2 })
                     if (-not $its.Count) { Write-NotJudged "$name, $($item.kind) $($item.size) at $($item.x),$($item.y): it tells Windows of no text (KD-510)"; continue }
+                    $within = $WordsWithin["$($item.kind)-$($item.size)"]
+                    if ($within) {
+                        $its += @(foreach ($word in $within.GetEnumerator()) {
+                                $at = $word.Value
+                                [pscustomobject]@{ Name = $word.Key; Kind = 'Text'; Left = [int]($left + $at[0] * $script:scale); Top = [int]($top + $at[1] * $script:scale); Right = [int]($left + $at[2] * $script:scale); Bottom = [int]($top + $at[3] * $script:scale) }
+                            })
+                    }
                     Write-Faces "$name, $($item.kind)" $its $name "$name-without" -NoVerdict
                 }
             } catch { Write-NotJudged "${name}: $_ (KD-510)" }
