@@ -15,6 +15,13 @@
 #   3. The reminder shows with 48 hours left, once, and its button opens the
 #      license window.
 #   4. The trial's end waits for a full-screen app, then comes (KD-282).
+#   5. KD-584: a first install starts with Windows once its dock has drawn,
+#      and never again after the user turned it off, in Settings or in
+#      Windows: not after a restart, an update or a reinstall. A first start
+#      that was ended early leaves it to the next one, an older version's
+#      settings get no entry, and an uninstall leaves none. With the trial
+#      over, a start with Windows shows the license window once, then ends by
+#      itself; a start by hand and a saved key show it as ever.
 # The key, the token and the device ID must not be in the log.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -95,9 +102,9 @@ function Invoke-Release {
     if (-not $run.WaitForExit(30000)) { $run.Kill(); throw '--release-license never ended' }
     return [pscustomobject]@{ Code = $run.ExitCode; Ms = $sw.ElapsedMilliseconds }
 }
-function Invoke-Uninstall {
+function Invoke-Uninstall([switch]$SettingsToo) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    Start-Process -FilePath (Join-Path (Split-Path $script:dock) 'uninstall.exe') -ArgumentList '/S' -Wait
+    Start-Process -FilePath (Join-Path (Split-Path $script:dock) 'uninstall.exe') -ArgumentList $(if ($SettingsToo) { '/S /DELETEAPPDATA' } else { '/S' }) -Wait
     Wait-Until -TimeoutMs 60000 -What 'the app to be gone' -Condition { -not (Test-Path $script:dock) } | Out-Null
     $ms = $sw.ElapsedMilliseconds
     Wait-Until -What 'the taskbar to be back' -Condition { (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide) } | Out-Null
@@ -126,6 +133,50 @@ function Get-ShownUuid {
 function Test-StartsWithWindows {
     $key = Get-Item $runKey -ErrorAction SilentlyContinue # none: no entry
     $null -ne $key -and $null -ne $key.GetValue('Kaleo Dock')
+}
+
+# What the entry says, and whether Windows would start the dock by it.
+function Get-StartEntry { (Get-ItemProperty -Path $runKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue).'Kaleo Dock' }
+function Test-StartIsOn {
+    $note = (Get-ItemProperty -Path $approvedKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue).'Kaleo Dock'
+    [bool](Get-StartEntry) -and -not ($note -and ($note[0] -band 1))
+}
+# As the switch in Settings leaves it (win/autostart.rs), and as Windows'
+# Startup page or Task Manager does.
+function Set-StartOff([string]$Where) {
+    if ($Where -eq 'Settings') {
+        Remove-ItemProperty -Path $runKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue
+        Remove-ItemProperty -Path $approvedKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue
+    } else {
+        if (-not (Test-Path $approvedKey)) { New-Item -Path $approvedKey -Force | Out-Null }
+        Set-ItemProperty -Path $approvedKey -Name 'Kaleo Dock' -Type Binary -Value ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    }
+}
+# Starts the dock, leaves it time to make an entry it must not make, and
+# quits it. Returns whether Windows starts it then.
+function Test-OnAfterAStart {
+    $run = Start-Dock $script:dock
+    Start-Sleep -Seconds 5
+    $on = Test-StartIsOn
+    Stop-Dock $script:dock $run.Process
+    return $on
+}
+function Test-LicenseWindow {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+    $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+}
+function Start-Plain([string]$Arguments) {
+    $process = if ($Arguments) { Start-Process -FilePath $script:dock -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $script:dock -PassThru }
+    $null = $process.Handle
+    return $process
+}
+# Nothing of Kaleo Dock on this account, then installed.
+function Install-Fresh {
+    if ($script:dock -and (Test-Path $script:dock)) { $null = Invoke-Uninstall -SettingsToo }
+    Remove-Item $script:DataDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path (Join-Path $script:DataDir 'settings.json')) { throw 'the old settings are still there' }
+    if (Get-StartEntry) { throw 'the uninstall left the entry' }
+    Install-Bench
 }
 
 $node = Start-Process node -ArgumentList "`"$PSScriptRoot\license-api.mjs`" `"$folder`"" -PassThru -NoNewWindow
@@ -347,6 +398,91 @@ try {
     } catch { Assert $false "$case`: within a look of the app's end the license window comes ($_)" }
     Start-Process -FilePath $script:dock -ArgumentList '--quit' -Wait -NoNewWindow
     $run = $null
+    Wait-Until -TimeoutMs 15000 -What 'the last copy ended' -Condition { -not (Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue) } | Out-Null
+
+    Write-Host '== a first install starts with Windows (KD-584)'
+    Set-Mode 'ok'
+    Install-Fresh
+    $wanted = "`"$($script:dock)`" --at-sign-in"
+    # The first start is ended before its dock is there.
+    $mark = Join-Path $script:DataDir 'first-install'
+    $since = Get-LogLength
+    $env:KALEO_BENCH = 'start-slow=5000'
+    try { $first = Start-Plain } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
+    Wait-Until -TimeoutMs 15000 -What 'the trial begun' -Condition { Test-Path $stateFile } | Out-Null
+    Stop-Process -Id $first.Id -Force
+    $first.WaitForExit()
+    if ((Read-LogSince $since) -match 'dock_visible_ms=') { Skip-Case 'a first start ended early' 'its dock was there already' }
+    else { Assert (-not (Get-StartEntry) -and (Test-Path $mark)) 'ended before its dock was there, the first start made no entry and left it to the next' }
+    $run = Start-Dock $script:dock
+    try { Wait-Until -TimeoutMs 10000 -What 'the entry' -Condition { Get-StartEntry } | Out-Null } catch { }
+    Assert ((Get-StartEntry) -eq $wanted) "the next start's dock is there, and Windows starts it from now on ('$(Get-StartEntry)')"
+    Assert (-not (Test-Path $mark)) 'and nothing is left to do'
+    Stop-Dock $script:dock $run.Process
+    $run = $null
+
+    foreach ($where in 'Settings', 'Windows') {
+        Set-StartOff $where
+        Assert (-not (Test-OnAfterAStart)) "turned off in $where`: off after a restart"
+        Install-Bench
+        Assert (-not (Test-OnAfterAStart)) "turned off in $where`: off after an update"
+        $null = Invoke-Uninstall
+        Assert (-not (Get-StartEntry)) "turned off in $where`: the uninstall leaves no entry"
+        Install-Bench
+        Assert (-not (Test-OnAfterAStart)) "turned off in $where`: off after a reinstall that kept the settings"
+        Install-Fresh
+        Assert (Test-OnAfterAStart) 'installed again without its settings, it is a first install'
+    }
+    $null = Invoke-Uninstall -SettingsToo
+    Assert (-not (Get-StartEntry)) 'the uninstall leaves no entry behind'
+
+    # The files of the oldest version there are any of.
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '..\..\crates\core\src\settings\v12.json') $settingsFile
+    Write-State @{ trialStartedMs = (Get-Started 1) }
+    Install-Bench
+    Assert (-not (Test-OnAfterAStart) -and -not (Get-StartEntry)) 'an update from an older version''s settings makes no entry'
+
+    Write-Host '== started with Windows, the trial over (KD-584)'
+    Write-State @{ trialStartedMs = (Get-Started 8) }
+    $first = Start-Plain '--at-sign-in'
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'the license window' -Condition { Test-LicenseWindow } | Out-Null
+        Wait-Until -TimeoutMs 10000 -What 'that it was shown, in the file' -Condition { try { (Read-State).endShown } catch { $false } } | Out-Null
+        Assert (Test-TaskbarVisible) 'the first time: the license window says so, and the taskbar is there'
+    } catch { Assert $false "the first time: the license window says so ($_)" }
+    Stop-Dock $script:dock $first
+
+    $since = Get-LogLength
+    $second = Start-Plain '--at-sign-in'
+    $seen = $false
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $second.HasExited -and $clock.ElapsedMilliseconds -lt 30000) {
+        if (Test-LicenseWindow) { $seen = $true }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert ($second.HasExited -and $second.ExitCode -eq 0) "the next time: it ends by itself ($($clock.ElapsedMilliseconds) ms)"
+    Assert (-not $seen) 'the next time: no window'
+    Assert ((Read-LogSince $since) -match 'this start with Windows ends') 'the next time: the log says why'
+    Assert ((Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)) 'the next time: the taskbar is as Windows has it'
+    if (-not $second.HasExited) { Stop-Dock $script:dock $second }
+
+    # By hand, and at sign-in with a key the site has to be asked about.
+    foreach ($case in @(
+            @{ What = 'started by hand'; Arguments = ''; State = $null },
+            @{ What = 'with a saved key'; Arguments = '--at-sign-in'; State = @{ trialStartedMs = (Get-Started 8); key = $key; endShown = $true } })) {
+        if ($case.State) {
+            Write-State $case.State
+            $env:KALEO_BENCH_LICENSE_API = 'http://127.0.0.1:9/'
+        }
+        $started = Start-Plain $case.Arguments
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the license window' -Condition { Test-LicenseWindow } | Out-Null
+            Assert $true "$($case.What): the license window opens as ever"
+        } catch { Assert $false "$($case.What): the license window opens as ever ($_)" }
+        Stop-Dock $script:dock $started
+    }
+    $env:KALEO_BENCH_LICENSE_API = $address
 } finally {
     if ($run -and -not $run.Process.HasExited) { Stop-Dock $script:dock $run.Process }
     if (-not $node.HasExited) { $node.Kill() }

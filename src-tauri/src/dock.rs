@@ -1044,6 +1044,7 @@ impl DockController {
             let _ = taskbar.hide(running);
         });
         crate::update::started();
+        crate::app::first_dock_drawn();
         // Asked for behind the hide, on the same thread: Explorer grants
         // the band once the taskbar is gone.
         self.place();
