@@ -2616,3 +2616,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-572, new (S3, lane 2): on a slow machine the dock can come dark for one picture (71 ms) over a light window,** then right; before it a shadow without a dock for 243 ms. One start of six. Guess: its one second of waiting ran out before its look was read.
 - Edit dock 253 ms, limit 250 (KD-565); the other six panels 60 to 172. Icons late in 4 of 6: KD-550, not in this build. KD-511 known. One UI stall of 751 ms at a start.
 - The same check runs once more on a fresh machine.
+
+**17:10: ten starts and Hide on Never on the second build read (lane 3), pictures opened by me.**
+- **KD-560 is right on test Windows** (52118949853): in 10 of 10 starts every text is there with the dock's first pixel; 4 of 10 were late on the first build. Icons there in 10 of 10, dock after 1.33 to 1.55 s, as on 8f734e87. The Island reads in all ten.
+- **KD-563, the main half is right on test Windows** (52118220060): no patch over the bare wallpaper in any cell, 14 cells were red before. **One case is left:** dark Settings under the dock's left end, Start and search on grey spots in the colour of Settings' own words. Everything reads. Lane 2, on the 28th only if it is a few lines.
+- **KD-573, new number (S4, after launch):** where a window ends in the middle behind the dock, a patch has the colour of its lower half and shows as a soft grey or white spot in the upper one. Everything reads.
+- **KD-572:** lane 3 confirms it from the film: that start had used up its whole second of waiting. The shadow without a dock in the same start was the "Starting Kaleo Dock." card's own, no fault.
+- KD-571 not seen in these 16 starts. The second start check runs (52120526040).
