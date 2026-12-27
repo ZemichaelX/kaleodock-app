@@ -3549,6 +3549,13 @@ export type IslandGlass = {
 	backed?: boolean,
 	/**  Behind the place it opens to. */
 	backedOpen?: boolean,
+	/**
+	 *  What lies there, piece by piece: left, top, right and bottom in the
+	 *  Island's window, in DIP. The page asks for the shape that shows and
+	 *  line by line (KD-576). Empty with either above: not known, so it is
+	 *  behind all of it.
+	 */
+	over?: ([number, number, number, number])[],
 };
 
 /**
@@ -7237,6 +7244,12 @@ export type WidgetLook = {
 	 *  (`kaleo_core::glass::names`).
 	 */
 	backed?: boolean,
+	/**
+	 *  The icons' pictures and names behind it, as `alone`: a block of its
+	 *  texts none of these lies behind has no cover (KD-576). Empty with
+	 *  `backed`: not known, so each has one.
+	 */
+	over?: ([number, number, number, number])[],
 	/**
 	 *  Its lines that read without that patch and get none: left, top, right
 	 *  and bottom of each in the widget's own DIP. A line that isn't here,

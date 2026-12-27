@@ -301,24 +301,14 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
         .collect();
     let looks = crate::glass::widget_looks(surfaces);
     let drawn = |(on, (left, top)): (WidgetOn, (i32, i32))| {
-        let dip = |px: i32| to_dip(px, scale);
+        let own = |place: &Rect| on_page(place, (left, top), scale);
         WidgetLook {
             dark: on.look.tone.is_dark(),
             guard: on.look.guard.unwrap_or(0),
             help: on.look.help,
             backed: on.backed,
-            alone: on
-                .alone
-                .iter()
-                .map(|line| {
-                    [
-                        dip(line.left - left),
-                        dip(line.top - top),
-                        dip(line.right - left),
-                        dip(line.bottom - top),
-                    ]
-                })
-                .collect(),
+            over: on.over.iter().map(own).collect(),
+            alone: on.alone.iter().map(own).collect(),
         }
     };
     looks
@@ -902,6 +892,18 @@ fn dip_size(area: Rect, scale: f64) -> (i32, i32) {
     (to_dip(area.width(), scale), to_dip(area.height(), scale))
 }
 
+/// `place` on the screen as a page says it whose left top corner is at
+/// `corner`, on a screen of `scale`: left, top, right and bottom in DIP.
+pub fn on_page(place: &Rect, corner: (i32, i32), scale: f64) -> [i32; 4] {
+    let (left, top) = corner;
+    [
+        to_dip(place.left - left, scale),
+        to_dip(place.top - top, scale),
+        to_dip(place.right - left, scale),
+        to_dip(place.bottom - top, scale),
+    ]
+}
+
 #[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
 fn to_dip(px: i32, scale: f64) -> i32 {
     (f64::from(px) / scale).round() as i32
@@ -1257,5 +1259,23 @@ fn publish() {
     }
     if let Err(err) = WidgetsChanged(view).emit_to(&app, LABEL) {
         warn!(%err, "widgets: the page was not told");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_where_its_own_screen_has_it() {
+        // One name on a screen at 150 percent left of the first one.
+        let name = Rect {
+            left: -1770,
+            top: 330,
+            right: -1650,
+            bottom: 360,
+        };
+        assert_eq!(on_page(&name, (-1800, 300), 1.5), [20, 20, 100, 40]);
+        assert_eq!(on_page(&name, (-1800, 300), 1.0), [30, 30, 150, 60]);
     }
 }

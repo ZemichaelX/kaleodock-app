@@ -97,7 +97,7 @@ fn heard(app: &AppHandle, Said { icons, took }: Said) {
         crate::tone::settle_dock(&handle, None);
         crate::widgets::desk_changed();
         crate::island::names_heard();
-        // Numbers alone: what they are called is never read.
+        // Numbers alone, never what they are called.
         let (dock, widgets) = crate::glass::backed();
         info!(
             ?count,

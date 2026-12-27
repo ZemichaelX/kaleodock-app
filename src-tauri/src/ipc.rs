@@ -397,12 +397,12 @@ pub struct IslandWay {
 /// (other programs' windows, not the wallpaper the dock reads), and
 /// whether that patch is mixed enough to need the guard fill. The page
 /// draws it and answers `island_look_drawn`; a show waits for that.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandLook(pub IslandGlass);
 
 /// As [`GlassLook`], and where the Island's texts cover the name of a
 /// desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {
     pub dark: bool,
@@ -415,6 +415,12 @@ pub struct IslandGlass {
     /// Behind the place it opens to.
     #[specta(optional)]
     pub backed_open: bool,
+    /// What lies there, piece by piece: left, top, right and bottom in the
+    /// Island's window, in DIP. The page asks for the shape that shows and
+    /// line by line (KD-576). Empty with either above: not known, so it is
+    /// behind all of it.
+    #[specta(optional)]
+    pub over: Vec<[i32; 4]>,
 }
 
 /// The Island lost the keyboard while its panel was open (a click
@@ -2359,6 +2365,11 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::names`).
     #[specta(optional)]
     pub backed: bool,
+    /// The icons' pictures and names behind it, as `alone`: a block of its
+    /// texts none of these lies behind has no cover (KD-576). Empty with
+    /// `backed`: not known, so each has one.
+    #[specta(optional)]
+    pub over: Vec<[i32; 4]>,
     /// Its lines that read without that patch and get none: left, top, right
     /// and bottom of each in the widget's own DIP. A line that isn't here,
     /// or isn't known, has the patch.

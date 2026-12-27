@@ -1177,14 +1177,23 @@ one to the next in 240 ms. A film that plays there without any input isn't
 followed.
 
 Where the icons are is asked of the shell (`win::desktop_icons`,
-`IFolderView`): places only, never a name, on a thread of its own with 1 s at
-most, so neither the main thread nor a reveal waits. Without an answer the
+`IFolderView`): on a thread of its own with 1 s at most, so neither the main
+thread nor a reveal waits. The shell says where an icon is and not how much
+room its name takes, so each name is measured there with the font Windows
+writes it in, in the width the grid gives it (`labels.rs`, KD-576): all of its
+lines, as it shows them when it is selected, 200 ms for all of them together.
+The name is let go at once, and not kept, sent or logged. One that can't be
+measured has all the room of its cell. A name counts at its own place: an icon
+that only stands beside a widget or the Island covers nothing on it, and of a
+widget's blocks only those a name or a picture lies behind have a box
+(`WidgetLook::over`, `IslandGlass::over`; the Island asks for each of its
+shapes where that rests). Without an answer the
 last places stand; if there never was one, an icon may be anywhere, and until
 the first answer or that second nothing is covered, so nothing flashes at the
 start. It is asked when the dock is placed (start, screen, scale,
 edge, Explorer's restart), at each reveal, when the glass changes, and a
 quarter of a second after the desktop's own window says an icon came, went,
-moved or was hidden (an event hook on that one thread). "Show desktop icons"
+moved, was renamed or hidden (an event hook on that one thread). "Show desktop icons"
 off means no icons; with Hide on Never Windows keeps them clear of the dock.
 Nothing polls; without an answer it asks again five times, 3 s apart, and
 then waits for the next of these. Windows has no event for a new icon spacing

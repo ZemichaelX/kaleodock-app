@@ -27,7 +27,7 @@
 //! No Windows in here; `src-tauri/src/island/look.rs` reads the screen.
 
 use crate::appbar::Rect;
-use crate::glass::names;
+use crate::glass::names::{self, Placed};
 use crate::glass::{
     GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, pill_look,
     popup_look, popup_look_drawn,
@@ -526,21 +526,40 @@ impl Kept {
         self.worst
     }
 
-    /// Whether one of `icons` lies behind it, `None` where Windows never
-    /// said, or one of `texts`, those of the widgets on the desktop
+    /// Whether the picture or the name of one of `icons` lies behind it, `None`
+    /// where Windows never said, or one of `texts`, those of the widgets on the desktop
     /// (KD-497). A widget none of whose texts lies there is no more than
     /// glass on the wallpaper. Not where a window covers the desktop, nor through Frost and
     /// Solid.
     #[must_use]
-    pub fn names(&self, by: &By, icons: Option<&[Rect]>, texts: &[Rect]) -> Names {
+    pub fn names(&self, by: &By, icons: Option<&[Placed]>, texts: &[Rect]) -> Names {
         let on = |bare: bool, area| {
-            let written = names::behind(icons, &[area]) || names::behind(Some(texts), &[area]);
+            let written = names::behind(icons, &[area])
+                || texts.iter().any(|text| text.intersection(&area).is_some());
             bare && by.is_clear() && written
         };
         Names {
             closed: on(self.bare.closed.is_some(), self.closed),
             opened: on(self.bare.opened.is_some(), self.sight.place),
         }
+    }
+
+    /// What lies behind the place it opens to and the pill, piece by piece:
+    /// its page asks for each shape and each line of it (KD-576).
+    #[must_use]
+    pub fn over(&self, by: &By, icons: Option<&[Placed]>, texts: &[Rect]) -> Vec<Rect> {
+        let Names { closed, opened } = self.names(by, icons, texts);
+        let area = match (closed, opened) {
+            (_, true) => self.sight.place,
+            (true, false) => self.closed,
+            (false, false) => return Vec::new(),
+        };
+        let texts = texts
+            .iter()
+            .filter(|text| text.intersection(&area).is_some());
+        let mut over = names::within(icons, area);
+        over.extend(texts);
+        over
     }
 
     #[must_use]
@@ -734,15 +753,22 @@ mod tests {
 
     #[test]
     fn an_icon_behind_it_is_covered_where_it_lies() {
-        let icon = |top| Rect {
-            left: 940,
-            top,
-            right: 1040,
-            bottom: top + 100,
+        let icon = |top| {
+            let place = Rect {
+                left: 940,
+                top,
+                right: 1040,
+                bottom: top + 100,
+            };
+            Placed {
+                picture: place,
+                name: place,
+                whole: place,
+            }
         };
         let desk = |by: &By, bare| Kept::read(by, PILL, desktop(DARK_RED, &[], None), None, bare);
         let kept = desk(&AUTO, bare(DARK_RED));
-        let names = |icons: Option<&[Rect]>| {
+        let names = |icons: Option<&[Placed]>| {
             let Names { closed, opened } = kept.names(&AUTO, icons, &[]);
             (closed, opened)
         };
@@ -751,11 +777,18 @@ mod tests {
         assert_eq!(names(Some(&[icon(700)])), (false, false));
         assert_eq!(names(Some(&[])), (false, false));
         assert_eq!(names(None), (true, true), "Windows never said");
+        let over = |icons: Option<&[Placed]>| kept.over(&AUTO, icons, &[]);
+        assert_eq!(over(Some(&[icon(80), icon(700)])), [icon(80).name; 2]);
+        assert_eq!(over(Some(&[icon(700)])), []);
+        assert_eq!(over(None), [kept.sight.place]);
 
         // Over a window the desktop doesn't show; Frost doesn't let it.
         let icons = [icon(20)];
         let over = desk(&AUTO, Bare::default());
-        assert_eq!(over.names(&AUTO, Some(&icons), &icons), Names::default());
+        assert_eq!(
+            over.names(&AUTO, Some(&icons), &[icons[0].name]),
+            Names::default()
+        );
         let frost = By {
             glass: GlassSettings {
                 style: GlassStyle::Frost,
@@ -765,7 +798,7 @@ mod tests {
         };
         let frosted = desk(&frost, bare(DARK_RED));
         assert_eq!(
-            frosted.names(&frost, Some(&icons), &icons),
+            frosted.names(&frost, Some(&icons), &[icons[0].name]),
             Names::default()
         );
     }

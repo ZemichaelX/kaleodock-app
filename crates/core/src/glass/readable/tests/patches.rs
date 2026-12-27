@@ -24,6 +24,10 @@ fn icon(name: Rect) -> Placed {
             ..name
         },
         name,
+        whole: Rect {
+            top: name.top - 48,
+            ..name
+        },
     }
 }
 
@@ -242,6 +246,7 @@ fn on_the_bare_desktop_only_a_text_on_an_icon_has_one() {
     let picture = Placed {
         picture: within(sound),
         name: within(sound).offset(0, 200),
+        whole: within(sound),
     };
     assert_eq!(over(&[picture]), [0, 0, OVER_PICTURE, 0]);
     let said = case.over(&bare, None);
@@ -339,6 +344,7 @@ fn every_text_reads_on_its_patch() {
                 let pictures = texts().map(|text| Placed {
                     picture: text,
                     name: text.offset(0, 200),
+                    whole: text,
                 });
                 let desk = desk(&case.ground, style, tone, "desktop");
                 let look = desk.look(&Surface {
@@ -386,6 +392,7 @@ fn pictures() -> [Placed; 4] {
     texts().map(|text| Placed {
         picture: within(text),
         name: within(text).offset(0, 200),
+        whole: within(text),
     })
 }
 

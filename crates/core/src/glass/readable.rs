@@ -20,6 +20,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::made::Made;
+use super::names::Placed;
 mod patch;
 mod pill;
 pub use patch::{
@@ -1537,8 +1538,8 @@ impl Desk {
         alone
     }
 
-    /// Whether the name of one of the desktop's `icons` lies behind a text of
-    /// `surface` and shows through its glass (KD-462): then what is right
+    /// Whether the name or the picture of one of the desktop's `icons` lies
+    /// behind a text of `surface` and shows through its glass (KD-462): then what is right
     /// behind the texts covers it. The dock has its own rule, text by text
     /// ([`Desk::dock_patches`]). `icons` in physical pixels; `None` where Windows
     /// didn't say.
@@ -1548,7 +1549,7 @@ impl Desk {
         behind: &Behind,
         surface: &Surface,
         pictured: bool,
-        icons: Option<&[Rect]>,
+        icons: Option<&[Placed]>,
     ) -> bool {
         let bare = matches!(
             behind,

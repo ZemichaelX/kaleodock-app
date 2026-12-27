@@ -783,6 +783,44 @@ describe("Island look", () => {
     expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
   });
 
+  it("covers only the shape whose own lines an icon lies behind, and nothing for one beside it (KD-576)", async () => {
+    // Every thing it draws is 10 px at its shape's left top corner: the pill
+    // is 200 wide and rests at 140, all the rest 400 and at 40.
+    const wide = (element: Element) => (element.closest<HTMLElement>(".island-content")?.dataset.level === "compact" ? 200 : 400);
+    const box = (width: number, height: number) => new DOMRect(0, 0, width, height);
+    const elements = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches(".island-content") ? box(wide(this), 44) : box(10, 10);
+    });
+    const words = vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(box(10, 10));
+    const widths = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return wide(this);
+    });
+    try {
+      const { core: island, tell } = lookCore();
+      render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const backed = () => [...new Set([...document.querySelectorAll<HTMLElement>(".island-content[data-backed]")].map(({ dataset }) => dataset.level))].sort();
+      const over = (...places: [number, number, number, number][]) => {
+        tell({ dark: false, guard: 30, backed: true, backedOpen: true, over: places });
+        return backed();
+      };
+      expect(over([44, 0, 60, 20])).toEqual(expect.arrayContaining(["hover", "panel"]));
+      expect(backed()).not.toContain("compact");
+      expect(over([144, 0, 160, 20])).toEqual(["compact"]);
+      // Beside every shape, and under them all.
+      expect(over([0, 0, 30, 44], [450, 0, 480, 44], [40, 60, 400, 90])).toEqual([]);
+      expect(document.querySelectorAll(".kd-covers")).toHaveLength(0);
+      // Windows said nothing: it may lie behind all of it.
+      expect(over()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    } finally {
+      elements.mockRestore();
+      words.mockRestore();
+      widths.mockRestore();
+    }
+  });
+
   it("puts a soft patch behind its texts at every level where its glass isn't enough (KD-484)", async () => {
     const { core: island, tell } = lookCore();
     render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
