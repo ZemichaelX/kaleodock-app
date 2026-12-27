@@ -343,6 +343,20 @@ function Test-NameComes([string]$What, [string]$Shot, [int]$X, [int]$Y) {
     Assert ($came -and $ms -le 900) "$What and its name shows ($(if ($came) { "after $ms ms" } else { 'not within 3 s' }), 900 at most)"
 }
 
+# The dock's glass, waited for: right after a start its page may not have told
+# Windows yet what is in it (comes-dark-flat, job 161282369250). If it doesn't
+# come, the picture says whether the dock was there.
+function Wait-Glass([string]$Case) {
+    $script:glassIs = $null
+    try {
+        Wait-Until -TimeoutMs 8000 -What "the dock's glass" -Condition { $script:glassIs = Get-DockGlassRect; $null -ne $script:glassIs } | Out-Null
+    } catch {
+        Save-Band "$Case-no-glass" 200
+        throw
+    }
+    return $script:glassIs
+}
+
 # KD-470: the dock shows over the bare desktop, the pointer on one of its
 # icons, and a window of the other tone comes behind it. The dock takes the
 # look it would come in with there, in one change, without going away; and
@@ -367,8 +381,7 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
     try {
         Send-PointerTo ([int]($width / 2)) ($height - 1)
         Wait-Until -TimeoutMs 8000 -What 'the dock at rest over the desktop' -Condition { Test-DockAtRest } | Out-Null
-        $glass = Get-DockGlassRect
-        if ($null -eq $glass) { throw 'the glass was not found' }
+        $glass = Wait-Glass $Case
         # On the third icon: it is magnified, and its name is up.
         $x = $glass.Left + 133; $y = [int](($glass.Top + $glass.Bottom) / 2)
         Send-PointerTo $x $y
@@ -613,8 +626,7 @@ function Test-OnlyTouches([string]$Case, [string]$Colour) {
     $wasLookAt = $script:lookAt
     try {
         $script:lookAt = Get-LogLength
-        $glass = Get-DockGlassRect
-        if ($null -eq $glass) { throw 'the glass was not found' }
+        $glass = Wait-Glass $Case
         $left = $glass.Left - 60; $top = $glass.Top - 260
         $window = Open-ColourWindow $Colour '' -Title 'Kaleo CI dialog' -Box "$left,$top,$($glass.Right - $glass.Left + 120),264"
         Start-Sleep -Milliseconds 3000
@@ -698,11 +710,11 @@ function Get-StrangePlaces($Glass, [string]$Paper) {
     } finally { $picture.Dispose() }
 }
 
-# KD-581: the pointer rests on one of the taskbar's buttons as Kaleo starts, and
-# Windows' own large preview of it stands open over the dark window, where the
-# dock comes. The pointer moves on: the preview has to go, and the dock has to be
-# Dark with glass over the words, within 2 s.
-function Test-StartsUnderPreview([string]$Case, [string]$Paper) {
+# KD-581: the pointer rests on the taskbar's Task View button until Windows' own
+# large preview stands open over the dark window, where the dock comes, and then
+# Kaleo starts. The pointer moves on: the preview has to go, and the dock has to
+# be Dark with glass over the words, within 2 s. $Glass: where the dock's is.
+function Test-StartsUnderPreview([string]$Case, [string]$Paper, $Glass) {
     Write-Host "== $Case"
     $width = [KaleoCi.Native]::GetSystemMetrics(0)
     $height = [KaleoCi.Native]::GetSystemMetrics(1)
@@ -712,17 +724,32 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper) {
     try {
         # Off the bar first: a preview opens when the pointer comes to its button.
         Send-PointerTo 100 60
-        Start-Sleep -Milliseconds 800
-        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        Wait-Until -TimeoutMs 15000 -What "Windows' taskbar back" -Condition { Test-TaskbarVisible } | Out-Null
+        Start-Sleep -Milliseconds 1500
+        $x = [int]($width / 2)
+        $id = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, 'TaskViewButton')
+        $bar = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $button = if ($bar -ne [IntPtr]::Zero) { [Windows.Automation.AutomationElement]::FromHandle($bar).FindFirst([Windows.Automation.TreeScope]::Descendants, $id) }
+        if ($button) { $at = $button.Current.BoundingRectangle; $x = [int](($at.Left + $at.Right) / 2) }
+        Write-Host "  the Task View button: $(if ($button) { "at x $x" } else { "not found by its id, so the middle, x $x" })"
+        Send-PointerTo $x ($height - 1)
+        # The dock is there within a second, and Windows opens none by then: the
+        # preview has to stand first.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        # Wider than a button's small name, which stands there as well.
+        while (@(Get-StrangePlaces $Glass $Paper).Count -lt 4 -and $clock.ElapsedMilliseconds -lt 6000) { Start-Sleep -Milliseconds 50 }
+        $opened = $clock.ElapsedMilliseconds -lt 6000
+        Write-Host "  Windows' preview: $(if ($opened) { "open after $($clock.ElapsedMilliseconds) ms" } else { 'none within 6 s' })"
+        Save-Band "$Case-0-before-the-start" $height
         $script:lookAt = Get-LogLength
         $run = Start-Dock $script:dock
         Start-Sleep -Milliseconds 5000
-        $glass = Get-DockGlassRect
+        $glass = Wait-Glass $Case
         $before = @(Get-StrangePlaces $glass $Paper)
         $look = Get-LoggedLook
-        Write-Host "  before the pointer moves: $(if ($before.Count) { "a preview stands behind the dock, at x $($before -join ', ')" } else { 'no preview' }); the dock is $($look.Tone), guard '$($look.Guard)'"
+        Write-Host "  before the pointer moves: $(if ($before.Count) { "something stands behind the dock, at x $($before -join ', ')" } else { 'nothing there' }); the dock is $($look.Tone), guard '$($look.Guard)'"
         Save-Band "$Case-a-pointer-rests" $height
-        if (-not $before.Count) { Write-NotJudged "$Case`: KD-581, lane 2, the next run of this job: Windows showed no preview of the button under the pointer" }
+        if (-not $opened) { Write-NotJudged "$Case`: KD-581, lane 2, the next run of this job: no preview of Windows' own opened before Kaleo started" }
         # Along the screen's edge, so that the dock stays.
         Send-PointerTo ([int]($width * 0.77)) ($height - 1)
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -736,7 +763,8 @@ function Test-StartsUnderPreview([string]$Case, [string]$Paper) {
         Start-Sleep -Milliseconds 1500
         Save-Band "$Case-b-pointer-away" $height
         @([string](Read-LogSince $script:lookAt) -split "`n" | Where-Object { $_ -match "dock: read |another window is behind|glass: the dock's look|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-        if ($before.Count) { Assert ($goneAfter -ge 0 -and $goneAfter -le 2000) "$Case`: the pointer moves on and Windows' preview goes (KD-581; $(if ($goneAfter -ge 0) { "after $goneAfter ms" } else { 'not within 6 s' }), 2000 at most)" }
+        # Gone already, by itself as the dock came, is as right.
+        if ($opened) { Assert ($goneAfter -ge 0 -and $goneAfter -le 2000) "$Case`: the pointer moves on and Windows' preview goes (KD-581; $(if ($goneAfter -ge 0) { "after $goneAfter ms" } else { 'not within 6 s' }), 2000 at most)" }
         Assert ($darkAfter -ge 0 -and $darkAfter -le 2000) "$Case`: the dock is Dark, with glass over the words (KD-581; $(if ($darkAfter -ge 0) { "after $darkAfter ms" } else { 'not within 6 s' }), 2000 at most)"
         $look = Get-LoggedLook
         Assert (& $dark $look) "$Case`: and so it stays (logged last: $($look.Tone), guard '$($look.Guard)')"
@@ -1328,9 +1356,10 @@ try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
             Start-Sleep -Seconds 8
             Test-Unseen 'unseen-page-drawn-again' 'Dark' { Send-Bench 'KaleoBenchRecycle' } { Send-Bench 'KaleoBenchUnlock' } 'memory: recycled page process' 'memory: the dock page drew again' $dark
+            $place = Get-DockGlassRect
             Stop-Dock $testBuild $run.Process
             $run = $null
-            Test-StartsUnderPreview 'starts-under-a-preview' $dark
+            Test-StartsUnderPreview 'starts-under-a-preview' $dark $place
         } finally {
             Send-PointerTo 100 60
             if (-not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
