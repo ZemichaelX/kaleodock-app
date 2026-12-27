@@ -3152,3 +3152,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **00:26: the dock over icon names on Hide Always is right on the second build** (run 52173357036, both tones, medium icons, 12 pictures, six opened by me at full size). This time it really was on Always: "hide always" is in the log, and the script stops otherwise.
 - Every one of the seven texts at the right end has a name or a document behind it. Behind the letters nothing of them is left, 14 of 14. Lowest contrast 8.3 in Light, 13.2 in Dark. The help is soft and only at the texts; between them pieces of the names stay, as decided.
 - With that the correction of 00:01 is settled for medium icons. On Never Windows itself keeps the icons above the dock. NOT JUDGED: large icons right behind the hiding dock.
+
+**00:33: typing in widgets over icons works on the second build, everywhere it was tried** (run 52173816984, 31 pictures, six opened by me). KD-608 and KD-600 are not in it, as read from the code.
+- Six cases with a note and a to-do: every new word is in the field and in the picture, 6 of 6. The same six stopped three times on the build with #548.
+- As a buyer does it: a full-size window over the widgets for five seconds, away again, then typed on. Right in Light and in Dark.
+- Eight small widgets over icons: Dark right. Light NOT JUDGED for the picture, as the same number stood there already; the check types another one from now on.
+- KD-609: the open calendar of the date field in Dark reads, light on dark, and its sign has 12.5. But Windows was in light mode there. With Windows in dark mode, where the sign was black, it is still NOT JUDGED; that comes on the morning installer, which has the mend.
+- KD-510 is measured next, at four places over three greys.
