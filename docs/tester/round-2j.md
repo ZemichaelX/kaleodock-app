@@ -2317,3 +2317,10 @@ The Windows jobs go on.
 - KD-547: To-dos' eight lines come from the test machine's font for Arabic words. The other eight aren't explained yet.
 
 **12:38: the installer of the first build of the 28th is there.** Run [52084858922](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52084858922), commit 8f734e87 (= 4820fd8c + ci.yml), artifact 17967413161, 19,990,093 bytes, sha256 02f8850d80e4c6c85e1ec5f8c5c90b4be84ff77fa9357773fb2ad66570935394, compared with GitHub. **No pass, not offered.** Both taskbar jobs are running (161063783587, 161063783643). Asked of lane 3 first: the look round's pictures and the start check.
+
+**12:41: KD-532 stays out of the build of the 28th, after launch.** Lane 3's start check on both orders (runs [52088720938](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52088720938) new, [52088724147](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52088724147) old), films opened.
+- Both bars at once over a full-size window: 256 to 453 ms new, 352 to 604 ms old, limit 105. First start 202 and 201.
+- New fault in 6 of 6: as Windows' bar goes, the window grows down behind the dock for 50 to 150 ms, and the time reads 1.3 to 1. Old order: 0 of 6.
+- The log's "Windows' bar back" for 50 and 131 ms is that window, not the bar.
+- **KD-538 seen red first:** with the pointer on Windows' Start at the start, Windows' "Start" label stays over the dock for 30 s and more, until the pointer moves; 3 of 4 judged starts, both builds. Its mend may still come by the cut-off.
+- KD-548: lane 2 darkens two accents in Light, tile and mark, so dots, bars and rings go along; agreed, not read yet.
