@@ -34,14 +34,16 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::alt_tab::{Place, QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick};
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::preview::fit;
 use kaleo_core::switcher_rows::{Room, Rows, Size};
-use kaleo_core::win::apps::{hwnd_of, is_always_on_top, last_used, top_level_windows};
+use kaleo_core::win::apps::{
+    hwnd_of, in_front_as, is_always_on_top, last_used, lone_dialog, program_icon, top_level_windows,
+};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::thumbnail::{Thumbnail, window_size};
@@ -163,6 +165,10 @@ struct Open {
     /// Laid out before [`QUICK_SWITCH`] had passed or what is behind it was
     /// read: shown when both are so.
     pending: Option<Laid>,
+    /// Dialogs' icons, by window, that came after the page was told and
+    /// before the card showed. They go on once it shows: laying out anew
+    /// would hold it up.
+    late_icons: Vec<(String, String)>,
     moved: u32,
 }
 
@@ -177,6 +183,7 @@ struct Switcher {
 
 thread_local! {
     static SWITCHER: RefCell<Option<Switcher>> = const { RefCell::new(None) };
+    static DIALOG_ICONS: RefCell<DialogIcons> = RefCell::new(HashMap::new());
 }
 
 fn with_switcher(f: impl FnOnce(&mut Switcher)) {
@@ -191,7 +198,10 @@ fn with_switcher(f: impl FnOnce(&mut Switcher)) {
 
 /// From now on the switcher can tell its UI what it shows.
 pub fn attach(app: &AppHandle) {
-    let _ = APP.set(app.clone());
+    if APP.set(app.clone()).is_ok() {
+        // The dock's apps don't change when a dialog of its own closes.
+        kaleo_core::win::apps::on_window_closed(Arc::new(|_| apps_changed()));
+    }
 }
 
 /// Takes the shared popup window for the switcher (hidden). Main thread.
@@ -282,7 +292,7 @@ pub fn close_window(id: &str) {
     });
 }
 
-/// The dock's windows changed: those that closed leave the switcher. From
+/// The dock's windows changed or one closed: those gone leave the switcher. From
 /// any thread.
 pub fn apps_changed() {
     if current().is_some()
@@ -350,8 +360,14 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
         .into_iter()
         .enumerate()
         .filter_map(|(over, source)| {
-            let (window, icon, minimized) = known.remove(&source.to_string())?;
-            let since = used.get(&window.id).copied();
+            let (window, icon, minimized) = known
+                .remove(&source.to_string())
+                .or_else(|| alone(source))?;
+            // With a dialog in front, its owner is what counts as in use.
+            let since = used
+                .get(&window.id)
+                .or_else(|| used.get(&in_front_as(source).to_string()))
+                .copied();
             let place = Place::of(minimized, since, is_always_on_top(source), over);
             let size = if minimized {
                 let picture = Picture::of(hwnd, &window.id);
@@ -375,6 +391,8 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
             Some((place, window))
         })
         .collect();
+    // Windows may use a closed one's handle again.
+    DIALOG_ICONS.with_borrow_mut(|icons| icons.retain(|id, _| kept.contains_key(id)));
     // Stable: the same place keeps Windows' order, the higher one first.
     placed.sort_by_key(|(place, _)| *place);
     Now {
@@ -382,6 +400,53 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
         kept,
         pictures,
     }
+}
+
+/// The icons of the dialogs of their own seen so far, by window: `None` while
+/// it is read, or if there is none. On the main thread, like the switcher.
+type DialogIcons = HashMap<String, Option<String>>;
+
+/// The size their icons are read at: the cards show them large, too, at 200 %.
+const DIALOG_ICON_PX: u32 = 96;
+
+/// A dialog of its own (KD-458), which the dock has no window for. Its title
+/// stands for its app too.
+fn alone(source: isize) -> Option<(SwitchWindow, Option<String>, bool)> {
+    let (title, minimized) = lone_dialog(source)?;
+    let id = source.to_string();
+    let icon = DIALOG_ICONS.with_borrow_mut(|icons| {
+        icons
+            .entry(id.clone())
+            .or_insert_with(|| {
+                read_icon(source);
+                None
+            })
+            .clone()
+    });
+    let window = SwitchWindow {
+        id,
+        app: title.clone(),
+        title,
+    };
+    Some((window, icon, minimized))
+}
+
+/// Reads the icon of the program `source` belongs to, off this thread: the
+/// keys don't wait for a file. The card gets it when it is there.
+fn read_icon(source: isize) {
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let Some(png) = program_icon(source, DIALOG_ICON_PX) else {
+            return;
+        };
+        let url = format!("data:image/png;base64,{}", crate::apps::base64(&png));
+        if let Some(app) = APP.get() {
+            let _ = app.run_on_main_thread(move || {
+                let id = source.to_string();
+                DIALOG_ICONS.with_borrow_mut(|icons| icons.insert(id.clone(), Some(url.clone())));
+                with_switcher(|switcher| switcher.icon_came(&id, url));
+            });
+        }
+    }));
 }
 
 /// Reads the screen at `rect`, behind the switcher of `opening`, off this
@@ -466,6 +531,7 @@ impl Switcher {
             revealed: false,
             alt_up: false,
             pending: None,
+            late_icons: Vec::new(),
             moved: 0,
         });
         // Told first: the page lays the cards out while the window gets ready,
@@ -616,8 +682,15 @@ impl Switcher {
                 "shortcuts: Alt+Tab shown"
             );
         }
-        if lost {
-            // Their boxes take the icon.
+        let late = std::mem::take(&mut open.late_icons);
+        let more = lost || !late.is_empty();
+        for (id, url) in late {
+            if let Some(kept) = open.kept.get_mut(&id) {
+                kept.icon = Some(url);
+            }
+        }
+        if more {
+            // Boxes without a picture take the icon.
             self.publish();
         }
     }
@@ -657,6 +730,19 @@ impl Switcher {
         crate::apps::focus_window(id);
     }
 
+    /// A dialog's icon was read ([`read_icon`]).
+    fn icon_came(&mut self, id: &str, url: String) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        if !open.revealed {
+            open.late_icons.push((id.to_owned(), url));
+        } else if let Some(kept) = open.kept.get_mut(id) {
+            kept.icon = Some(url);
+            self.publish();
+        }
+    }
+
     /// Takes the windows the dock doesn't have any more off the card. With
     /// none left there is nothing to switch to.
     fn drop_closed(&mut self) {
@@ -675,6 +761,7 @@ impl Switcher {
             .kept
             .keys()
             .filter(|id| !known.contains(id))
+            .filter(|id| id.parse().ok().and_then(lone_dialog).is_none())
             .cloned()
             .collect();
         for id in &gone {

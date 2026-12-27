@@ -357,6 +357,40 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
     )
 }
 
+/// The title of a dialog no window on the screen owns, which the taskbar has
+/// no button for and Windows' own Alt+Tab lists
+/// ([`crate::alt_tab::stands_alone`]). `None` for any other window.
+pub fn lone_dialog(hwnd: HWND, own_pid: u32) -> Option<String> {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return None;
+    }
+    let owner = |hwnd: HWND| {
+        // SAFETY: as above.
+        unsafe { GetWindow(hwnd, GW_OWNER) }
+            .ok()
+            .filter(|owner| !owner.is_invalid())
+    };
+    // Windows doesn't let owners go round; a handle used again meanwhile
+    // could, so not for ever.
+    let owners = std::iter::successors(owner(hwnd), |hwnd| owner(*hwnd)).take(16);
+    // SAFETY: as above.
+    let shown = owners.map(|owner| unsafe { IsWindowVisible(owner) }.as_bool());
+    if !crate::alt_tab::stands_alone(shown) || is_cloaked(hwnd) || !is_top_level(hwnd) {
+        return None;
+    }
+    // SAFETY: as above.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    // Extended styles live in the low 32 bits.
+    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || window_pid(hwnd) == own_pid {
+        return None;
+    }
+    let title = window_text(hwnd);
+    let title = title.trim();
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
 fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     // SAFETY: `cloaked` is a valid u32 out-buffer of the size passed.
@@ -510,6 +544,11 @@ impl Drop for Process {
         // SAFETY: the handle came from OpenProcess and is closed only here.
         let _ = unsafe { CloseHandle(self.0) };
     }
+}
+
+/// The program of a process.
+pub fn program_of(pid: u32) -> Option<PathBuf> {
+    process_identity(pid).0
 }
 
 /// A process's program path and, for a packaged (Store) app, its AUMID.

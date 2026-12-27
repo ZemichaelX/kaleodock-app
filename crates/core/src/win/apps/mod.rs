@@ -28,7 +28,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use ::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
@@ -791,6 +791,40 @@ pub(crate) fn is_store_frame(hwnd: HWND) -> bool {
 /// The process `hwnd` belongs to; 0 for a window that is gone.
 pub(crate) fn window_pid(hwnd: HWND) -> u32 {
     windows::window_pid(hwnd)
+}
+
+/// The title of a dialog the switcher lists beside the dock's windows, by
+/// its handle (see `windows::lone_dialog`), and whether it is minimised.
+/// `None` for any other window.
+#[must_use]
+pub fn lone_dialog(window: isize) -> Option<(String, bool)> {
+    let hwnd = HWND(window as _);
+    let title = windows::lone_dialog(hwnd, std::process::id())?;
+    Some((title, windows::is_minimized(hwnd)))
+}
+
+/// The window that counts as in front while `window` is: the one that owns it
+/// in the end, shown or not, or itself. As [`last_used`] has them.
+#[must_use]
+pub fn in_front_as(window: isize) -> u64 {
+    id(windows::taskbar_owner(HWND(window as _)))
+}
+
+/// The icon of the program `window` belongs to, `px` square, as PNG. Reads
+/// the program's file: not on a thread that must answer. It starts COM on the
+/// calling thread for the length of the call if the thread has not.
+#[must_use]
+pub fn program_icon(window: isize, px: u32) -> Option<Vec<u8>> {
+    let pid = windows::window_pid(HWND(window as _));
+    let program = windows::program_of(pid)?;
+    // SAFETY: starts COM on this thread; undone below if this call did it.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let png = shell::icon_png(&[program.to_string_lossy().into_owned()], px);
+    if com {
+        // SAFETY: matches the CoInitializeEx above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+    png
 }
 
 /// The handles (as numbers) of every top-level window there is now.
@@ -1812,10 +1846,12 @@ fn bring_forward(state: &mut State, window: u64, asked: Asked) -> bool {
 /// Waits up to `within` for `window` to be in front ([`came_forward`]).
 fn comes_forward(own_pid: u32, window: u64, within: Duration) -> bool {
     let began = Instant::now();
+    // For a dialog of its own, the hidden window that owns it (KD-458).
+    let front = id(windows::taskbar_owner(hwnd_of(window)));
     loop {
         // SAFETY: plain query on a window handle; a stale handle reads false.
         let minimised = unsafe { IsIconic(hwnd_of(window)) }.as_bool();
-        if came_forward(front_now(own_pid), window, minimised) {
+        if came_forward(front_now(own_pid), front, minimised) {
             return true;
         }
         if began.elapsed() >= within {

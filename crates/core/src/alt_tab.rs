@@ -462,6 +462,23 @@ pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
     !shown && released.saturating_duration_since(opened) < QUICK_SWITCH
 }
 
+/// Whether a window that another one owns stands in the switcher on its own.
+/// `owners_shown`: for its owner, that one's owner and so on, whether it is
+/// shown. A dialog is reached with its app's window. With none of them shown
+/// there is nothing to reach it with (KD-458): "System Properties" belongs to
+/// a hidden window, has no button on the taskbar, and Windows' own Alt+Tab
+/// lists it.
+pub fn stands_alone(owners_shown: impl IntoIterator<Item = bool>) -> bool {
+    let mut owned = false;
+    for shown in owners_shown {
+        if shown {
+            return false;
+        }
+        owned = true;
+    }
+    owned
+}
+
 /// Where a window goes in the switcher, first to last: by last use, as in
 /// Windows' own. To sort the windows by it, front first, so those with the
 /// same place keep Windows' order.
@@ -677,6 +694,18 @@ mod tests {
         ctrl: false,
         alt: true,
     };
+
+    #[test]
+    fn a_dialog_stands_alone_when_no_window_on_the_screen_owns_it() {
+        // System Properties: its owner is hidden.
+        assert!(stands_alone([false]));
+        assert!(stands_alone([false, false]));
+        // An app's own dialog, and a dialog of such a dialog.
+        assert!(!stands_alone([true]));
+        assert!(!stands_alone([false, true]));
+        // Nobody's: the taskbar's rule has it.
+        assert!(!stands_alone([]));
+    }
     const SHIFT_ALT: Held = Held {
         win: false,
         shift: true,
