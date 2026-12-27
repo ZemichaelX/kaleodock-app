@@ -6318,12 +6318,17 @@ function Test-SettingsAgain($Settings, $Gone) {
             Start-Sleep -Seconds 1
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)
             $was = Get-WindowRect $hwnd
-            [void][KaleoCi.Native]::ShowWindow($hwnd, 6)
+            # Kaleo's own button: it hides the window. Windows can't minimise
+            # it, the window refuses that.
+            $button = Get-Faces $Settings.Title | Where-Object Name -eq 'Minimise' | Select-Object -First 1
+            if (-not $button) { throw 'Settings has no button to minimise it' }
+            Send-Click ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
+            Send-PointerAside
             Start-Sleep -Seconds 2
-            $down = [KaleoCi.Native]::IsIconic($hwnd)
+            $down = & $Gone $Settings.Title
             Save-Picture "$name-minimised"
             & $Settings.Open
-            Wait-Until -TimeoutMs 10000 -What 'Settings up again' -Condition { -not (& $Gone $Settings.Title) -and -not [KaleoCi.Native]::IsIconic([KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)) } | Out-Null
+            Wait-Until -TimeoutMs 10000 -What 'Settings up again' -Condition { -not (& $Gone $Settings.Title) } | Out-Null
             Send-PointerAside
             Start-Sleep -Milliseconds 1500
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)
