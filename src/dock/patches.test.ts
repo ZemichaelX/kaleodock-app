@@ -1,5 +1,6 @@
 // The patches behind the dock's texts (KD-479): where the texts are goes to
 // the core, and what it says is drawn under these texts and no others.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockPatches, DockTexts, PatchView } from "../ipc/bindings";
 import { drawPatches } from "./patches";
@@ -115,6 +116,32 @@ describe("the patches behind the dock's texts", () => {
     expect(layer.children).toHaveLength(0);
     expect(clock.dataset).not.toHaveProperty("backed");
     expect(clock.dataset).not.toHaveProperty("help");
+  });
+
+  // KD-484: one name under the clock took the shade off every sign of the
+  // dock, and in a tone picked by hand search and the arrow couldn't be seen.
+  it("leaves the shade on the texts and signs that have none", async () => {
+    const { glass, layer, search, clock } = dock();
+    const arrow = document.createElement("button");
+    arrow.className = "overflow";
+    glass.insertBefore(arrow, clock);
+    Object.defineProperty(arrow, "offsetParent", { configurable: true, value: glass });
+    put(arrow, 270, 24);
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = `:root { --kd-glass-guard: #101418; } ${readFileSync("src/styles/legible.css", "utf8")}`;
+    const root = document.documentElement;
+    root.setAttribute("data-help", "");
+    const shade = (element: HTMLElement) => getComputedStyle(element).getPropertyValue("--kd-halo-art").trim();
+    const { core } = fake(() => [null, null, null, null, view()]);
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    expect(layer.children).toHaveLength(1);
+    for (const element of [search, arrow]) expect(shade(element)).toContain("drop-shadow");
+    expect(shade(clock)).toBe("none");
+    end();
+    expect(shade(clock)).toContain("drop-shadow");
+    root.removeAttribute("data-help");
+    sheet.remove();
   });
 
   it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {
