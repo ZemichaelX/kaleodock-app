@@ -2268,3 +2268,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 
 **11:37: the crisp panels' strength, [#506](https://github.com/ZemichaelX/kaleodock-app/pull/506) 3830225f, read, no fault, goes in tonight.** Lane 4's 4.6 was the letters' pure colour; as Windows draws them it was 3.97 in Light. Now 4.70 at least by its own figures, at 100 and 125 %, 1,989 texts each. The panel is a little fuller for it, only in a tone picked by hand. Not on Windows yet.
 - **Still by the pure colour, passed to lane 4 with KD-537 and KD-539:** words that just reach 4.5 by their colour get no help at all, and a Light line between 5.2 and 5.5 gets no panel. Both come out at 3.7 to 4.5 on the screen.
+
+**11:39: KD-540, [#521](https://github.com/ZemichaelX/kaleodock-app/pull/521) at 35926173, read, no fault:** Edit dock's Undo while switched off has 85 % of its ink, not 55; 3.1 to 1 in the worst case by Windows' own readings. Goes in tonight if lane 4's last checks haven't begun. Not on Windows yet.
