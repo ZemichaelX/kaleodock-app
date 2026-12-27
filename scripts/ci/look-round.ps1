@@ -1252,7 +1252,8 @@ function Test-PanelSpaces([string]$Name, $Faces = $null) {
             $line = "'$($panel.Name)' $here px left, $there px right"
             $said += $line
             # A sound one has 12 to 14 pixels there at 125%, the narrow ones 3 to 8.
-            if ($there -lt 8 * $script:scale) { $tight += $line }
+            # A calendar's day has 6 or 7 on both sides.
+            if ($there -lt 8 * $script:scale -and $there -lt $here - 3) { $tight += $line }
         }
         if (-not $said.Count) { Write-NotJudged "SPACES ${Name}: no panel was found round a widget's text (KD-554)" }
         elseif ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel is too narrow for its texts: $($tight -join '; ') (at least $([int](8 * $script:scale)) px on the right, KD-554)" }
