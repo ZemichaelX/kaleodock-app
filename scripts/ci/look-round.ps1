@@ -510,11 +510,20 @@ function Get-Icons {
 # A build that helps its texts over names (KD-462) asks Explorer where the
 # icons are: the picture waits for its answer, and the line says what it was.
 function Set-Icons {
-    $icons = Get-Icons
-    if ($icons -eq [IntPtr]::Zero) { Write-NotSeen "$script:state, names behind the dock: the desktop has no icons"; return }
     $since = Get-LogLength
+    if (-not (Set-IconsOut)) { return }
+    Confirm-Icons $since
+}
+# The icons alone, with the dock running and away: as on a user's PC they
+# lie still when it comes out (KD-509 is about the ones that move under it).
+function Set-IconsOut {
+    $icons = Get-Icons
+    if ($icons -eq [IntPtr]::Zero) { Write-NotSeen "$script:state, names behind the dock: the desktop has no icons"; return $false }
     [KaleoCi.LookDesk]::Arrange($icons)
     Start-Sleep -Seconds 2
+    return $true
+}
+function Confirm-Icons([long]$since) {
     if ((Read-LogSince $script:startedAt) -notmatch 'desktop icons: ') { Write-Host '  this build does not ask where the icons are'; return }
     $asked = 'desktop icons: (asked where they are|where they were).*'
     for ($i = 0; $i -lt 24 -and (Read-LogSince $since) -notmatch $asked; $i++) { Start-Sleep -Milliseconds 250 }
@@ -732,7 +741,12 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
     Write-Host "::group::$script:state"
     try {
         Start-State $Scene
-        Step 'start' { Show-Dock; Set-Icons }
+        Step 'start' {
+            $since = Get-LogLength
+            $there = Set-IconsOut
+            Show-Dock
+            if ($there) { Confirm-Icons $since }
+        }
         if ($Short -or $Glass) {
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
@@ -823,49 +837,64 @@ function Test-SameBar([string]$State) {
             $apart = Get-BarsApart $name $settled
             $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
             if ($apart[0] -le 12) { Write-Host "  BAR $said" }
-            # The icons are set right after the dock is out in the first one.
-            else { Write-Wrong "$said ($(if ($name -like '*-start') { 'KD-509 or KD-514' } else { 'KD-514' }))" }
+            else { Write-Wrong "$said (KD-514)" }
         }
     } catch { Write-NotJudged "${State}: whether its bar keeps its colours: $_" }
 }
+# Five starts with the icons where they were, as a user has them, and five
+# with the icons set out while the dock is out. Each against itself after a
+# window came and went.
 function Test-PatchStarts {
     $script:state = 'patch-starts-create-dark'
     $script:step = 0
-    $same = 0
-    $names = @()
-    try {
-        Set-StartSettings 'dark'
-        $script:paper = 'light'
-        foreach ($n in 1..10) {
-            Write-Host "::group::$script:state, start $n"
-            try {
-                if ($n -eq 1) { Start-State 'create' } else { Stop-LookDock; Start-LookDock }
-                Set-Icons
-                Show-Dock
-                Start-Sleep -Seconds 4
-                Save-Picture "$script:state-$n"
-                $names += "$script:state-$n"
-                (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the dock's look)|dock: read |tone: |startup dock_visible|step=`"drawn_on_screen" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
-            } catch { Write-NotJudged "${script:state}, start ${n}: $_" }
-            Write-Host '::endgroup::'
-        }
-        Hide-Dock
-        Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'
-        Show-Dock
-        Hide-Dock
-        Close-Words
-        Start-Sleep -Seconds 1
-        Show-Dock
-        Start-Sleep -Seconds 4
-        Save-Picture "$script:state-settled"
-        foreach ($name in $names) {
-            $apart = Get-BarsApart $name "$script:state-settled"
+    $same = [ordered]@{ 'icons-still' = 0; 'icons-set-under-it' = 0 }
+    $judged = [ordered]@{ 'icons-still' = 0; 'icons-set-under-it' = 0 }
+    Set-StartSettings 'dark'
+    # The user's own wallpaper is dark and Create's is light: at a start the
+    # one goes and the other comes, as in the run that had the fault.
+    $script:paper = 'dark'
+    foreach ($n in 1..10) {
+        $order = if ($n % 2) { 'icons-still' } else { 'icons-set-under-it' }
+        $name = "$script:state-$n-$order"
+        Write-Host "::group::$name"
+        try {
+            if ($n -eq 1) {
+                # Its icons are set out once, and then it starts again.
+                Start-State 'create'
+                [void](Set-IconsOut)
+                Stop-LookDock
+            } elseif ($script:run) { Stop-LookDock }
+            Start-LookDock
+            Show-Dock
+            if ($order -eq 'icons-set-under-it') { Set-Icons } else { Confirm-Icons $script:startedAt }
+            Start-Sleep -Seconds 4
+            Save-Picture $name
+            Write-Patches $script:startedAt
+            $at = Get-LogLength
+            Hide-Dock
+            Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'
+            Show-Dock
+            Hide-Dock
+            Close-Words
+            Start-Sleep -Seconds 1
+            Show-Dock
+            Start-Sleep -Seconds 4
+            Save-Picture "$name-settled"
+            Write-Host '    after a window came and went:'
+            Write-Patches $at
+            $apart = Get-BarsApart $name "$name-settled"
+            $judged[$order]++
             $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
-            if ($apart[0] -le 12) { Write-Host "  BAR $said"; $same++ } else { Write-Wrong "$said (KD-514)" }
-        }
-    } catch { Write-NotJudged "${script:state}: $_" }
-    finally { Close-Words; Reset-Dock }
-    Write-Host "PATCH STARTS: after $same of 10 starts the bar has the colours it keeps, $($names.Count) were judged."
+            if ($apart[0] -le 12) { Write-Host "  BAR $said"; $same[$order]++ } else { Write-Wrong "$said (KD-514)" }
+        } catch { Write-NotJudged "${name}: $_" }
+        finally { Close-Words }
+        Write-Host '::endgroup::'
+    }
+    Reset-Dock
+    foreach ($order in $same.Keys) { Write-Host "PATCH STARTS, ${order}: after $($same[$order]) of 5 starts the bar has the colours it keeps, $($judged[$order]) were judged." }
+}
+function Write-Patches([long]$Since) {
+    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the dock's look)|dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
 }
 
 # A Scene with all of Kaleo on the desktop's icons and names.
@@ -2090,6 +2119,16 @@ try {
                 }
             }
             Test-SceneTones 1
+            Set-StartSettings 'dark'
+            $script:paper = 'dark'
+            $script:state = 'icons-set-under-the-dock-create-dark'
+            $script:step = 0
+            try {
+                Start-State 'create'
+                Step 'start' { Show-Dock; Set-Icons }
+                Write-NotJudged "${script:state}: the names under a dock that is out while its icons move: KD-509, after launch"
+            } catch { Write-NotTaken $script:state "$_" }
+            Reset-Dock
         }
     }
 } catch {
