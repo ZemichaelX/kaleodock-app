@@ -3194,3 +3194,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The ink alone doesn't bring Focus to zero.** Left are green and red words (KD-613) and small words that have the full ink already and still come out at 3.6 to 3.9, as "Mail" or ":3000". Only more help at the letters would lift those.
 - The library's 65 other pictures, picked by hand: reckoned only and too high, 7 have none, 24 more than 60. Windows' solid colours, picked by hand: on ten of 24 nearly every widget has a faint word; the 24 values are from memory, NOT JUDGED until read off a Windows PC. Windows' own pictures: NOT JUDGED, prepared.
 - NOT JUDGED: all of it on Windows. Lane 3 draws seven cells.
+
+**01:12: KD-510 on Kaleo's nine default pictures, drawn** (lane 4 in Chromium with the sell build's page, patches and ink, times Windows' 0.86; these replace the count of an hour ago). Of 309 widgets a buyer can add, those with a word under 4.3 at 100 / 125 / 150 %, and what the ink mend leaves:
+- Focus 36 / 41 / 176, left 11 / 8 / 19. Chill 8 / 10 / 10, left 5 / 7 / 6. Game 0 / 2 / 15, left 0 / 0 / 1. Night 0 / 3 / 0, left 0 / 2 / 0. Stream, Code, Create at most 1. Both Desktop pictures none.
+- The Scenes' own widgets, what a buyer gets without choosing: none red on all seven at all three scales, lowest about 4.85 on the screen. Only Next event's red words while a calendar is being linked.
+- **The ink alone doesn't bring Focus to zero.** Left are green and red words (KD-613) and small words that have the full ink already and still come out at 3.6 to 3.9, as "Mail" or ":3000". Only more help at the letters would lift those.
+- The library's 65 other pictures, picked by hand: reckoned only and too high, 7 have none, 24 more than 60. Windows' solid colours, picked by hand: on ten of 24 nearly every widget has a faint word; the 24 values are from memory, NOT JUDGED until read off a Windows PC. Windows' own pictures: NOT JUDGED, prepared.
+- NOT JUDGED: all of it on Windows. Lane 3 draws seven cells.
