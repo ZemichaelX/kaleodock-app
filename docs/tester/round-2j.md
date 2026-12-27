@@ -1958,3 +1958,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **With the pointer on Start, the patch behind search is wrong in 6 of 6** (Dark, Light, Auto, over a light and a dark page): light blue, brown or cream, 26 to 66 of 255 off the bar. On a middle app 1 of 6, a wrong one that stayed for 2.5 s after the pointer had left Start. On the last app and the clock 0 of 12.
 - **KD-521, new (S4, lane 2, before launch):** while Start is enlarged, search slides about 25 pixels to the right and its patch stays behind, so the sign stands half off it. It has to go along.
 - The check for both now runs in every Scene over both windows.
+
+**09:16: KD-520's cause, and KD-521 red first.**
+- **KD-520, cause by lane 2:** under a magnified icon the reading copied one line of pixels beside it, sometimes the coloured edge of a letter. The mend takes a whole stretch of free ground. The small build (88b86939) reads the same way but has no patches; in 24 pictures on build B the dock's tone and guard were right, so it isn't held for it.
+- **KD-521 is red first on build B** (52067159200, 160993334880): search stands 25 px beside its patch with the pointer on Start, 4 px on the first app, 0 at rest, the same in Dark, Light and Auto. The sign reads there all the same, 8.7 to 13.8 to 1.
+- **KD-520 again 6 of 6** in that run, and once more left standing after the pointer had gone on.
