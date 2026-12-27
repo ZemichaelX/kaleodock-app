@@ -599,25 +599,50 @@ fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// What the letters in `colours` stand on, of red, green and blue each: the
-/// middle one of the half that lies closest together. Where lines are dense
-/// the middle one of all is already the shade beside a letter.
+/// What the letters in `colours` stand on: the middle one, by brightness, of
+/// the half that lies closest together. Where lines are dense the middle one
+/// of all is already the shade beside a letter.
 pub(super) fn plain(colours: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
     let mut counts = Counts::default();
     counts.add(colours);
     counts.plain()
 }
 
-/// How often each value of red, green and blue is there.
+/// How many colours of each brightness are there, and of each tint of it with
+/// their sum. A colour stays whole: red, green and blue counted apart made
+/// one of a light page and a dark one that is in neither (KD-536).
 struct Counts {
-    of: [[u32; 256]; 3],
+    of: [u32; 256],
+    tints: Vec<[Tint; TINTS]>,
     many: u32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Tint {
+    many: u32,
+    sums: [u32; 3],
+}
+
+/// Four steps of red by four of blue: with the brightness they say the green.
+const TINTS: usize = 16;
+
+/// So far from the middle one a colour is still the same paper, as a camera
+/// or a compressed picture has it.
+const GRAIN: usize = 2;
+
+fn brightness([red, green, blue]: [u8; 3]) -> usize {
+    (2126 * usize::from(red) + 7152 * usize::from(green) + 722 * usize::from(blue)) / 10_000
+}
+
+fn tint([red, _, blue]: [u8; 3]) -> usize {
+    usize::from(red / 64 * 4 + blue / 64)
 }
 
 impl Default for Counts {
     fn default() -> Self {
         Self {
-            of: [[0; 256]; 3],
+            of: [0; 256],
+            tints: vec![[Tint::default(); TINTS]; 256],
             many: 0,
         }
     }
@@ -626,9 +651,13 @@ impl Default for Counts {
 impl Counts {
     fn add(&mut self, colours: impl Iterator<Item = [u8; 3]>) {
         for colour in colours {
+            let at = brightness(colour);
             self.many += 1;
-            for (count, value) in self.of.iter_mut().zip(colour) {
-                count[usize::from(value)] += 1;
+            self.of[at] += 1;
+            let tint = &mut self.tints[at][tint(colour)];
+            tint.many += 1;
+            for (sum, value) in tint.sums.iter_mut().zip(colour) {
+                *sum += u32::from(value);
             }
         }
     }
@@ -636,9 +665,13 @@ impl Counts {
     /// Some that were added before.
     fn take(&mut self, colours: impl Iterator<Item = [u8; 3]>) {
         for colour in colours {
+            let at = brightness(colour);
             self.many -= 1;
-            for (count, value) in self.of.iter_mut().zip(colour) {
-                count[usize::from(value)] -= 1;
+            self.of[at] -= 1;
+            let tint = &mut self.tints[at][tint(colour)];
+            tint.many -= 1;
+            for (sum, value) in tint.sums.iter_mut().zip(colour) {
+                *sum -= u32::from(value);
             }
         }
     }
@@ -649,42 +682,53 @@ impl Counts {
         if half == 0 {
             return None;
         }
-        Some(self.of.each_ref().map(|count| closest(count, half)))
+        let from = self.closest(half);
+        let middle = self.middle(from, half / 2);
+        let alike = &self.tints[middle.saturating_sub(GRAIN).max(from)..=(middle + GRAIN).min(255)];
+        // Two colours can be as bright as each other: the one there is more of.
+        let tints = (0..TINTS).map(|at| {
+            alike.iter().fold(Tint::default(), |all, tints| Tint {
+                many: all.many + tints[at].many,
+                sums: std::array::from_fn(|part| all.sums[part] + tints[at].sums[part]),
+            })
+        });
+        let Tint { many, sums } = tints.max_by_key(|tint| tint.many)?;
+        Some(sums.map(|sum| u8::try_from((sum + many / 2) / many.max(1)).unwrap_or(u8::MAX)))
     }
-}
 
-/// The middle one of those `half` values of `count` that lie closest
-/// together; of two such halves the lower one.
-fn closest(count: &[u32; 256], half: u32) -> u8 {
-    let mut best = (usize::MAX, 0);
-    // `inside` of them are from the value `low` up to before `high`.
-    let (mut high, mut inside) = (0, 0);
-    'halves: for (low, here) in count.iter().enumerate() {
-        while inside < half {
-            let Some(more) = count.get(high) else {
-                break 'halves;
-            };
-            inside += more;
-            high += 1;
+    /// Where those `half` of them begin that lie closest together; of two
+    /// such halves the darker one.
+    fn closest(&self, half: u32) -> usize {
+        let mut best = (usize::MAX, 0);
+        // `inside` of them are from `low` up to before `high`.
+        let (mut high, mut inside) = (0, 0);
+        'halves: for (low, here) in self.of.iter().enumerate() {
+            while inside < half {
+                let Some(more) = self.of.get(high) else {
+                    break 'halves;
+                };
+                inside += more;
+                high += 1;
+            }
+            if *here > 0 && high - low < best.0 {
+                best = (high - low, low);
+            }
+            inside -= here;
         }
-        if *here > 0 && high - low < best.0 {
-            best = (high - low, low);
-        }
-        inside -= here;
+        best.1
     }
-    middle(count, best.1, half / 2)
-}
 
-/// The value `after` as many others, from `low` on.
-fn middle(count: &[u32; 256], low: usize, after: u32) -> u8 {
-    let mut left = after;
-    for (value, here) in count.iter().enumerate().skip(low) {
-        if left < *here {
-            return u8::try_from(value).unwrap_or(u8::MAX);
+    /// The brightness with `after` of them before it, from `low` on.
+    fn middle(&self, low: usize, after: u32) -> usize {
+        let mut left = after;
+        for (value, here) in self.of.iter().enumerate().skip(low) {
+            if left < *here {
+                return value;
+            }
+            left -= here;
         }
-        left -= here;
+        255
     }
-    u8::MAX
 }
 
 /// Lays `words` over the middle of `rows`, from `along` on, as far as they
@@ -741,6 +785,7 @@ pub(super) fn behind(seen: [u8; 3], glass: [f64; 4]) -> Option<[u8; 3]> {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::glass::{
@@ -1212,13 +1257,27 @@ mod tests {
     /// and where the glass is shorter than a stretch (KD-522).
     #[test]
     fn the_paper_counted_is_the_paper_sorted() {
-        let sorted = |mut part: Vec<u8>| {
-            part.sort_unstable();
-            let half = part.len().div_ceil(2);
-            let closest = part
+        let sorted = |mut there: Vec<[u8; 3]>| {
+            there.sort_unstable_by_key(|colour| brightness(*colour));
+            let half = there.len().div_ceil(2);
+            let closest = there
                 .windows(half)
-                .min_by_key(|some| some[half - 1] - some[0]);
-            closest.map_or(0, |closest| closest[half / 2])
+                .min_by_key(|some| brightness(some[half - 1]) - brightness(some[0]))
+                .unwrap();
+            let least = brightness(closest[0]);
+            let middle = brightness(closest[half / 2]);
+            there.retain(|colour| {
+                let at = brightness(*colour);
+                at >= least && at.abs_diff(middle) <= GRAIN
+            });
+            let most = (0..TINTS)
+                .max_by_key(|at| there.iter().filter(|there| tint(**there) == *at).count())
+                .unwrap();
+            there.retain(|colour| tint(*colour) == most);
+            [0, 1, 2].map(|part| {
+                let sum: usize = there.iter().map(|colour| usize::from(colour[part])).sum();
+                u8::try_from((sum + there.len() / 2) / there.len()).unwrap()
+            })
         };
         let mut seed = 520_u32;
         let mut next = |below: u32| {
@@ -1243,15 +1302,50 @@ mod tests {
             assert_eq!(counted.len(), long);
             for (at, counted) in counted.iter().enumerate() {
                 let around = at.saturating_sub(near)..(at + near + 1).min(long);
-                for part in 0..3 {
-                    let there = rows.iter().flat_map(|row| &row[around.clone()]);
-                    let there = there.map(|colour| colour[part]).collect();
-                    assert_eq!(counted[part], sorted(there), "{long} {near} {values}: {at}");
-                }
+                let there = rows.iter().flat_map(|row| &row[around.clone()]);
+                let there = there.copied().collect();
+                assert_eq!(*counted, sorted(there), "{long} {near} {values}: {at}");
             }
         }
         assert_eq!(plain(std::iter::empty()), None);
         assert!(paper(&[], 15).is_empty());
+    }
+
+    /// A table's stripes and a chessboard, on the build of 27 December: the
+    /// patches over them were pink, yellow, lilac and blue (KD-536).
+    #[test]
+    fn a_ground_that_is_half_and_half_is_one_of_the_two() {
+        let mut seed = 536_u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % below
+        };
+        for (one, two) in [
+            ([250, 250, 248], [28, 28, 32]),
+            ([250, 250, 248], [10, 100, 220]),
+            ([200, 60, 40], [10, 100, 220]),
+        ] {
+            for _ in 0..500 {
+                let colours: Vec<[u8; 3]> = (0..400)
+                    .map(|at| {
+                        // Few pixels are off, in one part or another.
+                        let base: [u8; 3] = if at < 200 { one } else { two };
+                        base.map(|value| {
+                            let off = if next(80) == 0 { next(5) } else { 2 };
+                            value + u8::try_from(off).unwrap()
+                        })
+                    })
+                    .collect();
+                let ground = plain(colours.into_iter()).unwrap();
+                let near = |colour: [u8; 3]| {
+                    ground
+                        .iter()
+                        .zip(colour)
+                        .all(|(is, was)| is.abs_diff(was + 2) <= 3)
+                };
+                assert!(near(one) || near(two), "{one:?} {two:?}: {ground:?}");
+            }
+        }
     }
 
     /// KD-520: over a page of words, with the pointer on one of the first
