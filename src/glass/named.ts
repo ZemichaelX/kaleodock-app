@@ -125,14 +125,14 @@ export interface NamePatch extends Box {
 
 const over = (one: Box, other: Box) => Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
 
-/** What a line of words at `line` needs behind it, where `names` run behind it: a patch for each stretch of them, no higher than they are. */
-export function behindLine(line: Box, names: readonly Behind[], by = BY): NamePatch[] {
+/** What a line of words at `line` needs behind it, where `names` run behind it: a patch for each stretch of them, no higher than they are, and with `exact` no wider either. */
+export function behindLine(line: Box, names: readonly Behind[], by = BY, exact = false): NamePatch[] {
   // A name goes whole, a picture only in part: each has patches of its own.
   const strengths = [...new Set(names.map(({ strength }) => strength))].sort((one, other) => one - other);
-  return strengths.flatMap((strength) => alike(line, names.filter((name) => name.strength === strength), by));
+  return strengths.flatMap((strength) => alike(line, names.filter((name) => name.strength === strength), by, exact));
 }
 
-function alike(line: Box, names: readonly Behind[], by: number): NamePatch[] {
+function alike(line: Box, names: readonly Behind[], by: number, exact: boolean): NamePatch[] {
   const near = { left: line.left - NEAR, top: line.top - NEAR, right: line.right + NEAR, bottom: line.bottom + NEAR };
   const here = names.filter((name) => over(name, near) > 0);
   if (here.length === 0) return [];
@@ -163,7 +163,12 @@ function alike(line: Box, names: readonly Behind[], by: number): NamePatch[] {
       last.right = from + (nth + 1) * wide;
     } else found.push({ left: from + nth * wide, right: from + (nth + 1) * wide, top: top - up, bottom: bottom + down, colours: [colour] });
   });
-  return found;
+  if (!exact) return found;
+  // A step reaches past the picture it is for: seen as a pale dash beside it under a song's line (KD-590).
+  return found.map((patch) => {
+    const under = here.filter((name) => name.left < patch.right && name.right > patch.left);
+    return { ...patch, left: Math.max(patch.left, Math.min(...under.map((name) => name.left))), right: Math.min(patch.right, Math.max(...under.map((name) => name.right))) };
+  });
 }
 
 /** The patches of `surface`, from its own left top corner, which is at `left` in the window the `names` are in. */
@@ -185,7 +190,7 @@ export function namedOf(surface: HTMLElement, layer: HTMLElement, names: readonl
     // A picture stays as it is behind what reads on it.
     const needs = behind.flatMap(neededBy(element, surface, READS[kind]));
     const fine = FINE.find(({ of }) => element.matches(of));
-    if (fine) found.push(...behindLine(line, needs, fine.by).map((patch) => ({ ...patch, fine: true })));
+    if (fine) found.push(...behindLine(line, needs, fine.by, element.matches(MARKS)).map((patch) => ({ ...patch, fine: true })));
     else found.push(...behindLine(line, needs, element.matches(MARKS) ? MARK : BY));
   };
   walkWords(surface, layer, CARRIES, solid, behindOne, MARKS);

@@ -117,6 +117,14 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     expect(of('<span class="island-figure" style="font-size:12px" data-at="150 22 180 34">3:58</span>')).toEqual([[19, 37, true]]);
   });
 
+  it("ends where the picture ends, under a song's line (KD-590)", () => {
+    // Two documents under it, 28 apart: the line between them has none.
+    const seen = { strength: 60, seen: [[240, 240, 240], [250, 250, 250]] } as Partial<IconBehind>;
+    const documents = [name(173, 10, 221, 60, seen), name(249, 10, 297, 60, seen)];
+    const [content, layer] = surface('<span class="island-track" data-at="150 20 350 36"><b data-at="150 26 350 30"><i style="background:rgb(157, 189, 255)"></i></b></span>');
+    expect(namedOf(content, layer, documents, 50).map(({ left, right }) => [left, right])).toEqual([[123, 171], [199, 247]]);
+  });
+
   it("is behind the words on a tile's thin well, and not under a ground of their own", () => {
     const words = line("150 20 230 32");
     const behind = [name(150, 20, 230, 32)];
