@@ -1876,3 +1876,11 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **NOT SEEN here, for a real PC:** blur. In Alt+Tab the window behind shows sharp through the card, because the job has the blur off on purpose: list line 28.
 
 **08:25: both checks of the wallpaper job are mended by lane 5, 8ae40b82, read, right (KD-483, KD-444's sharpness).** It goes into tonight's last build. The sharpness check tries 1920 x 1200, then 1920 x 1080, looks at a part inside the screen, and makes a too small copy in every run that has to be seen. NOT JUDGED on Windows yet. For KD-406: in the first seconds after a start and a Scene change all processes together held 168 and 149 MB, not at rest (160966030909).
+
+**08:25: lane 3's own words on build B's round, checked against the pictures.**
+- **KD-515, new (S4, lane 2, after tonight):** on a PC where Kaleo has never run, Edit dock's first opening shows letters instead of most app icons, still 1.2 s after opening. Seen once (160973678836); the first opening after five later starts has all icons.
+- **NOT JUDGED, line 115:** Edit dock in Light over a window full of words. Without a blur the two lower rows can't be read; a real PC has one there.
+- **No fault:** a dock on the right or at the top covers widgets when it is set to hide. It slides in over the desk, as Windows' taskbar does. With the dock always there the widgets have to make room, one picture of that is asked for.
+- **KD-484 on B, measured:** texts in widgets 2.0 to 4.1, clock and date 3.0 to 3.5, the arrow 2.4 to 3.2, search now 4.9 to 5.2. The pill comes with tonight's last build, the widgets' panels on the 28th. **On Auto all 48 pictures read,** and the side docks in every size measured do too.
+- **KD-506 on B:** every text reads, the grey smudges are seen. The pill replaces them in the last build.
+- **KD-473:** seen 0 times in this round.
