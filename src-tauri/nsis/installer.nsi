@@ -490,13 +490,16 @@ FunctionEnd
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 ; Kaleo Dock: our finish text. Someone new also reads when the free days
-; start and the Scenes' keys; the text's box is the large one for it.
+; start, that it starts with Windows from now on (KD-584) and the Scenes'
+; keys; the text's box is the large one for it, and KaleoFinishShow makes it
+; taller still.
 Var KaleoFinishText
 !define MUI_FINISHPAGE_RUN_TEXT "$(kaleoRun)"
 !define MUI_FINISHPAGE_TITLE "$(kaleoFinishTitle)"
 !define MUI_FINISHPAGE_TEXT "$KaleoFinishText"
 !define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_PAGE_CUSTOMFUNCTION_PRE KaleoFinishPre
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoFinishShow
 ; Allow hooks to `!undef` or redefine the finish page defines above
 !ifmacrodef NSIS_HOOK_PREFINISHPAGE
   !insertmacro NSIS_HOOK_PREFINISHPAGE
@@ -513,6 +516,43 @@ Function KaleoFinishPre
     StrCpy $KaleoFinishText "$(kaleoFinishText)"
   ${EndIf}
   Call SkipIfPassive
+FunctionEnd
+
+; Kaleo Dock: moves a control of the finish page down by $2 pixels.
+!macro KALEO_FINISH_DOWN CONTROL
+  System::Call "user32::GetWindowRect(p ${CONTROL}, p r1)"
+  System::Call "user32::MapWindowPoints(p 0, p $mui.FinishPage, p r1, i 2)"
+  System::Call "*$1(i .r3, i .r4)"
+  IntOp $4 $4 + $2
+  ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+  System::Call "user32::SetWindowPos(p ${CONTROL}, p 0, i r3, i r4, i 0, i 0, i 0x15)"
+!macroend
+
+; Kaleo Dock: the text for someone new has more lines than Modern UI's large
+; box: it is 20 dialog units taller, and the two boxes to tick below it are as
+; much further down.
+Function KaleoFinishShow
+  ${If} $KaleoFinishText == "$(kaleoFinishTextNew)"
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    System::Call "*(i 0, i 0, i 0, i 20) p .r1"
+    System::Call "user32::MapDialogRect(p $HWNDPARENT, p r1)"
+    System::Call "*$1(i, i, i, i .r2)"
+    System::Call "user32::GetClientRect(p $mui.FinishPage.Text, p r1)"
+    System::Call "*$1(i, i, i .r3, i .r4)"
+    IntOp $4 $4 + $2
+    ; SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    System::Call "user32::SetWindowPos(p $mui.FinishPage.Text, p 0, i 0, i 0, i r3, i r4, i 0x16)"
+    !insertmacro KALEO_FINISH_DOWN $mui.FinishPage.Run
+    !insertmacro KALEO_FINISH_DOWN $mui.FinishPage.ShowReadme
+    System::Free $1
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+  ${EndIf}
 FunctionEnd
 
 Function RunMainBinary

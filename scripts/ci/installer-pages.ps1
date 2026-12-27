@@ -302,10 +302,10 @@ function Assert-PageColour([IntPtr]$Window, [string]$Where) {
 }
 
 $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Quit it any time and your taskbar is back."
-# The Finish page's text. Only someone new reads the first two lines: once
+# The Finish page's text. Only someone new reads the first three lines: once
 # Kaleo Dock has run on this account, the free days have started.
 $finish = 'Right-click the dock to add widgets, open Settings or quit.'
-$finishNew = "Every feature is free for 7 days from the first start.`r`n`r`nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.`r`n`r`n$finish"
+$finishNew = "Every feature is free for 7 days from the first start.`r`n`r`nKaleo Dock starts with Windows. You can turn that off in Settings, General.`r`n`r`nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.`r`n`r`n$finish"
 $script:readNew = 0
 # A label's text fits: under its last line the label is empty. Text too long
 # for its label is cut off at the label's bottom edge. -Rows is how much is
@@ -385,7 +385,7 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     Assert ($null -ne $desktop -and $desktop.Checked -eq 0) "'Create a desktop shortcut' is there and unticked"
     Assert ((($controls | ForEach-Object Text) -join "`n") -match 'Kaleo Dock is installed') 'finish title'
     $says = $controls | Where-Object Text -eq $(if ($known) { $finish } else { $finishNew }) | Select-Object -First 1
-    Assert ($null -ne $says) "finish text for someone $(if ($known) { 'who has used it: no free days' } else { 'new: the free days and the Scenes'' keys' })"
+    Assert ($null -ne $says) "finish text for someone $(if ($known) { 'who has used it: no free days' } else { 'new: the free days, the start with Windows and the Scenes'' keys' })"
     if ($says) { Assert-TextFits $says.Hwnd "$Prefix finish" }
     if (-not $known) { $script:readNew++ }
     Assert-Crisp $hwnd (Get-SideImageControl $hwnd) 'side' "$Prefix finish"

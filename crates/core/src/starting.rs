@@ -48,6 +48,12 @@ pub fn by_hand<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> bool {
         .any(|arg| NOT_BY_HAND.contains(&arg.as_ref()))
 }
 
+/// Whether Windows started this copy at sign-in.
+#[must_use]
+pub fn at_sign_in<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> bool {
+    args.into_iter().any(|arg| arg.as_ref() == AT_SIGN_IN_ARG)
+}
+
 /// When the card is due.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Due(Option<Duration>);
