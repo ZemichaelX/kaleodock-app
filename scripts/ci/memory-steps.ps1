@@ -47,6 +47,8 @@ $ErrorActionPreference = 'Stop'
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\Glass.ps1"
+Use-Glass
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name StepKeys -MemberDefinition @'
@@ -163,7 +165,7 @@ try {
     Start-Sleep -Seconds 2
     Move-Pointer 0 0
     $since = Get-LogLength
-    $run = Start-Dock $dock
+    $run = Start-GlassDock $dock
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $since) -match 'scenes: Alt\+1' } | Out-Null
     $points = [pscustomobject]@{

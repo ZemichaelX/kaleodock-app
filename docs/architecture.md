@@ -295,6 +295,8 @@ Its cost is measured in CI with and without it; see "Measurements".
 
 Measured by CI on every push (`scripts/ci/measure.ps1`, job "Performance"), on
 a GitHub Windows Server VM: 2 vCPUs (AMD EPYC 7763), no GPU, 1024x768 at 100%.
+The surfaces are glass there without Windows' blur (`KALEO_BLUR=off`), and the
+log has to say so: solid is NOT JUDGED (`scripts/ci/Glass.ps1`, KD-611).
 Start-up and CPU will likely be better on a typical Windows 11 PC. With a real
 GPU, WebView2's GPU process may hold more memory than it does here: worth a
 look in Task Manager (Details, sum the kaleo-dock, kaleo-watchdog and

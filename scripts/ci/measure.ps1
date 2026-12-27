@@ -23,6 +23,8 @@ param(
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\Glass.ps1"
+Use-Glass
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
 function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0, [switch]$Maximised) {
@@ -30,7 +32,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
     $style = if ($Maximised) { 'Maximized' } else { 'Normal' }
     $opened = @(for ($i = 0; $i -lt $OpenWindows; $i++) { Start-Process notepad -PassThru -WindowStyle $style })
     $logStart = Get-LogLength
-    $run = Start-Dock $Exe $Bench
+    $run = Start-GlassDock $Exe $Bench
     Start-Sleep -Seconds $SettleSeconds
     $tree = Get-DockProcessTree $run.Process.Id
     $cpu0 = @{}
@@ -146,7 +148,7 @@ $MemoryBudgetMB = 150
 function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600, [int]$RowUntil = 0) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
     $offset = Get-LogLength
-    $run = Start-Dock $Exe $Bench
+    $run = Start-GlassDock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $row = $null
     try {
@@ -250,7 +252,7 @@ function Find-NetworkTile([IntPtr]$Hwnd, [string]$Label) {
 # that many seconds after the start, the Control Center still open.
 function Measure-InUseMemory([string]$Exe, [string]$Label, [int]$PartsAt = 0) {
     $offset = Get-LogLength
-    $run = Start-Dock $Exe $(if ($PartsAt) { "renderer-limit,memory-parts=$PartsAt" } else { '' })
+    $run = Start-GlassDock $Exe $(if ($PartsAt) { "renderer-limit,memory-parts=$PartsAt" } else { '' })
     try {
         Start-Sleep -Seconds 45
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -427,7 +429,7 @@ for ($round = 1; $round -le $startRounds; $round++) {
     $order = if ($round % 2) { $startCases } else { $startCases[1, 0] }
     foreach ($case in $order) {
         $offset = Get-LogLength
-        $run = Start-Dock $bench $case.Scenario
+        $run = Start-GlassDock $bench $case.Scenario
         Start-Sleep -Seconds 3
         $log = Read-LogSince $offset
         Stop-Dock $bench $run.Process
@@ -492,7 +494,7 @@ $memory += $inUseMemory
 # time the dock logs. $IdleSeconds past the 10 s idle timer means the dock
 # is at Low memory when the pointer arrives, unless memory-normal is set.
 function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [int]$Count = 6) {
-    $run = Start-Dock $bench $Scenario
+    $run = Start-GlassDock $bench $Scenario
     $win = Get-DockWindowRect
     $x = $win.Left + 40
     $y = $win.Top + [int](($win.Bottom - $win.Top) / 3)

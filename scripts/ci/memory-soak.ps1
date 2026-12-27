@@ -125,6 +125,8 @@ $ErrorActionPreference = 'Stop'
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\Glass.ps1"
+Use-Glass
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # The limit, MB a minute: 0.1 for an hour as the dock is used, under 2
@@ -394,7 +396,7 @@ $opened = @(1..2 | ForEach-Object {
 Start-Sleep -Seconds 2
 
 $logStart = Get-LogLength
-$run = Start-Dock $dock $Bench
+$run = Start-GlassDock $dock $Bench
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $clockUtc = [DateTime]::UtcNow
 # The log's lines about memory and the bench, kept as the run goes. The app
