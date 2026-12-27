@@ -2747,3 +2747,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **19:21: site [#56](https://github.com/ZemichaelX/kaleodock-site/pull/56) is merged (19:17) and live (KD-467).** Main 5362a653 is file for file the head 5fbee948 I know, 57 of 57 checks green. Read on kaleodock.com: Privacy says "Last updated 27 December 2026", Terms 24 December, home, Privacy, Terms and Docs answer.
 - **Not seen as a picture on the live address:** Vercel's protection against bots stops my test browser at the site's style and picture files (403, "challenge"), on the home page and Privacy, at all three sizes. Plain requests get the same files. I didn't work around it. A look with a normal browser is the core chat's.
 - Next: the Site Builder's pull request for KD-503 and KD-505 on the new main. It needs its own yes of the owner.
+
+**19:23: KD-576's mend read, right as read, not on Windows yet:** [#544](https://github.com/ZemichaelX/kaleodock-app/pull/544) bf0b4484, one commit on 8aa8c870. Each icon's name is measured with Windows' own icon font; a widget covers only the blocks a name or picture lies behind, the Island asks for the shape that shows. 328 page tests of the glass, the Island and the desk run here, all green.
+- For the second build of the 28th once its Desktop icons job shows the measured names on Windows. With a tone picked by hand against the wallpaper a widget still covers all its blocks, meant so for now.
+- To watch: the Island measures its lines at each draw while icons lie behind; lane 4 gives a figure.
+
+**The live site as a picture after all:** Vercel lets my browser through now, no file refused. Home at 1440 and 390 and Privacy at 1440 looked at, right, date 27 December 2026. The Site Builder had no refusal either (106 files), so it was my machine's address or many pages in a row. Only Vercel's own firewall page could say whether a visitor ever met it.
