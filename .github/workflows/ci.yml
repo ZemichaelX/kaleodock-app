@@ -76,7 +76,7 @@ on:
         type: boolean
         default: false
       on_desktop:
-        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
+        description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island, full screen"
         type: boolean
         default: false
       behind_cost:
