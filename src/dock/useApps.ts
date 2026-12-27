@@ -12,14 +12,12 @@ export interface Apps {
   move: (key: string, to: number) => void;
 }
 
+/** The same map where nothing in it is new, so nothing is drawn again for it. */
 function withIcons(current: ReadonlyMap<string, string>, added: AppIcon[]): ReadonlyMap<string, string> {
+  if (added.every(({ key, url }) => current.get(key) === url)) return current;
   const next = new Map(current);
   for (const icon of added) next.set(icon.key, icon.url);
   return next;
-}
-
-function toList(icons: ReadonlyMap<string, string>): AppIcon[] {
-  return [...icons].map(([key, url]) => ({ key, url }));
 }
 
 /** App icons by key, kept in sync with the core. */
@@ -30,7 +28,7 @@ export function useIcons(core: IconSource): ReadonlyMap<string, string> {
     // Icons only ever arrive, so merge: what came by event wins.
     const ask = () => {
       void core.getAppIcons().then((current) => {
-        if (active) setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
+        if (active) setIcons((known) => withIcons(known, current.filter(({ key }) => !known.has(key))));
       });
     };
     const stop = whenListening(

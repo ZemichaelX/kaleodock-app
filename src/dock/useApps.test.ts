@@ -54,3 +54,28 @@ it("says how many icons the dock has once they can be drawn (KD-550)", async () 
   expect(dockFilled).toHaveBeenLastCalledWith(1);
   picture.remove();
 });
+
+it("draws its icons once, though it asks for them twice (KD-565)", async () => {
+  const seen = new Set<unknown>();
+  let listens: () => void = () => undefined;
+  const source: IconSource = {
+    getAppIcons: () => Promise.resolve([{ key: "mail", url: "data:image/png;base64," }]),
+    // Listened to only after the first answer has been drawn.
+    onAppIcons: () =>
+      new Promise((resolve) => {
+        listens = () => {
+          resolve(() => undefined);
+        };
+      }),
+  };
+  const { result } = renderHook(() => {
+    const icons = useIcons(source);
+    if (icons.size) seen.add(icons);
+    return icons;
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+  expect(result.current.get("mail")).toBeDefined();
+  listens();
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+  expect(seen.size).toBe(1);
+});
