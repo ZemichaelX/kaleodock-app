@@ -2653,3 +2653,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - 5 of 5 starts sound, tones 4 of 4, texts there with the first pixel in 6 of 6 starts, icons 6 of 6, panels 46 to 172 ms with Edit dock at 172. Its one red is KD-511 (known, look only); the widgets' part of that case NOT JUDGED with it.
 - KD-571 and KD-572 not seen: the Island reads in every picture. The dock came after 1.1 to 2.0 s, against 2.0 to 3.1 on the slow machine. So both belong to slow machines, and slow PCs exist: both mends stay in tonight's build.
 - KD-388: the Do Not Disturb helper's reading took 4.8 and 8.7 s again (watch).
+
+**17:26: KD-448 is right on test Windows** (second build, 52120864063, job 161165190256; the 45 pictures on Auto opened by me).
+- Control Center, clock, search, notifications, language, hidden icons, app menu, previews and Edit dock come in the dock's tone in 45 of 45: light, dark and busy wallpaper, and a light and a dark window behind the panel. The tooltip and Alt+Tab run still (52122230319); Alt+Tab is KD-568 and not in this build.
+- **KD-539 is not done, a launch cell, two texts just under 4.5:** "Language settings" 4.3 in Light, a preview's title 4.4 in Dark over a light window. Lane 5, by the letters and not by more glass, for the second build of the 28th.
+- **Glass on Auto against this morning's 8f734e87** (52120887963): 31 of 34 cells the same. The Island has 73 over a dark window where the light title bar's edge lies behind its text, seen in the picture: KD-557's agreed exception. In Focus a panel has 72 where it had 70 (KD-448's exception, 0.9 over the check's limit), the widgets' glass is the same 30 with 2.4 points more measured cover, nothing to see in the picture. Clear is as clear as this morning.
+- **My word for KD-568 is given for tonight's build.** It waits for KD-571 alone.
