@@ -2529,3 +2529,8 @@ KD-564: 2.9 at the worst letters by lane 3's measure (mine 3.2 and 3.4). It coun
 **15:28: a hole in the Checks, closed for this head.** While KD-547's 16 lines are red, the job stops there and skips its last step, the release scripts' tests, on every head of today (lane 4's hint). I ran them on fbce970f: 36 of 36 pass. The Lead's full check takes them in from now on, until KD-547 is in.
 **KD-557 (lane 4):** written, tests pass, comes today: the Island gets about 71 % glass in Light and 73 % in Dark while a window's edge lies behind its text.
 **KD-507:** lane 2's KD-488 (74c96e59) closes an open tooltip when another window comes behind the dock; it is in the build. Still to be seen on Windows.
+
+**15:31: KD-565 and KD-564, lane 3's control runs.**
+- **KD-565 is the build, not the machine, by all we have:** Edit dock's panel 138 to 184 ms in 6 of 6 on 8f734e87 (52108086328), 204 to 242 in 5 of 6 on 289b4cc5. The log says the panel is drawn twice there, in another look than guessed. With lane 2, after KD-563, 550 and 561. Four more rounds run (52108543954).
+- **KD-564, the count (52108046606):** on Auto 9 texts in 7 widgets, 2.7 to 3.8 at their worst letters, all over the glass stones of Kaleo's Desktop picture; 18 texts with a picked tone (10 in Dark, the lowest 2.9; 8 in Light, 4.0 to 4.4). On plain parts of the picture nothing is added. After launch, as decided.
+- KD-507's film runs (52108787020).
