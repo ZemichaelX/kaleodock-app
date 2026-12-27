@@ -28,8 +28,8 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, choose_style, choose_tone,
-    dock_behind, dock_made, dock_now, dock_on_wallpaper, dock_read, dock_starts, dock_texts,
-    dock_tone, dock_under, dock_well, icons, icons_are, looked, once_icons_are_back,
+    dock_behind, dock_filled, dock_made, dock_now, dock_on_wallpaper, dock_read, dock_starts,
+    dock_texts, dock_tone, dock_under, dock_well, icons, icons_are, looked, once_icons_are_back,
     only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names,
     start, tray_begins, wallpaper_in, widget_looks, widget_texts, window_behind,
 };
@@ -138,6 +138,11 @@ pub struct GlassView {
     /// taken 2.7 seconds, and its page waits longer for it (KD-561).
     #[specta(optional)]
     pub dock_reads: bool,
+    /// How many icons the dock's own apps have, -1 while they are read for
+    /// the first time: its page draws nothing until it has them, for a
+    /// second at most (KD-550).
+    #[specta(optional)]
+    pub dock_icons: i32,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -254,6 +259,7 @@ pub fn read_glass() -> GlassView {
             help_dock: 0,
             dock_waits: false,
             dock_reads: false,
+            dock_icons: 0,
             frost: 0,
         }
     }
@@ -548,6 +554,7 @@ mod win {
                 dock_reads: self.dock_look.is_none()
                     && self.unread.is_some()
                     && crate::dock_behind::over_the_taskbar(),
+                dock_icons: crate::apps::filled(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -680,6 +687,11 @@ mod win {
             );
             tell(app);
         }
+    }
+
+    /// The icons of the dock's own apps are all there (`crate::apps`).
+    pub fn dock_filled(app: &AppHandle) {
+        tell(app);
     }
 
     /// Tells the pages the glass, after the state has it. Said twice.
