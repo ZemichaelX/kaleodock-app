@@ -2127,6 +2127,7 @@ function Get-AllFaces([string]$Title) {
     $words = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    $low = (Get-WindowRect $hwnd).Bottom - 2
     foreach ($one in [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $kinds)) {
         $its = $one.Current
         $r = $its.BoundingRectangle
@@ -2143,6 +2144,14 @@ function Get-AllFaces([string]$Title) {
             [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]($r.Left + 32 * $script:scale); Top = [int]($r.Top + 8 * $script:scale); Right = [int]($r.Right - 8 * $script:scale); Bottom = [int]($r.Top + 28 * $script:scale) }
             continue
         }
+        # So is a window's card in Alt+Tab: its picture shows the window's own
+        # words, which are not Kaleo's.
+        if ($Title -eq 'Kaleo Dock switcher' -and $r.Height -gt 60 * $script:scale) {
+            [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]($r.Left + 36 * $script:scale); Top = [int]($r.Top + 8 * $script:scale); Right = [int]($r.Right - 8 * $script:scale); Bottom = [int]($r.Top + 28 * $script:scale) }
+            continue
+        }
+        # A row that the window's lower end cuts is read once it is scrolled up.
+        if ($Title -eq 'Kaleo Dock settings' -and $r.Bottom -ge $low) { continue }
         if ($Title -eq 'Kaleo Dock search' -and $its.Name -match ', App' -and [Math]::Abs($r.Height - 80 * $script:scale) -le 3) {
             [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]$r.Left + 4; Top = [int]($r.Top + 50 * $script:scale); Right = [int]$r.Right - 4; Bottom = [int]($r.Bottom - 6 * $script:scale) }
             continue
