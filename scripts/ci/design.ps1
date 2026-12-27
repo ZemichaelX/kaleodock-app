@@ -2682,7 +2682,7 @@ function Test-TrayTiles {
 
                     # The battery's and the sound's two-line tooltips after
                     # a rest (the bench build's fixed times and names).
-                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^Mute speakers$' })) {
+                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^(Mute speakers|Speakers, \d+%)$' })) {
                         $c = Get-Centre (Wait-Button $tile.Name)
                         Move-Pointer $c.X $c.Y
                         Wait-Until -TimeoutMs 4000 -What "the $($tile.Shot) tooltip" -Condition { Test-FlyoutShown } | Out-Null
@@ -3820,6 +3820,93 @@ function New-ControlSample([object]$Wifi, [object]$Bluetooth, [object]$Brightnes
             @{ id = 'buds'; name = 'Aura Buds Pro'; headphones = $true; default = $false }
         )
     } | ConvertTo-Json -Compress -Depth 4
+}
+
+# KD-602: down to its sign, without the slider, a click on the sound's tile
+# opens Control Center, as on the tiles beside it. It used to mute the PC.
+# So the tile is on a long edge with more pins than fit, and on a side edge.
+# The mute itself can't be judged here: the runner has no sound, and the
+# bench build's tray sample shows the same tile whatever is asked for.
+function Test-SoundSign {
+    if (-not $BenchDir) { Write-NotJudged 'sound-sign (KD-602) no bench build given'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $edges = [ordered]@{ bottom = 40; left = 4 }
+    try {
+        Set-Tone 'light'
+        Set-DisplayScale 100
+        foreach ($edge in $edges.Keys) {
+            $script:prefix = "100-light-sound-sign-$edge"
+            Write-Host "== The sound's sign alone, $edge edge"
+            $pins = @(1..$edges[$edge] | ForEach-Object {
+                    $name = 'Pin{0:00}' -f $_
+                    $exe = Join-Path $work "$name.exe"
+                    Copy-Item (Join-Path $env:SystemRoot 'System32\notepad.exe') $exe -Force
+                    @{ name = $name; identity = @{ exe = $exe }; launch = @{ kind = 'exe'; path = $exe } }
+                })
+            $settings = $was | ConvertFrom-Json
+            $settings.apps | Add-Member -NotePropertyName pinned -NotePropertyValue $pins -Force
+            $settings.apps | Add-Member -NotePropertyName importedTaskbarPins -NotePropertyValue $true -Force
+            $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue $edge -Force
+            Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+            $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+            $env:KALEO_CONTROL_SAMPLE = New-ControlSample 'on' 'on' 90 $false $false
+            $at = Get-LogLength
+            $run = Start-Dock $bench 'renderer-limit'
+            Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE -ErrorAction SilentlyContinue
+            try {
+                Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                [void](Wait-Button '^Pin01, ')
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 600
+                Save-Dock 'a-rest'
+                $tile = Wait-Button '^(Mute speakers|Speakers, \d+%)$' 5000
+                $name = $tile.Current.Name
+                Assert ($name -eq 'Speakers, 64%') "$script:prefix the sign says what it shows, not that a click mutes ('$name')"
+                $c = Get-Centre $tile
+
+                $since = Get-LogLength
+                Send-Click $c.X $c.Y
+                $opened = $false
+                try {
+                    Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+                    $opened = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center') -eq (Get-PanelHwnd)
+                } catch { Write-Host "  $($_.Exception.Message)" }
+                Assert $opened "$script:prefix a click on the sign opens Control Center (KD-602)"
+                if ($opened) {
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Dock 'b-open'
+                    Save-Popup (Get-PanelHwnd) 'c-panel'
+                    $since = Get-LogLength
+                    Send-Click $c.X $c.Y
+                    Wait-Until -TimeoutMs 3000 -What 'closed by its tile' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd)) } | Out-Null
+                    Assert $true "$script:prefix a second click on the sign closes it"
+                }
+
+                # The middle button is the mute's: it opens nothing.
+                $since = Get-LogLength
+                Move-Pointer $c.X $c.Y
+                Start-Sleep -Milliseconds 150
+                [KaleoCi.Native]::mouse_event(0x0020, 0, 0, 0, [UIntPtr]::Zero) # MIDDLEDOWN
+                [KaleoCi.Native]::mouse_event(0x0040, 0, 0, 0, [UIntPtr]::Zero) # MIDDLEUP
+                Start-Sleep -Milliseconds 1000
+                Assert (-not ((Read-LogSince $since) -match 'panels: opened')) "$script:prefix a middle click on the sign opens no panel"
+                Write-NotJudged "$script:prefix whether the left click leaves the mute alone and the middle click changes it (KD-602): no sound here, and the sample's tile never changes. For a real PC with sound"
+            } catch {
+                Assert $false "$script:prefix $($_.Exception.Message)"
+                Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|panels|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            } finally {
+                Move-Pointer 0 0
+                Stop-Dock $bench $run.Process
+            }
+        }
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+    }
 }
 
 # The Control Center (Figma 882:43423) from the bench build's samples: a
@@ -5646,6 +5733,8 @@ try {
     Test-TrayTiles
     Save-Looks
     Test-ControlCenter
+    Save-Looks
+    Test-SoundSign
     Save-Looks
     Test-HiddenIcons
     Save-Looks

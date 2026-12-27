@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
@@ -189,6 +189,113 @@ describe("Tray", () => {
     });
     expect(screen.getByRole("button", { name: "Unmute headphones" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("64%, muted");
+  });
+
+  // Down to its sign, with no slider: the one tile of the row that did
+  // something else than its neighbours on a click (KD-602).
+  describe.each([
+    ["as icons", "bottom", true],
+    ["on the left edge", "left", false],
+    ["on the right edge", "right", false],
+  ])("the sound's sign alone, %s", (_, edge, icons) => {
+    let sheet: HTMLStyleElement;
+    beforeEach(() => {
+      sheet = document.head.appendChild(document.createElement("style"));
+      sheet.textContent = readFileSync("src/tray/Tray.css", "utf8");
+    });
+    afterEach(() => {
+      sheet.remove();
+    });
+
+    async function alone(sound = desk.sound) {
+      const fake = fakeCore({ ...desk, sound });
+      const view = render(
+        <div className="dock-band" data-edge={edge}>
+          <Tray core={fake.core} side={edge !== "bottom"} />
+        </div>,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const tray = view.container.querySelector<HTMLElement>(".tray");
+      const tile = view.container.querySelector<HTMLElement>(".tile-sound");
+      if (!tray || !tile) throw new Error("no sound tile");
+      if (icons) tray.dataset.layout = "icon";
+      expect(within(tile).queryByRole("slider")).toBeNull();
+      // Exactly one thing to press, and it isn't the mute.
+      return { ...fake, ...view, tile, sign: within(tile).getByRole("button") };
+    }
+
+    it("opens its panel on a click, and mutes nothing", async () => {
+      const { core, sign } = await alone();
+      fireEvent.click(sign, { detail: 1 });
+      expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([["sound", false]]);
+      expect(core.setMuted).not.toHaveBeenCalled();
+    });
+
+    it("opens it on Enter and Space too, with the keyboard", async () => {
+      const { core, sign } = await alone();
+      // What a browser makes of either key on a button.
+      fireEvent.click(sign, { detail: 0 });
+      expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([["sound", true]]);
+      expect(core.setMuted).not.toHaveBeenCalled();
+    });
+
+    it("mutes and unmutes on the middle button, and on no other", async () => {
+      const { core, sign, emit } = await alone();
+      const press = (button: number) => fireEvent(sign, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button }));
+      press(2);
+      expect(core.setMuted).not.toHaveBeenCalled();
+      press(1);
+      act(() => {
+        emit({ ...desk, sound: { volume: 64, muted: true, headphones: false } });
+      });
+      press(1);
+      expect(core.setMuted.mock.calls).toEqual([[true], [false]]);
+      expect(core.openTile).not.toHaveBeenCalled();
+      // The page must not begin to scroll under the wheel's press.
+      expect(fireEvent.mouseDown(sign, { button: 1 })).toBe(false);
+    });
+
+    it("is read as what it shows, and as open while its panel is", async () => {
+      const { sign, emit, emitPanel } = await alone();
+      expect(sign.getAttribute("aria-label")).toBe("Speakers, 64%");
+      expect(sign.getAttribute("aria-expanded")).toBe("false");
+      act(() => {
+        emit({ ...desk, sound: { volume: 30, muted: true, headphones: true } });
+        emitPanel({
+          seq: 1,
+          kind: "control",
+          tile: "sound",
+          keyboard: false,
+          look: { dark: false, guard: 0 },
+          edge: "bottom",
+          stage: "show",
+        });
+      });
+      expect(sign.getAttribute("aria-label")).toBe("Headphones, 30%, muted");
+      expect(sign.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("still changes the volume by the wheel", async () => {
+      const { core, sign } = await alone();
+      fireEvent.wheel(sign, { deltaY: -100 });
+      expect(core.setVolume.mock.calls).toEqual([[66]]);
+    });
+  });
+
+  it("keeps the mute and the slider, and nothing else to press, where the slider shows", async () => {
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = readFileSync("src/tray/Tray.css", "utf8");
+    const { core, container } = await mounted();
+    const tile = container.querySelector<HTMLElement>(".tile-sound");
+    if (!tile) throw new Error("no sound tile");
+    const mute = within(tile).getByRole("button");
+    expect(mute.getAttribute("aria-label")).toBe("Mute speakers");
+    expect(within(tile).getByRole("slider")).toBeTruthy();
+    fireEvent(mute, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(core.setMuted).not.toHaveBeenCalled();
+    sheet.remove();
   });
 
   it("opens the clock's menu on a right-click or the menu key", async () => {

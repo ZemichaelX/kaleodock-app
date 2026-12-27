@@ -342,6 +342,22 @@ button.tile,
   background-color: transparent;
 }
 
+/* In its place where the slider has none: the whole tile, border and all. */
+.sound-open {
+  box-sizing: border-box;
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background-color: transparent;
+}
+
 .sound-slider {
   position: relative;
   display: block;
@@ -506,8 +522,9 @@ button.tile,
   background-color: var(--kd-raised);
 }
 
-.tray[data-layout="icon"] :is(.battery-liquid, .battery-lens, .tile-text, .sound-slider),
-.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.battery-liquid, .battery-lens, .tile-text, .sound-slider) {
+.tray[data-layout="icon"] :is(.battery-liquid, .battery-lens, .tile-text, .sound-mute, .sound-slider),
+.dock-band:is([data-edge="left"], [data-edge="right"])
+  :is(.battery-liquid, .battery-lens, .tile-text, .sound-mute, .sound-slider) {
   display: none;
 }
 
@@ -516,9 +533,15 @@ button.tile,
   display: block;
 }
 
-.tray[data-layout="icon"] .sound-mute,
-.dock-band:is([data-edge="left"], [data-edge="right"]) .sound-mute {
-  margin: 0;
+.tray[data-layout="icon"] .sound-open,
+.dock-band:is([data-edge="left"], [data-edge="right"]) .sound-open {
+  display: flex;
+}
+
+/* The tile cuts what stands out of it, and the button's focus ring does. */
+.tray[data-layout="icon"] .tile-sound,
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile-sound {
+  overflow: visible;
 }
 
 /* The bell's own 40 px square (notifications/bell.css) fills its tile here
