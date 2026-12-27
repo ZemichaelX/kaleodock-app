@@ -1482,8 +1482,10 @@ function Test-SlowPicture {
                     Save-Film @($is.Frames | Where-Object New | Select-Object -First 16) $film.Width $film.Height "$name-film"
                     Save-Picture "$name-after"
                     $said = Read-LogSince $script:startedAt
-                    $held = $said -match 'the dock starts before the wallpaper was read'
-                    Write-Host "  ${name}: $(if ($held) { 'a first start, its wallpaper held up' } else { 'the log has no line of a start before its wallpaper was read: this build may not know the switch' })"
+                    $read = [regex]::Match($said, "read ahead of the dock's first look ms=(\d+)")
+                    if ($said -notmatch 'the dock starts before the wallpaper was read') { Write-NotJudged "SLOW PICTURE ${name}: no first start, an ink was kept (KD-561)" }
+                    elseif (-not $read.Success -or [int]$read.Groups[1].Value -lt $late) { Write-NotJudged "SLOW PICTURE ${name}: the wallpaper was read in $(if ($read.Success) { $read.Groups[1].Value } else { 'no known' }) ms, this build doesn't know the switch (KD-561)" }
+                    else { Write-Host "  ${name}: a first start, its wallpaper read after $($read.Groups[1].Value) ms" }
                     $said -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|before the wallpaper was read|read ahead of the dock|step=`"(drawn_on_screen|taskbar_hidden)" } | Select-Object -First 10 | ForEach-Object { Write-Host "    $("$_".Trim())" }
                     Save-WithoutDock "$name-without"
                     $gone = Write-BothBars $name $is.Frames $is.Before $film.Width $film.Height (Get-DockGlassRect) $top
@@ -3306,6 +3308,21 @@ function Get-LetterCuts($Pixels, [int]$Wide, $Before, $Last, $Cuts) {
 # more. A buyer sees these two before anything else.
 # A light window's page is nearly as light as Windows' own light bar: they
 # are told apart by the middle colour, 5 of 255.
+# Windows' bar as it was, or on its way out: a colour between its own and what
+# lies there once it has gone. A few shades off its own is no window behind
+# the dock (238 to 231 in run 52111352457, with the bar in the picture).
+function Test-BarGround($One, $Bar, $After) {
+    $is = [KaleoCi.Bars]::Ground($One)
+    $was = [KaleoCi.Bars]::Ground($Bar)
+    $ends = [KaleoCi.Bars]::Ground($After)
+    $along = 0.0
+    $all = 0.0
+    foreach ($n in 0..2) { $along += ($is[$n] - $ends[$n]) * ($was[$n] - $ends[$n]); $all += ($was[$n] - $ends[$n]) * ($was[$n] - $ends[$n]) }
+    if ($all -lt 1) { return $true }
+    $part = $along / $all
+    if ($part -lt 0.1 -or $part -gt 1.1) { return $false }
+    ((0..2 | ForEach-Object { [Math]::Abs($ends[$_] + $part * ($was[$_] - $ends[$_]) - $is[$_]) }) | Measure-Object -Maximum).Maximum -le 5
+}
 function Test-SameGround($One, $Other) {
     $a = [KaleoCi.Bars]::Ground($One)
     $b = [KaleoCi.Bars]::Ground($Other)
@@ -3328,7 +3345,7 @@ function Write-BothBars([string]$Name, $Frames, $Before, [int]$Wide, [int]$Deep,
     }
     # As it was before the dock, and not as it ends up: a window that grows down
     # behind the dock for a moment is neither (run 52088720938).
-    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 -and (Test-SameGround (Get-Cut $_.Pixels $Wide $corner) (Get-Cut $Before $Wide $corner)) })
+    $bar = @($Frames | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $corner), (Get-Cut $last $Wide $corner)) -ge 50 -and (Test-BarGround (Get-Cut $_.Pixels $Wide $corner) (Get-Cut $Before $Wide $corner) (Get-Cut $last $Wide $corner)) })
     $both = @($bar | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $Wide $its), (Get-Cut $Before $Wide $its)) -ge 8 })
     $gone = if ($bar.Count) { ($Frames | Where-Object { $_.Ms -gt $bar[$bar.Count - 1].Ms } | Select-Object -First 1).Ms } else { 0 }
     if (-not $both.Count) { Write-Host "  BOTH BARS ${Name}: never at once" }
@@ -3355,7 +3372,7 @@ function Write-BarGaps([string]$Name, $Before, $Early, [double]$First, $Frames, 
     $looks = @(foreach ($one in $all) {
         $foot = Get-Cut $one.Pixels $Wide $corner
         $other = [KaleoCi.Bars]::Unlike($foot, (Get-Cut $last $Wide $corner)) -ge 50
-        $windows = $other -and (Test-SameGround $foot (Get-Cut $Before $Wide $corner))
+        $windows = $other -and (Test-BarGround $foot (Get-Cut $Before $Wide $corner) (Get-Cut $last $Wide $corner))
         $ours = $one.Ms -ge 0 -and [KaleoCi.Bars]::Colourful((Get-Cut $one.Pixels $Wide $its)) -ge $has / 2
         [pscustomobject]@{ Ms = $one.Ms; Windows = $windows; Ours = $ours; Page = $other -and -not $windows }
     })
