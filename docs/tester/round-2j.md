@@ -1621,3 +1621,11 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - Could look worse: a name longer than the sign over it keeps its two ends ("Rea", "first").
 - Still to draw: a sign over an icon's picture (sound at the side edges, 2.7 to 1 in Dark). It gets the patch too, by the word of 26 December, 17:04.
 - KD-496: written (3f714558), not pushed. Idle cost NOT JUDGED.
+
+**27 December, KD-479 and KD-499: the orchestrator's yes to the second way (932f4f9a).** The patch in the bar's own colour at that place replaces today's filled tiles. Their four points:
+1. A sign over an icon's picture gets the patch too (sound at the sides).
+2. A name's line that the patch cuts through the middle of its letters looks torn: the patch reaches down over that line where the bar has room. A name's two ends left and right may stay. If it needs more than an hour, it is built without and they are told.
+3. Over a window whose words scroll, the colour follows without flicker, on film; no idle cost while nothing moves.
+4. It passes only with pictures from Windows, both tones, flat and busy wallpaper, 4.5 to 1 and at most 1.3 behind.
+
+Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-500's mend after the run's end, then the long checks once more. No merge.
