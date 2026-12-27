@@ -1941,9 +1941,10 @@ function Test-LateIsland {
 function Test-LateIcons {
     $title = 'Kaleo Dock Island'
     $judged = 0
-    $of = 16
+    $of = 24
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $view = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
+    $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $size = (Get-ItemProperty $view -ErrorAction SilentlyContinue).IconSize
     $restart = {
         Get-Process explorer | Stop-Process -Force
@@ -1979,7 +1980,7 @@ function Test-LateIcons {
                 Send-PointerAside
                 Save-Picture "late-icons-$wall-before"
                 Save-Without "late-icons-$wall-before-alone" @($title)
-                foreach ($what in 'shown', 'explorer') {
+                foreach ($what in 'shown', 'explorer', 'sign-in') {
                     $name = "late-icons-$wall-$what"
                     $script:state = $name
                     try {
@@ -1987,7 +1988,23 @@ function Test-LateIcons {
                         $empty = & $corner
                         if ($what -eq 'shown') {
                             [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.LookDesk]::GetParent((Get-Icons)), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
-                        } else { & $restart }
+                        } elseif ($what -eq 'explorer') { & $restart } else {
+                            # As at a sign-in, held still: the Island shows
+                            # while no icon is drawn and Windows can't say
+                            # where they are, and then Explorer draws them.
+                            Reset-Dock
+                            Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
+                            Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+                            Start-Sleep -Seconds 3
+                            if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Explorer came back by itself' }
+                            Send-PointerAside
+                            $script:startedAt = $since = Get-LogLength
+                            $script:run = [pscustomobject]@{ Process = Start-Process -FilePath $script:Dock -PassThru }
+                            Wait-Until -TimeoutMs 30000 -What 'the Island, without Explorer' -Condition { $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
+                            Start-Sleep -Seconds 2
+                            Save-Picture "$name-early"
+                            Start-Process explorer.exe
+                        }
                         Wait-Until -TimeoutMs 30000 -What "the desktop's icons" -Condition { $icons = Get-Icons; $icons -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($icons) } | Out-Null
                         # Drawn, not only there: with Explorer started anew
                         # they were gone with the old one.
@@ -2042,6 +2059,12 @@ function Test-LateIcons {
                             } catch { Write-NotJudged "$($shot.Name): $_ (KD-579)" }
                         }
                     } catch { Write-NotJudged "${name}: $_ (KD-579)" }
+                    finally {
+                        if ($what -eq 'sign-in') {
+                            Set-ItemProperty $winlogon -Name AutoRestartShell -Value 1 -Type DWord
+                            if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
+                        }
+                    }
                 }
             } catch { Write-NotJudged "late-icons-${wall}: $_ (KD-579)" }
             finally { Reset-Dock; Write-Host '::endgroup::' }
