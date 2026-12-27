@@ -177,6 +177,20 @@ describe("states stay easy to see", () => {
       expect(judged, tone).toBeGreaterThan(20);
     }
   });
+
+  it("the words of a song on its way out are never faded, only its cover (KD-502)", () => {
+    for (const file of ["src/island/Island.css", "src/widgets/widgets.css", "src/dock/DockWidgets.css"]) {
+      const css = readFileSync(file, "utf8").replace(/\/\*[^]*?\*\//g, "");
+      const rules = [...css.matchAll(/([^{}]*\[data-changing\][^{}]*)\{([^{}]*)\}/g)].map(([, on = "", body = ""]) => ({ on: on.trim(), body }));
+      const words = rules.filter(({ on }) => on.endsWith("-title"));
+      expect(words, file).toHaveLength(1);
+      // The ink every glass is measured for, also where the words are small.
+      expect(painted(words[0]?.body ?? "", "color"), file).toBe("var(--kd-ink-secondary)");
+      const faded = rules.filter(({ body }) => /opacity|filter/.test(body)).flatMap(({ on }) => on.split(/,(?![^(]*\))/));
+      expect(faded.length, file).toBeGreaterThan(0);
+      for (const one of faded) expect(one, file).toMatch(/-art(?::has\([^)]*\))?$/);
+    }
+  });
 });
 
 describe.each(SCENES)("states stay easy to see in %s", (scene) => {
