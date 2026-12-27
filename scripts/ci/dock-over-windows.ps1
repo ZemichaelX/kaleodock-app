@@ -339,7 +339,10 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         # window comes, and the next one is there again.
         if ($named) {
             Assert (-not (Test-FlyoutShown)) "$Case`: the window came and the icon's name, in the look for the desktop, is gone"
-            Send-PointerTo ($glass.Left + 260) ([int](($glass.Top + $glass.Bottom) / 2))
+            # One without a window: PowerShell's shows its preview instead.
+            $next = Get-NamedRect '^Microsoft Edge'
+            $x = if ($next) { [int](($next.Left + $next.Right) / 2) } else { $glass.Left + 183 }
+            Send-PointerTo $x ([int](($glass.Top + $glass.Bottom) / 2))
             Start-Sleep -Milliseconds 900
             Assert (Test-FlyoutShown) "$Case`: the pointer moves on to another icon and its name shows"
             Save-Band "$Case-b-window-named"
@@ -987,8 +990,8 @@ try {
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # What lies right behind the dock's texts (KD-479, KD-499).
-    [KaleoCi.DesktopIcons]::Loosen()
     try {
+        Start-Icons
         $wallpapers = [ordered]@{
             'flat-light' = New-PlainWallpaper '#DCE4E6' 'patch-light'
             'busy-light' = New-BusyWallpaper '#DFE7E2', '#B9CFC4', '#F1E6D2', '#9FBFB2', '#E9D3B8', '#C9D8E6' 'light'
@@ -1017,6 +1020,10 @@ try {
         # On a dock of another size the widgets and the tray are zoomed, and
         # their patches have to be where they are drawn.
         Set-Wallpaper $wallpapers['flat-light']
+        $run = Start-Styled 'clear' 'inTheWay'
+        Test-IconDragged 'patch-icon-dragged' 'Light'
+        Stop-Dock $dock $run.Process
+        $run = $null
         foreach ($size in 'S', 'L') {
             Set-DockSize $size
             $run = Start-Styled 'clear' 'always'
@@ -1070,8 +1077,7 @@ try {
             Write-NotJudged 'patch-wallpaper-scene-light and -dark: KD-479, lane 2, the next run of this job with -BenchDir: they need the test build'
         }
     } finally {
-        Set-Icons
-        [KaleoCi.DesktopIcons]::PutBack()
+        Stop-Icons
         Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     }
     # The solid dock, as it is on a PC without a graphics card or with
