@@ -110,6 +110,7 @@ param(
     # sign-in, and Explorer restarts under it.
     [switch]$LateIcons,
     [switch]$WordPlaces,
+    [switch]$FrostWords,
     # #548, widgets over icons without boxes: the field you type in, a song
     # that plays, a drag and a tone picked by hand; and processor time.
     [switch]$WidgetCases,
@@ -5430,14 +5431,14 @@ $WidgetDips = @{ S = @(164, 164); M = @(344, 164); L = @(344, 344) }
 # Every text of 32 kinds in S and M and of 16 in L, by its letters as they are
 # on the screen: Dark over the light wallpaper, Light over the dark one, and
 # Auto over the light one beside them. None of them asks a service.
-function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
+function Test-WidgetSizes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '') {
     $title = 'Kaleo Dock widgets'
     $judged = 0
     $of = 0
     foreach ($tone in $Tones -split ',') {
-        $script:state = "widget-sizes-$tone"
+        $script:state = if ($Paper) { "widget-sizes-$Style-$tone-on-$($Paper.TrimStart('#'))" } else { "widget-sizes-$tone" }
         Write-Host "::group::$script:state"
-        [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'light') { 'dark' } else { 'light' })], 4)
+        if ($Paper) { Set-FlatPaper $script:state $Paper $Paper 1 } else { [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'light') { 'dark' } else { 'light' })], 4) }
         foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
         Switch-DeskIcons $false
         foreach ($page in @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
@@ -5448,7 +5449,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
             $kinds = $WidgetKinds[$from..($from + $many - 1)]
             $of += $kinds.Count
             try {
-                Set-StartSettings $tone
+                Set-StartSettings $tone $Style
                 Set-Widgets (0..($kinds.Count - 1) | ForEach-Object {
                         [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + $script:shift + ($dip[0] + 16) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
                     })
@@ -6361,10 +6362,10 @@ function Test-MoreTexts {
 # the screen's pixels. So every text of the widgets is drawn at four places, a
 # quarter of a pixel apart, and the middle of the four counts (KD Tester,
 # 2026-12-27): under 4.3 is red, 4.3 and 4.4 are a named exception.
-function Test-WordsFourTimes {
+function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Named = 4.3) {
     $script:collect = [Collections.Generic.List[object]]::new()
     try {
-        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes }
+        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes $Tones $Style $Paper }
         $all = foreach ($one in $script:collect) {
             if ($one.Of -notmatch '^(.*)-at-(\d), (\w+)$') { continue }
             $page, $at, $kind = $Matches[1], [int]$Matches[2], $Matches[3]
@@ -6386,16 +6387,78 @@ function Test-WordsFourTimes {
             $said = "WORD $($first.Page), $($first.Kind), '$($first.Read.Name.Substring(0, [Math]::Min(28, $first.Read.Name.Length)))': $figures at $($its.Count) places, $(($group.Group | ForEach-Object { $_.Read.Own } | Measure-Object -Average).Average.ToString('0.0')) by its own colour"
             if ($its.Count -ne 4) {
                 $few++
-                if ($first.Read.Contrast -lt [Math]::Min(4.3, $limit)) { Write-NotJudged "${said}: not drawn at four places (KD-582)" } else { Write-Host "  $said, not drawn at four places" }
+                if ($first.Read.Contrast -lt [Math]::Min($Named, $limit)) { Write-NotJudged "${said}: not drawn at four places (KD-582)" } else { Write-Host "  $said, not drawn at four places" }
                 continue
             }
             $middle = [Math]::Round(($its[1].Read.Contrast + $its[2].Read.Contrast) / 2, 2)
             if ($middle -ge $limit) { Write-Host "  $said; the middle is $middle and reads" }
-            elseif ($limit -eq 4.5 -and $middle -ge 4.3) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
+            elseif ($limit -eq 4.5 -and $middle -ge $Named) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
             else { $faint++; Write-Wrong "$said; the middle is $middle (limit $limit, KD-582)" }
         }
         Write-Host "WORDS AT FOUR PLACES: $words texts; faint $faint, named exceptions $named, under their limit once and not drawn four times $few."
     } finally { $script:collect = $null; $script:shift = 0 }
+}
+# KD-582, #551: Frost with Light picked on a flat dark and a middle grey
+# wallpaper. Every small word 4.5 or more, no named exception here; the closed
+# Island; and the densest two beside Focus, to be looked at. Clear and Auto on
+# the same places once, with each widget's figures and its glass printed, so
+# that two builds can be laid side by side: nothing may have changed there.
+function Test-FrostWords {
+    $title = 'Kaleo Dock widgets'
+    $island = 'Kaleo Dock Island'
+    $cells = 0
+    foreach ($paper in '#121212', '#808080') {
+        foreach ($look in @('frost', 'light'), @('clear', 'light'), @('clear', 'auto'), @('frost', 'auto')) {
+            $style, $tone = $look
+            $name = "frost-words-$style-$tone-on-$($paper.TrimStart('#'))"
+            $script:state = $name
+            Write-Host "::group::$name"
+            try {
+                Set-StartSettings $tone $style
+                Edit-Settings { param($settings) $settings.dock.island = 'always' }
+                Set-Widgets @(
+                    [pscustomobject]@{ id = 1; kind = 'nextEvent'; size = 'M'; x = 60; y = 180 }
+                    [pscustomobject]@{ id = 2; kind = 'focus'; size = 'M'; x = 420; y = 180 }
+                    [pscustomobject]@{ id = 3; kind = 'month'; size = 'L'; x = 780; y = 180 }
+                    [pscustomobject]@{ id = 4; kind = 'date'; size = 'M'; x = 60; y = 360 }
+                    [pscustomobject]@{ id = 5; kind = 'memory'; size = 'M'; x = 420; y = 360 }
+                )
+                Set-FlatPaper $name $paper $paper 1
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $false
+                Start-LookDock
+                Send-PointerAside
+                Start-Sleep -Seconds 7
+                $lies = @(Get-Faces $title)
+                $closed = @(Get-Faces $island | Where-Object Kind -eq 'Text')
+                Save-Picture $name
+                Save-Without "$name-without" @($title, $island)
+                $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+                $whole = Get-Whole $name
+                foreach ($item in (Read-Settings).widgets.items) {
+                    $dip = $WidgetDips[$item.size]
+                    # Six in from the left edge, half way down: glass alone.
+                    $x = [int](($item.x + 6) * $script:scale); $y = [int](($item.y + $dip[1] / 2) * $script:scale)
+                    $at = 4 * ($y * $wide + $x)
+                    Write-Host "  GLASS ${name}, $($item.kind) $($item.size): $($whole[$at + 2]),$($whole[$at + 1]),$($whole[$at])"
+                }
+                Write-Faces "$name, widgets" $lies $name "$name-without" -NoVerdict
+                Write-Faces "$name, the closed Island" $closed $name "$name-without" -EveryOne
+                $cells++
+            } catch { Write-NotJudged "${name}: $_ (KD-582)" }
+            finally { Reset-Dock; Write-Host '::endgroup::' }
+        }
+        Test-WordsFourTimes 'light' 'frost' $paper 4.5
+        foreach ($look in @('light', 'clear'), @('auto', 'clear'), @('auto', 'frost')) {
+            $script:collect = [Collections.Generic.List[object]]::new()
+            try {
+                $script:shift = 0
+                Test-WidgetSizes $look[0] $look[1] $paper
+                foreach ($of in $script:collect | Group-Object Of) { Write-Host "  FIGURES $($of.Name): $(($of.Group | ForEach-Object { $_.Read.Contrast }) -join ' ')" }
+            } finally { $script:collect = $null }
+        }
+    }
+    Write-Host "FROST WORDS: $cells of 8 cells were judged (KD-582)."
 }
 # KD-582: 'Memory' was read as 3.7 where 'Focus' beside it, with the same ink
 # on the same ground, passed. The same words here at four places a quarter of
@@ -7827,6 +7890,8 @@ try {
         Test-SlowPicture
     } elseif ($LateIcons) {
         Test-LateIcons
+    } elseif ($FrostWords) {
+        Test-FrostWords
     } elseif ($WordPlaces) {
         Test-WordPlaces
         Test-WordsFourTimes
