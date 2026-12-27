@@ -2364,3 +2364,5 @@ The Windows jobs go on.
 - "Memory" in Light 3.8 to 4.0 is real, lane 4. Setup's window NOT JUDGED (the check finds no text; by eye clear).
 - **KD-552, new (S4, after launch):** on Auto over a dark window with a light wallpaper, Prism's and Frost's dock stays Light while the Island goes Dark.
 - The look round's pictures run: [52092900724](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52092900724).
+
+**13:15: lane 2's [#528](https://github.com/ZemichaelX/kaleodock-app/pull/528) 2b3ac3af read** (KD-549, KD-525's remains, KD-550). The start's mends are right as read: nothing is read through the dock while Windows' own bar lies there, and the first look the page gets is the one read before. **KD-553, new (S3, lane 2), by log and code:** icons handed over between the page's question and its listener are lost; in one start they were there 0.3 s before the dock and came 1 s after it, and a pinned app would keep its letter until the next start. Asked for with the new head. The popups' 5.4 in Light goes to lane 4, who changes the same place.
