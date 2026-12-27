@@ -2587,13 +2587,15 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # text in such a button is told on its own as well.
         $off = $one.Off -or @($Faces | Where-Object { $_.Off -and $_.Left -le $one.Left + 2 -and $_.Right -ge $one.Right - 2 -and $_.Top -le $one.Top + 2 -and $_.Bottom -ge $one.Bottom - 2 }).Count -gt 0
         $limit = if ($sign -or $off -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
-        if (-not $sign) {
+        # A button's or a row's box has its sign and more in it.
+        if ($one.Kind -eq 'Text') {
             $low = $null
             foreach ($line in $lines) {
                 $piece = [KaleoCi.Bars]::Pieces((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top, [int]$line[0], [int]$line[1], [double[]]($line[6], $line[7], $line[8]), 8)
                 if ($piece -and (-not $low -or $piece[0] -lt $low[0])) { $low = $piece }
             }
-            if ($low -and $low[0] -lt $limit -and $worst[9] -ge $limit) { $seams += [pscustomobject]@{ Name = $one.Name; Contrast = $low[0]; Line = $worst[9]; X = $one.Left + $low[1]; Miss = $low[2] } }
+            # Not where what lies behind isn't known, and not a tenth or so.
+            if ($low -and $low[2] -le 3 -and $low[0] -lt $limit -and $worst[9] - $low[0] -ge 0.2 -and $worst[9] -ge $limit) { $seams += [pscustomobject]@{ Name = $one.Name; Contrast = $low[0]; Line = $worst[9]; X = $one.Left + $low[1]; Miss = $low[2] } }
         }
         $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
