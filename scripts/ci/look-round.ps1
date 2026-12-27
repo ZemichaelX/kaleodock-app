@@ -5508,7 +5508,9 @@ function Get-Letters($Frames, [int]$Wide, $Before, $Cuts) {
 function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [int]$Wide, [int]$Deep, $Glass, [int]$Top, $Sign, [int]$Own) {
     $corner = @{ Left = 2; Right = [int]($Glass.Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
     $width = $Glass.Right - $Glass.Left
-    $above = @{ Left = [int](($Glass.Left + $width / 4) / 2); Right = [int](($Glass.Right - $width / 4) / 2); Top = [int](($Glass.Top - 10 * $script:scale - $Top) / 2); Bottom = [int](($Glass.Top - 3 * $script:scale - $Top) / 2) }
+    # Left of the middle: "Starting Kaleo Dock." stands there with a shadow of
+    # its own, right above the dock, when a start is slow (run 52118601429).
+    $above = @{ Left = [int](($Glass.Left + $width / 16) / 2); Right = [int](($Glass.Left + $width / 2 - 240 * $script:scale) / 2); Top = [int](($Glass.Top - 10 * $script:scale - $Top) / 2); Bottom = [int](($Glass.Top - 3 * $script:scale - $Top) / 2) }
     $bar = Get-Cut $Before $Wide $corner
     $was = [KaleoCi.Bars]::Ground((Get-Cut $Before $Wide $above))[1]
     $falls = $was - [KaleoCi.Bars]::Ground((Get-Cut $Last $Wide $above))[1]
