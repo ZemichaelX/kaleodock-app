@@ -20,6 +20,10 @@
 //!   that lie over the one that is it now, [`OVER`] at most. One that lies
 //!   under it changes nothing.
 //!
+//! Kaleo's own Settings and license window are heard as any app's window
+//! (KD-516): opened, moved, minimised or closed. Nothing its other surfaces
+//! do is ([`is_news`]).
+//!
 //! So the busy "a window moved" event is never heard from every program. What
 //! that leaves out: a window that lies deeper than that, not in front, which
 //! its own program moves to the place without a hand on it.
@@ -40,12 +44,12 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
     EVENT_SYSTEM_MOVESIZEEND, GUI_INMOVESIZE, GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
     GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG,
     OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
+    WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
@@ -55,7 +59,7 @@ use super::monitor::from_win;
 use super::peek_scene::frame_bounds;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
-use crate::glass::stands::{Asked, Layer, Whose, behind, lets_through, stands};
+use crate::glass::stands::{Asked, Layer, News, Whose, behind, is_news, lets_through, stands};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -185,13 +189,15 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
         settling: false,
     }));
     let everywhere: Vec<_> = [
-        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
-        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
-        (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0),
+        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0),
+        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0),
+        (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, 0),
+        // Another program's comes by way of `came`.
+        (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, std::process::id()),
     ]
     .into_iter()
-    .filter_map(|(min, max)| hook(min, max, 0))
+    .filter_map(|(min, max, process)| hook(min, max, process, 0))
     .collect();
     // SAFETY: takes no arguments.
     let _ = ready.send(unsafe { GetCurrentThreadId() });
@@ -220,11 +226,13 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
     STATE.set(None);
 }
 
-fn hook(min: u32, max: u32, thread: u32) -> Option<HWINEVENTHOOK> {
-    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+/// Hears events of one `process` or one `thread`; 0 is every one, Kaleo's
+/// own too: which of its windows count is for [`is_news`] to say.
+fn hook(min: u32, max: u32, process: u32, thread: u32) -> Option<HWINEVENTHOOK> {
+    let flags = WINEVENT_OUTOFCONTEXT;
     // SAFETY: `on_event` matches WINEVENTPROC and lives for the program;
     // out-of-context hooks need no DLL and call back on this thread.
-    let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), 0, thread, flags) };
+    let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), process, thread, flags) };
     if hook.is_invalid() {
         debug!(min, max, "behind: a window event hook failed");
         return None;
@@ -261,9 +269,12 @@ unsafe extern "system" fn on_event(
         if event == EVENT_SYSTEM_FOREGROUND {
             state.order.follow();
         }
-        let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
-            || event == EVENT_OBJECT_LOCATIONCHANGE;
-        if !one_window || state.followed.contains(&hwnd) {
+        let news = match event {
+            EVENT_OBJECT_SHOW => News::Shown,
+            EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE | EVENT_OBJECT_LOCATIONCHANGE => News::Moved,
+            _ => News::Changed,
+        };
+        if is_news(news, state.followed.contains(&hwnd), || Shown(hwnd).whose()) {
             stirred(state);
         }
     });
@@ -414,7 +425,8 @@ fn look(state: &mut State) {
     let under = under(place).map(|(handle, _)| HWND(handle as *mut core::ffi::c_void));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
-    let front = (!front.is_invalid()).then_some(front);
+    // The dock or a menu of Kaleo's can be in front, and moves on its own.
+    let front = (!front.is_invalid() && Shown(front).whose() != Whose::Ours).then_some(front);
     let mut followed: Vec<HWND> = under.into_iter().chain(front).collect();
     let mut over = 0;
     for hwnd in windows_over_desktop() {
@@ -465,7 +477,7 @@ fn follow(state: &mut State, targets: Vec<HWND>) {
             (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
             (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
         ]
-        .map(|(min, max)| hook(min, max, thread));
+        .map(|(min, max)| hook(min, max, 0, thread));
         state.hooks.extend(hooks.into_iter().flatten());
     }
 }
