@@ -278,7 +278,7 @@ mod win {
 
     use super::{
         DockPatches, DockPatchesChanged, DockTextKind, DockTexts, FrostView, GlassChanged,
-        GlassView, PatchView,
+        GlassView, PatchView, ToneName,
     };
 
     /// What the wallpaper's cells and Frost's picture were made from: the
