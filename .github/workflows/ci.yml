@@ -80,7 +80,7 @@ on:
         type: boolean
         default: false
       behind_cost:
-        description: "With build_only: also what the dock over a window costs, untouched and while typing (dock-behind-cost.ps1, 25 minutes), and no other Windows job"
+        description: "With build_only: also what the dock over a window costs, untouched and while typing (dock-behind-cost.ps1, 40 minutes, with widget-patch-cost.ps1), and no other Windows job"
         type: boolean
         default: false
 
@@ -1047,13 +1047,14 @@ jobs:
   dock-behind-cost:
     # What the soft patches behind the dock's texts cost with a window there
     # (KD-479): ten minutes nobody touches the PC and a minute of typing,
-    # each with and without them. By hand only, with behind_cost: it holds a
-    # machine for 25 minutes and measures one thing.
+    # each with and without them. Then the widgets' (KD-484): five minutes in
+    # Light over a dark wallpaper and five on Auto. By hand only, with
+    # behind_cost: it holds a machine for 40 minutes.
     name: What the dock over a window costs (untouched, and while typing)
     needs: windows
     if: ${{ inputs.behind_cost }}
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # Windows' own messages on the desk (a temporary paging file, ...)
@@ -1081,6 +1082,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/dock-behind-cost.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: Five minutes of widgets that change, in Light against the wallpaper and on Auto
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/widget-patch-cost.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
