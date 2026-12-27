@@ -54,7 +54,10 @@ use crate::ipc::{
     APPS, GlassLook, ICONS, SwitcherBox, SwitcherChanged, SwitcherItem, SwitcherRow, SwitcherView,
 };
 use crate::popups::{self, Role};
+use crate::tone::OpensFrom;
 
+/// Whose tone the card has, whatever is behind it (KD-568).
+pub const FROM: OpensFrom = OpensFrom::Desk;
 const RADIUS_DIP: f64 = 24.0;
 /// Timer id on the window ("KDSW").
 const REVEAL_TIMER: usize = 0x4B44_5357;
@@ -171,7 +174,8 @@ struct Switcher {
     seq: u32,
     open: Option<Open>,
     shadow: SurfaceShadow,
-    /// What it looked like the last time: the guess for the next one.
+    /// What it looked like the last time: the guess for the next one, while
+    /// the desk has that tone.
     last_look: Option<GlassLook>,
 }
 
@@ -390,8 +394,7 @@ fn windows_now(hwnd: HWND, scale: f64) -> Now {
 /// which waits for this.
 fn read_behind(opening: u32, rect: Rect, scale: f64) {
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let seen =
-            crate::tone::read_behind(rect, scale, "switcher", crate::tone::OpensFrom::Itself);
+        let seen = crate::tone::read_behind(rect, scale, "switcher", FROM);
         if let Some(app) = APP.get() {
             let _ = app.run_on_main_thread(move || {
                 with_switcher(|switcher| switcher.toned(opening, rect, seen));
@@ -439,17 +442,15 @@ impl Switcher {
             height: f64::from(area.height()) / dock.scale,
         };
         let most = centred(area, room.most(&sizes), dock.scale);
-        let solid = crate::tone::solid_look(crate::tone::OpensFrom::Itself);
+        let solid = crate::tone::solid_look(FROM);
         if solid.is_none() {
             read_behind(opening, most, dock.scale);
         }
         // Solid, it looks the same whatever is behind it.
         took.toned = solid.map(|_| 0);
-        let look = solid.or(self.last_look).unwrap_or_else(|| GlassLook {
-            dark: crate::tone::current().is_dark(),
-            guard: 0,
-            help: 0,
-        });
+        let bare = FROM.bare();
+        let before = self.last_look.filter(|look| look.dark == bare.dark);
+        let look = solid.or(before).unwrap_or(bare);
         self.open = Some(Open {
             list,
             kept,
@@ -496,7 +497,7 @@ impl Switcher {
             return;
         };
         // Solid since: nothing behind it counts any more.
-        let look = crate::tone::solid_look(crate::tone::OpensFrom::Itself)
+        let look = crate::tone::solid_look(FROM)
             .unwrap_or_else(|| crate::tone::take(rect, "switcher", seen));
         open.took.toned = Some(ms(open.at.elapsed()));
         self.last_look = Some(look);

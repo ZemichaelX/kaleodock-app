@@ -855,8 +855,10 @@ menus, tooltip, the dragged tile and its label) uses one style,
   Light or 55% Dark up, as much as the faintest text needs, and never the
   other tone. At 125% a menu of a Dark dock over a white window has 70%, a
   panel 89%; of a Light dock over a black one 70% and 84%. An open popup
-  keeps its look if the dock turns meanwhile. A toast and Alt+Tab open from
-  nothing: they pick their own tone from what is behind them. The pixels are
+  keeps its look if the dock turns meanwhile. Alt+Tab has the desk's tone
+  too, as the Island and the widgets have it (KD-568: a dark picture's bright
+  rim turned it Light alone). A toast opens from nothing: it picks its own
+  tone from what is behind it. The pixels are
   averaged and dropped at once; nothing is kept. Previews and the dragged
   tile keep the look read when they first show (read again while on screen, they would
   read themselves). "Let go to cancel" travels with the pointer over
