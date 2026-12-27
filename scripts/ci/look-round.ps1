@@ -69,7 +69,9 @@ param(
     # Only the dock's tone after a Scene change on Auto, 32 of them.
     [switch]$SceneTones,
     # Only the bar's own colours after ten starts in Dark (KD-514).
-    [switch]$PatchStarts
+    [switch]$PatchStarts,
+    # Only the desktop in Dark, all of its steps: a try of the round itself.
+    [switch]$OneState
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -98,6 +100,7 @@ public static class LookDesk {
     [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
@@ -351,11 +354,13 @@ function Save-Bitmap($Bitmap, [string]$Name) {
 # costs its own picture and no other.
 function Step([string]$Name, [scriptblock]$Do) {
     $full = '{0}-{1:d2}-{2}' -f $script:state, (++$script:step), $Name
+    $script:lastStep = $null
     $began = Get-LogLength
     Write-Host "== $full"
     try {
         & $Do
         Save-Picture $full
+        $script:lastStep = $full
         Write-Looks $full
     } catch {
         Write-NotTaken $full "$_"
@@ -751,6 +756,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Step 'away-and-back' { Hide-Dock; Show-Dock }
             if ($Short) { Test-Opened }
             if ($Short) { Step 'over-a-light-window' { Hide-Dock; Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'; Show-Dock } }
+            if ($Short -and $Scene -eq 'desktop') { Close-Words; Test-NameAfterWindow 'auto' }
             return
         }
         foreach ($n in 1..3) { Step "away-and-back-$n" { Hide-Dock; Show-Dock } }
@@ -767,9 +773,11 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Start-Sleep -Seconds 1
             Show-Dock
         }
+        Test-BareDesk $Tone "the $Scene wallpaper"
         # The dock stays on screen while its wallpaper changes under it.
         Step 'wallpaper-changed' { [KaleoCi.Walls]::Set($script:own[$Other[$script:paper]], 4); Start-Sleep -Seconds 4 }
         Step 'wallpaper-changed-away-and-back' { Hide-Dock; Show-Dock }
+        Test-BareDesk $Tone "a $($Other[$script:paper]) wallpaper"
         $names = @($Numbers.Keys)
         $next = $names[($names.IndexOf($Scene) + 1) % $names.Count]
         Step "to-$next" { Switch-Scene $next; Show-Dock }
@@ -790,6 +798,7 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
             Start-Sleep -Seconds 1
             Show-Dock
         }
+        if ($Scene -eq 'desktop') { Test-NameAfterWindow $Tone }
     } catch {
         Write-NotTaken "$script:state after $script:taken pictures in all" "$_"
         Get-Content $script:LogFile -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  log: $_" }
@@ -811,7 +820,7 @@ function Get-AppColumns {
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $columns = foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
         $at = $one.Current.BoundingRectangle
-        if ($at.Width -gt 0 -and $one.Current.Name -match ', \d+ windows?$') { [int]$at.Left; [int]$at.Right }
+        if ($at.Width -gt 0 -and $one.Current.Name -match ', (\d+ windows?|not running)\b') { [int]$at.Left; [int]$at.Right }
     }
     return [int[]]@($columns)
 }
@@ -844,6 +853,91 @@ function Test-SameBar([string]$State) {
 # Five starts with the icons where they were, as a user has them, and five
 # with the icons set out while the dock is out. Each against itself after a
 # window came and went.
+# KD-484: the four a tone picked by hand can make too faint, on the last
+# step's picture: the search sign and the arrow (3 to 1), the input
+# language's letters, the time and the date (4.5). Whether a name lies behind
+# is what Kaleo's own line says: it has a patch there.
+function Test-FourSigns([string]$Tone, [string]$Desk) {
+    $name = $script:lastStep
+    if (-not $name) { Write-NotJudged "$script:state, search, arrow, language and clock ${Desk}: their picture was not taken"; return }
+    try {
+        $said = [regex]::Matches((Read-LogSince $script:startedAt), "glass: behind the dock's texts strengths=\[([\d, ]*)\](?:.*?\bat=\[([-\d, ]*)\])?") | Select-Object -Last 1
+        $strengths = @(if ($said) { $said.Groups[1].Value -split ', *' | Where-Object { $_ } | ForEach-Object { [int]$_ } })
+        $places = @(if ($said) { $said.Groups[2].Value -split ', *' | Where-Object { $_ } | ForEach-Object { [int]$_ } })
+        $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+        foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('language', '^Keyboard: ', 4.5, 0.15, 0.85), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+            $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
+            if (-not $one) { Write-NotJudged "$name, $($sign[0]) ${Desk}: it is not in the dock"; continue }
+            $at = $one.Current.BoundingRectangle
+            $part = [Drawing.Rectangle]::new([int]($at.Left + $sign[3] * $at.Width), [int]($at.Top + 0.15 * $at.Height), [int](($sign[4] - $sign[3]) * $at.Width), [int](0.7 * $at.Height))
+            $is = [KaleoCi.Bars]::Sign((Get-Bytes $name $part), $part.Width, $part.Height, $Tone -eq 'dark')
+            $behind = 'its log does not say whether a name lies behind'
+            for ($i = 0; $i -lt $places.Count -and $i -lt $strengths.Count; $i++) {
+                if ($places[$i] -ge $at.Left -and $places[$i] -le $at.Right) { $behind = if ($strengths[$i]) { 'a name behind it' } else { 'nothing behind it' } }
+            }
+            $line = "$name, picked $Tone, ${Desk}: $($sign[0]) $([Math]::Round($is[0], 2)) to 1, $([Math]::Round($is[1], 2)) at its worst tenth ($($sign[2]) or more), $behind"
+            if ($is[0] -ge $sign[2]) { Write-Host "  FOUR $line" } else { Write-Wrong "FOUR $line (KD-484)" }
+        }
+    } catch { Write-NotJudged "$name, search, arrow, language and clock ${Desk}: $_" }
+}
+# "Show desktop icons" of the desktop's own menu: its command, sent as the
+# menu sends it. The same desk and wallpaper with nothing in front of it.
+function Switch-DeskIcons([bool]$Shown) {
+    $icons = Get-Icons
+    if ([KaleoCi.Native]::IsWindowVisible($icons) -eq $Shown) { return }
+    [void][KaleoCi.Native]::SendMessageW([KaleoCi.LookDesk]::GetParent($icons), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
+    Wait-Until -TimeoutMs 5000 -What "the desktop's icons $(if ($Shown) { 'back' } else { 'away' })" -Condition { [KaleoCi.Native]::IsWindowVisible((Get-Icons)) -eq $Shown } | Out-Null
+    Start-Sleep -Seconds 2
+}
+function Test-BareDesk([string]$Tone, [string]$Wallpaper) {
+    Test-FourSigns $Tone "on $Wallpaper"
+    try {
+        Hide-Dock
+        Switch-DeskIcons $false
+        Step 'no-icons' { Show-Dock }
+        Test-FourSigns $Tone "on $Wallpaper, bare"
+    } catch { Write-NotJudged "$script:state, $Wallpaper without icons: $_" }
+    finally {
+        Hide-Dock
+        try { Switch-DeskIcons $true } catch { Write-NotTaken "$script:state, the icons again" "$_" }
+        Show-Dock
+    }
+}
+# KD-517: an icon's name shows, a window comes behind the dock, and the
+# pointer goes on to an app that has none. Does that one's name come?
+function Test-NameAfterWindow([string]$Tone) {
+    try {
+        Hide-Dock
+        Show-Dock
+        $at = Get-DockPoint '^Start$'
+        $to = Get-DockPoint ', not running\b'
+        Send-PointerTo $at[0] $at[1]
+        Wait-Until -TimeoutMs 5000 -What "Start's name" -Condition { Test-FlyoutShown } | Out-Null
+        Step 'name-before-the-window' { Start-Sleep -Milliseconds 400 }
+        if ($Tone -eq 'dark') { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' } else { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' }
+        Start-Sleep -Milliseconds 700
+        if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
+        $since = Get-LogLength
+        Send-PointerTo $to[0] $to[1]
+        $came = try { Wait-Until -TimeoutMs 4000 -What 'its name' -Condition { (Read-LogSince $since) -match 'tooltip: shown' -and (Test-FlyoutShown) } | Out-Null; $true } catch { $false }
+        Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 400 }
+        if ($came) { Write-Host "  NAME ${script:state}: the name of an app without a window comes after a window came behind the dock" }
+        else {
+            Write-Wrong "${script:state}: no name within 4 s at an app without a window, after a window came behind the dock (KD-517)"
+            (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|preview|menu' } | Select-Object -First 20 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+        }
+    } catch { Write-NotJudged "$script:state, a name after a window came: $_ (KD-517)" }
+    finally { Close-Words; Send-PointerAside }
+}
+# The input language stands in the dock only with a second keyboard.
+function Set-SecondKeyboard {
+    try {
+        $two = New-WinUserLanguageList 'en-US'
+        $two.Add('de-DE')
+        Set-WinUserLanguageList $two -Force -WarningAction SilentlyContinue
+    } catch { Write-NotSeen "the input language: Windows takes no second keyboard here ($_)" }
+}
 function Test-PatchStarts {
     $script:state = 'patch-starts-create-dark'
     $script:step = 0
@@ -2079,8 +2173,13 @@ try {
     New-DeskFiles $(if ($OverIcons) { 150 } else { 105 })
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
+    if (-not ($PatchStarts -or $SceneTones -or $EditDock -or $Starts)) { Set-SecondKeyboard }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($PatchStarts) {
+    if ($OneState) {
+        Set-StartSettings 'dark'
+        $script:paper = 'dark'
+        Test-State 'desktop' 'desktop-dark'
+    } elseif ($PatchStarts) {
         Test-PatchStarts
     } elseif ($SceneTones) {
         Test-SceneTones

@@ -56,5 +56,51 @@ namespace KaleoCi
             }
             return new[] { count, far, first, last };
         }
+
+        /// <summary>
+        /// How a sign or a text stands out from what is right around its
+        /// strokes, 2 to 5 pixels off: the middle of that, and its worst
+        /// tenth. `lightInk`: a dock in Dark. 4 bytes a pixel, top row first.
+        /// </summary>
+        public static double[] Sign(byte[] picture, int width, int height, bool lightInk)
+        {
+            var light = new double[width * height];
+            for (int n = 0; n < light.Length; n++)
+            {
+                double v = 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+                light[n] = lightInk ? v : -v;
+            }
+            var sorted = (double[])light.Clone();
+            Array.Sort(sorted);
+            double ink = sorted[(int)((sorted.Length - 1) * 0.985)], from = (sorted[sorted.Length / 2] + ink) / 2;
+            var around = new System.Collections.Generic.List<double>();
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int near = 99;
+                    for (int dy = -5; dy <= 5 && near > 2; dy++)
+                    {
+                        for (int dx = -5; dx <= 5; dx++)
+                        {
+                            int ox = x + dx, oy = y + dy;
+                            if (ox < 0 || oy < 0 || ox >= width || oy >= height || light[oy * width + ox] <= from) continue;
+                            near = Math.Min(near, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                        }
+                    }
+                    if (near > 2 && near <= 5) around.Add(light[y * width + x]);
+                }
+            }
+            if (around.Count == 0) return new double[] { 1, 1 };
+            around.Sort();
+            return new[] { To(ink, around[around.Count / 2]), To(ink, around[(int)((around.Count - 1) * 0.9)]) };
+        }
+
+        static double To(double a, double b)
+        {
+            a = Math.Abs(a);
+            b = Math.Abs(b);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
     }
 }
