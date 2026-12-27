@@ -392,6 +392,36 @@ public static class LookDesk {
 // Asks one window of a program once a second whether it answers: WM_NULL,
 // which does nothing, with a second to come back. On a thread of its own, so
 // that no act of the script and no other window's silence holds it up.
+// How long one window left a question open, at its longest.
+public class Silence {
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    static extern IntPtr SendNumbers(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    readonly IntPtr hwnd;
+    readonly System.Diagnostics.Stopwatch since = System.Diagnostics.Stopwatch.StartNew();
+    readonly System.Threading.Thread thread;
+    volatile bool stop;
+    volatile int longest, at, asked;
+    public int Longest { get { return longest; } }
+    public int At { get { return at; } }
+    public int Asked { get { return asked; } }
+    public Silence(IntPtr hwnd) {
+        this.hwnd = hwnd;
+        thread = new System.Threading.Thread(Run);
+        thread.IsBackground = true;
+        thread.Start();
+    }
+    public void Stop() { stop = true; thread.Join(35000); }
+    void Run() {
+        while (!stop) {
+            long began = since.ElapsedMilliseconds;
+            UIntPtr result;
+            if (SendNumbers(hwnd, 0, UIntPtr.Zero, IntPtr.Zero, 0, 30000, out result) != IntPtr.Zero) asked = asked + 1;
+            int took = (int)(since.ElapsedMilliseconds - began);
+            if (took > longest) { longest = took; at = (int)began; }
+            System.Threading.Thread.Sleep(25);
+        }
+    }
+}
 public class Asker {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string name, string title);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
@@ -3885,7 +3915,12 @@ function Write-DockLines([long]$Since) {
 # only ink counts that isn't there once the dock is away. Then how it reads.
 function Get-DockTexts {
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+    # Windows is told of the buttons a while after they are drawn.
+    for ($i = 0; $i -lt 10; $i++) {
+        if ($i) { Start-Sleep -Milliseconds 500 }
+        $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+        if ($all | Where-Object { $_.Current.Name -match '^\d{1,2}:\d{2}\b' }) { if ($all | Where-Object { $_.Current.Name -match '^Search$' }) { break } }
+    }
     # The song stands left of its Pause, 19 to 91 DIP from its middle.
     foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('tray letter', 'mirror', 4.5, 0.25, 0.75), @('language', '^Keyboard: ', 4.5, 0.1, 0.9), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
         # The runner's one icon of another app has no picture, so its letter
@@ -7091,6 +7126,7 @@ function Test-SetupTexts {
         $true
     }
     $pages = 0
+    $silence = $null
     foreach ($mode in 'light', 'dark') {
         $script:state = "setup-$mode"
         Write-Host "::group::$script:state"
@@ -7106,11 +7142,21 @@ function Test-SetupTexts {
             $shots['first-page'] = @(& $pieces)
             Save-Picture "$script:state-first-page"
             if ($mode -eq 'dark') {
+                $silence = [KaleoCi.Silence]::new((& $window))
                 if (-not (& $press '^(Next|Install)')) { throw 'its first page has no button to go on' }
                 Start-Sleep -Milliseconds 1200
-                if ((& $window) -ne [IntPtr]::Zero) { $shots['second-page'] = @(& $pieces); Save-Picture "$script:state-second-page" }
+                if ((& $window) -ne [IntPtr]::Zero) {
+                    Save-Picture "$script:state-second-page"
+                    # A window that doesn't answer yet has no texts to tell.
+                    for ($i = 0; $i -lt 10 -and -not $shots['second-page']; $i++) {
+                        if ($i) { Start-Sleep -Milliseconds 500; Save-Picture "$script:state-second-page" }
+                        $shots['second-page'] = @(& $pieces)
+                    }
+                }
                 [void](& $press '^(Next|Install)')
                 Wait-Until -TimeoutMs 120000 -What 'its last page' -Condition { @(& $pieces | Where-Object { $_.Name -match '^(Finish|Close)$' }).Count -gt 0 } | Out-Null
+                $silence.Stop()
+                Write-Host "  SETUP ANSWERS: it was asked $($silence.Asked) times from Install to its last page, the longest it left one open is $($silence.Longest) ms, $($silence.At) ms after the click (Windows writes 'Not Responding' on it from 5000 on)"
                 Start-Sleep -Seconds 1
                 $shots['last-page'] = @(& $pieces)
                 Save-Picture "$script:state-last-page"
@@ -7126,6 +7172,7 @@ function Test-SetupTexts {
             Write-NotJudged "${script:state}: $_; the installer shows '$([KaleoCi.LookDesk]::TitleOf($hwnd))' with $(@(& $pieces | ForEach-Object { "'$($_.Name)'" }) -join ', ')"
         }
         finally {
+            if ($silence) { $silence.Stop(); $silence = $null }
             # The one this script started, and what it started in turn.
             if ($setup -and -not $setup.HasExited) { & taskkill /pid $setup.Id /t /f | Out-Null }
             Start-Sleep -Seconds 1
@@ -7137,12 +7184,13 @@ function Test-SetupTexts {
 # The dock and the closed Island over a plain window in the three glasses the
 # rounds over windows leave out. The window goes on under the dock, down to
 # two pixels above the screen's end, so that it isn't a full screen's.
-function Test-GlassOverWindows {
+function Test-GlassOverWindows([string]$Styles = 'clear,prism,frost,solid', [string]$Tones = 'auto,dark,light') {
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $high = [KaleoCi.Native]::GetSystemMetrics(1)
     $cells = 0
-    foreach ($style in 'clear', 'prism', 'frost', 'solid') {
-        foreach ($tone in 'auto', 'dark', 'light') {
+    $all = 2 * @($Styles -split ',').Count * @($Tones -split ',').Count
+    foreach ($style in $Styles -split ',') {
+        foreach ($tone in $Tones -split ',') {
             $script:state = "over-windows-$style-$tone"
             Write-Host "::group::$script:state"
             try {
@@ -7181,7 +7229,7 @@ function Test-GlassOverWindows {
             }
         }
     }
-    Write-Host "GLASS OVER WINDOWS: $cells of 24 cells were judged: the dock's lines and the closed Island."
+    Write-Host "GLASS OVER WINDOWS: $cells of $all cells were judged: the dock's lines and the closed Island."
 }
 # The launch table's first rows: every Scene on its own wallpaper, on Auto
 # and in both picked tones, the dock always there as a new user has it and
@@ -8210,6 +8258,7 @@ try {
         Test-AutoClear
         Test-RunningRing
     } elseif ($SetupTexts) {
+        Test-GlassOverWindows 'frost' 'light'
         Test-SetupTexts
     } elseif ($MixedWindow) {
         Test-MixedWindow
