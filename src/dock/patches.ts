@@ -168,6 +168,12 @@ function tilesOf(texts: readonly Text[], side: boolean): Tile[] {
 const same = (one: Place | undefined, other: Place) =>
   one?.left === other.left && one.top === other.top && one.width === other.width && one.height === other.height;
 
+/** Whether `one` goes along the dock from before `other` to past it. */
+const holds = (one: Place, other: Place, side: boolean) =>
+  side
+    ? one.top <= other.top && other.top + other.height <= one.top + one.height
+    : one.left <= other.left && other.left + other.width <= one.left + one.width;
+
 /** Keeps the patches of the dock `glass` in `layer`. Ends with what it returns. */
 export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElement, side: boolean): () => void {
   let nth = 0;
@@ -201,13 +207,23 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
     const view = views.find((one) => one?.tile);
     // The tray is one: as soon as one text in it needs help, all have it.
     const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
-    layer.toggleAttribute("data-tray", tray);
     if (!view) {
+      layer.removeAttribute("data-tray");
+      layer.removeAttribute("data-letters");
       tiles = [];
       return [];
     }
     const behind = texts.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
-    tiles = tilesOf(behind, side).map(({ place, round, element, own }) => {
+    const places = tilesOf(behind, side);
+    // Other apps' icons stand on the tray's tile, or between tiles of their
+    // own on the bare glass.
+    const mirrors = glass.querySelector<HTMLElement>(".mirrors");
+    const icons = mirrors && placeIn(glass, mirrors);
+    const under = places.some(({ place, own, element }) => !own && !element && (!icons || holds(place, icons, side)));
+    layer.toggleAttribute("data-tray", under);
+    layer.toggleAttribute("data-letters", tray && !under);
+    glass.style.setProperty("--kd-patch-share", `${String(view.denser)}%`);
+    tiles = places.map(({ place, round, element, own }) => {
       const tile = glass.ownerDocument.createElement("i");
       tile.setAttribute("data-tile", own ? "own" : "");
       for (const [name, value] of Object.entries({ ...place, "border-radius": round })) tile.style.setProperty(name, `${String(value)}px`);
