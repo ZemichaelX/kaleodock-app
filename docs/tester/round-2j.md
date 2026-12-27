@@ -3136,3 +3136,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - NOT JUDGED by four places: nine short ones, five day numbers of Month and Date, three commas, a dash. Their neighbours in the same colour and size read. 'Empty' at 1.1 at one place is the check's own.
 - NOT JUDGED: Frost, it runs now. The same round runs again on the morning build.
 - The start check now types into widgets over icons. It counts only once it has come out red on the build with KD-608.
+
+**00:23: two things under 4.3 on the second build** (lane 3's round 52170575250 on 4ca2e367, 166 pictures, four opened by me and measured again).
+- **KD-510 is wider than we had it, S3 now, lane 4, a red launch cell:** on Auto in Clear, what a new user gets, over a flat middle grey wallpaper (#808080) the widgets' small words are faint: 3.0 to 3.7 to 1 as drawn at one place, 4.2 to 4.3 by their own colour, limit 4.5. 77 of 142 texts in S, 80 of 199 in M, 82 of 198 in L. To the eye they read, weakly. With Light picked by hand the same words on the same glass have a stronger ink and read, so the ink is the cause and no more glass is needed. The big figures, the closed Island and Auto over a dark ground are right. Which wallpapers fall in that band is asked. The first note of 27 December had only "Focus", at 4.39 to 4.43.
+- **KD-582 on the second build:** Frost with Light picked, six cells under 4.3 in four words (4.05 to 4.25, the middle of four places). #551 mends them and is in the morning build; there they are judged. The second build would need an exception.
+- **KD-589, the red "Remove":** 5.1 to 1, right on the second build, no exception needed.
