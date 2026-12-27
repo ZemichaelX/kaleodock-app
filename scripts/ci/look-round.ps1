@@ -350,6 +350,9 @@ public static class LookDesk {
         UIntPtr result;
         SendNumbers(icons, 0x100F, (UIntPtr)n, (IntPtr)((y << 16) | (x & 0xFFFF)), 2, 5000, out result);
     }
+    [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr hwnd, int thing, int child);
+    // EVENT_OBJECT_LOCATIONCHANGE of the list's first item, OBJID_CLIENT.
+    public static void SayMoved(IntPtr icons) { NotifyWinEvent(0x800B, icons, -4, 1); }
     public static void DesktopChanged() { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); }
     public static void Key(byte key, bool up) { keybd_event(key, 0, up ? 2u : 0u, UIntPtr.Zero); }
 }
@@ -754,6 +757,27 @@ function Confirm-Icons([long]$since) {
     Write-Host "  $(if ($said) { $said.Value.Trim() } else { 'desktop icons: no answer in the log' })"
     # KD-471: then a patch lies behind every text, and Clear isn't clear.
     if (-not $said -or $said.Value -match 'count=None') { Write-Wrong "$script:state, the icons: Kaleo does not learn where they are, so it covers behind every text" }
+}
+# Icons put somewhere by a message: Windows says nothing of it to anyone, and
+# Kaleo went on with the places it had (seen on 2026-12-27: soft lines in the
+# Island for icons that had gone). A person's drag does say so. So it is said
+# here, and Kaleo has to have asked anew before a picture counts.
+function Send-IconsMoved {
+    if ((Read-LogSince $script:startedAt) -notmatch 'desktop icons: ') { Write-Host '  this build does not ask where the icons are'; return }
+    $since = Get-LogLength
+    $heard = { param([int]$Ms) for ($i = 0; $i -lt $Ms / 100; $i++) { if ((Read-LogSince $since) -match 'desktop icons: (asked where they are|where they were)') { return $true }; Start-Sleep -Milliseconds 100 }; $false }
+    [KaleoCi.LookDesk]::SayMoved((Get-Icons))
+    $by = 'told'
+    if (-not (& $heard 3000)) {
+        # The end of a press on the empty desktop, at its right edge.
+        $by = 'a press on the desktop'
+        Send-Click ([KaleoCi.Native]::GetSystemMetrics(0) - 3) ([int](480 * $script:scale))
+        Send-PointerAside
+        if (-not (& $heard 4000)) { throw 'Kaleo did not ask where the icons are after they were moved' }
+    }
+    Start-Sleep -Milliseconds 1200
+    $said = [regex]::Matches((Read-LogSince $since), 'desktop icons: (asked where they are|where they were).*') | Select-Object -Last 1
+    Write-Host "  the icons are elsewhere ($by): $($said.Value.Trim())"
 }
 function New-DeskFiles([int]$Count) {
     $names = 'Fieldnote draft', 'Release notes', 'Budget', 'Invoice', 'Reading list', 'Trip plan', 'Meeting notes', 'Photo order'
@@ -1613,7 +1637,9 @@ function Set-IconsBeside([int]$Under, $Middles) {
     [void][KaleoCi.LookDesk]::SetOut($icons, $Under, [int](76 * $script:scale), [int](100 * $script:scale), 19)
     $n = 5
     foreach ($at in $Middles) { [KaleoCi.LookDesk]::SetOne($icons, $n++, [int]($at[0] - 24 * $script:scale), [int]$at[1]) }
-    Start-Sleep -Seconds 4
+    Start-Sleep -Seconds 1
+    Send-IconsMoved
+    Start-Sleep -Seconds 2
 }
 function Test-IslandBeside([hashtable]$Kinds) {
     $judged = 0
@@ -1728,7 +1754,7 @@ function Test-IslandShape {
                 foreach ($pass in 'bare-1', 'icons', 'bare-2') {
                     Switch-DeskIcons ($pass -eq 'icons')
                     # Shown again, Windows has them on its grid.
-                    if ($pass -eq 'icons' -and $what -eq 'names') { Write-Host "  $([KaleoCi.LookDesk]::SetOut((Get-Icons), $rowAt - [int](30 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons set out higher" }
+                    if ($pass -eq 'icons' -and $what -eq 'names') { Write-Host "  $([KaleoCi.LookDesk]::SetOut((Get-Icons), $rowAt - [int](30 * $script:scale), [int](76 * $script:scale), [int](100 * $script:scale), 19)) icons set out higher" ; Send-IconsMoved }
                     Start-Sleep -Seconds 4
                     foreach ($kind in $kinds.Keys) {
                         $name = "$script:state-$kind$(if ($pass -ne 'icons') { "-$pass" })"
@@ -2354,7 +2380,9 @@ function Test-WidgetCases {
             for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
             $line = @($fields | ForEach-Object { [int](($_.Top + $_.Bottom) / 2 - 9 * $script:scale) })
             foreach ($k in 0, 1) { [KaleoCi.LookDesk]::SetOne($icons, 5 + $k, [int]($fields[$k].Left + 14 * $script:scale), [int]($line[$k] - 52 * $script:scale)) }
-            Start-Sleep -Seconds 4
+            Start-Sleep -Seconds 1
+            Send-IconsMoved
+            Start-Sleep -Seconds 2
             foreach ($step in 'there', 'typed-on') {
                 if ($step -eq 'typed-on') {
                     # More words, while the name lies there.
@@ -2379,6 +2407,73 @@ function Test-WidgetCases {
                 }
                 Write-Faces "$name-$step, its fields" $fields "$name-$step" "$name-$step-alone" -EveryOne
                 Write-Faces "$name-$step, all" @(Get-Faces $title) "$name-$step" "$name-$step-alone"
+            }
+        } catch { Write-NotJudged "${name}: $_ (KD-462)" }
+        finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
+
+        # One icon with its name behind a widget's first line, taken away with
+        # the mouse and put back, as a person does it: the patch goes with it.
+        $name = "widget-cases-$wall-by-hand"
+        Write-Host "::group::$name"
+        $of += 3
+        try {
+            Switch-DeskIcons $false
+            Set-StartSettings 'auto'
+            Set-Widgets @([pscustomobject]@{ id = 1; kind = 'memory'; size = 'M'; x = 480; y = 200 })
+            Start-LookDock
+            Start-Sleep -Seconds 7
+            Send-PointerAside
+            $first = Get-Faces $title | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
+            if (-not $first) { throw 'the widget tells Windows of no text' }
+            Save-Picture "$name-bare"
+            Save-Without "$name-bare-alone" @($title)
+            Switch-DeskIcons $true
+            $icons = Get-Icons
+            $count = [KaleoCi.LookDesk]::SetOut($icons, [int](60 * $script:scale), 0, 0, 19)
+            for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1445 * $script:scale), [int](600 * $script:scale)) }
+            [KaleoCi.LookDesk]::SetOne($icons, 5, [int]($first.Left + 4 * $script:scale), [int]($first.Top - 52 * $script:scale))
+            Start-Sleep -Seconds 1
+            Send-IconsMoved
+            Start-Sleep -Seconds 2
+            $here = @([int]($first.Left + 28 * $script:scale), [int]($first.Top - 34 * $script:scale))
+            $there = @([int](1100 * $script:scale), [int](480 * $script:scale))
+            $drag = {
+                param($From, $To)
+                Send-PointerTo $From[0] $From[1]
+                Start-Sleep -Milliseconds 400
+                [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                try {
+                    Start-Sleep -Milliseconds 200
+                    foreach ($n in 1..30) { Send-PointerTo ([int]($From[0] + ($To[0] - $From[0]) * $n / 30)) ([int]($From[1] + ($To[1] - $From[1]) * $n / 30)); Start-Sleep -Milliseconds 25 }
+                    Start-Sleep -Milliseconds 300
+                } finally { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) }
+            }
+            foreach ($step in 'there', 'taken', 'back') {
+                $since = Get-LogLength
+                if ($step -eq 'taken') { & $drag $here $there } elseif ($step -eq 'back') { & $drag $there $here }
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                Start-Sleep -Milliseconds 1000
+                $soon = $watch.ElapsedMilliseconds
+                Save-Picture "$name-$step-1-s"
+                Send-PointerAside
+                while ($watch.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 50 }
+                Save-Picture "$name-$step"
+                Save-Without "$name-$step-alone" @($title)
+                $asks = @([regex]::Matches((Read-LogSince $since), 'desktop icons: (asked where they are|where they were)')).Count
+                $desk = Get-Whole "$name-$step-alone"
+                $empty = Get-Whole "$name-bare-alone"
+                $lies = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $desk $wide $first), (Get-Cut $empty $wide $first), 20), 1)
+                if (($step -eq 'taken') -ne ($lies -lt 2)) { Write-NotJudged "$name-${step}: the icon isn't where it should be, it fills $lies % of the line's place (KD-462)"; continue }
+                $figures = foreach ($at in "$name-$step-1-s", "$name-$step") {
+                    $whole = Get-Whole $at
+                    [pscustomobject]@{
+                        Ground = [KaleoCi.Bars]::Round($whole, $desk, (Get-Whole "$name-bare"), $empty, $wide, [int]($whole.Length / 4 / $wide), [int]$first.Left, [int]$first.Top, [int]$first.Right, [int]$first.Bottom)
+                        Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $whole $wide $first), (Get-Cut $desk $wide $first)), 2)
+                    }
+                }
+                $line = "BY HAND $name-${step}: behind '$($first.Name)' $($figures[0].Stands) stands out after $soon ms and $($figures[1].Stands) after 3 s (at most 1.3), round it $($figures[0].Ground) and $($figures[1].Ground) of 255 from the bare glass$(if ($step -eq 'taken') { ' (at most 3 once the icon is gone)' }); Kaleo asked $asks times (KD-462)"
+                if ($figures[1].Stands -gt 1.3 -or ($step -eq 'taken' -and $figures[1].Ground -gt 3)) { Write-Wrong $line } else { Write-Host "  $line" }
+                $judged++
             }
         } catch { Write-NotJudged "${name}: $_ (KD-462)" }
         finally { Reset-Dock; [void](Set-IconsOut); Write-Host '::endgroup::' }
@@ -5137,7 +5232,9 @@ function Test-WidgetBeside {
                         for ($n = 0; $n -lt $count; $n++) { [KaleoCi.LookDesk]::SetOne($icons, $n, [int](1440 * $script:scale), [int](600 * $script:scale)) }
                         $n = 5
                         foreach ($item in $items) { [KaleoCi.LookDesk]::SetOne($icons, $n++, [int](($item.x - 50) * $script:scale), [int](($item.y + 40) * $script:scale)) }
-                        Start-Sleep -Seconds 4
+                        Start-Sleep -Seconds 1
+                        Send-IconsMoved
+                        Start-Sleep -Seconds 2
                     }
                     Save-Picture "$name-$pass"
                     Start-Sleep -Milliseconds 2300
@@ -5213,7 +5310,9 @@ function Test-WidgetNames {
                 if (-not $first) { throw "$($item.kind) tells Windows of no text" }
                 [KaleoCi.LookDesk]::SetOne($icons, $n++, [int]($first.Left + 4 * $script:scale), [int]($first.Top - 52 * $script:scale))
             }
-            Start-Sleep -Seconds 4
+            Start-Sleep -Seconds 1
+            Send-IconsMoved
+            Start-Sleep -Seconds 2
             & $take 'behind'
             $judge = {
                 param($Item, [string]$Pass)
@@ -5261,7 +5360,9 @@ function Test-WidgetNames {
                 $first = & $of_it $item | Where-Object Kind -eq 'Text' | Sort-Object Top, Left | Select-Object -First 1
                 $at = @([int](($item.x - 41) * $script:scale), [int]($first.Top - 52 * $script:scale))
                 [KaleoCi.LookDesk]::SetOne($icons, $count - 1, $at[0], $at[1])
-                Start-Sleep -Seconds 4
+                Start-Sleep -Seconds 1
+                Send-IconsMoved
+                Start-Sleep -Seconds 2
                 $label = @{ Left = [Math]::Max(0, $at[0] - [int](16 * $script:scale)); Right = $at[0] + [int](64 * $script:scale); Top = $first.Top - [int](4 * $script:scale); Bottom = $first.Top + [int](20 * $script:scale) }
                 $seen = @()
                 foreach ($step in @('short', 'K.txt'), @('long', 'Quarterlybudgetsandplans.txt'), @('short-again', 'K.txt')) {
