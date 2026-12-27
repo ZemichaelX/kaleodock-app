@@ -2558,3 +2558,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The rest of the texts** (52108066647, 246 pictures, none unjudged): Settings 84 pages, none red, lowest 4.6 (16 red before); license window none red, the switched-off "Activate" 4.2 to 4.6 (KD-546 right there too); Alt+Tab 4.7, tooltips 5.0, toasts 7.7; dock 5.0 and closed Island 6.8 over windows in all four glasses. Red: setup's foot line 2.3 (KD-559, in the next build). The timer's empty ring at 1.3 is at its limit, no fault.
 - **In the way** (161118965266): 928 passed, 27 failed, 28 judged nothing; 915, 40 and 28 on 8f734e87. Nine cases better. One line new: a name behind the left half of the clock at 1.31 where 1.3 is allowed (1.27 before), the clock reads at 12.7: no finding. The others known: 14 a name's second line under the clock (no fault), KD-509, KD-534, KD-535, 2 where the check has no room, and comes-dark-flat and comes-light-flat (lane 2): over a flat window the dock first takes 67 to 70 % glass and lets it go 1.2 s later.
 - The next build's head: 54b7995f613903eca0dc5ca12c54a11e3ec7c060, quick checks running at the Lead.
+
+**15:45: the core chat's answers of 15:46, passed on to the lanes.**
+- **KD-566:** the limit is 500 ms from the moment the window stands still behind the dock until every text reads, one change of tone, no flicker back. 0.3 to 0.4 s passes; faster after launch. The thicker glass that stays 1.2 s over a flat window (comes-flat): after launch.
+- **KD-568:** Alt+Tab's card takes the desk's tone on Auto, also over a window, with more glass only where its words need it. For the 28th if small, after KD-448's results.
+- **KD-565:** on the 28th only if its cause is found quickly; up to 250 ms doesn't hold the launch.
+- **KD-567:** after launch. **The build at 54b7995f:** go.
+- The list for 18:00 comes in three groups: holds the launch, after launch if late, only his PC can show.
