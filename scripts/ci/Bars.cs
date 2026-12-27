@@ -329,6 +329,16 @@ namespace KaleoCi
             return 400.0 * many / picture.Length;
         }
 
+        // How much of a picture isn't as it is in another one, in percent.
+        public static double Unlike(byte[] picture, byte[] other)
+        {
+            int many = 0;
+            for (int n = 0; n < picture.Length; n += 4)
+            {
+                if (Math.Max(Math.Abs(picture[n] - other[n]), Math.Max(Math.Abs(picture[n + 1] - other[n + 1]), Math.Abs(picture[n + 2] - other[n + 2]))) >= 40) many++;
+            }
+            return 400.0 * many / picture.Length;
+        }
         /// <summary>
         /// Percent of the pixels that are 80 and more lighter (or darker)
         /// than the ground around them, and not so in `away`: a letter's

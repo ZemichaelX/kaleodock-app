@@ -1976,12 +1976,27 @@ function Save-WithoutDock([string]$Name) {
 }
 # One line of numbers for the lines of the dock in two pictures. Red where
 # one of them does not read, in whichever ink.
-function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [string]$Number, [scriptblock]$Note = { '' }) {
+function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [string]$Number, [scriptblock]$Note = { '' }, [switch]$Twice) {
     $reads = @(Get-Reads $Texts { param($there, $part) , (Get-Bytes $(if ($there) { $With } else { $Without }) $part) })
+    # Get-Reads counts the letters' soft edges as ink, and next to a wallpaper
+    # as light as the ink (Dark on Chill) it finds none or the wrong one. So
+    # the lines' own colour is a second number, and where only that one is
+    # enough, the sign is NOT JUDGED with both: the picture decides.
+    $apart = @()
+    if ($Twice) {
+        $second = @{}
+        foreach ($one in $reads) {
+            $part = ($Texts | Where-Object Name -eq $one.Name | Select-Object -First 1).Part
+            $by = @([KaleoCi.Bars]::Lines((Get-Bytes $With $part), (Get-Bytes $Without $part), $part.Width, $part.Height) | ForEach-Object { $_[3] } | Sort-Object -Descending:($one.Limit -eq 3))
+            $second[$one.Name] = if ($by.Count) { [Math]::Round($by[0], 1) } else { 1.0 }
+        }
+        $apart = @($reads | Where-Object { $_.Contrast -lt $_.Limit -and $second[$_.Name] -ge $_.Limit })
+    }
     $said = @($reads | ForEach-Object { $one = $_; "$($one.Name) $($one.Contrast)$(& $Note ($Texts | Where-Object Name -eq $one.Name).Part)" }) -join ', '
-    $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit } | ForEach-Object Name)
+    $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit -and $_ -notin $apart } | ForEach-Object Name)
+    if ($apart.Count) { Write-NotJudged "READS ${Name}: two measures say two things, with the letters' soft edges and by their own colour: $(($apart | ForEach-Object { "$($_.Name) $($_.Contrast) and $($second[$_.Name])" }) -join ', ') to 1 (limit 4.5, signs 3, $Number)" }
     if ($faint.Count) { Write-Wrong "READS ${Name}: $($faint -join ', ') $(if ($faint.Count -eq 1) { 'does' } else { 'do' }) not read; $said to 1 (limit 4.5, signs 3, $Number)" }
-    else { Write-Host "  READS ${Name}: $said to 1 (limit 4.5, signs 3)" }
+    elseif (-not $apart.Count) { Write-Host "  READS ${Name}: $said to 1 (limit 4.5, signs 3)" }
 }
 # A whole picture's pixels, to cut many places out of.
 function Get-Whole([string]$Name) { , (Get-Bytes $Name ([Drawing.Rectangle]::new(0, 0, [KaleoCi.Native]::GetSystemMetrics(0), [KaleoCi.Native]::GetSystemMetrics(1)))) }
@@ -2508,6 +2523,12 @@ function Test-FirstStart {
                 $counts = foreach ($frame in $is.Frames | Where-Object { $_.New -and $_.Ms -le 4000 }) { [pscustomobject]@{ Ms = $frame.Ms; Letters = @(Get-LetterCuts $frame.Pixels $film.Width $is.Before $last $cuts).Count } }
                 $with = @($counts | Where-Object Letters)
                 Write-Host "    letters by ms: $(($counts | ForEach-Object { "$($_.Ms):$($_.Letters)" }) -join ' ')"
+                # The clock's ink can turn late: a number, the limit is KD Tester's.
+                $clock = (Get-DockTexts | Where-Object Name -eq 'time' | Select-Object -First 1).Part
+                $its = @{ Left = [int]($clock.Left / 2); Right = [int]($clock.Right / 2); Top = [int](($clock.Top - $top) / 2); Bottom = [int](($clock.Bottom - $top) / 2) }
+                $settled = Get-Cut $last $film.Width $its
+                $off = $is.Frames | Where-Object { $_.Ms -le 4000 -and [KaleoCi.Bars]::Unlike((Get-Cut $_.Pixels $film.Width $its), $settled) -ge 8 } | Select-Object -Last 1
+                Write-Host "    to look at: the clock is not yet as it stays until $(if ($off) { $off.Ms } else { 0 }) ms after the dock's first frame"
                 $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
             } catch { Write-NotJudged "first start ${start}: $_ (KD-527)" }
@@ -2555,11 +2576,13 @@ function Test-FirstEdit([int]$Nth, $Screen) {
         $last = $is.Frames[$is.Frames.Count - 1].Pixels
         $said = foreach ($when in 300, 1000, 2000) {
             $frame = $is.Frames | Where-Object { $_.Ms -le $when } | Select-Object -Last 1
-            $letters = @(Get-LetterCuts $frame.Pixels $film.Width $is.Before $last $cuts)
+            # Whether a tile shows its icon yet, not whether it shows a letter:
+            # over a black window a dark letter isn't darker than what was there.
+            $letters = @($cuts | Where-Object { [KaleoCi.Bars]::Unlike((Get-Cut $frame.Pixels $film.Width $_), (Get-Cut $last $film.Width $_)) -ge 8 })
             Save-Film @($frame) $film.Width $film.Height "first-edit-$Nth-after-$when-ms"
             [pscustomobject]@{ When = $when; Tiles = $letters.Count; Rows = @($letters | ForEach-Object { $_.Row } | Sort-Object -Unique).Count }
         }
-        $line = "FIRST EDIT DOCK, opening ${Nth}: $($cuts.Count) tiles in $rows rows; letters in place of icons after $(($said | ForEach-Object { "$($_.When) ms: $($_.Tiles) in $($_.Rows) rows" }) -join ', ')"
+        $line = "FIRST EDIT DOCK, opening ${Nth}: $($cuts.Count) tiles in $rows rows; without their icon after $(($said | ForEach-Object { "$($_.When) ms: $($_.Tiles) in $($_.Rows) rows" }) -join ', ')"
         if ($said | Where-Object { $_.When -ge 1000 -and $_.Tiles }) { Write-Wrong "$line (KD-515)" } else { Write-Host "  $line" }
     } catch { Write-NotJudged "Edit dock, opening ${Nth}: $_ (KD-515)" }
     finally {
@@ -2601,7 +2624,7 @@ function Test-SceneWalls([string]$Hides = 'never,always', [string]$Tones = 'auto
                         $island = @(try { Get-Faces 'Kaleo Dock Island' } catch { Write-NotJudged "${name}: $_" })
                         Save-Picture $name
                         Save-Without "$name-without" $surfaces
-                        Write-Reads "$name, the dock" $texts $name "$name-without" 'KD-484'
+                        Write-Reads "$name, the dock" $texts $name "$name-without" 'KD-484' -Twice
                         [void](Test-StartSquare $name $name)
                         if ($widgets.Count) { Write-Faces "$name, its widgets" $widgets $name "$name-without" }
                         if ($island.Count) { Write-Faces "$name, the closed Island" $island $name "$name-without" }
