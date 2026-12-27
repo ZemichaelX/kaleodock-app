@@ -1205,13 +1205,13 @@ function Write-Reach([string]$Name, [long]$Since) {
     Write-Host "  REACH ${Name}: $(if ($said) { "$($said.Groups[1].Value) patches reach up and $($said.Groups[2].Value) down" } else { 'the log does not say' }) (KD-518, not judged)"
 }
 # KD-554: a widget's panel has as much space right of its texts as left.
-function Test-PanelSpaces([string]$Name) {
+function Test-PanelSpaces([string]$Name, $Faces = $null) {
     try {
         $wide = [KaleoCi.Native]::GetSystemMetrics(0)
         $whole = Get-Whole $Name
         $most = [int](344 * $script:scale)
         $panels = @{}
-        $texts = @(Get-Faces 'Kaleo Dock widgets' | Where-Object Kind -eq 'Text')
+        $texts = @($(if ($Faces) { $Faces } else { Get-Faces 'Kaleo Dock widgets' }) | Where-Object Kind -eq 'Text')
         foreach ($one in $texts) {
             $skip = [int[]]@($texts | Where-Object { $_ -ne $one -and $_.Top -lt $one.Bottom -and $_.Bottom -gt $one.Top } | ForEach-Object { $_.Left; $_.Right })
             $left = [KaleoCi.Bars]::Rim($whole, $wide, $one.Left, $one.Top, $one.Bottom, -1, $most, $skip)
@@ -3490,6 +3490,8 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
                 Write-Host "  ${name}: $($faces.Count) texts and buttons after $([int]$watch.Elapsed.TotalMilliseconds) ms, $($silent.Count) widgets without one"
                 Save-Picture $name
                 Save-Without "$name-without" @($title)
+                # On Auto nothing goes against the wallpaper: no panels there.
+                if ($tone -ne 'auto') { Test-PanelSpaces $name $faces }
                 # Where Kaleo has them: one that had no room lies elsewhere.
                 foreach ($item in (Read-Settings).widgets.items) {
                     $its = @(& $of_it $item)
@@ -3826,6 +3828,9 @@ function Get-SideTexts {
 function Write-Ring([string]$Name) {
     try {
         $tile = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '\bdock-w\b' -and $_.Current.Name -match 'Focus' } | Select-Object -First 1
+        # As the app comes, Desktop, Focus and Create have the timer or are
+        # given it; the other Scenes' docks have none.
+        if (-not $tile -and $Name -match '-(game|stream|chill|night|code)$') { Write-Host "  RING ${Name}: this Scene's dock has no timer"; return }
         if (-not $tile) { throw 'the dock tells of no Focus timer' }
         $r = $tile.Current.BoundingRectangle
         $half = [int](15 * $script:scale)
