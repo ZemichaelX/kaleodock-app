@@ -30,6 +30,21 @@ const TILE_IN_SLOT = 40 / 44;
 /** So far a patch is thinner at its rim (patches.css). */
 const SOFT = 4;
 
+/** What is drawn behind each slot of the dock, the newest. */
+const behindSlot = new WeakMap<Element, HTMLElement[]>();
+
+/**
+ * Magnify has moved and grown `slot` (dock/magnify.ts): what is behind its
+ * sign goes along, or the sign would stand half off it (KD-521).
+ */
+export function follow(slot: HTMLElement): void {
+  const behind = behindSlot.get(slot);
+  if (!behind) return;
+  const grown = slot.querySelector<HTMLElement>("[data-art]")?.style.transform ?? "";
+  const drawn = `${slot.style.transform} ${grown}`.trim();
+  for (const patch of behind) patch.style.transform = drawn;
+}
+
 /** Whether there are words in it now: as icons the tray's tiles hide theirs. */
 function hasWords(element: HTMLElement): boolean {
   return [...element.childNodes].some((node) =>
@@ -92,6 +107,8 @@ interface Text {
 interface Tile {
   place: Place;
   round: number;
+  /** The one text it is for, where it isn't the tray's. */
+  element?: HTMLElement;
   /** Drawn there anyway: only made denser. */
   own: boolean;
 }
@@ -139,6 +156,7 @@ function tilesOf(texts: readonly Text[], side: boolean): Tile[] {
       tiles.push({
         place: { left: place.left + (place.width - size) / 2, top: place.top + (place.height - size) / 2, width: size, height: size },
         round: size / 2,
+        element,
         own: false,
       });
     }
@@ -167,6 +185,13 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
 
   /** Behind the texts that need it on bare glass. */
   let tiles: HTMLElement[] = [];
+  /** The slots with something behind them that goes along. */
+  let slots = new Map<HTMLElement, HTMLElement[]>();
+  const goesWith = (element: HTMLElement, patch: HTMLElement) => {
+    const slot = element.closest<HTMLElement>("[data-slot]");
+    if (slot) slots.set(slot, [...(slots.get(slot) ?? []), patch]);
+  };
+
   /** The texts with something of ours behind them. */
   let helped = new Set<HTMLElement>();
 
@@ -182,11 +207,12 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
       return [];
     }
     const behind = texts.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
-    tiles = tilesOf(behind, side).map(({ place, round, own }) => {
+    tiles = tilesOf(behind, side).map(({ place, round, element, own }) => {
       const tile = glass.ownerDocument.createElement("i");
       tile.setAttribute("data-tile", own ? "own" : "");
       for (const [name, value] of Object.entries({ ...place, "border-radius": round })) tile.style.setProperty(name, `${String(value)}px`);
       tile.style.setProperty("--kd-patch-share", `${String(view.denser)}%`);
+      if (element) goesWith(element, tile);
       return tile;
     });
     // Over the soft ones: a name's patch in the tray is seen through its tile.
@@ -210,6 +236,8 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
   };
 
   const draw = () => {
+    const was = slots;
+    slots = new Map();
     // For the other tone they'd hide the texts: none until the two fit.
     said = answer.tone === (root.dataset.tone ?? "auto") ? answer.views : new Map<HTMLElement, PatchView>();
     for (const [element, patch] of drawn) {
@@ -243,8 +271,15 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
       patch.toggleAttribute("data-before", before > 0);
       patch.toggleAttribute("data-after", after > 0);
       patch.toggleAttribute("data-reaches", view.up > 0 || view.down > 0);
+      goesWith(element, patch);
     }
     const now = new Set([...drawn.keys(), ...drawTiles()]);
+    for (const slot of was.keys()) if (!slots.has(slot)) behindSlot.delete(slot);
+    for (const [slot, behind] of slots) {
+      behindSlot.set(slot, behind);
+      // One that comes while its slot is magnified.
+      follow(slot);
+    }
     for (const element of helped) {
       if (now.has(element)) continue;
       element.removeAttribute("data-help");
