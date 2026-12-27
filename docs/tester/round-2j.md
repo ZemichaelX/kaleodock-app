@@ -2329,3 +2329,5 @@ The Windows jobs go on.
 - **Right on test Windows:** every dock text reads from the moment Windows' bar is gone, 2 of 2 starts (KD-530, KD-533); before, five of them had 1 to 1 for 0.2 to 0.6 s.
 - **KD-515 better, not done:** letters in place of icons 20 of 28 after 0.3 s, 17 after 1 s, none after 2 s (before: 26 after 2 s). Second opening: none. So [#520](https://github.com/ZemichaelX/kaleodock-app/pull/520) 3d64ee93 goes in the next build; code read, no fault, not run on Windows yet.
 - Both bars 150 ms and 99 ms at the first two starts (KD-532, after launch). The check's "one letter" at 400 ms isn't in the film; asked.
+
+**12:43: KD-542 on the first build of the 28th** (run [52089311370](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089311370)): a minimised window stays minimised in all 7 ways to close a panel or menu, right on test Windows. The case it was found in, picking a widget's size, is in the run still going. Whether a letter typed afterwards lands in the right window is **NOT JUDGED** (Notepad didn't answer the check, 3 of 3); lane 3 takes a window of its own.
