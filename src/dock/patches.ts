@@ -160,6 +160,8 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
       another message (glass/follow.ts), before or after this one. */
   let answer: { tone: string; views: typeof said } = { tone: "", views: said };
   const root = glass.ownerDocument.documentElement;
+  /** The newest that was heard (`DockPatches.turn`). */
+  let turn = 0;
   const drawn = new Map<HTMLElement, HTMLElement>();
   let ended = false;
 
@@ -258,6 +260,9 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
   const hear = (patches: DockPatches) => {
     // Of the texts as they were: the answer for these is on its way.
     if (ended || patches.nth !== nth) return;
+    // The answer to an own report can come after the event of a later change.
+    if ((patches.turn ?? 0) < turn) return;
+    turn = patches.turn ?? 0;
     const views = new Map(texts.flatMap(({ element }, at) => (patches.patches[at] ? [[element, patches.patches[at]]] : [])));
     answer = { tone: patches.tone ?? "auto", views };
     draw();
