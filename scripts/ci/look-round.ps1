@@ -1213,40 +1213,74 @@ function Test-Starts {
 # each of $Aways starts (KD-473). In the round it stayed away in 3 of 128
 # starts, and each time in the same place: it hides by itself after the
 # start, comes to the edge once, hides again, and then the pointer thrown to
-# the edge doesn't bring it. Both throws are judged, and six more of the same
-# kind: on aae92bc8 it took 200 starts to miss once, and a start costs ten
-# times what a throw does.
+# the edge doesn't bring it. Both throws are judged. On aae92bc8 it was one
+# of 200 starts, so starts are what counts: four in a row are in the same
+# Scene, and the last three only quit and start again there, which is how
+# the round's own start ends too.
+# It ends at the first dock that stays away, and at the first time that the
+# page had missed the pointer and the dock came all the same.
 function Test-Aways {
     $said = "Windows said that the pointer is at the edge, the page didn't"
     $states = @($Scenes -split ',' | ForEach-Object { $_.Trim() })
-    $throws = [ordered]@{ 'after its own first hide' = @{ All = 0; Lost = 0; Told = 0 }; 'after the hide that follows' = @{ All = 0; Lost = 0; Told = 0 }; 'after six more hides' = @{ All = 0; Lost = 0; Told = 0 } }
+    $first = 'after its own first hide'
+    $throws = [ordered]@{ $first = @{ All = 0; Lost = 0; Told = 0 }; 'after the hide that follows' = @{ All = 0; Lost = 0; Told = 0 } }
+    $stands = $false
+    $full = 0
+    $done = 0
+    $end = ''
     foreach ($n in 1..$Aways) {
-        $scene = $states[($n - 1) % $states.Count]
+        $scene = $states[[int][Math]::Floor(($n - 1) / 4) % $states.Count]
         $script:state = "$n-$scene-$Tone"
         try {
-            Start-State $scene
-            foreach ($which in @('after its own first hide', 'after the hide that follows') + @('after six more hides') * 6) {
-                if ($which -ne 'after its own first hide') { Hide-Dock }
+            if ($stands -and ($n - 1) % 4) {
+                Stop-LookDock
+                Start-LookDock
+                $new = $false
+            } else {
+                if ($stands) { Reset-Dock; Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline }
+                $stands = $false
+                Start-State $scene
+                $new = $true
+                $full++
+            }
+            $stands = $true
+            foreach ($which in @($throws.Keys)) {
+                if ($which -ne $first) { Hide-Dock }
                 else { Wait-Until -TimeoutMs 15000 -What 'the dock away by itself' -Condition { Test-DockAway } | Out-Null; Start-Sleep -Milliseconds 500 }
                 $from = Get-LogLength
                 $throws[$which].All++
+                $lost = $false
                 try { Show-Dock } catch {
+                    $lost = $true
                     $throws[$which].Lost++
                     Write-Wrong "$script:state, $which`: $_"
-                    (Read-LogSince $from) -split "`n" | Select-Object -Last 30 | ForEach-Object { Write-Host "  log: $("$_".Trim())" }
                 }
-                if (([string](Read-LogSince $from)).Contains($said)) { $throws[$which].Told++; Write-Host "  $script:state, $which`: the page had missed the pointer, Windows told" }
-                if ($which -eq 'after its own first hide') { Set-Icons; Start-Sleep -Milliseconds 600 }
+                $log = [string](Read-LogSince $from)
+                $told = $log.Contains($said)
+                if ($told) { $throws[$which].Told++ }
+                if ($told -and -not $lost) { $end = "$script:state, $which`: the page had missed the pointer, Windows told, and the dock came" }
+                elseif ($lost) { $end = "$script:state, $which`: the dock stayed away" }
+                if ($end) { $log -split "`n" | Select-Object -Last 40 | ForEach-Object { Write-Host "  log: $("$_".Trim())" }; break }
+                if ($which -eq $first) {
+                    # The icons stay where they were put.
+                    if ($new) { Set-Icons } else { Start-Sleep -Milliseconds 1500 }
+                    Start-Sleep -Milliseconds 600
+                }
             }
+            $done++
         } catch {
             Write-NotJudged "$script:state`: $_"
-        } finally {
+            $stands = $false
+        }
+        if (-not $stands -or $end -or $n -eq $Aways) {
             Reset-Dock
             Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+            $stands = $false
         }
-        if ($wrong.Count -ge 3) { Write-Host "Three times without the dock: it ends here, after $n starts"; break }
+        if ($end) { break }
     }
     foreach ($which in $throws.Keys) { Write-Host "AWAY AND BACK, $which`: $($throws[$which].All) throws, $($throws[$which].Lost) without the dock, $($throws[$which].Told) the page had missed and Windows told" }
+    Write-Host "AWAY AND BACK: $done starts judged, $full of them from the Desktop. $(if ($end) { "ENDED at $end" } else { 'Neither came: a mend is NOT JUDGED here' })"
 }
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
