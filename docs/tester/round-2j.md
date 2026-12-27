@@ -2194,3 +2194,16 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - The last pictures of 15 starts and Scene changes (Light, Dark, Auto; Create, Night, Desktop) are right by eye, apart from KD-530 and KD-529, known.
 
 **10:49: KD-532 has the test I asked for, f8c467cf, read, tests only:** where Windows refuses auto-hide after the taskbar went, the taskbar is shown again and auto-hide stays as it was. In the unit test; on Windows NOT JUDGED.
+
+**10:57: KD-537, new (S3, lane 4, a launch cell): the Time widget's blue date on Auto.** On the default Desktop wallpaper "Sun Dec 27" reads at 4.3 to 1 as drawn, limit 4.5 (5.2 by its own colour). 4 of 4 pictures, Auto and Light, run 52076865051, job 161024188864, next PC build.
+- Same run, a tone picked against the wallpaper: widget texts 4.2 to 4.4 behind the soft patches. The panels of the 28th replace those (KD-484); they are judged as drawn too.
+- KD-529, 530 and 533 again as known. The dock on Auto: nothing red.
+- "Music, Kaleo song 7" at 3.8 is the measure's own by my look: a spoken name, not a drawn text.
+
+**10:57: next PC build, two more jobs.** Full screen (161022103416): green. Wallpaper (161022103393): one red, the ink one film frame (48 ms) before the picture, Chill Light, the check's own step as on tonight's test build; all other cases green.
+
+**10:57: tonight's test build, Island pointer (161012302204): three reds.**
+- Over Settings: KD-516, known.
+- A double-click at the very top of the screen, 40 ms after the pointer came, didn't reach the window; and the Island went 179 ms after the pointer left where 300 are due. Both green on aae92bc8 and build B. Seen once each, so no number; the same job on the PC build decides. The script prints no app lines there, asked of lane 4.
+
+**10:57: read, all counts only once Windows shows it:** #515 3593fcaa (KD-527) and #513 06298c80 (KD-529), no fault. The language's second line gets the date's weight, decided by me (KD-533).
