@@ -1763,3 +1763,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Small: under the pill the last bits of an icon's name of two lines still show. Lane 2 lets the patch reach over them.
 - New from lane 2: thin letters measure less with fewer pixels, at size S and on a screen at 100 %. The rule goes by pixels now, for the widgets and the Island too.
 - Drawings only, nothing of it seen on Windows. It goes in with lane 4's half on 4e59f52e as tonight's last build.
+
+**07:10: site #56, the long checks are green the second time** ([52038705843](https://github.com/ZemichaelX/kaleodock-site/actions/runs/52038705843), attempt 2, 507e2c85): the three red ones have 0 red, 0 errors. **Still no pass, KD-505 isn't explained.** 40 replays each on #56 and on the live site with a slowed browser show no unreadable frame (headline 7.45 and 7.90 at the lowest). In the red run Focus's picture came late: 0.4 s after the switch its fade had not begun, but the check measured a dark ground behind the headline. The Site Builder now holds that picture back on purpose, 0.3 to 0.8 s, on both.
