@@ -157,6 +157,19 @@ fn over_a_window_every_text_has_one_and_none_once_it_is_gone() {
     assert_eq!(strengths(&case.over(&gone, Some(&[]))), [0; 4]);
 }
 
+/// A gadget that is clear at the dock's place (KD-496) is the bare desktop
+/// for the patches as well: none where nothing lies, one on a name.
+#[test]
+fn over_a_clear_gadget_it_is_as_on_the_bare_desktop() {
+    let case = clear();
+    let gadget = Behind::Clear(WINDOW);
+    assert_eq!(strengths(&case.over(&gadget, Some(&[]))), [0; 4]);
+    let name = [icon(within(texts()[3]))];
+    let on_it = case.over(&gadget, Some(&name));
+    assert_eq!(strengths(&on_it), [0, 0, 0, 100]);
+    assert_eq!(on_it, case.over(&Behind::Wallpaper, Some(&name)));
+}
+
 #[test]
 fn on_the_bare_desktop_only_a_text_on_an_icon_has_one() {
     let case = clear();

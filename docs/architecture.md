@@ -1025,7 +1025,7 @@ windows is read on what the screen shows at its place
   place changes nothing, and no window any more is the wallpaper again, at
   once. Another window is read once it has stood still for 0.3 s and nobody
   holds it (`glass::comes`), and once more 1.2 s later for an app that draws
-  late; then nothing runs. The dock is in the picture then, so it is read
+  late. The dock is in the picture then, so it is read
   where the dock draws nothing of its own (`glass::beside`, KD-470): the
   colours through its glass, in the free margin between its rim and its
   icons, with what the glass itself adds there taken out again
@@ -1053,8 +1053,15 @@ windows is read on what the screen shows at its place
   (`win/shell_order.rs`).
 - **Frost** with its picture, and Solid, show nothing through: they stay
   read on the wallpaper they draw.
+- **A page that scrolls** (KD-479) raises no event Windows tells of. With a
+  window behind it the dock looks once a second whether the user did anything
+  since, every five seconds after a minute without input, and only after
+  input reads the colours behind its texts again (`Comes::looks`). That moves
+  the patches' colours and nothing else. Nothing looks over the bare desktop,
+  under a clear gadget or while the dock is hidden.
+  `scripts/ci/dock-behind-cost.ps1` measures it with and without.
 - **Never**: nothing is read and nothing watched. Nor while the dock is
-  hidden. Nothing polls.
+  hidden.
 - Other apps' tray icons are judged on the same ground. `tone.json` keeps
   the dock's ink on the wallpaper, never the one it has over a window.
 
