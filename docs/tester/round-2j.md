@@ -2410,3 +2410,7 @@ The Windows jobs go on.
 - **Second start check of da623eb6 (52095570259, skipped build):** 5 of 5 sound, 7 panels 52 to 184 ms, right tone in 6 of 6.
 - **Eight Scenes on their own wallpapers (52095591083):** the dock's texts read in 48 of 48. Widgets a hair under 4.5 in the known places (KD-537, KD-544).
 - **KD-558, new (S4, lane 2, after launch):** on Never the timer's empty ring is fainter than 1.3 for half its way, in Auto and Light. The running part and the time read.
+
+**13:51: lane 2's [#529](https://github.com/ZemichaelX/kaleodock-app/pull/529) f0a74572 read (KD-555, the tray letter): right as read.** The letter counts as a text now (4.5, not a sign's 3), gets a clear place as wide as the arrow's, and loses its box there. The bar's glass stays as it is. What it could make worse: a piece of a word can show between two patches, as between the other signs today. It goes into the 18:00 build if its Checks (161090461702) show only the known lines. Not shown on Windows.
+- **lane-2/window-checks 5f7efdb5 read, scripts only, goes in too:** the page drawn again starts on Hide Always, Settings gets a taller screen, and "comes-*-flat" prints when each look came.
+- **KD-556 (turquoise smudge) goes to the list for after launch.**
