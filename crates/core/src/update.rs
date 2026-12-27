@@ -71,7 +71,7 @@ const EXIT_HELD: i32 = 2;
 const GUARD_EXE: &str = "kaleo-update-guard.exe";
 const DOCK_EXE: &str = "kaleo-dock.exe";
 /// The installer writes this next to the programs.
-const UNINSTALL_EXE: &str = "uninstall.exe";
+pub(crate) const UNINSTALL_EXE: &str = "uninstall.exe";
 /// What a newer version may rewrite in a form this one can't read, which it
 /// would take for missing: settings, a license, a linked calendar gone. Not
 /// the taskbar's and Do Not Disturb's journals: they say how Windows is now.

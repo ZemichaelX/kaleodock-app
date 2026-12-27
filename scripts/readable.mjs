@@ -13,7 +13,9 @@
 //
 // Without --write it also fails if a face isn't drawn alike on every page of
 // the app as it is built (orders.mjs), can't be made out in Windows' high
-// contrast (forced.mjs), or isn't laid out as the others are (layout.mjs).
+// contrast (forced.mjs), isn't laid out as the others are (layout.mjs), has
+// less help behind a text than the core counts on (help.mjs), or has letters
+// at the edge of a panel (air.mjs).
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
@@ -23,8 +25,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
+import { aired } from "./air.mjs";
 import { browser, drawn, say } from "./faces.mjs";
 import { hidden } from "./forced.mjs";
+import { helped } from "./help.mjs";
 import { crooked } from "./layout.mjs";
 import { unalike } from "./orders.mjs";
 
@@ -92,6 +96,10 @@ function covers(one, other) {
 const sum = (list) => list.reduce((all, one) => all + one, 0);
 /** How easily a text reads all in all: of two that cover another, the higher is the closer to it. */
 const ease = (text) => sum(text.flatMap((scene) => TONES.flatMap((tone) => BASES.map((base) => Math.log(contrast(scene[tone], base))))));
+
+/** So much more contrast on average, as a logarithm: about a tenth. */
+const MUCH_EASIER = 0.1;
+const isColoured = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) > 40;
 
 /** The boxes a line is kept in are this fine, in CSS pixels. */
 const GRAIN = 4;
@@ -261,13 +269,21 @@ async function made(lines) {
     }
     kept.set(key, hardest);
   }
-  const used = [...new Set([...kept.values()].flat())].sort();
+  const hard = [...new Set([...kept.values()].flat())];
   // Where its lines are, each as the kept text that is the closest to it.
-  const easy = used.map((id) => ease(inScenes.get(id)));
-  const like = new Map(ids.map((id) => {
-    const all = used.map((_, nth) => nth).filter((nth) => covers(inScenes.get(used[nth]), inScenes.get(id)));
-    return [id, all.sort((a, b) => easy[b] - easy[a])[0]];
-  }));
+  const closest = (id, among) => {
+    const all = among.filter((one) => covers(inScenes.get(one), inScenes.get(id)));
+    return all.sort((one, two) => ease(inScenes.get(two)) - ease(inScenes.get(one)))[0];
+  };
+  // A chip's coloured word that reads much easier than any of them is one of
+  // its own: it asked for the glass of a harder text (KD-484).
+  const onWidgets = new Set([...has].flatMap(([key, set]) => (/^\w+\.[SML]$/.test(key) ? [...set.keys()] : [])));
+  const apart = ids.filter((id) => {
+    const near = onWidgets.has(id) && isColoured(inScenes.get(id)[0].light.ink) ? closest(id, hard) : undefined;
+    return near !== undefined && ease(inScenes.get(id)) - ease(inScenes.get(near)) > MUCH_EASIER * scenes.length * TONES.length * BASES.length;
+  });
+  const used = [...hard, ...apart].sort();
+  const like = new Map(ids.map((id) => [id, used.indexOf(closest(id, used))]));
   const places = new Map([...has].map(([key, set]) => {
     const boxes = new Map();
     for (const [id, at] of set) {
@@ -289,9 +305,11 @@ try {
   const alike = write ? null : unalike(first, chrome, folder);
   const plain = write ? null : hidden(first, chrome, url);
   const even = write ? null : crooked(first, chrome, url);
-  // If anything here fails, the browser closes under these three: that must not
+  const help = write ? null : helped(first, folder, url);
+  const air = write ? null : aired(first, folder, url);
+  // If anything here fails, the browser closes under these: that must not
   // be the error that ends the check, and hide the one that did it.
-  for (const beside of [alike, plain, even]) beside?.catch(() => undefined);
+  for (const beside of [alike, plain, even, help, air]) beside?.catch(() => undefined);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
@@ -320,6 +338,16 @@ try {
   if (even) {
     const { lines, said } = await even;
     wrong.push(...lines.map((line) => `layout: ${line}`));
+    console.log(said);
+  }
+  if (help) {
+    const { lines, said } = await help;
+    wrong.push(...lines.map((line) => `help: ${line}`));
+    console.log(said);
+  }
+  if (air) {
+    const { lines, said } = await air;
+    wrong.push(...lines.map((line) => `air: ${line}`));
     console.log(said);
   }
   if (alike) {

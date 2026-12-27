@@ -6,9 +6,13 @@
 //!
 //! - The pointer rests [`REVEAL_REST`] at the screen edge, on the strip the
 //!   hidden dock keeps there: the dock comes back.
+//!   The page says that it is there, and so does Windows itself
+//!   ([`Event::AtEdge`], `win::edge_pointer`): whoever says it first starts
+//!   the wait, and a word of the page's that never comes changes nothing.
 //! - The pointer leaves the dock: [`HIDE_AFTER`] later it slides away,
 //!   unless the pointer is back on it or something holds it (a menu, the
-//!   previews, a drag). A hold checks again after the same wait.
+//!   previews, a drag, or one of them on its way: [`OnTheWay`]). A hold
+//!   checks again after the same wait.
 //! - At start the dock shows as usual and first hides [`FIRST_HIDE`] after
 //!   it has taken the taskbar's place.
 //!
@@ -22,6 +26,7 @@
 //! - The edge and the shortcut bring it in over the window, and it hides
 //!   again as above.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::appbar::{Edge, Rect};
@@ -29,8 +34,9 @@ use crate::settings::DockHide;
 
 /// How long the pointer rests at the edge before the dock comes back.
 pub const REVEAL_REST: Duration = Duration::from_millis(120);
-/// How long after the pointer leaves the dock it hides.
-pub const HIDE_AFTER: Duration = Duration::from_millis(800);
+/// How long after the pointer leaves the dock it hides (KD-414). A held
+/// dock looks again after the same wait.
+pub const HIDE_AFTER: Duration = Duration::from_millis(300);
 /// How long a window is in the way before the dock hides.
 pub const IN_THE_WAY_FOR: Duration = Duration::from_millis(120);
 /// How long after the last window left the dock's place it comes back.
@@ -48,6 +54,9 @@ pub enum Event {
     Arrived,
     PointerEntered,
     PointerLeft,
+    /// Windows says that the pointer is on the hidden dock's strip. The
+    /// page says so too, or it has missed it (KD-473).
+    AtEdge,
     /// The reveal timer `token` fired; `at_edge`: the pointer is still on
     /// the dock's strip. It says nothing about the wait after a window has
     /// moved off, which ends the same with the pointer elsewhere.
@@ -90,6 +99,43 @@ pub enum Action {
     Reveal(Option<Timer>),
     /// Slide the dock out.
     Hide,
+}
+
+/// Something the user opened from the dock that isn't open yet: an app's
+/// menu waits for the app's windows and its jump list, together up to
+/// 650 ms. The pointer may be off the dock by then, and [`HIDE_AFTER`] is
+/// shorter: the dock is held from the click on.
+#[derive(Debug, Default)]
+pub struct OnTheWay(AtomicU32);
+
+impl OnTheWay {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// It is asked for; it has come, or won't, once the answer is dropped.
+    #[must_use]
+    pub fn begin(&'static self) -> Coming {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Coming(self)
+    }
+
+    /// Whether anything is on its way now.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+/// See [`OnTheWay::begin`].
+#[derive(Debug)]
+pub struct Coming(&'static OnTheWay);
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The auto-hide state of one dock.
@@ -152,14 +198,9 @@ impl AutoHide {
                 self.pointer_on = true;
                 // Back on the dock: a pending hide is off.
                 self.hide_armed = None;
-                if self.hidden {
-                    let timer = self.timer(REVEAL_REST);
-                    self.reveal_armed = Some(timer.token);
-                    Action::ArmReveal(timer)
-                } else {
-                    Action::None
-                }
+                self.arm_reveal()
             }
+            Event::AtEdge => self.arm_reveal(),
             Event::PointerLeft => {
                 self.pointer_on = false;
                 self.reveal_armed = None;
@@ -177,6 +218,14 @@ impl AutoHide {
                 }
                 if self.hidden && (clear || at_edge) {
                     self.shown();
+                    // The page hasn't said that the pointer is there, so it
+                    // may never say that it has gone: the hide check looks
+                    // for itself until it does.
+                    if !clear && !self.pointer_on {
+                        let timer = self.timer(HIDE_AFTER);
+                        self.hide_armed = Some(timer.token);
+                        return Action::Reveal(Some(timer));
+                    }
                     Action::Reveal(None)
                 } else {
                     Action::None
@@ -214,6 +263,16 @@ impl AutoHide {
             }
             Event::Overlap(over) => self.overlap(over),
         }
+    }
+
+    /// Arms the wait at the edge, unless it runs already.
+    fn arm_reveal(&mut self) -> Action {
+        if !self.hidden || self.reveal_armed.is_some() {
+            return Action::None;
+        }
+        let timer = self.timer(REVEAL_REST);
+        self.reveal_armed = Some(timer.token);
+        Action::ArmReveal(timer)
     }
 
     fn overlap(&mut self, over: bool) -> Action {
@@ -415,6 +474,112 @@ mod tests {
         Ok(())
     }
 
+    /// A dock that has just gone past the edge.
+    fn away() -> Result<AutoHide, String> {
+        let (mut dock, first) = arrived()?;
+        let gone = dock.step(Event::HideCheck {
+            token: first.token,
+            over_dock: false,
+            held: false,
+        });
+        if gone == Action::Hide {
+            Ok(dock)
+        } else {
+            Err(format!("expected the dock to hide, got {gone:?}"))
+        }
+    }
+
+    /// KD-473: a pointer thrown to the edge that then lies still, and a page
+    /// that never says so. The dock comes out on Windows' word, stays while
+    /// the pointer is on it, and hides again after it.
+    #[test]
+    fn the_dock_comes_out_where_the_page_misses_the_pointer() -> TestResult {
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        assert_eq!(rest.after, REVEAL_REST);
+        // It moves along the edge meanwhile: the wait isn't begun again.
+        assert_eq!(dock.step(Event::AtEdge), Action::None);
+        let shown = dock.step(Event::RestCheck {
+            token: rest.token,
+            at_edge: true,
+        });
+        let Action::Reveal(Some(mut check)) = shown else {
+            return Err(format!("expected the dock out, got {shown:?}"));
+        };
+        assert_eq!(check.after, HIDE_AFTER);
+        for _ in 0..3 {
+            check = armed_hide(dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: true,
+                held: false,
+            }))?;
+        }
+        assert_eq!(
+            dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: false,
+                held: false,
+            }),
+            Action::Hide
+        );
+        Ok(())
+    }
+
+    /// Both say it, in either order: one wait, and once the page has, the
+    /// dock asks nothing more until the page says that the pointer has left.
+    #[test]
+    fn the_page_and_windows_start_one_wait() -> TestResult {
+        for (first, second) in [
+            (Event::AtEdge, Event::PointerEntered),
+            (Event::PointerEntered, Event::AtEdge),
+        ] {
+            let mut dock = away()?;
+            let rest = armed_reveal(dock.step(first))?;
+            assert_eq!(dock.step(second), Action::None);
+            assert_eq!(
+                dock.step(Event::RestCheck {
+                    token: rest.token,
+                    at_edge: true,
+                }),
+                Action::Reveal(None)
+            );
+            armed_hide(dock.step(Event::PointerLeft))?;
+        }
+        // The page is late: the checks end with its word.
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        let shown = dock.step(Event::RestCheck {
+            token: rest.token,
+            at_edge: true,
+        });
+        let Action::Reveal(Some(check)) = shown else {
+            return Err(format!("expected the dock out, got {shown:?}"));
+        };
+        assert_eq!(dock.step(Event::PointerEntered), Action::None);
+        assert!(!dock.hide_pending(check.token));
+        Ok(())
+    }
+
+    /// Windows' word on a dock that is out, or on a pointer that only
+    /// passes the edge, brings nothing.
+    #[test]
+    fn windows_word_alone_moves_nothing() -> TestResult {
+        let (mut dock, _) = arrived()?;
+        assert_eq!(dock.step(Event::AtEdge), Action::None);
+        let mut dock = away()?;
+        let rest = armed_reveal(dock.step(Event::AtEdge))?;
+        assert_eq!(
+            dock.step(Event::RestCheck {
+                token: rest.token,
+                at_edge: false,
+            }),
+            Action::None
+        );
+        // Back at the edge, it waits anew.
+        armed_reveal(dock.step(Event::AtEdge))?;
+        Ok(())
+    }
+
     /// A file that only passes the edge brings nothing out.
     #[test]
     fn a_drag_that_only_passes_the_edge_leaves_the_dock_hidden() -> TestResult {
@@ -515,6 +680,38 @@ mod tests {
         assert_eq!(timer.after, HIDE_AFTER);
         assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
         assert!(dock.hidden());
+        Ok(())
+    }
+
+    /// KD-414: gone sooner, back as calmly as before.
+    #[test]
+    fn it_hides_300_ms_after_the_pointer_left_and_comes_back_after_800() {
+        assert_eq!(HIDE_AFTER, Duration::from_millis(300));
+        assert_eq!(RETURN_AFTER, Duration::from_millis(800));
+    }
+
+    /// The pointer leaves right after a right-click on an app whose menu
+    /// takes 650 ms: the dock waits for it.
+    #[test]
+    fn a_menu_on_its_way_holds_the_dock() -> TestResult {
+        static MENU: OnTheWay = OnTheWay::new();
+        let (mut dock, _) = arrived()?;
+        dock.step(Event::PointerEntered);
+        let clicked = MENU.begin();
+        let again = MENU.begin();
+        let mut timer = armed_hide(dock.step(Event::PointerLeft))?;
+        for _ in 0..2 {
+            timer = armed_hide(dock.step(Event::HideCheck {
+                token: timer.token,
+                over_dock: false,
+                held: MENU.any(),
+            }))?;
+        }
+        drop(clicked);
+        assert!(MENU.any(), "the second click's menu is still to come");
+        drop(again);
+        assert!(!MENU.any());
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
         Ok(())
     }
 
@@ -760,7 +957,8 @@ mod tests {
     }
 
     /// Figma, "Reveal": 120 ms at the edge or the Windows key, "in over the
-    /// window". "Hide": 800 ms after the pointer leaves.
+    /// window". "Hide" after the pointer leaves: 800 ms there, 300 ms since
+    /// KD-414, the owner's choice.
     #[test]
     fn in_the_way_the_edge_brings_it_in_over_the_window() -> TestResult {
         let mut dock = covered()?;

@@ -57,6 +57,8 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     reportHoverFrame: vi.fn(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
     reportTray: vi.fn(() => Promise.resolve()),
+    reportTexts: vi.fn(({ nth }: { nth: number }) => Promise.resolve({ nth, patches: [] })),
+    onPatches: vi.fn(() => Promise.resolve(() => undefined)),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
     onFocusApps: vi.fn((next: () => void) => {
       focusListener = next;
@@ -229,6 +231,39 @@ describe("Apps", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // The sound tile has two buttons and draws one of them (KD-602).
+  it("takes the keyboard on Win+B past a button that isn't drawn", async () => {
+    const { core, emitKeys } = fakeCore([notepad]);
+    const { container } = render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const tray = document.createElement("div");
+    tray.className = "tray";
+    tray.innerHTML =
+      '<div class="tile"><button type="button" style="display: none">Mute</button><button type="button">Speakers</button></div>';
+    container.append(tray);
+    act(() => {
+      emitKeys("tray");
+    });
+    expect(document.activeElement?.textContent).toBe("Speakers");
+    tray.remove();
+  });
+
+  // Lane 3's film, 27 December: in one start of six every app was a letter
+  // for 450 ms, and then its picture (KD-527).
+  it("keeps the place of a late icon empty at first, not with a letter", async () => {
+    const { container } = render(<Apps core={fakeCore([notepad]).core} edge="bottom" />);
+    await settle();
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = `:root { --kd-ease-standard: ease; } ${readFileSync("src/dock/Apps.css", "utf8")}`;
+    const letter = container.querySelector(".app-icon-blank");
+    if (!letter) throw new Error("the letter");
+    expect(getComputedStyle(letter).animation).toBe("0s 1s both app-letter");
+    // Starting it and its first window don't begin the wait again.
+    letter.closest(".app")?.setAttribute("data-starting", "true");
+    expect(getComputedStyle(letter).animation).toContain("0s 1s both app-letter");
+    sheet.remove();
   });
 
   it("shows the icon once Windows gives it, else the first letter", async () => {
@@ -895,6 +930,88 @@ describe("Apps drag to reorder", () => {
       });
       expect(onRaised).toHaveBeenLastCalledWith([]);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // KD-519: the pointer jumped into the gap beside an icon while the one
+  // before was magnified, the icons slid back and the next one lay under a
+  // still pointer. The browser says nothing of that, and no name came.
+  it("shows the name of an icon that slid under a pointer standing still", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
+    const at = vi.fn((): Element | null => null);
+    // jsdom has no elementFromPoint.
+    Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true });
+    const rest = () => {
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+    };
+    try {
+      const { core } = await renderApps();
+      const list = screen.getByRole("list", { name: "Apps" });
+      const names = () => vi.mocked(core.showTooltip).mock.calls.map(([key]) => key);
+      fireEvent.pointerEnter(button("A"), pointer(75, 30, 0));
+      at.mockReturnValue(button("A"));
+      fireEvent.pointerMove(list, pointer(75, 30, 0));
+      rest();
+      // Told by the browser and found at rest: once.
+      expect(names()).toEqual(["a"]);
+      // Into the gap: the browser says that it left A, and no more.
+      fireEvent.pointerLeave(button("A"), pointer(101, 30, 0));
+      at.mockReturnValue(button("B"));
+      fireEvent.pointerMove(list, pointer(101, 30, 0));
+      rest();
+      expect(names()).toEqual(["a", "b"]);
+      // Its next move is told as an arrival on B: the name stays as it is.
+      const gone = vi.mocked(core.hideTooltip).mock.calls.length;
+      fireEvent.pointerEnter(button("B"), pointer(102, 30, 0));
+      fireEvent.pointerMove(list, pointer(102, 30, 0));
+      rest();
+      expect(names()).toEqual(["a", "b"]);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(gone);
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+      vi.useRealTimers();
+    }
+  });
+
+  // KD Tester on cb082a68: what a menu or Start had just put away came back
+  // over them once the icons rested.
+  it.each([
+    ["a right-click on an app", "A", "A", (target: HTMLElement) => fireEvent.contextMenu(target)],
+    ["a right-click, and the next one slides there", "A", "B", (target: HTMLElement) => fireEvent.contextMenu(target)],
+    ["a click on Start", "Start", "Start", (target: HTMLElement) => fireEvent.click(target)],
+    ["a click on Start, and the next one slides there", "Start", "A", (target: HTMLElement) => fireEvent.click(target)],
+    ["a press on an app", "A", "B", (target: HTMLElement) => fireEvent.pointerDown(target, pointer(75, 30))],
+  ])("shows no name after %s while the icons still move", async (_, on, then, press) => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
+    const at = vi.fn((): Element | null => null);
+    Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true });
+    const wait = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    try {
+      const { core } = await renderApps();
+      const list = screen.getByRole("list", { name: "Apps" });
+      const slot = (name: string) => (name === "Start" ? screen.getByRole("button", { name }) : button(name));
+      fireEvent.pointerEnter(slot(on), pointer(75, 30, 0));
+      fireEvent.pointerMove(list, pointer(75, 30, 0));
+      wait(50);
+      press(slot(on));
+      at.mockReturnValue(slot(then));
+      wait(2000);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      expect(core.showPreview).not.toHaveBeenCalled();
+      // The pointer goes and comes back: as ever.
+      fireEvent.pointerLeave(slot(on), pointer(75, 90, 0));
+      fireEvent.pointerEnter(button("B"), pointer(125, 30, 0));
+      wait(2000);
+      expect(vi.mocked(core.showTooltip).mock.calls.map(([key]) => key)).toEqual(["b"]);
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
       vi.useRealTimers();
     }
   });

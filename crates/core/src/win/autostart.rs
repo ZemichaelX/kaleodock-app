@@ -1,7 +1,10 @@
 //! "Start with Windows": the user's own `Run` entry, which Windows reads at
-//! sign-in and lists in Settings > Apps > Startup. Off by default, there
-//! only while the setting is on, and the uninstaller takes it away. No
-//! admin rights: everything is under the user's own key.
+//! sign-in and lists in Settings > Apps > Startup. There only while the
+//! setting is on, and the uninstaller takes it away. No admin rights:
+//! everything is under the user's own key.
+//!
+//! A first install turns it on by itself, once ([`after_first_dock`],
+//! `crate::first_install`). Every later change is the user's.
 //!
 //! The entry starts the dock with [`AT_SIGN_IN_ARG`], so a slow start at
 //! sign-in says nothing (`crate::starting`).
@@ -19,6 +22,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::first_install::{self, AtSignIn};
 use crate::starting::AT_SIGN_IN_ARG;
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -34,6 +38,10 @@ const NOTE: &str = "start-with-windows";
 /// the user hasn't turned it off in Windows' settings or Task Manager.
 #[must_use]
 pub fn is_on() -> bool {
+    has_entry() && !turned_off()
+}
+
+fn has_entry() -> bool {
     // SAFETY: static names; no buffer, so only the value's presence is
     // looked up.
     let there = unsafe {
@@ -46,8 +54,8 @@ pub fn is_on() -> bool {
             None,
             None,
         )
-    } == ERROR_SUCCESS;
-    there && !turned_off()
+    };
+    there == ERROR_SUCCESS
 }
 
 /// Windows writes 12 bytes, the first odd where the entry is off.
@@ -123,6 +131,23 @@ pub fn after_reinstall(dir: &Path) -> std::io::Result<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err),
     }
+}
+
+/// The dock has drawn: on a first install (`dir` still has its mark) the
+/// entry is made. Says whether it was. Windows' own note that it is off is
+/// read and never touched.
+///
+/// # Errors
+/// The mark can't be taken away, and nothing was changed; or as [`set`].
+pub fn after_first_dock(dir: &Path) -> std::io::Result<bool> {
+    let windows = AtSignIn {
+        entry: has_entry(),
+        turned_off: turned_off(),
+    };
+    if !first_install::take(dir, &std::env::current_exe()?, windows)? {
+        return Ok(false);
+    }
+    write(&format!("{} {AT_SIGN_IN_ARG}", this_program()?)).map(|()| true)
 }
 
 fn this_program() -> std::io::Result<String> {

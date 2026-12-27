@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockAppInfo, GlassLook, NowPlayingView, TrayView } from "../ipc/bindings";
+import type { DockAppInfo, IslandGlass, IslandName, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import {
   chooseKind,
@@ -25,6 +25,8 @@ const TRACK: NowPlayingView = {
   positionMs: 0,
   durationMs: 0,
   sampledMs: 0,
+  song: 1,
+  changing: false,
 };
 
 function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {
@@ -87,6 +89,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+const ICON_NAME: IslandName = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, seen: null };
 
 describe("Island", () => {
   it("what can't be drawn says so, and the Island stays", () => {
@@ -692,7 +696,7 @@ describe("Island words", () => {
 describe("Island look", () => {
   /** A core whose look the test tells, as the app's core does when what is behind the Island changes. */
   function lookCore() {
-    let tell: (look: GlassLook) => void = () =>
+    let tell: (look: IslandGlass) => void = () =>
       undefined;
     const lookDrawn = vi.fn(() => Promise.resolve());
     const onLook = vi.fn((listener: typeof tell) => {
@@ -717,6 +721,157 @@ describe("Island look", () => {
     expect(root()?.hasAttribute("data-tone")).toBe(false);
     expect(root()?.hasAttribute("data-guarded")).toBe(false);
     expect(lookDrawn).not.toHaveBeenCalled();
+  });
+
+  it("asks for the look it was told before it listened, and an answer never replaces a newer one (KD-571)", async () => {
+    const { core: island } = lookCore();
+    let there: () => void = () => undefined;
+    let tell: (look: IslandGlass) => void = () => undefined;
+    let answer: (look: IslandGlass | null) => void = () => undefined;
+    const getLook = vi.fn(() => new Promise<IslandGlass | null>((resolve) => (answer = resolve)));
+    const onLook = (listener: typeof tell) =>
+      new Promise<() => void>((resolve) => {
+        there = () => {
+          tell = listener;
+          resolve(() => undefined);
+        };
+      });
+    const { rerender } = render(<Island key="late" core={{ ...island, onLook, getLook }} />);
+    // The core told it here, and nobody listened: it won't tell it again.
+    expect(getLook).not.toHaveBeenCalled();
+    const listens = () => act(async () => {
+      there();
+      for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+    });
+    await listens();
+    expect(getLook).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer({ dark: false, guard: 0 });
+      await Promise.resolve();
+    });
+    expect(root()?.dataset.tone).toBe("light");
+    rerender(<Island key="newer" core={{ ...island, onLook, getLook }} />);
+    await listens();
+    act(() => {
+      tell({ dark: true, guard: 40 });
+    });
+    await act(async () => {
+      answer({ dark: false, guard: 0 });
+      await Promise.resolve();
+    });
+    expect(root()?.dataset.tone).toBe("dark");
+  });
+
+  it("has no solid box behind its texts, only what covers an icon's name behind a line (KD-570)", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const layers = () => document.querySelectorAll(".island-content > .kd-named");
+    const boxes = () => document.querySelectorAll(".island .kd-covers, .island [data-backed]");
+    tell({ dark: false, guard: 0 });
+    expect(layers()).toHaveLength(0);
+    // Its inks stay as they are: what covers the name has the glass's own colour.
+    tell({ dark: false, guard: 0, names: [ICON_NAME] });
+    expect(layers()).toHaveLength(document.querySelectorAll(".island-content").length);
+    expect(boxes()).toHaveLength(0);
+    expect(document.querySelectorAll(".island [data-help]")).toHaveLength(0);
+    // A window came over the desktop.
+    tell({ dark: false, guard: 62 });
+    expect(layers()).toHaveLength(0);
+    // And as the app said it until then.
+    tell({ dark: false, guard: 0, backed: true, backedOpen: true } as IslandGlass);
+    expect(boxes()).toHaveLength(0);
+  });
+
+  it("covers only the shape whose own lines an icon lies behind, and nothing for one beside it (KD-576)", async () => {
+    // Every thing it draws is 10 px at its shape's left top corner: the pill
+    // is 200 wide and rests at 140, all the rest 400 and at 40.
+    const wide = (element: Element) => (element.closest<HTMLElement>(".island-content")?.dataset.level === "compact" ? 200 : 400);
+    const box = (width: number, height: number) => new DOMRect(0, 0, width, height);
+    const elements = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches(".island-content") ? box(wide(this), 44) : box(10, 10);
+    });
+    const words = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([box(10, 10)] as unknown as DOMRectList);
+    const widths = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return wide(this);
+    });
+    try {
+      const { core: island, tell } = lookCore();
+      render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const over = (...places: [number, number, number, number][]) => {
+        tell({ dark: false, guard: 0, names: places.map(([left, top, right, bottom]) => ({ ...ICON_NAME, left, top, right, bottom })) });
+        const patched = [...document.querySelectorAll(".kd-named > i")].map((patch) => patch.closest<HTMLElement>(".island-content")?.dataset.level);
+        return [...new Set(patched)].sort();
+      };
+      expect(over([44, 0, 60, 20])).toEqual(expect.arrayContaining(["hover", "panel"]));
+      expect(over([44, 0, 60, 20])).not.toContain("compact");
+      expect(over([144, 0, 160, 20])).toEqual(["compact"]);
+      // Beside every shape, and under them all.
+      expect(over([0, 0, 30, 44], [450, 0, 480, 44], [40, 60, 400, 90])).toEqual([]);
+    } finally {
+      elements.mockRestore();
+      words.mockRestore();
+      widths.mockRestore();
+    }
+  });
+
+  it("puts a soft patch behind its texts at every level where its glass isn't enough (KD-484)", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const patched = () => [...new Set([...document.querySelectorAll<HTMLElement>(".island-content[data-patched]")].map(({ dataset }) => dataset.level))].sort();
+    tell({ dark: false, guard: 30 });
+    expect(patched()).toEqual([]);
+    expect(document.querySelectorAll(".kd-patches")).toHaveLength(0);
+    tell({ dark: false, guard: 30, help: 32 });
+    expect(patched()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    expect(document.querySelectorAll(".island-content[data-patched] > .kd-patches")).toHaveLength(document.querySelectorAll(".island-content[data-patched]").length);
+    // Over an icon's name what covers it lies under them.
+    tell({ dark: false, guard: 30, help: 32, names: [ICON_NAME] });
+    expect(patched()).toEqual(expect.arrayContaining(["compact", "hover", "panel"]));
+    expect(document.querySelectorAll(".kd-named + .kd-patches")).toHaveLength(document.querySelectorAll(".kd-patches").length);
+    tell({ dark: true, guard: 30 });
+    expect(patched()).toEqual([]);
+  });
+
+  it("closed has one crisp panel where the tone was picked by hand, and a soft patch open and on Auto (KD-484)", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const levels = (what: string) => [...new Set([...document.querySelectorAll<HTMLElement>(what)].map((each) => each.closest<HTMLElement>(".island-content")?.dataset.level))].sort();
+    const crisp = () => levels(".kd-patches.kd-panels");
+    const soft = () => levels(".kd-patches:not(.kd-panels)");
+    tell({ dark: false, guard: 30, help: 39 });
+    expect(crisp()).toEqual([]);
+    expect(levels("[data-panels]")).toEqual([]);
+    try {
+      // The user picks the tone while it shows.
+      await act(async () => {
+        document.documentElement.setAttribute("data-asked", "");
+        await Promise.resolve();
+      });
+      expect(crisp()).toEqual(expect.arrayContaining(["compact", "split"]));
+      expect(crisp()).toEqual(levels("[data-panels]"));
+      expect(soft()).toEqual(["hover", "panel"]);
+      expect(document.querySelectorAll('.island-content[data-level="compact"] > .kd-panels')).toHaveLength(document.querySelectorAll('.island-content[data-level="compact"]').length);
+      // Over an icon's name too.
+      tell({ dark: false, guard: 30, help: 39, names: [ICON_NAME] });
+      expect(crisp()).toEqual(levels("[data-panels]"));
+      // Where its glass is enough it stays clear.
+      tell({ dark: false, guard: 30 });
+      expect([...crisp(), ...soft()]).toEqual([]);
+    } finally {
+      document.documentElement.removeAttribute("data-asked");
+    }
   });
 
   it("takes the tone of what is behind it, not the dock's", async () => {

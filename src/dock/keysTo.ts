@@ -110,9 +110,10 @@ export function keysTo(
     const tray =
       list.parentElement?.querySelector<HTMLElement>(":scope > .tray");
     // The Hidden icons chevron comes first when it shows.
-    const target = tray?.querySelector<HTMLButtonElement>(
-      "button.overflow, button.tile, .tile button",
-    );
+    // The sound tile has two buttons and draws one, which alone can take it.
+    const target = [
+      ...(tray?.querySelectorAll<HTMLButtonElement>("button.overflow, button.tile, .tile button") ?? []),
+    ].find((button) => getComputedStyle(button).display !== "none");
     if (!tray || !target) return;
     ringUntilLeft(tray);
     target.focus({ focusVisible: true });
