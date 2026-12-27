@@ -1369,10 +1369,16 @@ function Test-Beside {
             $title = "Fieldnote below, $($plan.Name)"
             $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)"
             Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+            # Its process was started without a console window, and Windows
+            # hides its first window with that unless it is in full size.
+            [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
             foreach ($next in '2-with-it', '3-gone') {
                 if ($next -eq '3-gone') { Close-Words }
                 Start-Sleep -Seconds 4
                 if (-not (Test-DockAtRest)) { throw "the dock did not stay ($next)" }
+                $margin = Get-Margin
+                $lies = Get-Middle $margin.Left ($margin.Top - [int](25 * $script:scale)) $margin.Width ([int](10 * $script:scale)) 3
+                if (([Math]::Abs($lies - $plan.Has) -le 40) -ne ($next -eq '2-with-it')) { Save-Picture "$name-$next"; throw "right above the dock is $lies ($next), so the $($plan.Name) window ($($plan.Has)) $(if ($next -eq '3-gone') { 'is still there' } else { 'is not on screen' })" }
                 $bars += Get-Bar (Get-Margin)
                 $texts += Get-WidgetContrasts $darkInk
                 Save-Picture "$name-$next"
