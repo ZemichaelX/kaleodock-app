@@ -276,7 +276,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
                 <Widget item={item} calendar={view.calendar} core={core} />
               </Guard>
             </NotSaved>
-            {item.look?.backed ? <Covers /> : item.look?.help ? asked ? <Panels alone={item.look.alone} /> : <Patches alone={item.look.alone} /> : null}
+            {item.look?.backed ? <Covers over={item.look.help ? undefined : item.look.over} /> : item.look?.help ? asked ? <Panels alone={item.look.alone} /> : <Patches alone={item.look.alone} /> : null}
           </div>
         );
       })}

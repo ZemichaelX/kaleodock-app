@@ -204,9 +204,27 @@ function bare(): string[][] {
         }),
       )
       .map(({ words }) => words);
+    // One name behind one line covers that line, and one beside the widget nothing (KD-576).
+    const alone = texts(face)
+      .filter(({ pictured }) => !pictured)
+      .filter(({ at }) =>
+        at.slice(0, 1).some((line) => {
+          const [left, right] = [Math.max(line.x, 6), Math.min(line.x + line.width, own.width - 6)];
+          const [top, bottom] = [Math.max(line.y, 6), Math.min(line.y + line.height, own.height - 6)];
+          if (right <= left || bottom <= top) return false;
+          drawCovers(face, layer, [[left, top, right, bottom]]);
+          return ![...layer.children].some((box) => {
+            const { left: from, right: to } = box.getBoundingClientRect();
+            return from - own.left <= left + 1 && to - own.left >= right - 1;
+          });
+        }),
+      )
+      .map(({ words }) => `${words} (a name behind it alone)`);
+    drawCovers(face, layer, [[-120, 0, -8, own.height], [own.width + 8, 0, own.width + 120, own.height]]);
+    const beside = layer.childElementCount > 0 ? ["(a cover for an icon beside it)"] : [];
     layer.remove();
     delete face.dataset.backed;
-    return missed;
+    return [...missed, ...alone, ...beside];
   });
 }
 

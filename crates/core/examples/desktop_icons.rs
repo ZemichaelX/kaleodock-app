@@ -72,21 +72,25 @@ mod look {
 
     /// Waits for an answer with `count` icons.
     fn hear(answers: &Receiver<Said>, count: usize) -> Result<Said, String> {
+        hear_of(answers, &format!("{count} icons"), |icons| {
+            icons.len() == count
+        })
+    }
+
+    /// Waits for an answer that is `right`.
+    fn hear_of(
+        answers: &Receiver<Said>,
+        what: &str,
+        right: impl Fn(&[Placed]) -> bool,
+    ) -> Result<Said, String> {
         let until = Instant::now() + WAIT;
         while let Ok(said) = answers.recv_timeout(until.saturating_duration_since(Instant::now())) {
             say(&said);
-            if said
-                .icons
-                .as_ref()
-                .is_some_and(|icons| icons.len() == count)
-            {
+            if said.icons.as_deref().is_some_and(&right) {
                 return Ok(said);
             }
         }
-        Err(format!(
-            "no answer with {count} icons within {} s",
-            WAIT.as_secs()
-        ))
+        Err(format!("no answer with {what} within {} s", WAIT.as_secs()))
     }
 
     pub fn at(asked: Option<&str>) -> Result<(), String> {
@@ -111,12 +115,10 @@ mod look {
                 Some(_) => Err("an answer came, and none was expected".into()),
             };
         };
-        let places: Vec<_> = first
+        let icons_at = first
             .icons
-            .ok_or("count=None: Kaleo doesn't know where the icons are")?
-            .iter()
-            .map(Placed::whole)
-            .collect();
+            .ok_or("count=None: Kaleo doesn't know where the icons are")?;
+        let places: Vec<_> = icons_at.iter().map(|icon| icon.whole).collect();
         if places.len() != count || count == 0 {
             return Err(format!("{} places for {count} icons", places.len()));
         }
@@ -127,13 +129,38 @@ mod look {
             }
         }
         println!("PASS  a place for each icon, at the first question");
+        for Placed { name, .. } in &icons_at {
+            println!(
+                "name {} {} {} {}",
+                name.left, name.top, name.right, name.bottom
+            );
+        }
+        // One of the check's files has a short name.
+        let short = |Placed { name, whole, .. }: &Placed| name.width() * 3 < whole.width() * 2;
+        if !icons_at.iter().any(short) {
+            return Err("no name takes less than all its room, so none was measured".into());
+        }
+        println!("PASS  how much room each name takes (KD-576)");
 
         let file = Path::new(folder).join("Kaleo check, one more.txt");
         std::fs::write(&file, "").map_err(|err| err.to_string())?;
         let more = hear(&answers, count + 1);
-        std::fs::remove_file(&file).map_err(|err| err.to_string())?;
+        // Two letters, so nothing of its old name's room is left (KD-576).
+        let renamed = file.with_file_name("K2.txt");
+        std::fs::rename(&file, &renamed).map_err(|err| err.to_string())?;
+        let shorts = |icons: &[Placed]| icons.iter().filter(|icon| short(icon)).count();
+        let before = more
+            .as_ref()
+            .ok()
+            .and_then(|said| said.icons.as_deref().map(shorts));
+        let other = hear_of(&answers, "one more short name", |icons| {
+            before.is_some_and(|before| shorts(icons) > before)
+        });
+        std::fs::remove_file(&renamed).map_err(|err| err.to_string())?;
         more?;
         println!("PASS  heard of a new icon without asking");
+        other?;
+        println!("PASS  heard of its new name (KD-576)");
         hear(&answers, count)?;
         println!("PASS  heard that it went");
         drop(icons);

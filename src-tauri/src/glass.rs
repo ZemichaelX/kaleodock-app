@@ -331,6 +331,8 @@ mod win {
         pub look: TextLook,
         /// A desktop icon's name lies behind a text of it.
         pub backed: bool,
+        /// The icons' pictures and names behind it, on the screen.
+        pub over: Vec<Rect>,
         /// Its lines that read without the help the look has, on the screen
         /// (`Desk::read_alone`).
         pub alone: Vec<Rect>,
@@ -1156,12 +1158,15 @@ mod win {
             });
             let looks = together(&each);
             let pictured = state.picture.is_some();
-            let icons = state.icons.places();
-            let backed: Vec<bool> = placed
+            let icons = state.icons.placed();
+            let over: Vec<_> = placed
                 .iter()
-                .map(|widget| desk.over_names(&Behind::Wallpaper, widget, pictured, icons))
+                .map(|widget| {
+                    desk.over_names(&Behind::Wallpaper, widget, pictured, icons)
+                        .then(|| kaleo_core::glass::names::within(icons, widget.area))
+                })
                 .collect();
-            state.widgets_backed = backed.iter().filter(|backed| **backed).count();
+            state.widgets_backed = over.iter().flatten().count();
             // Which of its lines need no patch where the others have one.
             let alone: Vec<_> = (placed.iter().zip(&looks))
                 .map(|(widget, look)| match look.help {
@@ -1185,12 +1190,13 @@ mod win {
             state.thicker = thicker;
             looks
                 .into_iter()
-                .zip(backed)
+                .zip(over)
                 .zip(alone)
-                .map(|((look, backed), alone)| {
-                    (look != plain || backed).then_some(WidgetOn {
+                .map(|((look, over), alone)| {
+                    (look != plain || over.is_some()).then_some(WidgetOn {
                         look,
-                        backed,
+                        backed: over.is_some(),
+                        over: over.unwrap_or_default(),
                         alone,
                     })
                 })
@@ -1284,8 +1290,8 @@ mod win {
     /// The places of the desktop's icons (`names::behind`). A copy: a caller
     /// that worked on them under this lock and asked for anything else here
     /// waited for itself for ever (run 51985324134).
-    pub fn icons() -> Option<Vec<Rect>> {
-        with(|state| state.icons.places().map(<[Rect]>::to_vec))
+    pub fn icons() -> Option<Vec<Placed>> {
+        with(|state| state.icons.placed().map(<[Placed]>::to_vec))
     }
 
     /// Where the texts of the widgets on the desktop are, in physical

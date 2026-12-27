@@ -9,6 +9,7 @@ on:
     branches: [next]
     paths:
       - crates/core/src/win/desktop_icons.rs
+      - crates/core/src/win/desktop_icons/**
       - crates/core/src/glass/names.rs
       - crates/core/examples/desktop_icons.rs
       - scripts/ci/desktop-icons.ps1
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - crates/core/src/win/desktop_icons.rs
+      - crates/core/src/win/desktop_icons/**
       - crates/core/src/glass/names.rs
       - crates/core/examples/desktop_icons.rs
       - scripts/ci/desktop-icons.ps1

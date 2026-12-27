@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $desktop = [Environment]::GetFolderPath('Desktop')
 $files = 1..6 | ForEach-Object { Join-Path $desktop "Kaleo check, a file with a long name $_.txt" }
+$files += Join-Path $desktop 'K.txt'
 try {
     foreach ($file in $files) { [IO.File]::WriteAllText($file, '') }
     # Explorer draws them a moment later.
@@ -25,7 +26,8 @@ try {
     $ErrorActionPreference = 'Stop'
     $said | Write-Host
     $said | Set-Content (Join-Path $Out $(if ($Refused) { 'refused.txt' } else { 'answers.txt' }))
-    # The desktop with each place drawn round, to look at.
+    # The desktop with each place drawn round, and each name's own room in
+    # yellow, to look at.
     if (-not $Refused) {
         (New-Object -ComObject Shell.Application).MinimizeAll()
         Start-Sleep -Seconds 2
@@ -34,14 +36,21 @@ try {
         $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
         $draw = [Drawing.Graphics]::FromImage($picture)
         $draw.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
-        $pen = [Drawing.Pen]::new([Drawing.Color]::Red, 2)
-        foreach ($line in $said -match '^place ') {
-            $left, $top, $right, $bottom = -split ($line -replace '^place ') | ForEach-Object { [int]$_ }
+        foreach ($line in $said -match '^(place|name) \d') {
+            $what, $left, $top, $right, $bottom = -split $line
+            $left, $top, $right, $bottom = [int]$left, [int]$top, [int]$right, [int]$bottom
+            $pen = [Drawing.Pen]::new($(if ($what -eq 'name') { [Drawing.Color]::Yellow } else { [Drawing.Color]::Red }), 2)
             $draw.DrawRectangle($pen, $left - $screen.Left, $top - $screen.Top, $right - $left, $bottom - $top)
         }
         $picture.Save((Join-Path (Resolve-Path $Out) 'places.png'), [Drawing.Imaging.ImageFormat]::Png)
         $draw.Dispose()
         $picture.Dispose()
+        # Into the log too: the pictures can't always be fetched.
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path (Resolve-Path $Out) 'places.png')))
+        $count = [Math]::Ceiling($data.Length / 12000)
+        for ($i = 0; $i -lt $count; $i++) {
+            Write-Host "KALEO_SHOT desktop-icons-places $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+        }
     }
 }
 finally {

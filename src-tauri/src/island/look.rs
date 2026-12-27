@@ -181,7 +181,7 @@ fn is_clear(under: Under, read: &Read, place: Rect, scale: f64, shown: bool) -> 
         let changed = state.looks.changed;
         (
             if shown { parts(state) } else { Vec::new() },
-            state.look.look(),
+            state.look.look().cloned(),
             state.looks.clear == Some(under),
             changed.is_some_and(|at| at.elapsed() < PICTURE_UP),
         )
@@ -256,7 +256,7 @@ pub(super) fn look_again(shown: bool) -> bool {
             help,
             ..IslandGlass::default()
         };
-        return tell(look, shown);
+        return tell(&look, shown);
     }
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
@@ -289,12 +289,12 @@ pub(super) fn look_again(shown: bool) -> bool {
         kept.covers(&by, on);
     }
     picked(&kept);
-    let look = glass_look(&kept);
+    let look = glass_look(&kept, with(|state| window(state)).flatten());
     with(|state| {
         state.looks.kept = Some(kept);
         state.looks.open = tall.is_some();
     });
-    tell(look, shown)
+    tell(&look, shown)
 }
 
 /// The surface is somewhere else while the window shows. `resting`: it came
@@ -329,14 +329,15 @@ pub(super) fn surface_moved(resting: bool, moved: bool) {
 /// Gives an open Island the glass `needs` says, and its texts their covers.
 fn change(needs: impl FnOnce(&mut Kept) -> Option<Look>) -> bool {
     let changed = with(|state| {
+        let window = window(state);
         let kept = state.looks.kept.as_mut()?;
         if needs(kept).is_some() {
             picked(kept);
         }
-        Some(glass_look(kept))
+        Some(glass_look(kept, window))
     })
     .flatten();
-    changed.is_some_and(|look| tell(look, true))
+    changed.is_some_and(|look| tell(&look, true))
 }
 
 /// The wallpaper, the glass or the tone changed (`tone::apply`): Windows
@@ -380,9 +381,9 @@ pub fn desk_changed() {
                 bare(closed, place, under),
             );
             picked(&kept);
-            let look = glass_look(&kept);
+            let look = glass_look(&kept, with(|state| window(state)).flatten());
             with(|state| state.looks.kept = Some(kept));
-            tell(look, true);
+            tell(&look, true);
         }
     }
     std::thread::spawn(move || {
@@ -411,18 +412,35 @@ fn picked(kept: &Kept) {
     );
 }
 
-fn glass_look(kept: &Kept) -> IslandGlass {
+/// The Island's window: its left top corner on the screen, and its scale.
+type Window = ((i32, i32), f64);
+
+fn window(state: &State) -> Option<Window> {
+    let ((left, top, ..), area) = (state.frame?, state.area?);
+    Some(((left, top), area.scale))
+}
+
+/// `window` is given, as whoever has the state open can't be asked for it.
+fn glass_look(kept: &Kept, window: Option<Window>) -> IslandGlass {
     let look = kept.look();
     // `by` asks glass.rs too, so it is asked first.
     let by = by();
     let icons = crate::glass::icons();
-    let names = kept.names(&by, icons.as_deref(), &crate::glass::widget_texts());
+    let texts = crate::glass::widget_texts();
+    let names = kept.names(&by, icons.as_deref(), &texts);
+    let over = kept.over(&by, icons.as_deref(), &texts);
+    let on_page = |(corner, scale): Window| {
+        over.iter()
+            .map(|at| crate::widgets::on_page(at, corner, scale))
+            .collect()
+    };
     IslandGlass {
         dark: look.tone.is_dark(),
         guard: look.guard,
         help: look.help,
         backed: names.closed,
         backed_open: names.opened,
+        over: window.map_or_else(Vec::new, on_page),
     }
 }
 
@@ -442,20 +460,20 @@ pub fn names_heard() {
     }
     let look = with(|state| {
         let kept = state.looks.kept.as_ref().filter(|_| state.shown)?;
-        Some(glass_look(kept))
+        Some(glass_look(kept, window(state)))
     });
     if let Some(Some(look)) = look {
-        tell(look, true);
+        tell(&look, true);
     }
 }
 
 /// Tells the page `look` where that is not the one it has.
-fn tell(look: IslandGlass, shown: bool) -> bool {
+fn tell(look: &IslandGlass, shown: bool) -> bool {
     let Some(Some((app, open))) = with(|state| {
         if state.look.look() == Some(look) {
             return None;
         }
-        state.look = Told::Waiting(look);
+        state.look = Told::Waiting(look.clone());
         state.told = state.told.wrapping_add(1);
         Some((state.app.clone()?, state.looks.open))
     }) else {

@@ -1,15 +1,29 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { drawCovers, LAYER } from "./cover";
+import type { Place } from "./cover";
 import { drawPanels, drawPill } from "./panel";
 import { drawPatches, PANELS, PATCHES } from "./patch";
 import type { Line } from "./patch";
 
-/** The covers of the widget it stands in (cover.ts). */
-export function Covers() {
-  return <Layer name={LAYER} drawn={drawCovers} />;
+const NONE: readonly [] = [];
+const HERE = () => 0;
+
+/**
+ * The covers of the widget it stands in (cover.ts). With `over`, where the
+ * icons' pictures and names are, only behind what one of them lies behind;
+ * `from`: where the widget's left edge is among them.
+ */
+export function Covers({ over = NONE, from = HERE }: { over?: readonly Place[] | undefined; from?: ((widget: HTMLElement) => number) | undefined }) {
+  const said = JSON.stringify(over);
+  const drawn = useMemo(() => {
+    const places = JSON.parse(said) as Place[];
+    return (widget: HTMLElement, layer: HTMLElement) => {
+      drawCovers(widget, layer, places.length > 0 ? places : undefined, from(widget));
+    };
+  }, [said, from]);
+  return <Layer name={LAYER} drawn={drawn} />;
 }
 
-const NONE: readonly Line[] = [];
 const CRISP = `${PATCHES} ${PANELS}`;
 
 /** What `draw` puts behind a surface's texts, and nothing for the lines `alone`. */

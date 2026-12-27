@@ -2,7 +2,7 @@
 //! dock's are in `patches`.
 
 use super::*;
-use crate::glass::names::NAME_COVER;
+use crate::glass::names::{Cells, Label, NAME_COVER, Placed};
 
 fn bright() -> Ground {
     wallpaper(|_, _| [230, 214, 189])
@@ -34,7 +34,14 @@ fn at(left: i32, top: i32) -> Rect {
 fn a_widget_covers_only_where_a_line_of_it_lies_on_a_name() {
     let desk = desk(&bright(), GlassStyle::Prism, ToneChoice::Dark, "desktop");
     let widget = widget(WidgetSize::M);
-    let covers = |icon: Rect| desk.over_names(&Behind::Wallpaper, &widget, false, Some(&[icon]));
+    let covers = |name: Rect| {
+        let icon = Placed {
+            picture: name,
+            name,
+            whole: name,
+        };
+        desk.over_names(&Behind::Wallpaper, &widget, false, Some(&[icon]))
+    };
     let lines = widget.text_boxes();
     assert!(!lines.is_empty());
     for line in &lines {
@@ -49,6 +56,42 @@ fn a_widget_covers_only_where_a_line_of_it_lies_on_a_name() {
     );
     assert!(!covers(corner));
     assert!(!covers(at(600, 600)));
+}
+
+/// The desk of KD-576: a widget in M, one folder to the left of it, and
+/// nothing behind the widget. The room the folder may take reaches under the
+/// widget's first letters.
+#[test]
+fn a_folder_beside_a_widget_covers_nothing_on_it() {
+    let desk = desk(&bright(), GlassStyle::Clear, ToneChoice::Auto, "desktop");
+    let widget = widget(WidgetSize::M);
+    let cells = Cells {
+        spacing: (95, 95),
+        icon: (48, 60),
+        line: 20,
+    };
+    let covers = |icon: Placed| {
+        let icons = [icon];
+        desk.over_names(&Behind::Wallpaper, &widget, false, Some(&icons))
+    };
+    let label = Some(Label {
+        width: 44,
+        height: 20,
+    });
+    let lines = widget.text_boxes();
+    let (left, top) = lines
+        .iter()
+        .fold((i32::MAX, i32::MAX), |(left, top), line| {
+            (left.min(line.left), top.min(line.top))
+        });
+    // The picture ends 8 px short of the letters.
+    let beside = |label| cells.placed(left - 68, top - 30, label);
+    assert!(covers(beside(None)), "all the room it may take");
+    assert!(!covers(beside(label)), "what it takes");
+    // The same folder with its name under a line of the widget (KD-462).
+    let line = lines[0];
+    let under = cells.placed(line.left, line.top - 66, label);
+    assert!(covers(under));
 }
 
 #[test]
