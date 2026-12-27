@@ -480,6 +480,24 @@ namespace KaleoCi
             return 400.0 * many / picture.Length;
         }
 
+        /// <summary>
+        /// How much a glass covers of what lies behind it, in percent, and how
+        /// far it moves it on average, in percent of black to white. The first
+        /// from how much weaker light and dark behind it differ through it, so
+        /// -1 where all behind it is of one tone.
+        /// </summary>
+        public static double[] Covers(byte[] picture, byte[] away)
+        {
+            int many = away.Length / 4;
+            double was = 0, is_ = 0, off = 0;
+            for (int n = 0; n < many; n++) { was += Grey(away, n); is_ += Grey(picture, n); off += Math.Abs(Grey(picture, n) - Grey(away, n)); }
+            was /= many;
+            is_ /= many;
+            double both = 0, own = 0;
+            for (int n = 0; n < many; n++) { double far = Grey(away, n) - was; both += far * (Grey(picture, n) - is_); own += far * far; }
+            return new[] { own / many < 36 ? -1 : 100 * (1 - both / own), 100 * off / many / 255 };
+        }
+
         // How much of a picture isn't as it is in another one, in percent.
         public static double Unlike(byte[] picture, byte[] other)
         {

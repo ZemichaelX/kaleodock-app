@@ -110,6 +110,7 @@ param(
     [switch]$StartLabel,
     [switch]$TenStarts,
     [switch]$BellPresses,
+    [switch]$AutoClear,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -3868,6 +3869,110 @@ function Test-BellPresses {
     }
     Write-Host "BELL PRESSES that brought their panel: $($sums -join ', ')"
 }
+# On Auto the glass stays as clear as it was on 27 December (8f734e87): more
+# of it is only for a tone picked by hand. The guard and the help the app
+# tells of in its log, and what the glass does to the screen, each against
+# the figures kept from that build. A popup that takes the dock's tone now
+# (KD-448) is told of by itself.
+function Test-AutoClear {
+    $kept = Join-Path $PSScriptRoot 'auto-clear.json'
+    $was = if (Test-Path $kept) { Get-Content $kept -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $now = [ordered]@{}
+    $more = @()
+    $tones = @()
+    $judged = 0
+    $of = 0
+    $look = {
+        param([string]$Text, [string]$What)
+        $line = if ($What -eq 'dock') { @([regex]::Matches($Text, "the dock's look look=Some\(TextLook \{ tone: (?<tone>\w+), guard: (?:Some\((?<guard>\d+)\)|None), help: (?<help>\d+)")) }
+        elseif ($What -eq 'widgets') { @([regex]::Matches($Text, "a widget's look in each tone widget=.*?looks=\[InTone \{ texts: \S+ look: TextLook \{ tone: (?<tone>\w+), guard: (?:Some\((?<guard>\d+)\)|None), help: (?<help>\d+)")) }
+        else { @([regex]::Matches($Text, "popup tone: picked what=`"$What`" tone=(?<tone>\w+) guard=\w+ worst=\S+(?: percent=(?<guard>\d+))?(?:.*? help=(?<help>\d+))?")) }
+        if (-not $line.Count) { return $null }
+        # The widgets tell one line each: the most of the last four.
+        $last = @(if ($What -eq 'widgets') { $line | Select-Object -Last 4 } else { $line[$line.Count - 1] })
+        @{ tone = $last[0].Groups['tone'].Value; guard = [int](($last | ForEach-Object { [int]"0$($_.Groups['guard'].Value)" } | Measure-Object -Maximum).Maximum); help = [int](($last | ForEach-Object { [int]"0$($_.Groups['help'].Value)" } | Measure-Object -Maximum).Maximum) }
+    }
+    $script:state = 'auto-clear'
+    foreach ($ground in @('night', ''), @('chill', ''), @('focus', ''), @('grey', ''), @('light-window', '#FAFAF8'), @('dark-window', '#18181C')) {
+        $on = "auto-clear-$($ground[0])"
+        Write-Host "::group::$on"
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            if ($ground[0] -eq 'grey') { Set-FlatPaper 'own-grey' '#808080' '#808080' 0 }
+            else { [KaleoCi.Walls]::Set($(if ($ground[1]) { $script:own.light } else { Copy-Wallpaper $ground[0] "own-clear-$($ground[0])" }), 4) }
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            $start = Get-LogLength
+            Start-LookDock
+            Start-Sleep -Seconds 6
+            if ($ground[1]) { Open-Words $ground[1] $(if ($ground[1] -eq '#18181C') { '#ECECF0' } else { '#1C1C20' }) "Fieldnote in $($ground[0])"; Start-Sleep -Seconds 4 }
+            Send-PointerAside
+            $glass = Get-DockGlassRect
+            $boxes = [ordered]@{}
+            $boxes['dock'] = @('dock', 'Kaleo Dock', $glass)
+            # Between its rim and what stands in it.
+            $boxes['dock-rim'] = @('dock', 'Kaleo Dock', [pscustomobject]@{ Left = $glass.Left + [int](24 * $script:scale); Right = $glass.Right - [int](24 * $script:scale); Top = $glass.Top + 3; Bottom = $glass.Top + [int](6 * $script:scale) })
+            $boxes['island'] = @('island', 'Kaleo Dock Island', (Get-WindowRect (Get-Island)))
+            if (-not $ground[1]) {
+                $x = [int]($script:near * $script:scale)
+                $y = [int](24 * $script:scale)
+                $boxes['widgets'] = @('widgets', 'Kaleo Dock widgets', [pscustomobject]@{ Left = $x; Top = $y; Right = $x + [int](344 * $script:scale); Bottom = $y + [int](344 * $script:scale) })
+            }
+            $shot = "$on-calm"
+            Save-Picture $shot
+            Save-Without "$shot-without" @('Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island')
+            $dockTone = $null
+            foreach ($key in @($boxes.Keys) + 'menu', 'panel') {
+                $name = "$($ground[0])/$key"
+                $of++
+                try {
+                    $at = $start
+                    if ($key -in 'menu', 'panel') {
+                        $title = if ($key -eq 'menu') { 'Kaleo Dock menu' } else { 'Kaleo Dock clock' }
+                        $at = Get-LogLength
+                        $point = Get-DockPoint $(if ($key -eq 'menu') { '^File Explorer, ' } else { '^\d{1,2}:\d{2}\b' })
+                        Send-Click $point[0] $point[1] ($key -eq 'menu')
+                        Wait-Open $title
+                        $shot = "$on-$key"
+                        $rect = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
+                        Save-Picture $shot
+                        Save-Without "$shot-without" @($title)
+                        Send-Escape
+                        Send-PointerAside
+                        Start-Sleep -Seconds 1
+                        $box = @($key, $title, $rect)
+                    } else { $box = $boxes[$key] }
+                    $cut = @{ Left = [Math]::Max(0, $box[2].Left); Right = [Math]::Min($wide, $box[2].Right); Top = [Math]::Max(0, $box[2].Top); Bottom = [Math]::Min([KaleoCi.Native]::GetSystemMetrics(1), $box[2].Bottom) }
+                    $has = [KaleoCi.Bars]::Covers((Get-Cut (Get-Whole $shot) $wide $cut), (Get-Cut (Get-Whole "$shot-without") $wide $cut))
+                    $said = & $look (Read-LogSince $at) $box[0]
+                    if (-not $said) { throw 'the log tells of no tone and guard' }
+                    if ($key -eq 'dock') { $dockTone = $said.tone }
+                    $is = [ordered]@{ tone = $said.tone; guard = $said.guard; help = $said.help; covers = [Math]::Round($has[0], 1); moves = [Math]::Round($has[1], 1) }
+                    $now[$name] = $is
+                    $words = { param($One) "$($One.tone), guard $($One.guard), help $($One.help), covers $(if ($One.covers -lt 0) { '-' } else { "$($One.covers) %" }), moves $($One.moves) %" }
+                    $old = $was[$name]
+                    if (-not $old) { throw "no figure kept from 27 December; now $(& $words $is)" }
+                    $judged++
+                    $line = "AUTO CLEAR ${name}: then $(& $words $old); now $(& $words $is)"
+                    if ($old.tone -ne $is.tone) {
+                        $tones += $name
+                        if ($key -in 'menu', 'panel' -and $is.tone -eq $dockTone) { Write-Host "  $line; the dock's tone now, by itself (KD-448)" }
+                        else { Write-Wrong "$line; another tone than then" }
+                        continue
+                    }
+                    $grown = @('guard', 'help', 'covers', 'moves' | Where-Object { $old[$_] -ge 0 -and $is[$_] - $old[$_] -gt 2 })
+                    if ($grown.Count) { $more += $name; Write-Wrong "$line; more $($grown -join ', ') than 2 points" } else { Write-Host "  $line" }
+                } catch { Write-NotJudged "AUTO CLEAR ${name}: $_"; Send-Escape; Send-PointerAside }
+            }
+        } catch { Write-NotJudged "${on}: $_" }
+        finally { Close-Words; Reset-Dock; Write-Host '::endgroup::' }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "AUTO CLEAR FIGURES $($now | ConvertTo-Json -Compress -Depth 4)"
+    Write-Host "AUTO CLEAR: $judged of $of cells judged, more glass than on 27 December in $($more.Count)$(if ($more.Count) { ": $($more -join ', ')" }), another tone in $($tones.Count)$(if ($tones.Count) { ": $($tones -join ', ')" })"
+}
 function Write-Surfaces([string]$Name, [switch]$NoWidgets) {
     $texts = @(Get-DockLines)
     $widgets = @(if (-not $NoWidgets) { try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${Name}: $_" } })
@@ -5144,6 +5249,8 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($AutoClear) {
+        Test-AutoClear
     } elseif ($BellPresses) {
         Test-BellPresses
         Test-RunningRing
