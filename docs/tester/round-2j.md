@@ -2270,3 +2270,12 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **Still by the pure colour, passed to lane 4 with KD-537 and KD-539:** words that just reach 4.5 by their colour get no help at all, and a Light line between 5.2 and 5.5 gets no panel. Both come out at 3.7 to 4.5 on the screen.
 
 **11:39: KD-540, [#521](https://github.com/ZemichaelX/kaleodock-app/pull/521) at 35926173, read, no fault:** Edit dock's Undo while switched off has 85 % of its ink, not 55; 3.1 to 1 in the worst case by Windows' own readings. Goes in tonight if lane 4's last checks haven't begun. Not on Windows yet.
+
+**11:41: lane 3's five runs on the next PC build read, 60 more pictures opened** (52081514913 widgets in S, M, L; 52081527552 half light, half dark wallpaper and the other glasses; 52080011416 panels again; 52078843209 side docks; 52080702688 on tonight's test build).
+- **KD-542 (S3, before launch, lane 3): a minimised window comes up by itself when a widget's size is picked**, 8 of 8. The menu gives the keyboard back to the window that had it last, also a minimised one. Mend [#519](https://github.com/ZemichaelX/kaleodock-app/pull/519) 93d507ee read, no fault, for tonight. Line 119.
+- **KD-543 (S3, lane 4): the Island's moving bars, 1.1 to 1.4 to 1 with a tone picked against the wallpaper,** limit 3. The Island's crisp panel should end it; Windows decides tonight.
+- **KD-544 (S3, lane 4): widgets on Auto, words on switched-off buttons 1.9 to 2.4** (limit 3), a few small words 4.2 to 4.4 (limit 4.5).
+- **KD-545 (S4, lane 2), seen by me: the ring of the dock's timer tile is gone on Auto over a dark wallpaper,** only a speck beside 25:00.
+- **Side and top docks: 21 of 21 green, lowest 7.9.** Solid green in every tone; Prism and Frost green on Auto.
+- **Half light, half dark on Auto:** the Island's texts green; the dock's end 4.1 to 4.3 and the tray letter 2.4 (KD-533, KD-529, both mended for tonight); widgets 4.3 to 4.4, lane 4.
+- Not judged: the widgets, dock and Island over windows in Prism, Frost and Solid; tooltips, toasts, Settings, license window, setup.
