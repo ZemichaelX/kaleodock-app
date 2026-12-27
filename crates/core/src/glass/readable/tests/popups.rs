@@ -93,7 +93,15 @@ fn a_popup_keeps_its_bare_glass_where_all_of_it_reads() {
             let glass = GlassSettings::default();
             let look = popup_look(glass, &cells, false, popup, "desktop").look;
             let tone = Tone::from_dark(value < 128);
-            assert_eq!(look, TextLook { tone, guard: None }, "{popup} on {value}");
+            assert_eq!(
+                look,
+                TextLook {
+                    tone,
+                    guard: None,
+                    help: 0
+                },
+                "{popup} on {value}"
+            );
         }
     }
 }
@@ -104,6 +112,62 @@ fn a_popup_that_could_not_read_the_screen_is_guarded_in_the_windows_tone() {
         let look = popup_look(GlassSettings::default(), &[], apps_dark, "menu", "desktop").look;
         assert_eq!(look.tone, Tone::from_dark(apps_dark));
         assert!(look.guard >= Some(least_guard(look.tone)), "{look:?}");
+    }
+}
+
+/// A menu, the previews, a tooltip, a dragged icon and a panel open from the
+/// dock: one desk, one tone (KD-448).
+#[test]
+fn what_opens_from_the_dock_has_the_docks_tone_and_reads() {
+    const FROM_THE_DOCK: [&str; 5] = ["menu", "panel", "previews", "tooltip", "dragged icon"];
+    for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+        let auto = GlassSettings {
+            style,
+            tone: ToneChoice::Auto,
+        };
+        for dock in [Tone::Light, Tone::Dark] {
+            for one in (0..=255).step_by(15) {
+                for two in (one..=255).step_by(15) {
+                    for popup in FROM_THE_DOCK {
+                        let cells = [grey(one), grey(two)];
+                        let glass = auto.opened_from(dock);
+                        let PopupLook { look, worst } =
+                            popup_look(glass, &cells, !dock.is_dark(), popup, "desktop");
+                        assert_eq!(look.tone, dock, "{popup} {style:?} {one} {two}");
+                        assert!(
+                            worst >= TEXT_CONTRAST,
+                            "{popup} {one} {two} {look:?}: {worst}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// More glass, never the other tone, whatever Windows' own is.
+#[test]
+fn unread_it_has_the_docks_tone_and_more_glass() {
+    for dock in [Tone::Light, Tone::Dark] {
+        for apps_dark in [false, true] {
+            let glass = GlassSettings::default().opened_from(dock);
+            let look = popup_look(glass, &[], apps_dark, "menu", "desktop").look;
+            assert_eq!(look.tone, dock);
+            assert!(look.guard >= Some(least_guard(dock)), "{look:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tone_the_user_picked_stays_whatever_it_opens_from() {
+    for tone in [ToneChoice::Light, ToneChoice::Dark, ToneChoice::Windows] {
+        let glass = GlassSettings {
+            style: GlassStyle::Clear,
+            tone,
+        };
+        for dock in [Tone::Light, Tone::Dark] {
+            assert_eq!(glass.opened_from(dock), glass);
+        }
     }
 }
 
@@ -119,6 +183,39 @@ fn settings_read_over_anything() {
             ".kd-set[data-tone=\"dark\"]",
         ],
     );
+}
+
+/// Clear, Prism and Frost are the same window ([`settings_read_over_anything`]):
+/// only Solid is another, page/raised, whatever is behind it (KD-449).
+#[test]
+fn settings_read_in_every_style() {
+    let css = include_str!("../../../../../../src/settings/settings.css");
+    assert!(
+        !css.contains("data-glass"),
+        "a style of its own is judged too"
+    );
+    let tokens = include_str!("../../../../../../src/styles/tokens.css");
+    let mut raised = tokens.split("--kd-page-raised: #").skip(1).map(|after| {
+        let whole = u32::from_str_radix(&after[..6], 16).unwrap_or_default();
+        let [_, colour @ ..] = whole.to_be_bytes();
+        colour.map(f64::from)
+    });
+    let (light, dark) = (raised.next(), raised.next());
+    for (ground, is_dark) in [(light, false), (dark, true)] {
+        let ground = ground.unwrap_or([128.0; 3]);
+        assert_eq!(ground[0] < 128.0, is_dark, "{ground:?}");
+        for scene in SCENES {
+            for text in in_scene(scene, of_popup("settings")) {
+                let pair = if is_dark { text.dark } else { text.light };
+                let least = contrast(pair, ground);
+                assert!(
+                    least >= text.needs(TEXT_CONTRAST),
+                    "{scene} dark={is_dark}, mark {}: {least}",
+                    text.mark
+                );
+            }
+        }
+    }
 }
 
 /// Nor can the license window's, and what is behind it was black on the
@@ -173,6 +270,79 @@ fn reads_over_anything(name: &str, css: &str, rules: [&str; 2]) {
                         "{name} {tone:?} {percent}% on {value}, mark {}: {least}",
                         text.mark
                     );
+                }
+            }
+        }
+    }
+}
+
+/// How much of the contrast worked out test Windows showed at least, in an
+/// app's menu and in the language list (27 December, 125 %).
+const COMES_OUT: f64 = 0.88;
+
+#[test]
+fn a_popups_texts_read_as_the_screen_shows_them() {
+    for popup in ["menu", "panel", "previews", "switcher", "tooltip"] {
+        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+            for choice in TONES {
+                for value in (0..=255).step_by(5) {
+                    let glass = GlassSettings {
+                        style,
+                        tone: choice,
+                    };
+                    let cells = [grey(value)];
+                    let before = popup_look(glass, &cells, false, popup, "desktop").look;
+                    let look = popup_look_drawn(glass, &cells, false, popup, "desktop", 1.25).look;
+                    let case = format!("{popup} {glass:?} on {value}: {before:?}, {look:?}");
+                    assert_eq!(look.tone, before.tone, "{case}");
+                    assert!(look.guard >= before.guard, "{case}");
+                    for text in in_scene("desktop", of_popup(popup)) {
+                        let one = [text];
+                        let on = least_contrast(drawn(style, look), look.tone, [value; 3], &one);
+                        let at_best =
+                            least_contrast(guard_at(look.tone, 100), look.tone, [value; 3], &one);
+                        assert!(
+                            text.mark || on * COMES_OUT >= TEXT_CONTRAST || at_best < 5.2,
+                            "{case}: {on:.2}, {at_best:.2} at best"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Only against the dock's tone does a popup get more glass than it had when
+/// it picked its own (KD-448), and never more than so much.
+#[test]
+fn it_has_no_more_glass_where_its_own_tone_was_the_docks() {
+    const MOST: [(&str, u8); 4] = [
+        ("menu", 74),
+        ("panel", 93),
+        ("previews", 69),
+        ("tooltip", 73),
+    ];
+    for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+        let auto = GlassSettings {
+            style,
+            tone: ToneChoice::Auto,
+        };
+        for dock in [Tone::Light, Tone::Dark] {
+            for (popup, most) in MOST {
+                let look = |glass: GlassSettings, cells: &[Linear], drawn: f64| {
+                    popup_look_drawn(glass, cells, dock.is_dark(), popup, "desktop", drawn).look
+                };
+                for one in 0..=255_u8 {
+                    for cells in [vec![grey(one)], vec![grey(one), grey(255 - one)]] {
+                        for drawn in [1.0, 1.25] {
+                            let own = look(auto, &cells, drawn);
+                            let new = look(auto.opened_from(dock), &cells, drawn);
+                            assert!(new.guard <= Some(most), "{popup} {one}: {new:?}");
+                            if own.tone == dock {
+                                assert_eq!(own, new, "{popup} {style:?} on {one}");
+                            }
+                        }
+                    }
                 }
             }
         }

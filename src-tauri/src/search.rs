@@ -11,11 +11,13 @@
 //! are found. Each read is logged (`search: index apps=N ms=M`). The list
 //! stays in memory between opens; icons are loaded only for the rows on
 //! screen and let go when search closes. While search is closed nothing
-//! here runs: no thread, no timer.
+//! here runs: no thread, no timer. The one exception comes once, a few
+//! seconds after the start ([`read_ahead`]): the list is read, and Windows
+//! is asked for the icons Edit dock shows first, quietly (KD-515).
 //!
 //! Window titles are matched but never logged.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -23,17 +25,24 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::to_px;
+use kaleo_core::apps::PinnedApp;
 use kaleo_core::calc::{self, Marks};
-use kaleo_core::search::{Named, best, fold, rank};
+use kaleo_core::edit::Listed;
+use kaleo_core::search::{Named, ask_ahead, best, fold, in_parts, rank};
 use kaleo_core::taskband::is_packaged_aumid;
-use kaleo_core::win::apps::{ClickInput, shell};
+use kaleo_core::win::apps::{ClickInput, PutIn, shell};
+use kaleo_core::win::monitor::primary_monitor;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
+use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetThreadTimes, SetThreadPriority, THREAD_PRIORITY_LOWEST,
+};
 
 use crate::ipc::{
-    APPS, AppIcon, DockAppInfo, SearchApp, SearchCalc, SearchChoice, SearchIconsAdded,
+    APPS, AppIcon, DockAppInfo, ICONS, SearchApp, SearchCalc, SearchChoice, SearchIconsAdded,
     SearchIndexChanged, SearchResults, SearchWindowHit,
 };
 
@@ -50,6 +59,13 @@ const QUICK_READ: Duration = Duration::from_millis(50);
 const STALE_AFTER: Duration = Duration::from_mins(10);
 /// Icons are loaded at the size the details show them (Figma 689:65104).
 const ICON_DIP: f64 = 48.0;
+/// How long icons that are read wait for the next ones: where Windows takes
+/// long for each, they come as they are ready (KD-515).
+const ICONS_EVERY: Duration = Duration::from_millis(60);
+/// The start is over by then, also a PC's first one.
+const AHEAD_AFTER: Duration = Duration::from_secs(6);
+/// Edit dock shows 28 apps at first and asks for some rows more.
+const AHEAD: usize = 60;
 const DOCK_ID: &str = "dock:";
 const START_ID: &str = "start:";
 
@@ -119,6 +135,105 @@ static READING: Mutex<bool> = Mutex::new(false);
 /// From now on search can tell the UI what it found.
 pub fn attach(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    let spawned = std::thread::Builder::new()
+        .name("search-ahead".into())
+        .spawn(|| {
+            std::thread::sleep(AHEAD_AFTER);
+            read_ahead();
+        });
+    if let Err(err) = spawned {
+        debug!(%err, "search: nothing is read ahead");
+    }
+}
+
+/// On a PC where no program has asked for them Windows makes each icon when
+/// it is first asked for, and Edit dock's first opening showed letters for
+/// seconds (KD-515). So it is asked for them before, below everything else
+/// on the PC. Windows keeps them; here only the list stays, as after any
+/// opening. A panel that is open asks for its own.
+fn read_ahead() {
+    // SAFETY: this thread's first COM call; undone below before it ends.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let started = Instant::now();
+    if begins_reading() {
+        read();
+    }
+    // Only now: a panel that opens meanwhile waits for the list.
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: changes only the calling thread's own priority.
+    let _ = unsafe { SetThreadPriority(this, THREAD_PRIORITY_LOWEST) };
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let drawn: HashSet<String> = ICONS
+        .lock()
+        .map(|icons| icons.iter().map(|icon| icon.key.clone()).collect())
+        .unwrap_or_default();
+    if let Some(index) = index {
+        let of_dock: HashSet<usize> = drawn
+            .iter()
+            .filter_map(|key| index.by_dock.get(key).copied())
+            .collect();
+        let mut apps: Vec<_> = index.apps.iter().enumerate().collect();
+        apps.retain(|(at, _)| !of_dock.contains(at));
+        apps.sort_by(|(_, a), (_, b)| a.folded.cmp(&b.folded));
+        let scale = primary_monitor().map_or(1.0, |(_, scale)| scale);
+        let px = icon_px(scale);
+        let asked = ask_ahead(apps.into_iter().take(AHEAD), |(_, app)| {
+            if OPEN.lock().is_ok_and(|open| open.is_some()) {
+                return None;
+            }
+            let asked = Instant::now();
+            let _ = shell::icon_png(&[format!("shell:AppsFolder\\{}", app.app_id)], px);
+            Some(asked.elapsed())
+        });
+        let ms = started.elapsed().as_millis();
+        let cpu_ms = cpu_of_this_thread().map(|cpu| cpu.as_millis());
+        info!(
+            asked,
+            ms, cpu_ms, "search: Windows has the first icons ready"
+        );
+    }
+    if com {
+        // SAFETY: matches the CoInitializeEx above, on the same thread.
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// The processor time this thread has had: what [`read_ahead`] costs.
+fn cpu_of_this_thread() -> Option<Duration> {
+    let [mut made, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: four valid places to write to, and a handle that may be asked.
+    unsafe {
+        GetThreadTimes(
+            this,
+            &raw mut made,
+            &raw mut ended,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .ok()?;
+    let hundreds_of_ns =
+        |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    Some(Duration::from_nanos(
+        (hundreds_of_ns(kernel) + hundreds_of_ns(user)) * 100,
+    ))
+}
+
+fn icon_px(scale: f64) -> u32 {
+    u32::try_from(to_px(ICON_DIP, scale)).unwrap_or(48)
+}
+
+/// Whether the list is this thread's to read: nobody has or is about to.
+fn begins_reading() -> bool {
+    if INDEX.lock().is_ok_and(|index| index.is_some()) {
+        return false;
+    }
+    READING
+        .lock()
+        .is_ok_and(|mut reading| !std::mem::replace(&mut *reading, true))
 }
 
 /// Search is opening, `room` DIP tall at most: its thread starts, and the
@@ -246,6 +361,7 @@ fn read() {
     {
         warn!(%err, "search: the UI was not told");
     }
+    crate::edit::changed();
 }
 
 fn index_of(found: Vec<shell::StartApp>, read_in: Duration) -> Index {
@@ -425,6 +541,100 @@ pub fn query(query: &str, all: bool) -> SearchResults {
     }
 }
 
+/// Every app that can be in the dock, for Edit dock: those the dock shows,
+/// `known` ones that were in it, and the Start menu's; one may be named
+/// more than once, the surest first. `false` while the Start menu's list
+/// is still being read. An app has one ID in the dock and out of it.
+pub fn listed(known: &[PinnedApp]) -> (Vec<Listed>, bool) {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let index = index.as_deref();
+    let dock = APPS.lock().map(|apps| apps.clone()).unwrap_or_default();
+    let drawn: HashSet<String> = ICONS
+        .lock()
+        .map(|icons| icons.iter().map(|icon| icon.key.clone()).collect())
+        .unwrap_or_default();
+    let of_dock = |key: String, name: String, pinned| {
+        let id = id_in(index, &key);
+        Listed {
+            folded: fold(&name),
+            name,
+            icon: if drawn.contains(&key) {
+                key
+            } else {
+                id.clone()
+            },
+            id,
+            pinned,
+        }
+    };
+    let shown = dock
+        .into_iter()
+        .map(|app| of_dock(app.key, app.name, app.pinned));
+    let known = known
+        .iter()
+        .map(|app| of_dock(app.identity.key(), app.name.clone(), false));
+    let start = index.into_iter().flat_map(|index| &index.apps).map(|app| {
+        let id = format!("{START_ID}{}", app.app_id);
+        Listed {
+            icon: id.clone(),
+            id,
+            name: app.name.clone(),
+            folded: app.folded.clone(),
+            pinned: false,
+        }
+    });
+    (shown.chain(known).chain(start).collect(), index.is_some())
+}
+
+/// The ID [`listed`] has for the dock's app with this key.
+pub fn id_of(key: &str) -> String {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    id_in(index.as_deref(), key)
+}
+
+fn id_in(index: Option<&Index>, key: &str) -> String {
+    index
+        .and_then(|index| index.apps.get(*index.by_dock.get(key)?))
+        .map_or_else(
+            || format!("{DOCK_ID}{key}"),
+            |app| format!("{START_ID}{}", app.app_id),
+        )
+}
+
+/// What to pin for the app with this ID of [`listed`]'s: the one the dock
+/// shows, one that was in it, or the Start menu's.
+pub fn to_put_in(id: &str, known: &[PinnedApp]) -> Option<PutIn> {
+    let index = INDEX.lock().ok().and_then(|index| index.clone());
+    let index = index.as_deref();
+    let shown = APPS.lock().ok().and_then(|apps| {
+        let app = apps.iter().find(|app| id_in(index, &app.key) == id)?;
+        Some(PutIn::Shown(app.key.clone()))
+    });
+    let was_in = || {
+        let app = known
+            .iter()
+            .find(|app| id_in(index, &app.identity.key()) == id)?;
+        Some(PutIn::Listed(app.clone()))
+    };
+    let start = || {
+        let app_id = id.strip_prefix(START_ID)?;
+        let app = index?.apps.iter().find(|app| app.app_id == app_id)?;
+        Some(PutIn::Listed(PinnedApp::listed(
+            app.name.clone(),
+            app.app_id.clone(),
+            app.exe.clone(),
+        )))
+    };
+    shown.or_else(was_in).or_else(start)
+}
+
+/// An icon [`icons`] has loaded.
+pub fn icon(key: &str) -> Option<String> {
+    let open = OPEN.lock().ok()?;
+    let icon = open.as_ref()?.icons.get(key)?;
+    (!icon.is_empty()).then(|| icon.clone())
+}
+
 /// Icons for the results on screen: the Start menu's apps' icons load on
 /// the search thread (the dock's apps have theirs already).
 pub fn icons(keys: Vec<String>) {
@@ -453,32 +663,34 @@ pub fn icons(keys: Vec<String>) {
         for key in &wanted {
             open.icons.insert(key.clone(), String::new());
         }
-        let px = u32::try_from(to_px(ICON_DIP, open.scale)).unwrap_or(48);
+        let px = icon_px(open.scale);
         let _ = open.jobs.send(Job::Icons(wanted, px));
     }
 }
 
 fn load_icons(keys: Vec<String>, px: u32) {
-    let loaded: Vec<AppIcon> = keys
-        .into_iter()
-        .filter_map(|key| {
-            let app_id = key.strip_prefix(START_ID)?;
-            let png = shell::icon_png(&[format!("shell:AppsFolder\\{app_id}")], px)?;
-            let url = format!("data:image/png;base64,{}", crate::apps::base64(&png));
-            Some(AppIcon { key, url })
-        })
-        .collect();
-    if loaded.is_empty() {
-        return;
-    }
-    if let Ok(mut open) = OPEN.lock()
-        && let Some(open) = open.as_mut()
-    {
-        for icon in &loaded {
-            open.icons.insert(icon.key.clone(), icon.url.clone());
+    let started = Instant::now();
+    let asked = keys.len();
+    let mut first_ms = None;
+    let read = |key: String| {
+        let app_id = key.strip_prefix(START_ID)?;
+        let png = shell::icon_png(&[format!("shell:AppsFolder\\{app_id}")], px)?;
+        let url = format!("data:image/png;base64,{}", crate::apps::base64(&png));
+        Some(AppIcon { key, url })
+    };
+    in_parts(keys, ICONS_EVERY, read, |loaded| {
+        first_ms.get_or_insert_with(|| started.elapsed().as_millis());
+        if let Ok(mut open) = OPEN.lock()
+            && let Some(open) = open.as_mut()
+        {
+            for icon in &loaded {
+                open.icons.insert(icon.key.clone(), icon.url.clone());
+            }
         }
-    }
-    tell_icons(loaded);
+        tell_icons(loaded);
+    });
+    let ms = started.elapsed().as_millis();
+    debug!(asked, first_ms, ms, "search: icons read");
 }
 
 fn tell_icons(icons: Vec<AppIcon>) {
@@ -580,11 +792,7 @@ fn pin(id: &str, on: bool) {
             return;
         };
         ASK_AGAIN.store(true, Ordering::SeqCst);
-        crate::apps::pin_listed(kaleo_core::apps::PinnedApp::listed(
-            name,
-            app_id.to_owned(),
-            exe,
-        ));
+        crate::apps::pin_listed(PinnedApp::listed(name, app_id.to_owned(), exe));
     }
 }
 

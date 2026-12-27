@@ -50,6 +50,8 @@ const track: NowPlayingView = {
   positionMs: 71_000,
   durationMs: 214_000,
   sampledMs: 0,
+  song: 1,
+  changing: false,
 };
 
 function weatherNow(): WeatherView {
@@ -88,7 +90,7 @@ function layout(dock: number[]): WidgetsView {
     dock,
     held: [],
     waiting: [],
-    away: [],
+    away: [], takenOut: [],
     forget: true,
   };
 }
@@ -179,6 +181,15 @@ describe("dock widget tiles", () => {
     expect(pinned({ ...view, waiting }).map((widget) => widget.id)).toEqual([3, 12, 1]);
   });
 
+  it("has the tile of a widget that is only in the dock", () => {
+    const view = layout([3, 12, 1]);
+    const away: WidgetsView["away"] = [
+      { id: 12, kind: "timer", size: "M" },
+      { id: 13, kind: "timer", size: "M" },
+    ];
+    expect(pinned({ ...view, away }).map((widget) => widget.id)).toEqual([3, 12, 1]);
+  });
+
   it("writes timers as the dock shows them", () => {
     expect(dockClock(1_104_000)).toBe("18:24");
     expect(dockClock(221_400)).toBe("03:41");
@@ -258,6 +269,14 @@ describe("dock widget tiles", () => {
     expect(getByText("Mara Ilse")).toBeTruthy();
     fireEvent.click(getByRole("button", { name: "Pause" }));
     expect(core.nowPlaying.press).toHaveBeenCalledWith("playPause");
+  });
+
+  it("Now playing: while the next song comes the old one steps back, cover and words (KD-420)", async () => {
+    const { core } = fakeCore([4]);
+    core.nowPlaying.read.mockResolvedValue({ ...track, changing: true });
+    const { container } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(container.querySelector(".dock-w-art + .dock-w-track[data-changing] .dock-w-title")?.textContent).toBe("Low Tide Study");
   });
 
   it("Focus timer and Stopwatch start and pause from the tile, in the widget's own storage", async () => {

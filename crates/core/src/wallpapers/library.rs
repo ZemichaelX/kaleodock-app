@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::Scene;
+use super::copies::unsized_name;
 
 /// Empty in this public repository: a build with the owner's pack gets the
 /// pack's own list and files (docs/wallpapers.md). The tests have a list and
@@ -134,9 +135,20 @@ impl Wallpaper {
     /// Better the other shape than none.
     #[must_use]
     pub fn on_disk(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
+        self.found(installed, downloaded, shape)
+            .map(|(_, path)| path)
+    }
+
+    /// As [`Self::on_disk`], and which of its files that is.
+    pub(super) fn found(
+        &self,
+        installed: &Path,
+        downloaded: &Path,
+        shape: Shape,
+    ) -> Option<(&File, PathBuf)> {
         [shape, shape.other()]
             .into_iter()
-            .find_map(|shape| self.cut(installed, downloaded, shape))
+            .find_map(|shape| Some((self.file(shape), self.cut(installed, downloaded, shape)?)))
     }
 
     /// As [`Self::on_disk`], but in this shape and no other.
@@ -146,12 +158,19 @@ impl Wallpaper {
         file.within(installed).or_else(|| file.within(downloaded))
     }
 
-    /// Whether `path` has the name of one of its files, in either shape.
+    /// Whether `path` has the name of one of its files, in either shape, or
+    /// of a copy of one in another size ([`super::copies`]).
     #[must_use]
     pub fn is_named(&self, path: &Path) -> bool {
-        [Shape::Wide, Shape::Ultrawide]
-            .into_iter()
-            .any(|shape| path.file_name() == Some(self.file(shape).file.as_ref()))
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        [Shape::Wide, Shape::Ultrawide].into_iter().any(|shape| {
+            let file = &self.file(shape).file;
+            name == file
+                || path.extension() == Some("jpg".as_ref())
+                    && unsized_name(name) == unsized_name(file)
+        })
     }
 
     /// The file name of its small picture, which the installer brings.
@@ -388,6 +407,21 @@ mod tests {
             one.on_disk(&installed(), dir.path(), Shape::Ultrawide),
             found(Shape::Wide)
         );
+    }
+
+    #[test]
+    fn a_copy_in_another_size_still_has_its_name() {
+        let library = test::library();
+        let own = |scene| library.own(scene).unwrap();
+        let file = &own(Scene::Focus).file(Shape::Wide).file;
+        let copy = format!("{}-640x360.jpg", unsized_name(file));
+        for name in [file, &copy] {
+            let path = Path::new("somewhere").join(name);
+            assert!(own(Scene::Focus).is_named(&path), "{name}");
+            assert!(!own(Scene::Night).is_named(&path), "{name}");
+        }
+        assert!(!own(Scene::Focus).is_named(Path::new("mine-640x360.jpg")));
+        assert!(!own(Scene::Focus).is_named(Path::new(&copy.replace(".jpg", ".png"))));
     }
 
     #[test]
