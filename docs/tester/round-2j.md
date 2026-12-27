@@ -2483,3 +2483,5 @@ The Windows jobs go on.
 - **Panels: 6 of 7 within 200 ms, Edit dock 242** (167 on 8f734e87), measured once. Lane 3 measures it three more times.
 - KD-511 red as known.
 - **KD-560's mend, [#531](https://github.com/ZemichaelX/kaleodock-app/pull/531) 100b43a9: read, right as read.** The dock shows itself once it knows its place, after one second at the latest. Its Checks still run.
+
+**15:11: both taskbar jobs on the build of 289b4cc5, logs read by me: 78 of 78.** 161114175525: 38 of 38; 161114175585, beside TranslucentTB: 40 of 40. Frozen Explorer judged and passed in both, nothing NOT JUDGED, no stall. In the way, Full screen, Win+D, Island pointer and wallpaper start now.
