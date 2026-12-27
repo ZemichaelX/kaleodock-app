@@ -1389,6 +1389,50 @@ function Test-NameAfterWindow([string]$Tone) {
 # picked for what lay there before, so it closes (KD-488). For how long is it
 # still there, and if it stays, does it read? The dock never hides here, and
 # the window is not in full size, or it would end above the dock.
+# KD-566: for how long the dock's texts can't be read when a window of the
+# other tone comes behind it: from the first picture that has the page as it
+# stays, to the first one in which each of them reads. No limit yet, so it is
+# told and not judged (KD Tester, 2026-12-27). $From: the film's first line on
+# the screen; $Dark: the page is dark, so the letters end up light.
+function Write-TurnTime([string]$Name, [object[]]$Shots, [int]$From, [int]$Wide, [int]$High, [bool]$Dark) {
+    $signs = @(Get-DockTexts | Where-Object { $_.Name -in 'search', 'song', 'network', 'time' } | ForEach-Object {
+            [pscustomobject]@{ Name = $_.Name; Limit = $_.Limit; Box = @{ Left = [int]($_.Part.Left / 2); Right = [int]($_.Part.Right / 2); Top = [int](($_.Part.Top - $From) / 2); Bottom = [int](($_.Part.Bottom - $From) / 2) } }
+        })
+    $dock = Get-Dock
+    [void][KaleoCi.Native]::ShowWindow($dock, 0)
+    $film = $null
+    try {
+        Start-Sleep -Milliseconds 500
+        $film = [KaleoCi.Film+Camera]::new(0, $From, 2 * $Wide, 2 * $High, 'none', 'Kaleo Dock')
+        Start-Sleep -Milliseconds 300
+        $away = @($film.Cut() | Where-Object Pixels)[0].Pixels
+    } finally {
+        if ($film) { $film.Dispose() }
+        [void][KaleoCi.Native]::ShowWindow($dock, 8)
+        Start-Sleep -Milliseconds 300
+    }
+    # Right of the name, over the dock.
+    $page = @{ Left = [int]($Wide / 2); Right = $Wide - 20; Top = 0; Bottom = [Math]::Max(6, [int](((Get-DockGlassRect).Top - $From) / 2) - 4) }
+    $last = Get-Cut $away $Wide $page
+    $came = $null
+    $said = @()
+    foreach ($shot in $Shots) {
+        if (-not $came) {
+            if ([KaleoCi.Bars]::Unlike((Get-Cut $shot.Pixels $Wide $page), $last) -ge 8) { continue }
+            $came = [int]$shot.At
+        }
+        $not = @($signs | Where-Object {
+                $is = [KaleoCi.Bars]::Own((Get-Cut $shot.Pixels $Wide $_.Box), (Get-Cut $away $Wide $_.Box), $_.Box.Right - $_.Box.Left, $_.Box.Bottom - $_.Box.Top, $Dark)
+                $is[0] -lt 1 -or $is[0] -gt $InkMost -or $is[1] -lt $_.Limit
+            } | ForEach-Object Name)
+        if (-not $not.Count) {
+            Write-Host "  TURNS ${Name}: the dock's texts read $([int]$shot.At - $came) ms after the page was there (no limit yet, KD-566)$(if ($said.Count) { "; $($said -join '; ')" })"
+            return
+        }
+        $said += "$([int]$shot.At - $came): not $($not -join ', ')"
+    }
+    Write-Host "  TURNS ${Name}: $(if ($came) { "its texts never read in this film: $($said -join '; ')" } else { 'no picture has the page as it stays' }) (no limit yet, KD-566)"
+}
 function Test-NameCloses {
     $title = 'Kaleo Dock tooltip'
     $shown = { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) }
@@ -1449,6 +1493,8 @@ function Test-NameCloses {
                     $its = @($shots | Select-Object -Last 14 | ForEach-Object { [pscustomobject]@{ Ms = [int]$_.At; Pixels = $_.Pixels } })
                     if ($its.Count) { Save-Film $its $film.Width $film.Height "$name-film" }
                     $line = "NAME CLOSES ${name}: $(if ($closed -ge 0) { "gone $closed ms after the window came" } else { 'still there after 4 s' }) (at most 1500, KD-507)$(if (-not $front) { '; the window did not take the front' })"
+                    # Told only, so a fault of it doesn't take the name's word.
+                    try { Write-TurnTime $name $shots $from $film.Width $film.Height ($plan.Page.Name -eq 'dark') } catch { Write-Host "  TURNS ${name}: not measured: $_ (KD-566)" }
                     if ($closed -ge 0 -and $closed -le 1500) { Write-Host "  $line" }
                     else {
                         Write-Wrong $line
