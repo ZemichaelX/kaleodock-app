@@ -2648,3 +2648,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **17:19: KD-572's mend read** (lane 2, b7b34a1b0a98ad18b2e278d3af2f7de7cdfa2276, one commit on 573a1fc1). Right as read, not run on Windows. While Kaleo starts the dock waits until its look and its place are known; the 4 s are only the end for one that never comes, and Windows' taskbar is there until the dock has drawn. Icons keep their one second, and so does a page that loads again later. Its test is red without the mend (lane 2). What it could make worse: on a slow PC the dock can come up to 3 s later than before. For tonight's build once its own Checks (52121725555) are through.
 
 **17:21: site PR 56 has the owner's yes** (core chat, 17:21). The core chat put Privacy's date on it (5fbee94840ddb2dafc4a78bd794b2d283b355551) and merges it once its checks are green. Compared by me with 507e2c85, the head I passed: one commit, one line, the date. The Site Builder holds still until it is live, then brings KD-503/505 up to the new main.
+
+**17:22: the second start check of the second build, on a fresh machine** (52120526040, job 161164110023; log read, films and the Island in all pictures opened by me).
+- 5 of 5 starts sound, tones 4 of 4, texts there with the first pixel in 6 of 6 starts, icons 6 of 6, panels 46 to 172 ms with Edit dock at 172. Its one red is KD-511 (known, look only); the widgets' part of that case NOT JUDGED with it.
+- KD-571 and KD-572 not seen: the Island reads in every picture. The dock came after 1.1 to 2.0 s, against 2.0 to 3.1 on the slow machine. So both belong to slow machines, and slow PCs exist: both mends stay in tonight's build.
+- KD-388: the Do Not Disturb helper's reading took 4.8 and 8.7 s again (watch).
