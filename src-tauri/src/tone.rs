@@ -846,10 +846,11 @@ pub enum OpensFrom {
     /// The dock: its menus, the previews, the tooltip, an icon dragged off
     /// it and the panels.
     Dock,
-    /// The desktop, whose tone its widgets have: a widget's menu.
+    /// The desktop, whose tone its widgets have: a widget's menu, and
+    /// Alt+Tab, which came Light over a dark picture's bright rim (KD-568).
     Desk,
-    /// Nothing Kaleo shows: a toast, Alt+Tab. It picks its own tone from what
-    /// is behind it.
+    /// Nothing Kaleo shows: a toast. It picks its own tone from what is
+    /// behind it.
     Itself,
 }
 
@@ -956,4 +957,25 @@ pub fn take(rect: Rect, what: &'static str, seen: Seen) -> GlassLook {
     let look = crate::popup_blur::look(what, look);
     crate::popup_blur::behind(what, rect, cell, cells, look);
     look
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kaleo's own moon, dark with a bright rim through it, and a window that
+    /// is all light: on a Dark desk Alt+Tab is Dark over both (KD-568).
+    #[test]
+    fn alt_tab_on_auto_has_the_desks_tone_whatever_is_behind_it() {
+        CURRENT.store(code(Tone::Dark), Ordering::SeqCst);
+        let moon = std::iter::repeat_n([9, 18, 42], 19).chain([[255, 214, 140]]);
+        let window = std::iter::repeat_n([250; 3], 20);
+        for cells in [moon.collect::<Vec<[u8; 3]>>(), window.collect()] {
+            let cells: Vec<Linear> = cells.into_iter().map(Linear::from_rgb).collect();
+            let look = |from| pick(1.0, cells.clone(), ("switcher", from), Instant::now()).look;
+            assert!(look(crate::switcher::FROM).dark);
+            // One with a tone of its own turns there, or this says nothing.
+            assert!(!look(OpensFrom::Itself).dark);
+        }
+    }
 }

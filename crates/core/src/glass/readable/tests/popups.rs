@@ -145,6 +145,66 @@ fn what_opens_from_the_dock_has_the_docks_tone_and_reads() {
     }
 }
 
+/// Alt+Tab's look in Auto on a desk with the tone `desk`.
+fn alt_tab(desk: Tone, cells: &[Linear]) -> PopupLook {
+    let auto = GlassSettings::default();
+    assert_eq!(auto.tone, ToneChoice::Auto);
+    let glass = auto.opened_from(desk);
+    popup_look(glass, cells, !desk.is_dark(), "switcher", "desktop")
+}
+
+/// Kaleo's own moon: a night sky with a bright rim through it. By what is
+/// behind it alone the card came Light, with the dock, the Island and the
+/// widgets Dark round it (KD-568).
+#[test]
+fn alt_tab_over_a_dark_picture_with_a_bright_rim_is_dark_as_the_desk_is() {
+    let moon: Vec<Linear> = std::iter::repeat_n([9, 18, 42], 19)
+        .chain([[255, 214, 140]])
+        .map(Linear::from_rgb)
+        .collect();
+    // The picture is one that turns a card with a tone of its own, or the
+    // rest says nothing.
+    let own = popup_look(GlassSettings::default(), &moon, true, "switcher", "desktop");
+    assert_eq!(own.look.tone, Tone::Light, "{own:?}");
+    let PopupLook { look, worst } = alt_tab(Tone::Dark, &moon);
+    assert_eq!(look.tone, Tone::Dark, "{look:?}");
+    assert!(worst >= TEXT_CONTRAST, "{look:?}: {worst}");
+}
+
+/// A window behind it doesn't turn it either: more glass, as much as its
+/// texts take.
+#[test]
+fn alt_tab_over_a_window_of_the_other_tone_keeps_the_desks_and_reads() {
+    for (desk, window) in [(Tone::Light, 24), (Tone::Dark, 250)] {
+        let PopupLook { look, worst } = alt_tab(desk, &[grey(window)]);
+        assert_eq!(look.tone, desk, "{look:?}");
+        assert!(look.guard.is_some(), "{look:?}");
+        assert!(worst >= TEXT_CONTRAST, "{look:?}: {worst}");
+    }
+}
+
+/// Over a plain wallpaper it looks as it does with a tone of its own. Only
+/// on a mid grey the two may pick another tone, and there it has the least
+/// glass/guard there is.
+#[test]
+fn alt_tab_over_a_plain_wallpaper_has_no_more_glass_than_by_itself() {
+    let auto = GlassSettings::default();
+    for value in 0..=255 {
+        for apps_dark in [false, true] {
+            let cells = [grey(value)];
+            let desk = crate::tone::pick(Some(cells[0]), apps_dark).0;
+            let look = |glass| popup_look(glass, &cells, apps_dark, "switcher", "desktop").look;
+            let (own, of_the_desk) = (look(auto), look(auto.opened_from(desk)));
+            if own.tone == desk {
+                assert_eq!(of_the_desk, own, "{value} {apps_dark}");
+            } else {
+                assert!((115..=136).contains(&value), "{value} {apps_dark}");
+                assert_eq!(of_the_desk.guard, Some(least_guard(desk)), "{value}");
+            }
+        }
+    }
+}
+
 /// More glass, never the other tone, whatever Windows' own is.
 #[test]
 fn unread_it_has_the_docks_tone_and_more_glass() {
