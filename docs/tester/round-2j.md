@@ -2288,3 +2288,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - lane-4/build-28 at 3b3c65b2 checked: 3830225f, #519 and #521 are in, nothing else. Lane 2 tests both mends on top.
 
 **11:57: head for the first build of the 28th, 4820fd8cf1b61f047b160358a56566e55271f91b, checked:** 3b3c65b2 plus #522 and #523, only tone.rs by hand and right, lane 2's full check green. I asked the App Builder to start its Windows build now and not at 18:00. A test build, offered to nobody. KD-532, KD-537, KD-544 and KD-448 go in the next one.
+
+**12:00:** its Windows build is running, run [52084858922](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52084858922), 8f734e87 = 4820fd8c + ci.yml only. Installer in about 50 minutes, then the taskbar jobs and the desktop checks.
