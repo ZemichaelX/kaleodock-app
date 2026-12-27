@@ -3,7 +3,8 @@
 # A sign's shape comes from a picture in which nothing lies behind it, since
 # a name behind can have the very same colour. Then, in each picture: the
 # sign's contrast to what is right beside its strokes at its worst quarter
-# (limit 3), and how much stands out behind it (limit 1.3).
+# (limit 3; the language is a letter, so 4.5), and how much stands out behind
+# it (limit 1.3).
 import sys, glob, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from measure import *

@@ -47,7 +47,7 @@ What counts, measured from the screenshot:
 - Over a picture the patch (60 %) comes only where the text or sign would fall under its limit without it. A yellow folder behind a sign in Light: a patch there is red. A yellow folder in Dark, a black picture in Light, a pale one in Dark: no patch there is red.
 - No patch where nothing lies behind.
 - A name's lower line is covered down to the glass, never cut through the middle of its letters. Its two ends left and right may stay.
-- Measured are the signs without a tile: search, arrow, language, network, sound, bell.
+- Measured are the signs without a tile: search, arrow, network, sound, bell. The language is a letter, so it needs 4.5.
 - Start's logo is on the list over a name and over a window with words: what lies behind it may stand out by 1.3 at most. Its own 3 to 1 isn't measured, as it has its own colours. Over an icon's picture it gets no patch and isn't measured.
 - The app icons are left out everywhere.
 
