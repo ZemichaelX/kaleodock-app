@@ -29,6 +29,8 @@
 # And one window that is not full screen though it reaches every edge: a
 # maximised one with a resize frame and no title bar, with the dock hidden
 # automatically. The dock takes no notice of it and comes in at the edge.
+# Nor of one under a clear overlay that is only as big as the screen
+# (KD-469), while one that ends exactly at the edges there has the screen.
 #
 # -Expect caught runs the test build with the fault put back
 # (fullscreen-ignored: the dock takes no notice of a full-screen app) and
@@ -256,8 +258,8 @@ function Get-TilePoints([string]$Edge) {
 function Start-Full([string]$Kind) {
     $pwsh = (Get-Process -Id $PID).Path
     switch ($Kind) {
-        { $_ -in 'borderless', 'topmost', 'frame' } {
-            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } default { 'opaque' } }
+        { $_ -in 'borderless', 'topmost', 'frame', 'sized', 'framed' } {
+            $look = switch ($Kind) { 'topmost' { 'topmost' } { $_ -in 'frame', 'sized', 'framed' } { $_ } default { 'opaque' } }
             $process = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', $look
             $script:made = [IntPtr]::Zero
             Wait-Until -TimeoutMs 30000 -What "the $Kind window" -Condition {
@@ -512,6 +514,71 @@ function Test-Frame {
         Send-PointerTo 100 60
     }
     Start-Sleep -Milliseconds 800
+}
+
+# KD-469, the owner's PC: Snipping Tool with a video was as big as the
+# screen without being maximised, and under a clear overlay the dock took it
+# for a full-screen app: it couldn't be brought out. $Has: the window ends
+# exactly at the edges, as a full-screen app that keeps the style of a
+# window does, so it has the screen and the dock stays away.
+function Test-Sized([string]$Kind, [bool]$Has) {
+    $what = if ($Has) { 'a framed window that ends exactly at the edges, under a clear overlay' } else { 'an ordinary window as big as the screen, under a clear overlay' }
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $dock = Get-DockHwnd
+    $tile = Get-TilePoints 'bottom'
+    $in = { (Get-WindowAtPoint $tile.X $tile.Y) -eq $dock }
+    Send-PointerTo 100 60
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { -not (& $in) } | Out-Null
+    } catch {
+        Skip-Case $what "The dock did not hide by itself, so the edge can't be tried: $_"
+        return
+    }
+    Start-Overlay
+    if ($null -eq $script:overlay) { Skip-Case $what "The overlay's window did not come up ($script:overlayWhy)."; return }
+    $full = $null
+    try {
+        Start-Sleep -Milliseconds 1500
+        $from = Get-LogLength
+        $full = Start-Full $Kind
+        Start-Sleep -Milliseconds 2000
+        $style = [KaleoCi.Full]::StyleOf($full.Hwnd)
+        $box = Get-WindowRect $full.Hwnd
+        $zoomed = [KaleoCi.Full]::IsZoomed($full.Hwnd)
+        Note ("  the window: style 0x{0:x8}, maximised {1}, at {2},{3}-{4},{5} on a {6} x {7} screen" -f $style, $zoomed, $box.Left, $box.Top, $box.Right, $box.Bottom, $w, $h)
+        Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState())"
+        $exact = $box.Left -eq 0 -and $box.Top -eq 0 -and $box.Right -eq $w -and $box.Bottom -eq $h
+        $over = $box.Left -lt 0 -and $box.Top -eq 0 -and $box.Right -gt $w -and $box.Bottom -gt $h
+        # What of it can be seen reaches every edge, or it was never at issue.
+        $frame = Get-FrameBounds $full.Hwnd
+        $reaches = $frame.Left -le 2 -and $frame.Top -le 2 -and $frame.Right -ge $w - 2 -and $frame.Bottom -ge $h - 2
+        Note "  what can be seen of it: $($frame.Left),$($frame.Top)-$($frame.Right),$($frame.Bottom)"
+        $staged = $reaches -and -not $zoomed -and ($style -band 0xC40000) -eq 0xC40000 -and $(if ($Has) { $exact } else { $over })
+        if (-not $staged -or $script:overlay.HasExited) {
+            Skip-Case $what 'This PC did not make the windows as meant (the lines above).'
+            return
+        }
+        Send-PointerTo $tile.X ($h - 1)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 3000 -and -not (& $in)) { Start-Sleep -Milliseconds 10 }
+        $came = & $in
+        $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'a full-screen app opened or closed' } | Select-Object -Last 1)
+        if ($Has) {
+            if ($came) { Fail "$what`: the dock came in over it after $($clock.ElapsedMilliseconds) ms" }
+            else { Pass "$what`: the dock stayed away for 3 s with the pointer at the edge" }
+        } else {
+            if ($said) { Fail "$what`: the dock took it for a full-screen app ($("$said".Trim()))" }
+            if ($came) { Pass "$what`: the dock came in at the screen's edge after $($clock.ElapsedMilliseconds) ms" }
+            else { Fail "$what`: the dock did not come in at the screen's edge within 3 s" }
+        }
+    } catch {
+        Fail "$what`: the case stopped: $_"
+    } finally {
+        if ($full) { [void](Stop-Full $full $true) }
+        Stop-Overlay
+        Send-PointerTo 100 60
+    }
+    Start-Sleep -Milliseconds 1500
 }
 
 # Gives the dock up to 3 s to go under a full-screen window that has just
@@ -921,6 +988,9 @@ try {
         # Past start-up, whose first hide waits.
         Start-Sleep -Seconds 3
         Test-Frame
+        Note '- a window as big as the screen that is not maximised, under a clear overlay, the dock hidden automatically'
+        Test-Sized 'sized' $false
+        Test-Sized 'framed' $true
     }
 } catch {
     Fail "the full-screen check stopped: $_"
