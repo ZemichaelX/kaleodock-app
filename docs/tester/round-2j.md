@@ -2525,3 +2525,7 @@ The Windows jobs go on.
 KD-564: 2.9 at the worst letters by lane 3's measure (mine 3.2 and 3.4). It counts the other widgets now (52108046606).
 
 **15:26: #531's Checks (161118298702) read:** the 16 known lines and the Island's high-contrast line, the same as on its base #529; that last one is mended on the build's branch. The build's head is fbce970f now, with KD-448 and KD-560.
+
+**15:28: a hole in the Checks, closed for this head.** While KD-547's 16 lines are red, the job stops there and skips its last step, the release scripts' tests, on every head of today (lane 4's hint). I ran them on fbce970f: 36 of 36 pass. The Lead's full check takes them in from now on, until KD-547 is in.
+**KD-557 (lane 4):** written, tests pass, comes today: the Island gets about 71 % glass in Light and 73 % in Dark while a window's edge lies behind its text.
+**KD-507:** lane 2's KD-488 (74c96e59) closes an open tooltip when another window comes behind the dock; it is in the build. Still to be seen on Windows.
