@@ -1746,3 +1746,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 **Mended before build B: at the dock's sizes S and L the soft patches of #499 lay beside the widgets and the tray.** Lane 2 found it, 4385528d has the mend with a test that is red without it. Build B takes it alone on ba3610c9.
 
 **Running:** build A's Windows jobs and start check ([52046190702](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52046190702)), KD-473 with the mend on it ([52051931848](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52051931848), three machines with 120 starts each), #499's build.
+
+**06:52: build B's head is 4e59f52e** (lane-2/overnight-b): ba3610c9 plus the mend for sizes S and L, nothing of KD-484. Lane 2's full check is green, the code read by me. It starts on my word once #499's cost is known. The pill for KD-484 is drawn, lane 2 still mends an icon's name inside it and size S.
