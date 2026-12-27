@@ -815,8 +815,8 @@ function Test-State([string]$Scene, [string]$Name, [switch]$Short, [switch]$Glas
 # tiles were nearly black on a pink bar, and stayed so until a window had
 # come and gone. So the same bar on the same wallpaper has to have the same
 # colours: any place more than 1.15 to 1 apart is red. The apps' tiles are
-# left out, the one in front is lit. On test Windows 0 to 6 blocks of 8 x 8
-# were apart in 15 states, 436 in the faulty one.
+# left out, the one in front is lit. On test Windows 0 to 8 blocks of 8 x 8
+# were apart in 15 states and ten starts, 203 in the faulty one.
 function Get-AppColumns {
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $columns = foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
@@ -837,8 +837,16 @@ function Get-Bytes([string]$Name, $Part) {
 }
 function Get-BarsApart([string]$One, [string]$Settled) {
     $glass = Get-DockGlassRect
-    $part = [Drawing.Rectangle]::new($glass.Left + 8, $glass.Top + 4, $glass.Right - $glass.Left - 16, $glass.Bottom - $glass.Top - 8)
+    # The middle of the signs' own height, inside the patches: how far they
+    # reach up and down is KD-518 and is printed, not judged.
+    $middle = (Get-DockPoint '^Search$')[1]
+    $half = [int](13 * $script:scale)
+    $part = [Drawing.Rectangle]::new($glass.Left + 8, $middle - $half, $glass.Right - $glass.Left - 16, 2 * $half)
     return [KaleoCi.Bars]::Apart((Get-Bytes $One $part), (Get-Bytes $Settled $part), $part.Width, $part.Height, $part.Left, 1.15, (Get-AppColumns))
+}
+function Write-Reach([string]$Name, [long]$Since) {
+    $said = [regex]::Matches((Read-LogSince $Since), "glass: behind the dock's texts.*?\bup=(\d+) down=(\d+)") | Select-Object -Last 1
+    Write-Host "  REACH ${Name}: $(if ($said) { "$($said.Groups[1].Value) patches reach up and $($said.Groups[2].Value) down" } else { 'the log does not say' }) (KD-518, not judged)"
 }
 function Test-SameBar([string]$State) {
     try {
@@ -965,6 +973,7 @@ function Test-PatchStarts {
             Start-Sleep -Seconds 4
             Save-Picture $name
             Write-Patches $script:startedAt
+            Write-Reach $name $script:startedAt
             $at = Get-LogLength
             Hide-Dock
             Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'
@@ -977,6 +986,7 @@ function Test-PatchStarts {
             Save-Picture "$name-settled"
             Write-Host '    after a window came and went:'
             Write-Patches $at
+            Write-Reach "$name-settled" $at
             $apart = Get-BarsApart $name "$name-settled"
             $judged[$order]++
             $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
@@ -987,7 +997,8 @@ function Test-PatchStarts {
     }
     Reset-Dock
     foreach ($order in $same.Keys) { Write-Host "PATCH STARTS, ${order}: after $($same[$order]) of 5 starts the bar has the colours it keeps, $($judged[$order]) were judged." }
-    Test-FirstPatches
+    # The second machine of the two has the ten starts alone.
+    if ($env:ONLY -ne 'patch-starts-2') { Test-FirstPatches }
 }
 # A patch is drawn only while the page is in its tone. So right after a start
 # and right after a Scene change a name could show through a text for a
@@ -1091,7 +1102,7 @@ function Write-BarSettles([string]$Name, $Film, [int]$Top, [double]$Begun, [bool
     Write-Host "    $($lines -join ' ')"
 }
 function Write-Patches([long]$Since) {
-    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the patches' colours|the dock's look)|dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+    (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the patches' colours|the dock's look)|patches: |dock: read |tone: |desktop icons: |wallpaper|startup dock_visible|step=`"drawn_on_screen" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
 }
 
 # A Scene with all of Kaleo on the desktop's icons and names.
