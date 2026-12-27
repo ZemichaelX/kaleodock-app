@@ -27,11 +27,11 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    FURTHER, WidgetOn, ask_dark, backed, behind_shown, choose_style, choose_tone, dock_behind,
-    dock_made, dock_now, dock_on_wallpaper, dock_read, dock_starts, dock_texts, dock_tone,
-    dock_under, dock_well, icons, icons_are, looked, once_icons_are_back, only_wallpaper,
-    only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names, start,
-    tray_begins, wallpaper_in, widget_looks, widget_texts, window_behind,
+    FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, choose_style, choose_tone,
+    dock_behind, dock_made, dock_now, dock_on_wallpaper, dock_read, dock_starts, dock_texts,
+    dock_tone, dock_under, dock_well, icons, icons_are, looked, once_icons_are_back,
+    only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names,
+    start, tray_begins, wallpaper_in, widget_looks, widget_texts, window_behind,
 };
 
 /// A glass style, as the pages name it.
@@ -343,6 +343,9 @@ mod win {
         /// The dock's look on the wallpaper alone: what it is while windows
         /// keep clear of it, and what is kept from one start to the next.
         dock_plain: Option<TextLook>,
+        /// Nobody has read the wallpaper yet and no ink is kept from the last
+        /// run: the tone until then, and whether everything is solid (KD-525).
+        unread: Option<(Tone, bool)>,
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
         widgets: Looks<Vec<InTone>>,
@@ -386,6 +389,7 @@ mod win {
         dock: Looks::new(),
         dock_look: None,
         dock_plain: None,
+        unread: None,
         behind: Behind::Wallpaper,
         widgets: Looks::new(),
         icons: Known::Asked,
@@ -506,17 +510,28 @@ mod win {
                 .collect()
         }
 
+        /// The dock's look until it has one of its own.
+        fn first_look(&self) -> Option<TextLook> {
+            let (tone, solid) = self.unread?;
+            let dock = Surface {
+                shows: Shows::Dock(self.docked.clone(), self.tray),
+                area: self.dock_area,
+            };
+            let look = Desk::before_a_look(self.settings, tone, solid, self.scene, &dock);
+            Some(look)
+        }
+
         fn view(&self) -> GlassView {
+            let look = self.dock_look.or_else(|| self.first_look());
             GlassView {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
-                dock_tone: self
-                    .dock_look
+                dock_tone: look
                     .map(|look| look.tone)
                     .or_else(crate::tone::dock_starts)
                     .into(),
-                guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
-                help_dock: self.dock_look.map_or(0, |look| look.help),
+                guard_dock: look.and_then(|look| look.guard).unwrap_or(0),
+                help_dock: look.map_or(0, |look| look.help),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -627,6 +642,28 @@ mod win {
         crate::desktop_names::ask(app);
         // The tone, the looks and Frost's picture follow in a moment.
         crate::tone::settings_changed();
+    }
+
+    /// No ink is kept from the last run and the wallpaper is only being read:
+    /// that takes seconds the first time on a PC, and the dock may be drawn
+    /// before. Until the first look it has the glass that reads over anything
+    /// (KD-525).
+    pub fn before_a_look(app: &AppHandle) {
+        let (tone, solid) = (crate::tone::current(), crate::solid::wanted());
+        let news = with(|state| {
+            let first = state.desk.is_none() && state.unread.is_none();
+            if first {
+                state.unread = Some((tone, solid));
+            }
+            first
+        });
+        if news {
+            info!(
+                ?tone,
+                solid, "glass: the dock starts before the wallpaper was read"
+            );
+            tell(app);
+        }
     }
 
     /// Tells the pages the glass, after the state has it. Said twice.
@@ -779,6 +816,7 @@ mod win {
     /// The dock starts in the ink it had last time
     /// (`crate::tone::dock_starts`): its page is told. Main thread.
     pub fn dock_starts(app: &AppHandle) {
+        with(|state| state.unread = None);
         tell(app);
     }
 

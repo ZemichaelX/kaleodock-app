@@ -981,6 +981,11 @@ can't be read in the desk's.
 - Where no kept ink is likely to hold (a first start, a new wallpaper), the
   thread reads the wallpaper as it starts, before the dock is placed: the
   same work, a little earlier.
+- On a PC that has just got Kaleo that read took 3.4 s, 0.6 s longer than the
+  dock took to be drawn, with dark texts on a dark wallpaper (KD-525). So
+  where nothing is kept the dock starts in the ink of Windows' app theme and
+  in the glass that reads over anything (`Desk::before_a_look`), until its
+  first look. The order of the start is the same.
 - Uninstall deletes `tone.json`, also where the user keeps their settings.
 
 A thread does the reading. It sleeps on a channel and is woken when the dock
@@ -1152,7 +1157,8 @@ event that was newer (KD-514). Which text has one:
   read has none. `glass::right_behind` says how much; the shade around the
   letters isn't counted and goes where the tile is. Thin letters measure
   fainter than their ink, the more so the fewer pixels they have, so size S
-  and a screen at 100% get a little more. A name under the pill is covered in
+  and a screen at 100% get a little more, and dark letters more than light
+  ones. A name under the pill is covered in
   the bar's plain colour, so that its patch can't be told from the pill.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
@@ -1160,7 +1166,8 @@ event that was newer (KD-514). Which text has one:
 The colour is the glass's fill over what is there, in five steps along the
 text: over a wallpaper the average, over a window the middle one, its paper
 and not its letters. Where the ink wouldn't have 6:1 on it, it goes towards
-glass/guard's colour until it has.
+glass/guard's colour until it has. Start has no letters, so its patch always
+keeps the bar's colour.
 
 A window that is scrolled tells nobody. While one is behind the dock, Kaleo
 asks Windows once a second whether there was any input since the last read

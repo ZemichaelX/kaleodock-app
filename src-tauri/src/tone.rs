@@ -24,7 +24,9 @@
 //! A run's first read of the wallpaper takes about a second, so the pick is
 //! kept from one start to the next (`kaleo_core::tone_kept`, KD-357): where
 //! Windows still shows what the ink was picked for, the dock starts in it,
-//! and the first look confirms or corrects it.
+//! and the first look confirms or corrects it. Where nothing is kept, on a
+//! PC's first start, it starts in Windows' app theme with the glass that
+//! reads over anything, until the picture is read (KD-525).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
@@ -413,6 +415,7 @@ impl KeptInk {
             tone_kept::inks(Some(kept), &now, auto())
         });
         let Some(inks) = inks else {
+            crate::glass::before_a_look(app);
             return true;
         };
         // What the windows have until now: Windows' app theme.
@@ -540,8 +543,13 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
     let mut ink = KeptInk::read();
     // A run's first read of a picture's pixels is the slow one (KD-357).
     // Where no kept ink is likely to hold it is under way before the dock
-    // is placed: the same work, a little earlier.
-    if !ink.likely()
+    // is placed: the same work, a little earlier. The dock may be drawn
+    // before it ends, so it starts in glass that reads over anything.
+    let likely = ink.likely();
+    if !likely {
+        crate::glass::before_a_look(app);
+    }
+    if !likely
         && let Some(screen) = ink
             .screen()
             .or_else(|| primary_monitor().map(|(screen, _)| screen))
