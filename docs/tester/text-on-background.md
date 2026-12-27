@@ -33,7 +33,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 | Surface | Light wallpaper | Dark wallpaper | Busy | Half light, half dark | Icon names behind | Light window | Dark window | Mixed window |
 |---|---|---|---|---|---|---|---|---|
-| **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-479, KD-499: words run through | **red**, KD-479, KD-499 | gap |
+| **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-563: white patches under Start, search and song, 1.9, with a light window 40 px under the right end | **red**, KD-563: grey patches, 1.6, and over dark Settings | gap |
 | **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | **red** in drawings, KD-506: 2.4 to 3.6 on Auto | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
 | **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | **red**, KD-557: 1.5 on a light title bar over a dark page, Auto |
 | **Island, hovered** | gap | gap | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
