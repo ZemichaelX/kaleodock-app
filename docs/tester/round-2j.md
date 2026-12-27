@@ -2489,3 +2489,8 @@ The Windows jobs go on.
 **15:12: open question from the start check: does the dock come later?** On the full desk 1421 to 3210 ms after its start, 1016 to 1954 on 8f734e87; in the ten starts it was not slower. That machine was slower in everything. Lane 3 runs the start check again on a fresh one, and two more first starts.
 
 **15:12: decided: #528 stays in the second build.** Without it the wrong tone, the lone shadow and unreadable first texts come back; late icons were there before it too. In all 6 filmed starts one of the two bars is in every picture. The Lead may merge #531 once its Checks are clean.
+
+**15:13: Hide on Never on the build of 289b4cc5 (52104804308): log read, the Settings pictures opened by me.**
+- **KD-563, new (S3, before launch, lane 2): light grey smudges under Start and search over Kaleo's own dark Settings window.** They stay (still there after 5 s). The patch takes the colour of the window's light words (#4e4f4f, #515151), the bar there is about #0d1013. In 8f734e87 as well; the check had these four places NOT JUDGED. Does a real PC do this too? Very likely, nothing in it depends on the test machine. Over light Settings nothing shows.
+- **KD-524: right on test Windows** in every other place: words behind the signs stood out in 48 on 8f734e87, now in none. All texts read. **KD-555** as well, tray letter 7.2 or more.
+- KD-532: both bars together 300 to 667 ms in 6 of 6 starts, no moment without a bar (two before). After launch.
