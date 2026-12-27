@@ -1538,12 +1538,12 @@ function Get-IslandPlace {
 function Get-IslandSaid { "$([regex]::Matches((Read-LogSince $script:startedAt), 'dark=\w+ guard=\d+ help=\d+ shown=\w+ open=\w+ names=\w+ names_open=\w+') | Select-Object -Last 1)" }
 # What Bars.Through says of one glass, by pictures of its place alone. First
 # the same over the bare desk twice: what moves in it by itself is no cover.
-function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]$Radius) {
+function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]$Radius, [byte[]]$Later = $null) {
     $near = [int](2 * $script:scale)
     $reach = [int](8 * $script:scale)
-    $still = [KaleoCi.Bars]::Through($Bare[1], $BareWithout, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach)
+    $still = [KaleoCi.Bars]::Through($Bare[1], $BareWithout, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $null)
     if ($still[2] -gt 6) { throw "it isn't itself twice over the bare desk: $($still[2]) pixels on an edge" }
-    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach)
+    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $Later)
     if ($is[9] -lt 60) { throw "an icon lies behind only $($is[9]) of its pixels" }
     [pscustomobject]@{
         Edge = [int]$is[2]
@@ -1860,23 +1860,31 @@ function Test-WidgetIcons {
                 [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
                 $watch = [Diagnostics.Stopwatch]::StartNew()
                 do { $faces = @(Get-Faces $title); $count = $faces.Count; Start-Sleep -Milliseconds 700 } while ($watch.Elapsed.TotalSeconds -lt 12 -or @(Get-Faces $title).Count -ne $count -and $watch.Elapsed.TotalSeconds -lt 25)
+                # A chart, a clock or the song's place moves on: twice over the
+                # icons, three times over the bare desk.
                 Save-Picture $name
                 Save-Without "$name-alone" @($title)
+                Start-Sleep -Seconds 3
+                Save-Picture "$name-b"
                 Switch-DeskIcons $false
                 Start-Sleep -Seconds 4
                 Save-Picture "$name-bare"
                 Start-Sleep -Milliseconds 1100
                 Save-Picture "$name-bare-b"
+                Start-Sleep -Seconds 3
+                Save-Picture "$name-bare-c"
                 Save-Without "$name-bare-alone" @($title)
                 $wide = [KaleoCi.Native]::GetSystemMetrics(0)
-                $there, $away, $bare, $again, $empty = foreach ($one in $name, "$name-alone", "$name-bare", "$name-bare-b", "$name-bare-alone") { , (Get-Whole $one) }
+                $there, $away, $later, $bare, $again, $last, $empty = foreach ($one in $name, "$name-alone", "$name-b", "$name-bare", "$name-bare-b", "$name-bare-c", "$name-bare-alone") { , (Get-Whole $one) }
                 foreach ($item in (Read-Settings).widgets.items) {
                     $place = [Drawing.Rectangle]::new([int]($item.x * $script:scale), [int]($item.y * $script:scale), [int]($dip[0] * $script:scale), [int]($dip[1] * $script:scale))
                     $its = @($faces | Where-Object { $_.Left -ge $place.Left - 2 -and $_.Top -ge $place.Top - 2 -and $_.Right -le $place.Right + 2 -and $_.Bottom -le $place.Bottom + 2 })
                     try {
-                        $is = Get-Shape (Get-Cut $there $wide $place) (Get-Cut $away $wide $place) ([byte[][]]@((Get-Cut $bare $wide $place), (Get-Cut $again $wide $place))) (Get-Cut $empty $wide $place) $place ([int](28 * $script:scale))
+                        $is = Get-Shape (Get-Cut $there $wide $place) (Get-Cut $away $wide $place) ([byte[][]]@((Get-Cut $bare $wide $place), (Get-Cut $again $wide $place), (Get-Cut $last $wide $place))) (Get-Cut $empty $wide $place) $place ([int](28 * $script:scale)) (Get-Cut $later $wide $place)
                         $judged++
-                        $loud = @($its | Where-Object Kind -eq 'Text' | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
+                        # A single figure or 'PM' fills its box, and leaves no
+                        # ground in it to tell a name by.
+                        $loud = @($its | Where-Object { $_.Kind -eq 'Text' -and $_.Right - $_.Left -ge 30 * $script:scale } | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Cut $there $wide $_), (Get-Cut $away $wide $_)), 2) } } | Sort-Object Stands -Descending | Select-Object -First 1)
                         $faults = @()
                         if ($is.Edge -gt 12) { $faults += 'edge' }
                         if ($is.Covered -gt 5) { $faults += 'covered' }

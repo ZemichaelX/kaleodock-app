@@ -152,9 +152,12 @@ namespace KaleoCi
         /// known, how much shows through at its clearest (0 to 1), pixels on a
         /// hard edge of a cover, those edges' left, top, right and bottom,
         /// pixels known beyond `reach`, those of them that are covered, and
-        /// pixels in which an icon lies behind.
+        /// pixels in which an icon lies behind. An edge is a line: pixels that
+        /// touch 11 others at least, one after the other, not single ones where
+        /// two pictures aren't quite alike. `later` is the glass over the icons
+        /// once more, or null: what has moved between the two is its content.
         /// </summary>
-        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach)
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later)
         {
             int all = wide * high;
             var middle = new int[3];
@@ -181,6 +184,10 @@ namespace KaleoCi
                 foreach (var shot in bareWith)
                     for (int c = 0; c < 3; c++)
                         if (Math.Abs(shot[i * 4 + c] - bareWith[0][i * 4 + c]) > 6) far[i] = -8;
+                if (later == null) continue;
+                bool moved = far[i] < 0;
+                for (int c = 0; c < 3; c++) moved |= Math.Abs(later[i * 4 + c] - with[i * 4 + c]) > 6;
+                if (moved) { far[i] = -8; still[i] = 0; }
             }
             Spread(far, wide, high);
             Spread(still, wide, high);
@@ -214,6 +221,7 @@ namespace KaleoCi
                 }
             clear.Sort();
             double best = clear.Count == 0 ? 0 : clear[(int)(0.95 * (clear.Count - 1))];
+            var edges = new bool[all];
             int hard = 0, left = wide, top = high, right = -1, bottom = -1, beyond = 0, covered = 0;
             for (int y = 1; y < high - 1; y++)
                 for (int x = 1; x < wide - 1; x++)
@@ -227,11 +235,23 @@ namespace KaleoCi
                         if (off[a] != null && off[b] != null)
                             for (int c = 0; c < 3; c++) edge |= Math.Abs(off[a][c] - off[b][c]) >= 9;
                     }
-                    if (edge) { hard++; left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x); bottom = Math.Max(bottom, y); }
+                    edges[i] = edge;
                     if (still[i] <= reach) continue;
                     if (!double.IsNaN(through[i])) { beyond++; if (through[i] < 0.75 * best) covered++; }
                     else if (off[i] != null) { beyond++; if (Math.Max(Math.Abs(off[i][0]), Math.Max(Math.Abs(off[i][1]), Math.Abs(off[i][2]))) > 8) covered++; }
                 }
+            for (int first = 0; first < all; first++)
+            {
+                if (!edges[first]) continue;
+                edges[first] = false;
+                var line = new List<int> { first };
+                for (int n = 0; n < line.Count; n++)
+                    foreach (int step in new[] { -wide - 1, -wide, -wide + 1, -1, 1, wide - 1, wide, wide + 1 })
+                        if (edges[line[n] + step]) { edges[line[n] + step] = false; line.Add(line[n] + step); }
+                if (line.Count < 12) continue;
+                hard += line.Count;
+                foreach (int i in line) { left = Math.Min(left, i % wide); right = Math.Max(right, i % wide); top = Math.Min(top, i / wide); bottom = Math.Max(bottom, i / wide); }
+            }
             return new[] { known, best, hard, left, top, right, bottom, beyond, covered, (double)icons };
         }
 
