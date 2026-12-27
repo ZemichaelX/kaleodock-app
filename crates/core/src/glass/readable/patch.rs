@@ -20,6 +20,7 @@
 //! Boxes and a picture in, patches out; the page draws them
 //! (`src/dock/patches.ts`).
 
+use super::super::beside::{LETTERS, plain};
 use super::super::names::{Behind as Icon, Placed, behind_each};
 use super::super::{GlassSettings, GlassStyle};
 use super::{
@@ -283,7 +284,7 @@ impl Desk {
                     }),
                 };
                 let colours = steps(*text, side).map(|step| {
-                    let ground = ground.and_then(|ground| ground.plain_in(step));
+                    let ground = ground.and_then(|ground| ground.plain_in(step, side));
                     let bar = ground.map_or_else(
                         || full(look.tone),
                         |ground| over(fill, ground.map(f64::from)),
@@ -452,14 +453,42 @@ impl Ground {
             .collect()
     }
 
-    /// Its colour in `area` as a plain one. Of the wallpaper the average; of
-    /// what was read off the screen the middle one, which is the paper there
-    /// and not its letters.
-    fn plain_in(&self, area: Rect) -> Option<[u8; 3]> {
-        let looks = self.all_in(area);
-        if self.seen {
-            return looks.get(looks.len() / 2).copied();
+    /// Its colour in `area` of a dock on its `side` as a plain one. Of the
+    /// wallpaper the average; of what was read off the screen the paper there
+    /// and not its letters, looked for in a wider place, as one letter can
+    /// fill a narrow one. Red, green and blue each for itself, as Windows
+    /// draws a letter's edges in colour (KD-520).
+    fn plain_in(&self, area: Rect, side: bool) -> Option<[u8; 3]> {
+        let near = to_px(LETTERS, self.scale);
+        if let Some(paper) = &self.paper {
+            let (from, to) = if side {
+                (area.top - self.monitor.top, area.bottom - self.monitor.top)
+            } else {
+                (
+                    area.left - self.monitor.left,
+                    area.right - self.monitor.left,
+                )
+            };
+            let at = |along: i32| usize::try_from(along).unwrap_or(0).min(paper.len());
+            return plain(paper.get(at(from)..at(to))?.iter().copied());
         }
+        if self.seen {
+            let wide = if side {
+                Rect {
+                    top: area.top - near,
+                    bottom: area.bottom + near,
+                    ..area
+                }
+            } else {
+                Rect {
+                    left: area.left - near,
+                    right: area.right + near,
+                    ..area
+                }
+            };
+            return plain(self.all_in(wide).into_iter());
+        }
+        let looks = self.all_in(area);
         let count = u32::try_from(looks.len()).ok().filter(|count| *count > 0)?;
         let sum = looks.iter().fold([0_u32; 3], |sum, look| {
             [0, 1, 2].map(|at| sum[at] + u32::from(look[at]))
