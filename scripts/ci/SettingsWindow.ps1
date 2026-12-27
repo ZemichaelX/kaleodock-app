@@ -5,6 +5,69 @@
 #
 # Its drag is Kaleo's own (settings_window/win.rs), so Windows tells of no
 # move that begins or ends, and MoveWindow would not try that.
+#
+# On Auto it has the wallpaper's own tone (KD-449), so nothing would tell the
+# look for it from the look for the desktop. With a tone picked by hand
+# against the wallpaper something does: on the desktop the texts of the dock
+# and the Island have help right behind them, over Settings, which has that
+# tone too, they need none.
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace KaleoCi {
+    // What Windows tells of one program's windows: the events the dock's and
+    // the Island's watch hear (crates/core/src/win/behind.rs), counted.
+    public sealed class OwnEvents {
+        delegate void Proc(IntPtr hook, uint kind, IntPtr hwnd, int obj, int child, uint thread, uint time);
+        [StructLayout(LayoutKind.Sequential)] struct Message { public IntPtr Hwnd; public uint Kind; public IntPtr W; public IntPtr L; public uint Time; public int X; public int Y; public uint More; }
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, Proc proc, uint process, uint thread, uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] static extern int GetMessageW(out Message message, IntPtr hwnd, uint min, uint max);
+        [DllImport("user32.dll")] static extern bool PeekMessageW(out Message message, IntPtr hwnd, uint min, uint max, uint remove);
+        [DllImport("user32.dll")] static extern bool PostThreadMessageW(uint thread, uint message, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        // Heard all the time, and only while Settings or the license window
+        // is one of the windows that are followed.
+        static readonly uint[][] Always = { new uint[] { 0x0003, 0x0003 }, new uint[] { 0x0016, 0x0017 }, new uint[] { 0x8017, 0x8018 }, new uint[] { 0x000B, 0x000B }, new uint[] { 0x8002, 0x8002 } };
+        static readonly uint[][] Followed = { new uint[] { 0x8001, 0x8001 }, new uint[] { 0x8003, 0x8003 }, new uint[] { 0x800B, 0x800B } };
+
+        readonly Proc heard;
+        readonly Thread thread;
+        readonly ManualResetEvent ready = new ManualResetEvent(false);
+        uint id;
+        public int AlwaysHeard;
+        public int WhileFollowed;
+        public int Hooks;
+
+        public OwnEvents(int process) {
+            heard = (hook, kind, hwnd, obj, child, by, time) => {
+                if (Always.Any(range => kind >= range[0] && kind <= range[1])) Interlocked.Increment(ref AlwaysHeard);
+                else Interlocked.Increment(ref WhileFollowed);
+            };
+            thread = new Thread(() => {
+                Message message;
+                PeekMessageW(out message, IntPtr.Zero, 0, 0, 0);
+                id = GetCurrentThreadId();
+                var hooks = Always.Concat(Followed).Select(range => SetWinEventHook(range[0], range[1], IntPtr.Zero, heard, (uint)process, 0, 0)).ToList();
+                Hooks = hooks.Count(hook => hook != IntPtr.Zero);
+                ready.Set();
+                while (GetMessageW(out message, IntPtr.Zero, 0, 0) > 0) { }
+                hooks.ForEach(hook => UnhookWinEvent(hook));
+            });
+            thread.IsBackground = true;
+            thread.Start();
+            ready.WaitOne();
+        }
+        public void Stop() { PostThreadMessageW(id, 0x0012, IntPtr.Zero, IntPtr.Zero); thread.Join(5000); }
+    }
+}
+'@
 
 function Get-SettingsWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings') }
 
@@ -27,6 +90,29 @@ function Open-FromDockMenu([string]$Name, [string]$Title) {
     return $script:ownWindow
 }
 function Open-Settings { Open-FromDockMenu 'Settings' 'Kaleo Dock settings' }
+
+# Opens Settings and puts it at the screen's upper edge while it still waits
+# behind its veil, clipped to nothing: the first opening on a slow PC, where
+# the watch has nothing to hear any more once the page has drawn. $true where
+# the veil was still there after that.
+function Open-SettingsVeiled {
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem 'Settings'
+    $hwnd = [IntPtr]::Zero
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) {
+        if ($clock.ElapsedMilliseconds -gt 15000) { throw 'Settings did not open within 15 s' }
+        Start-Sleep -Milliseconds 2
+        $hwnd = Get-SettingsWindow
+    }
+    $r = Get-WindowRect $hwnd
+    [void][KaleoCi.Native]::MoveWindow($hwnd, $r.Left, 0, $r.Right - $r.Left, $r.Bottom - $r.Top, $false)
+    $under = { (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Bottom - $r.Top) / 2))) -eq $hwnd }
+    $veiled = -not (& $under)
+    Wait-Until -TimeoutMs 15000 -What 'Settings on the screen' -Condition $under | Out-Null
+    return $veiled
+}
 
 # Drags Settings until its upper edge is at $Top, by its title bar left of
 # the middle, where neither the Island nor a button of its own is.
