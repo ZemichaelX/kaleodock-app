@@ -415,6 +415,45 @@ fn start_has_one_over_a_name_and_over_a_window_only() {
     assert_eq!(over(&Behind::Unread(WINDOW), picture), [100]);
 }
 
+/// It has no letters that need more: its patch is what the bar shows there,
+/// also where the picked tone goes against what is behind (KD-530: a dark
+/// square as deep as the dock, beside search's round tile).
+#[test]
+fn starts_own_one_is_never_seen() {
+    let start = [(texts()[0], Kind::Start)];
+    let named = [icon(within(texts()[0]))];
+    for (paper, tone, is) in [
+        (LIGHT, ToneChoice::Dark, Tone::Dark),
+        (DARK, ToneChoice::Light, Tone::Light),
+    ] {
+        let case = picked(paper, tone);
+        let window = Behind::Seen(shown(|_, _| paper), Some(WINDOW));
+        for behind in [&Behind::Wallpaper, &window] {
+            let patches = case.over_texts(behind, None, Some(&named), None, &start);
+            let dock = Surface {
+                shows: Shows::Dock(vec![WidgetKind::Weather], None),
+                area: DOCK,
+            };
+            let look =
+                desk(&case.ground, case.style, tone, "desktop").dock_look(behind, &dock, false);
+            assert_eq!(look.tone, is);
+            let fill = look.guard.map_or_else(
+                || fill_of(case.style.fills(), is),
+                |guard| guard_at(is, guard),
+            );
+            let bar = over(fill, paper.map(f64::from));
+            let colours = patches[0].map(|patch| patch.colours);
+            assert!(colours.is_some());
+            for (colour, bar) in colours.iter().flatten().flat_map(|one| one.iter().zip(bar)) {
+                assert!(
+                    (f64::from(*colour) - bar).abs() <= 1.0,
+                    "{colours:?}, {bar}"
+                );
+            }
+        }
+    }
+}
+
 /// Long names, of one word or of three lines, anywhere behind the dock: the
 /// patch that covers their lines never leaves the glass.
 #[test]
@@ -594,6 +633,41 @@ fn a_name_under_a_tile_is_covered_in_the_bars_own_colour() {
             .iter()
             .all(Option::is_none)
     );
+}
+
+/// On test Windows (27 December, 125 %) a dark letter on a light tile had
+/// 0.81 of the contrast worked out, a light one on a dark tile 0.89: with the
+/// same margin for both the date had 4.2 to 1 in Light. The language's second
+/// line had 3.7, thinner than the date by a weight step, which is a tenth of
+/// what it comes out with; it is as heavy as the date now (KD-533).
+#[test]
+fn a_dark_letter_has_more_right_behind_it_than_a_light_one() {
+    for (tone, choice, paper, ink, comes_out) in [
+        (Tone::Light, ToneChoice::Light, DARK, INK_LIGHT, 0.81),
+        (Tone::Light, ToneChoice::Light, DARK, INK_LIGHT, 0.785),
+        (Tone::Dark, ToneChoice::Dark, LIGHT, INK_DARK, 0.89),
+    ] {
+        let glass = GlassSettings {
+            style: GlassStyle::Clear,
+            tone: choice,
+        };
+        let look = TextLook {
+            tone,
+            guard: Some(DESKTOP_MOST),
+            help: 40,
+        };
+        let percent = right_behind(glass, look, &[paper], Asks::Sign, 1.25).unwrap_or(0);
+        let bar = over(guard_at(tone, DESKTOP_MOST), paper.map(f64::from));
+        let pair = Pair {
+            ink,
+            ground: [0; 4],
+        };
+        let on = contrast(pair, over(guard_at(tone, percent), bar)) * comes_out;
+        assert!(
+            (GLYPH_CONTRAST..GLYPH_CONTRAST * 1.17).contains(&on),
+            "{tone:?}: {on:.2}"
+        );
+    }
 }
 
 #[test]

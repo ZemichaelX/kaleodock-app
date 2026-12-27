@@ -4,17 +4,21 @@
 //!
 //! `kaleo_core::win::desktop_icons` asks Windows on threads of its own;
 //! nothing here waits for it, neither the main thread nor a reveal. Asked
-//! when the dock is placed (start, another screen, size or edge), before
-//! each reveal, when Explorer came back, when the glass changed, and by
-//! itself when an icon came, went or moved. While nothing shows through the
-//! glass it isn't asked, and nothing watches.
+//! when the dock is placed (start, another screen, size or edge), once the
+//! taskbar has gone, before each reveal, when Explorer came back, when the
+//! glass changed, and by itself when an icon came, went or moved. While
+//! nothing shows through the glass it isn't asked, and nothing watches.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use kaleo_core::win::desktop_icons::{Icons, Said};
 use tauri::AppHandle;
 use tracing::{debug, info};
+
+/// How long Explorer has to spread the icons over a new room.
+const SPREAD: Duration = Duration::from_secs(1);
 
 static ICONS: Mutex<Option<Icons>> = Mutex::new(None);
 
@@ -65,6 +69,18 @@ pub fn ask(app: &AppHandle) {
             },
         );
     }
+}
+
+/// The taskbar has gone, or is there again. Explorer spreads the icons anew
+/// over the room there is then, and says so of none of them (KD-518): asked
+/// now, and once more when it is done.
+pub fn taskbar_settled(app: &AppHandle) {
+    ask(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SPREAD).await;
+        ask(&app);
+    });
 }
 
 /// On the watch's own thread.

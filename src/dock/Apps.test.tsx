@@ -233,6 +233,22 @@ describe("Apps", () => {
     }
   });
 
+  // Lane 3's film, 27 December: in one start of six every app was a letter
+  // for 450 ms, and then its picture (KD-527).
+  it("keeps the place of a late icon empty at first, not with a letter", async () => {
+    const { container } = render(<Apps core={fakeCore([notepad]).core} edge="bottom" />);
+    await settle();
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = `:root { --kd-ease-standard: ease; } ${readFileSync("src/dock/Apps.css", "utf8")}`;
+    const letter = container.querySelector(".app-icon-blank");
+    if (!letter) throw new Error("the letter");
+    expect(getComputedStyle(letter).animation).toBe("0s 1s both app-letter");
+    // Starting it and its first window don't begin the wait again.
+    letter.closest(".app")?.setAttribute("data-starting", "true");
+    expect(getComputedStyle(letter).animation).toContain("0s 1s both app-letter");
+    sheet.remove();
+  });
+
   it("shows the icon once Windows gives it, else the first letter", async () => {
     const { core, emitIcons } = fakeCore([notepad]);
     const { container } = render(<Apps core={core} edge="bottom" />);
