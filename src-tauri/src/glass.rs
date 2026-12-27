@@ -28,8 +28,8 @@ use tauri_specta::Event;
 pub use win::{
     FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
     dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are,
-    looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
-    tray_begins, wallpaper_in, widget_looks, window_behind,
+    looked, only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings, settle_dock,
+    shows_names, start, tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
 /// A glass style, as the pages name it.
@@ -239,6 +239,7 @@ mod win {
     use kaleo_core::glass::beside::{self, Shot};
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::{Known, Placed};
+    use kaleo_core::glass::pill::Pill;
     use kaleo_core::glass::{
         Behind, Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Patch, PatchKind,
         PatchUnder, Shows, Small, Surface, TextLook, ToneChoice, Under, Well, fine_size, frost,
@@ -1049,6 +1050,22 @@ mod win {
     /// KD-443). `None` where it could not be read, or is not looked at.
     pub fn wallpaper_in(area: Rect) -> Option<Vec<Linear>> {
         with(|state| state.desk.as_ref()?.0.ground.as_ref()?.colours_in(area))
+    }
+
+    /// Whether `shot`, of the place the Island opens to, shows nothing but
+    /// the wallpaper and the desktop's icons (KD-496). `hidden`: where the
+    /// Island itself is on it.
+    pub fn only_wallpaper_at_island(
+        shot: Shot<'_>,
+        hidden: &[Rect],
+        pill: Option<&Pill<'_>>,
+        scale: f64,
+    ) -> bool {
+        with(|state| {
+            state.desk.as_ref().is_some_and(|(desk, _)| {
+                desk.only_wallpaper(shot, hidden, pill, state.icons.places(), scale)
+            })
+        })
     }
 
     /// Says which surface on the desktop has more glass than its style's

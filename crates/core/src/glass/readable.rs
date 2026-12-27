@@ -828,9 +828,13 @@ impl Same {
     /// Nothing looked at is no wallpaper, and neither is a flat place where
     /// the wallpaper is busy: a window in its middle colour.
     pub(super) fn is_it(&self) -> bool {
-        self.judged > 0
-            && self.other * 100 <= self.judged * OTHER
-            && self.apart >= self.spread / 2.0
+        self.is_near() && self.apart >= self.spread / 2.0
+    }
+
+    /// Its colours could be the wallpaper's: all a strip can say that is too
+    /// thin to have what makes the wallpaper busy in it.
+    pub(super) const fn is_near(&self) -> bool {
+        self.judged > 0 && self.other * 100 <= self.judged * OTHER
     }
 }
 
