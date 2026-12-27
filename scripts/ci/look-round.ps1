@@ -511,6 +511,7 @@ function Test-NoLabel([string]$Name) {
         $labels = @([KaleoCi.LookDesk]::Labels($glass.Left, $glass.Top, $glass.Right, $glass.Bottom))
         if (-not $labels.Count) { return }
         $script:labelled = $script:state
+        Add-Type -AssemblyName System.Windows.Forms
         Write-Wrong "LABEL ${Name}: something of Windows' own lies on the dock: $($labels -join '; '); the pointer at $([System.Windows.Forms.Cursor]::Position), the dock started $([int]([DateTime]::UtcNow - $script:run.Process.StartTime.ToUniversalTime()).TotalSeconds) s ago"
     } catch { Write-Host "  whether a label of Windows lies on the dock: $_" }
 }
