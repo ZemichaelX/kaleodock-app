@@ -2465,3 +2465,11 @@ The Windows jobs go on.
 - **KD-561, new (S3, launch, lane 2): at the very first start the dock comes light and milky over the dark wallpaper and turns dark and clear about 0.9 s later.** The check didn't see it, the film did. Windows took 2.7 s to give the wallpaper's picture, the dock waits for its look 1 s at most and then draws its default. This morning the same for about 0.3 s. The second start is right in both. All texts read.
 - KD-532: both bars together 303 ms at the very first start, 101 ms at the second. Known.
 - **The Lead's full local checks on KD-448's head d0a5efd1 are green.**
+
+**15:05: three more runs on the build of 289b4cc5, logs read and pictures opened by me.**
+- **KD-555, tray letter: right on test Windows, 6 of 6** (52104785403; 5 of 6 before). The letter reads in Auto, Dark and Light over a light and a dark window.
+- **The glass on Auto is no thicker than this morning: 34 of 34 places** (52104842616). In Chill the menu has less glass than in 8f734e87 and reads; picture opened.
+- **Bell and language: 50 of 50 presses brought their panel** (52104823703). KD-551 stays open: seen once in 4 start checks, not in 100 presses. KD-553 waits for the start check.
+- **KD-562, new (S4, lane 2, after launch):** when a window comes, the soft patches under Start, search, song and timer keep the old place's colour for up to 1.3 s. The words read.
+- **KD-560, cause found by lane 2:** the page draws the dock before it knows its place. Mend: it waits for that too, one second at most. May join the second build if read by 16:30.
+- **Second build's head d0a5efd1 (KD-448): its own Checks 161108489178 show only KD-547's 16 known lines.**
