@@ -7,6 +7,9 @@
 //!   another one ([`desk_changed`]). Nothing polls.
 //! - From the moment it begins to open the tone stays, and nothing more is
 //!   read: it has the glass for what lies there.
+//! - A window is any that can be seen there, not only one the taskbar shows:
+//!   a dialog, a floating panel, a small video (KD-496,
+//!   `kaleo_core::glass::stands`).
 //! - The tone over the bare desktop is the wallpaper's own, from the
 //!   picture the dock is read on too.
 //!
@@ -122,7 +125,7 @@ fn bare(closed: Rect, place: Rect, under: Option<Under>) -> Bare {
     let paper = |area| crate::glass::wallpaper_in(area).unwrap_or_default();
     Bare {
         // No window under the whole place is none under the pill either.
-        closed: (under.is_none() || behind::under(closed).is_none()).then(|| paper(closed)),
+        closed: (under.is_none() || behind::solid(closed).is_none()).then(|| paper(closed)),
         opened: under.is_none().then(|| paper(place)),
     }
 }
@@ -140,7 +143,7 @@ pub(super) fn look_again(shown: bool) -> bool {
     };
     if shown && open {
         let place = opens_to(closed, scale);
-        let under = behind::under(place);
+        let under = behind::solid(place);
         return change(|kept| kept.changed(&by(), under, bare(closed, place, under)));
     }
     if let Some(solid) = crate::tone::solid_look() {
@@ -156,7 +159,7 @@ pub(super) fn look_again(shown: bool) -> bool {
     }
     let place = opens_to(closed, scale);
     let hidden = shown.then(|| hides(surface.unwrap_or(closed), scale));
-    let under = behind::under(place);
+    let under = behind::solid(place);
     let bare = bare(closed, place, under);
     let by = by();
     // Over the bare desktop the wallpaper says it all.
@@ -249,12 +252,12 @@ pub fn desk_changed() {
         let place = opens_to(closed, scale);
         if open {
             let on = surface.unwrap_or(place);
-            let bare = bare(closed, place, behind::under(place));
+            let bare = bare(closed, place, behind::solid(place));
             change(|kept| kept.repainted(&by(), on, bare));
         } else if crate::solid::wanted() {
             look_again(true);
-        } else if behind::under(closed).is_none() {
-            let under = behind::under(place);
+        } else if behind::solid(closed).is_none() {
+            let under = behind::solid(place);
             let kept = Kept::read(
                 &by(),
                 closed,
