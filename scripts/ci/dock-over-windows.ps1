@@ -1187,27 +1187,39 @@ try {
                 $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force
                 $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = 'clear'; tone = 'auto' }) -Force
             }
-            Send-PointerTo 100 60
-            $script:lookAt = Get-LogLength
-            $run = Start-Dock $testBuild 'renderer-limit'
-            try {
-                Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
-                Start-Sleep -Seconds 4
-                Find-ClockHere
-                foreach ($again in '', '-again') {
-                    Test-OtherWallpaper "patch-wallpaper-scene-light$again" 'Light' { Send-SceneKey 4 }
-                    Test-OtherWallpaper "patch-wallpaper-scene-dark$again" 'Dark' { Send-SceneKey 6 }
+            # The second time the page hears, half a second after each change,
+            # the patches from before it once more, as when an answer comes
+            # late: they must not come back (KD-514).
+            foreach ($bench in 'renderer-limit', 'renderer-limit,older-answer') {
+                $case = if ($bench -match 'older') { 'patch-older-answer' } else { 'patch-wallpaper-scene' }
+                Send-PointerTo 100 60
+                $script:lookAt = Get-LogLength
+                $run = Start-Dock $testBuild $bench
+                try {
+                    Wait-Until -TimeoutMs 15000 -What 'the Scene keys' -Condition { (Read-LogSince $script:lookAt) -match 'scenes: Alt\+1' } | Out-Null
+                    Start-Sleep -Seconds 4
+                    Find-ClockHere
+                    foreach ($again in '', '-again') {
+                        foreach ($to in @{ Tone = 'Light'; Key = 4 }, @{ Tone = 'Dark'; Key = 6 }) {
+                            $began = Get-LogLength
+                            Test-OtherWallpaper "$case-$($to.Tone.ToLowerInvariant())$again" $to.Tone { Send-SceneKey $to.Key }
+                            if ($bench -notmatch 'older') { continue }
+                            $late = [regex]::Matches((Read-LogSince $began), 'patches: an older answer was sent once more on purpose').Count
+                            if ($late) { Write-Host "  $late older answers came late" }
+                            else { Write-NotJudged "$case-$($to.Tone.ToLowerInvariant())$again`: KD-514, lane 2, the next run of this job: no older answer came late" }
+                        }
+                    }
+                    Send-SceneKey 0
+                    Start-Sleep -Seconds 3
+                } catch {
+                    Assert $false "$case`: $($_.Exception.Message)"
+                } finally {
+                    Stop-Dock $testBuild $run.Process
+                    $run = $null
                 }
-                Send-SceneKey 0
-                Start-Sleep -Seconds 3
-            } catch {
-                Assert $false "patch-wallpaper-scene: $($_.Exception.Message)"
-            } finally {
-                Stop-Dock $testBuild $run.Process
-                $run = $null
             }
         } else {
-            Write-NotJudged 'patch-wallpaper-scene-light and -dark: KD-479, lane 2, the next run of this job with -BenchDir: they need the test build'
+            Write-NotJudged 'patch-wallpaper-scene-light and -dark, patch-older-answer: KD-479, KD-514, lane 2, the next run of this job with -BenchDir: they need the test build'
         }
     } finally {
         Stop-Icons

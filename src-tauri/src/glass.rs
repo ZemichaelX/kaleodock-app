@@ -841,6 +841,35 @@ mod win {
         }
     }
 
+    /// Half a second after `patches` the ones before them, for the same
+    /// texts, come once more (`older-answer`, `crate::bench`).
+    #[cfg(feature = "bench")]
+    fn tell_older(app: &AppHandle, patches: &DockPatches) {
+        static BEFORE: std::sync::Mutex<Option<DockPatches>> = std::sync::Mutex::new(None);
+        let (nth, after) = (patches.nth, patches.turn);
+        let before = BEFORE
+            .lock()
+            .ok()
+            .and_then(|mut before| before.replace(patches.clone()));
+        let Some(older) = before.filter(|older| older.nth == nth && older.turn < after) else {
+            return;
+        };
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let turn = older.turn;
+            if DockPatchesChanged(older)
+                .emit_to(&app, crate::dock::LABEL)
+                .is_ok()
+            {
+                info!(
+                    turn,
+                    after, "patches: an older answer was sent once more on purpose"
+                );
+            }
+        });
+    }
+
     /// Tells the dock's page. Twice, as [`tell`].
     fn tell_patches(app: &AppHandle, patches: &DockPatches) {
         say_patches(patches);
@@ -850,6 +879,10 @@ mod win {
             }
         };
         say(app, patches.clone());
+        #[cfg(feature = "bench")]
+        if crate::bench::older_answer() {
+            tell_older(app, patches);
+        }
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let again = app.clone();
