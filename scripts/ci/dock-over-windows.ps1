@@ -1018,13 +1018,13 @@ try {
         # their patches have to be where they are drawn.
         Set-Wallpaper $wallpapers['flat-light']
         foreach ($size in 'S', 'L') {
-            Edit-Settings { param($settings) $settings.dock.size = $size }
+            Set-DockSize $size
             $run = Start-Styled 'clear' 'always'
-            Test-OtherSize "patch-size-$($size.ToLowerInvariant())" 'Light'
+            Test-OtherSize "patch-size-$($size.ToLowerInvariant())" 'Light' $size
             Stop-Dock $dock $run.Process
             $run = $null
         }
-        Edit-Settings { param($settings) $settings.dock.size = 'M' }
+        Set-DockSize 'M'
         # The other tone than the wallpaper's, picked by hand.
         Start-Neighbours
         try {

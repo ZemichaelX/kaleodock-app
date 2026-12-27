@@ -645,9 +645,10 @@ function Test-PickedTone([string]$Case, [string]$Tone) {
 }
 
 # A name under the clock on a dock of size S or L.
-function Test-OtherSize([string]$Case, [string]$Tone) {
+function Test-OtherSize([string]$Case, [string]$Tone, [string]$Size) {
     try {
         Find-ClockHere
+        Test-DockSize $Case $Size
         $playing = Get-NamedRect '^Nothing playing'
         if ($null -eq $playing) { $playing = Get-NamedRect '^More widgets' }
         if ($null -eq $playing) { throw 'no widget was found in the dock' }
