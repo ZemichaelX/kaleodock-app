@@ -1954,7 +1954,7 @@ function Test-LateIcons {
                     try {
                         $since = Get-LogLength
                         if ($what -eq 'shown') {
-                            [void][KaleoCi.Native]::PostMessageW([KaleoCi.LookDesk]::GetParent((Get-Icons)), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
+                            [void][KaleoCi.LookDesk]::PostMessageW([KaleoCi.LookDesk]::GetParent((Get-Icons)), 0x0111, [IntPtr]0x7402, [IntPtr]::Zero)
                         } else {
                             Get-Process explorer | Stop-Process -Force
                             Start-Sleep -Seconds 3
