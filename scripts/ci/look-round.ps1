@@ -2550,7 +2550,14 @@ function Test-WidgetIcons([string]$Walls = 'light,dark', [string]$Sizes = 'three
                         })
                 }
                 Start-LookDock
-                Wait-Until -TimeoutMs 30000 -What "the widgets' window" -Condition { $its = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $its -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($its) } | Out-Null
+                try { Wait-Until -TimeoutMs 30000 -What "the widgets' window" -Condition { $its = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $its -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($its) } | Out-Null }
+                catch {
+                    # Twice in Dark S (runs 52159251606 and 52164669979): what
+                    # Kaleo itself says of it.
+                    Write-Host "  the widgets' window: $(if ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -eq [IntPtr]::Zero) { 'none' } else { 'there and hidden' }); Kaleo's log since this start:"
+                    (Read-LogSince $script:startedAt) -split "`r?`n" | Where-Object { $_ -match 'widgets|surfaces: |glass|ERROR|WARN|stall|patch' } | Select-Object -First 90 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    throw
+                }
                 Start-Sleep -Seconds 6
                 Send-PointerAside
                 if ($size -eq 'three') { Start-Sleep -Seconds 2; Save-Picture $name; continue }

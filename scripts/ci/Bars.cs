@@ -869,6 +869,9 @@ namespace KaleoCi
             var off = new int[w * h];
             var ink = new bool[w * h];
             var not = new bool[w * h];
+            // Right at the letters, 5 pixels off them: a text's place, a
+            // button's or that of three lines above all, is wider than they are.
+            var near = new bool[w * h];
             var now = new double[w * h];
             var was = new double[w * h];
             var inner = new System.Collections.Generic.List<double>();
@@ -902,11 +905,14 @@ namespace KaleoCi
                     if (ink[y * w + x])
                         for (int v = Math.Max(0, y - 1); v <= Math.Min(h - 1, y + 1); v++)
                             for (int u = Math.Max(0, x - 1); u <= Math.Min(w - 1, x + 1); u++) not[v * w + u] = true;
+                    if (ink[y * w + x])
+                        for (int v = Math.Max(0, y - 5); v <= Math.Min(h - 1, y + 5); v++)
+                            for (int u = Math.Max(0, x - 5); u <= Math.Min(w - 1, x + 5); u++) near[v * w + u] = true;
                 }
             int most = 0;
             for (int y = top; y < bottom; y++)
                 for (int x = left; x < right; x++)
-                    if (!not[y * w + x]) most = Math.Max(most, off[y * w + x]);
+                    if (!not[y * w + x] && near[y * w + x]) most = Math.Max(most, off[y * w + x]);
             double least = Math.Max(24, 0.6 * most);
             int letters = 0;
             var stands = new System.Collections.Generic.List<double>();
@@ -914,7 +920,7 @@ namespace KaleoCi
                 for (int x = left; x < right; x++)
                 {
                     int n = y * w + x;
-                    if (not[n] || off[n] < least) continue;
+                    if (not[n] || !near[n] || off[n] < least) continue;
                     letters++;
                     var beside = new System.Collections.Generic.List<double>();
                     for (int v = Math.Max(0, y - 3); v <= Math.Min(h - 1, y + 3); v++)
