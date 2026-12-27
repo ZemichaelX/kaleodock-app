@@ -1341,8 +1341,9 @@ function Test-Beside {
     $right = 0
     $judged = 0
     $plans = @(
-        @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
-        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
+        @{ Name = 'low-dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
+        @{ Name = 'high-dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25; High = $true }
+        @{ Name = 'low-light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
     )
     foreach ($plan in $plans) {
         $name = "beside-a-$($plan.Name)-window"
@@ -1367,8 +1368,10 @@ function Test-Beside {
             $faint = @($texts[0].GetEnumerator() | Where-Object Value -lt 4.5 | ForEach-Object { "$($_.Key) $($_.Value)" })
             if ($faint.Count) { throw "these widgets are not there or can't be read before the window comes: $($faint -join ', ')" }
             $at = Get-LogLength
-            # Its title bar and a line of words show above the dock.
-            $top = (Get-DockGlassRect).Top - [int](60 * $script:scale)
+            # Low: its title bar and a line of words show above the dock, which
+            # stayed Light over the dark one (KD-511). High: from right below
+            # the widgets.
+            $top = if ($plan.High) { [int](400 * $script:scale) } else { (Get-DockGlassRect).Top - [int](60 * $script:scale) }
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
             $title = "Fieldnote below, $($plan.Name)"
             $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $plan.Colour, '-Ink', $plan.Ink, '-Title', "`"$title`"", '-Box', "0,$top,$wide,$([KaleoCi.Native]::GetSystemMetrics(1) - $top)"
@@ -1390,7 +1393,6 @@ function Test-Beside {
                 Write-Looks "$name-$next"
             }
             Write-DockLines $at
-            $judged++
             $faults = @()
             foreach ($widget in $texts[0].Keys) {
                 $was = $texts[0][$widget]
@@ -1398,8 +1400,11 @@ function Test-Beside {
                 foreach ($n in 1, 2) { if ($texts[$n][$widget] -lt 0.75 * $was) { $faults += "$widget fell from $was to $($texts[$n][$widget]) $(if ($n -eq 1) { 'with it' } else { 'after it' }) (KD-478)" } }
             }
             $said = "the bar has $($bars[0]) before, $($bars[1]) with the $($plan.Name) window ($($plan.Has)) and $($bars[2]) after it"
-            if ([Math]::Abs($bars[1] - $plan.Has) -gt $ToneOff) { $faults += 'the dock did not take the tone of the window' }
+            $turned = [Math]::Abs($bars[1] - $plan.Has) -le $ToneOff
+            if (-not $turned) { $faults += "the dock did not take the tone of the window$(if (-not $plan.High) { ' (KD-511)' })" }
             if ([Math]::Abs($bars[2] - $bars[0]) -gt $ToneOff) { $faults += 'the dock did not find back to its own tone' }
+            if (-not $turned) { Write-NotJudged "${name}: whether the widgets keep their texts as the dock turns, as it did not turn" }
+            else { $judged++ }
             if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; '); $said" }
             else { Write-Host "  BESIDE ${name}: every widget kept its texts; $said"; $right++ }
         } catch { Write-NotJudged "${name}: $_" }
