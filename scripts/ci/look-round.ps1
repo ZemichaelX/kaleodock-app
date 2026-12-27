@@ -111,6 +111,7 @@ param(
     [switch]$TenStarts,
     [switch]$BellPresses,
     [switch]$MixedWindow,
+    [switch]$SetupTexts,
     [switch]$AutoClear,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
@@ -4453,9 +4454,15 @@ function Test-SceneBlue([string]$Tones = 'light,dark') {
 # The installer's own window, the first thing of Kaleo's that a buyer sees, in
 # Windows' light and dark mode: its first page, and once all the way.
 function Test-SetupTexts {
-    $title = 'Kaleo Dock Setup'
+    # Its title grows on the later pages ('Kaleo Dock Setup: Installing').
+    $window = {
+        $one = Get-Process | Where-Object { $_.MainWindowTitle -like 'Kaleo Dock Setup*' } | Select-Object -First 1
+        if ($one) { $one.MainWindowHandle } else { [IntPtr]::Zero }
+    }
     $pieces = {
-        foreach ($one in [KaleoCi.LookDesk]::Pieces([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))) {
+        $hwnd = & $window
+        if ($hwnd -eq [IntPtr]::Zero) { return }
+        foreach ($one in [KaleoCi.LookDesk]::Pieces($hwnd)) {
             if ($one.Class -notin 'Static', 'Button', 'RichEdit20W') { continue }
             $kind = if ($one.Class -eq 'Button') { 'Button' } else { 'Text' }
             $in = if ($kind -eq 'Button') { 4 } else { 0 }
@@ -4479,7 +4486,7 @@ function Test-SetupTexts {
             [KaleoCi.Walls]::Set($script:own[$mode], 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             $setup = Start-Process -FilePath $Installer -PassThru
-            Wait-Until -TimeoutMs 60000 -What "the installer's window" -Condition { $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
+            Wait-Until -TimeoutMs 60000 -What "the installer's window" -Condition { $hwnd = & $window; $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
             Start-Sleep -Seconds 2
             $shots = [ordered]@{}
             $shots['first-page'] = @(& $pieces)
@@ -4487,19 +4494,23 @@ function Test-SetupTexts {
             if ($mode -eq 'dark') {
                 if (-not (& $press '^(Next|Install)')) { throw 'its first page has no button to go on' }
                 Start-Sleep -Milliseconds 1200
-                if ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero) { $shots['second-page'] = @(& $pieces); Save-Picture "$script:state-second-page" }
+                if ((& $window) -ne [IntPtr]::Zero) { $shots['second-page'] = @(& $pieces); Save-Picture "$script:state-second-page" }
                 [void](& $press '^(Next|Install)')
                 Wait-Until -TimeoutMs 120000 -What 'its last page' -Condition { @(& $pieces | Where-Object { $_.Name -match '^(Finish|Close)$' }).Count -gt 0 } | Out-Null
                 Start-Sleep -Seconds 1
                 $shots['last-page'] = @(& $pieces)
                 Save-Picture "$script:state-last-page"
             }
-            $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+            $hwnd = & $window
             [void][KaleoCi.Native]::ShowWindow($hwnd, 0)
             Start-Sleep -Seconds 1
             Save-Picture "$script:state-without"
             foreach ($page in $shots.Keys) { Write-Faces "$script:state-$page" $shots[$page] "$script:state-$page" "$script:state-without"; $pages++ }
-        } catch { Write-NotJudged "${script:state}: $_" }
+        } catch {
+            $hwnd = & $window
+            Save-Picture "$script:state-where-it-stood"
+            Write-NotJudged "${script:state}: $_; the installer shows '$([KaleoCi.LookDesk]::TitleOf($hwnd))' with $(@(& $pieces | ForEach-Object { "'$($_.Name)'" }) -join ', ')"
+        }
         finally {
             # The one this script started, and what it started in turn.
             if ($setup -and -not $setup.HasExited) { & taskkill /pid $setup.Id /t /f | Out-Null }
@@ -5526,6 +5537,8 @@ try {
     } elseif ($AutoClear) {
         Test-AutoClear
         Test-RunningRing
+    } elseif ($SetupTexts) {
+        Test-SetupTexts
     } elseif ($MixedWindow) {
         Test-MixedWindow
     } elseif ($BellPresses) {
