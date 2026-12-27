@@ -1133,6 +1133,7 @@ function Test-Panels {
         @{ Kind = 'Edit'; Title = 'Kaleo Dock Edit dock'; Tile = '' }
     )
     $quick = 0
+    $script:panelTimes = @()
     $script:late = 0
     $script:state = 'panels'
     $script:step = 0
@@ -1178,6 +1179,7 @@ function Test-Panels {
                 if (-not $took.Success) { Write-NotJudged "${name}: its line has no time" }
                 else {
                     $ms = [int]$took.Groups[1].Value
+                    $script:panelTimes += "$($panel.Kind) $ms"
                     # Without its page's word it stands at a guessed size.
                     $late = if ($said -match 'the UI did not draw the panel in time' -or $said -match "panels: shown.* kind=$($panel.Kind)\b.* page=-1\b") { ', and its page never said that it was drawn, nor how big it is' }
                     if ($ms -gt $PanelMs -or $late) { $script:late++; Write-Wrong "${name}: on screen $ms ms after the press, at most $PanelMs$late" }
@@ -1196,7 +1198,7 @@ function Test-Panels {
         if ($languages) { try { Set-WinUserLanguageList $languages -Force -WarningAction SilentlyContinue } catch { Write-Host "  the languages stay as they are: $_" } }
         Write-Host '::endgroup::'
     }
-    Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms."
+    Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms: $($script:panelTimes -join ', ')."
 }
 # Edit dock from the dock's menu, three times after each of six fresh
 # starts, closed with Done in between: is it opened every time its row is
@@ -1414,5 +1416,5 @@ Write-Host ''
 Write-Host "NOT SEEN here, $($unseen.Count):"
 $unseen | ForEach-Object { Write-Host "  $_" }
 Add-Content -Path $sheet -Value (@('', 'NOT SEEN here:') + @($unseen | ForEach-Object { "  $_" })) -Encoding utf8NoBOM
-Write-Host "$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" }). NOT JUDGED: $($unjudged.Count)$(if ($unjudged.Count) { " ($($unjudged -join '; '))" })"
+Write-Host "$(if ($script:panelTimes) { "PANELS in ms, at most ${PanelMs}: $($script:panelTimes -join ', '). " })$($script:taken) pictures taken in $([int]$clock.Elapsed.TotalSeconds) s, none judged here: KD Tester judges them. NOT TAKEN: $($missing.Count)$(if ($missing.Count) { " ($($missing -join '; '))" }). WRONG: $($wrong.Count)$(if ($wrong.Count) { " ($($wrong -join '; '))" }). NOT JUDGED: $($unjudged.Count)$(if ($unjudged.Count) { " ($($unjudged -join '; '))" })"
 if ($missing.Count -or $wrong.Count -or $unjudged.Count) { exit 1 }
