@@ -71,7 +71,9 @@ param(
     # Only the bar's own colours after ten starts in Dark (KD-514).
     [switch]$PatchStarts,
     # Only Chill in Dark, all of its steps: a try of the round itself.
-    [switch]$OneState
+    [switch]$OneState,
+    # Only the pointer's jumps from Start to an app without a window (KD-517).
+    [switch]$NameJumps
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -919,37 +921,102 @@ function Test-NameAfterWindow([string]$Tone) {
     try {
         Hide-Dock
         Show-Dock
-        $at = Get-DockPoint '^Start$'
-        $to = Get-DockPoint ', not running\b'
+        $to = ', not running\b'
         $name = {
-            param($Point)
+            param($Pattern)
+            # Now, not earlier: an icon under the pointer moves its
+            # neighbours, and a jump to an old place lands in a gap.
+            $point = Get-DockPoint $Pattern
             $since = Get-LogLength
-            Send-PointerTo $Point[0] $Point[1]
+            Send-PointerTo $point[0] $point[1]
             try { Wait-Until -TimeoutMs 4000 -What 'its name' -Condition { (Read-LogSince $since) -match 'tooltip: shown' -and (Test-FlyoutShown) } | Out-Null; $true } catch { $false }
         }
         # The same app over the bare desk: without that, a name that doesn't
         # come later says nothing.
         if (-not (& $name $to)) { throw 'the name of an app without a window did not come over the bare desk either' }
-        if (-not (& $name $at)) { throw "Start's name did not come" }
+        if (-not (& $name '^Start$')) { throw "Start's name did not come" }
         Step 'name-before-the-window' { Start-Sleep -Milliseconds 400 }
         if ($Tone -eq 'dark') { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' } else { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' }
         Start-Sleep -Milliseconds 700
         if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
-        # The window has its own icon in the dock, so the others moved.
-        $to = Get-DockPoint ', not running\b'
         $since = Get-LogLength
         $came = & $name $to
         Step "name-after-the-window$(if (-not $came) { '-not-there' })" { Start-Sleep -Milliseconds 400 }
         if ($came) { Write-Host "  NAME ${script:state}: the name of an app without a window comes after a window came behind the dock" }
         else {
             Write-Wrong "${script:state}: no name within 4 s at an app without a window, after a window came behind the dock (KD-517)"
-            $search = & $name (Get-DockPoint '^Search$')
+            $search = & $name '^Search$'
             $again = & $name $to
             Write-Host "    then at Search: $(if ($search) { 'its name comes' } else { 'none' }); at the app once more: $(if ($again) { 'its name comes' } else { 'none' })"
             (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|preview|menu' } | Select-Object -First 30 | ForEach-Object { Write-Host "    $("$_".Trim())" }
         }
     } catch { Write-NotJudged "$script:state, a name after a window came: $_ (KD-517)" }
     finally { Close-Words; Send-PointerAside }
+}
+# KD-517, whose fault is it: the window that comes, or a jump from Start,
+# large under the pointer, to where the app stood before? There may be a gap
+# then, and the icon slides under a pointer that lies still.
+function Test-NameJumps {
+    $app = ', not running\b'
+    $script:state = 'name-jumps'
+    $script:step = 0
+    $place = {
+        $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $one = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match $app } | Select-Object -First 1
+        $r = $one.Current.BoundingRectangle
+        "$($one.Current.Name.Split(',')[0]) from x $([int]$r.Left) to $([int]$r.Right)"
+    }
+    # Goes to $X, and says how long until the name is there, 4 s at most.
+    $jump = {
+        param($What, $X, $Y)
+        $before = & $place
+        $since = Get-LogLength
+        Send-PointerTo $X $Y
+        $lies = [Diagnostics.Stopwatch]::StartNew()
+        $came = try { Wait-Until -TimeoutMs 4000 -What 'its name' -Condition { (Read-LogSince $since) -match 'tooltip: shown' } | Out-Null; $true } catch { $false }
+        $ms = $lies.ElapsedMilliseconds
+        $lines = [regex]::Matches((Read-LogSince $since), "the dock's pointer left an app").Count
+        Write-Host "  JUMP ${What}: to x $X; the app stood $before, and stands $(& $place) now; 'left an app' $lines times; $(if ($came) { "its name after $ms ms" } else { "no name while the pointer lay still for $ms ms" })"
+        (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'tooltip|flyout|previews' } | Select-Object -First 12 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+        Step ($What -replace '[ ,]+', '-') { }
+    }
+    $start = {
+        Hide-Dock
+        Show-Dock
+        $script:oldPlace = Get-DockPoint $app
+        $at = Get-DockPoint '^Start$'
+        $since = Get-LogLength
+        Send-PointerTo $at[0] $at[1]
+        Wait-Until -TimeoutMs 5000 -What "Start's name" -Condition { (Read-LogSince $since) -match 'tooltip: shown' } | Out-Null
+        Start-Sleep -Milliseconds 700
+    }
+    Set-StartSettings 'dark'
+    $script:paper = 'dark'
+    try {
+        Start-State 'chill'
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        foreach ($round in 1..2) {
+            foreach ($window in $false, $true) {
+                foreach ($fresh in $false, $true) {
+                    $what = "$round $(if ($window) { 'window' } else { 'no window' }), $(if ($fresh) { 'its place now' } else { 'its old place' })"
+                    try {
+                        & $start
+                        $old = $script:oldPlace
+                        if ($window) {
+                            Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light'
+                            Start-Sleep -Milliseconds 700
+                            if (-not (Test-DockAtRest)) { throw 'the dock went away when the window came' }
+                        }
+                        $to = if ($fresh) { Get-DockPoint $app } else { $old }
+                        & $jump $what $to[0] $to[1]
+                        if (-not $fresh) { & $jump "$what, then 1 px on" ($to[0] + 1) $to[1] }
+                    } catch { Write-NotJudged "${script:state}, ${what}: $_ (KD-517)" }
+                    finally { Close-Words; Send-PointerAside }
+                }
+            }
+        }
+    } catch { Write-NotJudged "${script:state}: $_ (KD-517)" }
+    finally { Reset-Dock }
 }
 # The input language stands in the dock only with a second keyboard.
 function Set-SecondKeyboard {
@@ -2329,7 +2396,9 @@ try {
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     if (-not ($PatchStarts -or $SceneTones -or $EditDock -or $Starts)) { Set-SecondKeyboard }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($OneState) {
+    if ($NameJumps) {
+        Test-NameJumps
+    } elseif ($OneState) {
         Set-StartSettings 'dark'
         $script:paper = 'dark'
         Test-State 'chill' 'chill-dark'
