@@ -1886,3 +1886,7 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-473:** seen 0 times in this round.
 
 **08:27: the site's next pull request is ready on the Site Builder's machine, not pushed (KD-505, KD-503).** By the builder's own figures: in the hero the new ink no longer comes before the new picture (main 0 of 4, headline down to 1.00 to 1; now 4 of 4, lowest 7.29), and the Seven moods desk's dock changes once the new wallpaper is half in (main 0 of 4, 1.54 to 2.94; now 4 of 4, lowest 4.91). Contrast 38's late look was the check's own gap. Not read by me and not run. It waits for #56, which waits for the owner's yes.
+
+**08:29: build B's last job, the Island pointer (160966031377), read, picture looked at.** The Island steps aside: 38 of 38. The Island's look: 28 passed, 1 red, 3 NOT JUDGED.
+- **KD-516, new (S3, lane 4, before launch, build of 28 December):** when Kaleo's own Settings comes under the Island, the Island keeps the look it had over the desktop. Here it still reads, 15.08 to 1, but by my reading only because an icon's name lay there and brought the patch. Without one it could be light letters on a light page. Cause, a guess from the code: Kaleo doesn't ask Windows for events of its own windows. Seen once, the case is new.
+- With this all of build B's jobs are read.
