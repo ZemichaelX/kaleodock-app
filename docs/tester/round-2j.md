@@ -2051,3 +2051,11 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **KD-511** (S4): over a low dark window the dock stays Light, and its texts read there all the same, 6.6 to 9.3 to 1. The look only.
 - **KD-526:** always the third start over the dark window, in both runs, so not chance.
 - **KD-525:** not seen in six starts.
+
+**09:58, decided by the core chat: the build of the 28th is the one meant to be sold.** Passed on to all lanes. What goes in is pushed and read by 28 December, 14:00 local.
+1. Anything unreadable, or that leaves the owner without a taskbar.
+2. What a buyer sees in the first ten minutes: KD-515, 516, 524, the panels. KD-513 is counted here too, my reading.
+3. Small ones only if already done and read: KD-518, 519, 522, 523, 526. Otherwise after launch, without asking.
+4. After 14:00 only a mend for a red launch cell, its own check red first and then green.
+- **KD-524 is a launch item** once Windows shows the fault, because Never is what a new user gets. Its run comes straight after the start check of the owner's next build.
+- **28 December, 12:00:** the text-on-background table goes to the core chat with green, red and not judged. Lane 3's numbers by 10:00, lists of PRs by 09:00, the last panels by 10:00.
