@@ -55,7 +55,7 @@ export function widgetSlots(list: HTMLElement | null, vertical: boolean): Slot[]
 }
 
 /** How far `element` is zoomed: the widgets and the tray are, with the dock's size. */
-export const zoomOf = (element: HTMLElement): number =>
+export const zoomOf = (element: Element): number =>
   (element as { currentCSSZoom?: number }).currentCSSZoom ?? (parseFloat(getComputedStyle(element).zoom) || 1);
 
 /**
