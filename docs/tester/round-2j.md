@@ -2903,3 +2903,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **A tab hidden meanwhile: right,** lowest 7.37, shown before and after the picture. I had expected this one to be red; a hidden tab draws no frames, so the ink isn't written until the tab is shown.
 - **What the core chat saw** most likely came from the screenshot itself, which makes a background tab draw while it still counts as hidden. To be shown by one more case.
 - The fault put back came out red in both modes (1.28), so the measure sees it. **KD-505 waits for the 24 cases in a visible page.**
+
+**21:59: #551 at 85581e39 withdrawn by lane 4.** Drawn whole, Next event and Month do look like a solid plate at 93 %. A new head gives the new figure to plain words only; Next event, Month and Clock S stay as in the second build.
+- **NOT JUDGED, new line for the table:** the red words of Next event and Month, shown only when a calendar can't be read, in Frost with Light picked: the line 5.1, a button's label 4.2 to 4.6, both worked out. Not made worse by anything. Lane 3 measures it once.
+- The second build's start check runs since 21:57, [52155957735](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52155957735); Windows tests 2,104 of 2,104.
