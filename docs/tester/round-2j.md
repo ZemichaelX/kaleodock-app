@@ -1968,3 +1968,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - While icons grow or shrink nothing is read; the dock keeps the look it has and never takes the heavy glass for it. So a window that comes while the hand moves over the dock without a stop is read once the hand rests. Agreed; lane 3 films it, limit 1.5 s after the stop.
 - **KD-522, new (S4, lane 2):** the reading of the ground holds the app's main thread once a second while somebody scrolls behind the dock. The sum alone, on this server: 1920 at 125 percent 5 ms (3 before), 4K at 250 percent with a large dock 57 ms (31 before). Same result with far less work is possible; asked for as a commit of its own.
 - The follow-up head (tonight's d6b20e9b with this mend) is built today as a test build.
+
+**09:25: KD-484, the widgets' crisp panels, a drawing only. All sheets opened (lane-4/drawings df5f9b3e, code [#506](https://github.com/ZemichaelX/kaleodock-app/pull/506) cb22782f).** For the build of the 28th; nothing on Windows yet.
+- **The way is right:** 110 widgets, three sizes, both tones, lowest 4.5 to 1 at 100 and 125 percent by lane 4's measuring. Panel 27 to 33 percent in Light, 41 to 43 in Dark, over the 30 percent glass.
+- **Not right yet:** names under tiles (Commands, Quick launcher, Game library, My palette) stick to the panel's upper edge and the strips don't line up with the tiles; the same with "Christmas Day" in Holidays M and "Recent" in Convert L. Asked for: 5 px of air above and below, in the check for every size at 100 to 175 percent.
+- **Decided:** on Auto the soft patch stays, word for word as ordered. Switched-off buttons count with 3 to 1 (they have 1.9 to 3.3 now).
+- **Open to the orchestrator:** whether the Island gets panels too.
+- **KD-516** is by the code in the last release branch (a6c0bf9f) and in tonight's head as well; not seen there.
