@@ -2307,3 +2307,8 @@ The Windows jobs go on.
 
 **12:30: KD-546's mend, [#524](https://github.com/ZemichaelX/kaleodock-app/pull/524) 06b3fba1 (lane 2), read and drawn from its built sheets, STILL FAILING in one place.** License window, widgets, Island and shelf: a quiet ground, words that read, clearly off beside a working button. Settings' accent button ("Keep" while busy) keeps its faded accent, 2.65 as drawn in Light: its own rule weighs the same and loads later. Back to lane 2. Its Checks job is still running.
 - KD-524: the test of a window that ends in the dock now runs in Prism too, all tones, four edges; right by reading, Windows decides on 52084858922.
+
+**12:35: all ten Settings pages and Kaleo's Alt+Tab on the next PC build read** (run [52086863539](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52086863539), 60 of 60 cells, 21 of 228 pictures opened).
+- **KD-548 (S4, red launch cell, new, lane 2): words on the accent in Light come out at 4.3 to 4.4** (limit 4.5): the picked word of a row in Settings, "Free trial", Alt+Tab's picked title, Alarm's days, the calculator's "=". Only the Desktop Scene was measured; worked out, Game, Create, Night and Stream are worse. Lane 3 measures all eight.
+- Everything else on the ten pages, Alt+Tab's other titles and the tooltips is green.
+- Settings' Wallpapers page shows grey squares in 8 of 8. The check's: it starts the test copy of the app, which has no pictures beside it. The page with its 74 small pictures (they are in the installer) is **NOT JUDGED** on Windows; lane 3 takes it from the installed app.
