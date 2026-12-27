@@ -82,6 +82,11 @@ param(
     [switch]$NeverHides,
     # Only every Scene on its own wallpaper, for the launch table.
     [switch]$SceneWalls,
+    # Only what opens from the dock and the Island, in every tone, over five
+    # grounds.
+    [switch]$PanelTexts,
+    # Only the dock on the sides and on top and over half and half wallpapers.
+    [switch]$SideTexts,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -1428,8 +1433,10 @@ function Test-Sides([string]$Tone) {
                 Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                 Start-Sleep -Milliseconds 1500
                 Write-SignPlaces
+                $script:sideTexts = @(Get-SideTexts)
             } catch { Reset-Dock; throw }
         }
+        if ($script:lastStep) { Write-StepReads $script:sideTexts }
         Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
     }
@@ -1445,8 +1452,10 @@ function Test-Sides([string]$Tone) {
                 Send-PointerTo ([int]($wide / 2)) $middle
                 Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                 Start-Sleep -Seconds 4
+                $script:sideTexts = @(Get-SideTexts)
             } catch { Reset-Dock; throw }
         }
+        if ($script:lastStep) { Write-StepReads $script:sideTexts }
         Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
     }
@@ -1486,7 +1495,9 @@ function Test-Edges {
                     Show-Dock
                     Write-Host "  the edge is at $x"
                     Write-SignPlaces
+                    $script:sideTexts = @(Get-DockLines)
                 }
+                if ($script:lastStep) { Write-StepReads $script:sideTexts }
             }
         }
     } catch {
@@ -2037,7 +2048,8 @@ function Save-Without([string]$Name, [string[]]$Titles) {
 function Get-Faces([string]$Title) {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { throw "$Title is not on screen" }
-    $kinds = [Windows.Automation.OrCondition]::new(@([Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::MenuItem, [Windows.Automation.ControlType]::RadioButton | ForEach-Object { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $_) }))
+    $kinds = [Windows.Automation.OrCondition]::new(@([Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::MenuItem, [Windows.Automation.ControlType]::RadioButton, [Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ListItem, [Windows.Automation.ControlType]::CheckBox, [Windows.Automation.ControlType]::TabItem | ForEach-Object { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $_) }))
+    $words = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $high = [KaleoCi.Native]::GetSystemMetrics(1)
     foreach ($one in [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $kinds)) {
@@ -2046,6 +2058,10 @@ function Get-Faces([string]$Title) {
         if ($r.IsEmpty -or $its.IsOffscreen -or -not "$($its.Name)".Trim() -or $r.Height -lt 9 -or $r.Width -lt 5) { continue }
         if ($r.Left -lt 0 -or $r.Top -lt 0 -or $r.Right -gt $wide -or $r.Bottom -gt $high) { continue }
         $kind = $its.ControlType.ProgrammaticName -replace 'ControlType\.'
+        # A row with texts of its own is told by those.
+        if ($kind -eq 'ListItem' -and $one.FindFirst([Windows.Automation.TreeScope]::Descendants, $words)) { continue }
+        # A field shows its hint, a text like another.
+        if ($kind -in 'Edit', 'ListItem', 'TabItem') { $kind = 'Text' }
         # A button's round corners are not its words.
         $in = if ($kind -eq 'Text') { 0 } else { [int](0.15 * [Math]::Min($r.Width, $r.Height)) }
         [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in }
@@ -2056,6 +2072,16 @@ function Get-Faces([string]$Title) {
 # 1, 3 for letters from 24 DIP on and for a button (its sign counts too, so
 # between 3 and 4.5 it is said and not judged). $NoVerdict: the surface has a
 # blur on a real card and none here.
+# The texts of the step just taken, against the same place without the dock.
+function Write-StepReads($Texts) {
+    $name = $script:lastStep
+    try {
+        if (-not $name) { throw 'its picture was not taken' }
+        if (-not @($Texts).Count) { throw 'the dock tells Windows of no text' }
+        Save-WithoutDock "$name-without"
+        Write-Reads $name $Texts $name "$name-without" 'the launch table' -Twice
+    } catch { Write-NotJudged "$script:state, the texts: $_" }
+}
 function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [switch]$NoVerdict) {
     if (-not @($Faces).Count) { Write-NotJudged "FACES ${Name}: it tells Windows of no text"; return }
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
@@ -2688,6 +2714,115 @@ function Test-FirstEdit([int]$Nth, $Screen) {
         Start-Sleep -Seconds 1
         Send-Escape
         Start-Sleep -Seconds 1
+    }
+}
+# The launch table's rows for what opens: every panel, an app's menu, its
+# previews and the Island hovered and open, on Auto and in both picked tones,
+# over a light and a dark wallpaper and a light and a dark window. Those four
+# are plain, without a word or an icon, so that the blur a real PC has behind
+# a panel changes nothing and the numbers hold there too. Over the busy
+# wallpaper it does: a number and no verdict.
+function Open-Plain([string]$Colour) {
+    $title = 'Fieldnote, a plain page'
+    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Colour, '-Title', "`"$title`""
+    Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+    [void][KaleoCi.LookDesk]::SetForegroundWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
+    Start-Sleep -Seconds 1
+}
+function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
+    $app = '^Notepad, ', '^File Explorer, ', '^Task Manager, '
+    $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
+    $opens = @(
+        @{ Kind = 'control'; Title = 'Kaleo Dock Control Center'; Open = { & $press '^(Ethernet|Wi-Fi|Internet)' $false } }
+        @{ Kind = 'clock'; Title = 'Kaleo Dock clock'; Open = { & $press '^\d{1,2}:\d{2}\b' $false } }
+        @{ Kind = 'search'; Title = 'Kaleo Dock search'; Open = { & $press '^Search$' $false } }
+        @{ Kind = 'notifications'; Title = 'Kaleo Dock notifications'; Open = { & $press '^Notifications(,|$)' $false } }
+        @{ Kind = 'language'; Title = 'Kaleo Dock keyboard'; Open = { & $press '^Keyboard: ' $false } }
+        @{ Kind = 'hidden-icons'; Title = 'Kaleo Dock hidden icons'; Open = { & $press '^Show hidden icons$' $false } }
+        @{ Kind = 'app-menu'; Title = 'Kaleo Dock menu'; Open = { & $press $app $true } }
+        @{ Kind = 'previews'; Title = 'Kaleo Dock previews'; Open = { $at = Get-DockPoint $app; Send-PointerTo $at[0] $at[1] } }
+        @{ Kind = 'edit-dock'; Title = 'Kaleo Dock Edit dock'; Open = {
+                $point = Get-DockEmptyPoint
+                [void](Open-ContextMenu $point.X $point.Y)
+                $row = Wait-MenuRow 'Edit dock'
+                Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
+            } }
+        @{ Kind = 'island-hovered'; Title = 'Kaleo Dock Island'; Open = { Open-IslandHover } }
+        @{ Kind = 'island-open'; Title = 'Kaleo Dock Island'; Open = { Open-Island } }
+    )
+    $grounds = @(
+        @{ Name = 'light-wallpaper'; Paper = 'light' }
+        @{ Name = 'dark-wallpaper'; Paper = 'dark' }
+        @{ Name = 'busy-wallpaper'; Paper = 'busy' }
+        @{ Name = 'light-window'; Paper = 'dark'; Page = $Pages[0].Colour }
+        @{ Name = 'dark-window'; Paper = 'light'; Page = $Pages[1].Colour }
+    )
+    $script:own.busy = Copy-Wallpaper 'chill' 'own-busy'
+    $cells = 0
+    foreach ($tone in $Tones -split ',') {
+        $script:state = "panel-texts-$tone"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings $tone
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
+            [KaleoCi.Walls]::Set($script:own[$script:paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            Start-LookDock
+            Start-Sleep -Seconds 8
+            foreach ($ground in $grounds) {
+                try {
+                    [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
+                    if ($ground.Page) { Open-Plain $ground.Page }
+                    Send-PointerAside
+                    Start-Sleep -Seconds 4
+                } catch { Write-NotJudged "$script:state over the $($ground.Name): $_"; continue }
+                foreach ($one in $opens) {
+                    $name = "$script:state-$($ground.Name)-$($one.Kind)"
+                    try {
+                        & $one.Open
+                        Wait-Open $one.Title
+                        $faces = @(Get-Faces $one.Title)
+                        Save-Picture $name
+                        Send-Escape
+                        Send-PointerAside
+                        if ($one.Title -eq 'Kaleo Dock Island') { Save-Without "$name-without" @($one.Title) }
+                        else {
+                            Wait-Until -TimeoutMs 5000 -What "$($one.Title) gone" -Condition {
+                                $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $one.Title)
+                                $hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)
+                            } | Out-Null
+                            Start-Sleep -Milliseconds 500
+                            Save-Picture "$name-without"
+                        }
+                        Write-Faces $name $faces $name "$name-without" -NoVerdict:($ground.Name -eq 'busy-wallpaper')
+                        $cells++
+                    } catch { Write-NotJudged "${name}: $_"; Send-Escape; Send-PointerAside }
+                }
+                Close-Words
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            Close-Words
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+}
+# The dock's signs on a side or on top, each as one place: the stacked clock
+# there has no half for the date. In $Texts' shape, for Write-Reads.
+function Get-SideTexts {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+    foreach ($sign in @('search', '^Search$', 3), @('arrow', '^Show hidden icons$', 3), @('language', '^Keyboard: ', 4.5), @('network', '^(Ethernet|Wi-Fi|Internet)', 3), @('clock', '^\d{1,2}:\d{2}\b', 4.5), @('bell', '^Notifications(,|$)', 3)) {
+        $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
+        if (-not $one) { Write-Host "    this dock has no $($sign[0])"; continue }
+        $at = $one.Current.BoundingRectangle
+        [pscustomobject]@{ Name = $sign[0]; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($at.Left + 0.12 * $at.Width), [int]($at.Top + 0.12 * $at.Height), [int](0.76 * $at.Width), [int](0.76 * $at.Height)) }
     }
 }
 # The launch table's first rows: every Scene on its own wallpaper, on Auto
@@ -3524,6 +3659,18 @@ try {
         Test-MovingHand
     } elseif ($SceneWalls) {
         Test-SceneWalls
+    } elseif ($PanelTexts) {
+        Test-PanelTexts
+    } elseif ($SideTexts) {
+        foreach ($one in 'light', 'dark') {
+            Set-StartSettings $one
+            $script:paper = $one
+            Test-Sides $one
+        }
+        Set-StartSettings 'auto'
+        $script:paper = 'light'
+        Test-Sides 'auto'
+        Test-Edges
     } elseif ($NeverHides) {
         Test-NeverHides
         Test-NeverHides 'always'
