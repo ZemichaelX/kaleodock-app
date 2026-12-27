@@ -23,6 +23,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::guard::{GuardError, LogonRecovery, TaskbarShell};
 
 pub mod instance;
+pub mod labels;
 pub mod peek;
 pub mod quiet;
 pub use instance::app_is_running;

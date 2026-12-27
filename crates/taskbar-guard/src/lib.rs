@@ -14,6 +14,7 @@
 pub mod atomic;
 mod guard;
 pub mod journal;
+pub mod labels;
 pub mod logfile;
 pub mod paths;
 pub mod peek;
