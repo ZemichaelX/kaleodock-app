@@ -4974,6 +4974,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                         Write-Faces $name $faces $name "$name-without"
                         # Alt+Tab over a window too; a toast's is told only
                         # (the core chat, 2026-12-27).
+                        if ($tone -eq 'auto' -and $one.Kind -eq 'tooltip') { Write-SameTone $name $faces }
                         if ($tone -eq 'auto' -and ($one.Kind -eq 'alt-tab' -or -not $ground.Page)) { Write-DeskTone $name $faces $ground.Paper -Told:($one.Kind -eq 'toast') }
                         foreach ($page in $pages.Keys) { Write-Faces $page $pages[$page] $page "$name-without"; $settled++ }
                         $cells++
@@ -5557,9 +5558,10 @@ function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [i
     else { Write-Host "  SHADOW ${Name}: none before the dock" }
     # KD Tester, 2026-12-27: no fault by itself while Windows' bar stands,
     # which NO BAR above tells. The dock may wait 2 s for its look, its place
-    # and its icons, and 4 where the wallpaper was read for the first time.
+    # and its icons, and 4 where the wallpaper was read for the first time or
+    # Windows' bar stands in every picture until the dock does (KD-572).
     $slow = [regex]::Match((Read-LogSince $script:startedAt), 'the wallpaper was read ahead of the dock.s first look ms=(\d+)')
-    $most = if ($slow.Success -and [int]$slow.Groups[1].Value -ge 1000) { 4000 } else { 2000 }
+    $most = if ($slow.Success -and [int]$slow.Groups[1].Value -ge 1000 -or $told -and $none -le 0) { 4000 } else { 2000 }
     $line = "WAITS ${Name}: the dock's window was there for $Own ms before anything of it was drawn (at most $most)"
     if ($Own -gt $most) { Write-Wrong "$line (KD-525)" } else { Write-Host "  $line" }
 }
