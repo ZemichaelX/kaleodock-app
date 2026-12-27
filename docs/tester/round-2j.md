@@ -1654,3 +1654,9 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 - **KD-501, new (S3, before launch, lane 4):** Control Center's Do not disturb tile fades its words to 45 % while it waits for Windows, which can take over two minutes. ControlCenter.css:199. Worked out from the colours: about 2.0 to 2.8 to 1 in Light, 2.7 to 4.1 in Dark, 4.5 is wanted.
 - **KD-502, new (S3, before launch, lane 4):** after Next the old song stands at half strength until the new one comes (KD-420), in the Island, the widget and the dock's tile. About 2.2 to 3.3 to 1 in Light, 3.0 to 4.7 in Dark. It steps back to the quieter ink instead; the cover may stay at half.
 - Both found by lane 4 in the code, not yet seen in a picture.
+
+**05:35: lane 2's night, all read, none run on Windows.**
+- **The soft patch (KD-479, KD-499, KD-488, the dock's part of KD-484):** [#499](https://github.com/ZemichaelX/kaleodock-app/pull/499) bfd2f6b7. Every ruling is in. Its check still lacks the cost at rest and while typing, a wallpaper half light half dark under one text, and a changed wallpaper or a moved icon. No run before the cost is in it.
+- **KD-496, the see-through gadget:** #493 7a51b75f. Lane 2 confirms it happened. What is read there is now held against the wallpaper, and the desktop counts as bare where they match. Mended on the way: a clear gadget on top hid the windows under it from the dock.
+- **KD-482 (widgets flash after Win+Shift+M):** [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) f57ad5a9. The widgets were put right under a window that was still on its way up, and went up with it.
+- **Order to land:** #451, #478, #484 with #477, #493, #494, #499; lane 4's #495 on #493; #465 and #458 last.
