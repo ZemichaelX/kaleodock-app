@@ -1635,3 +1635,5 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 - KD-483: lane 5's #486 doesn't fit on #451, two conflicts (show.rs, glass.rs). Lane 5 gets the new place from lane 2.
 
 **KD-479, the drawings of points 1 and 2 (ade1a450, a browser, not Windows), looked at.** Point 2 is right: the patch reaches down over a name's lower line, no torn letters, no spot, both tones, flat and busy, side dock too; it costs little and goes into the build. Point 1: 60 % over a picture, lane 2 measures 3.5 for the sound sign and 6.7 for the next event at worst. A picture's edge still stands out by 1.69 to 2.16; the orchestrator's answer on that is open. Lane 2 builds names and windows first.
+
+**KD-479, the orchestrator's last word on the look:** a picture's edge may stay visible, 1.3 is only for names and words; 60 % over a picture is right; and there the patch comes only where the text or sign would fall under its limit without it. Point 2 is right. Nothing open on the look. Passed on to lanes 2 and 3. Not built yet, not seen on Windows.
