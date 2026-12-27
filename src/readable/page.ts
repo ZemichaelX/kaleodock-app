@@ -8,7 +8,8 @@ import "../styles/glass.css";
 import "../styles/forced.css";
 import { drawCovers, LAYER } from "../glass/cover";
 import { drawPanels } from "../glass/panel";
-import { drawPatches, PATCHES } from "../glass/patch";
+import { drawPatches, PANELS, PATCHES } from "../glass/patch";
+import { airOn } from "./air";
 import { heldStates, hold } from "./held";
 import { laid, signOf, titled, worded } from "./layout";
 import type { Fault } from "./layout";
@@ -42,7 +43,7 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][]; help: (percent: number, tone: "light" | "dark") => void; arrives: (picture: string) => Promise<{ words: string; share: number }[][]> };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[]; bare: () => string[][]; help: (percent: number, tone: "light" | "dark", crisp: boolean) => void; air: () => { seen: number; faults: string[] }[]; arrives: (picture: string) => Promise<{ words: string; share: number }[][]> };
   }
 }
 
@@ -213,12 +214,13 @@ function bare(): string[][] {
 const HARD = { light: [0, 0, 0], dark: [255, 255, 255] } as const;
 let shown: { tone: "light" | "dark"; lines: { words: string; left: number; top: number; right: number; bottom: number }[][] } = { tone: "light", lines: [] };
 
-/** Every widget as it is with `percent` help behind its texts, without glass and letters: only the help is left to see. */
-function help(percent: number, tone: "light" | "dark"): void {
+/** Every widget as it is with `percent` help behind its texts (`crisp`: panels, as for a tone picked by hand; else the soft patches of Auto), without glass and letters: only the help is left to see. */
+function help(percent: number, tone: "light" | "dark", crisp: boolean): void {
   document.getElementById("help")?.remove();
   for (const face of drawn) {
     face.dataset.tone = tone;
     Object.assign(face.dataset, { help: "", patched: "" });
+    face.toggleAttribute("data-panels", crisp);
     face.style.setProperty("--kd-help", `${String(percent)}%`);
     face.querySelector(`:scope > .${PATCHES}`)?.remove();
   }
@@ -251,10 +253,9 @@ function help(percent: number, tone: "light" | "dark"): void {
   // Now that the texts are read: a patch would count as the ground of one.
   for (const face of drawn) {
     const layer = document.createElement("span");
-    layer.className = PATCHES;
+    layer.className = crisp ? `${PATCHES} ${PANELS}` : PATCHES;
     face.append(layer);
-    // A widget has crisp panels, the Island soft patches.
-    (face.classList.contains("kd-widget") ? drawPanels : drawPatches)(face, layer, []);
+    (crisp ? drawPanels : drawPatches)(face, layer, []);
   }
   const bare = document.createElement("style");
   bare.id = "help";
@@ -293,4 +294,18 @@ async function arrives(picture: string) {
   });
 }
 
-window.readable = { draw, read, stand, lay, signs, bare, help, arrives };
+/** The air on the panels of each widget. */
+function air() {
+  return drawn.map((face) => {
+    if (!("size" in face.dataset)) return { seen: 0, faults: [] };
+    Object.assign(face.dataset, { help: "", patched: "", panels: "" });
+    const layer = document.createElement("span");
+    layer.className = `${PATCHES} ${PANELS}`;
+    face.append(layer);
+    const found = airOn(face, layer);
+    layer.remove();
+    return found;
+  });
+}
+
+window.readable = { draw, read, stand, lay, signs, bare, help, arrives, air };
