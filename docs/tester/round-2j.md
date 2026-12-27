@@ -1903,3 +1903,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 
   On the Scenes' wallpapers: arrow 2.4 to 3.2, clock and date 3.0 to 3.5, the language sign not in the picture. The pill has to mend all of it, none counts as done.
 - **The pill's check** measures search, arrow, language and clock on both flat wallpapers, but not the date, which has no room at 1024 wide. Asked for: the same at 1920x1080 with the date, and lane 3's round with a second keyboard.
+
+**08:35: lane 3's comparison of a start with the later states, on build B's pictures.**
+- **KD-514 has a check now:** the bar in 01, 02 and 04 against 07; create-dark 436 blocks off in all three, the 02 and 04 of the other five states tried 0 to 4.
+- **The very first picture is a little off in six more** (88 to 117 blocks: chill, focus in Dark; code, game, night, stream in Light). Looked at: an icon's name shows slightly more through Start and search, from 02 on it doesn't. By the script the round itself moves the icons after the dock is out, so by my reading this is KD-509. No number unless it stays when the icons are in place before the start; then it holds tonight's last build.
+- **The same order came before KD-514's black patches.** Ten starts of Create in Dark run on build B, five with still icons, five in the old order.
