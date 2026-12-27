@@ -1,0 +1,309 @@
+//! Which windows count as something behind a glass (KD-496).
+//!
+//! The dock took its tone from the topmost window the taskbar shows. An
+//! Open or Save dialog, a tool window or a picture-in-picture video is none
+//! of those, and it lies behind the glass all the same. So here every
+//! window counts that can be seen there: whichever program's, whatever its
+//! size. Left out is what nobody takes for a window behind the dock: clear
+//! overlays, what the pointer goes through, menus and name labels, Windows'
+//! own panes, and Kaleo's own surfaces but for Settings and the license
+//! window.
+//!
+//! Which app window is there is another question
+//! ([`crate::win::behind::under`]), and stays one.
+
+use crate::appbar::Rect;
+
+/// How a window is blended with what is under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// Not at all, or evenly and not at nothing.
+    Solid,
+    /// Evenly at nothing: none of it can be seen.
+    Clear,
+    /// By an alpha of its own for each pixel, or by the graphics card alone:
+    /// nobody can say where it is clear.
+    PerPixel,
+}
+
+/// Whose window it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    Another,
+    /// Kaleo's, and a person works in it as in an app's: Settings, the
+    /// license window.
+    OursOpen,
+    /// Any other of Kaleo's: the dock, the Island, widgets, menus, panels.
+    Ours,
+}
+
+/// What Windows can be asked about a window. The rule asks in the order of
+/// what the answers cost, and no more than it needs.
+pub trait Asked {
+    /// Shown and not minimised.
+    fn shown(&self) -> bool;
+    /// What Windows draws of it.
+    fn frame(&self) -> Option<Rect>;
+    /// The pointer goes through it.
+    fn click_through(&self) -> bool;
+    fn layer(&self) -> Layer;
+    /// The taskbar shows it, as an app's own window.
+    fn is_an_apps(&self) -> bool;
+    /// It covers the whole of the screen it is on.
+    fn fills_a_screen(&self) -> bool;
+    /// The desktop, a taskbar, or a pane Windows opens over everything.
+    fn is_the_shells(&self) -> bool;
+    /// The name of its class.
+    fn class(&self) -> String;
+    /// On another virtual desktop, or kept from the screen.
+    fn cloaked(&self) -> bool;
+    fn whose(&self) -> Whose;
+}
+
+/// A menu or a name label: there for a moment, and gone before the dock
+/// could take another look.
+fn passes_by(class: &str) -> bool {
+    matches!(class, "#32768" | "tooltips_class32")
+}
+
+/// The frame of `window` where it stands behind `place`, or anywhere with
+/// `None`. `None` for one that doesn't count.
+pub fn stands(window: &impl Asked, place: Option<Rect>) -> Option<Rect> {
+    if !window.shown() {
+        return None;
+    }
+    let frame = window
+        .frame()
+        .filter(|frame| place.is_none_or(|place| frame.intersection(&place).is_some()))?;
+    if window.click_through() {
+        return None;
+    }
+    match window.layer() {
+        Layer::Clear => return None,
+        // A recorder's or a graphics card's overlay lies over the whole
+        // screen for as long as it runs, and is clear. An app that draws its
+        // own frame is blended like that too, and fills the screen when it
+        // is maximised: that one has its button on the taskbar.
+        Layer::PerPixel if window.fills_a_screen() && !window.is_an_apps() => return None,
+        Layer::PerPixel | Layer::Solid => {}
+    }
+    let counts = !window.is_the_shells()
+        && !passes_by(&window.class())
+        && !window.cloaked()
+        && window.whose() != Whose::Ours;
+    counts.then_some(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const DOCK: Rect = Rect {
+        left: 460,
+        top: 1010,
+        right: 1460,
+        bottom: 1072,
+    };
+    const SCREEN: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+    /// An Open dialog, with its lower edge behind the dock.
+    const DIALOG: Rect = Rect {
+        left: 500,
+        top: 560,
+        right: 1100,
+        bottom: 1040,
+    };
+
+    struct Window {
+        frame: Option<Rect>,
+        layer: Layer,
+        class: &'static str,
+        whose: Whose,
+        /// What else is true of it: `hidden`, `click-through`, `an app's`,
+        /// `the shell's`, `cloaked`.
+        is: &'static [&'static str],
+        asked: RefCell<Vec<&'static str>>,
+    }
+
+    /// A dialog of another program behind the dock.
+    fn dialog() -> Window {
+        Window {
+            frame: Some(DIALOG),
+            layer: Layer::Solid,
+            class: "#32770",
+            whose: Whose::Another,
+            is: &[],
+            asked: RefCell::default(),
+        }
+    }
+
+    impl Window {
+        fn asked(&self, what: &'static str) {
+            self.asked.borrow_mut().push(what);
+        }
+
+        fn counts(&self) -> bool {
+            stands(self, Some(DOCK)).is_some()
+        }
+    }
+
+    impl Asked for Window {
+        fn shown(&self) -> bool {
+            self.asked("shown");
+            !self.is.contains(&"hidden")
+        }
+        fn frame(&self) -> Option<Rect> {
+            self.asked("frame");
+            self.frame
+        }
+        fn click_through(&self) -> bool {
+            self.asked("style");
+            self.is.contains(&"click-through")
+        }
+        fn layer(&self) -> Layer {
+            self.asked("layer");
+            self.layer
+        }
+        fn is_an_apps(&self) -> bool {
+            self.is.contains(&"an app's")
+        }
+        fn fills_a_screen(&self) -> bool {
+            self.frame == Some(SCREEN)
+        }
+        fn is_the_shells(&self) -> bool {
+            self.asked("shell");
+            self.is.contains(&"the shell's")
+        }
+        fn class(&self) -> String {
+            self.asked("class");
+            self.class.to_owned()
+        }
+        fn cloaked(&self) -> bool {
+            self.asked("cloaked");
+            self.is.contains(&"cloaked")
+        }
+        fn whose(&self) -> Whose {
+            self.asked("whose");
+            self.whose
+        }
+    }
+
+    #[test]
+    fn a_dialog_behind_the_dock_counts() {
+        assert_eq!(stands(&dialog(), Some(DOCK)), Some(DIALOG));
+    }
+
+    #[test]
+    fn one_beside_the_dock_does_not_but_stands_somewhere() {
+        let beside = Window {
+            frame: Some(Rect {
+                bottom: DOCK.top,
+                ..DIALOG
+            }),
+            ..dialog()
+        };
+        assert!(!beside.counts());
+        assert!(stands(&beside, None).is_some());
+    }
+
+    #[test]
+    fn what_nobody_sees_does_not_count() {
+        let hidden = Window {
+            is: &["hidden"],
+            ..dialog()
+        };
+        let elsewhere = Window {
+            is: &["cloaked"],
+            ..dialog()
+        };
+        let clear = Window {
+            layer: Layer::Clear,
+            ..dialog()
+        };
+        let nowhere = Window {
+            frame: None,
+            ..dialog()
+        };
+        for window in [hidden, elsewhere, clear, nowhere] {
+            assert!(!window.counts());
+        }
+    }
+
+    /// A player with rounded corners is blended pixel by pixel and counts.
+    /// The same over the whole screen is an overlay.
+    #[test]
+    fn a_clear_overlay_over_the_screen_does_not_count() {
+        let player = Window {
+            layer: Layer::PerPixel,
+            ..dialog()
+        };
+        assert!(player.counts());
+        let overlay = Window {
+            frame: Some(SCREEN),
+            layer: Layer::PerPixel,
+            ..dialog()
+        };
+        assert!(!overlay.counts());
+        let maximised = Window {
+            is: &["an app's"],
+            ..overlay
+        };
+        assert!(maximised.counts());
+        let through = Window {
+            is: &["click-through"],
+            ..dialog()
+        };
+        assert!(!through.counts());
+        let film = Window {
+            frame: Some(SCREEN),
+            ..dialog()
+        };
+        assert!(film.counts());
+    }
+
+    #[test]
+    fn menus_labels_and_the_shell_do_not_count() {
+        for class in ["#32768", "tooltips_class32"] {
+            let passing = Window { class, ..dialog() };
+            assert!(!passing.counts(), "{class}");
+        }
+        let start = Window {
+            is: &["the shell's"],
+            ..dialog()
+        };
+        assert!(!start.counts());
+    }
+
+    #[test]
+    fn of_kaleos_own_only_settings_and_the_license_window_count() {
+        let settings = Window {
+            whose: Whose::OursOpen,
+            ..dialog()
+        };
+        assert!(settings.counts());
+        let dock = Window {
+            whose: Whose::Ours,
+            ..dialog()
+        };
+        assert!(!dock.counts());
+    }
+
+    /// Most windows are somewhere else, and nothing more is asked of them.
+    #[test]
+    fn a_window_elsewhere_costs_two_questions() {
+        let elsewhere = Window {
+            frame: Some(Rect {
+                bottom: DOCK.top,
+                ..DIALOG
+            }),
+            ..dialog()
+        };
+        assert!(!elsewhere.counts());
+        assert_eq!(*elsewhere.asked.borrow(), ["shown", "frame"]);
+    }
+}

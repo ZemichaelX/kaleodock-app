@@ -37,6 +37,10 @@
 #
 # Then Hide on Never, the dark window open: nothing is read at all.
 #
+# Then windows that come behind a dock that shows: an app's (KD-470), and a
+# small one the taskbar doesn't show, as a dialog is (KD-496), which also
+# moves away, comes back and is hidden.
+#
 # First of all, on a dark wallpaper, Win+D (KD-461): Windows lifts the
 # desktop over a light window, and the window is still there under it. The
 # dock has to be as on the wallpaper then, Dark with 30 % more glass at
@@ -236,13 +240,17 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
-function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize) {
+function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Title = 'Kaleo CI window', [string]$Box, [switch]$Behind) {
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
     if ($Ink) { $arguments += '-Ink', $Ink }
     if ($NoMinimize) { $arguments += '-NoMinimize' }
+    if ($Title -ne 'Kaleo CI window') { $arguments += '-Title', ('"{0}"' -f $Title) }
+    # A small one, that the taskbar doesn't show.
+    if ($Box) { $arguments += '-Box', $Box, '-NoButton' }
+    if ($Behind) { $arguments += '-Behind' }
     $window = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 20000 -What "the $Colour window" -Condition {
-        [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI window') -ne [IntPtr]::Zero
+        [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) -ne [IntPtr]::Zero
     } | Out-Null
     return $window
 }
@@ -310,6 +318,73 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         $script:lookAt = $wasLookAt
         Send-PointerTo 100 60
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1200
+    }
+}
+
+# KD-496: a small window the taskbar doesn't show, as a dialog or a video in
+# a window of its own, comes behind a dock that shows, moves away, comes
+# back and is hidden. The dock takes the look for it each time, and the one
+# it had before when the window is gone: over the bare desktop, or over an
+# app's window in full size ($Under, its colour). Only an app's own window
+# counted before, so a dark dialog left the dock's dark ink on it.
+# -Behind: it comes without being in front, and nothing but the window itself
+# says that it is there.
+function Test-Small([string]$Case, [string]$Colour, [string]$Tone, [string]$Under, [switch]$Behind) {
+    Write-Host "== $Case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $before = if ($Tone -eq 'Dark') { 'Light' } else { 'Dark' }
+    $title = 'Kaleo CI dialog'
+    $said = { param($look) "logged last: $($look.Tone), guard '$($look.Guard)'" }
+    $app = $null; $window = $null
+    $wasLookAt = $script:lookAt
+    try {
+        if ($Under) { $app = Open-ColourWindow $Under '' }
+        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        Wait-Until -TimeoutMs 8000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+        $script:smallOver = $null
+        Wait-Until -TimeoutMs 8000 -What "the dock's glass" -Condition { $script:smallOver = Get-DockGlassRect; $null -ne $script:smallOver } | Out-Null
+        $glass = $script:smallOver
+        $look = Wait-Look { param($look) $look.Tone -eq $before } 4000
+        if ($look.Tone -ne $before) { throw "the check itself: the dock is $before before the small window comes ($(& $said $look))" }
+        Save-Band "$Case-a-before"
+        # All of the dock and 60 px to its sides, and well over its upper
+        # edge, so there is a place to ask whose window is there.
+        $left = $glass.Left - 60; $top = $glass.Top - 260
+        $wide = $glass.Right - $glass.Left + 120; $high = $height - $top
+        $front = [KaleoCi.Native]::GetForegroundWindow()
+        $window = Open-ColourWindow $Colour '' -Title $title -Box "$left,$top,$wide,$high" -Behind:$Behind
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        $shows = $false
+        try { $shows = Wait-Until -TimeoutMs 5000 -What 'the small window on the screen' -Condition { (Get-WindowAtPoint ($left + 40) ($top + 120)) -eq $hwnd } } catch { }
+        if (-not $shows) { throw 'the check itself: the small window has to lie over the others, and does not' }
+        if ($Behind -and [KaleoCi.Native]::GetForegroundWindow() -ne $front) {
+            Write-NotJudged "$Case`: KD-496, lane 2, the next run of this job: a window that comes without being in front. Windows brought this one to the front"
+        }
+        $steps = @(
+            [pscustomobject]@{ Name = 'came'; Tone = $Tone; Do = { } }
+            [pscustomobject]@{ Name = 'moved away'; Tone = $before; Do = { [void][KaleoCi.Native]::MoveWindow($hwnd, $left, 0, $wide, 200, $true) } }
+            [pscustomobject]@{ Name = 'moved back'; Tone = $Tone; Do = { [void][KaleoCi.Native]::MoveWindow($hwnd, $left, $top, $wide, $high, $true) } }
+            [pscustomobject]@{ Name = 'was hidden'; Tone = $before; Do = { [void][KaleoCi.Native]::ShowWindow($hwnd, 0) } }
+        )
+        foreach ($step in $steps) {
+            & $step.Do
+            $want = $step.Tone
+            $look = Wait-Look { param($look) $look.Tone -eq $want } 4000
+            Save-Band "$Case-b-$($step.Name -replace ' ', '-')"
+            Assert (Test-DockAtRest) "$Case`: the small window $($step.Name) and the dock is still there"
+            Assert ($look.Tone -eq $want) "$Case`: the small window $($step.Name) and the dock is $want ($(& $said $look))"
+            Assert-InInk "$Case, $($step.Name)" 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $want
+        }
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        Send-PointerTo 100 60
+        foreach ($one in $window, $app) {
+            if ($one -and -not $one.HasExited) { $one | Stop-Process -Force -ErrorAction SilentlyContinue }
+        }
         Start-Sleep -Milliseconds 1200
     }
 }
@@ -605,12 +680,16 @@ try {
     $run = Start-Styled 'clear' 'always'
     Test-ComesBehind 'comes-dark-flat' $dark '' 'Dark'
     Test-ComesBehind 'comes-dark-words' $dark $darkInk 'Dark'
+    Test-Small 'small-dark-over-desktop' $dark 'Dark'
+    Test-Small 'small-dark-over-desktop-not-in-front' $dark 'Dark' -Behind
+    Test-Small 'small-dark-over-light-app' $dark 'Dark' $light
     Stop-Dock $dock $run.Process
     $run = $null
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     $run = Start-Styled 'clear' 'always'
     Test-ComesBehind 'comes-light-flat' $light '' 'Light'
     Test-ComesBehind 'comes-light-words' $light $lightInk 'Light'
+    Test-Small 'small-light-over-dark-app' $light 'Light' $dark
     Stop-Dock $dock $run.Process
     $run = $null
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')

@@ -17,6 +17,7 @@ pub mod comes;
 pub mod made;
 pub mod names;
 mod readable;
+pub mod stands;
 #[rustfmt::skip] // As scripts/readable.mjs writes it.
 mod texts;
 
