@@ -2219,3 +2219,12 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:04: KD-525's mend, [#518](https://github.com/ZemichaelX/kaleodock-app/pull/518) c7be6d3d, read, no fault; not on Windows yet.** Until the wallpaper is read for the first time, the dock has a glass its texts read on over anything, then its own.
 - **What it could make worse:** with Light or Dark picked by hand it does this at every start. A film of ordinary starts decides: the thicker bar may be seen for 150 ms at most, else it stays for Auto only.
 - It has to be joined with #517, both change the same file; asked of lane 2.
+
+**11:05: KD-538, new (S3, the Lead): Windows' own label "Start" stays on the dock.** White, over an app's icon. Next PC build, run 52076865051, job 161024188864: all 48 pictures on Hide on Never, through three starts and quits; gone on Always. Found by lane 3, opened by me; I had looked at the same run and missed it. Not in about 850 pictures of 13 other runs.
+- **Does a real PC do this too?** Not known. A guess: it comes when the pointer rests on Windows' Start while Kaleo starts, as it does for somebody who starts Kaleo from the Start menu. Lane 3 tries that first.
+
+**11:05: three more runs by lane 3, logs read by me.**
+- **KD-514 judged on the PC build: 20 of 20 starts have the right colours** (52077266585, 52077268927). With the ten I looked at, none in 30. What is red there is KD-529 and KD-530.
+- **KD-524 with two windows, one edge in the middle of the dock, tonight's test build (52077271063): red on Never in all 8, as it has to be** (1 to 3.6), green on Always in 8 of 8.
+- A second number is measured now: what lies behind a text may stand out 1.3 to 1 at most, else it can be lost among a page's words. Not yet red in a run, so it doesn't count yet.
+- Known from the eye only: battery, bell, panels, side docks, half and half, Edit dock, Island hovered and open. The runs go on.
