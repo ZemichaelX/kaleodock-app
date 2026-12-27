@@ -1985,3 +1985,9 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - The missing part doesn't go onto this build without a conflict. **No third small build:** the work goes into the follow-up of tonight's build, which has that part.
 
 **09:32: the stopped small build, both taskbar jobs green** (160995542156 plain, 160995542172 beside TranslucentTB). The case with Windows' Explorer frozen was made and passed in both; no stall of the app's window. The build stays stopped.
+
+**09:35: KD-520's better mend and KD-521 read (39168800 on lane-2/patch-colours), right by the code, not on Windows yet.**
+- The dock is read while icons move too, with a slot's width more left out on both sides of each big icon. So the words of 09:2x above, "nothing is read while icons grow", no longer hold, and neither does the wait until the hand rests.
+- Search's patch goes along with its sign by the same movement, no measuring per picture (KD-521).
+- **KD-523, new (S4, lane 2, build of the 28th):** on a very short dock (two or three icons, nothing else) the strong glass can stay after the pointer has gone, until something behind the dock changes.
+- **The follow-up head is d6b20e9b + 39168800** and is the next build for the owner's PC: start check first, with the ink measured over a dark and a light window.
