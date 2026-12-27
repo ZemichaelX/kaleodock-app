@@ -1694,6 +1694,13 @@ function Test-IslandShape {
                         $line = "ISLAND EDGE ${name}: $($is.Edge) pixels on a hard edge inside it$($is.At) (at most 12, KD-570)"
                         if ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
                         $line = "ISLAND EVEN ${name}: $($is.Says) (at most 10 points and 8 of 255 apart, KD-570); the glass by the log $(("$($said["$kind icons"])" -split ' ')[1]) here, $(("$($said["$kind bare-1"])" -split ' ')[1]) over the bare desk"
+                        # A glass that is solid as a whole has no edge and covers
+                        # nothing against itself (run 52129104156): of an icon as
+                        # much has to show as the glass over the bare desk lets
+                        # through, a fifth of it lost at the least.
+                        $lets = 100 - [Math]::Max(20, [int][regex]::Match("$($said["$kind bare-1"])", 'guard=(\d+)').Groups[1].Value)
+                        $line += "; at its clearest $($is.Clearest) % of an icon shows, over the bare desk it lets $lets % through"
+                        if (-not $IslandEven -and $is.Clearest -lt $lets - 5) { Write-Wrong "ISLAND CLEAR ${name}: the whole glass is denser than over the bare desk, $($is.Clearest) % of an icon shows and not $lets (KD-570)" }
                         if (-not $IslandEven) { Write-Host "    $line" }
                         elseif ($null -eq $is.Even) { throw $line }
                         elseif ($is.Even) { Write-Host "  $line"; continue }
