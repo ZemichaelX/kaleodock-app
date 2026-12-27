@@ -2093,6 +2093,12 @@ export type DockEdge = "bottom" | "top" | "left" | "right";
 export type DockPatches = {
 	/**  [`DockTexts::nth`]. */
 	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
 	patches: (PatchView | null)[],
 };
 

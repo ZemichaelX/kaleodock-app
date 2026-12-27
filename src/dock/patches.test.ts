@@ -118,6 +118,33 @@ describe("the patches behind the dock's texts", () => {
     expect(clock.dataset).not.toHaveProperty("help");
   });
 
+  // KD-478: the page had turned to light ink and the patches were still those
+  // of a light dock, so nobody could see the clock, the date, search and the
+  // arrow. The two come in messages of their own, in either order.
+  it("draws them only in the tone they are for, whichever is told first", async () => {
+    const { glass, layer, clock } = dock();
+    const root = document.documentElement;
+    root.dataset.tone = "dark";
+    const { core, tell } = fake(() => []);
+    const end = drawPatches(core, glass, layer, false);
+    await settled();
+    const names = () => [layer.children.length, "help" in clock.dataset, "backed" in clock.dataset];
+    const patches = [null, null, null, view()];
+    tell({ nth: 1, tone: "light", patches });
+    expect(names()).toEqual([0, false, false]);
+    root.dataset.tone = "light";
+    await settled();
+    expect(names()).toEqual([1, true, true]);
+    // The page turns first: the old ones go with the turn, not later.
+    root.dataset.tone = "dark";
+    await settled();
+    expect(names()).toEqual([0, false, false]);
+    tell({ nth: 1, tone: "dark", patches });
+    expect(names()).toEqual([1, true, true]);
+    end();
+    delete root.dataset.tone;
+  });
+
   // KD-484: one name under the clock took the shade off every sign of the
   // dock, and in a tone picked by hand search and the arrow couldn't be seen.
   it("leaves the shade on the texts and signs that have none", async () => {
