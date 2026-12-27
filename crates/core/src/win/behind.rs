@@ -154,9 +154,10 @@ fn watched() -> std::sync::MutexGuard<'static, Vec<(u32, Arc<Mutex<Rect>>)>> {
     WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A window of another program was shown. From the hook the list of apps
-/// has on that event, so a watch costs none of its own for it. Said on to
-/// the watches whose place it stands behind.
+/// A window of another program was shown, or the veil went from one of
+/// Kaleo's own ([`popup::round`]). The first comes from the hook the list of
+/// apps has on that event, so a watch costs none of its own for it. Said on
+/// to the watches whose place it stands behind.
 pub(super) fn came(hwnd: HWND) {
     let watched = watched();
     if watched.is_empty() {
@@ -579,6 +580,44 @@ mod tests {
         close(dock);
     }
 
+    /// Until `told` is quiet for longer than a watch takes to settle. Other
+    /// programs' windows can come and go meanwhile.
+    fn until_quiet(told: &mpsc::Receiver<()>) {
+        let from = Instant::now();
+        while told.recv_timeout(Duration::from_millis(900)).is_ok()
+            && from.elapsed() < Duration::from_secs(5)
+        {}
+    }
+
+    /// The first opening on a slow PC: the watch has long settled on the
+    /// bare desktop when the page has drawn, and Windows may keep the
+    /// keyboard elsewhere, so no window comes to the front either.
+    #[test]
+    fn a_veil_that_goes_late_is_told() {
+        let settings = ours();
+        apps::add_work_window(settings);
+        let (tell, told) = mpsc::channel();
+        let changed = move || {
+            let _ = tell.send(());
+        };
+        let watch = BehindWatch::start(PLACE, Box::new(changed)).expect("a watch");
+        popup::veil(settings);
+        // SAFETY: our own window.
+        let _ = unsafe { ShowWindow(settings, SW_SHOWNOACTIVATE) };
+        std::thread::sleep(Duration::from_millis(1500));
+        until_quiet(&told);
+        assert!(!there(settings), "veiled");
+        popup::round(settings, PLACE.width() + 40, PLACE.height() + 40, 12);
+        assert!(there(settings));
+        assert!(
+            told.recv_timeout(Duration::from_millis(800)).is_ok(),
+            "the veil went and nobody was told"
+        );
+        drop(watch);
+        apps::drop_work_window(settings);
+        close(settings);
+    }
+
     /// Opened, moved by its own title bar, minimised (Kaleo hides it) and
     /// opened again: each is told.
     #[test]
@@ -611,12 +650,8 @@ mod tests {
             ("opened again", &|| show(SW_SHOWNOACTIVATE)),
         ];
         for (what, step) in steps {
-            // Until the watch has settled and follows what is there now.
-            // Other programs' windows can come and go meanwhile.
-            let quiet = Instant::now();
-            while told.recv_timeout(Duration::from_millis(900)).is_ok()
-                && quiet.elapsed() < Duration::from_secs(5)
-            {}
+            // It follows what is there now, then.
+            until_quiet(&told);
             let from = Instant::now();
             step();
             assert!(

@@ -270,7 +270,14 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
         right: width,
         bottom: height,
     };
+    // Settings and the license window stand behind the dock and the Island
+    // from here on (KD-516). Windows tells nobody of a window's new shape,
+    // and what it told before was of a window with nothing to see.
+    let comes = super::apps::is_work_window(hwnd) && is_veiled(hwnd);
     round_at(hwnd, card, radius);
+    if comes && is_shown(hwnd) {
+        super::behind::came(hwnd);
+    }
 }
 
 /// As [`round`], for a card that is only a part of its window: `card` in
