@@ -75,7 +75,11 @@ param(
     # Only the pointer's jumps from Start to an app without a window (KD-517).
     [switch]$NameJumps,
     # Only the colours of the patches over a window (KD-520).
-    [switch]$PatchColours
+    [switch]$PatchColours,
+    # Only the hand that moves over the icons while a window comes (KD-520).
+    [switch]$MovingHand,
+    # Only windows dragged under a dock that never hides (KD-524).
+    [switch]$NeverHides
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -1904,6 +1908,229 @@ function Test-RoundInk([string]$Window) {
     try { [void](Test-DockInk $name $(if ($script:picked -eq 'auto') { $Window } else { $script:picked }) "a $Window window, on $script:picked") }
     catch { Write-NotJudged "$name, the dock's texts over a $Window window: $_" }
 }
+# How the texts read in whichever ink they have, one line each: a dock may
+# keep its tone over another window as long as its letters read. $Cut gives
+# the pixels of a place, with the dock ($true) and without it ($false).
+function Get-Reads($Texts, [scriptblock]$Cut) {
+    foreach ($one in $Texts) {
+        $pictures = @((& $Cut $true $one.Part), (& $Cut $false $one.Part))
+        $best = $null
+        foreach ($tone in 'dark', 'light') {
+            $is = [KaleoCi.Bars]::Own($pictures[0], $pictures[1], $one.Part.Width, $one.Part.Height, $tone -eq 'dark')
+            if ($is[0] -lt $InkLeast -or $is[0] -gt $InkMost) { continue }
+            if (-not $best -or $is[1] -gt $best.Contrast) { $best = [pscustomobject]@{ Name = $one.Name; Limit = $one.Limit; Tone = $tone; Contrast = [Math]::Round($is[1], 1) } }
+        }
+        if ($best) { $best } else { [pscustomobject]@{ Name = $one.Name; Limit = $one.Limit; Tone = 'none'; Contrast = 1.0 } }
+    }
+}
+# A page of words in full size that is on its way: nothing waits for it.
+function Start-Words($Page) {
+    $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Page.Colour, '-Ink', $Page.Ink, '-Title', "`"Fieldnote in $($Page.Name)`""
+}
+$Pages = @(
+    @{ Name = 'light'; Colour = '#FAFAF8'; Ink = '#1C1C20'; Has = 249 }
+    @{ Name = 'dark'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
+)
+# KD-520: the hand goes to and fro over the icons without a stop while a
+# light and then a dark window opens behind the dock, and then it stops.
+# A frame every 100 ms or so. Per window: how long after it came the ink and
+# the patches were wrong, the hand still moving; the worst any of the six
+# read meanwhile. Red over 1.5 s, and 1.5 s after the hand has stopped.
+# Start and the search sign grow under the hand, so search is looked at only
+# while the hand is well to the right of it.
+function Test-MovingHand {
+    foreach ($tone in 'auto', 'dark', 'light') {
+        $script:state = "moving-hand-$tone"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        $eye = $null
+        try {
+            Set-StartSettings $tone
+            $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
+            Start-State 'desktop'
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Show-Dock
+            $texts = @(Get-DockTexts)
+            $glass = Get-DockGlassRect
+            $first = Get-DockPoint '^Start$'
+            $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+            $apps = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match ', (\d+ windows?|not running)\b' -and $_.Current.BoundingRectangle.Width -gt 0 } | Sort-Object { $_.Current.BoundingRectangle.Left })
+            if ($apps.Count -lt 3) { throw "only $($apps.Count) apps in the dock" }
+            $end = [int]($apps[-1].Current.BoundingRectangle.Left + $apps[-1].Current.BoundingRectangle.Width / 2)
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $top = $glass.Top - [int](60 * $script:scale)
+            $eye = [KaleoCi.Frames+Grabber]::new(0, $top, $wide, $glass.Bottom - $top)
+            $slice = {
+                param($Strip, $Part)
+                $bytes = [byte[]]::new($Part.Width * $Part.Height * 4)
+                for ($y = 0; $y -lt $Part.Height; $y++) { [Array]::Copy($Strip, (($Part.Top - $top + $y) * $wide + $Part.Left) * 4, $bytes, $y * $Part.Width * 4, $Part.Width * 4) }
+                , $bytes
+            }
+            # Each page without the dock, to know the dock's letters by.
+            Hide-Dock
+            $bare = @{}
+            foreach ($page in $Pages) {
+                Open-Words $page.Colour $page.Ink "Fieldnote in $($page.Name)"
+                $bare[$page.Name] = $eye.Grab()
+                Close-Words
+                Start-Sleep -Milliseconds 700
+            }
+            Show-Dock
+            Start-Sleep -Seconds 1
+            # Above the dock, right of the icons, where no app's name shows.
+            $over = [Drawing.Rectangle]::new([int](0.55 * $wide), $top, [int](0.4 * $wide), [int](30 * $script:scale))
+            $below = [Drawing.Rectangle]::new($glass.Left + 80, $glass.Bottom - [int](13 * $script:scale), $glass.Right - $glass.Left - 160, [int](8 * $script:scale))
+            $frames = [Collections.Generic.List[object]]::new()
+            $at = Get-LogLength
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $next = 1000
+            $opened = 0
+            $stop = 0
+            $last = -1000
+            # 700 px a second, to and fro.
+            $way = 2 * ($end - $first[0])
+            while ($true) {
+                $ms = $clock.ElapsedMilliseconds
+                if ($opened -lt 2 -and $ms -ge $next) { Start-Words $Pages[$opened]; $opened++; $next = $ms + 8000 }
+                if (-not $stop -and $opened -eq 2 -and $ms -ge $next) { $stop = $ms }
+                if ($stop -and $ms -gt $stop + 3000) { break }
+                if (-not $stop) {
+                    $far = [int](0.7 * $ms) % $way
+                    $x = $first[0] + $(if ($far -le $way / 2) { $far } else { $way - $far })
+                    Send-PointerTo $x $first[1]
+                }
+                if ($ms - $last -ge 90) { $frames.Add([pscustomobject]@{ Ms = $ms; X = $x; Pixels = $eye.Grab() }); $last = $ms }
+                Start-Sleep -Milliseconds 8
+            }
+            Step 'as-it-stopped' { }
+            # Which page each frame has, by what lies above the dock.
+            foreach ($page in $Pages) {
+                $name = "$script:state-over-a-$($page.Name)-window"
+                $came = @($frames | Where-Object { [Math]::Abs([KaleoCi.Bars]::Ground((& $slice $_.Pixels $over))[1] - $page.Has) -le 6 })
+                if ($came.Count -lt 10) { Write-NotJudged "${name}: the window was in only $($came.Count) of $($frames.Count) frames"; continue }
+                $since = $came[0].Ms
+                $wants = if ($tone -eq 'auto') { $page.Name } else { $tone }
+                $worst = @{}
+                $line = @()
+                $wrongInk = 0
+                $wrongPatch = 0
+                $afterInk = 0
+                $afterPatch = 0
+                $film = [Collections.Generic.List[object]]::new()
+                foreach ($frame in $came) {
+                    $see = @($texts | Where-Object { $_.Name -ne 'search' -or $frame.X -gt $_.Part.Right + 130 * $script:scale })
+                    $reads = @(Get-Reads $see { param($with, $part) if ($with) { , (& $slice $frame.Pixels $part) } else { , (& $slice $bare[$page.Name] $part) } })
+                    foreach ($one in $reads) { if (-not $worst.ContainsKey($one.Name) -or $one.Contrast -lt $worst[$one.Name].Contrast) { $worst[$one.Name] = [pscustomobject]@{ Contrast = $one.Contrast; Ms = $frame.Ms - $since } } }
+                    $ink = @($reads | Where-Object { $_.Tone -ne $wants -or $_.Contrast -lt $_.Limit })
+                    $bar = [KaleoCi.Bars]::Ground((& $slice $frame.Pixels $below))
+                    $off = 0
+                    foreach ($one in $see | Where-Object Name -in 'search', 'arrow', 'time') {
+                        $has = [KaleoCi.Bars]::Ground((& $slice $frame.Pixels $one.Part))
+                        $off = [Math]::Max($off, (0..2 | ForEach-Object { [Math]::Abs($has[$_] - $bar[$_]) } | Measure-Object -Maximum).Maximum)
+                    }
+                    $ms = $frame.Ms - $since
+                    if ($ink.Count) { $wrongInk = $ms }
+                    if ($off -gt 8) { $wrongPatch = $ms }
+                    if ($stop -and $frame.Ms -gt $stop) { if ($ink.Count) { $afterInk = $frame.Ms - $stop }; if ($off -gt 8) { $afterPatch = $frame.Ms - $stop } }
+                    $line += "${ms}:$($ink.Count)/$off"
+                    if ($film.Count -lt 12 -and ($ink.Count -or $off -gt 8 -or $film.Count -eq 0)) { $film.Add([pscustomobject]@{ Ms = $ms; Pixels = $frame.Pixels }) }
+                }
+                Save-Film $film $wide $eye.Height "$name-film"
+                Write-Host "  By ms after the window came, the signs that don't read in the $wants tone, and how far the patches are off the bar (of 255):"
+                Write-Host "    $($line -join ' ')"
+                $lows = @($texts | Where-Object { $worst.ContainsKey($_.Name) } | ForEach-Object { "$($_.Name) $($worst[$_.Name].Contrast) at $($worst[$_.Name].Ms) ms" }) -join ', '
+                $said = "${name}, the hand never still: the ink was wrong until $wrongInk ms after it came, the patches until $wrongPatch ms; the worst of each: $lows"
+                $red = $wrongInk -gt 1500 -or $wrongPatch -gt 1500
+                if ($page.Name -eq 'dark') {
+                    $said += "; after the hand had stopped the ink $afterInk ms and the patches $afterPatch ms"
+                    if ($afterInk -gt 1500 -or $afterPatch -gt 1500) { $red = $true }
+                }
+                if ($red) { Write-Wrong "$said (at most 1500, KD-520)" } else { Write-Host "  HAND $said" }
+            }
+            (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: (behind the dock's texts|the patches' colours|the dock's look)|dock: read |another window is behind" } | Select-Object -First 60 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-520)" }
+        finally {
+            if ($eye) { $eye.Dispose() }
+            Send-PointerAside
+            Close-Words
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+}
+# KD-524: a dock that never hides, as a new user has it, and a window that is
+# not in full size, its lower part dragged under the bar: 40 and 120 px into
+# it, under its left half, its right half and all of it. How do the texts
+# read, at once and 5 s later? Then the same windows with Windows' own bar.
+function Test-NeverHides {
+    foreach ($plan in @{ Page = $Pages[1]; Paper = 'light' }, @{ Page = $Pages[0]; Paper = 'dark' }) {
+        $page = $plan.Page
+        $script:state = "never-hides-$($page.Name)-window"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            Set-StartSettings 'auto'
+            Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+            $script:paper = $plan.Paper
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Start-LookDock
+            Send-PointerAside
+            Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { (Test-DockAtRest) -and (Get-DockGlassRect) } | Out-Null
+            Start-Sleep -Seconds 4
+            $glass = Get-DockGlassRect
+            $texts = @(Get-DockTexts)
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $half = [int](($glass.Left + $glass.Right) / 2)
+            $top = [int](400 * $script:scale)
+            $cases = @(foreach ($deep in 40, 120) { foreach ($part in @('left', 0, $half), @('right', $half, ($wide - $half)), @('all', 0, $wide)) { [pscustomobject]@{ Name = "$deep-px-under-$($part[0])"; Box = "$($part[1]),$top,$($part[2]),$($glass.Top + $deep - $top)"; Left = $part[1]; Right = $part[1] + $part[2] } } })
+            $open = {
+                param($Case)
+                $title = "Fieldnote dragged, $($page.Name)"
+                $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $page.Colour, '-Ink', $page.Ink, '-Title', "`"$title`"", '-Box', $Case.Box
+                Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+                [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, $title), 5)
+            }
+            $at = Get-LogLength
+            foreach ($case in $cases) {
+                & $open $case
+                Start-Sleep -Milliseconds 700
+                Save-Picture "$script:state-$($case.Name)-now"
+                Start-Sleep -Seconds 5
+                Save-Picture "$script:state-$($case.Name)-after-5-s"
+                Close-Words
+                Start-Sleep -Seconds 2
+            }
+            Write-DockLines $at
+            Stop-LookDock
+            # Without the dock, then with Windows' own bar for the eye. The
+            # desk behind the texts, so Windows' bar is out of the way once.
+            $bar = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+            foreach ($case in $cases) {
+                & $open $case
+                Start-Sleep -Seconds 1
+                Save-Picture "$script:state-$($case.Name)-windows-own"
+                [void][KaleoCi.Native]::ShowWindow($bar, 0)
+                try { Start-Sleep -Milliseconds 700; Save-Picture "$script:state-$($case.Name)-without" } finally { [void][KaleoCi.Native]::ShowWindow($bar, 8) }
+                Close-Words
+                Start-Sleep -Seconds 1
+                foreach ($when in 'now', 'after-5-s') {
+                    $name = "$script:state-$($case.Name)"
+                    $reads = @(Get-Reads $texts { param($with, $part) , (Get-Bytes $(if ($with) { "$name-$when" } else { "$name-without" }) $part) })
+                    $said = @($reads | ForEach-Object { $one = $_; $lies = ($texts | Where-Object Name -eq $one.Name).Part; "$($one.Name) $($one.Contrast)$(if ($lies.Left -ge $case.Left -and $lies.Right -le $case.Right) { '' } else { ' (no window there)' })" }) -join ', '
+                    $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit } | ForEach-Object Name)
+                    if ($faint.Count) { Write-Wrong "NEVER ${name}-${when}: $($faint -join ', ') $(if ($faint.Count -eq 1) { 'does' } else { 'do' }) not read; $said to 1 (limit 4.5, signs 3, KD-524)" } else { Write-Host "  NEVER ${name}-${when}: $said to 1 (limit 4.5, signs 3)" }
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-524)" }
+        finally {
+            Send-PointerAside
+            Close-Words
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+}
 function Test-Tones {
     $right = 0
     $judged = 0
@@ -2615,7 +2842,11 @@ try {
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     if (-not ($PatchStarts -or $SceneTones -or $EditDock -or $Starts)) { Set-SecondKeyboard }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($PatchColours) {
+    if ($MovingHand) {
+        Test-MovingHand
+    } elseif ($NeverHides) {
+        Test-NeverHides
+    } elseif ($PatchColours) {
         Test-PatchColours
     } elseif ($NameJumps) {
         Test-NameJumps
