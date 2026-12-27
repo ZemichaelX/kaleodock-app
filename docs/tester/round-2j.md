@@ -2279,3 +2279,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - **Side and top docks: 21 of 21 green, lowest 7.9.** Solid green in every tone; Prism and Frost green on Auto.
 - **Half light, half dark on Auto:** the Island's texts green; the dock's end 4.1 to 4.3 and the tray letter 2.4 (KD-533, KD-529, both mended for tonight); widgets 4.3 to 4.4, lane 4.
 - Not judged: the widgets, dock and Island over windows in Prism, Frost and Solid; tooltips, toasts, Settings, license window, setup.
+
+**11:41: this evening's branch, lane-4/build-28 at 7b6a4358, checked:** lane 2's tested merge plus the Island's panel, nothing else. Still to come: 3830225f, #519 (KD-542), #521 (KD-540); KD-532 on my word.
