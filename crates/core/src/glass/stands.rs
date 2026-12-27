@@ -94,6 +94,47 @@ pub fn stands(window: &impl Asked, place: Option<Rect>) -> Option<Rect> {
     counts.then_some(frame)
 }
 
+/// Whether another window may be seen through it: a gadget, a recorder's
+/// bar. An app that draws its own frame is blended like that too, and is
+/// taken for what it is, a window.
+pub fn lets_through(window: &impl Asked) -> bool {
+    window.layer() == Layer::PerPixel && !window.is_an_apps()
+}
+
+/// What of `windows`, the topmost first, stands behind `place`: the first
+/// one, or, where that lets others through, all of them down to the first
+/// that doesn't. Two answers that are equal are the same windows at the same
+/// places; the frame is the lowest one's, that what is seen there is mostly
+/// of.
+pub fn behind<W: Asked>(
+    windows: impl IntoIterator<Item = (isize, W)>,
+    place: Rect,
+) -> Option<(isize, Rect)> {
+    let mut found = None;
+    for (handle, window) in windows {
+        let Some(frame) = stands(&window, Some(place)) else {
+            continue;
+        };
+        let name = found.map_or(handle, |(over, its)| together(over, its, handle));
+        found = Some((name, frame));
+        if !lets_through(&window) {
+            break;
+        }
+    }
+    found
+}
+
+/// One name for a window and those `over` it.
+fn together(over: isize, its: Rect, handle: isize) -> isize {
+    [its.left, its.top, its.right, its.bottom]
+        .into_iter()
+        .map(|side| isize::try_from(side).unwrap_or_default())
+        .chain([handle])
+        .fold(over, |name, part| {
+            name.wrapping_mul(1_000_003).wrapping_add(part)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +332,50 @@ mod tests {
             ..dialog()
         };
         assert!(!dock.counts());
+    }
+
+    /// A gadget that stays on top hid from the dock what comes and goes
+    /// under it: the topmost window was the same one all the time.
+    #[test]
+    fn a_window_under_a_gadget_is_news() {
+        let gadget = |left: i32| Window {
+            frame: Some(Rect { left, ..DIALOG }),
+            layer: Layer::PerPixel,
+            ..dialog()
+        };
+        let app = |is: &'static [&'static str], layer| Window {
+            frame: Some(SCREEN),
+            layer,
+            is,
+            ..dialog()
+        };
+        let solid = || app(&["an app's"], Layer::Solid);
+        let see = |windows: Vec<(isize, Window)>| behind(windows, DOCK);
+        assert_eq!(see(vec![]), None);
+        let alone = see(vec![(7, gadget(500))]);
+        assert_eq!(alone.map(|(_, frame)| frame), gadget(500).frame);
+        let over = see(vec![(7, gadget(500)), (8, solid())]);
+        assert_eq!(over.map(|(_, frame)| frame), Some(SCREEN));
+        // Each change is another answer, and none is the same one.
+        let answers = [
+            alone,
+            over,
+            see(vec![(7, gadget(500)), (9, solid())]),
+            see(vec![(7, gadget(501)), (8, solid())]),
+            see(vec![(6, gadget(500)), (8, solid())]),
+            see(vec![(8, solid())]),
+        ];
+        for (nth, one) in answers.iter().enumerate() {
+            assert!(!answers[..nth].contains(one), "{nth}: {one:?}");
+        }
+        assert_eq!(over, see(vec![(7, gadget(500)), (8, solid())]));
+        // What is under a window nobody sees through is nobody's business,
+        // and an app that draws its own frame is one.
+        for layer in [Layer::Solid, Layer::PerPixel] {
+            let first = || app(&["an app's"], layer);
+            let one = see(vec![(8, first())]);
+            assert_eq!(see(vec![(8, first()), (9, solid())]), one);
+        }
     }
 
     /// Most windows are somewhere else, and nothing more is asked of them.

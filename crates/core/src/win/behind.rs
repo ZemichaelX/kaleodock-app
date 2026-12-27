@@ -51,7 +51,7 @@ use super::desktop_layer::windows_over_desktop;
 use super::peek_scene::frame_bounds;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
-use crate::glass::stands::{Asked, Layer, Whose, stands};
+use crate::glass::stands::{Asked, Layer, Whose, behind, lets_through, stands};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -296,13 +296,12 @@ pub fn under(place: Rect) -> Option<(isize, Rect)> {
 /// frame (KD-496): an app's, a dialog, a tool window, a video in a small
 /// window of its own. `None` over the bare desktop. For what lies over it
 /// and takes its look from there; which app is there is [`under`]'s
-/// question.
+/// question. One that can be seen through is named together with what is
+/// under it, so the first number is a name and no handle.
 #[must_use]
 pub fn solid(place: Rect) -> Option<(isize, Rect)> {
-    windows_over_desktop().into_iter().find_map(|hwnd| {
-        let frame = stands(&Shown(hwnd), Some(place))?;
-        Some((hwnd.0 as isize, frame))
-    })
+    let windows = windows_over_desktop().into_iter();
+    behind(windows.map(|hwnd| (hwnd.0 as isize, Shown(hwnd))), place)
 }
 
 /// A window, for the rule to ask ([`stands`]).
@@ -392,10 +391,11 @@ fn look(state: &mut State) {
         if there || over < OVER {
             followed.push(hwnd);
         }
-        if there {
+        if !there {
+            over += 1;
+        } else if !lets_through(&Shown(hwnd)) {
             break;
         }
-        over += 1;
     }
     followed.sort_unstable_by_key(|hwnd| hwnd.0 as isize);
     followed.dedup();
