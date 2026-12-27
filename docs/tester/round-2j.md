@@ -1822,3 +1822,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **NOT JUDGED until Windows shows it:** all of it.
 
 **Also:** the start check's new tone part is red on build A as it has to be (52058083837, 1 of 4 right, 5 of 5 starts sound). Its widget part judged nothing there, its window wasn't on the screen; mended, runs again on A (52059174273).
+
+**07:57: build B (6da79e3d), start check [52058648521](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52058648521), log and all 45 pictures read by me. B is a test build, not one for the owner.**
+- 5 of 5 starts sound, no hang. The dock, the Island, the widgets and six panels look right, Light and Dark.
+- **Panels 6 of 7:** Edit dock 206 ms, limit 200 (KD-487, known; build A had 146 to 198 in four openings).
+- **KD-478, 3 of 4 wrong as expected, but worse with the soft patches in:** light patches under light ink, so over a light window the clock, the date, search and the arrow can't be seen. Without patches (build A) all of them still read in the wrong tone. The build cleared for the owner's PC has no such patches, and from the code its covers go with the ink. Not seen there.
+- Lane 2 is asked that patches are drawn only in the tone the page has, whatever the cause.
+- The two "beside" cases judged nothing (the check's own window was hidden).
