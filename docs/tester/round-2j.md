@@ -3066,3 +3066,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-607's commit baeb7c8e read:** Cargo.lock only, right; merges cleanly into both heads. The two heads 8869bf2e (morning) and 316a0529 (fallback) checked: both have #556, the fallback has neither #548 nor #553.
 
 **23:40: the two heads with KD-607 and #556 are right as built:** morning 394bfeb8, fallback 91fb6f3a, the fallback without #548 and #553. Both still get #556's Windows case a5e9947c (the sign clicked, its panel opened; read, right; the mute itself is line 126 on a real PC) and KD-609. Into the fallback only as copies of the commits: a merge would bring #548 and #553 with it. The candidate's Checks (161310015583) are red at the withdrawn library alone, 15 Rust test groups green before it; that red is named. #553's Checks are green on GitHub (161302400041).
+
+**23:40: the heads now, with a5e9947c in:** morning af9fa21f8cf9f79d8c9fb9fa80f8c3f86003f491, fallback 2cc3bd10c856f50ce528569e11f221511a4c1254, both trees the same as my own merges. Only KD-609 is still to come.
