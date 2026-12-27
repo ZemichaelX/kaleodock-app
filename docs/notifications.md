@@ -2,16 +2,16 @@
 
 Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Empty, Access off), "Toast" 463:27394 (Kind=Kaleo), "Tray notifications" 463:27308. Decision: docs/decisions.md, "Notifications in v1" (owner, 2026-12-17). Research: docs/research-system-features.md, section 3.
 
-## The toast's tone (KD-070)
+## The toast's tone (KD-070, KD-569)
 
-The toast lies over other programs' windows, not over the wallpaper, so the dock's tone is not its own. Over a light window with a dark wallpaper it used to keep the dock's Dark tone: pale words on pale glass, and an alarm's Stop and Snooze could not be read.
+The toast lies over other programs' windows as well as over the wallpaper. Over a light window with a dark wallpaper it once had bare Dark glass: pale words on pale glass, and an alarm's Stop and Snooze could not be read.
 
-It now picks its tone from what is behind it, the way the Island does:
+Until 27 December it then picked its tone from what is behind it, and came Light alone on a Dark desk over a dark picture with something bright in it. On Auto it now has the desk's tone, as Alt+Tab, the Island and the widgets have it, and more glass where its words need it. A tone picked by hand stays.
 
 - Before the window shows, the screen is read where the toast's box will be (the window is hidden, so nothing of the toast is in it). The page is told the look (`ToastLook`), draws it, and answers `toast_look_drawn`; only then does the window show. A page that is slow is not waited for longer than 300 ms. So the toast never shows in one tone and turns to another.
-- While it shows, the window under it is followed. When that changes, a strip beside the box that the toast does not cover is read again, and the toast turns without being hidden.
-- With transparency effects off the toast is solid and takes the dock's tone, as every popup does.
-- Measured in Chromium on an alarm's and a timer's toast, every line and both buttons: as found, 1.2:1 to 1.4:1 over a white window with the dock Dark; told its look, 12.3:1 at the least, over white, light grey, dark grey and black windows, whichever tone the dock has. On Windows the design job's toast case measures the same on screen (`Test-ToastTone`), which has not run yet.
+- While it shows, the window under it is followed. When that changes, a strip beside the box that the toast does not cover is read again, and the toast gets more or less glass without being hidden. When the wallpaper turns the desk, the toast turns with it at once, and its glass is read again once the new picture stands still.
+- With transparency effects off the toast is solid and has the desk's tone.
+- Measured in Chromium when it still picked its own tone, on an alarm's and a timer's toast, every line and both buttons: as found, 1.2:1 to 1.4:1 over a white window with the dock Dark; told its look, 12.3:1 at the least, over white, light grey, dark grey and black windows, whichever tone the dock has. On Windows the design job's toast case measures the same on screen (`Test-ToastTone`), which has not run yet.
 
 ## What v1 does
 
@@ -20,7 +20,7 @@ It now picks its tone from what is behind it, the way the Island does:
   - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1h", "3d").
   - A group's close removes those notifications. **Clear all** removes everything, Windows' too, as Windows' own notification centre does.
   - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it, and a read that comes back after the list closed is dropped whole. The list's read is copied for the Notifications widget only while one is out (`notifications::widget_wanted`); with none out, nothing of Windows' outlives the list. Nothing is written to disk or logged in words, and nothing leaves the PC.
-  - Until Windows has answered the list's first read, the list shows Kaleo's own and says nothing about access (`access` is null): it never says access is off for want of an answer.
+  - Until Windows has answered the list's first read, the list shows quiet rows without words and says nothing about access (`access` is null): it never says access is off for want of an answer, and never shows Kaleo's own first and the rest after.
 - **Kaleo's own toast**, from the dock's end: a timer that ended, a Focus round, the File shelf, a Smart moment.
   - One at a time. It shows for 6 seconds with a line that runs out. The pointer on it keeps it open ("Kept open") and shows a close button.
   - Up to two buttons. "Dismiss" removes it. Any other button goes back to what posted it.
@@ -137,9 +137,9 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
   - when it is taken away it says so (`notifications_list_closed`), and the core drops what Windows held; it asks nothing more after that;
   - every answer carries `made`, the app's count of its answers in the order it made them. The page keeps the one with the highest count, whichever order they arrive in: the first read's answer comes after the quick ones asked while Windows was still answering, and it is the newer;
   - never on a timer.
-- **A press never looks dead.** Windows usually answers well inside 300 ms (`LIST_WITHIN_MS`) and the list then shows whole, with nothing that jumps. If it has not, the list asks once without a read and shows with Kaleo's own, then fills in once when Windows answers. That wait is the only timer, and it reads nothing.
+- **A press never looks dead, and the panel opens once (KD-416).** Windows needs 486 to 640 ms for its answer on the owner's PC. The panel doesn't wait for it: it opens at the size it had last (`lastSize.ts`; 480 px the first time) with the heading, the Do not disturb switch as the tray has it, quiet rows where the notifications will be, and the two actions unless the list was empty last. Clear all does nothing until there is something to see. When Windows answers, the notifications fade in where they stand; if they need another size, the card glides there. If Windows doesn't answer within 5 seconds (`WITHOUT_WINDOWS_MS`), the list goes on with Kaleo's own, and still takes a later answer. That is the only timer, and it reads nothing.
 - **Its height** is at most the room beside the dock on that screen, for every dock edge. The panel's page is told the room with the panel (`PanelView.room`, in DIP, the same `room()` Search gets) and sets it as `--panel-room`; the card takes it as its `max-height`. The heading, the switch, the Do Not Disturb line and the two actions keep their place. Only the groups scroll, newest first, the first whole at the top, with the More apps list's bar (3 px, the tertiary ink, no track). The bar lies in the card's padding, so the groups are as wide with it as without. The core also cuts any panel at the room, so none is drawn over the dock or off the screen.
-- **The keyboard.** Opened from the keyboard, the first control takes the focus when the list is really there (it is loaded and filled after the panel shows), once: what fills in later does not move it. After a group is dismissed with its X, the focus goes to the X of the group that takes its place (the next, or the one before if it was the last); with no group left, or after Clear all, to the switch; with no control left at all, to the list itself. Never to the page. The helper is `src/notifications/focus.ts`, shared with the File shelf's flyout and the language list.
+- **The keyboard.** Opened from the keyboard, the switch takes the focus as soon as the list is drawn, before Windows has answered, once: what fills in later does not move it. After a group is dismissed with its X, the focus goes to the X of the group that takes its place (the next, or the one before if it was the last); with no group left, or after Clear all, to the switch; with no control left at all, to the list itself. Never to the page. The helper is `src/notifications/focus.ts`, shared with the File shelf's flyout and the language list.
 - **Logs**: counts only. `notifications: the list was read access=… read=… groups=… ms=…` and `notifications: the list was closed`. `ms` is how long that answer took, Windows' read included. Beside it, `panels: shown seq=… kind=Notifications ms=…` is the time from the press to the panel on screen.
 - **Do Not Disturb** reaches the bell and the toast through `notifications::set_quiet(on)`, which the tray calls when it changes. That call is in the Smart moments PR's change to `tray.rs`; until it is on `next`, the bell never shows its Do Not Disturb state.
 

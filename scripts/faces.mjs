@@ -142,6 +142,10 @@ export async function browser(folder) {
     }
     await send("Page.navigate", { url });
     const ready = await run(`new Promise((done) => { const end = performance.now() + ${START * 1000}; const wait = () => (${until} ? Promise.all([...document.fonts].map((font) => font.load())).then(() => done("")) : performance.now() > end ? done(document.readyState) : setTimeout(wait, 50)); wait(); })`);
+    /** What the page shows, as a PNG in base64. */
+    run.shot = async () => (await send("Page.captureScreenshot", { format: "png" })).data;
+    /** Draws at another of Windows' scales, 1.25 for 125%. */
+    run.scale = (scale) => send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 2400, deviceScaleFactor: scale, mobile: false });
     if (ready) throw new Error(`${url} didn't get to ${until} in ${START} s; the page itself is ${ready}`);
     return run;
   };

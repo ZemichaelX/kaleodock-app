@@ -673,6 +673,28 @@ describe("Kaleo's toast", () => {
       });
     };
 
+    it("asks for the look it was told before it listened (KD-571)", async () => {
+      const { toast, show } = core();
+      let there: () => void = () => undefined;
+      const onLook = () =>
+        new Promise<() => void>((resolve) => {
+          there = () => {
+            resolve(() => undefined);
+          };
+        });
+      const { container } = render(
+        <ToastWindow core={{ ...toast, onLook, getLook: () => Promise.resolve({ dark: false, guard: 0 }) }} />,
+      );
+      await settle();
+      show(NOTE);
+      const stage = container.querySelector(".note-toast-stage");
+      expect(stage?.getAttribute("data-tone")).toBeNull();
+      there();
+      await settle();
+      await settle();
+      expect(stage?.getAttribute("data-tone")).toBe("light");
+    });
+
     it("takes its tone from what is behind it, as the core tells it, and says when it has drawn it", async () => {
       // KD-070: over a light window the toast kept the dock's dark tone,
       // pale words on pale glass.

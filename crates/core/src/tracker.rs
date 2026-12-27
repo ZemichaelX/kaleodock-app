@@ -67,6 +67,16 @@ pub fn came_forward(front: Front, window: u64, minimised: bool) -> bool {
     front == Front::Window(window) && !minimised
 }
 
+/// Whether a window can have the keyboard back once a panel, a menu or the
+/// dock is done with it. `minimised` is as Windows says now, `None` when the
+/// window is gone. One the user put away stays away: the way back would
+/// bring it up again, for no more than a look at the clock. `hidden` is a
+/// window of ours that is closed and kept.
+#[must_use]
+pub fn can_have_it_back(minimised: Option<bool>, hidden: bool) -> bool {
+    minimised == Some(false) && !hidden
+}
+
 /// Whether the keyboard, on its way back to `window`, stays where it is now:
 /// another program's window came forward meanwhile, or Settings or the
 /// license window did (`work_window`), and `window` would cover it.
@@ -291,6 +301,22 @@ impl Tracker {
             .is_some_and(|window| std::mem::take(&mut window.attention))
     }
 
+    /// How often a window came to the front so far: [`Self::last_used`] is
+    /// as it was while this stays the same.
+    #[must_use]
+    pub fn uses(&self) -> u64 {
+        self.clock
+    }
+
+    /// The windows that have been in front since the dock started, the one
+    /// used last first.
+    #[must_use]
+    pub fn last_used(&self) -> Vec<u64> {
+        let mut used: Vec<&Tracked> = self.windows.iter().filter(|w| w.used > 0).collect();
+        used.sort_by_key(|window| std::cmp::Reverse(window.used));
+        used.into_iter().map(|window| window.id).collect()
+    }
+
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
@@ -483,6 +509,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_window_that_was_minimised_is_not_brought_up_by_a_closing_panel() {
+        let mut tracker = Tracker::default();
+        tracker.set_front(Front::Window(7));
+        tracker.set_front(Front::Dock);
+        let back = |minimised| tracker.returns_to(|_| can_have_it_back(minimised, false));
+        assert_eq!(back(Some(false)), Some(7));
+        // Put away by the user, then a look at the clock.
+        assert_eq!(back(Some(true)), None);
+        assert_eq!(back(None), None);
+        // Settings, closed: its window is kept, and hidden.
+        assert!(!can_have_it_back(Some(false), true));
+    }
 
     #[test]
     fn the_keyboard_on_its_way_back_covers_no_window_that_came_forward() {
@@ -747,6 +787,26 @@ mod tests {
         tracker.upsert(seen(3));
         assert_eq!(tracker.shown_front(), Some(3));
         assert!(tracker.windows()[0].used > 0);
+    }
+
+    #[test]
+    fn the_window_used_last_is_first() {
+        let mut tracker = Tracker::default();
+        for id in 1..=4 {
+            tracker.upsert(seen(id));
+        }
+        assert!(tracker.last_used().is_empty());
+        for id in [1, 2, 3, 1] {
+            tracker.set_front(Front::Window(id));
+        }
+        // The dock having the keyboard is no use of a window.
+        let uses = tracker.uses();
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.uses(), uses);
+        // Never in front: 4 isn't in it.
+        assert_eq!(tracker.last_used(), [1, 3, 2]);
+        tracker.remove(3);
+        assert_eq!(tracker.last_used(), [1, 2]);
     }
 
     #[test]

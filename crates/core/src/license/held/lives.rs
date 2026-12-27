@@ -860,3 +860,48 @@ fn the_trials_reminders_offer_a_key_only_to_who_never_had_one() {
     assert_eq!(pc.offers, 0);
     assert!(pc.held.gated && pc.held.paid());
 }
+
+/// Windows starts the app at sign-in on a PC whose trial is over (KD-584).
+#[test]
+fn a_trial_that_is_over_is_said_once_at_sign_in_and_then_quietly() {
+    let mut pc = Pc::new();
+    assert!(!pc.held.window_shown(), "in the trial it says no end");
+    pc.run(START_MS + 7 * DAY_MS + HOUR_MS);
+    pc.start();
+    assert!(!pc.held.ends_quietly(true), "nobody has read it yet");
+    assert!(pc.held.window_shown());
+    assert!(!pc.held.window_shown(), "kept once");
+
+    pc.start();
+    assert!(pc.held.ends_quietly(true));
+    assert!(!pc.held.ends_quietly(false), "by hand the window opens");
+
+    // A key brings the dock back, at sign-in too.
+    assert!(pc.type_key());
+    pc.start();
+    assert!(!pc.held.ends_quietly(true));
+}
+
+#[test]
+fn who_has_or_had_a_key_is_never_passed_over_at_sign_in() {
+    // Turned off by the site; the key stays and is asked about.
+    let mut off = turned_off();
+    // Released by the user, with the trial long over.
+    let mut released = Pc::new();
+    assert!(released.type_key());
+    assert_eq!(released.release(), Freed::Done);
+    released.run(START_MS + 8 * DAY_MS);
+    // A saved key whose token ran out waits for the site.
+    let mut waits = customer();
+    waits.held.stored.token = None;
+    waits.held.stored.trial_started_ms = Some(START_MS - 30 * DAY_MS);
+
+    for pc in [&mut off, &mut released, &mut waits] {
+        // Even if the end of a trial was shown before the key was bought.
+        pc.held.stored.end_shown = true;
+        pc.start();
+        assert!(pc.held.gated);
+        assert!(!pc.held.ends_quietly(true));
+        assert!(!pc.held.window_shown());
+    }
+}

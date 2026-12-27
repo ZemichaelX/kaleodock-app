@@ -21,6 +21,8 @@ const TRACK: NowPlayingView = {
   positionMs: 72_000,
   durationMs: 240_000,
   sampledMs: NOW,
+  song: 1,
+  changing: false,
 };
 
 function tray(quiet = false, pending = false): TrayView {
@@ -267,6 +269,15 @@ describe("Island panel", () => {
     expect(
       panel().getByRole<HTMLButtonElement>("button", { name: "Do not disturb, Waiting for Windows" }).disabled,
     ).toBe(true);
+  });
+
+  it("a tile that waits is as filled as its neighbours, only its words are quieter (KD-485)", () => {
+    // Faded as a whole, the tile let through what lies behind the Island.
+    const css = readFileSync("src/island/Island.css", "utf8");
+    const rules = [...css.matchAll(/([^{}]*\.island-tile[^{}]*:disabled[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, , body] of rules) expect(body).not.toMatch(/opacity|background|filter/);
+    expect(rules.some(([, , body]) => body?.includes("color: var(--kd-ink-tertiary)"))).toBe(true);
   });
 
   it("the Timer tile offers 5, 10 or 25 minutes and starts the one picked", async () => {

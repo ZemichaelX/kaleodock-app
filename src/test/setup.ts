@@ -52,3 +52,4 @@ afterEach(() => {
 
 // Nor does it lay text out: every run of text is as wide as its box, 0.
 Range.prototype.getBoundingClientRect = () => new DOMRect();
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;

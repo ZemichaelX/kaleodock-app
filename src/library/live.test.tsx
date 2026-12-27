@@ -43,7 +43,7 @@ function viewOf(kind: WidgetKind): LibraryView {
       dock: [],
       held: [],
       waiting: [{ id: 7, kind, size: "M" }],
-      away: [],
+      away: [], takenOut: [],
       forget: true,
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },

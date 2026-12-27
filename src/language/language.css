@@ -143,7 +143,7 @@
   flex: none;
 }
 
-/* "Language settings": Text/Label in accent/text, 4 px in, 8 px under the
+/* "Language settings": Text/Label in accent/link, 4 px in, 8 px under the
    last layout's gap. */
 .language-settings {
   align-self: flex-start;
@@ -152,7 +152,7 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--kd-accent-text);
+  color: var(--kd-accent-link);
   font: inherit;
   letter-spacing: inherit;
   cursor: default;
