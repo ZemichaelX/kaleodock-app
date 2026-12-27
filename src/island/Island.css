@@ -223,6 +223,19 @@
   color: var(--kd-ink-secondary);
 }
 
+/* Next or Previous was pressed and the song is still to come (KD-420): its
+   cover stands at half its strength until then and its title in the quieter
+   ink of its artist, as in the widget and the dock's tile. At once, with no
+   motion. The words never by opacity: at half strength they couldn't be
+   read (KD-502). */
+.island[data-changing] :is([data-kind="music"], [data-card="music"]) .island-title {
+  color: var(--kd-ink-secondary);
+}
+
+.island[data-changing] :is([data-kind="music"], [data-card="music"]) .island-art {
+  opacity: 0.5;
+}
+
 /* Long titles end in an ellipsis at 120 px, never clipped mid-letter. */
 .island-clamp {
   max-width: 120px;
@@ -445,8 +458,12 @@
   opacity: 0.16;
 }
 
-:is(.island-round, .island-pill-button):disabled {
-  opacity: 0.4;
+.island-round:disabled {
+  opacity: var(--kd-off-signs);
+}
+
+.island-pill-button:disabled {
+  opacity: var(--kd-off-words);
 }
 
 :is(.island-round, .island-pill-button):disabled::after {
@@ -685,8 +702,15 @@ button.island-tile[data-press]::after {
   opacity: 0.16;
 }
 
+/* Can't be pressed, as while it waits for Windows: its words and its glyph
+   are quieter and the tile stays as filled as its neighbours. Faded as a
+   whole it let through what lies behind the Island (KD-485). */
 button.island-tile:disabled {
-  opacity: 0.5;
+  color: var(--kd-ink-tertiary);
+}
+
+button.island-tile:disabled :is(.island-title, .island-caption) {
+  color: inherit;
 }
 
 button.island-tile:disabled::after {

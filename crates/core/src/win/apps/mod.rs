@@ -52,16 +52,25 @@ pub use self::jumplist::{JumpGroup, JumpItem, JumpList, JumpOpen};
 use self::names::Names;
 use self::shell::AppIndex;
 use self::windows::ProcessCache;
+pub use self::windows::is_minimized;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::background::{Background, Waited};
+use crate::edit::AppsBefore;
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
+use crate::search::in_parts;
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
-use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide, gives_way};
+use crate::tracker::{
+    Decision, Front, Probe, Seen, Tracker, came_forward, can_have_it_back, decide, gives_way,
+};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long icons that are read wait for the next ones: where Windows takes
+/// long for each, they come as they are ready (KD-550).
+const ICONS_EVERY: Duration = Duration::from_millis(60);
 const PUBLISH_TIMER: usize = 1;
 /// Fires when the app started longest ago stops counting as starting.
 const STARTING_TIMER: usize = 2;
@@ -151,6 +160,9 @@ pub struct Listener {
     pub icons: IconSink,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(SavePins) + Send>,
+    /// The user is about to change the pinned apps of a Scene (`None`: the
+    /// Desktop), or the order of the dock's: as they were, for Undo.
+    pub changing: Box<dyn Fn(Option<SceneId>, AppsBefore) + Send>,
     /// A click on an app was decided: `true` when it shows or hides the
     /// app's window previews (an app with several windows), `false` when
     /// it did something else, which closes any previews, as on the taskbar.
@@ -183,6 +195,14 @@ pub enum DragEnd {
     /// The drag ended some other way (Windows took the pointer): nothing
     /// moves.
     Lost,
+}
+
+/// An app to put in the dock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PutIn {
+    /// One the dock shows: it runs, or is pinned already.
+    Shown(String),
+    Listed(PinnedApp),
 }
 
 /// Something the dock asks for.
@@ -218,6 +238,12 @@ pub enum Command {
     /// Start search's "Pin to dock" (`true`) or "Unpin from dock" for an
     /// app the dock shows, by its key, in the Scene that is on.
     PinShown(String, bool),
+    /// Edit dock: pinned in the Scene that is on, at this place among the
+    /// dock's apps, or behind the last pinned one.
+    PutIn(PutIn, Option<usize>),
+    /// Edit dock's Undo: the pinned apps and the order they had in that
+    /// Scene.
+    TakeBack(Option<SceneId>, AppsBefore),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
     /// Open an item of an app's jump list, or run one of its tasks.
@@ -323,9 +349,41 @@ fn with_state(f: impl FnOnce(&mut State)) {
         if let Ok(mut state) = cell.try_borrow_mut()
             && let Some(state) = state.as_mut()
         {
+            let uses = state.tracker.uses();
             f(state);
+            if state.tracker.uses() != uses
+                && let Ok(mut used) = LAST_USED.lock()
+            {
+                *used = state.tracker.last_used();
+            }
         }
     });
+}
+
+/// [`Tracker::last_used`], for the switcher: Alt+Tab doesn't wait for the
+/// service's thread, which can be busy with an icon or a hung app.
+static LAST_USED: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// The windows (see `id`) that have been in front since the dock started,
+/// the one used last first: the one in front now, if it is an app's.
+#[must_use]
+pub fn last_used() -> Vec<u64> {
+    let mut used = LAST_USED
+        .lock()
+        .map(|used| used.clone())
+        .unwrap_or_default();
+    // Read now: the record may be a moment behind.
+    if let Front::Window(front) = front_now(std::process::id()) {
+        used.retain(|window| *window != front);
+        used.insert(0, front);
+    }
+    used
+}
+
+/// Whether the window stays over all others that aren't always on top too.
+#[must_use]
+pub fn is_always_on_top(window: isize) -> bool {
+    crate::win::cover::is_topmost(HWND(window as _))
 }
 
 fn run(
@@ -341,7 +399,8 @@ fn run(
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     // The first pass (finding apps, their names and icons) runs while
     // WebView2 starts. In background mode it gets only CPU and disk time
-    // nothing else wants, so it never slows the dock onto the screen.
+    // nothing else wants, so it never slows the dock onto the screen. Once
+    // the page is there and asks for them, it does ([`hurry`]).
     set_background(true);
     let Some(hwnd) = create_window() else {
         warn!("apps: could not create the service window; the dock shows no apps");
@@ -432,9 +491,32 @@ fn import_pins(state: &mut State) {
     (state.listener.pins)(state.pins.changed());
 }
 
+/// The dock's page waits for the apps and their icons (KD-550).
+static WAITED: Waited = Waited::new();
+
+thread_local! {
+    static QUIET: Background = const { Background::new() };
+}
+
+/// The dock's page is there and has asked for the icons: what is left of
+/// the first pass is no background work any more. Any thread.
+pub fn waited_for() {
+    WAITED.wait();
+}
+
+/// Between two apps or windows of the first pass. Costs nothing later.
+fn hurry() {
+    QUIET.with(|quiet| quiet.look(&WAITED, background_mode));
+}
+
+/// Into background mode, or out of it, unless [`hurry`] was first.
+fn set_background(on: bool) {
+    QUIET.with(|quiet| quiet.go(on, background_mode));
+}
+
 /// Background mode lowers this thread's CPU, disk and memory priority
 /// below every normal thread on the PC, the dock's start-up included.
-fn set_background(on: bool) {
+fn background_mode(on: bool) {
     let mode = if on {
         THREAD_MODE_BACKGROUND_BEGIN
     } else {
@@ -664,7 +746,8 @@ pub(crate) fn drop_work_window(hwnd: HWND) {
     }
 }
 
-fn is_work_window(hwnd: HWND) -> bool {
+/// Whether `hwnd` is one of those ([`add_work_window`]).
+pub(crate) fn is_work_window(hwnd: HWND) -> bool {
     WORK_WINDOWS
         .lock()
         .is_ok_and(|windows| windows.contains(&(hwnd.0 as isize)))
@@ -700,10 +783,43 @@ pub(crate) fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     windows::windows_in_the_way(own_pid)
 }
 
+/// Whether nothing of `hwnd` can be seen (see `windows::wholly_clear`).
+pub(crate) fn wholly_clear(hwnd: HWND) -> bool {
+    windows::wholly_clear(hwnd)
+}
+
 /// Whether `hwnd` is one of Windows' own panes (see
 /// `windows::is_shell_pane_window`).
 pub(crate) fn is_shell_pane_window(hwnd: HWND) -> bool {
     windows::is_shell_pane_window(hwnd)
+}
+
+/// Whether `hwnd` is a top-level window that is open (see
+/// `windows::is_open`).
+pub(crate) fn is_open(hwnd: HWND) -> bool {
+    windows::is_open(hwnd)
+}
+
+/// The class of `hwnd`; empty for a window that is gone.
+pub(crate) fn class_name(hwnd: HWND) -> String {
+    windows::class_name(hwnd)
+}
+
+/// Whether `hwnd` is on another virtual desktop, or kept from the screen.
+pub(crate) fn is_cloaked(hwnd: HWND) -> bool {
+    windows::is_cloaked(hwnd)
+}
+
+/// Whether a window of `class` is the shell's (see
+/// `windows::is_the_shells`).
+pub(crate) fn is_the_shells(class: &str) -> bool {
+    windows::is_the_shells(class)
+}
+
+/// Whether `hwnd` has an alpha of its own for each pixel (see
+/// `windows::blends_by_pixel`).
+pub(crate) fn blends_by_pixel(hwnd: HWND) -> bool {
+    windows::blends_by_pixel(hwnd)
 }
 
 /// Whether `hwnd` is a window the taskbar shows, and not minimised.
@@ -714,6 +830,27 @@ pub(crate) fn is_open_app_window(hwnd: HWND) -> bool {
 /// The window that shows the wallpaper (see `windows::desktop_window`).
 pub(crate) fn desktop_window() -> Option<HWND> {
     windows::desktop_window()
+}
+
+/// Whether `hwnd`, of any program, is on the screen now: shown, not
+/// minimised, not cloaked, and not the desktop or a taskbar.
+pub(crate) fn is_on_screen(hwnd: HWND) -> bool {
+    windows::is_on_screen(hwnd, 0)
+}
+
+/// Whether `hwnd` is Windows' own desktop.
+pub(crate) fn is_desktop(hwnd: HWND) -> bool {
+    matches!(windows::class_name(hwnd).as_str(), "Progman" | "WorkerW")
+}
+
+/// Whether `hwnd` is the frame Windows puts round a Store app.
+pub(crate) fn is_store_frame(hwnd: HWND) -> bool {
+    windows::class_name(hwnd) == "ApplicationFrameWindow"
+}
+
+/// The process `hwnd` belongs to; 0 for a window that is gone.
+pub(crate) fn window_pid(hwnd: HWND) -> u32 {
+    windows::window_pid(hwnd)
 }
 
 /// The handles (as numbers) of every top-level window there is now.
@@ -743,8 +880,12 @@ unsafe extern "system" fn on_event(
     if event == EVENT_OBJECT_SHOW && crate::win::cover::is_overlay_over_a_screen(hwnd) {
         super::shell_window::tell(super::shell_window::ShellEvent::FullscreenAsk);
     }
+    if event == EVENT_OBJECT_SHOW {
+        super::behind::came(hwnd);
+    }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
+        super::shell_window::look_on_top();
     }
     if event == EVENT_OBJECT_DESTROY {
         // A copy, so a listener never runs under the lock.
@@ -1126,22 +1267,30 @@ fn view(state: &State, app: &DockApp) -> AppView {
 }
 
 fn send_icons(state: &mut State) {
-    let mut icons = Vec::new();
-    for app in &state.apps {
-        if state.icons_sent.contains(&app.key) {
-            continue;
-        }
-        state.icons_sent.insert(app.key.clone());
+    let sent = &mut state.icons_sent;
+    let new = state.apps.iter().filter(|app| sent.insert(app.key.clone()));
+    let new: Vec<&DockApp> = new.collect();
+    if new.is_empty() {
+        return;
+    }
+    let (started, asked) = (Instant::now(), new.len());
+    let read = |app: &DockApp| {
+        hurry();
         let sources = shell::icon_sources(&app.identity, app.launch.as_ref(), &state.index);
-        if let Some(png) = shell::icon_png(&sources, state.icon_px) {
-            icons.push((app.key.clone(), png));
-        } else {
+        let png = shell::icon_png(&sources, state.icon_px);
+        if png.is_none() {
             debug!(app = %app.name, "apps: no icon");
         }
-    }
-    if !icons.is_empty() {
+        Some((app.key.clone(), png?))
+    };
+    in_parts(new, ICONS_EVERY, read, |icons| {
         (state.listener.icons)(icons);
-    }
+    });
+    debug!(
+        asked,
+        ms = started.elapsed().as_millis(),
+        "apps: icons read"
+    );
 }
 
 fn handle(state: &mut State, command: Command) {
@@ -1165,7 +1314,14 @@ fn handle(state: &mut State, command: Command) {
         Command::Launch(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
                 let windows = app.windows.len();
-                start(app.launch.clone(), app.identity.clone(), &app.name, false);
+                let another = windows > 0;
+                start(
+                    app.launch.clone(),
+                    app.identity.clone(),
+                    &app.name,
+                    another,
+                    false,
+                );
                 mark_starting(state, key, windows);
             }
         }
@@ -1199,6 +1355,8 @@ fn handle(state: &mut State, command: Command) {
                 info!("apps: nothing to pin for that app");
             }
         }
+        Command::PutIn(app, to) => put_in(state, app, to),
+        Command::TakeBack(place, before) => take_back(state, place, before),
         Command::OpenJump(item) => {
             std::thread::spawn(move || {
                 com_thread(|| {
@@ -1226,14 +1384,8 @@ fn give_keyboard_back(state: &mut State) {
     let front = front_now(state.own_pid);
     let to = state.tracker.returns_to(|window| {
         let hwnd = hwnd_of(window);
-        let minimised = windows::probe(hwnd);
-        if is_work_window(hwnd) {
-            // Nothing restores ours on the way: minimised, it would have
-            // the keyboard where nobody sees it.
-            minimised == Some(false) && windows::is_shown(hwnd)
-        } else {
-            minimised.is_some()
-        }
+        let hidden = is_work_window(hwnd) && !windows::is_shown(hwnd);
+        can_have_it_back(windows::probe(hwnd), hidden)
     });
     let Some(window) = to.filter(|_| front == Front::Dock) else {
         debug!(?front, "apps: the dock has no keyboard to give back");
@@ -1257,8 +1409,69 @@ fn give_keyboard_back(state: &mut State) {
     }
 }
 
+/// The dock's apps as they are, for a change to be undone.
+fn as_it_is(state: &State) -> AppsBefore {
+    AppsBefore {
+        pins: state.pins.list.clone(),
+        order: state.arranger.order().to_vec(),
+    }
+}
+
+/// Edit dock put an app in, at place `to` or behind the last pinned one.
+fn put_in(state: &mut State, app: PutIn, to: Option<usize>) {
+    let before = as_it_is(state);
+    let (key, app) = match app {
+        PutIn::Shown(key) => {
+            let app = to_pin(state, &key);
+            (key, app)
+        }
+        PutIn::Listed(app) => (app.identity.key(), Some(app)),
+    };
+    let pinned = |pins: &[PinnedApp]| pins.iter().any(|pin| pin.identity.key() == key);
+    let was_pinned = pinned(&before.pins);
+    if !was_pinned {
+        let Some(app) = app else {
+            info!("apps: nothing to pin for that app");
+            return;
+        };
+        state.pins.list.push(app);
+    } else if to.is_none() {
+        return;
+    }
+    state.arranger.put(&key, to, &before.pins);
+    state.arranger.order_pins(&mut state.pins.list);
+    if was_pinned && before.order == state.arranger.order() {
+        return;
+    }
+    info!(at = ?to, was_pinned, "apps: put in the dock");
+    (state.listener.changing)(state.pins.place(), before);
+    let save = state.pins.changed();
+    (state.listener.pins)(save);
+    publish(state);
+}
+
+/// Undo: `place` has the pinned apps, and the dock the order, it had.
+fn take_back(state: &mut State, place: Option<SceneId>, before: AppsBefore) {
+    let AppsBefore { pins, order } = before;
+    if place == state.pins.place() {
+        state.arranger.restore(order);
+    }
+    let save = state.pins.change_in(place, |list| {
+        let other = *list != pins;
+        *list = pins;
+        other
+    });
+    info!(?place, saved = save.is_some(), "apps: a change taken back");
+    if let Some(save) = save {
+        (state.listener.pins)(save);
+    }
+    publish(state);
+}
+
 /// Takes the pin of the app with this key off in `place`.
 fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
+    let before = as_it_is(state);
+    let shown = place == state.pins.place();
     let save = state.pins.change_in(place, |pins| {
         let before = pins.len();
         pins.retain(|pin| pin.identity.key() != key);
@@ -1266,6 +1479,9 @@ fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
     });
     if let Some(save) = save {
         info!(?place, "apps: unpinned an app");
+        if shown {
+            (state.listener.changing)(place, before);
+        }
         (state.listener.pins)(save);
         publish(state);
     }
@@ -1324,6 +1540,7 @@ fn drag(state: &mut State, key: &str, end: DragEnd) {
             return;
         }
     };
+    let before = as_it_is(state);
     let Some((from, to)) = state.arranger.move_to(key, to) else {
         info!(
             app = key,
@@ -1334,6 +1551,9 @@ fn drag(state: &mut State, key: &str, end: DragEnd) {
         return;
     };
     let saved = state.arranger.order_pins(&mut state.pins.list);
+    if from != to {
+        (state.listener.changing)(state.pins.place(), before);
+    }
     if saved {
         (state.listener.pins)(state.pins.changed());
     }
@@ -1432,13 +1652,13 @@ fn mark_starting(state: &mut State, key: String, windows: usize) {
 }
 
 /// Starts an app on a short-lived thread: the shell can take a moment.
-fn start(launch: Option<Launch>, identity: Identity, name: &str, elevated: bool) {
-    info!(app = %name, elevated, "apps: launching");
+fn start(launch: Option<Launch>, identity: Identity, name: &str, another: bool, elevated: bool) {
+    info!(app = %name, another, elevated, "apps: launching");
     let spawned = std::thread::Builder::new()
         .name("launch".into())
         .spawn(move || {
             com_thread(|| {
-                if let Err(err) = shell::launch(launch.as_ref(), &identity, elevated) {
+                if let Err(err) = shell::launch(launch.as_ref(), &identity, another, elevated) {
                     warn!(%err, "apps: could not launch the app");
                 }
             });
@@ -1508,7 +1728,13 @@ fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &
                 let app = state.apps.iter().find(|app| app.key == key);
                 if let Some(app) = app {
                     let count = app.windows.len();
-                    start(app.launch.clone(), app.identity.clone(), &name, elevated);
+                    start(
+                        app.launch.clone(),
+                        app.identity.clone(),
+                        &name,
+                        another,
+                        elevated,
+                    );
                     mark_starting(state, key.to_owned(), count);
                 }
                 "starting"

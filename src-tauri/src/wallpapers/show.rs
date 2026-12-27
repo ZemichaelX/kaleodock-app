@@ -2,6 +2,7 @@
 //! these calls, and nothing may wait for a hung one. What may change and
 //! what goes back is `kaleo_core::wallpapers::back`.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
@@ -13,6 +14,7 @@ use kaleo_core::wallpapers::back::windows::WindowsWalls;
 use kaleo_core::wallpapers::back::{Back, Keeper, Shown, Trouble, journal_dir, owes};
 use kaleo_core::wallpapers::desk::Contents;
 use kaleo_core::wallpapers::{InScenes, Pick, Scene};
+use taskbar_guard::steps::{self, step};
 use taskbar_guard::windows::instance::{self, Claim};
 use tracing::{info, warn};
 
@@ -32,8 +34,25 @@ pub(super) enum Do {
     /// A screen came or went. Answered once Windows has settled
     /// ([`SETTLES`]).
     Screens,
+    /// The copies in the size of the screens are there.
+    Sized,
     /// The app ends.
     Back(SyncSender<()>),
+}
+
+impl Do {
+    /// What was asked, in a word, for the log.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop",
+            Self::Scene => "scene",
+            Self::Turned => "turned",
+            Self::Check => "check",
+            Self::Screens => "screens",
+            Self::Sized => "sized",
+            Self::Back(_) => "back",
+        }
+    }
 }
 
 /// How long after the last display change Windows has given a screen its
@@ -41,7 +60,48 @@ pub(super) enum Do {
 /// and says it several times.
 const SETTLES: Duration = Duration::from_secs(2);
 
-static ASKED: Mutex<Option<Sender<Do>>> = Mutex::new(None);
+/// What is asked, when, and when the user clicked for it.
+type Ask = (Do, Instant, Option<Instant>);
+
+static ASKED: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
+/// When the user last clicked a wallpaper or switched the Scene, until that
+/// is asked for here: the time a change takes is counted from there.
+static CLICKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// A click that came to nothing isn't the start of a later change.
+const CLICK_COUNTS: Duration = Duration::from_secs(10);
+
+/// The user clicks a wallpaper or switches the Scene, now.
+pub fn clicked() {
+    *CLICKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+}
+
+/// A change of the wallpaper, for its one line in the log (KD-444).
+#[derive(Debug)]
+pub struct Took {
+    what: &'static str,
+    began: Instant,
+    windows_ms: u64,
+    steps: String,
+}
+
+impl Took {
+    /// `ink`: the steps after it, until the windows had its look.
+    pub fn say(&self, ink: &str) {
+        info!(
+            what = self.what,
+            total_ms = ms(self.began.elapsed()),
+            windows_ms = self.windows_ms,
+            steps = self.steps,
+            ink,
+            "wallpapers: a change, step by step"
+        );
+    }
+}
+
+fn ms(took: Duration) -> u64 {
+    u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// A [`Do::Scene`] waits already. It shows whichever Scene is on when its
 /// turn comes, so ten quick switches are one or two changes, and the last
 /// Scene's is the one that stays.
@@ -63,6 +123,10 @@ const CHANGE_IT: &str = "wallpaper-change";
 static NEXT_SCENE: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn ask(what: Do) {
+    let clicked = matches!(what, Do::Desktop | Do::Scene)
+        .then(|| CLICKED.lock().ok()?.take())
+        .flatten()
+        .filter(|at| at.elapsed() < CLICK_COUNTS);
     if matches!(what, Do::Scene) && SCENE_WAITS.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -84,13 +148,39 @@ pub(super) fn ask(what: Do) {
         }
     }
     if let Some(to) = asked.as_ref() {
-        let _ = to.send(what);
+        let _ = to.send((what, Instant::now(), clicked));
     }
+}
+
+/// The change under way.
+#[derive(Clone, Copy)]
+struct Change {
+    what: &'static str,
+    asked: Instant,
+    began: Instant,
+}
+
+thread_local!(static CHANGE: Cell<Option<Change>> = const { Cell::new(None) });
+
+/// Windows names the new picture: the look follows at once, before anything
+/// is written down (KD-444). Again, without a line in the log, when the
+/// change failed after that.
+fn is_up() {
+    say_it_is_up(steps::taken());
+}
+
+fn say_it_is_up(steps: String) {
+    crate::tone::wallpaper_changed(CHANGE.take().map(|change| Took {
+        what: change.what,
+        began: change.asked,
+        windows_ms: ms(change.began.elapsed()),
+        steps,
+    }));
 }
 
 /// Answers one after the other, and the last display change once it is over.
 /// Nothing else waits for that.
-fn serve(from: &Receiver<Do>) {
+fn serve(from: &Receiver<Ask>) {
     let mut screens: Option<Instant> = None;
     loop {
         let asked = match screens {
@@ -98,32 +188,81 @@ fn serve(from: &Receiver<Do>) {
             None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match asked {
-            Ok(Do::Screens) => screens = Some(Instant::now() + SETTLES),
-            Ok(what) => {
+            Ok((Do::Screens, ..)) => screens = Some(Instant::now() + SETTLES),
+            Ok((what, asked, clicked)) => {
                 if matches!(what, Do::Scene) {
                     SCENE_WAITS.store(false, Ordering::SeqCst);
                 }
-                let changes = !matches!(what, Do::Check | Do::Back(_));
+                let changes = !matches!(what, Do::Check | Do::Sized | Do::Back(_));
+                let sized = matches!(what, Do::Sized);
+                let kind = what.name();
+                let began = Instant::now();
+                let _ = steps::taken();
+                if let Some(at) = clicked {
+                    // The Scene is saved first, and the page's word comes.
+                    steps::took("saved", asked.saturating_duration_since(at));
+                }
+                steps::took("waited", began.saturating_duration_since(asked));
+                CHANGE.set(changes.then_some(Change {
+                    what: kind,
+                    asked: clicked.unwrap_or(asked),
+                    began,
+                }));
+                crate::tone::kaleo_changes_wallpaper(changes || sized);
                 let trouble = answer(what);
+                crate::tone::kaleo_changes_wallpaper(false);
                 if changes {
-                    crate::tone::wallpaper_changed();
+                    let windows_ms = ms(began.elapsed());
+                    let steps = steps::taken();
+                    // From the ask to Windows naming what is up (KD-422).
+                    // Told already, unless nothing changed: the user's own is
+                    // back, or there was no other to show.
+                    let told = CHANGE.get().is_none();
+                    // Nothing to say where it was asked for nothing: a Scene
+                    // in a build with no wallpapers.
+                    let shown = told || asked_windows(&steps);
+                    if shown {
+                        info!(
+                            what = kind,
+                            ms = windows_ms,
+                            "wallpapers: Windows was asked and has answered"
+                        );
+                    }
+                    if !told {
+                        // The ink is looked at either way, and a change that
+                        // was none has no steps to tell (KD-483).
+                        if !shown {
+                            CHANGE.set(None);
+                        }
+                        say_it_is_up(steps);
+                    }
                 }
                 say(trouble);
             }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
+                crate::tone::kaleo_changes_wallpaper(true);
                 answer(Do::Screens);
-                crate::tone::wallpaper_changed();
+                crate::tone::kaleo_changes_wallpaper(false);
+                crate::tone::wallpaper_changed(None);
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
 }
 
+/// Whether Windows was asked to show something among `steps`
+/// ([`steps::taken`]'s words): the wallpaper keeper's step for it is `set`.
+fn asked_windows(steps: &str) -> bool {
+    steps.split(' ').any(|step| step.starts_with("set="))
+}
+
 /// A screen came or went. One that is back gets its own picture, if a Scene
 /// had the wallpaper when it went. Returns at once, and asks Windows
 /// nothing while no screen waits and no Scene has the wallpaper.
 pub fn screens_changed() {
+    // A larger one needs larger copies.
+    super::sized::make(SETTLES);
     if owes(&journal_dir()) {
         ask(Do::Screens);
     }
@@ -187,7 +326,9 @@ pub(super) fn picked(scenes: &[Scene]) {
         // One that is on its way has not been picked yet.
         let desktop =
             scenes.contains(&Scene::Desktop) && run.desk.picks.waits_for(Scene::Desktop).is_none();
-        run.due |= desktop;
+        if desktop {
+            run.due.picked();
+        }
         (desktop, scenes.contains(&run.on))
     };
     if on.0 {
@@ -201,12 +342,13 @@ pub(super) fn picked(scenes: &[Scene]) {
 fn answer(what: Do) -> Option<Trouble> {
     // Never in the middle of a watchdog's put-back for the dock before this
     // one: that would take this one's down, and delete its journal.
-    let Ok(Claim::Owned(_turn)) = instance::claim_wallpaper_turn(TURN_WAIT) else {
+    let turn = step("turn", || instance::claim_wallpaper_turn(TURN_WAIT));
+    let Ok(Claim::Owned(_turn)) = turn else {
         warn!("wallpapers: another change of it is under way; nothing changed");
         return None;
     };
-    let keeper = match WindowsWalls::new() {
-        Ok(walls) => Keeper::new(walls, journal_dir()),
+    let keeper = match step("shell", WindowsWalls::new) {
+        Ok(walls) => Keeper::new(walls, journal_dir()).telling(is_up),
         Err(err) => {
             warn!(%err, "wallpapers: Windows' own can't be reached");
             return None;
@@ -220,6 +362,7 @@ fn answer(what: Do) -> Option<Trouble> {
             check(&keeper);
         }
         Do::Screens => told(&keeper.screens_changed()),
+        Do::Sized => larger(&keeper),
         Do::Back(done) => {
             back(&keeper);
             let _ = done.send(());
@@ -268,7 +411,11 @@ fn sound(scene: Scene) -> bool {
     let mut fine = true;
     for one in downloads {
         match one.check() {
-            Ok(true) => {}
+            Ok(true) => {
+                if let Some(run) = run().as_mut() {
+                    run.desk.was_right(&one);
+                }
+            }
             Ok(false) => {
                 warn!(file = one.file.file, "wallpapers: a wrong file is deleted");
                 gone = true;
@@ -288,39 +435,56 @@ fn sound(scene: Scene) -> bool {
 /// Shows what the user picked for the desktop, or notes it for after the
 /// Scene. A folder that isn't read yet comes up once it is.
 fn desktop(keeper: &Walls) {
-    if !run().as_ref().is_some_and(|run| run.due) {
+    if !run().as_ref().is_some_and(|run| run.due.is_due()) {
         return;
     }
-    let sound = sound(Scene::Desktop);
+    let sound = step("checked", || sound(Scene::Desktop));
     let (file, folder) = {
-        let guard = run();
-        let Some(run) = guard.as_ref() else {
+        let mut guard = run();
+        let Some(run) = guard.as_mut() else {
             return;
         };
+        // This pick is taken now: one that comes while Windows is busy with
+        // it is due again, and the last one stays.
+        let _ = run.due.take();
         let folder = run.desk.settings().picks.get(&Scene::Desktop) == Some(&Pick::Folder);
-        (run.desk.up(Scene::Desktop), folder)
+        (run.desk.for_windows(Scene::Desktop), folder)
     };
     if !sound {
-        with_run(|run| (run.due, run.refused) = (false, true));
+        with_run(|run| run.refused = true);
         return;
     }
     let Some(file) = file else {
         // A folder is still to be read; a deleted download is to be picked
         // again.
-        with_run(|run| run.due &= folder);
+        if folder {
+            with_run(|run| run.due.picked());
+        }
         return;
     };
     let before = keeper.picked();
+    // Up now, where no Scene has the wallpaper: read while Windows puts it
+    // up (KD-422).
+    let now = run().as_ref().is_some_and(|run| run.on == Scene::Desktop);
+    let ahead = |file: &Path| {
+        if now {
+            crate::tone::read_ahead(file);
+        }
+    };
     let shown = if folder {
+        ahead(&file);
         keeper.pick(&file).map(|()| file)
     } else {
-        kept(&file).and_then(|file| keeper.pick(&file).map(|()| file))
+        step("copied", || kept(&file)).and_then(|file| {
+            ahead(&file);
+            keeper.pick(&file).map(|()| file)
+        })
     };
     if let Err(err) = &shown {
         warn!(%err, "wallpapers: the desktop's is not up");
     }
     let refused = shown.is_err();
-    with_run(|run| (run.due, run.refused) = (false, refused));
+    with_run(|run| run.refused = refused);
     if let (Ok(now), Some(before)) = (shown, before)
         && now != before
     {
@@ -332,7 +496,7 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
     let on = run().as_ref().map(|run| run.on)?;
     // A dock with a wide screen may have come since the last one (KD-222).
     reshape();
-    let sound = sound(on);
+    let sound = step("checked", || sound(on));
     let (file, may, asked, unread) = {
         let guard = run();
         let run = guard.as_ref()?;
@@ -350,7 +514,7 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
             && run.desk.settings().folder.is_some();
         let unread = folder && may != InScenes::No && *run.desk.contents() == Contents::Unread;
         let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
-            .then(|| run.desk.up(run.on))
+            .then(|| run.desk.for_windows(run.on))
             .flatten();
         (file, may, run.desk.settings().asked, unread)
     };
@@ -369,6 +533,8 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
         // The desktop's folder may have turned meanwhile.
         return turned(keeper);
     };
+    // Read while Windows puts it up, so the ink comes with it (KD-422).
+    crate::tone::read_ahead(&file);
     let shown = if may == InScenes::Ask && asked {
         keeper.scene_unanswered(&file)
     } else {
@@ -391,6 +557,9 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
             run.asks = None;
         }
         run.refused = shown.is_err();
+        if matches!(shown, Ok(Shown::Yes)) {
+            run.given = Some(file);
+        }
     });
     match shown {
         Ok(Shown::Asks(trouble)) if ask => Some(trouble),
@@ -500,7 +669,7 @@ fn turned(keeper: &Walls) -> Option<Trouble> {
                 .flatten()
         };
         let scene_s = (run.on != Scene::Desktop).then(|| folder(run.on)).flatten();
-        (run.due, folder(Scene::Desktop), scene_s)
+        (run.due.is_due(), folder(Scene::Desktop), scene_s)
     };
     if due {
         desktop(keeper);
@@ -520,11 +689,59 @@ fn turned(keeper: &Walls) -> Option<Trouble> {
     None
 }
 
+/// The copies are there: whether one that is up is too small is looked at,
+/// if one of Kaleo's can be up at all. Else Windows isn't asked.
+pub(super) fn larger_if_small() {
+    let one_of_kaleo_s = run().as_ref().is_some_and(|run| {
+        let pick = run.desk.settings().picks.get(&Scene::Desktop);
+        run.given.is_some() || matches!(pick, Some(Pick::Library(_)))
+    });
+    if one_of_kaleo_s {
+        ask(Do::Sized);
+    }
+}
+
+/// A larger screen came, and by now there are copies for it: what is up in
+/// a smaller one comes up once more. Nothing else changes, and what the user
+/// picked in Windows since stays.
+fn larger(keeper: &Walls) {
+    let (scene_s, desktop_s) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        let small = |file: &Path| run.desk.copies.is_too_small(file, &run.desk.screens);
+        let library = matches!(
+            run.desk.settings().picks.get(&Scene::Desktop),
+            Some(Pick::Library(_))
+        );
+        (
+            (run.on != Scene::Desktop && run.given.as_deref().is_some_and(small))
+                .then(|| run.desk.for_windows(run.on))
+                .flatten(),
+            library && !run.due.is_due() && keeper.picked().as_deref().is_some_and(small),
+        )
+    };
+    // With a Scene on, it only comes back larger after it.
+    if desktop_s && check(keeper) {
+        with_run(|run| run.due.picked());
+        desktop(keeper);
+    }
+    if let Some(file) = scene_s {
+        match keeper.scene_turned(&file) {
+            Ok(Shown::Yes) => with_run(|run| run.given = Some(file)),
+            Ok(_) => {}
+            Err(err) => warn!(%err, "wallpapers: the larger one is not up"),
+        }
+    }
+}
+
 /// Whether the desktop still has what was picked in Kaleo. Another picked
 /// in Windows wins: Kaleo then has no pick for the desktop any more.
 fn check(keeper: &Walls) -> bool {
-    let picked =
-        |run: &super::win::Run| !run.due && run.desk.settings().picks.contains_key(&Scene::Desktop);
+    let picked = |run: &super::win::Run| {
+        !run.due.is_due() && run.desk.settings().picks.contains_key(&Scene::Desktop)
+    };
     if !run().as_ref().is_some_and(picked) {
         return false;
     }
@@ -579,7 +796,14 @@ fn kept(file: &Path) -> std::io::Result<PathBuf> {
     let name = file.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
     let copy = folder.join(name);
     std::fs::create_dir_all(&folder)?;
-    std::fs::copy(file, &copy)?;
+    // Windows copies the time with it: one that is there already is it.
+    let stamp = |path: &Path| {
+        let found = std::fs::metadata(path).ok()?;
+        Some((found.len(), found.modified().ok()?))
+    };
+    if stamp(&copy).is_none_or(|there| Some(there) != stamp(file)) {
+        std::fs::copy(file, &copy)?;
+    }
     Ok(copy)
 }
 

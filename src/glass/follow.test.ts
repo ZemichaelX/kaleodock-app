@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { followGlass } from "./follow";
+import { dockWaits, followGlass, WAITS_MS } from "./follow";
 
-const clear: GlassView = { style: "clear", asked: false, guardDock: 0, guardDesk: false, frost: 0 };
+const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
   url: "data:image/bmp;base64,Qk0=",
   left: -0,
@@ -43,31 +43,79 @@ describe("the glass on a page's root", () => {
   });
 
   it("says the style, that the tone was asked for and the guard, and takes them back", async () => {
-    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 66, guardDesk: false, frost: 0 });
+    const { source, heard } = fake({ style: "prism", asked: true, guardDock: 30, helpDock: 41, frost: 0 });
     await followGlass(source, { over: "dock" }, root);
-    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "" });
-    expect(root.style.getPropertyValue("--kd-guard")).toBe("66%");
+    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guarded: "", help: "" });
+    expect(root.style.getPropertyValue("--kd-guard")).toBe("30%");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("41%");
     heard.tell(clear);
     expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
     expect(root.style.getPropertyValue("--kd-guard")).toBe("");
+    expect(root.style.getPropertyValue("--kd-help")).toBe("");
   });
 
-  it("guards the dock and what moves over the desk each for itself, and leaves the widgets to theirs", async () => {
-    const { source } = fake({ ...clear, asked: true, guardDock: 62, guardDesk: true });
+  it("shows the dock once its look is known, with that look, and never hides it again (KD-525)", async () => {
+    const { source, heard } = fake({ ...clear, dockTone: "dark", guardDock: 30, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockTone: "light", guardDock: 72, dockWaits: false });
+    expect(dockWaits(root)).toBe(false);
+    expect(root.dataset).toMatchObject({ tone: "light", guarded: "" });
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("shows the dock after a second at the latest, whatever the core says", async () => {
+    vi.useFakeTimers();
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("has no other page wait for the dock's look", async () => {
+    const { source } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "widgets" }, root);
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("gives the dock its own tone, whatever colour scheme the pages share (KD-478)", async () => {
+    const { source, heard } = fake({ ...clear, dockTone: "dark", guardDock: 67 });
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.dataset).toMatchObject({ tone: "dark", guarded: "" });
+    heard.tell({ ...clear, dockTone: "light", guardDock: 72 });
+    expect(root.dataset.tone).toBe("light");
+    // Not looked at yet: it follows the desk's.
+    heard.tell({ ...clear, dockTone: "auto" });
+    expect(root.dataset).not.toHaveProperty("tone");
+  });
+
+  it("keeps the dock's tone off every other page", async () => {
+    for (const over of ["widgets", "desk", null] as const) {
+      const { source } = fake({ ...clear, dockTone: "dark" });
+      await followGlass(source, { over }, root);
+      expect(root.dataset).not.toHaveProperty("tone");
+    }
+  });
+
+  it("guards the dock, and leaves the widgets and what moves over the desk to theirs", async () => {
+    const { source } = fake({ ...clear, asked: true, guardDock: 62 });
     await followGlass(source, { over: "widgets" }, root);
     expect(root.dataset).not.toHaveProperty("guard");
     expect(root.dataset).not.toHaveProperty("guarded");
     await followGlass(source, { over: "dock" }, root);
     expect(root.dataset).toHaveProperty("guarded");
-    expect(root.dataset).not.toHaveProperty("guard");
     delete root.dataset.guarded;
     await followGlass(source, { over: "desk" }, root);
-    expect(root.dataset).toHaveProperty("guard");
+    expect(root.dataset).not.toHaveProperty("guard");
     expect(root.dataset).not.toHaveProperty("guarded");
   });
 
-  it("keeps the desk's guard and picture off a popup, which has its own look", async () => {
-    const { source } = fake({ style: "frost", asked: true, guardDock: 62, guardDesk: true, frost: 1 });
+  it("keeps the dock's guard and the desk's picture off a popup, which has its own look", async () => {
+    const { source } = fake({ style: "frost", asked: true, guardDock: 62, frost: 1 });
     await followGlass(source, { over: null }, root);
     expect(root.dataset).toMatchObject({ glass: "frost", asked: "" });
     expect(root.dataset).not.toHaveProperty("guard");
