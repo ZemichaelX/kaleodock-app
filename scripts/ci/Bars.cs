@@ -339,6 +339,41 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// Percent of the squares of `block` pixels that in this frame are
+        /// neither as they were before a change, nor as they are after it, nor
+        /// between the two: a flash. A fade from the one to the other has
+        /// none. `slack`: how far off, of 255, still counts as one of them.
+        /// </summary>
+        public static double Strays(byte[] frame, byte[] before, byte[] after, int width, int height, int block, int slack)
+        {
+            int all = 0, stray = 0;
+            for (int y = 0; y + block <= height; y += block)
+            {
+                for (int x = 0; x + block <= width; x += block)
+                {
+                    all++;
+                    bool off = false;
+                    for (int c = 0; c < 3 && !off; c++)
+                    {
+                        int now = 0, was = 0, is_ = 0;
+                        for (int dy = 0; dy < block; dy++)
+                        {
+                            for (int dx = 0; dx < block; dx++)
+                            {
+                                int n = ((y + dy) * width + x + dx) * 4 + c;
+                                now += frame[n]; was += before[n]; is_ += after[n];
+                            }
+                        }
+                        int room = slack * block * block;
+                        off = now < Math.Min(was, is_) - room || now > Math.Max(was, is_) + room;
+                    }
+                    if (off) stray++;
+                }
+            }
+            return all == 0 ? 0 : 100.0 * stray / all;
+        }
+
+        /// <summary>
         /// How far the words behind a text stand out around it: where they are
         /// is known from the same place without the window (`away`), and there
         /// the picture is held against the rest of the place. The text's own

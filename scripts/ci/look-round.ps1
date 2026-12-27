@@ -89,6 +89,9 @@ param(
     [switch]$SideTexts,
     # Only a minimised window, which stays so when a panel or a menu closes.
     [switch]$StaysMinimised,
+    # Only the widgets in every size in a tone against the wallpaper, and on
+    # Auto, with films of a song's change, a drag and a new size (KD-484).
+    [switch]$WidgetSizes,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -2900,6 +2903,209 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
 }
+# Kaleo's settings with these widgets on the desktop, and nothing in the dock.
+function Set-Widgets($Items) {
+    Edit-Settings {
+        param($settings)
+        $settings.dock.hide = 'never'
+        $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = @($Items); dock = @() }) -Force
+    }
+}
+$WidgetKinds = 'clock', 'date', 'month', 'nowPlaying', 'focus', 'memory', 'cpu', 'timer', 'stopwatch', 'worldClock', 'calculator', 'unitConverter', 'todos', 'notifications', 'diskSpace', 'networkSpeed', 'alarm', 'timeUntil', 'timeZones', 'quickNote', 'water', 'breakReminder', 'uptime', 'weekNumber', 'analogClock', 'keepAwake', 'recycleBin', 'nextEvent', 'quoteOfTheDay', 'volume', 'stickyNote', 'sun'
+$WidgetDips = @{ S = @(164, 164); M = @(344, 164); L = @(344, 344) }
+# Every text of 32 kinds in S and M and of 16 in L, by its letters as they are
+# on the screen: Dark over the light wallpaper, Light over the dark one, and
+# Auto over the light one beside them. None of them asks a service.
+function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
+    $title = 'Kaleo Dock widgets'
+    $judged = 0
+    $of = 0
+    foreach ($tone in $Tones -split ',') {
+        $script:state = "widget-sizes-$tone"
+        Write-Host "::group::$script:state"
+        [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'light') { 'dark' } else { 'light' })], 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Switch-DeskIcons $false
+        foreach ($page in @('S', 0, 32), @('M', 0, 16), @('M', 16, 16), @('L', 0, 8), @('L', 8, 8)) {
+            $size, $from, $many = $page
+            $name = "$script:state-$size$(if ($page[0] -ne 'S') { "-$($from / $many + 1)" })"
+            $dip = $WidgetDips[$size]
+            $across = if ($size -eq 'S') { 8 } else { 4 }
+            $kinds = $WidgetKinds[$from..($from + $many - 1)]
+            $of += $kinds.Count
+            try {
+                Set-StartSettings $tone
+                Set-Widgets (0..($kinds.Count - 1) | ForEach-Object {
+                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + ($dip[0] + 16) * ($_ % $across); y = 24 + ($dip[1] + 16) * [Math]::Floor($_ / $across) }
+                    })
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                # The Island lies over the widgets in the top row.
+                $island = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                [void][KaleoCi.Native]::ShowWindow($island, 0)
+                Start-Sleep -Seconds 1
+                $faces = @(Get-Faces $title)
+                Save-Picture $name
+                Save-Without "$name-without" @($title)
+                # Where Kaleo has them: one that had no room lies elsewhere.
+                foreach ($item in (Read-Settings).widgets.items) {
+                    $left = $item.x * $script:scale
+                    $top = $item.y * $script:scale
+                    $its = @($faces | Where-Object { $_.Left -ge $left - 2 -and $_.Top -ge $top - 2 -and $_.Right -le $left + $dip[0] * $script:scale + 2 -and $_.Bottom -le $top + $dip[1] * $script:scale + 2 })
+                    if (-not $its.Count) { Write-NotJudged "$name, $($item.kind): it tells Windows of no text"; continue }
+                    Write-Faces "$name, $($item.kind)" $its $name "$name-without"
+                    $judged++
+                }
+            } catch { Write-NotJudged "${name}: $_" }
+            finally { Reset-Dock }
+        }
+        Write-Host '::endgroup::'
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "WIDGET SIZES: $judged of $of widgets were looked at."
+}
+# A widget in a tone against the wallpaper as its song changes to a long name
+# and back, as it is dragged, and as it is made large and small: no frame that
+# is neither the old picture nor the new one, and nothing of the old one left.
+function Test-WidgetFilms([string]$Tones = 'dark,light') {
+    $title = 'Kaleo Dock widgets'
+    $size = $WidgetDips.M
+    $x = 420
+    $y = 200
+    foreach ($tone in $Tones -split ',') {
+        $script:state = "widget-films-$tone"
+        Write-Host "::group::$script:state"
+        $film = $null
+        try {
+            [KaleoCi.Walls]::Set($script:own[$(if ($tone -eq 'light') { 'dark' } else { 'light' })], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Switch-DeskIcons $false
+            Set-StartSettings $tone
+            Set-Widgets @([pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'M'; x = $x; y = $y })
+            Start-LookDock
+            Start-Sleep -Seconds 5
+            if (-not (Test-Path (Join-Path $BenchDir 'song-player.exe'))) { throw 'the player that changes its song is not there' }
+            # At full size, 24 DIP more on each side than it has.
+            $box = { param($Left, $Top, $Dip) [Drawing.Rectangle]::new([int](($Left - 24) * $script:scale), [int][Math]::Max(0, ($Top - 24) * $script:scale), [int](($Dip[0] + 48) * $script:scale), [int](($Dip[1] + 48) * $script:scale)) }
+            $its = & $box $x $y $size
+            foreach ($song in 1234567890, 7) {
+                $name = "$script:state-song-$(if ($song -eq 7) { 'short' } else { 'long' })"
+                try {
+                    $film = [KaleoCi.Film+Camera]::new($its.X, $its.Y, $its.Width, $its.Height, 'no panel here', 'Kaleo Dock')
+                    Start-Sleep -Milliseconds 700
+                    $script:player.StandardInput.WriteLine("song $song")
+                    $script:player.StandardInput.Flush()
+                    Start-Sleep -Milliseconds 3500
+                    Write-Film $film $name
+                } catch { Write-NotJudged "${name}: $_ (KD-484)" }
+                finally { if ($film) { $film.Dispose(); $film = $null } }
+            }
+            # Dragged by its corner, where no button is.
+            $script:hold = @([int](($x + 9) * $script:scale), [int](($y + 9) * $script:scale))
+            $name = "$script:state-drag"
+            $to = @(($x + 320), ($y + 170))
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $film = [KaleoCi.Film+Camera]::new(0, 0, $wide, [int](720 * $script:scale), 'no panel here', 'Kaleo Dock')
+            Send-PointerTo $script:hold[0] $script:hold[1]
+            Start-Sleep -Milliseconds 500
+            [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            foreach ($n in 1..24) {
+                Send-PointerTo ([int]($script:hold[0] + 320 * $script:scale * $n / 24)) ([int]($script:hold[1] + 170 * $script:scale * $n / 24))
+                Start-Sleep -Milliseconds 40
+            }
+            Start-Sleep -Milliseconds 200
+            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Send-PointerAside
+            Start-Sleep -Seconds 2
+            $frames = @(Get-FilmShots $film)
+            $new = @($frames | Where-Object New)
+            Save-Film @($new | Select-Object -First 16) $film.Width $film.Height "$name-film"
+            $film.Dispose()
+            $film = $null
+            Write-Host "  ${name}: $($new.Count) pictures in the film; what it looks like on its way is judged by eye"
+            Write-Left $name $title @($to[0], $to[1], $size)
+            foreach ($next in @('Large', $WidgetDips.L), @('Small', $WidgetDips.S)) {
+                $name = "$script:state-$($next[0].ToLowerInvariant())"
+                try {
+                    # Its place is Kaleo's: the grid may have moved it.
+                    $at = (Read-Settings).widgets.items[0]
+                    [void](Open-ContextMenu ([int](($at.x + 9) * $script:scale)) ([int](($at.y + 9) * $script:scale)))
+                    $row = Wait-MenuRow $next[0]
+                    $its = & $box $at.x $at.y $WidgetDips.L
+                    $film = [KaleoCi.Film+Camera]::new($its.X, $its.Y, $its.Width, $its.Height, 'no panel here', 'Kaleo Dock')
+                    Start-Sleep -Milliseconds 300
+                    Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
+                    Send-PointerAside
+                    Start-Sleep -Milliseconds 3500
+                    $frames = @(Get-FilmShots $film)
+                    Save-Film @($frames | Where-Object New | Select-Object -First 16) $film.Width $film.Height "$name-film"
+                    $at = (Read-Settings).widgets.items[0]
+                    if ($at.size -ne $next[0].Substring(0, 1)) { throw "it is $($at.size) and not $($next[0])" }
+                    Write-Left $name $title @($at.x, $at.y, $next[1])
+                } catch { Write-NotJudged "${name}: $_ (KD-484)"; Send-Escape; Send-PointerAside }
+                finally { if ($film) { $film.Dispose(); $film = $null } }
+            }
+        } catch { Write-NotJudged "${script:state}: $_ (KD-484)" }
+        finally {
+            if ($film) { $film.Dispose() }
+            Send-PointerAside
+            Reset-Dock
+            Write-Host '::endgroup::'
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+}
+# A film's frames, each with the picture that was on the screen in it.
+function Get-FilmShots($Film) {
+    $pixels = $null
+    foreach ($shot in $Film.Cut()) {
+        if ($shot.Pixels) { $pixels = $shot.Pixels }
+        if ($pixels) { [pscustomobject]@{ Ms = [int]$shot.At; Pixels = $pixels; New = [bool]$shot.Pixels } }
+    }
+}
+# One change in a place that stays: its first and its last picture, and how
+# much of each between is neither.
+function Write-Film($Film, [string]$Name) {
+    $frames = @(Get-FilmShots $Film)
+    $new = @($frames | Where-Object New)
+    if ($new.Count -lt 2) { throw 'nothing changed in the film' }
+    $first = $new[0].Pixels
+    $last = $new[$new.Count - 1].Pixels
+    $off = @($new | ForEach-Object { [pscustomobject]@{ Ms = $_.Ms; Off = [Math]::Round([KaleoCi.Bars]::Strays($_.Pixels, $first, $last, $Film.Width, $Film.Height, 6, 14), 1) } })
+    $most = ($off | Measure-Object Off -Maximum).Maximum
+    Save-Film @($new | Select-Object -First 16) $Film.Width $Film.Height "$Name-film"
+    $line = "FLASH ${Name}: at most $most % of the widget is neither as before nor as after; by ms: $(($off | Select-Object -First 30 | ForEach-Object { "$($_.Ms):$($_.Off)" }) -join ' ')"
+    if ($most -gt 2) { Write-Wrong "$line (at most 2, KD-484)" } else { Write-Host "  $line" }
+}
+# Nothing of a widget is left outside the place it has now: there the desktop
+# is as it is without the widgets.
+function Write-Left([string]$Name, [string]$Title, $Now) {
+    Save-Picture "$Name-after"
+    Save-Without "$Name-without" @($Title)
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $with = Get-Whole "$Name-after"
+    $away = Get-Whole "$Name-without"
+    # Its shadow reaches a little way out of it.
+    $edge = 40 * $script:scale
+    $its = @{ Left = [int]($Now[0] * $script:scale - $edge); Top = [int]($Now[1] * $script:scale - $edge); Right = [int](($Now[0] + $Now[2][0]) * $script:scale + $edge); Bottom = [int](($Now[1] + $Now[2][1]) * $script:scale + $edge) }
+    $foot = [int](700 * $script:scale)
+    # Below the closed Island, above the dock.
+    $head = [int](70 * $script:scale)
+    $parts = @{ left = @{ Left = 0; Top = $head; Right = $its.Left; Bottom = $foot }; right = @{ Left = $its.Right; Top = $head; Right = $wide; Bottom = $foot }; above = @{ Left = $its.Left; Top = $head; Right = $its.Right; Bottom = $its.Top }; below = @{ Left = $its.Left; Top = $its.Bottom; Right = $its.Right; Bottom = $foot } }
+    $said = @()
+    $worst = 0
+    foreach ($side in $parts.Keys) {
+        $part = $parts[$side]
+        if ($part.Right - $part.Left -lt 8 -or $part.Bottom - $part.Top -lt 8) { continue }
+        $a = Get-Cut $with $wide $part
+        $b = Get-Cut $away $wide $part
+        $is = [Math]::Round([KaleoCi.Bars]::Strays($a, $b, $b, $part.Right - $part.Left, $part.Bottom - $part.Top, 6, 5) * ($part.Right - $part.Left) * ($part.Bottom - $part.Top) / 100 / ($script:scale * $script:scale))
+        $worst = [Math]::Max($worst, $is)
+        $said += "$side $is"
+    }
+    $line = "LEFT BEHIND ${Name}: square DIP that aren't as without the widget, outside its place: $($said -join ', ')"
+    if ($worst -gt 200) { Write-Wrong "$line (at most 200, KD-484)" } else { Write-Host "  $line" }
+}
 # A window the user minimised stays so when a panel, a menu or the open Island
 # closes, by Esc, by a second press and by a press beside it. It was the last
 # one with the keyboard, and all others are minimised too: a look at the clock
@@ -2924,6 +3130,36 @@ function Test-StaysMinimised {
     $script:state = 'stays-minimised'
     $judged = 0
     $up = @()
+    # As the panels' round did it where it came up: every window is put away,
+    # one after the other, and then Kaleo starts. What Windows calls the
+    # window in front may still be the last of them.
+    foreach ($n in 1..3) {
+        $name = "stays-minimised-start-$n"
+        try {
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 9) }
+            $last = $script:windows[$script:windows.Count - 1]
+            [void][KaleoCi.LookDesk]::SetForegroundWindow($last)
+            Start-Sleep -Seconds 1
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            $front = [KaleoCi.Native]::GetForegroundWindow()
+            Write-Host "  ${name}: as Kaleo starts the window in front is $(if ($front -eq [IntPtr]::Zero) { 'none' } elseif ($front -in $script:windows) { "one of the desk's, minimised $([KaleoCi.Native]::IsIconic($front))" } else { 'another' })"
+            Start-LookDock
+            Start-Sleep -Seconds 8
+            $at = Get-LogLength
+            & $ways[3].Open
+            Wait-Open $ways[3].Title
+            if (@($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count) { throw 'a window came up before the panel closed' }
+            Send-Escape
+            Send-PointerAside
+            Start-Sleep -Seconds 2
+            Save-Picture "$name-closed"
+            $came = @($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count
+            $judged++
+            $said = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'keyboard' } | Select-Object -Last 2 | ForEach-Object { $_.Trim() -replace '^\S+\s+' }) -join ' / '
+            if ($came) { $up += "start-$n"; Write-Wrong "STAYS MINIMISED ${name}: $came minimised windows came up again as Control Center closed ($said)" } else { Write-Host "  STAYS MINIMISED ${name}: right ($said)" }
+        } catch { Write-NotJudged "${name}: $_"; Send-Escape; Send-PointerAside }
+        finally { Reset-Dock }
+    }
     try {
         Start-LookDock
         Start-Sleep -Seconds 4
@@ -2959,7 +3195,7 @@ function Test-StaysMinimised {
         }
     } catch { Write-NotJudged "stays-minimised: $_" }
     finally { Reset-Dock }
-    Write-Host "STAYS MINIMISED: $judged of $($ways.Count) ways to close were judged, a window came up after $($up.Count)$(if ($up.Count) { ": $($up -join ', ')" })"
+    Write-Host "STAYS MINIMISED: $judged of $($ways.Count + 3) cases were judged, a window came up after $($up.Count)$(if ($up.Count) { ": $($up -join ', ')" })"
 }
 # The dock's signs on a side or on top, each as one place: the stacked clock
 # there has no half for the date. In $Texts' shape, for Write-Reads.
@@ -3819,6 +4055,9 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($WidgetSizes) {
+        Test-WidgetSizes
+        Test-WidgetFilms
     } elseif ($StaysMinimised) {
         Test-StaysMinimised
     } elseif ($NeverHides) {
