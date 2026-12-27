@@ -650,7 +650,7 @@ fn over(top: [u8; 4], under: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|at| f64::from(top[at]) * alpha + under[at] * (1.0 - alpha))
 }
 
-fn luminance(colour: [f64; 3]) -> f64 {
+pub(super) fn luminance(colour: [f64; 3]) -> f64 {
     // Mixed from 8 bits, so within them.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let [red, green, blue] = colour.map(|c| crate::tone::to_linear(c.round() as u8));
@@ -717,6 +717,9 @@ pub struct Ground {
     /// Read off the screen ([`Ground::seen`]), not the wallpaper: no
     /// surface draws a blurred picture of it.
     seen: bool,
+    /// The colour of what the words there stand on, for each pixel along the
+    /// dock, where that is known by itself ([`Ground::on_paper`]).
+    paper: Option<Arc<[[u8; 3]]>>,
 }
 
 /// How far a look has to stand out from what is around it (the 16 DIP
@@ -859,6 +862,7 @@ impl Ground {
             monitor: placement.monitor,
             scale,
             seen: false,
+            paper: None,
         }
     }
 
@@ -877,6 +881,15 @@ impl Ground {
         Self {
             seen: true,
             ..Self::new(Some(pixels), Some(pixels), &placement, [0; 3], scale)
+        }
+    }
+
+    /// The same, its words standing on `paper`.
+    #[must_use]
+    pub(super) fn on_paper(self, paper: &[[u8; 3]]) -> Self {
+        Self {
+            paper: Some(paper.into()),
+            ..self
         }
     }
 

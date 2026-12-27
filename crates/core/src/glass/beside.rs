@@ -9,7 +9,9 @@
 //! - **Through its glass**, in the margin between its rim and its icons, on
 //!   the side away from the screen's edge. What the glass there is made of
 //!   is known, so the colour behind it can be worked out. A magnified icon
-//!   reaches into the margin: its place takes the colour beside it.
+//!   reaches into the margin: its place takes what the words beside it stand
+//!   on, never the colour of one line of pixels there, which may be a letter
+//!   (KD-520).
 //! - **Around the glass**, for words only: past both its ends, as high as
 //!   the dock is, between it and the screen's edge, and just beyond its
 //!   margin. The dock's shadow lies there, so no colour is taken from it.
@@ -40,10 +42,15 @@ const BEYOND: (f64, f64) = (12.0, 48.0);
 /// The ground words stand on is the middle one of the colours this far to
 /// both sides, in DIP: a line of letters in the margin is dense, and would
 /// pass for a colour of its own.
-const LETTERS: f64 = 12.0;
+pub(super) const LETTERS: f64 = 12.0;
 /// What lies over a magnified icon is its name, in a window of its own: this
 /// far to both sides of it, in DIP.
 const NAME: f64 = 110.0;
+
+/// So far to both sides of where they are said to be icons can be drawn while
+/// they grow or go back, in DIP: about a slot. A big one pushes the others
+/// along by less.
+const ON_THE_WAY: f64 = 48.0;
 
 /// How large the squares are that are held against the wallpaper, in DIP.
 pub(super) const CELL: f64 = 8.0;
@@ -94,7 +101,55 @@ struct Piece {
     deep: (i32, i32),
 }
 
+/// What a place along the margin shows of what is behind the glass.
+#[derive(Clone, Copy, Debug)]
+enum Spot {
+    /// The column of this number among the free ones.
+    Free(usize),
+    /// Something of the dock's own is there: this is the paper beside it.
+    Taken([u8; 3]),
+}
+
 impl Shown {
+    /// The same while its icons grow or go back: the screen is a step behind
+    /// what the page says of them, so more is left out around them. Somebody
+    /// who moves along the icons without a rest doesn't keep the dock from
+    /// being read (KD-520). `None` where next to nothing of the glass is left.
+    #[must_use]
+    pub fn on_the_way(mut self) -> Option<Self> {
+        let more = self.px(ON_THE_WAY);
+        let side = self.on_its_side();
+        for icon in &mut self.raised {
+            if side {
+                icon.top -= more;
+                icon.bottom += more;
+            } else {
+                icon.left -= more;
+                icon.right += more;
+            }
+        }
+        (self.free().len() >= self.stretch()).then_some(self)
+    }
+
+    /// The places along the glass where nothing of the dock's own reaches
+    /// into its margin.
+    fn free(&self) -> Vec<i32> {
+        let (long, deep) = self.size();
+        // Its ends are round.
+        let ends = deep / 2;
+        let raised = self.raised(self.px(RIM));
+        let free = |along: &i32| {
+            (ends..long - ends).contains(along)
+                && !raised.iter().any(|(from, to)| (*from..*to).contains(along))
+        };
+        (0..long).filter(free).collect()
+    }
+
+    /// So many places in a row tell what the letters there stand on.
+    fn stretch(&self) -> usize {
+        2 * usize::try_from(self.px(LETTERS)).unwrap_or(0) + 1
+    }
+
     const fn on_its_side(&self) -> bool {
         matches!(self.edge, Edge::Left | Edge::Right)
     }
@@ -164,33 +219,57 @@ impl Shown {
         let (long, deep) = self.size();
         let from = self.px(RIM);
         let to = whole(f64::from(deep) * MARGIN).max(from + 2);
-        // Its ends are round.
-        let ends = deep / 2;
-        let raised = self.raised(self.px(RIM));
-        let free = |along: &i32| {
-            (ends..long - ends).contains(along)
-                && !raised.iter().any(|(from, to)| (*from..*to).contains(along))
-        };
-        let columns: Vec<i32> = (0..long).filter(free).collect();
-        let nearest = |along: i32| {
-            let next = columns.partition_point(|column| *column < along);
-            let after = columns.get(next);
-            let before = next.checked_sub(1).and_then(|at| columns.get(at));
-            match (before, after) {
-                (Some(before), Some(after)) if along - before <= after - along => Some(*before),
-                (_, Some(after)) => Some(*after),
-                (before, None) => before.copied(),
-            }
-        };
-        (from..to)
+        let columns = self.free();
+        let seen: Vec<Vec<[u8; 3]>> = (from..to)
             .map(|row| {
                 let glass = self.made.at(self.edge, (f64::from(row) + 0.5) / self.scale);
-                (0..long)
+                columns
+                    .iter()
                     .map(|along| {
-                        let (x, y) = self.on_screen(nearest(along)?, row);
+                        let (x, y) = self.on_screen(*along, row);
                         behind(shot.at(x, y)?, glass)
                     })
                     .collect()
+            })
+            .collect::<Option<_>>()?;
+        // A stretch of free ones, from the one of number `from`; past other
+        // big icons where there are too few between two.
+        let many = self.stretch();
+        let paper_at = |from: usize| {
+            let from = from.min(columns.len().saturating_sub(many));
+            let there = from..(from + many).min(columns.len());
+            let rows = seen.iter().filter_map(|row| row.get(there.clone()));
+            plain(rows.flatten().copied())
+        };
+        let mut beside = None;
+        let places: Vec<Spot> = (0..long)
+            .map(|along| {
+                let next = columns.partition_point(|column| *column < along);
+                if columns.get(next) == Some(&along) {
+                    return Some(Spot::Free(next));
+                }
+                let after = columns.get(next).map_or(i32::MAX, |after| after - along);
+                let before = next.checked_sub(1).and_then(|at| columns.get(at));
+                let before = before.map_or(i32::MAX, |before| along - before);
+                let from = if before <= after {
+                    next.saturating_sub(many)
+                } else {
+                    next
+                };
+                // A whole stretch has the same ones beside it.
+                if beside.is_none_or(|(known, _)| known != from) {
+                    beside = Some((from, paper_at(from)?));
+                }
+                beside.map(|(_, colour)| Spot::Taken(colour))
+            })
+            .collect::<Option<_>>()?;
+        seen.iter()
+            .map(|row| {
+                let colour = |place: &Spot| match place {
+                    Spot::Free(at) => row.get(*at).copied(),
+                    Spot::Taken(colour) => Some(*colour),
+                };
+                places.iter().map(colour).collect()
             })
             .collect()
     }
@@ -257,7 +336,7 @@ impl Shown {
         let through = self.through(shot).filter(|rows| !rows.is_empty())?;
         let (_, deep) = self.size();
         let paper = paper(&through, usize::try_from(self.px(LETTERS)).ok()?);
-        let mut rows = vec![paper; usize::try_from(deep).ok()?];
+        let mut rows = vec![paper.clone(); usize::try_from(deep).ok()?];
         if has_words(&through, self.scale) {
             write(&mut rows, &through, 0);
         }
@@ -268,7 +347,7 @@ impl Shown {
         for (piece, words) in words {
             write(&mut rows, &words, piece.along.0);
         }
-        Some(self.ground(&rows))
+        Some(self.ground(&rows).on_paper(&paper))
     }
 
     /// Whether `shot` shows only the `wallpaper` and the desktop's `icons`,
@@ -380,27 +459,39 @@ impl Shown {
 }
 
 /// The ground of `rows` at each place along them, without what is written
-/// on it: the middle one of the colours up to `near` pixels away.
+/// on it, from the colours up to `near` pixels away.
 fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
     let long = rows.first().map_or(0, Vec::len);
     (0..long)
         .map(|at| {
             let around = at.saturating_sub(near)..(at + near + 1).min(long);
-            [0, 1, 2].map(|part| {
-                let mut there: Vec<u8> = rows
-                    .iter()
-                    .flat_map(|row| row.get(around.clone()).unwrap_or_default())
-                    .map(|colour| colour[part])
-                    .collect();
-                let middle = there.len() / 2;
-                if there.is_empty() {
-                    0
-                } else {
-                    *there.select_nth_unstable(middle).1
-                }
-            })
+            let there = rows.iter().filter_map(|row| row.get(around.clone()));
+            plain(there.flatten().copied()).unwrap_or_default()
         })
         .collect()
+}
+
+/// What the letters in `colours` stand on, of red, green and blue each: the
+/// middle one of the half that lies closest together. Where lines are dense
+/// the middle one of all is already the shade beside a letter.
+pub(super) fn plain(colours: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
+    let mut parts = [const { Vec::<u8>::new() }; 3];
+    for colour in colours {
+        for (part, value) in parts.iter_mut().zip(colour) {
+            part.push(value);
+        }
+    }
+    let [red, green, blue] = parts.map(|mut part| {
+        part.sort_unstable();
+        let half = part.len().div_ceil(2).max(1);
+        let closest = part.windows(half).min_by_key(|some| {
+            some.last()
+                .zip(some.first())
+                .map(|(last, first)| last - first)
+        })?;
+        closest.get(closest.len() / 2).copied()
+    });
+    Some([red?, green?, blue?])
 }
 
 /// Lays `words` over the middle of `rows`, from `along` on, as far as they
@@ -460,7 +551,8 @@ pub(super) fn behind(seen: [u8; 3], glass: [f64; 4]) -> Option<[u8; 3]> {
 mod tests {
     use super::*;
     use crate::glass::{
-        Behind, Desk, GlassSettings, GlassStyle, Shows, Surface, TextLook, ToneChoice, desk_look,
+        Behind, Desk, GlassSettings, GlassStyle, PatchKind, PatchUnder, Shows, Surface, TextLook,
+        ToneChoice, desk_look,
     };
     use crate::tone::{Fit, Linear, Placement, Tone};
     use crate::widgets::WidgetKind;
@@ -544,18 +636,25 @@ mod tests {
                 };
                 let there = window(x, y);
                 let on_glass = (0..long).contains(&along) && (0..deep).contains(&down);
-                let raised = (400..470).contains(&along) && (-22..52).contains(&down);
-                let name = (380..490).contains(&along) && (-60..-30).contains(&down);
+                let raised = shown.raised.iter().any(|icon| icon.contains(x, y));
+                // The name of the biggest.
+                let name = shown.raised.first().is_some_and(|icon| {
+                    let from = match shown.edge {
+                        Edge::Bottom | Edge::Top => icon.left - glass.left,
+                        Edge::Left | Edge::Right => icon.top - glass.top,
+                    };
+                    (from - 20..from + 90).contains(&along) && (-60..-30).contains(&down)
+                });
                 let icon = (40..long - 40).contains(&along)
                     && (along - 40) % 52 < 44
                     && (9..53).contains(&down);
-                let [red, green, blue] = if raised && !shown.raised.is_empty() {
+                let [red, green, blue] = if raised {
                     if (along + down) % 9 < 4 {
                         [240, 80, 20]
                     } else {
                         [20, 90, 230]
                     }
-                } else if name && !shown.raised.is_empty() {
+                } else if name {
                     if along % 7 < 2 { [20; 3] } else { [240; 3] }
                 } else if on_glass && icon {
                     if (along + down) % 9 < 4 {
@@ -851,6 +950,228 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The icons as they stand with the pointer on the middle of the one of
+    /// number `on`, the biggest first (`src/dock/magnify.ts`).
+    fn under_the_pointer(edge: Edge, on: i32) -> Vec<Rect> {
+        let glass = glass(edge);
+        let mut moved = 0;
+        let mut icons = Vec::new();
+        for at in 0..16 {
+            let more = match (at - on).abs() {
+                0 => 15,
+                1 => 10,
+                2 => 2,
+                _ => 0,
+            };
+            let from = 10 + at * 50 + moved - 2;
+            let to = from + 44 + more + 4;
+            moved += more;
+            if more == 0 {
+                continue;
+            }
+            let (near, far) = (8 + 44 + more, 8);
+            icons.push(match edge {
+                Edge::Bottom => Rect {
+                    left: glass.left + from,
+                    right: glass.left + to,
+                    top: glass.bottom - near,
+                    bottom: glass.bottom - far,
+                },
+                Edge::Top => Rect {
+                    left: glass.left + from,
+                    right: glass.left + to,
+                    top: glass.top + far,
+                    bottom: glass.top + near,
+                },
+                Edge::Left => Rect {
+                    left: glass.left + far,
+                    right: glass.left + near,
+                    top: glass.top + from,
+                    bottom: glass.top + to,
+                },
+                Edge::Right => Rect {
+                    left: glass.right - near,
+                    right: glass.right - far,
+                    top: glass.top + from,
+                    bottom: glass.top + to,
+                },
+            });
+        }
+        icons.sort_by_key(|icon| std::cmp::Reverse(icon.width().max(icon.height())));
+        icons
+    }
+
+    /// A page of words. Windows draws a letter's left edge reddish and its
+    /// right one bluish.
+    fn page(paper: [u8; 3], ink: [u8; 3], step: i32) -> impl Fn(i32, i32) -> [u8; 3] {
+        move |x: i32, y: i32| match ((x + y / 20 * 3 + step) % 9, y % 20 < 11) {
+            (0, true) => [paper[0], ink[1], ink[2]],
+            (1, true) => ink,
+            (2, true) => [ink[0], ink[1], paper[2]],
+            _ => paper,
+        }
+    }
+
+    /// KD-520: over a page of words, with the pointer on one of the first
+    /// icons, the patches behind Start and Search came in olive or dark blue
+    /// on a grey bar. All that the big icons cover took the colour of one line
+    /// of pixels beside them, and that was a letter's edge. Now each patch is
+    /// what the bar is beside it, wherever the pointer is, in both tones, and
+    /// tone and glass are the ones of a reveal.
+    #[test]
+    fn no_patch_takes_a_letters_colour_while_icons_are_magnified() {
+        for (paper, ink) in [(LIGHT, DARK), (DARK, LIGHT)] {
+            for tone in [ToneChoice::Dark, ToneChoice::Light] {
+                for edge in EDGES {
+                    let steps = if edge == Edge::Bottom { 3 } else { 1 };
+                    for step in 0..steps {
+                        let page = page(paper, ink, step);
+                        patches_are_the_bar(paper, tone, edge, 0, &page);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The pointer moves along the icons and never rests: they are read all
+    /// the same, and what the screen shows a step behind isn't taken for what
+    /// is behind the glass.
+    #[test]
+    fn icons_on_their_way_are_left_out_where_they_are_drawn() {
+        for (paper, ink, tone) in [
+            (LIGHT, DARK, ToneChoice::Dark),
+            (DARK, LIGHT, ToneChoice::Light),
+        ] {
+            for edge in EDGES {
+                for lag in [-40, 40] {
+                    patches_are_the_bar(paper, tone, edge, lag, &page(paper, ink, 0));
+                }
+            }
+        }
+        let small = |right: i32| Shown {
+            glass: Rect {
+                right: 460 + right,
+                ..glass(Edge::Bottom)
+            },
+            ..shown(
+                Edge::Bottom,
+                Made::new(GlassStyle::Clear, Tone::Dark, "desktop", [0; 4]),
+            )
+        };
+        assert!(small(1000).on_the_way().is_some());
+        assert!(small(500).on_the_way().is_some(), "the left half is free");
+        let small = Shown {
+            raised: under_the_pointer(Edge::Bottom, 1),
+            ..small(320)
+        };
+        assert!(small.on_the_way().is_none(), "nothing is made up");
+    }
+
+    /// `lag`: the icons are drawn so far from where the page says.
+    fn patches_are_the_bar(
+        paper: [u8; 3],
+        tone: ToneChoice,
+        edge: Edge,
+        lag: i32,
+        page: &dyn Fn(i32, i32) -> [u8; 3],
+    ) {
+        let desk = desk(paper, GlassStyle::Clear, tone);
+        let (area, dock) = (glass(edge), dock(edge));
+        let unread = Behind::Unread((1, MONITOR));
+        let was = desk.dock_look(&unread, &dock, false);
+        let made = desk.dock_made(was, false);
+        let side = matches!(edge, Edge::Left | Edge::Right);
+        let texts = [(10, 54), (60, 104), (500, 640), (730, 780)].map(|(from, to)| {
+            let text = if side {
+                Rect {
+                    top: area.top + from,
+                    bottom: area.top + to,
+                    left: area.left + 9,
+                    right: area.right - 9,
+                }
+            } else {
+                Rect {
+                    left: area.left + from,
+                    right: area.left + to,
+                    top: area.top + 9,
+                    bottom: area.bottom - 9,
+                }
+            };
+            (text, PatchKind::Sign)
+        });
+        let mut looks = Vec::new();
+        for on in [None, Some(0), Some(2), Some(7), Some(14)] {
+            let Some(made) = made.clone() else {
+                continue;
+            };
+            let shown = Shown {
+                raised: on.map_or_else(Vec::new, |on| under_the_pointer(edge, on)),
+                ..shown(edge, made)
+            };
+            let mut drawn = shown.clone();
+            for icon in &mut drawn.raised {
+                *icon = if side {
+                    icon.offset(0, lag)
+                } else {
+                    icon.offset(lag, 0)
+                };
+            }
+            let (bgra, place) = screen(&drawn, page);
+            let shown = if lag == 0 {
+                Some(shown)
+            } else {
+                shown.on_the_way()
+            };
+            let Some(shown) = shown else {
+                continue;
+            };
+            let seen = shown.behind(
+                Shot {
+                    bgra: &bgra,
+                    area: place,
+                },
+                MONITOR,
+            );
+            let behind = seen.map_or(unread.clone(), |seen| {
+                Behind::Seen(seen, Some((1, MONITOR)))
+            });
+            let look = desk.dock_look(&behind, &dock, false);
+            let under = PatchUnder {
+                behind: &behind,
+                now: None,
+                pictured: false,
+                icons: None,
+                desktop: None,
+            };
+            let bar = look.guard.map(|guard| f64::from(guard) / 100.0);
+            let guard = desk
+                .dock_made(look, false)
+                .map_or([0.0; 4], |made| made.at(Edge::Bottom, 30.0));
+            let bar = [0, 1, 2].map(|at| {
+                let share = bar.unwrap_or(guard[3]);
+                guard[at] * 255.0 * share + f64::from(paper[at]) * (1.0 - share)
+            });
+            let light = |colour: [f64; 3]| 0.05 + crate::glass::readable::luminance(colour);
+            for patch in desk.dock_patches(&dock, look, &under, (side, 1.0), &texts) {
+                for colour in patch.map_or([[255, 0, 0]; 5], |patch| patch.colours) {
+                    let case = format!(
+                        "{paper:?} {tone:?} {edge:?} pointer {on:?}: {colour:?} on {bar:?}"
+                    );
+                    let (one, two) = (light(colour.map(f64::from)), light(bar));
+                    assert!(one.max(two) <= 1.1 * one.min(two), "{case}");
+                    let tint = |colour: [f64; 3]| {
+                        colour.into_iter().fold(0.0, f64::max)
+                            - colour.into_iter().fold(255.0, f64::min)
+                    };
+                    assert!(tint(colour.map(f64::from)) <= tint(bar) + 3.0, "{case}");
+                }
+            }
+            looks.push(look);
+        }
+        assert_eq!(looks.len(), 5);
+        assert!(looks.iter().all(|look| *look == looks[0]), "{looks:?}");
     }
 
     /// A window behind a part of the dock: its texts read over both parts.

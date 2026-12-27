@@ -69,6 +69,9 @@ const MAX_PLACEMENTS: u32 = 30;
 const HOVER_ROOM_DIP: f64 = 16.0;
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 
+/// Magnified icons whose places have stayed as they are for this long are
+/// drawn there: the page says each step of the way.
+const ICONS_REST: Duration = Duration::from_millis(150);
 /// If the UI never says its gap animation ended (a hung web view), the dock
 /// window is shrunk back to its final size anyway after this long. The
 /// animation itself is 240 ms.
@@ -396,6 +399,16 @@ struct Raised {
     /// The magnified icons, in the window's own physical pixels, a little
     /// ahead of how they are drawn (where they are growing to).
     icons: Vec<Rect>,
+    /// When they last changed.
+    moved: Option<Instant>,
+}
+
+impl Raised {
+    /// The icons grow, or go back, and are drawn a little elsewhere than
+    /// `icons` says.
+    fn on_the_way(&self) -> bool {
+        self.moved.is_some_and(|moved| moved.elapsed() < ICONS_REST)
+    }
 }
 
 thread_local! {
@@ -635,7 +648,11 @@ pub fn tone_changed() {
 pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
-            dock.raised = Raised { lifted, icons };
+            dock.raised = Raised {
+                lifted,
+                icons,
+                moved: Some(Instant::now()),
+            };
             dock.apply_reach();
         });
     });
@@ -2344,6 +2361,11 @@ impl DockController {
                 .map(|icon| icon.offset(window.left, window.top))
                 .collect(),
             open: self.hold().is_some(),
+        };
+        let shown = if self.raised.on_the_way() {
+            shown.on_the_way()?
+        } else {
+            shown
         };
         Some((shown, placed.monitor))
     }
