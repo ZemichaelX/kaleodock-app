@@ -8,14 +8,20 @@
 //! - On the bare desktop only a text that lies on an icon has one: the whole
 //!   of it over the icon's name, and over its picture a share of it, only
 //!   where the text would be too faint without.
+//! - In a tone the user picked against the wallpaper Clear stays clear, and
+//!   a text can be too faint on the bare glass alone (KD-484). Then that one
+//!   text has as much of glass/guard's colour behind it as it needs, and one
+//!   that reads has none ([`right_behind`], the same rule for the dock, the
+//!   widgets and the Island).
 //!
 //! Boxes and a picture in, patches out; the page draws them
 //! (`src/dock/patches.ts`).
 
 use super::super::names::{Behind as Icon, Placed, behind_each};
+use super::super::{GlassSettings, GlassStyle, ToneChoice};
 use super::{
-    Behind, Desk, GLYPH_CONTRAST, Ground, Pair, Place, Shows, Surface, TextLook, What, contrast,
-    fill_of, guard_at, in_scene, looks_in, luminance, of, over, reads_at,
+    Behind, Desk, GLYPH_CONTRAST, Ground, Pair, Place, Shows, Surface, Text, TextLook, UNREAD,
+    What, contrast, fill_of, guard_at, in_scene, looks_in, luminance, of, over, reads_at,
 };
 use crate::appbar::{Rect, to_px};
 use crate::tokens::{INK_DARK, INK_LIGHT};
@@ -37,6 +43,11 @@ const SOFT: f64 = 3.0;
 /// How far it reaches at most towards the next text on a side dock, in DIP.
 const BETWEEN: f64 = 5.0;
 
+/// Thin strokes come out fainter on the screen than their ink is: so much
+/// more contrast a text or a sign has to have on bare glass, worked out, to
+/// have what it needs when it is measured there.
+const FAINTER: f64 = 1.15;
+
 /// Beyond these percentiles of what a picture shows behind a text it is a
 /// speck.
 const ENDS: [usize; 2] = [5, 95];
@@ -53,6 +64,85 @@ pub enum Kind {
     Own,
     /// A widget's, which may have fainter lines.
     Widget,
+}
+
+/// What has to read, for [`right_behind`].
+#[derive(Clone, Copy, Debug)]
+pub enum Asks<'a> {
+    /// A sign in the full ink, at 3:1.
+    Sign,
+    /// Texts, at 4.5:1.
+    Texts(&'a [Text]),
+}
+
+impl Asks<'_> {
+    /// Whether it reads on the glass `on`, in the full ink or in its own. A
+    /// text that has a colour of its own under it and doesn't gain from more
+    /// glass is left out.
+    fn reads(self, tone: Tone, on: [f64; 3], what: What) -> bool {
+        match self {
+            Self::Sign => ink_on(tone, on) >= GLYPH_CONTRAST * FAINTER,
+            Self::Texts(texts) => {
+                let needs = TEXT_CONTRAST * FAINTER;
+                let clear = [0; 4];
+                texts
+                    .iter()
+                    .map(std::slice::from_ref)
+                    .filter(|text| {
+                        let best = full(tone).map(byte);
+                        reads_at(clear, tone, best, text, What::InFullInk, needs)
+                    })
+                    .all(|text| reads_at(clear, tone, on.map(byte), text, what, needs))
+            }
+        }
+    }
+}
+
+/// How much of glass/guard's colour one text or sign needs right behind it
+/// on a surface in `look`, in percent; `None` where it reads as it is, on
+/// every colour in `seen` that is there behind the glass. Only in a tone the
+/// user picked, which can go against the wallpaper: on Auto the surface goes
+/// with it. The shade around the letters (`TextLook::help`) isn't counted:
+/// measured on the screen it hardly is any, and it goes where this is.
+#[must_use]
+pub fn right_behind(
+    glass: GlassSettings,
+    look: TextLook,
+    seen: &[[u8; 3]],
+    asks: Asks<'_>,
+) -> Option<u8> {
+    if glass.tone == ToneChoice::Auto || glass.style == GlassStyle::Solid {
+        return None;
+    }
+    let seen = if seen.is_empty() { &UNREAD } else { seen };
+    let fill = fill_in(glass.style, look);
+    let reads = |percent: u8, what: What| {
+        seen.iter().all(|seen| {
+            let bar = over(fill, seen.map(f64::from));
+            asks.reads(look.tone, over(guard_at(look.tone, percent), bar), what)
+        })
+    };
+    let as_it_is = if look.help > 0 {
+        What::InFullInk
+    } else {
+        What::Texts
+    };
+    if reads(0, as_it_is) {
+        return None;
+    }
+    Some(
+        (1..100)
+            .find(|percent| reads(*percent, What::InFullInk))
+            .unwrap_or(100),
+    )
+}
+
+/// What the glass is in `look`, over what lies behind it.
+fn fill_in(style: GlassStyle, look: TextLook) -> [u8; 4] {
+    look.guard.map_or_else(
+        || fill_of(style.fills(), look.tone),
+        |guard| guard_at(look.tone, guard),
+    )
 }
 
 /// What stands behind one of the dock's texts.
@@ -110,20 +200,18 @@ impl Desk {
             .behind_dock(under.behind, surface.area, under.pictured)
             .ground;
         let ground = under.now.filter(|_| window).or(read.as_ref());
-        let fill = look.guard.map_or_else(
-            || fill_of(self.glass.style.fills(), look.tone),
-            |guard| guard_at(look.tone, guard),
-        );
+        let fill = fill_in(self.glass.style, look);
         icons
             .into_iter()
             .zip(texts)
             .map(|(icon, (text, kind))| {
-                let icon = icon?;
-                if icon == Icon::Picture
-                    && self.reads_on_picture(surface, look, under, *text, *kind)
-                {
-                    return None;
-                }
+                let icon = icon.filter(|icon| {
+                    *icon == Icon::Name
+                        || !self.reads_on_picture(surface, look, under, *text, *kind)
+                });
+                let Some(icon) = icon else {
+                    return self.on_bare_glass(surface, look, *text, *kind);
+                };
                 let reads = |colour: [u8; 3]| match icon {
                     Icon::Name => ink_on(look.tone, colour.map(f64::from)) >= ON_PATCH,
                     // Over the darkest and the brightest there is.
@@ -160,9 +248,55 @@ impl Desk {
             .collect()
     }
 
+    /// What stands behind a text of the dock on bare glass, the wallpaper
+    /// alone behind it.
+    fn on_bare_glass(
+        &self,
+        surface: &Surface,
+        look: TextLook,
+        text: Rect,
+        kind: Kind,
+    ) -> Option<Patch> {
+        let texts = self.texts_of(surface, kind);
+        let asks = match kind {
+            Kind::Start => return None,
+            Kind::Sign => Asks::Sign,
+            Kind::Own | Kind::Widget => Asks::Texts(&texts),
+        };
+        let mut seen = self
+            .ground
+            .as_ref()
+            .map_or_else(|| UNREAD.to_vec(), |ground| ground.ends_in(text));
+        if kind == Kind::Widget {
+            // Its tile has a little glass of its own (src/tray/Tray.css), in
+            // the bar's colour, so it counts the same below the bar.
+            let tile = fill_of(GlassStyle::Clear.fills(), look.tone);
+            for seen in &mut seen {
+                *seen = over(tile, seen.map(f64::from)).map(byte);
+            }
+        }
+        let strength = right_behind(self.glass, look, &seen, asks)?;
+        Some(Patch {
+            strength,
+            colours: [full(look.tone).map(byte); STEPS],
+            up: 0,
+            down: 0,
+        })
+    }
+
+    /// The texts one of `kind` may have on it.
+    fn texts_of(&self, surface: &Surface, kind: Kind) -> Vec<Text> {
+        match kind {
+            Kind::Start | Kind::Sign => Vec::new(),
+            Kind::Own => in_scene(self.scene, of(None, Place::Dock)),
+            Kind::Widget => surface.shows.texts(self.scene),
+        }
+    }
+
     /// Whether a text of the dock reads as it is over the icons' pictures
     /// behind it: all of it, at what a text needs, a sign at what a sign
-    /// needs. `false` where nobody knows what the pictures show.
+    /// needs, the shade around it not counted. `false` where nobody knows what
+    /// the pictures show.
     fn reads_on_picture(
         &self,
         surface: &Surface,
@@ -180,26 +314,15 @@ impl Desk {
         else {
             return false;
         };
-        let texts = match kind {
-            Kind::Start | Kind::Sign => Vec::new(),
-            Kind::Own => in_scene(self.scene, of(None, Place::Dock)),
-            Kind::Widget => surface.shows.texts(self.scene),
-        };
+        let texts = self.texts_of(surface, kind);
         let what = if look.help > 0 {
             What::InFullInk
         } else {
             What::Texts
         };
-        let fill = look.guard.map_or_else(
-            || fill_of(self.glass.style.fills(), look.tone),
-            |guard| guard_at(look.tone, guard),
-        );
-        let helped = |seen: [u8; 3]| {
-            let bar = over(fill, seen.map(f64::from));
-            over(guard_at(look.tone, look.help), bar)
-        };
+        let fill = fill_in(self.glass.style, look);
         let reads = |seen: [u8; 3]| {
-            let on = helped(seen);
+            let on = over(fill, seen.map(f64::from));
             let least = if kind == Kind::Sign {
                 GLYPH_CONTRAST
             } else {

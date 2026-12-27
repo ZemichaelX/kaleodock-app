@@ -1106,6 +1106,12 @@ are (`report_dock_texts`), the core which have one:
   the darkest and the brightest of it under the text decide, once for each
   icon, wallpaper, tone and place. Until it was read there is a patch: to
   read comes first. Start has none over a picture, it is one.
+- On bare glass only in a tone the user picked (Light, Dark or Windows'),
+  which can go against the wallpaper (KD-484). Clear stays at 30% there, and a
+  text that has under 4.5:1 on it (a sign 3:1) gets as much of glass/guard's
+  colour right behind it as it takes, a little on top for thin strokes, and no
+  more. One that reads has none. `glass::right_behind` says how much; the
+  shade around the letters isn't counted and goes where the patch is.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
 

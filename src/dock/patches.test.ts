@@ -144,6 +144,32 @@ describe("the patches behind the dock's texts", () => {
     sheet.remove();
   });
 
+  it("takes a tile whose words are hidden for a sign", async () => {
+    const { glass, layer, sound, clock } = dock();
+    sound.innerHTML = '<svg></svg><span style="display: none">Home</span>';
+    clock.innerHTML = "<span>00:56</span>";
+    const { core, said } = fake(() => []);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    expect(said[0]?.kinds).toEqual(["start", "sign", "sign", "own"]);
+  });
+
+  // KD-484: on bare glass one can be seen, as it isn't the bar's own colour.
+  it("is a widget's tile and no glow around it where it isn't a whole one", async () => {
+    const { glass, layer, sound } = dock();
+    sound.classList.add("dock-w");
+    sound.style.borderRadius = "20px";
+    const { core, tell } = fake(() => [null, view({ strength: 24 }), view({ strength: 29 }), view({ strength: 43 })]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [search, tile, clock] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect([search, tile, clock].map((patch) => patch?.hasAttribute("data-tile"))).toEqual([false, true, false]);
+    expect(tile?.style).toMatchObject({ opacity: "0.29", borderRadius: "20px" });
+    tell({ nth: 1, patches: [null, null, view(), null] });
+    expect(tile?.dataset).not.toHaveProperty("tile");
+    expect(tile?.style.borderRadius).toBe("");
+  });
+
   it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {
     const { glass, layer } = dock();
     const { core, tell } = fake(() => [view(), view(), view(), view()]);

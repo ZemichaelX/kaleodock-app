@@ -68,6 +68,14 @@
   border-radius: 16px;
 }
 
+/* As much of the glass's own colour as a tile's texts need: the tile a little
+   denser, with its own edge. */
+.dock-patches > i[data-tile]::before {
+  inset: 0;
+  border-radius: inherit;
+  filter: none;
+}
+
 @property --kd-patch-1 {
   syntax: "<color>";
   inherits: true;

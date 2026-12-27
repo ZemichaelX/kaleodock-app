@@ -23,11 +23,20 @@ const TEXTS = ".app-start, .app-search, .app-more, .overflow, .tile";
 /** Signs alone, in a slot bigger than they are: their patch is as wide as it. */
 const SIGN = ".app, .overflow";
 
-/** What it is, which says how strong it has to be on an icon's picture. */
+/** Whether there are words in it now: as icons the tray's tiles hide theirs. */
+function hasWords(element: HTMLElement): boolean {
+  return [...element.childNodes].some((node) =>
+    node instanceof HTMLElement
+      ? getComputedStyle(node).display !== "none" && hasWords(node)
+      : node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+  );
+}
+
+/** What it is, which says how strong its patch has to be. */
 function kindOf(element: HTMLElement): DockTextKind {
   if (element.matches(".app-start")) return "start";
   if (element.matches(".dock-w")) return "widget";
-  return element.textContent.trim() ? "own" : "sign";
+  return hasWords(element) ? "own" : "sign";
 }
 
 interface Place {
@@ -91,6 +100,11 @@ export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElem
         element.setAttribute("data-backed", "");
       }
       patch.toggleAttribute("data-sign", element.matches(SIGN));
+      // One that is seen, as it isn't the bar's own colour: in a widget's
+      // tile it is the tile's shape and no glow around it.
+      const tile = view.strength < 100 && element.matches(".dock-w");
+      patch.toggleAttribute("data-tile", tile);
+      patch.style.setProperty("border-radius", tile ? getComputedStyle(element).borderRadius : "");
       const styles = {
         left: `${String(place.left)}px`,
         top: `${String(place.top - view.up / scale)}px`,

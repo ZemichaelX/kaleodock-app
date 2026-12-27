@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::glass::names::{Known, Placed};
-use crate::glass::readable::patch::{Kind, OVER_PICTURE, Patch, Under as Now};
+use crate::glass::readable::patch::{Asks, Kind, OVER_PICTURE, Patch, Under as Now, right_behind};
 
 /// The search sign, a widget, the sound and the clock, as they stand in
 /// [`DOCK`]'s row.
@@ -101,7 +101,7 @@ impl Case {
 
 fn clear() -> Case {
     Case {
-        ground: wallpaper(|x, _| [if x < 0.5 { 40 } else { 200 }, 90, 120]),
+        ground: wallpaper(|x, _| [if x < 0.5 { 20 } else { 70 }, 40, 60]),
         style: GlassStyle::Clear,
         tone: ToneChoice::Dark,
         side: false,
@@ -238,8 +238,8 @@ fn it_has_the_colour_the_bar_has_at_that_place() {
         || fill_of(case.style.fills(), look.tone),
         |guard| guard_at(look.tone, guard),
     );
-    for (patch, red) in [(patches[0], 40.0), (patches[3], 200.0)] {
-        let bar = luminance(over(fill, [red, 90.0, 120.0]));
+    for (patch, red) in [(patches[0], 20.0), (patches[3], 70.0)] {
+        let bar = luminance(over(fill, [red, 40.0, 60.0]));
         for colour in patch.colours {
             let patch = luminance(colour.map(f64::from));
             let apart = (patch.max(bar) + 0.05) / (patch.min(bar) + 0.05);
@@ -467,4 +467,98 @@ fn over_a_window_that_scrolled_the_colour_follows() {
     // No window there any more: what was read of it counts for nothing.
     let gone = case.over_now(&Behind::Wallpaper, Some(&dark), Some(&[]));
     assert_eq!(strengths(&gone), [0; 4]);
+}
+
+/// Clear on a flat wallpaper of `paper`, `tone` picked.
+fn picked(paper: [u8; 3], tone: ToneChoice) -> Case {
+    Case {
+        ground: wallpaper(move |_, _| paper),
+        tone,
+        ..clear()
+    }
+}
+
+const LIGHT: [u8; 3] = [0xdc, 0xe4, 0xe6];
+const DARK: [u8; 3] = [0x1b, 0x23, 0x38];
+
+#[test]
+fn on_bare_glass_a_text_has_one_where_the_picked_tone_leaves_it_too_faint() {
+    for (paper, tone, reads) in [
+        (LIGHT, ToneChoice::Dark, false),
+        (DARK, ToneChoice::Light, false),
+        (DARK, ToneChoice::Dark, true),
+        (LIGHT, ToneChoice::Light, true),
+        // On Auto the dock goes with the wallpaper.
+        (LIGHT, ToneChoice::Auto, true),
+        (DARK, ToneChoice::Auto, true),
+    ] {
+        let patches = picked(paper, tone).over(&Behind::Wallpaper, Some(&[]));
+        for (nth, patch) in patches.iter().enumerate() {
+            assert_eq!(patch.is_none(), reads, "{tone:?} on {paper:?}, text {nth}");
+        }
+        if !reads {
+            let [search, song, sound, clock] = strengths(&patches)[..] else {
+                panic!("four texts");
+            };
+            // A sign needs less than a text, a widget's tile has some glass
+            // of its own, and none of them needs a thick one.
+            assert!(search == sound && search < song && song < clock && clock < 60);
+        }
+    }
+}
+
+#[test]
+fn on_bare_glass_only_the_text_that_does_not_read_has_one() {
+    // Dark at search and at the song, light from the sound on.
+    let case = Case {
+        ground: wallpaper(|x, _| if x < 0.6 { DARK } else { LIGHT }),
+        ..clear()
+    };
+    let bare = case.over(&Behind::Wallpaper, Some(&[]));
+    assert_eq!(
+        bare.iter().map(Option::is_some).collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    // A name under the search sign: a whole patch there, and the others as
+    // they were.
+    let named = case.over(&Behind::Wallpaper, Some(&[icon(within(texts()[0]))]));
+    assert_eq!(strengths(&named)[0], 100);
+    assert_eq!(named[1..], bare[1..]);
+}
+
+#[test]
+fn what_is_right_behind_is_enough_and_no_more_than_that() {
+    let glass = GlassSettings {
+        style: GlassStyle::Clear,
+        tone: ToneChoice::Dark,
+        ..GlassSettings::default()
+    };
+    let look = TextLook {
+        tone: Tone::Dark,
+        guard: Some(DESKTOP_MOST),
+        help: 40,
+    };
+    for (asks, least) in [(Asks::Sign, GLYPH_CONTRAST), (Asks::Texts(&[]), 0.0)] {
+        let needs = right_behind(glass, look, &[LIGHT], asks);
+        if least == 0.0 {
+            // Nothing there to read.
+            assert_eq!(needs, None);
+            continue;
+        }
+        let percent = needs.unwrap_or(0);
+        let on = |percent: u8| {
+            let bar = over(guard_at(Tone::Dark, DESKTOP_MOST), LIGHT.map(f64::from));
+            let ink = Pair {
+                ink: INK_DARK,
+                ground: [0; 4],
+            };
+            contrast(ink, over(guard_at(Tone::Dark, percent), bar))
+        };
+        assert!(on(percent) >= least * 1.1 && on(percent - 2) < least * 1.15);
+    }
+    // Where nobody knows what lies there it has to do on anything.
+    let known = right_behind(glass, look, &[LIGHT], Asks::Sign);
+    assert!(right_behind(glass, look, &[], Asks::Sign) > known);
+    // Both ends of what is there count.
+    assert_eq!(right_behind(glass, look, &[DARK, LIGHT], Asks::Sign), known);
 }
