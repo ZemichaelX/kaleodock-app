@@ -240,8 +240,18 @@ mod tests {
     struct Shell {
         autohide: Cell<bool>,
         visible: Cell<bool>,
-        fail_hide: bool,
+        fails: Fails,
         running: Cell<bool>,
+    }
+
+    /// Which step of a hide Windows refuses.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Fails {
+        Nothing,
+        /// The hide asked once auto-hide is on: halfway.
+        HideAfterAutoHide,
+        /// Auto-hide itself, after the taskbar was asked to go (KD-532).
+        AutoHide,
     }
 
     impl TaskbarShell for &Shell {
@@ -252,6 +262,11 @@ mod tests {
             Ok(self.autohide.get())
         }
         fn set_autohide(&self, on: bool) -> Result<(), GuardError> {
+            if on && self.fails == Fails::AutoHide {
+                return Err(GuardError::ShellCall {
+                    call: "ABM_SETSTATE",
+                });
+            }
             self.autohide.set(on);
             Ok(())
         }
@@ -262,7 +277,7 @@ mod tests {
             Ok(())
         }
         fn hide_primary(&self) -> Result<(), GuardError> {
-            if self.fail_hide {
+            if self.fails == Fails::HideAfterAutoHide && self.autohide.get() {
                 return Err(GuardError::ShellCall { call: "hide" });
             }
             self.visible.set(false);
@@ -290,11 +305,11 @@ mod tests {
         }
     }
 
-    fn shell(fail_hide: bool) -> Shell {
+    fn shell(fails: Fails) -> Shell {
         Shell {
             autohide: Cell::new(false),
             visible: Cell::new(true),
-            fail_hide,
+            fails,
             running: Cell::new(true),
         }
     }
@@ -304,7 +319,7 @@ mod tests {
     #[test]
     fn never_hides_without_a_watchdog() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let shell = shell(false);
+        let shell = shell(Fails::Nothing);
         let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
         let mut service = TaskbarService::new(guard, HideMode::Full);
         assert_eq!(service.hide(false), TaskbarState::KeptNoWatchdog);
@@ -316,7 +331,7 @@ mod tests {
     #[test]
     fn rolls_back_when_hiding_fails_halfway() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let shell = shell(true);
+        let shell = shell(Fails::HideAfterAutoHide);
         let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
         let mut service = TaskbarService::new(guard, HideMode::Full);
         assert_eq!(service.hide(true), TaskbarState::KeptAfterError);
@@ -326,10 +341,31 @@ mod tests {
         Ok(())
     }
 
+    /// Windows refuses auto-hide once the taskbar was already asked to go
+    /// (KD-532: before, it never went). It is shown again, auto-hide stays
+    /// as it was and the journal says restored.
+    #[test]
+    fn shows_the_taskbar_again_when_auto_hide_is_refused_after_it_went() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let journal = JournalStore::in_dir(dir.path());
+        let shell = shell(Fails::AutoHide);
+        let guard = TaskbarGuard::new(&shell, journal.clone(), NoRecovery);
+        let mut service = TaskbarService::new(guard, HideMode::Full);
+        assert_eq!(service.hide(true), TaskbarState::KeptAfterError);
+        assert_eq!(service.state(), TaskbarState::KeptAfterError);
+        assert!(shell.visible.get());
+        assert!(!shell.autohide.get());
+        assert!(matches!(
+            journal.read(),
+            taskbar_guard::JournalRead::Valid(written) if written.restored && !written.original_autohide
+        ));
+        Ok(())
+    }
+
     #[test]
     fn hides_reasserts_and_restores() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let shell = shell(false);
+        let shell = shell(Fails::Nothing);
         let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
         let mut service = TaskbarService::new(guard, HideMode::Full);
         assert_eq!(
@@ -351,7 +387,7 @@ mod tests {
     #[test]
     fn nothing_hides_the_taskbar_after_the_end() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let shell = shell(false);
+        let shell = shell(Fails::Nothing);
         let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
         let mut service = TaskbarService::new(guard, HideMode::Full);
         service.hide(true);
@@ -369,7 +405,7 @@ mod tests {
     #[test]
     fn hides_once_explorer_starts() -> TestResult {
         let dir = tempfile::tempdir()?;
-        let shell = shell(false);
+        let shell = shell(Fails::Nothing);
         shell.running.set(false);
         let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
         let mut service = TaskbarService::new(guard, HideMode::Full);
