@@ -1039,6 +1039,11 @@ windows is read on what the screen shows at its place
   colours through its glass, in the free margin between its rim and its
   icons, with what the glass itself adds there taken out again
   (`glass::made`, the pages' own fill, shade and glow); words around it too.
+  Magnified icons cover a part of that margin, and nothing is read while they
+  grow or go back. What they cover takes the paper of a whole stretch beside
+  them, never the colour of one line of pixels, which may be the coloured edge
+  of a letter; the patches behind the dock's texts take that paper as it is
+  (KD-520).
   From both the place behind the glass is put together and the dock's rule
   reads that, so the dock looks as it would after a reveal. It doesn't blink,
   move or leave a screen recording for it. Where nothing can be read it takes
