@@ -4827,6 +4827,14 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # (the analog clock's 9:41 in run 52089326997).
         $letters = @($lines | Where-Object { $_[2] -le 50 })
         if ($letters.Count) { $lines = $letters }
+        # A big number fills its box: its ink is taken for the ground, and a
+        # bright spot above it for a line of its own ('0', '20' and '50' at
+        # 1.1 to 1.3 in run 52183716269, plain and dark in the pictures). A
+        # number is one line, the tallest.
+        if ($one.Kind -eq 'Text' -and $one.Name -match '^\d{1,3}$' -and $lines.Count -gt 1) {
+            $tall = $lines | Sort-Object { $_[1] } -Descending | Select-Object -First 1
+            if ($tall[1] -ge 18 * $script:scale) { $lines = @(, $tall) }
+        }
         if (-not $lines.Count) { $unseen += $one.Name; continue }
         # A text's worst line; a button's words or sign are what stands out
         # most in it, not a rim. The letters as they are drawn judge, soft
@@ -7356,12 +7364,14 @@ function Test-WallWords {
                 foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                 Switch-DeskIcons $false
                 Set-StartSettings 'auto'
+                if ($NineWords) { Set-CalendarLink }
                 Set-Widgets @([pscustomobject]@{ id = 1; kind = $cell[1]; size = $cell[2]; x = $cell[3] + $script:shift; y = $cell[4] })
                 Start-LookDock
                 Start-Sleep -Seconds 6
                 [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
                 $watch = [Diagnostics.Stopwatch]::StartNew()
-                do { Start-Sleep -Milliseconds 800; $faces = @(Get-Faces $title) } while (-not @($faces | Where-Object { $_.Name -match $cell[5] }).Count -and $watch.Elapsed.TotalSeconds -lt 20)
+                do { Start-Sleep -Milliseconds 800; $faces = @(Get-Faces $title) } while ((-not @($faces | Where-Object { $_.Name -match $cell[5] }).Count -or ($NineWords -and (Test-NoCalendar $faces))) -and $watch.Elapsed.TotalSeconds -lt 20)
+                if ($NineWords -and (Test-NoCalendar $faces)) { Write-NotJudged "${name}: the calendar isn't in it yet (KD-510)" }
                 if (-not @($faces | Where-Object { $_.Name -match $cell[5] }).Count) { Write-NotJudged "${name}: no '$($cell[5])' in it, only '$(@($faces | ForEach-Object { $_.Name }) -join "', '")' (KD-510)" }
                 Save-Picture $name
                 Save-Without "$name-without" @($title)
@@ -7390,9 +7400,10 @@ function Test-WallWords {
 # below the Scene's own two. First Focus and Chill, whose greys lie between
 # light and dark; every widget here had its faintest word there by lane 4's
 # drawing before the ink mend, or is the one that reads least on that picture.
-# None asks a service. Words the mend can't make darker stay red here too:
-# lane 4 names them beside the run. The percentages of the two money widgets
-# are KD-613 and in own-words.
+# Words the mend can't make darker stay red here too: lane 4 names them beside
+# the run. The desktop's night picture isn't in the installer (the app fetches
+# it), so it is only counted, not drawn. The percentages of the two money
+# widgets are KD-613 and in own-words.
 $Letters = '\p{L}'
 $NineCells = @{
     100 = @(
@@ -7418,7 +7429,6 @@ $NineCells = @{
         , @('stream-01', 'contrastChecker', 'S', 1732, 384, 'AA')
         , @('create-01', 'month', 'L', 1192, 24, '\d')
         , @('desktop-01', 'recycleBin', 'M', 1552, 24, $Letters)
-        , @('desktop-02', 'search', 'L', 1552, 24, $Letters)
     )
     125 = @(
         , @('focus-01', 'contrastChecker', 'M', 1168, 384, ':\s*1')
@@ -7445,7 +7455,6 @@ $NineCells = @{
         , @('code-01', 'month', 'L', 1168, 384, '\d')
         , @('create-01', 'month', 'L', 808, 24, '\d')
         , @('desktop-01', 'recycleBin', 'M', 1168, 24, $Letters)
-        , @('desktop-02', 'search', 'L', 1168, 24, $Letters)
     )
     150 = @(
         , @('focus-01', 'date', 'L', 552, 24, '\d')
@@ -7475,9 +7484,14 @@ $NineCells = @{
         , @('code-01', 'stopwatch', 'S', 1092, 384, $Letters)
         , @('create-01', 'month', 'L', 552, 24, '\d')
         , @('desktop-01', 'recycleBin', 'M', 912, 24, $Letters)
-        , @('desktop-02', 'search', 'L', 912, 24, $Letters)
     )
 }
+# The calendar's widgets have their days and events only with a link: this
+# repository's own test calendar, as in Test-CalendarForm.
+function Set-CalendarLink {
+    @{ link = "https://raw.githubusercontent.com/$($env:GITHUB_REPOSITORY)/$($env:GITHUB_REF_NAME)/scripts/ci/half-hourly.ics" } | ConvertTo-Json -Compress | Set-Content (Join-Path $script:DataDir 'calendar.json')
+}
+function Test-NoCalendar($Faces) { @($Faces | Where-Object { $_.Name -match '^(Add your calendar|Paste )' }).Count -gt 0 }
 # The installer's own picture and no other: a made-up one in its place would
 # say nothing of what a buyer sees.
 function Copy-Shipped([string]$Picture) {
