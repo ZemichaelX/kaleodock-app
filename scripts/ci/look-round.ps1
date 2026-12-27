@@ -1816,6 +1816,7 @@ function Test-Panels {
 # 4 s: a clear bar is at most $ToneOff from the window's brightness all the
 # while (right: 7, turned: 163). A dock that turns and turns back is wrong.
 $ToneOff = 60
+$InkLeast = 2
 function Get-Middle([int]$Left, [int]$Top, [int]$Width, [int]$Height, [int]$Down = 1) {
     $bitmap = Get-ScreenBitmap $Left $Top $Width $Height
     try {
@@ -1840,6 +1841,40 @@ function Send-PointerBelowTray {
 }
 function Write-DockLines([long]$Since) {
     (Read-LogSince $Since) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+}
+# The dock's texts in its own ink over the window: a bar in the window's
+# colour says nothing of them. The page's words are light on dark as well, so
+# only ink counts that isn't there once the dock is away. Then how it reads.
+# Leaves the dock away. True when every sign and text is right.
+function Test-DockInk([string]$Name, [string]$Tone) {
+    $light = $Tone -eq 'dark'
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+    $parts = @(foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+        $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
+        if (-not $one) { throw "$($sign[0]) is not in the dock" }
+        $at = $one.Current.BoundingRectangle
+        [pscustomobject]@{ Name = $sign[0]; Limit = $sign[2]; Part = [Drawing.Rectangle]::new([int]($at.Left + $sign[3] * $at.Width), [int]($at.Top + 0.15 * $at.Height), [int](($sign[4] - $sign[3]) * $at.Width), [int](0.7 * $at.Height)) }
+    })
+    Save-Picture "$Name-ink"
+    Hide-Dock
+    Save-Picture "$Name-without"
+    $right = $true
+    foreach ($one in $parts) {
+        $with = Get-Bytes "$Name-ink" $one.Part
+        $own = [KaleoCi.Bars]::Ink($with, (Get-Bytes "$Name-without" $one.Part), $light)
+        $is = [KaleoCi.Bars]::Sign($with, $one.Part.Width, $one.Part.Height, $light)
+        $line = "${Name}: $($one.Name) has $([Math]::Round($own, 1)) % of its place in $(if ($light) { 'light' } else { 'dark' }) ink of its own"
+        if ($own -lt $InkLeast) {
+            $other = [KaleoCi.Bars]::Sign($with, $one.Part.Width, $one.Part.Height, -not $light)
+            Write-Wrong "INK $line (at least $InkLeast): it is in the other tone's ink, $([Math]::Round($other[0], 1)) to 1 over the $Tone window (KD-478)"
+            $right = $false
+        } elseif ($is[0] -lt $one.Limit) {
+            Write-Wrong "INK $line, $([Math]::Round($is[0], 1)) to 1 over the $Tone window (limit $($one.Limit)) (KD-478)"
+            $right = $false
+        } else { Write-Host "  INK $line, $([Math]::Round($is[0], 1)) to 1 over the $Tone window (limit $($one.Limit))" }
+    }
+    return $right
 }
 function Test-Tones {
     $right = 0
@@ -1899,7 +1934,7 @@ function Test-Tones {
                     $off = @($bars | Where-Object { $_[0] -ge 300 -and [Math]::Abs($_[1] - $window) -gt $ToneOff })
                     $said = "the $($plan.Name) window has $window, the bar $($bars[0][1]) as it came out and $($bars[$bars.Count - 1][1]) 4 s later"
                     if ($off.Count) { Write-Wrong "${name}: $said; more than $ToneOff apart in $($off.Count) of $($bars.Count) looks, from $($off[0][0]) to $($off[$off.Count - 1][0]) ms (up to $(($off | ForEach-Object { [Math]::Abs($_[1] - $window) } | Measure-Object -Maximum).Maximum)): the wrong tone (KD-478)" }
-                    else { Write-Host "  TONE ${name}: $said"; $right++ }
+                    elseif (Test-DockInk $name $plan.Name) { Write-Host "  TONE ${name}: $said"; $right++ }
                 } catch {
                     Write-NotJudged "${name}: $_"
                     # The second way needs the dock of the first.
@@ -1914,7 +1949,7 @@ function Test-Tones {
             Write-Host '::endgroup::'
         }
     }
-    Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, $judged were judged."
+    Write-Host "TONES: $right of $($plans.Count * 2) are the window's from 0.3 to 4 s after the dock is out, bar and ink, $judged were judged."
     Test-WindowBehind
     Test-FirstInk
     Write-NotSeen 'the battery tile and its number in Dark, NOT JUDGED: this machine has no battery'
@@ -2157,7 +2192,9 @@ function Test-FirstInk {
                     if ($off.Count) { $faults += "the bar is $($off[0].Bar) at $($off[0].Ms) ms on a window of $($plan.Has), in $($off.Count) frames until $($off[$off.Count - 1].Ms) ms" }
                     if ($worst -ge 2) { $faults += "the icons are there and the time is not, in $worst frames in a row" }
                     if ($faults.Count) { Write-Wrong "${name}: $($faults -join '; ') (KD-478)" }
-                    else { Write-Host "  FIRST INK ${name}: the dock comes in its own tone"; $right++ }
+                    # The film holds each frame against the last: that one has to be right.
+                    $stays = Test-DockInk $name $plan.Name
+                    if (-not $faults.Count -and $stays) { Write-Host "  FIRST INK ${name}: the dock comes in its own tone"; $right++ }
                 } catch { Write-NotJudged "${name}: $_" }
                 finally {
                     if ($film) { $film.Dispose() }

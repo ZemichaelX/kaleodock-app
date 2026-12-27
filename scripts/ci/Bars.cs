@@ -161,6 +161,22 @@ namespace KaleoCi
             return new[] { To(ink, around[around.Count / 2]), To(ink, around[(int)((around.Count - 1) * 0.9)]) };
         }
 
+        /// <summary>
+        /// Percent of the pixels that have the dock's own ink: as light (or
+        /// as dark) as its ink is, and not so in `away`, the same place
+        /// without the dock. The words of a page behind don't count.
+        /// </summary>
+        public static double Ink(byte[] picture, byte[] away, bool lightInk)
+        {
+            int own = 0;
+            for (int i = 0; i + 3 < picture.Length; i += 4)
+            {
+                int now = (picture[i] + picture[i + 1] + picture[i + 2]) / 3, was = (away[i] + away[i + 1] + away[i + 2]) / 3;
+                if (lightInk ? now >= 180 && now - was >= 90 : now <= 90 && was - now >= 90) own++;
+            }
+            return 400.0 * own / picture.Length;
+        }
+
         static double To(double a, double b)
         {
             a = Math.Abs(a);
