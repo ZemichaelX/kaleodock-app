@@ -597,8 +597,8 @@ fn open(page: &'static str) {
     reason = "focus and keys: for the dock's shortcut, which the lead's shortcut.rs calls (docs/notifications.md)"
 )]
 pub use window::{
-    LABEL as TOAST, area_changed, desk_changed, focus, fullscreen, hit, keys, leave, look_drawn,
-    pointer_input, text_size_changed,
+    LABEL as TOAST, area_changed, desk_changed, focus, fullscreen, hit, keys, leave, look,
+    look_drawn, pointer_input, text_size_changed,
 };
 
 /// The toast's window.
@@ -1134,6 +1134,11 @@ mod window {
             warn!(%err, "toast: the page was not told its look");
         }
         true
+    }
+
+    /// The look the page was last told, whether it heard it or not.
+    pub fn look() -> Option<GlassLook> {
+        with(|state| state.look.look()).flatten()
     }
 
     /// The page has drawn with the look it was last told: a show that

@@ -715,6 +715,8 @@ pub fn bench_freeze() {
 /// away. What it drew is gone, so the window has no surface, nothing takes
 /// the pointer and it is not live until the new page says so.
 fn page_left() {
+    #[cfg(feature = "bench")]
+    crate::bench::island_loads();
     with(|state| {
         state.parts.clear();
         state.surface.reset();
@@ -927,10 +929,24 @@ fn draw_afresh() -> bool {
     }) else {
         return false;
     };
-    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
-        warn!(%err, "island: the page was not asked to draw afresh");
-    }
+    say_look(&app, look);
     true
+}
+
+fn say_look(app: &AppHandle, look: IslandGlass) {
+    #[cfg(feature = "bench")]
+    if crate::bench::island_deaf().is_some() {
+        info!("island: bench, the page isn't listening yet");
+        return;
+    }
+    if let Err(err) = IslandLook(look).emit_to(app, LABEL) {
+        warn!(%err, "island: the page was not told its look");
+    }
+}
+
+/// The look the page was last told, whether it heard it or not (KD-571).
+pub fn look() -> Option<IslandGlass> {
+    with(|state| state.look.look()).flatten()
 }
 
 /// The page has drawn with the look it was last told: a show that waited

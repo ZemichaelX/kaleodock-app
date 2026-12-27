@@ -721,6 +721,45 @@ describe("Island look", () => {
     expect(lookDrawn).not.toHaveBeenCalled();
   });
 
+  it("asks for the look it was told before it listened, and an answer never replaces a newer one (KD-571)", async () => {
+    const { core: island } = lookCore();
+    let there: () => void = () => undefined;
+    let tell: (look: IslandGlass) => void = () => undefined;
+    let answer: (look: IslandGlass | null) => void = () => undefined;
+    const getLook = vi.fn(() => new Promise<IslandGlass | null>((resolve) => (answer = resolve)));
+    const onLook = (listener: typeof tell) =>
+      new Promise<() => void>((resolve) => {
+        there = () => {
+          tell = listener;
+          resolve(() => undefined);
+        };
+      });
+    const { rerender } = render(<Island key="late" core={{ ...island, onLook, getLook }} />);
+    // The core told it here, and nobody listened: it won't tell it again.
+    expect(getLook).not.toHaveBeenCalled();
+    const listens = () => act(async () => {
+      there();
+      for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+    });
+    await listens();
+    expect(getLook).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer({ dark: false, guard: 0 });
+      await Promise.resolve();
+    });
+    expect(root()?.dataset.tone).toBe("light");
+    rerender(<Island key="newer" core={{ ...island, onLook, getLook }} />);
+    await listens();
+    act(() => {
+      tell({ dark: true, guard: 40 });
+    });
+    await act(async () => {
+      answer({ dark: false, guard: 0 });
+      await Promise.resolve();
+    });
+    expect(root()?.dataset.tone).toBe("dark");
+  });
+
   it("covers a desktop icon's name behind its texts, closed and open each where one is (KD-462)", async () => {
     const { core: island, tell } = lookCore();
     render(<Island core={{ ...island, nowPlaying: { read: () => Promise.resolve(TRACK), listen: () => Promise.resolve(() => undefined) } }} />);

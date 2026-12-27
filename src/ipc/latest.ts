@@ -3,7 +3,9 @@
  * core as well: a question sent with it could be answered before anybody
  * listens, and what the core sent in between was lost. The dock's apps
  * kept their letters for a second as Kaleo started, and a pinned one could
- * have kept it (KD-553). So whoever follows something asks once it listens.
+ * have kept it (KD-553). The Island kept the wrong tone for good, as the core
+ * holds back a look it has told already (KD-571). So whoever follows something
+ * asks once it listens.
  */
 
 type Stop = () => void;

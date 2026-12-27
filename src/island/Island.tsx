@@ -93,6 +93,7 @@ import "./Island.css";
 import { lengthText } from "./length";
 import { isChanging, songOf, type Way } from "./aside";
 import { useAside, type AsideCore } from "./useAside";
+import { followLatest } from "../ipc/latest";
 
 export { timerCaption } from "./timer";
 
@@ -224,6 +225,8 @@ export interface IslandCore extends IslandSourcesCore, AsideCore {
    * own. Without it the page keeps the tone the window was given.
    */
   onLook?: (listener: (look: IslandGlass) => void) => Promise<() => void>;
+  /** The look the core told last, for the page once it listens; null: none yet. */
+  getLook?: () => Promise<IslandGlass | null>;
   /** The page has drawn with the look it was last told: the window may show. */
   lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
@@ -516,6 +519,8 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  */
 const FRAME_WAIT_MS = 60;
 
+const noLook = () => Promise.resolve(null);
+
 /**
  * The look the core picked from what is behind the Island. Each one is
  * drawn (the attributes are on the root and a frame has passed) before the
@@ -527,27 +532,21 @@ const FRAME_WAIT_MS = 60;
  * as old as the hide. `fresh` reads the time again, in the same draw as
  * the look, and the show then waits for that draw too (KD-335: a timer
  * came back reading 19:03 where 16:30 was left, then jumped).
+ *
+ * And once it listens it asks for the look: one told before that was lost,
+ * and the core tells the same one only once (KD-571).
  */
 function useLook(core: IslandCore, fresh: RefObject<() => void>): IslandGlass | null {
   const [look, setLook] = useState<IslandGlass | null>(null);
-  const { onLook, lookDrawn } = core;
+  const { onLook, getLook = noLook, lookDrawn } = core;
   useEffect(() => {
     if (!onLook) return;
-    let live = true;
-    let stop: (() => void) | null = null;
-    void onLook((next) => {
-      if (!live) return;
+    return followLatest<IslandGlass | null>(onLook, getLook, (next) => {
+      if (!next) return;
       fresh.current();
       setLook(next);
-    }).then((unlisten) => {
-      if (live) stop = unlisten;
-      else unlisten();
     });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [onLook, fresh]);
+  }, [onLook, getLook, fresh]);
   useEffect(() => {
     if (!look || !lookDrawn) return;
     let said = false;
