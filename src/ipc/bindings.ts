@@ -5266,6 +5266,12 @@ export type PatchView = {
 	/**  How far it reaches past the text, in physical pixels. */
 	up: number,
 	down: number,
+	/**
+	 *  Its text stands on a tile, `denser` than the dock's own by so much, in
+	 *  percent.
+	 */
+	tile: boolean,
+	denser: number,
 };
 
 /**  What became of a waiting widget the user asked to place. */

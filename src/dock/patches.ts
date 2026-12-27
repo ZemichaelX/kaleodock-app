@@ -2,7 +2,9 @@
 // the dock: a window, or the name of a desktop icon (KD-479, KD-499). The
 // core says which of the texts have one and in what colour, the one the bar
 // itself shows at that place (kaleo_core::glass::Patch); this says where the
-// texts are and draws the patches under them.
+// texts are and draws the patches under them. One on bare glass (KD-484) can
+// be seen, so it isn't soft but looks as the dock's tiles do: the tray from
+// the arrow to the clock is one, search one of its own.
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 import type { DockPatches, DockTextKind, DockTexts, PatchView } from "../ipc/bindings";
@@ -23,6 +25,10 @@ export interface PatchCore {
 const TEXTS = ".app-start, .app-search, .app-more, .overflow, .tile";
 /** Signs alone, in a slot bigger than they are: their patch is as wide as it. */
 const SIGN = ".app, .overflow";
+/** A tile is 40 px high in the M dock, an app's slot 44 (Apps.css). */
+const TILE_IN_SLOT = 40 / 44;
+/** So far a patch is thinner at its rim (patches.css). */
+const SOFT = 4;
 
 /** Whether there are words in it now: as icons the tray's tiles hide theirs. */
 function hasWords(element: HTMLElement): boolean {
@@ -70,12 +76,75 @@ function placeIn(glass: HTMLElement, element: HTMLElement): Place {
   return { left, top, width: element.offsetWidth * zoom, height: element.offsetHeight * zoom };
 }
 
-/** The rounding of the tile `element` as drawn, or null where no tile shows. */
-function tileRound(element: HTMLElement): string | null {
-  const { backgroundColor, borderTopLeftRadius } = getComputedStyle(element);
-  const clear = backgroundColor === "transparent" || backgroundColor.endsWith(", 0)");
-  if (!element.matches(".tile") || clear) return null;
-  return `${String((parseFloat(borderTopLeftRadius) || 0) * zoomOf(element))}px`;
+/** Whether a tile is drawn there anyway: the tray's are bare as icons. */
+function isTile(element: HTMLElement): boolean {
+  const { backgroundColor } = getComputedStyle(element);
+  return element.matches(".tile") && backgroundColor !== "transparent" && !backgroundColor.endsWith(", 0)");
+}
+
+interface Text {
+  element: HTMLElement;
+  place: Place;
+}
+
+/** What is drawn as a tile, for one text or for those of the tray that stand
+    beside each other with no tile of their own. */
+interface Tile {
+  place: Place;
+  round: number;
+  /** Drawn there anyway: only made denser. */
+  own: boolean;
+}
+
+/** The tiles behind `texts`, which are in the dock's order. */
+function tilesOf(texts: readonly Text[], side: boolean): Tile[] {
+  const roundOf = (element: HTMLElement) => (parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0) * zoomOf(element);
+  const tiles: Tile[] = [];
+  /** The tray's texts beside each other. */
+  let row: Text[] = [];
+  const end = () => {
+    const [first, last] = [row[0], row[row.length - 1]];
+    if (first && last) {
+      const across = ({ width, height }: Place) => (side ? width : height);
+      const along = ({ width, height }: Place) => (side ? height : width);
+      const thick = Math.max(...row.map(({ place }) => across(place)));
+      // A sign in a narrow slot, as the arrow, has as much beside it at an
+      // end as the others.
+      const more = (place: Place) => Math.max(0, (thick - along(place)) / 2);
+      const from = side ? first.place.top : first.place.left;
+      const to = side ? last.place.top : last.place.left;
+      const start = from - more(first.place);
+      const length = to + along(last.place) + more(last.place) - start;
+      const at = Math.min(...row.map(({ place }) => (side ? place.left : place.top)));
+      const round = Math.max(...row.map(({ element }) => (element.matches(".tile") ? roundOf(element) : 0)));
+      tiles.push({
+        place: side ? { left: at, top: start, width: thick, height: length } : { left: start, top: at, width: length, height: thick },
+        round: round || thick / 2,
+        own: false,
+      });
+    }
+    row = [];
+  };
+  for (const text of texts) {
+    const { element, place } = text;
+    if (isTile(element)) {
+      end();
+      tiles.push({ place, round: roundOf(element), own: true });
+    } else if (element.closest(".tray")) {
+      row.push(text);
+    } else {
+      end();
+      // Search and "More apps": round, and as high as the tiles.
+      const size = Math.min(place.width, place.height) * TILE_IN_SLOT;
+      tiles.push({
+        place: { left: place.left + (place.width - size) / 2, top: place.top + (place.height - size) / 2, width: size, height: size },
+        round: size / 2,
+        own: false,
+      });
+    }
+  }
+  end();
+  return tiles;
 }
 
 const same = (one: Place | undefined, other: Place) =>
@@ -84,51 +153,99 @@ const same = (one: Place | undefined, other: Place) =>
 /** Keeps the patches of the dock `glass` in `layer`. Ends with what it returns. */
 export function drawPatches(core: PatchCore, glass: HTMLElement, layer: HTMLElement, side: boolean): () => void {
   let nth = 0;
-  let texts: { element: HTMLElement; place: Place }[] = [];
+  let texts: Text[] = [];
   /** What the core said last of each. */
   let said = new Map<HTMLElement, PatchView>();
   const drawn = new Map<HTMLElement, HTMLElement>();
   let ended = false;
 
+  /** Behind the texts that need it on bare glass. */
+  let tiles: HTMLElement[] = [];
+  /** The texts with something of ours behind them. */
+  let helped = new Set<HTMLElement>();
+
+  const drawTiles = () => {
+    for (const tile of tiles) tile.remove();
+    const views = texts.map(({ element }) => said.get(element));
+    const view = views.find((one) => one?.tile);
+    if (!view) {
+      tiles = [];
+      return [];
+    }
+    // The tray is one: as soon as one text in it needs help, all have it.
+    const tray = texts.some(({ element }, at) => views[at]?.tile && element.closest(".tray"));
+    const behind = texts.filter(({ element }, at) => (element.closest(".tray") ? tray : views[at]?.tile));
+    tiles = tilesOf(behind, side).map(({ place, round, own }) => {
+      const tile = glass.ownerDocument.createElement("i");
+      tile.setAttribute("data-tile", own ? "own" : "");
+      for (const [name, value] of Object.entries({ ...place, "border-radius": round })) tile.style.setProperty(name, `${String(value)}px`);
+      tile.style.setProperty("--kd-patch-share", `${String(view.denser)}%`);
+      return tile;
+    });
+    // Over the soft ones: a name's patch in the tray is seen through its tile.
+    layer.append(...tiles);
+    return behind.map(({ element }) => element);
+  };
+
+  /** How far the patch of a text goes on towards the next one's: in one tile
+      they are one, or the name behind it shows between them. */
+  const reach = (at: number, step: 1 | -1) => {
+    const [one, other] = [texts[at], texts[at + step]];
+    if (!one || !other) return 0;
+    const covered = ({ element }: Text) => {
+      const view = said.get(element);
+      return !!element.closest(".tray") && !isTile(element) && view?.strength === 100 && view.tile;
+    };
+    if (!covered(one) || !covered(other)) return 0;
+    const [first, last] = step > 0 ? [one.place, other.place] : [other.place, one.place];
+    const gap = side ? last.top - first.top - first.height : last.left - first.left - first.width;
+    return Math.max(0, gap / 2) + SOFT;
+  };
+
   const draw = () => {
     for (const [element, patch] of drawn) {
-      if (said.has(element) && texts.some((text) => text.element === element)) continue;
+      if (said.get(element)?.strength && texts.some((text) => text.element === element)) continue;
       patch.remove();
       drawn.delete(element);
-      element.removeAttribute("data-help");
-      element.removeAttribute("data-backed");
     }
     const scale = window.devicePixelRatio;
-    for (const { element, place } of texts) {
+    for (const [at, { element, place }] of texts.entries()) {
       const view = said.get(element);
-      if (!view) continue;
+      if (!view?.strength) continue;
       let patch = drawn.get(element);
       if (!patch) {
         patch = glass.ownerDocument.createElement("i");
         drawn.set(element, patch);
         layer.append(patch);
-        element.setAttribute("data-help", "");
-        element.setAttribute("data-backed", "");
       }
       patch.toggleAttribute("data-sign", element.matches(SIGN));
-      // One that is seen, as it isn't the bar's own colour: where a tile is
-      // drawn it has the tile's shape and no glow around it.
-      const round = view.strength < 100 ? tileRound(element) : null;
-      patch.toggleAttribute("data-tile", round !== null);
-      patch.style.setProperty("border-radius", round ?? "");
+      const [before, after] = [reach(at, -1), reach(at, 1)];
       const styles = {
-        left: `${String(place.left)}px`,
-        top: `${String(place.top - view.up / scale)}px`,
-        width: `${String(place.width)}px`,
-        height: `${String(place.height + (view.up + view.down) / scale)}px`,
+        left: `${String(place.left - (side ? 0 : before))}px`,
+        top: `${String(place.top - view.up / scale - (side ? before : 0))}px`,
+        width: `${String(place.width + (side ? 0 : before + after))}px`,
+        height: `${String(place.height + (view.up + view.down) / scale + (side ? before + after : 0))}px`,
         opacity: String(view.strength / 100),
       };
       for (const [name, value] of Object.entries(styles)) patch.style.setProperty(name, value);
       view.colours.forEach((colour, step) => {
         patch.style.setProperty(`--kd-patch-${String(step + 1)}`, colour);
       });
+      patch.toggleAttribute("data-before", before > 0);
+      patch.toggleAttribute("data-after", after > 0);
       patch.toggleAttribute("data-reaches", view.up > 0 || view.down > 0);
     }
+    const now = new Set([...drawn.keys(), ...drawTiles()]);
+    for (const element of helped) {
+      if (now.has(element)) continue;
+      element.removeAttribute("data-help");
+      element.removeAttribute("data-backed");
+    }
+    for (const element of now) {
+      element.setAttribute("data-help", "");
+      element.setAttribute("data-backed", "");
+    }
+    helped = now;
   };
 
   const hear = (patches: DockPatches) => {

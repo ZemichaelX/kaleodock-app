@@ -1108,10 +1108,17 @@ are (`report_dock_texts`), the core which have one:
   read comes first. Start has none over a picture, it is one.
 - On bare glass only in a tone the user picked (Light, Dark or Windows'),
   which can go against the wallpaper (KD-484). Clear stays at 30% there, and a
-  text that has under 4.5:1 on it (a sign 3:1) gets as much of glass/guard's
-  colour right behind it as it takes, a little on top for thin strokes, and no
-  more. One that reads has none. `glass::right_behind` says how much; the
-  shade around the letters isn't counted and goes where the patch is.
+  text that has under 4.5:1 on it (a sign 3:1) can't be helped unseen. So it
+  stands on a tile as the widgets have, in the same glass with the same rim:
+  search on a round one, the tray from the arrow to the clock on one pill, or
+  each on its own where the tray shows tiles anyway. As soon as one text of the
+  tray needs it, all of it has it. Pill and tiles are denser by the same
+  percent, what the one needs that needs most and no more; a tone in which all
+  read has none. `glass::right_behind` says how much; the shade around the
+  letters isn't counted and goes where the tile is. Thin letters measure
+  fainter than their ink, the more so the fewer pixels they have, so size S
+  and a screen at 100% get a little more. A name under the pill is covered in
+  the bar's plain colour, so that its patch can't be told from the pill.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
 
