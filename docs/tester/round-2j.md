@@ -1721,3 +1721,7 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 | Dock's widgets | 3.3, 5.3 | 5.2 |
 
 Nothing comes on Auto or where a text reads. The code is right. The look isn't settled: at the right end there are six spots of two strengths, and the language and the clock look like pressed buttons. Lane 2 draws one shared soft strip beside it, and the core chat chooses. Without an answer by the time B can start, the first one goes in.
+
+**06:36: KD-484, the root is found by lane 4, measured in the browser.** The app asks for a shade around the letters and counts on all of it, but only part is really there: right beside small letters never more than about a quarter (asked 100, there 23 in Light and 26 in Dark), 3 to 5 px off never over 11. Lane 4's drawing of today's app gives nearly what Windows gave (2.8, 2.2, 3.3 against 2.6, 2.0, 3.0), so it can be trusted. A shade strong enough draws a hard outline round every letter and still gives only 3.9. The soft patch per line gives 4.7 or more.
+- The wrong number counts on Auto too, on a busy or a half and half wallpaper. So lane 4 mends it for all tones: a text that reads on the bare glass gets nothing, one that doesn't gets the patch.
+- Lane 4 builds the widgets and the Island, lane 2 the dock.
