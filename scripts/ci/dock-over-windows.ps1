@@ -259,6 +259,21 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
+# The settings know the sizes as s, m and l. 'S' is none of them, and the
+# dock stays as it was: two checks of a small dock had looked at a middle one.
+function Set-DockSize([string]$Size) {
+    Edit-Settings { param($settings) $settings.dock.size = $Size.ToLowerInvariant() }
+}
+
+# That it took: the bar's height, in the design's pixels.
+function Test-DockSize([string]$Case, [string]$Size) {
+    $wants = @{ S = 48; M = 62; L = 76 }[$Size]
+    $glass = Get-DockGlassRect
+    $scale = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) / 96.0
+    $is = if ($null -eq $glass) { 0 } else { ($glass.Bottom - $glass.Top) / $scale }
+    Assert ([math]::Abs($is - $wants) -le 1.5) "$Case`: the dock is of size $Size ($([math]::Round($is, 1)) high, $wants wanted)"
+}
+
 function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Title = 'Kaleo CI window', [string]$Box, [switch]$Behind, [switch]$Turns) {
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
     if ($Ink) { $arguments += '-Ink', $Ink }
@@ -934,7 +949,8 @@ try {
         Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
         Start-Sleep -Milliseconds 1000
         Test-ChangesOver 'changes-never-to-always' 'Dark' { param($settings) $settings.dock.hide = 'always' }
-        Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 'S' }
+        Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 's' }
+        Test-DockSize 'changes-size' 'S'
         Test-Unseen 'unseen-full-screen' 'Dark' { Start-FullWindow } { param($full) Stop-FullWindow $full } 'a full-screen app opened or closed open=true' 'a full-screen app opened or closed open=false'
         Test-ChangesOver 'changes-edge' 'Dark' { param($settings) $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue 'top' -Force } 'dock: read what is behind it before it comes in'
     } finally {
@@ -943,7 +959,7 @@ try {
     }
     Stop-Dock $dock $run.Process
     $run = $null
-    Edit-Settings { param($settings) $settings.dock.size = 'M'; $settings.dock.edge = 'bottom' }
+    Edit-Settings { param($settings) $settings.dock.size = 'm'; $settings.dock.edge = 'bottom' }
     if ($BenchDir) {
         $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
         Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
@@ -999,29 +1015,52 @@ try {
         # their patches have to be where they are drawn.
         Set-Wallpaper $wallpapers['flat-light']
         foreach ($size in 'S', 'L') {
-            Edit-Settings { param($settings) $settings.dock.size = $size }
+            Set-DockSize $size
             $run = Start-Styled 'clear' 'always'
-            Test-OtherSize "patch-size-$($size.ToLowerInvariant())" 'Light'
+            Test-OtherSize "patch-size-$($size.ToLowerInvariant())" 'Light' $size
             Stop-Dock $dock $run.Process
             $run = $null
         }
-        Edit-Settings { param($settings) $settings.dock.size = 'M' }
-        # The other tone than the wallpaper's, picked by hand.
+        Set-DockSize 'M'
+        # The other tone than the wallpaper's, picked by hand; the same three
+        # on Auto; and the picked ones on a dock of size S and L and on a
+        # screen at 125 percent.
         Start-Neighbours
         try {
             $middle = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
             $half = New-HalfWallpaper $middle '#1B2338' '#DCE4E6' 'picked-half'
+            $flatLight = $wallpapers['flat-light']; $flatDark = $wallpapers['flat-dark']
+            $size = 'M'; $percent = 100
             foreach ($picked in @(
-                    @{ Case = 'patch-picked-dark'; On = $wallpapers['flat-light']; Tone = 'Dark'; Half = $false }
-                    @{ Case = 'patch-picked-light'; On = $wallpapers['flat-dark']; Tone = 'Light'; Half = $false }
-                    @{ Case = 'patch-picked-dark-half'; On = $half; Tone = 'Dark'; Half = $true })) {
+                    @{ Case = 'patch-picked-dark'; On = $flatLight; Tone = 'Dark'; Tiles = 'all' }
+                    @{ Case = 'patch-picked-light'; On = $flatDark; Tone = 'Light'; Tiles = 'all' }
+                    @{ Case = 'patch-picked-dark-half'; On = $half; Tone = 'Dark'; Tiles = 'half' }
+                    @{ Case = 'patch-auto-light'; On = $flatLight; Tone = 'Light'; Auto = $true; Tiles = 'none' }
+                    @{ Case = 'patch-auto-dark'; On = $flatDark; Tone = 'Dark'; Auto = $true; Tiles = 'none' }
+                    @{ Case = 'patch-auto-half'; On = $half; Tone = ''; Auto = $true; Tiles = 'any' }
+                    @{ Case = 'patch-picked-dark-s'; On = $flatLight; Tone = 'Dark'; Tiles = 'all'; Size = 'S' }
+                    @{ Case = 'patch-picked-light-s'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'S' }
+                    @{ Case = 'patch-picked-dark-l'; On = $flatLight; Tone = 'Dark'; Tiles = 'all'; Size = 'L' }
+                    @{ Case = 'patch-picked-light-l'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'L' }
+                    @{ Case = 'patch-picked-dark-125'; On = $flatLight; Tone = 'Dark'; Tiles = 'all'; Percent = 125 }
+                    @{ Case = 'patch-picked-light-125'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Percent = 125 }
+                    @{ Case = 'patch-picked-light-s-125'; On = $flatDark; Tone = 'Light'; Tiles = 'all'; Size = 'S'; Percent = 125 })) {
+                $wants = if ($picked.Percent) { $picked.Percent } else { 100 }
+                if ($wants -ne $percent) { Set-DisplayScale $wants; $percent = $wants; Start-Sleep -Seconds 2 }
+                $wants = if ($picked.Size) { $picked.Size } else { 'M' }
+                if ($wants -ne $size) { $size = $wants; Set-DockSize $size }
                 Set-Wallpaper $picked.On
-                $run = Start-Styled 'clear' 'always' -Tone $picked.Tone.ToLowerInvariant()
-                Test-PickedTone $picked.Case $picked.Tone -Half:$picked.Half
+                $tone = if ($picked.Auto) { 'auto' } else { $picked.Tone.ToLowerInvariant() }
+                $run = Start-Styled 'clear' 'always' -Tone $tone
+                Test-PickedTone $picked.Case $picked.Tone $picked.Tiles ($percent / 100) $size
                 Stop-Dock $dock $run.Process
                 $run = $null
             }
-        } finally { Stop-Neighbours }
+        } finally {
+            Set-DisplayScale 100
+            Set-DockSize 'M'
+            Stop-Neighbours
+        }
         # A Scene's own wallpaper: the test build, with the made-up pictures
         # beside it, a light one at Alt+4 and a dark one at Alt+6.
         if ($BenchDir) {
