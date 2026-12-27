@@ -158,8 +158,10 @@ fn read_ahead() {
         read();
     }
     // Only now: a panel that opens meanwhile waits for the list.
-    // SAFETY: a pseudo-handle for this thread; changes only its priority.
-    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: changes only the calling thread's own priority.
+    let _ = unsafe { SetThreadPriority(this, THREAD_PRIORITY_LOWEST) };
     let index = INDEX.lock().ok().and_then(|index| index.clone());
     let drawn: HashSet<String> = ICONS
         .lock()
