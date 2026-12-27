@@ -2296,7 +2296,7 @@ jobs:
   # silent installs of 24 Dec 2026 left no program behind, among some sixty
   # that worked.
   installs:
-    name: Install, check and uninstall, many times on one machine
+    name: Win+D over a full-screen app, the finished installer (KD-463, run-only)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.installs != '' }}
     runs-on: windows-2025
     timeout-minutes: 90
@@ -2317,7 +2317,7 @@ jobs:
           path: installer
           run-id: ${{ inputs.installs }}
           github-token: ${{ github.token }}
-      - name: Install, check and uninstall
+      - name: Win+D over a full-screen app
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.installs }}
@@ -2325,7 +2325,14 @@ jobs:
         run: |
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+          (Get-FileHash $installer -Algorithm SHA256).Hash
+          pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/full-screen" -ShownDesktop
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-d-over-full-screen
+          path: ${{ runner.temp }}/full-screen/*.png
       - name: Logs
         if: failure()
         shell: pwsh
