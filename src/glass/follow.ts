@@ -22,6 +22,38 @@ const FROST = ["url", "size", "left", "top", "tint"] as const;
 /** How long the window holds still before its place is asked again. */
 const SETTLED_MS = 100;
 
+/**
+ * How long the dock's page draws nothing for want of its look. Windows' own
+ * taskbar is there until it has drawn (dock/useDrawnOnScreen.ts), so nobody
+ * is without one, however long it takes.
+ */
+export const WAITS_MS = 1000;
+
+/** Whether the dock's page still waits for its look (dock/Dock.css). */
+export function dockWaits(root: HTMLElement = document.documentElement): boolean {
+  return root.hasAttribute("data-waits");
+}
+
+/** Has the page wait until its look is known, once: it never goes again. */
+function waiting(root: HTMLElement): (waits: boolean) => void {
+  let over = false;
+  let late: number | undefined;
+  const end = () => {
+    over = true;
+    window.clearTimeout(late);
+    root.removeAttribute("data-waits");
+  };
+  return (waits) => {
+    if (over) return;
+    if (!waits) {
+      end();
+      return;
+    }
+    root.setAttribute("data-waits", "");
+    late ??= window.setTimeout(end, WAITS_MS);
+  };
+}
+
 function set(root: HTMLElement, name: string, value: string | boolean) {
   if (value === false) root.removeAttribute(name);
   else root.setAttribute(name, value === true ? "" : value);
@@ -58,6 +90,7 @@ export async function followGlass(
   const seen = { event: false };
   let shown = 0;
   let asked = 0;
+  const wait = waiting(root);
   const readFrost = async () => {
     asked += 1;
     const mine = asked;
@@ -82,6 +115,8 @@ export async function followGlass(
       };
       percent("data-guarded", "--kd-guard", glass.guardDock);
       percent("data-help", "--kd-help", glass.helpDock ?? 0);
+      // Last: it shows with all of the above.
+      wait(glass.dockWaits ?? false);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;

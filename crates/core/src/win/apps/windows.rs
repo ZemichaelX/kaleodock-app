@@ -76,6 +76,7 @@ pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
     let mut found = Vec::new();
     let mut pids = Vec::new();
     for hwnd in handles {
+        super::hurry();
         if let Some((pid, window)) = read(hwnd, cache, own_pid) {
             pids.push(pid);
             found.push(window);
