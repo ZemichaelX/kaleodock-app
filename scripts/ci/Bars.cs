@@ -218,6 +218,36 @@ namespace KaleoCi
             return new[] { share, To(has, around[around.Count / 2]), To(has, worst) };
         }
 
+        /// <summary>Percent of the pixels that have a colour, not a grey: an app's icon has them, a letter doesn't.</summary>
+        public static double Colourful(byte[] picture)
+        {
+            int many = 0;
+            for (int n = 0; n < picture.Length; n += 4)
+            {
+                int most = Math.Max(picture[n], Math.Max(picture[n + 1], picture[n + 2])), least = Math.Min(picture[n], Math.Min(picture[n + 1], picture[n + 2]));
+                if (most - least >= 40) many++;
+            }
+            return 400.0 * many / picture.Length;
+        }
+
+        /// <summary>
+        /// Percent of the pixels that are 80 and more lighter (or darker)
+        /// than the ground around them, and not so in `away`: a letter's
+        /// strokes, also in a film with half the screen's pixels.
+        /// </summary>
+        public static double Strokes(byte[] picture, byte[] away, bool lightInk)
+        {
+            int[] ground = Ground(picture);
+            int middle = (ground[0] + ground[1] + ground[2]) / 3, many = 0;
+            for (int n = 0; n < picture.Length; n += 4)
+            {
+                int now = (picture[n] + picture[n + 1] + picture[n + 2]) / 3, was = (away[n] + away[n + 1] + away[n + 2]) / 3;
+                int off = lightInk ? now - middle : middle - now, more = lightInk ? now - was : was - now;
+                if (off >= 80 && more >= 40) many++;
+            }
+            return 400.0 * many / picture.Length;
+        }
+
         static double To(double a, double b)
         {
             a = Math.Abs(a);
