@@ -113,6 +113,8 @@ param(
     [switch]$FrostWords,
     # The small words on Auto over three plain greys, at four places (KD-510).
     [switch]$GreyWords,
+    # The same over Kaleo's own pictures, where lane 4 reckons them worst.
+    [switch]$OwnWords,
     [switch]$NameRoom,
     [switch]$NameGrid,
     # #548, widgets over icons without boxes: the field you type in, a song
@@ -7172,10 +7174,10 @@ function Test-MoreTexts {
 # the screen's pixels. So every text of the widgets is drawn at four places, a
 # quarter of a pixel apart, and the middle of the four counts (KD Tester,
 # 2026-12-27): under 4.3 is red, 4.3 and 4.4 are a named exception.
-function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Lowest = 4.3, [string]$Sizes = 'S,M,L') {
+function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style = 'clear', [string]$Paper = '', [double]$Lowest = 4.3, [string]$Sizes = 'S,M,L', [scriptblock]$Draw) {
     $script:collect = [Collections.Generic.List[object]]::new()
     try {
-        foreach ($at in 0..3) { $script:shift = $at; Test-WidgetSizes $Tones $Style $Paper $Sizes }
+        foreach ($at in 0..3) { $script:shift = $at; if ($Draw) { & $Draw } else { Test-WidgetSizes $Tones $Style $Paper $Sizes } }
         $all = foreach ($one in $script:collect) {
             if ($one.Of -notmatch '^(.*)-at-(\d), (\w+)$') { continue }
             $page, $at, $kind = $Matches[1], [int]$Matches[2], $Matches[3]
@@ -7198,11 +7200,14 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
         }
         # Not $Named for the limit: PowerShell knows no case, and this count put it to 0.
         $words = 0; $named = 0; $faint = 0; $few = 0
+        $ratios = [Collections.Generic.List[double]]::new()
         foreach ($group in $all | Group-Object Key) {
             $words++
             $its = @($group.Group | Sort-Object { $_.Read.Contrast })
             $first = $its[0]
             $limit = $first.Read.Limit
+            # How far a small word stays behind its own colour (KD-510).
+            if ($its.Count -eq 4 -and $limit -eq 4.5 -and $first.Read.Own -lt 8) { $ratios.Add((($its[1].Read.Contrast + $its[2].Read.Contrast) / 2) / ($its | ForEach-Object { $_.Read.Own } | Measure-Object -Average).Average) }
             if ($first.Read.Contrast -ge $limit) { continue }
             $figures = ($group.Group | Sort-Object At | ForEach-Object { $_.Read.Contrast }) -join ', '
             $said = "WORD $($first.Page), $($first.Kind), '$($first.Read.Name.Substring(0, [Math]::Min(28, $first.Read.Name.Length)))': $figures at $($its.Count) places, $(($group.Group | ForEach-Object { $_.Read.Own } | Measure-Object -Average).Average.ToString('0.0')) by its own colour"
@@ -7215,6 +7220,10 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
             if ($middle -ge $limit) { Write-Host "  $said; the middle is $middle and reads" }
             elseif ($limit -eq 4.5 -and $middle -ge $Lowest) { $named++; Write-Host "  $said; the middle is $middle (KD-582, named exception)" }
             else { $faint++; Write-Wrong "$said; the middle is $middle (limit $limit, KD-582)" }
+        }
+        if ($ratios.Count) {
+            $sorted = @($ratios | Sort-Object)
+            Write-Host ("  RATIO of the middle to a word's own colour, {0} small words: a tenth under {1:0.00}, half under {2:0.00}, a tenth over {3:0.00}" -f $sorted.Count, $sorted[[int][Math]::Floor($sorted.Count / 10)], $sorted[[int][Math]::Floor($sorted.Count / 2)], $sorted[[int][Math]::Floor($sorted.Count * 0.9)])
         }
         Write-Host "WORDS AT FOUR PLACES: $words texts; faint $faint, named exceptions $named, under their limit once and not drawn four times $few."
     } finally { $script:collect = $null; $script:shift = 0 }
@@ -7232,6 +7241,48 @@ function Test-GreyWords {
         Write-Host "  GREY WORDS over $paper"
         Test-WordsFourTimes 'auto' 'clear' $paper 4.3 'S,M'
     }
+}
+# KD-510: the widgets that lie worst on Kaleo's own pictures by lane 4's
+# reckoning, on Auto and Clear, each word at four places. Picture, kind, size
+# and place in Kaleo's own units on 1536 x 864.
+$WallWords = @(
+)
+function Test-WallWords {
+    $title = 'Kaleo Dock widgets'
+    foreach ($group in $WallWords | Group-Object { $_[0] }) {
+        $scene = $group.Name
+        $file = if ($scene -match '[\\]') { Join-Path $env:SystemRoot $scene } else { Copy-Wallpaper $scene "own-words-$scene" }
+        $short = "wall-words-$(($scene -split '[\\]')[-1] -replace '[^\w]', '')"
+        Test-WordsFourTimes -Draw {
+            $script:state = $short
+            $name = "$short-at-$script:shift"
+            Write-Host "::group::$name"
+            try {
+                [KaleoCi.Walls]::Set($file, 4)
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $false
+                Set-StartSettings 'auto'
+                $n = 0
+                Set-Widgets @($group.Group | ForEach-Object { $n++; [pscustomobject]@{ id = $n; kind = $_[1]; size = $_[2]; x = $_[3] + $script:shift; y = $_[4] } })
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                do { Start-Sleep -Milliseconds 800; $faces = @(Get-Faces $title) } while ($faces.Count -lt 2 * $n -and $watch.Elapsed.TotalSeconds -lt 20)
+                Save-Picture $name
+                Save-Without "$name-without" @($title)
+                foreach ($item in (Read-Settings).widgets.items) {
+                    $dip = $WidgetDips[$item.size]
+                    $left = $item.x * $script:scale; $top = $item.y * $script:scale
+                    $its = @($faces | Where-Object { $_.Left -ge $left - 2 -and $_.Top -ge $top - 2 -and $_.Right -le $left + $dip[0] * $script:scale + 2 -and $_.Bottom -le $top + $dip[1] * $script:scale + 2 })
+                    if (-not $its.Count) { Write-NotJudged "$name, $($item.kind) $($item.size) at $($item.x),$($item.y): it tells Windows of no text (KD-510)"; continue }
+                    Write-Faces "$name, $($item.kind)" $its $name "$name-without" -NoVerdict
+                }
+            } catch { Write-NotJudged "${name}: $_ (KD-510)" }
+            finally { Reset-Dock; Write-Host '::endgroup::' }
+        }
+    }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
 }
 function Test-FrostWords {
     $title = 'Kaleo Dock widgets'
@@ -8818,6 +8869,8 @@ try {
         Test-WidgetIcons 'dark' 'M' 'names-explorer-anew'
     } elseif ($GreyWords) {
         Test-GreyWords
+    } elseif ($OwnWords) {
+        Test-WallWords
     } elseif ($FrostWords) {
         Test-FrostWords
     } elseif ($WordPlaces) {
