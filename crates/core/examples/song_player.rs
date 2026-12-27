@@ -10,6 +10,7 @@
 //! ```text
 //! open            the window and its session, playing
 //! close           both gone
+//! anew            a new window and session, and only then the old ones gone
 //! song N          song N, with its own cover
 //! logo N          song N, with the player's logo as the cover
 //! cover           the cover of the song that is on
@@ -186,6 +187,11 @@ mod player {
             match (words.first().copied().unwrap_or_default(), number(1)) {
                 ("open", _) => self.open()?,
                 ("close", _) => self.close(),
+                ("anew", _) => {
+                    let new = self.made()?;
+                    self.close();
+                    self.session = Some(new);
+                }
                 ("song", Some(song)) => return self.publish(song, false),
                 ("logo", Some(song)) => return self.publish(song, true),
                 ("cover", _) => {
@@ -273,6 +279,11 @@ mod player {
 
         fn open(&mut self) -> Result<()> {
             self.close();
+            self.session = Some(self.made()?);
+            Ok(())
+        }
+
+        fn made(&self) -> Result<Session> {
             // SAFETY: plain call; the module lives as long as the process.
             let module = unsafe { GetModuleHandleW(None) }?;
             // SAFETY: the class is registered; no pointers beyond static strings.
@@ -313,12 +324,11 @@ mod player {
                 },
             ))?;
             controls.SetPlaybackStatus(MediaPlaybackStatus::Playing)?;
-            self.session = Some(Session {
+            Ok(Session {
                 hwnd,
                 controls,
                 token,
-            });
-            Ok(())
+            })
         }
 
         fn close(&mut self) {
