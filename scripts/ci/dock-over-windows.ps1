@@ -998,10 +998,15 @@ try {
         # The other tone than the wallpaper's, picked by hand.
         Start-Neighbours
         try {
-            foreach ($picked in @{ On = 'flat-light'; Tone = 'Dark' }, @{ On = 'flat-dark'; Tone = 'Light' }) {
-                Set-Wallpaper $wallpapers[$picked.On]
+            $middle = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+            $half = New-HalfWallpaper $middle '#1B2338' '#DCE4E6' 'picked-half'
+            foreach ($picked in @(
+                    @{ Case = 'patch-picked-dark'; On = $wallpapers['flat-light']; Tone = 'Dark'; Half = $false }
+                    @{ Case = 'patch-picked-light'; On = $wallpapers['flat-dark']; Tone = 'Light'; Half = $false }
+                    @{ Case = 'patch-picked-dark-half'; On = $half; Tone = 'Dark'; Half = $true })) {
+                Set-Wallpaper $picked.On
                 $run = Start-Styled 'clear' 'always' -Tone $picked.Tone.ToLowerInvariant()
-                Test-PickedTone "patch-picked-$($picked.Tone.ToLowerInvariant())" $picked.Tone
+                Test-PickedTone $picked.Case $picked.Tone -Half:$picked.Half
                 Stop-Dock $dock $run.Process
                 $run = $null
             }

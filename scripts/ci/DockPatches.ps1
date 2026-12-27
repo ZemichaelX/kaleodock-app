@@ -22,8 +22,9 @@
 #   with the name and none stays behind;
 # - Light picked by hand on the dark wallpaper and Dark on the light one,
 #   with a name under the clock (KD-484): search, the arrow for hidden icons
-#   and the input language have no patch and read by their shade. With one
-#   name under the bar the shade was off for all of them.
+#   and the input language read on the bare glass, each by a patch that is
+#   only as strong as it takes. On a wallpaper that is dark under search and
+#   light under the clock, Dark leaves search without one.
 #
 # Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
 # search sign 3:1) against the lightest and the darkest there is around it,
@@ -607,9 +608,11 @@ function Stop-Neighbours {
     $script:neighbours = $null
 }
 
-# KD-484: a tone picked by hand against the wallpaper. What lies on bare
-# glass reads by its shade, with no patch, also while the clock has one.
-function Test-PickedTone([string]$Case, [string]$Tone) {
+# KD-484: a tone picked by hand against the wallpaper. What is too faint on
+# the bare glass has a patch of its own, as strong as it takes and no more;
+# with -Half search is on the part of the wallpaper that goes with the tone,
+# reads there and has none.
+function Test-PickedTone([string]$Case, [string]$Tone, [switch]$Half) {
     Write-Host "== $Case"
     try {
         Find-ClockHere
@@ -622,7 +625,22 @@ function Test-PickedTone([string]$Case, [string]$Tone) {
             if ($name) { Set-Icons $x $y } else { Set-Icons }
             Show-DockHere
             Save-Band $when
-            Test-ClockAlone $when (Get-Patches) $name
+            # Start, search, ..., the clock.
+            $patches = @(Get-Patches)
+            $said = Format-Patches $patches
+            if ($patches.Count -lt 3) {
+                Assert $false "$when`: every text that is too faint has a patch ($said)"
+            } else {
+                $rest = @($patches[1..($patches.Count - 2)])
+                if ($Half) {
+                    Assert ($patches[1] -eq 0) "$when`: search reads there and has no patch ($said)"
+                } else {
+                    Assert (@($rest | Where-Object { $_ -lt 1 -or $_ -gt 60 }).Count -eq 0) "$when`: each text has a patch and none a thick one, 1 to 60 percent ($said)"
+                }
+                $last = $patches[$patches.Count - 1]
+                if ($name) { Assert ($last -eq 100) "$when`: the clock has a whole one, over the name ($said)" }
+                else { Assert ($last -ge 1 -and $last -le 60) "$when`: the clock has one, 1 to 60 percent ($said)" }
+            }
             foreach ($sign in @(
                     @{ What = 'the search sign'; Name = '^Search$'; Needs = 3 }
                     @{ What = 'the arrow'; Name = '^Show hidden icons$'; Needs = 3 }
@@ -635,9 +653,10 @@ function Test-PickedTone([string]$Case, [string]$Tone) {
                 $bitmap.Dispose()
                 Assert ($is -ge $sign.Needs) "$when, $Tone, $($sign.What) with nothing behind it: $is to 1 ($($sign.Needs) or more; $close right at its strokes)"
             }
+            $now = Read-Text (Get-Clock) $Tone
+            Assert ($now.Text -ge 4.5) "$when, $Tone, the clock: $($now.Text) to 1 (4.5 or more)"
+            if ($name) { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
         }
-        $now = Read-Text (Get-Clock) $Tone
-        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, $Tone, the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     }
