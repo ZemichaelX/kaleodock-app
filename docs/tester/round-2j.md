@@ -2753,3 +2753,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - To watch: the Island measures its lines at each draw while icons lie behind; lane 4 gives a figure.
 
 **The live site as a picture after all:** Vercel lets my browser through now, no file refused. Home at 1440 and 390 and Privacy at 1440 looked at, right, date 27 December 2026. The Site Builder had no refusal either (106 files), so it was my machine's address or many pages in a row. Only Vercel's own firewall page could say whether a visitor ever met it.
+
+**19:25: the core chat saw site #56 live in a normal browser, all right. KD-467 is closed.** Nothing is changed on Vercel's protection.
+
+**19:28: site [#57](https://github.com/ZemichaelX/kaleodock-site/pull/57) 94bcbe9a (KD-503, KD-505) read, right as read,** built and tried here; its checks still run. The owner's own yes is asked for once it is green.
+- **KD-578, new (S4, Site Builder, after launch, doesn't hold #57):** in Seven moods, a Scene and straight back within about 0.8 s: the picture left stays whole for 0.6 s while dock, Island and widgets already have the other Scene's colours, so the dock's texts can hardly be read for 0.55 to 0.65 s. 10 of 12 tries at 1440 on #57 (the two at 80 ms only half faded), 4 of 4 on the live site: it was there before. Cause as read: the wallpaper that comes back lies under the one that leaves, and that one starts to fade 0.6 s late.
