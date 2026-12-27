@@ -1207,7 +1207,7 @@ function Write-Reach([string]$Name, [long]$Since) {
     $said = [regex]::Matches((Read-LogSince $Since), "glass: behind the dock's texts.*?\bup=(\d+) down=(\d+)") | Select-Object -Last 1
     Write-Host "  REACH ${Name}: $(if ($said) { "$($said.Groups[1].Value) patches reach up and $($said.Groups[2].Value) down" } else { 'the log does not say' }) (KD-518, not judged)"
 }
-# KD-554: a widget's panel has as much space right of its texts as left. The
+# KD-554: a widget's panel has 8 DIP or more right of its texts. The
 # panel is found by its rims left and right of a text that stands at its left
 # side; the spaces are those of the ink between them, for Windows calls one
 # text a text and the next a button, whose box is larger than its words.
@@ -1232,18 +1232,32 @@ function Test-PanelSpaces([string]$Name, $Faces = $null) {
         }
         $said = @()
         $tight = @()
+        $untold = 0
         foreach ($panel in $panels.Values) {
-            $ends = [KaleoCi.Bars]::InkEnds($whole, $wide, $panel.Left + 4, $panel.Right - 2, $panel.Top, $panel.Bottom, $Name -match '-dark-')
-            if ($ends[0] -lt 0) { continue }
-            $here = $ends[0] - $panel.Left
-            $there = $panel.Right - $ends[1]
+            # Past a tile with no rim, or over a bright edge of the wallpaper,
+            # it can't be told where the panel ends.
+            if (-not [KaleoCi.Bars]::OneGround($whole, $wide, $panel.Left + 4, $panel.Right - 4, $panel.Top - 2, $panel.Top + 1)) { $untold++; continue }
+            # The ink of the texts and buttons in it, each in its own place.
+            $first = $panel.Right
+            $last = $panel.Left
+            foreach ($one in $all | Where-Object { $_.Top -lt $panel.Bottom -and $_.Bottom -gt $panel.Top -and $_.Right -gt $panel.Left + 4 -and $_.Left -lt $panel.Right - 2 }) {
+                $ends = [KaleoCi.Bars]::InkEnds($whole, $wide, [Math]::Max($one.Left, $panel.Left + 4), [Math]::Min($one.Right, $panel.Right - 2), $one.Top, $one.Bottom, $Name -match '-dark-')
+                if ($ends[0] -lt 0) { continue }
+                $first = [Math]::Min($first, $ends[0])
+                $last = [Math]::Max($last, $ends[1])
+            }
+            if ($last -le $first) { continue }
+            $here = $first - $panel.Left
+            $there = $panel.Right - $last
             $line = "'$($panel.Name)' $here px left, $there px right"
             $said += $line
-            if ($there -lt $here - 4) { $tight += $line }
+            # A sound one has 12 to 14 pixels there at 125%, the narrow ones 3 to 8.
+            if ($there -lt 8 * $script:scale) { $tight += $line }
         }
         if (-not $said.Count) { Write-NotJudged "SPACES ${Name}: no panel was found round a widget's text (KD-554)" }
-        elseif ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel is too narrow for its texts: $($tight -join '; ') (at most 4 px less on the right, KD-554)" }
+        elseif ($tight.Count) { Write-Wrong "SPACES ${Name}: a widget's panel is too narrow for its texts: $($tight -join '; ') (at least $([int](8 * $script:scale)) px on the right, KD-554)" }
         else { Write-Host "  SPACES ${Name}: $($said -join '; ')" }
+        if ($untold) { Write-Host "    $untold more whose right end can't be told from the picture" }
     } catch { Write-NotJudged "SPACES ${Name}: $_ (KD-554)" }
 }
 function Test-SameBar([string]$State) {

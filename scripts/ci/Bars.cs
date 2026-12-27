@@ -481,6 +481,31 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// Whether a strip with no ink in it is one ground from end to end: no
+        /// three columns side by side off its middle by more than 24. Between
+        /// two tiles lies a gap, so what goes on past one is no panel.
+        /// </summary>
+        public static bool OneGround(byte[] picture, int width, int left, int right, int top, int bottom)
+        {
+            var columns = new int[right - left];
+            for (int x = left; x < right; x++)
+            {
+                int sum = 0;
+                for (int y = top; y < bottom; y++) sum += Grey(picture, y * width + x);
+                columns[x - left] = sum / (bottom - top);
+            }
+            var sorted = (int[])columns.Clone();
+            Array.Sort(sorted);
+            int middle = sorted[sorted.Length / 2], off = 0;
+            foreach (int one in columns)
+            {
+                off = Math.Abs(one - middle) > 24 ? off + 1 : 0;
+                if (off >= 3) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// The first and the last column between two rims in which ink stands,
         /// in the rows from top to bottom: 50 darker than the middle of the
         /// place, or lighter for a light ink. -1 and -1 without any.
