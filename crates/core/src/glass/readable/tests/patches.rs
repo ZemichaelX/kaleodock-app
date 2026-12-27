@@ -497,9 +497,8 @@ fn on_bare_glass_a_text_has_one_where_the_picked_tone_leaves_it_too_faint() {
             assert_eq!(patch.is_none(), reads, "{tone:?} on {paper:?}, text {nth}");
         }
         if !reads {
-            let [search, song, sound, clock] = strengths(&patches)[..] else {
-                panic!("four texts");
-            };
+            let strong = strengths(&patches);
+            let (search, song, sound, clock) = (strong[0], strong[1], strong[2], strong[3]);
             // A sign needs less than a text, a widget's tile has some glass
             // of its own, and none of them needs a thick one.
             assert!(search == sound && search < song && song < clock && clock < 60);
@@ -531,7 +530,6 @@ fn what_is_right_behind_is_enough_and_no_more_than_that() {
     let glass = GlassSettings {
         style: GlassStyle::Clear,
         tone: ToneChoice::Dark,
-        ..GlassSettings::default()
     };
     let look = TextLook {
         tone: Tone::Dark,
