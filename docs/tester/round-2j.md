@@ -2385,3 +2385,11 @@ The Windows jobs go on.
 - **KD-553:** the dock, the panels, menus, tooltips, previews and Alt+Tab ask for what they show once they listen. Lane 2 guesses that this was KD-551's cause too; not shown.
 - **What it could make worse:** a dock that comes later at a slow start, and panels that ask a moment later. Lane 3 measures both on the 18:00 build.
 - The stronger panels for links in a light popup are out again, so Auto's glass stays as it is. The tray letter is lane 2's.
+
+**13:39: more from Windows on 8f734e87 (lane 3's runs; the two pictures in question opened by me).** The 18:00 build's head is now 59584e97, checked: ae5e500f plus #528 and nothing else.
+- **KD-551:** 50 of 50 presses opened their panel (52093613805). Seen once in 4 start checks, never again; it stays open and is repeated on the 18:00 build.
+- **KD-545, the ring's running arc:** 11.6 in Dark, 4.7 in Light (limit 3). Right on test Windows.
+- **KD-555, new (S3, launch, lane 2): the letter of a tray icon without a picture, over a window full of words.** Its patch is hardly larger than the letter, so words run right up to it: up to 2.19 to 1 behind it in Dark and 1.41 in Light, where 1.3 is the limit. This now holds the 4.4 in Dark over a light window as well. Run 52094258497.
+- **KD-556, new (S4, lane 2): a faint turquoise smudge beside the date** as a light window comes over a dark one, gone within 5 s. 1 picture of 32.
+- **KD-524 again:** every other text on Never reads; 4 cells over Settings NOT JUDGED (Settings stood in the other theme).
+- **Auto's glass, today's figures are written down** (52095013519, 34 cells). The check may judge the 18:00 build only once it has been red on a build with thicker glass.
