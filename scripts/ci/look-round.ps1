@@ -4743,7 +4743,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at."
+    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
 }
 # Kaleo's settings with these widgets on the desktop, and nothing in the dock.
 # KD-576: every widget in S, M and L with an icon just left of it, whose cell
