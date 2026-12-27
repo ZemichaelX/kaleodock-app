@@ -19,6 +19,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use super::made::Made;
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
@@ -782,6 +783,12 @@ impl Ground {
         Some(cells.map(Linear::from_rgb).collect())
     }
 
+    /// Whether there is something to read in it: a window's words, an icon's
+    /// name.
+    pub(super) fn has_words(&self) -> bool {
+        self.stands_out(self.monitor) >= WORDS
+    }
+
     /// How many of its looks in `area` stand out from what is around them
     /// ([`WORD_CONTRAST`]): what words, an icon's name or any other fine,
     /// strong detail are made of. A flat place has none, and a soft picture
@@ -1006,6 +1013,16 @@ pub enum Behind {
 }
 
 impl Behind {
+    /// The window that is behind the dock, as far as it was read or named.
+    #[must_use]
+    pub const fn under(&self) -> Option<Under> {
+        match self {
+            Self::Wallpaper => None,
+            Self::Seen(_, under) => *under,
+            Self::Unread(under) => Some(*under),
+        }
+    }
+
     /// What the dock is read on once Windows says something changed behind
     /// it while it shows, with `now` under its place. The same window in the
     /// same place: nothing new, what was read still holds. Another window:
@@ -1169,6 +1186,19 @@ impl Desk {
             tone: look.tone,
             guard: Some(look.guard.map_or(hides, |guard| guard.max(hides))),
         }
+    }
+
+    /// What the dock's glass is made of in `look`, as its page draws it, if
+    /// what is behind it shows through ([`super::beside`]).
+    #[must_use]
+    pub fn dock_made(&self, look: TextLook, pictured: bool) -> Option<Made> {
+        self.shows_through(pictured).then(|| {
+            let fill = match look.guard {
+                Some(guard) => guard_at(look.tone, guard),
+                None => fill_of(self.glass.style.fills(), look.tone),
+            };
+            Made::new(self.glass.style, look.tone, self.scene, fill)
+        })
     }
 
     /// The glass `surface` has in `tone` over what can't be read at all, in

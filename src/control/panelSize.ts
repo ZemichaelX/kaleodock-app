@@ -71,13 +71,16 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
   const tall = panel?.frame?.height;
   const dark = panel?.look.dark;
   const guard = panel?.look.guard;
+  const help = panel?.look.help;
   const drawnIn = useRef<GlassLook>({ dark: false, guard: 0 });
   const relooked = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     if (dark === undefined || guard === undefined) return;
-    drawnIn.current = { dark, guard };
+    // The whole look it was given, help too: the core shows the panel only
+    // once it is drawn in its own look.
+    drawnIn.current = help === undefined ? { dark, guard } : { dark, guard, help };
     relooked.current?.();
-  }, [dark, guard]);
+  }, [dark, guard, help]);
   useEffect(() => {
     const element = root.current;
     if (seq === undefined || !ready || !element) return;
@@ -95,7 +98,7 @@ export function useReportSize(core: Pick<PanelCore, "panelDrawn">, panel: Sized 
     const tell = () => {
       const size = sizeOf(element);
       const look = drawnIn.current;
-      const sameLook = look.dark === toldIn?.dark && look.guard === toldIn.guard;
+      const sameLook = look.dark === toldIn?.dark && look.guard === toldIn.guard && look.help === toldIn.help;
       if (glide || size.height === 0) return;
       if (sameLook && size.width === told?.width && size.height === told.height) return;
       told = size;

@@ -256,6 +256,64 @@ function Get-LoggedLook {
     return [pscustomobject]@{ Tone = $last.Groups[1].Value; Guard = $last.Groups[3].Value }
 }
 
+# KD-470: the dock shows over the bare desktop, the pointer on one of its
+# icons, and a window of the other tone comes behind it. The dock takes the
+# look it would come in with there, in one change, without going away; and
+# the desktop's again when the window goes. It kept the desktop's tone and
+# took 72 % more glass, a milky bar over a black window.
+function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]$Tone) {
+    Write-Host "== $Case"
+    $width = [KaleoCi.Native]::GetSystemMetrics(0)
+    $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $before = if ($Tone -eq 'Dark') { 'Light' } else { 'Dark' }
+    $wait = {
+        param($is)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (& $is (Get-LoggedLook)) -and $clock.ElapsedMilliseconds -lt 6000) { Start-Sleep -Milliseconds 50 }
+        # Past the second read, for a window that draws late.
+        Start-Sleep -Milliseconds 2000
+        Get-LoggedLook
+    }
+    $said = { param($look) "logged last: $($look.Tone), guard '$($look.Guard)'" }
+    $window = $null
+    $wasLookAt = $script:lookAt
+    try {
+        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        Wait-Until -TimeoutMs 8000 -What 'the dock at rest over the desktop' -Condition { Test-DockAtRest } | Out-Null
+        $glass = Get-DockGlassRect
+        if ($null -eq $glass) { throw 'the glass was not found' }
+        # On the third icon: it is magnified, and its name is up.
+        Send-PointerTo ($glass.Left + 133) ([int](($glass.Top + $glass.Bottom) / 2))
+        Start-Sleep -Milliseconds 700
+        Save-Band "$Case-a-desktop"
+        $script:lookAt = Get-LogLength
+        $window = Open-ColourWindow $Colour $Ink
+        $look = & $wait { param($look) $look.Tone -eq $Tone }
+        Save-Band "$Case-b-window"
+        Assert (Test-DockAtRest) "$Case`: the dock is still there"
+        if ($Ink) {
+            Assert ($look.Tone -eq $Tone -and $look.Guard -ne '' -and [int]$look.Guard -ge 55) "$Case`: the window came and the dock is $Tone, with glass over its words ($(& $said $look))"
+        } else {
+            Assert ($look.Tone -eq $Tone -and $look.Guard -eq '') "$Case`: the window came and the dock is $Tone, as clear as before ($(& $said $look))"
+        }
+        $changes = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=[^\n]*")
+        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^.*tone: (\w+), guard: ([^,}]+).*$', '$1 $2' }) -join ', '))"
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
+        $script:lookAt = Get-LogLength
+        $window | Stop-Process -Force
+        $look = & $wait { param($look) $look.Tone -eq $before }
+        Save-Band "$Case-c-desktop-again"
+        Assert ($look.Tone -eq $before -and ($look.Guard -eq '' -or [int]$look.Guard -le 30)) "$Case`: the window went and the dock is $before again, as on the desktop ($(& $said $look))"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        Send-PointerTo 100 60
+        if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1200
+    }
+}
+
 # What is behind the dock in one case, and what the dock has to be there.
 # $Colour '' is the bare desktop. $Tone: the tone that reads there. $Words:
 # 'yes' (something to read behind: glass), 'no' (flat: none for that),
@@ -543,6 +601,19 @@ try {
     }
     Stop-Dock $dock $run.Process
     $run = $null
+    # A window that comes behind a dock that shows, in each tone.
+    $run = Start-Styled 'clear' 'always'
+    Test-ComesBehind 'comes-dark-flat' $dark '' 'Dark'
+    Test-ComesBehind 'comes-dark-words' $dark $darkInk 'Dark'
+    Stop-Dock $dock $run.Process
+    $run = $null
+    Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+    $run = Start-Styled 'clear' 'always'
+    Test-ComesBehind 'comes-light-flat' $light '' 'Light'
+    Test-ComesBehind 'comes-light-words' $light $lightInk 'Light'
+    Stop-Dock $dock $run.Process
+    $run = $null
+    Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # The solid dock, as it is on a PC without a graphics card or with
     # transparency effects off.
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue

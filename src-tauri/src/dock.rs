@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
+use kaleo_core::glass::beside::Shown;
+use kaleo_core::glass::made::Made;
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::on_top::{Dock, Mend, OnTop};
 use kaleo_core::recycle::Change;
@@ -592,6 +594,15 @@ pub fn pages_reloading() {
         dock.reloading = true;
         dock.show_shadow();
     });
+}
+
+/// The dock as it stands on the screen, its glass as `made`: what a
+/// read of the window behind it leaves out (`crate::dock_behind`). `None`
+/// while it moves or carries something. Main thread only.
+pub fn shown(made: Made) -> Option<(Shown, Rect)> {
+    let mut shown = None;
+    with_dock(|dock| shown = dock.shown(made));
+    shown
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -2219,6 +2230,27 @@ impl DockController {
             over_dock,
             held: hold.is_some(),
         });
+    }
+
+    fn shown(&self, made: Made) -> Option<(Shown, Rect)> {
+        let placed = self.placed?;
+        let still = matches!(self.slide, Slide::Still) && !self.autohide.hidden();
+        if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
+            return None;
+        }
+        let window = self.window_for(&placed);
+        let raised = self.raised.icons.iter();
+        let shown = Shown {
+            glass: placed.glass,
+            edge: self.edge,
+            scale: placed.scale,
+            made,
+            raised: raised
+                .map(|icon| icon.offset(window.left, window.top))
+                .collect(),
+            open: self.hold().is_some(),
+        };
+        Some((shown, placed.monitor))
     }
 
     /// What keeps the dock on screen now, if anything: something opened

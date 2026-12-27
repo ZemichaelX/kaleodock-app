@@ -103,7 +103,7 @@ if (-not $dock) {
 }
 
 $library = 'Search widgets'
-$general = 'How Kaleo Dock starts and quits.'
+$general = 'How Kaleo Dock starts and quits, and the calendar it reads.'
 $scenes = 'Focus options'
 foreach ($case in @(
         @{ Entry = 'Widgets'; Page = $library; Then = 'Settings' },

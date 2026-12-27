@@ -10,8 +10,11 @@
 //! wallpaper, so a still picture of it, already blurred, looks the same as a
 //! live blur and costs nothing while idle.
 
+pub mod beside;
 pub mod black;
 pub mod blur;
+pub mod comes;
+pub mod made;
 pub mod names;
 mod readable;
 #[rustfmt::skip] // As scripts/readable.mjs writes it.
