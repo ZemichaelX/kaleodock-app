@@ -1936,3 +1936,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 | Its own dark wallpaper | 17 | 14 | 16 | 18 | 17 |
 | Light wallpaper, names behind | 6.3 | 5.7 | 4.3 | 3.5 | 3.4 |
 | Light wallpaper, no icons | 3.0 | 2.6 | 4.3 | 3.4 | 3.3 |
+
+**08:47: lane 2's answer on KD-517, and its checks (922ede1a, scripts only), read. Both right by the code.**
+- **KD-517:** the core forgets the name it took away and keeps nothing that could hold the next one back; the page starts a new 0.4 s rest on every arrival. So a buyer shouldn't lose the names. Still NOT JUDGED until Windows has shown it: next icon, back to the first, out and in again, each within 0.9 s and with a picture of the whole name. On the same icon the name comes back only after leaving it, as meant.
+- **KD-484:** two more cases at 1920x1080, Dark on light and Light on dark, that measure search, arrow, language, network, weekday, date, time and bell each for itself. The sound sign needs a real PC, the test machines have no sound.
+- **Correction:** the date does show at 1024 wide when few apps run. It was missing in B's pictures, not always.
