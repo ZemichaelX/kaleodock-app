@@ -3258,3 +3258,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **01:52: site pull request 58 has a real red, no word for it yet.** Its re-run of the ink-order job set every case up; one is red: 1440 wide, Light, Seven moods, Focus to Game: the dock wears light text for three frames while Game's dark wallpaper comes in, and had read dark on Focus before the press. The text stays at 5.37 or more, so it's the order that is wrong, not the reading. Seen in 2 of 3 runs with this pull request's changes, in none before (the Site Builder's count). The other 56 checks are green. The Site Builder looks for the cause; nothing is pushed or merged until I've read it.
 - KD-510: the check on the morning build at 125 percent (52183716269) and the count over Windows' own wallpapers and colours (52183718680) run, stopped at 03:15 at the latest.
+
+**01:56: every panel, menu, the previews and the Island read on the morning build** (panel-texts, run 52182614830: 11 surfaces over five backgrounds in Auto, Dark and Light, Clear, 340 pictures; log and a sheet of 44 pictures read by me, menu, language panel, previews and notifications at full size). None red, none NOT JUDGED.
+- Lowest: menu 4.6, language 4.7, previews 4.7, notifications 4.7, search 4.8, Island open 4.9 and hovered 5.1, clock 5.3, hidden icons 5.4, Control Center 6.7. Edit dock's switched-off Undo 3.3 (limit 3).
+- **KD-539 is right on test Windows** ('Language settings' and 'Notification settings' 4.7 and more, 4.3 before): neither needs an exception on this build.
+- By eye only: previews' titles over a window's words. Not shown here: the battery, the other three glasses.
