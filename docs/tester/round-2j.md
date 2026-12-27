@@ -2939,3 +2939,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Over icons as in the first round; 8 of 9 reds are the known ones (the open Island's own tiles, the check's own two on the closed pill, the track's help in Dark).
 - **KD-590, new (S4, after launch, lane 4):** after icons were moved while the Island is up, the song's track gets its soft patch over each icon's whole place, so in Light a pale puff sticks out up to about 20 px beside a document. Faint, 6 to 8 of 255; no word is touched. The first round had none in the same cell, as Kaleo wasn't told of the move there.
 - **The trial of the morning build:** 6f1cc97c with #551 merged, tree 6c97ec70 as I worked it out; run branch f4cc2c81, its ci.yml the one I read. #552's Checks are green (4,378 page tests).
+
+**22:23: the second build's second start check, on a fresh machine ([52157598161](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52157598161), job 161282784230), pictures opened: no launch red.**
+- **The 3.8 s did not come back.** Control Center 76 ms (358 the first time), Clock 73, Search 108, Notifications 78, Language 78, Hidden icons 44. I count that stall as the first machine's, as our own helper process hung there just as long; it stays watched as the second sighting of KD-388.
+- 5 of 5 starts answered for 60 s, none hung; 6 of 6 came in their own tone, texts 0 ms later; texts 14.7 to 1 or better over the dark window, 13.7 or better over the light one, right at the start. The widgets' first letters, not judged the first time, are judged now and right.
+- Reds, all with a name: Edit dock 252 ms (KD-565, ruled not to hold); a low dark window (KD-511), and with it 1 NOT JUDGED. The battery is NOT JUDGED as ever.
+- **New, small: one stall of 255 ms** (reported from 250) in start 4. Kaleo's own code was running, called by WebView; the Lead names it when a machine is free. It doesn't hold the build.
