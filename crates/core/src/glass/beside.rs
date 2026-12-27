@@ -459,14 +459,20 @@ impl Shown {
 }
 
 /// The ground of `rows` at each place along them, without what is written
-/// on it, from the colours up to `near` pixels away.
+/// on it, from the colours up to `near` pixels away. The next place has all
+/// but one column of these: that one goes and another comes (KD-522).
 fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
     let long = rows.first().map_or(0, Vec::len);
+    let column = |at: usize| rows.iter().filter_map(move |row| row.get(at).copied());
+    let mut around = Counts::default();
+    (0..near.min(long)).for_each(|at| around.add(column(at)));
     (0..long)
         .map(|at| {
-            let around = at.saturating_sub(near)..(at + near + 1).min(long);
-            let there = rows.iter().filter_map(|row| row.get(around.clone()));
-            plain(there.flatten().copied()).unwrap_or_default()
+            around.add(column(at + near));
+            if let Some(gone) = at.checked_sub(near + 1) {
+                around.take(column(gone));
+            }
+            around.plain().unwrap_or_default()
         })
         .collect()
 }
@@ -475,23 +481,88 @@ fn paper(rows: &[Vec<[u8; 3]>], near: usize) -> Vec<[u8; 3]> {
 /// middle one of the half that lies closest together. Where lines are dense
 /// the middle one of all is already the shade beside a letter.
 pub(super) fn plain(colours: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
-    let mut parts = [const { Vec::<u8>::new() }; 3];
-    for colour in colours {
-        for (part, value) in parts.iter_mut().zip(colour) {
-            part.push(value);
+    let mut counts = Counts::default();
+    counts.add(colours);
+    counts.plain()
+}
+
+/// How often each value of red, green and blue is there.
+struct Counts {
+    of: [[u32; 256]; 3],
+    many: u32,
+}
+
+impl Default for Counts {
+    fn default() -> Self {
+        Self {
+            of: [[0; 256]; 3],
+            many: 0,
         }
     }
-    let [red, green, blue] = parts.map(|mut part| {
-        part.sort_unstable();
-        let half = part.len().div_ceil(2).max(1);
-        let closest = part.windows(half).min_by_key(|some| {
-            some.last()
-                .zip(some.first())
-                .map(|(last, first)| last - first)
-        })?;
-        closest.get(closest.len() / 2).copied()
-    });
-    Some([red?, green?, blue?])
+}
+
+impl Counts {
+    fn add(&mut self, colours: impl Iterator<Item = [u8; 3]>) {
+        for colour in colours {
+            self.many += 1;
+            for (count, value) in self.of.iter_mut().zip(colour) {
+                count[usize::from(value)] += 1;
+            }
+        }
+    }
+
+    /// Some that were added before.
+    fn take(&mut self, colours: impl Iterator<Item = [u8; 3]>) {
+        for colour in colours {
+            self.many -= 1;
+            for (count, value) in self.of.iter_mut().zip(colour) {
+                count[usize::from(value)] -= 1;
+            }
+        }
+    }
+
+    /// See [`plain`].
+    fn plain(&self) -> Option<[u8; 3]> {
+        let half = self.many.div_ceil(2);
+        if half == 0 {
+            return None;
+        }
+        Some(self.of.each_ref().map(|count| closest(count, half)))
+    }
+}
+
+/// The middle one of those `half` values of `count` that lie closest
+/// together; of two such halves the lower one.
+fn closest(count: &[u32; 256], half: u32) -> u8 {
+    let mut best = (usize::MAX, 0);
+    // `inside` of them are from the value `low` up to before `high`.
+    let (mut high, mut inside) = (0, 0);
+    'halves: for (low, here) in count.iter().enumerate() {
+        while inside < half {
+            let Some(more) = count.get(high) else {
+                break 'halves;
+            };
+            inside += more;
+            high += 1;
+        }
+        if *here > 0 && high - low < best.0 {
+            best = (high - low, low);
+        }
+        inside -= here;
+    }
+    middle(count, best.1, half / 2)
+}
+
+/// The value `after` as many others, from `low` on.
+fn middle(count: &[u32; 256], low: usize, after: u32) -> u8 {
+    let mut left = after;
+    for (value, here) in count.iter().enumerate().skip(low) {
+        if left < *here {
+            return u8::try_from(value).unwrap_or(u8::MAX);
+        }
+        left -= here;
+    }
+    u8::MAX
 }
 
 /// Lays `words` over the middle of `rows`, from `along` on, as far as they
@@ -1012,6 +1083,52 @@ mod tests {
             (2, true) => [ink[0], ink[1], paper[2]],
             _ => paper,
         }
+    }
+
+    /// Counting gives what sorting gave, for each place, also at the ends
+    /// and where the glass is shorter than a stretch (KD-522).
+    #[test]
+    fn the_paper_counted_is_the_paper_sorted() {
+        let sorted = |mut part: Vec<u8>| {
+            part.sort_unstable();
+            let half = part.len().div_ceil(2);
+            let closest = part
+                .windows(half)
+                .min_by_key(|some| some[half - 1] - some[0]);
+            closest.map_or(0, |closest| closest[half / 2])
+        };
+        let mut seed = 520_u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % below
+        };
+        for (long, deep, near, values) in [
+            (400, 4, 15, 256),
+            (400, 4, 15, 3),
+            (300, 10, 31, 40),
+            (300, 1, 1, 256),
+            (20, 4, 15, 256),
+            (5, 4, 15, 2),
+            (1, 1, 15, 256),
+        ] {
+            let mut value =
+                || [(); 3].map(|()| u8::try_from(next(values) * 255 / (values - 1)).unwrap_or(0));
+            let rows: Vec<Vec<[u8; 3]>> = (0..deep)
+                .map(|_| (0..long).map(|_| value()).collect())
+                .collect();
+            let counted = paper(&rows, near);
+            assert_eq!(counted.len(), long);
+            for (at, counted) in counted.iter().enumerate() {
+                let around = at.saturating_sub(near)..(at + near + 1).min(long);
+                for part in 0..3 {
+                    let there = rows.iter().flat_map(|row| &row[around.clone()]);
+                    let there = there.map(|colour| colour[part]).collect();
+                    assert_eq!(counted[part], sorted(there), "{long} {near} {values}: {at}");
+                }
+            }
+        }
+        assert_eq!(plain(std::iter::empty()), None);
+        assert!(paper(&[], 15).is_empty());
     }
 
     /// KD-520: over a page of words, with the pointer on one of the first
