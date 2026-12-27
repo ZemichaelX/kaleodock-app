@@ -2271,7 +2271,24 @@ function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [st
     if (-not $OverWords) { return }
     $words = @($Texts | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Bytes $With $_.Part), (Get-Bytes $Without $_.Part)), 2) } } | Where-Object Stands -gt 0)
     if (-not $words.Count) { return }
-    $loud = @($words | Where-Object Stands -gt 1.3)
+    # Where a window ends within a sign's place the bar shows that edge, soft
+    # or not: that is no word (run 52094258497). Such a place has another
+    # ground along one of its four sides than in all.
+    $edges = @($Texts | Where-Object {
+            $p = $_.Part
+            $w = [int][Math]::Max(2, $p.Width / 8)
+            $h = [int][Math]::Max(2, $p.Height / 8)
+            $of = @(@(
+                    $p
+                    [Drawing.Rectangle]::new($p.Left, $p.Top, $p.Width, $h)
+                    [Drawing.Rectangle]::new($p.Left, $p.Bottom - $h, $p.Width, $h)
+                    [Drawing.Rectangle]::new($p.Left, $p.Top, $w, $p.Height)
+                    [Drawing.Rectangle]::new($p.Right - $w, $p.Top, $w, $p.Height)
+                ) | ForEach-Object { [KaleoCi.Bars]::Ground((Get-Bytes $Without $_))[1] })
+            @($of | Where-Object { [Math]::Abs($_ - $of[0]) -gt 60 }).Count -gt 0
+        } | ForEach-Object Name)
+    if ($edges.Count) { Write-Host "    a window's edge runs through the place of $($edges -join ', '): what stands out there is no word" }
+    $loud = @($words | Where-Object { $_.Stands -gt 1.3 -and $_.Name -notin $edges })
     $all = ($words | ForEach-Object { "$($_.Name) $($_.Stands)" }) -join ', '
     if ($loud.Count) { Write-Wrong "BEHIND ${Name}: the window's words stand out around $(($loud | ForEach-Object Name) -join ', '); $all to 1 (at most 1.3, $Number)" } else { Write-Host "  BEHIND ${Name}: $all to 1 (at most 1.3)" }
 }
@@ -4747,7 +4764,49 @@ function Get-Letters($Frames, [int]$Wide, $Before, $Cuts) {
     if ($first -lt 0) { "no letter in place of an app's icon ($($apps.Count) of $(@($Cuts).Count) apps have a colour to tell by)" }
     else { "letters in place of app icons from $first to $end ms, up to $most of $($apps.Count) that have a colour to tell by (KD-527)" }
 }
+# KD-525: since 3eb39575 the dock stays unseen until its look is known, a
+# second at most, and Windows' bar stands there until then. So between the two
+# there may be no picture without a bar, and no shadow of a dock that isn't
+# drawn yet. Told by every picture since the film began.
+function Write-Arrival([string]$Name, $Shots, [double]$First, $Before, $Last, [int]$Wide, [int]$Deep, $Glass, [int]$Top, $Sign, [int]$Own) {
+    $corner = @{ Left = 2; Right = [int]($Glass.Left / 2) - 3; Top = $Deep - 16; Bottom = $Deep - 4 }
+    $width = $Glass.Right - $Glass.Left
+    $above = @{ Left = [int](($Glass.Left + $width / 4) / 2); Right = [int](($Glass.Right - $width / 4) / 2); Top = [int](($Glass.Top - 10 * $script:scale - $Top) / 2); Bottom = [int](($Glass.Top - 3 * $script:scale - $Top) / 2) }
+    $bar = Get-Cut $Before $Wide $corner
+    $was = [KaleoCi.Bars]::Ground((Get-Cut $Before $Wide $above))[1]
+    $falls = $was - [KaleoCi.Bars]::Ground((Get-Cut $Last $Wide $above))[1]
+    $told = [KaleoCi.Bars]::Unlike($bar, (Get-Cut $Last $Wide $corner)) -ge 50
+    $new = @($Shots | Where-Object Pixels)
+    $none = 0
+    $empty = 0
+    $line = @()
+    for ($n = 0; $n -lt $new.Count; $n++) {
+        $ms = [int]($new[$n].At - $First)
+        $long = $(if ($n + 1 -lt $new.Count) { $new[$n + 1].At } else { $Shots[$Shots.Count - 1].At }) - $new[$n].At
+        $foot = Get-Cut $new[$n].Pixels $Wide $corner
+        $windows = Test-SameGround $foot $bar
+        # The dock is there by Start's sign, as in OWN TONE.
+        $ours = $ms -ge 0 -and [KaleoCi.Bars]::Unlike((Get-Cut $new[$n].Pixels $Wide $Sign), (Get-Cut $Before $Wide $Sign)) -ge 8
+        $shade = $falls -ge 4 -and $was - [KaleoCi.Bars]::Ground((Get-Cut $new[$n].Pixels $Wide $above))[1] -ge $falls / 2
+        if ($told -and -not $windows -and -not $ours) { $none += $long }
+        if ($shade -and -not $ours) { $empty += $long }
+        if ($ms -ge -1500 -and $ms -le 2000) { $line += "${ms}:$(if ($windows) { 'W' })$(if ($ours) { 'K' })$(if ($shade) { 'S' })" }
+    }
+    Write-Host "    by ms, W Windows' bar, K the dock, S a dock's shadow (it darkens by $falls of 255 here): $($line -join ' ')"
+    if (-not $told) { Write-NotJudged "NO BAR ${Name}: Windows' bar can't be told from what lies behind it (KD-525)" }
+    elseif ($none -gt 0) { Write-Wrong "NO BAR ${Name}: neither Windows' bar nor the dock for $([int]$none) ms (KD-525)" }
+    else { Write-Host "  NO BAR ${Name}: one of the two bars is there in every picture" }
+    if ($falls -lt 4) { Write-Host "    the dock's shadow can't be seen on this window" }
+    elseif ($empty -gt 0) { Write-Wrong "SHADOW ${Name}: a dock's shadow with no dock in it for $([int]$empty) ms (KD-525)" }
+    else { Write-Host "  SHADOW ${Name}: none before the dock" }
+    # Its page gives up after 1000 ms.
+    if ($Own -ge 950) { Write-Wrong "WAITS ${Name}: the dock's window was there for $Own ms before anything of it was drawn, the whole second (KD-525)" }
+}
+# When the dock was on screen in the same ten starts of 8f734e87
+# (52093596744), over the dark and over the light window, by ms.
+$DrawnBefore = @{ dark = 1304, 1391, 1312, 1286, 1282; light = 1355, 1382, 1308, 1384, 1266 }
 function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
+    $drawnAt = @{ dark = @(); light = @() }
     $right = 0
     $turns = @()
     $empty = @()
@@ -4869,6 +4928,7 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                         if (-not $not.Count) { $ready = $frame; break }
                         $said += "$($frame.Ms): not $($not -join ', ')"
                     }
+                    Write-Arrival $name $shots $first $before $last $wide $deep $glass $top $its $(if ($own) { $own.Ms } else { 1000 })
                     if (-not $own -or -not $ready) { Write-NotJudged "OWN TONE ${name}: $(if ($own) { "its texts never read in this film ($($said -join '; '))" } else { 'no pixel of its own was found' }) (KD-525)" }
                     else {
                         $line = "OWN TONE ${name}: first pixel of its own at $($own.Ms) ms, its texts read from $($ready.Ms) ms, $($ready.Ms - $own.Ms) ms later (at most 150, KD-525)$(if ($said.Count) { "; $($said -join '; ')" })"
@@ -4882,6 +4942,8 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
                     # wallpaper not read yet as the dock was drawn.
                     $log = Read-LogSince $script:startedAt
                     $drawn = $log.IndexOf('step="drawn_on_screen"')
+                    $mark = [regex]::Match($log, 'step="drawn_on_screen" at_ms=(\d+)')
+                    if ($mark.Success) { $drawnAt[$plan.Name] += [int]$mark.Groups[1].Value }
                     $picked = [regex]::Match($log, 'tone: picked')
                     Write-Host "    the wallpaper's tone was picked $(if (-not $picked.Success) { 'without a line in the log' } elseif ($drawn -lt 0) { 'and no mark says when the dock was drawn' } elseif ($picked.Index -gt $drawn) { 'only AFTER the dock was drawn (KD-525)' } else { 'before the dock was drawn' })"
                     if ($read -lt 0) { throw "the clock's letters do not stand out in the last frame" }
@@ -4920,7 +4982,18 @@ function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
     $late = @($empty | Where-Object { $_.Ms -lt 0 -or $_.Ms -gt 300 })
     $line = "EMPTY PLACES (KD-550): the apps' icons came later than 300 ms after the dock's own time in $($late.Count) of $($empty.Count) starts; by start: $(($empty | ForEach-Object { "$($_.Name) $(if ($_.Ms -lt 0) { 'not in the film' } else { "$($_.Ms) ms" })" }) -join ', ')"
     if ($late.Count) { Write-Wrong $line } elseif ($empty.Count) { Write-Host "  $line" }
-    if ($DockOnly) { return }
+    if ($DockOnly) {
+        # Held against the older build start by start from the fastest on, for
+        # a machine has slow moments of its own.
+        foreach ($plan in $plans) {
+            $now = @($drawnAt[$plan.Name] | Sort-Object)
+            $then = @($DrawnBefore[$plan.Name] | Sort-Object)
+            if ($now.Count -lt 3) { Write-NotJudged "ON SCREEN over a $($plan.Name) window: only $($now.Count) starts have the time in the log (KD-525)"; continue }
+            $line = "ON SCREEN over a $($plan.Name) window: the dock came $($now -join ', ') ms after its start; 8f734e87 $($then -join ', ') ms"
+            if ($now[0] - $then[0] -gt 200) { Write-Wrong "$line (its fastest at most 200 ms later, KD-525)" } else { Write-Host "  $line" }
+        }
+        return
+    }
     foreach ($plan in $plans) { Test-FirstWidgets $plan }
 }
 # The same second of the four widgets, with the window from right below them
