@@ -339,6 +339,82 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// A line of text piece by piece (KD-564): the worst contrast of any
+        /// piece `piece` pixels wide, where in the line it begins, and how
+        /// well what lies under the letters is known: the middle miss, of 255.
+        /// The middle of a whole line says nothing of a dark seam behind two
+        /// of its letters. What is under the letters comes from the picture
+        /// without the window, through the glass as it is beside them: each
+        /// colour now is a straight line of what it was. `ink` is the line's
+        /// own colour, as Line gives it. Null where no piece has letters.
+        /// </summary>
+        public static double[] Pieces(byte[] picture, byte[] away, int width, int height, int top, int high, double[] ink, int piece)
+        {
+            var fit = new double[3][];
+            var use = new System.Collections.Generic.List<int>();
+            for (int n = 0; n < width * height; n++) use.Add(n);
+            // Letters are the few that miss most: left out, twice over.
+            for (int pass = 0; pass < 4; pass++)
+            {
+                for (int c = 0; c < 3; c++) fit[c] = Straight(picture, away, use, 2 - c);
+                var miss = new double[width * height];
+                for (int n = 0; n < miss.Length; n++) for (int c = 0; c < 3; c++) miss[n] = Math.Max(miss[n], Math.Abs(picture[n * 4 + 2 - c] - fit[c][0] * away[n * 4 + 2 - c] - fit[c][1]));
+                var order = (double[])miss.Clone();
+                Array.Sort(order);
+                double most = Math.Max(6, order[(int)(order.Length * (pass < 2 ? 0.6 : 0.5))] * 2);
+                use.Clear();
+                for (int n = 0; n < miss.Length; n++) if (miss[n] <= most) use.Add(n);
+                if (use.Count < 40) return null;
+            }
+            Func<int, int, double> under = (n, c) => Math.Max(0, Math.Min(255, fit[c][0] * away[n * 4 + 2 - c] + fit[c][1]));
+            var off = new System.Collections.Generic.List<double>();
+            foreach (int n in use) off.Add(Math.Abs(0.2126 * (picture[n * 4 + 2] - under(n, 0)) + 0.7152 * (picture[n * 4 + 1] - under(n, 1)) + 0.0722 * (picture[n * 4] - under(n, 2))));
+            off.Sort();
+            double own = 0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2];
+            // How far of the way to its ink a drawn letter is: the line's
+            // middle, so a thin letter alone makes no piece worse.
+            var way = new System.Collections.Generic.List<double>();
+            var where = new System.Collections.Generic.List<int>();
+            for (int n = top * width; n < (top + high) * width; n++)
+            {
+                double was = 0.2126 * under(n, 0) + 0.7152 * under(n, 1) + 0.0722 * under(n, 2), now = 0.2126 * picture[n * 4 + 2] + 0.7152 * picture[n * 4 + 1] + 0.0722 * picture[n * 4];
+                // Half of the way at least, as Line's drawn letters.
+                if (Math.Abs(own - was) < 24 || (now - was) / (own - was) < 0.5) continue;
+                way.Add(Math.Min(1, (now - was) / (own - was)));
+                where.Add(n);
+            }
+            if (way.Count == 0) return null;
+            way.Sort();
+            double has = way[way.Count / 2];
+            double[] worst = null;
+            for (int x = 0; x < width; x += piece / 2)
+            {
+                var below = new System.Collections.Generic.List<double[]>();
+                foreach (int n in where) if (n % width >= x && n % width < x + piece) below.Add(new[] { under(n, 0), under(n, 1), under(n, 2) });
+                // A comma or a letter's edge alone tells nothing.
+                if (below.Count < 2 * piece) continue;
+                Func<double[], double> light = c => 0.2126 * Linear((byte)c[0]) + 0.7152 * Linear((byte)c[1]) + 0.0722 * Linear((byte)c[2]);
+                below.Sort((one, other) => light(one).CompareTo(light(other)));
+                double[] its = below[below.Count / 2];
+                var drawn = new double[3];
+                for (int c = 0; c < 3; c++) drawn[c] = its[c] + has * (ink[c] - its[c]);
+                double reads = To(light(drawn), light(its));
+                if (worst == null || reads < worst[0]) worst = new[] { reads, x, off[off.Count / 2] };
+            }
+            return worst;
+        }
+
+        static double[] Straight(byte[] picture, byte[] away, System.Collections.Generic.List<int> use, int at)
+        {
+            double x = 0, y = 0, xx = 0, xy = 0;
+            foreach (int n in use) { double a = away[n * 4 + at], p = picture[n * 4 + at]; x += a; y += p; xx += a * a; xy += a * p; }
+            double count = use.Count, spread = count * xx - x * x;
+            // Nearly one colour behind: no slope to tell.
+            double slope = spread < 4 * count * count ? 0 : Math.Max(0, Math.Min(1.2, (count * xy - x * y) / spread));
+            return new[] { slope, (y - slope * x) / count };
+        }
+
+        /// <summary>
         /// A sign drawn in an accent colour: its contrast against what is right
         /// beside it, the sign being the most coloured 4 percent of the
         /// picture, then its red, green and blue and those beside it. For a

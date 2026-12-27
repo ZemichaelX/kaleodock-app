@@ -2091,7 +2091,7 @@ function Test-Panels {
             try {
                 Wait-Until -TimeoutMs 6000 -What "the line that $($panel.Kind) is shown" -Condition { (Read-LogSince $at) -match "panels: shown.* kind=$($panel.Kind)\b" } | Out-Null
                 $said = Read-LogSince $at
-                $took = [regex]::Match($said, "panels: shown.* kind=$($panel.Kind)\b.* ms=(\d+)")
+                $took = [regex]::Match($said, "panels: shown.* kind=$($panel.Kind)\b.*? ms=(\d+)[^\r\n]*")
                 if (-not $took.Success) { Write-NotJudged "${name}: its line has no time" }
                 else {
                     $ms = [int]$took.Groups[1].Value
@@ -2454,6 +2454,8 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     $away = Get-Whole $Without
     $reads = [Collections.Generic.List[object]]::new()
     $unseen = @()
+    # KD-564: the worst 8 pixels along each text, beside its figure as a line.
+    $seams = @()
     foreach ($one in $Faces) {
         $lines = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)
         # Letters never cover half of their line: that is a panel's edge or
@@ -2473,6 +2475,14 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # text in such a button is told on its own as well.
         $off = $one.Off -or @($Faces | Where-Object { $_.Off -and $_.Left -le $one.Left + 2 -and $_.Right -ge $one.Right - 2 -and $_.Top -le $one.Top + 2 -and $_.Bottom -ge $one.Bottom - 2 }).Count -gt 0
         $limit = if ($sign -or $off -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
+        if (-not $sign) {
+            $low = $null
+            foreach ($line in $lines) {
+                $piece = [KaleoCi.Bars]::Pieces((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top, [int]$line[0], [int]$line[1], [double[]]($line[6], $line[7], $line[8]), 8)
+                if ($piece -and (-not $low -or $piece[0] -lt $low[0])) { $low = $piece }
+            }
+            if ($low -and $low[0] -lt $limit -and $worst[9] -ge $limit) { $seams += [pscustomobject]@{ Name = $one.Name; Contrast = $low[0]; Line = $worst[9]; X = $one.Left + $low[1]; Miss = $low[2] } }
+        }
         $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
     }
     # A calendar's days: a single thin 1 has too few pixels to tell by, so a
@@ -2496,6 +2506,7 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
     else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones, signs and buttons switched off)" }
     if ($between.Count) { Write-Host "    to look at, signs and large ones between 3 and 4.5: $(& $say $between)" }
+    if ($seams.Count) { Write-Host "    PIECES ${Name}: $($seams.Count) read as a line and not in their worst 8 pixels: $(($seams | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $([Math]::Round($_.Contrast, 1)) at x $($_.X) ($([Math]::Round($_.Line, 1)) as a line, what is behind known to $([Math]::Round($_.Miss, 1)))" }) -join ', ') (no verdict, KD-564)" }
     if ($unseen.Count) { Write-Host "    not found in the picture, $($unseen.Count): $(($unseen | Select-Object -First 12) -join ', ')" }
 }
 # A page of words in full size that is on its way: nothing waits for it.
