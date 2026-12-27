@@ -60,6 +60,9 @@ use kaleo_core::win::{
 use tauri::{AppHandle, Manager, Theme, WebviewWindow};
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_NORMAL,
+};
 
 use crate::ipc::GlassLook;
 use crate::wallpapers::Took;
@@ -516,6 +519,24 @@ fn start_in(app: &AppHandle, redraw: bool, handed: Instant) {
     );
 }
 
+/// Puts this thread ahead of the ones beside it (`true`), or back with them.
+/// On the very first start everything is read at once, and the picture took
+/// 2.7 s in place of the 0.1 s it takes on the next one: the dock waits for
+/// it (KD-561).
+fn hurry(on: bool) {
+    let priority = if on {
+        THREAD_PRIORITY_ABOVE_NORMAL
+    } else {
+        THREAD_PRIORITY_NORMAL
+    };
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: changes only the calling thread's own priority.
+    if let Err(err) = unsafe { SetThreadPriority(this, priority) } {
+        debug!(%err, on, "tone: priority not changed");
+    }
+}
+
 /// The main thread applies a look (`apply`), and says the dock's own ink
 /// once it is settled.
 /// `timed`: a new wallpaper's wake-up, and the log says when its windows
@@ -538,6 +559,27 @@ fn settle(app: &AppHandle, tone: Option<Tone>, timed: Option<Timed>) -> Option<R
     Some(settled)
 }
 
+/// The run's first read of the picture, before the dock asks for its look.
+fn read_first(sampler: &mut Sampler, ink: &KeptInk) {
+    let Some(screen) = ink
+        .screen()
+        .or_else(|| primary_monitor().map(|(screen, _)| screen))
+    else {
+        return;
+    };
+    let began = Instant::now();
+    #[cfg(feature = "bench")]
+    std::thread::sleep(crate::bench::slow_wallpaper());
+    hurry(true);
+    let _ = sampler.behind(screen, screen);
+    hurry(false);
+    let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+    debug!(
+        ms,
+        "tone: the wallpaper was read ahead of the dock's first look"
+    );
+}
+
 fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
@@ -552,19 +594,7 @@ fn run(app: &AppHandle, requests: &Receiver<(Request, Why)>) {
     let likely = ink.likely();
     if !likely {
         crate::glass::before_a_look(app);
-    }
-    if !likely
-        && let Some(screen) = ink
-            .screen()
-            .or_else(|| primary_monitor().map(|(screen, _)| screen))
-    {
-        let began = Instant::now();
-        let _ = sampler.behind(screen, screen);
-        let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
-        debug!(
-            ms,
-            "tone: the wallpaper was read ahead of the dock's first look"
-        );
+        read_first(&mut sampler, &ink);
     }
     while let Ok((mut request, mut why)) = requests.recv() {
         // A burst of requests (a broadcast storm, a drag across monitors):

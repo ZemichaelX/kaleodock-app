@@ -225,8 +225,16 @@ pub fn take_found() {
     }
 }
 
+/// Whether the dock that starts has not taken over from Windows' taskbar yet.
+static OVER_THE_TASKBAR: AtomicBool = AtomicBool::new(true);
+
+pub fn over_the_taskbar() -> bool {
+    OVER_THE_TASKBAR.load(Ordering::SeqCst)
+}
+
 /// Windows' taskbar has gone from behind the dock that started over it.
 pub fn taskbar_gone() {
+    OVER_THE_TASKBAR.store(false, Ordering::SeqCst);
     COMES.with_borrow_mut(|comes| comes.taskbar(false));
 }
 

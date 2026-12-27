@@ -517,6 +517,49 @@ function Test-StartsOnNever([string]$Case, [string]$Colour, [string]$Ink, [strin
     }
 }
 
+# KD-561: the very first start, on a dark wallpaper with Windows in Light, and
+# the picture takes $SlowMs to read. The dock may not be drawn in a look it
+# drops again, and Windows' taskbar is there until it is drawn. A read that
+# takes longer than anybody should wait doesn't keep the dock away.
+function Test-FirstStart([string]$Case, [string]$Program, [int]$SlowMs, [switch]$TooLong) {
+    Write-Host "== $Case"
+    $run = $null
+    $wasLookAt = $script:lookAt
+    try {
+        Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
+        Remove-Item (Join-Path $script:DataDir 'tone.json') -ErrorAction SilentlyContinue
+        $script:lookAt = Get-LogLength
+        $run = Start-Dock $Program "slow-wallpaper=$SlowMs"
+        foreach ($n in 1..12) { Save-Band "$Case-$('{0:d2}' -f $n)"; Start-Sleep -Milliseconds 300 }
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while ($wait.ElapsedMilliseconds -lt $SlowMs + 4000 -and [string](Read-LogSince $script:lookAt) -notmatch "glass: the dock's look look=Some") { Start-Sleep -Milliseconds 100 }
+        Start-Sleep -Milliseconds 500
+        Save-Band "$Case-at-rest"
+        $log = [string](Read-LogSince $script:lookAt)
+        @($log -split "`n" | Where-Object { $_ -match "glass: the dock's look|before the wallpaper was read|read ahead of the dock|step=`"(page_loaded|drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        if ($log -notmatch 'the dock starts before the wallpaper was read') { throw 'the check itself: this was no first start, an ink was kept' }
+        $drawn = $log.IndexOf('step="drawn_on_screen"')
+        $gone = $log.IndexOf('step="taskbar_hidden"')
+        $look = $log.IndexOf("glass: the dock's look look=Some")
+        Assert ($drawn -ge 0) "$Case`: the dock was drawn"
+        Assert ($gone -gt $drawn) "$Case`: Windows' taskbar went after that"
+        if ($TooLong) {
+            Assert ($drawn -ge 0 -and ($look -lt 0 -or $drawn -lt $look)) "$Case`: it didn't wait for a picture that takes $SlowMs ms"
+        } else {
+            Assert ($look -ge 0 -and $look -lt $drawn) "$Case`: its look was known before it was drawn"
+        }
+        $look = Get-LoggedLook
+        Assert ($look.Tone -eq 'Dark' -and $look.Guard -eq '') "$Case`: it ends Dark and clear ($($look.Tone), guard '$($look.Guard)')"
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Dark'
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
+        Start-Sleep -Milliseconds 800
+    }
+}
+
 # KD-524: a small window whose lower edge is 4 px into the glass.
 function Test-OnlyTouches([string]$Case, [string]$Colour) {
     Write-Host "== $Case"
@@ -1144,6 +1187,10 @@ try {
         $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
         Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
         Test-StartsOnNever 'never-starts-slowly-over-dark-words' $dark $darkInk $testBuild 'start-slow=4000'
+        Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+        Test-FirstStart 'first-start-slow-picture' $testBuild 2600
+        Test-FirstStart 'first-start-picture-too-late' $testBuild 9000 -TooLong
+        Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
         $window = Open-ColourWindow $dark $darkInk
         try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
@@ -1161,7 +1208,7 @@ try {
             if ($run) { try { Stop-Dock $testBuild $run.Process } catch { Assert $false "the test build: $($_.Exception.Message)" }; $run = $null }
         }
     } else {
-        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
+        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words, first-start-slow-picture, first-start-picture-too-late and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
     }
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'
