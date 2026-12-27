@@ -40,11 +40,11 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 | **Island, open** | **red**, KD-485 (waiting tile), KD-502 (song on its way out) | **red**, KD-485, KD-502 | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
 | **Widgets** | **red**, KD-484: 2.01 with the tone picked against the wallpaper; matching 5.87 or more | **red**, KD-484: 2.60; matching 5.87 or more | gap | gap | gap. Clear 14.5 or more with their cover | not possible | not possible | not possible |
 | **Menus** | gap | gap | gap | gap | not judged, no blur there: a name stood out by 1.9 | not judged | not judged | gap |
-| **Tooltips, toasts** | gap | gap | gap | gap | gap | gap | **red**, KD-507: 1.32, the dock's tooltip when the window comes while it shows | gap |
+| **Tooltips, toasts** | right on test Windows, run 52108066647: tooltips 5.0, toasts 7.7 at the lowest, Auto and both tones | the same | gap | gap | gap | right on test Windows, the same run; the dock's name closes when the window comes (KD-507 passed) | the same | gap |
 | **Control Center** | **red**, KD-501 (waiting tile, 2.0 to 2.8 reckoned) | **red**, KD-501 (2.7 to 4.1 reckoned) | gap | gap | not judged | not judged | not judged | gap |
 | **Clock and calendar, hidden icons, search** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
-| **Alt+Tab, Edit panel** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
-| **Settings, license window, setup** | not judged. Settings' lowest is 4.52 by the app's own value, KD-449 | the same | gap | gap | gap | gap | gap | gap |
+| **Alt+Tab, Edit panel** | Alt+Tab right on test Windows, run 52108066647, 4.7 at the lowest; Edit panel not judged | Alt+Tab reads, 4.9, but **red** for its tone on Auto (KD-568); Edit panel not judged | gap | gap | not judged | Alt+Tab right on test Windows; Edit panel not judged | the same | gap |
+| **Settings, license window, setup** | right on test Windows, run 52108066647: Settings 4.6 at the lowest in 84 pages, license window none red (KD-546). **Red:** setup's foot line in Dark 2.3 (KD-559, mend in the next build) | the same | gap | gap | gap | Settings and license window right on test Windows, the same run | the same | gap |
 
 "Not judged" means that the test machine has no blur, so only a real PC can say. It blocks the launch like a gap. KD-501 and KD-502 are worked out from the colours, not measured.
 
