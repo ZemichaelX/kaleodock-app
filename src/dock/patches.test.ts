@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockPatches, DockTexts, PatchView } from "../ipc/bindings";
-import { drawPatches } from "./patches";
+import { drawPatches, follow } from "./patches";
 
 const view = (more: Partial<PatchView> = {}): PatchView => ({
   strength: 100,
@@ -118,6 +118,38 @@ describe("the patches behind the dock's texts", () => {
     expect(layer.children).toHaveLength(0);
     expect(clock.dataset).not.toHaveProperty("backed");
     expect(clock.dataset).not.toHaveProperty("help");
+  });
+
+  // KD-521: Search slid 25 px along beside the enlarged Start and its patch
+  // stayed, so the sign stood half off it over a page's words.
+  it("goes along with a sign that magnify moves and grows, and back again", async () => {
+    const { glass, layer, search, clock } = dock();
+    const slot = document.createElement("li");
+    slot.dataset.slot = "search";
+    search.before(slot);
+    slot.append(search);
+    search.innerHTML = "<span data-art></span>";
+    const art = search.firstElementChild as HTMLElement;
+    const magnified = (move: string, grow: string) => {
+      slot.style.transform = move;
+      art.style.transform = grow;
+      follow(slot);
+    };
+    const { core, tell } = fake(() => [null, view(), null, view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [behind, clocks] = layer.children as HTMLCollectionOf<HTMLElement>;
+    magnified("translateX(25px)", "scale(1.2)");
+    expect(behind?.style.transform).toBe("translateX(25px) scale(1.2)");
+    expect(clocks?.style.transform).toBe("");
+    // The round tile of one on bare glass comes while it stands there.
+    tell({ nth: 1, patches: [null, view({ strength: 0, tile: true, denser: 40 }), null, null] });
+    const [tile] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(tile?.dataset).toHaveProperty("tile");
+    expect(tile?.style.transform).toBe("translateX(25px) scale(1.2)");
+    magnified("", "");
+    expect(tile?.style.transform).toBe("");
+    expect(clock.dataset).not.toHaveProperty("backed");
   });
 
   // KD-478: the page had turned to light ink and the patches were still those

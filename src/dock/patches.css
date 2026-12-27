@@ -18,6 +18,9 @@
 .dock-patches > i {
   position: absolute;
 
+  /* It goes along with a magnified sign (Apps.css, .app-art). */
+  transform-origin: 50% 100%;
+
   /* Over a window the colours follow what is scrolled there: from one to the
      next, never in a step. A patch itself comes and goes at once. */
   transition:
@@ -26,6 +29,18 @@
     --kd-patch-3 240ms linear,
     --kd-patch-4 240ms linear,
     --kd-patch-5 240ms linear;
+}
+
+.dock-band[data-edge="top"] .dock-patches > i {
+  transform-origin: 50% 0;
+}
+
+.dock-band[data-edge="left"] .dock-patches > i {
+  transform-origin: 0 50%;
+}
+
+.dock-band[data-edge="right"] .dock-patches > i {
+  transform-origin: 100% 50%;
 }
 
 .dock-patches > i::before {

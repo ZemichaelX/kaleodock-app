@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, RefObject } from "react";
 import { atRest, shifts, slideTo, step, still, targetScale } from "./magnify";
 import type { Slide, Spring } from "./magnify";
+import { follow } from "./patches";
 import { grownBox, RAISED_FROM } from "./raised";
 import type { Box } from "./raised";
 import type { DockPlacement } from "../ipc/core";
@@ -188,6 +189,7 @@ function advance(
     slot.style.transform = shift === 0 ? "" : `translate${vertical ? "Y" : "X"}(${String(shift)}px)`;
     const art = slot.querySelector<HTMLElement>("[data-art]");
     if (art) art.style.transform = scale === 1 || dragged ? "" : `scale(${String(scale)})`;
+    follow(slot);
   }
   return moving;
 }
