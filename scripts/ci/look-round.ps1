@@ -108,6 +108,7 @@ param(
     [switch]$BarChange,
     # KD-538 alone: Windows' label of Start at five starts, and its other popups.
     [switch]$StartLabel,
+    [switch]$TenStarts,
     # Only the very first start after the install and the very first Edit dock.
     [switch]$FirstStart
 )
@@ -2263,6 +2264,12 @@ function Get-AllFaces([string]$Title) {
             [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]$r.Left + 4; Top = [int]($r.Top + 50 * $script:scale); Right = [int]$r.Right - 4; Bottom = [int]($r.Bottom - 6 * $script:scale) }
             continue
         }
+        # An empty sticky note is a field or a button as large as the note,
+        # its hint one line a little below the middle.
+        if ($its.Name -eq 'Write a note' -and $r.Height -gt 60 * $script:scale) {
+            [pscustomobject]@{ Name = $its.Name; Kind = 'Text'; Left = [int]($r.Left + 0.2 * $r.Width); Top = [int]($r.Top + 0.51 * $r.Height); Right = [int]($r.Right - 0.2 * $r.Width); Bottom = [int]($r.Top + 0.68 * $r.Height) }
+            continue
+        }
         # A button's round corners are not its words.
         $in = if ($kind -eq 'Text') { 0 } else { [int](0.15 * [Math]::Min($r.Width, $r.Height)) }
         [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in }
@@ -2292,6 +2299,11 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
     $unseen = @()
     foreach ($one in $Faces) {
         $lines = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)
+        # Letters never cover half of their line: that is a panel's edge or
+        # what lies beside it, where the text's box is taller than its panel
+        # (the analog clock's 9:41 in run 52089326997).
+        $letters = @($lines | Where-Object { $_[2] -le 50 })
+        if ($letters.Count) { $lines = $letters }
         if (-not $lines.Count) { $unseen += $one.Name; continue }
         # A text's worst line; a button's words or sign are what stands out
         # most in it, not a rim. The letters as they are drawn judge, soft
@@ -2301,7 +2313,18 @@ function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [sw
         # sign, no wider than high.
         $sign = $one.Kind -ne 'Text' -and $one.Right - $one.Left -lt 1.6 * ($one.Bottom - $one.Top)
         $limit = if ($sign -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
-        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
+        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Top = $one.Top; Limit = $limit; Contrast = [Math]::Round($worst[9], 1); Own = [Math]::Round($worst[3], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
+    }
+    # A calendar's days: a single thin 1 has too few pixels to tell by, so a
+    # row of them is read as one, by its middle day. One whose own colour is
+    # too near its ground stays on its own.
+    $days = @($reads | Where-Object { $_.Name -match '^\d{1,2}$' -and $_.Own -ge $_.Limit })
+    foreach ($row in $days | Group-Object Top | Where-Object Count -ge 5) {
+        $its = @($row.Group | Sort-Object Contrast)
+        foreach ($day in $its) { [void]$reads.Remove($day) }
+        $middle = $its[[int][Math]::Floor($its.Count / 2)]
+        $middle.Name = "the days $(($row.Group | ForEach-Object { $_.Name }) -join ' ')"
+        $reads.Add($middle)
     }
     $say = { param($Of) @($Of | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $($_.Contrast) ($($_.Own) by its own colour, $($_.Ink))" }) -join ', ' }
     $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit })
@@ -3103,6 +3126,9 @@ function Test-FirstStart {
                 if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
             } catch { Write-NotJudged "first start ${start}: $_ (KD-527)" }
             finally { if ($film) { $film.Dispose() } }
+            # KD-515: when the app had the first icons, and what it cost.
+            $said = @(((Read-FileFrom $script:LogFile 0) -split "`n") -match 'Windows has the first icons ready')
+            Write-Host "    first icons ready: $(if ($said.Count) { "$($said[-1])".Trim() } else { 'no such line in the log of this build' })"
             if ($start -eq 1) {
                 foreach ($n in 1, 2) { Test-FirstEdit $n $screen }
                 Stop-Dock $script:Dock $process.Process
@@ -3110,6 +3136,18 @@ function Test-FirstStart {
                 Start-Sleep -Seconds 2
             }
         }
+        # A hand that opens Edit dock at once: the icons asked for ahead are
+        # not all there yet.
+        Stop-Dock $script:Dock $process.Process
+        $process = $null
+        Start-Sleep -Seconds 2
+        $clicked = [Diagnostics.Stopwatch]::StartNew()
+        $process = Start-Dock $script:Dock
+        Wait-Until -TimeoutMs 20000 -What 'an empty place in the dock' -Condition { try { [bool](Get-DockEmptyPoint) } catch { $false } } | Out-Null
+        Write-Host "  Edit dock is asked for $($clicked.ElapsedMilliseconds) ms after the start"
+        Test-FirstEdit 3 $screen
+        $said = @(((Read-FileFrom $script:LogFile 0) -split "`n") -match 'Windows has the first icons ready')
+        Write-Host "    first icons ready: $(if ($said.Count) { "$($said[-1])".Trim() } else { 'no such line in the log of this build' })"
     } catch { Write-NotJudged "the first start: $_ (KD-515)" }
     finally {
         if ($process) { Stop-Dock $script:Dock $process.Process }
@@ -3243,6 +3281,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
             Switch-DeskIcons $false
             Start-LookDock
             Start-Sleep -Seconds 8
+            Wait-Until -TimeoutMs 30000 -What 'the network sign' -Condition { try { [bool](Get-DockPoint '^(Ethernet|Wi-Fi|Internet)') } catch { $false } } | Out-Null
             foreach ($ground in $grounds) {
                 try {
                     [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
@@ -3449,6 +3488,11 @@ function Test-WidgetFilms([string]$Tones = 'dark,light') {
                     Save-Film @($frames | Where-Object New | Select-Object -First 16) $film.Width $film.Height "$name-film"
                     $at = (Read-Settings).widgets.items[0]
                     if ($at.size -ne $next[0].Substring(0, 1)) { throw "it is $($at.size) and not $($next[0])" }
+                    $came = @($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) }).Count
+                    if ($came) {
+                        Write-Wrong "STAYS MINIMISED ${name}: $came minimised windows came up as the size was picked (KD-542)"
+                        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                    } else { Write-Host "  STAYS MINIMISED ${name}: right, all $($script:windows.Count) windows are minimised after the size was picked" }
                     Write-Left $name $title @($at.x, $at.y, $next[1])
                 } catch { Write-NotJudged "${name}: $_ (KD-484)"; Send-Escape; Send-PointerAside }
                 finally { if ($film) { $film.Dispose(); $film = $null } }
@@ -3693,8 +3737,8 @@ function Write-Ring([string]$Name) {
         $x = [int]($r.Left + 22 * $script:scale)
         $y = [int]($r.Top + $r.Height / 2)
         $is = [KaleoCi.Bars]::Ring((Get-Bytes $Name ([Drawing.Rectangle]::new($x - $half, $y - $half, 2 * $half, 2 * $half))), 2 * $half, 8.75 * $script:scale)
-        $line = "RING ${Name}: the timer tile's ring $([Math]::Round($is[0], 1)) to 1 for half of its way round, $([Math]::Round($is[1], 1)) for nine tenths (limit 3, KD-545)"
-        if ($is[0] -lt 3) { Write-Wrong $line } else { Write-Host "  $line" }
+        $line = "RING ${Name}: the timer tile's ring $([Math]::Round($is[0], 1)) to 1 for half of its way round, $([Math]::Round($is[1], 1)) for nine tenths (limit 1.3 for the empty track, 3 for the part that has run; no timer runs here, KD-545)"
+        if ($is[0] -lt 1.3) { Write-Wrong $line } else { Write-Host "  $line" }
     } catch { Write-NotJudged "RING ${Name}: $_ (KD-545)" }
 }
 function Write-Surfaces([string]$Name, [switch]$NoWidgets) {
@@ -4408,8 +4452,10 @@ function Get-Letters($Frames, [int]$Wide, $Before, $Cuts) {
     if ($first -lt 0) { "no letter in place of an app's icon ($($apps.Count) of $(@($Cuts).Count) apps have a colour to tell by)" }
     else { "letters in place of app icons from $first to $end ms, up to $most of $($apps.Count) that have a colour to tell by (KD-527)" }
 }
-function Test-FirstInk {
+function Test-FirstInk([int]$Starts = 3, [switch]$DockOnly) {
     $right = 0
+    $turns = @()
+    $empty = @()
     $judged = 0
     $plans = @(
         @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0'; Has = 25 }
@@ -4427,7 +4473,7 @@ function Test-FirstInk {
             [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
             foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
             Open-Words $plan.Colour $plan.Ink "Fieldnote in $($plan.Name)"
-            foreach ($start in 1..3) {
+            foreach ($start in 1..$Starts) {
                 $name = "$script:state-$start"
                 $film = $null
                 try {
@@ -4501,6 +4547,7 @@ function Test-FirstInk {
                     $all = $frames | Where-Object { $frame = $_; $_.New -and @($apps | Where-Object { [KaleoCi.Bars]::Colourful((Get-Cut $frame.Pixels $wide $_.Cut)) -lt $_.Has / 3 }).Count -eq 0 } | Select-Object -First 1
                     $came = $frames | Where-Object { $_.Bar -and [Math]::Abs($_.Letters) -ge 0.5 } | Select-Object -First 1
                     Write-Host "    ICONS THERE ${name}: all $($apps.Count) with a colour from $(if ($all) { "$($all.Ms) ms" } else { 'never in this film' }), the time's letters from $(if ($came) { "$($came.Ms) ms" } else { 'never' })"
+                    $empty += [pscustomobject]@{ Name = "$($plan.Name) $start"; Ms = $(if ($all) { $all.Ms } else { -1 }) }
                     Write-DockLines $script:startedAt
                     # KD-525: a wrong first frame that turns later can be a
                     # wallpaper not read yet as the dock was drawn.
@@ -4511,6 +4558,7 @@ function Test-FirstInk {
                     if ($read -lt 0) { throw "the clock's letters do not stand out in the last frame" }
                     $judged++
                     $off = @($frames | Where-Object { [Math]::Abs($_.Bar - $plan.Has) -gt $ToneOff })
+                    if ($off.Count) { $turns += "$($plan.Name) $start from $($off[0].Ms) to $($off[$off.Count - 1].Ms) ms" }
                     $without = 0
                     $worst = 0
                     foreach ($frame in $frames) {
@@ -4537,7 +4585,12 @@ function Test-FirstInk {
             Write-Host '::endgroup::'
         }
     }
-    Write-Host "FIRST INK: $right of $($plans.Count * 3) starts come in the dock's own tone, $judged were judged."
+    Write-Host "FIRST INK: $right of $($plans.Count * $Starts) starts come in the dock's own tone, $judged were judged."
+    Write-Host "  THE OTHER TONE for a while (KD-549): $($turns.Count) of $judged starts$(if ($turns.Count) { ": $($turns -join ', ')" })"
+    $late = @($empty | Where-Object { $_.Ms -lt 0 -or $_.Ms -gt 300 })
+    $line = "EMPTY PLACES (KD-550): the apps' icons came later than 300 ms after the dock's first frame in $($late.Count) of $($empty.Count) starts; by start: $(($empty | ForEach-Object { "$($_.Name) $(if ($_.Ms -lt 0) { 'not in the film' } else { "$($_.Ms) ms" })" }) -join ', ')"
+    if ($late.Count) { Write-Wrong $line } elseif ($empty.Count) { Write-Host "  $line" }
+    if ($DockOnly) { return }
     foreach ($plan in $plans) { Test-FirstWidgets $plan }
 }
 # The same second of the four widgets, with the window from right below them
@@ -4924,6 +4977,8 @@ try {
         $script:paper = 'light'
         Test-Sides 'auto'
         Test-Edges
+    } elseif ($TenStarts) {
+        Test-FirstInk 5 -DockOnly
     } elseif ($StartLabel) {
         Test-StartLabel
         Write-ShellPopups
