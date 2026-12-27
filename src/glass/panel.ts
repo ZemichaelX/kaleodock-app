@@ -83,9 +83,17 @@ const waste = (one: Box, other: Box) => {
   const shared = Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
   return area(joined(one, other)) - area(one) - area(other) + shared;
 };
-/** Two words of one row, like the names under a row of pictures. */
+/** Two names of one row, like those under a row of pictures: one may have two lines. */
 const row = (one: Box, other: Box) =>
-  Math.abs(one.top - other.top) <= COLUMN && Math.abs(one.bottom - other.bottom) <= COLUMN && Math.max(one.left, other.left) - Math.min(one.right, other.right) <= ROW;
+  Math.abs(one.top - other.top) <= COLUMN &&
+  (Math.abs(one.bottom - other.bottom) <= COLUMN || Math.max(one.bottom - one.top, other.bottom - other.top) <= LINE) &&
+  Math.max(one.left, other.left) - Math.min(one.right, other.right) <= ROW;
+/** The roundest corner of `box` that takes nothing from `letters`, where they have little air. */
+const roundest = (box: Box, letters: Box) => {
+  const beside = Math.max(0, Math.min(letters.left - box.left, box.right - letters.right));
+  const above = Math.max(0, Math.min(letters.top - box.top, box.bottom - letters.bottom));
+  return beside + above + Math.sqrt(2 * beside * above);
+};
 
 /**
  * `pieces` as blocks: first what shares a line, then what is near, those
@@ -191,7 +199,8 @@ export function panels(all: readonly Piece[], wells: readonly Ground[], width: n
       box[side] = side === "left" ? Math.min(...near) : Math.max(...near);
     }
   }
-  return [...discs, ...drawn.map((box) => ({ ...box, radius: Math.min(RADIUS, (box.bottom - box.top) / 2) }))].map(({ left, top, right, bottom, radius }) => ({
+  const round = (box: Box, letters: Box | undefined) => Math.min(RADIUS, (box.bottom - box.top) / 2, letters ? roundest(box, letters) : RADIUS);
+  return [...discs, ...drawn.map((box, nth) => ({ ...box, radius: round(box, needing[nth]) }))].map(({ left, top, right, bottom, radius }) => ({
     left: Math.round(left),
     top: Math.round(top),
     right: Math.round(right),

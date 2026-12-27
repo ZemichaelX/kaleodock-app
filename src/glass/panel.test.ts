@@ -77,6 +77,19 @@ describe("the panels behind a widget's texts (KD-484)", () => {
     expect(more).toEqual([]);
   });
 
+  it("hold the names under a row of pictures together, also where one has two lines", () => {
+    const pictures = [well([20, 40, 92, 108]), well([100, 40, 172, 108]), well([180, 40, 252, 108])];
+    const names = [text([20, 114, 68, 126]), text([100, 114, 130, 126]), text([100, 128, 142, 140]), text([180, 114, 248, 126])];
+    expect(sides(names, pictures)).toEqual([[10, 111, 258, 148]]);
+  });
+
+  it("are less round where a corner would take from a letter", () => {
+    const [panel] = panels([text([30, 30, 120, 42])], [well([10, 10, 24, 80]), well([10, 0, 200, 26])], 344, 164);
+    // 3 px beside the letters and 2 px above them.
+    expect(panel).toMatchObject({ left: 27, top: 28 });
+    expect(panel?.radius).toBeCloseTo(5 + Math.sqrt(12));
+  });
+
   it("have a gap between two of them", () => {
     const [upper = [], lower = []] = sides([text([30, 20, 120, 32]), text([30, 70, 200, 82])]);
     expect(Number(lower[1]) - Number(upper[3])).toBeGreaterThanOrEqual(4);
