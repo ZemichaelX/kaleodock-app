@@ -2240,3 +2240,11 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:19: two more heads by lane 2 read, no fault found, nothing on Windows yet.**
 - **KD-533, [#516](https://github.com/ZemichaelX/kaleodock-app/pull/516) 7e4527d1:** in a picked Light the tiles get a little denser and the language's second line is as heavy as the date. Into this evening's build.
 - **KD-515, icons asked for ahead, [#520](https://github.com/ZemichaelX/kaleodock-app/pull/520) 3d64ee93: NOT in this evening's build.** It costs every start something: the app list is read after 6 s and stays in memory. It gets a run of its own only if the first Edit dock still shows letters for more than half a second with #507; else after launch.
+
+**11:23: next PC build, Island pointer (161022103367), its last job: log read, 37 pictures opened.** 288 of 288 beside the Island; "steps aside" 38 of 38; its look 28 passed, 1 red (over Settings, KD-516), 3 NOT JUDGED.
+- The two reds of tonight's test build (double-click at the very top, the Island going too soon) are right here. So each was wrong in 1 of 4 runs; watched, no number.
+- **The gap between two capsules at 100 % NOT JUDGED:** the calendar server gave no answer (503). 125, 150 and 175 % 33 of 33.
+- The picture under a clear overlay shows two texts through each other in 3 of 3 runs. Looked into: the check takes it at 2.5 s, just when the "Launched" note fades into the timer. No fault, the check waits longer from now on.
+- **All jobs of run 52070893997 are in.** Red by the app: widgets (KD-482), start check (KD-511, one start not judged), over Settings (KD-516). Still missing for a pass: a second start check, the film with the moving pointer, the look round.
+
+**11:23: this evening's branch.** Lane 2's joined head a4f385cb holds the eight heads I read and nothing else. lane-4/build-28 at 240d6220: six merges, clean. **The Island's panel, #506 937548b3, read, no fault:** closed, one panel as round as the pill where Light or Dark is picked against the wallpaper, on Auto nothing. Nothing of it on Windows yet.
