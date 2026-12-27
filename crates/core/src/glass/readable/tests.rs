@@ -1110,6 +1110,20 @@ fn a_new_wallpaper_while_the_dock_shows_is_not_read_as_the_old_one() {
     assert_eq!(Behind::Wallpaper.after_wallpaper(DOCK), Behind::Wallpaper);
 }
 
+/// KD-523: two or three icons, all of them big, leave nothing free to read
+/// through. The glass for that goes again with them, though no window moved.
+#[test]
+fn a_dock_that_was_covered_by_its_icons_is_read_once_they_are_back() {
+    let unread = Behind::Unread(WINDOW);
+    assert!(unread.once_icons_are_back(3, 0));
+    assert!(!unread.once_icons_are_back(3, 2), "still there");
+    assert!(!unread.once_icons_are_back(0, 0), "they never were");
+    let seen = Behind::Seen(screen_at_the_dock(|_| DARK_WINDOW), Some(WINDOW));
+    for read in [seen, Behind::Wallpaper, Behind::Clear(WINDOW)] {
+        assert!(!read.once_icons_are_back(3, 0), "it holds");
+    }
+}
+
 /// A flat ground with a few lines of words on it, as a window or an icon's
 /// name shows them at the dock's place: strokes two pixels wide.
 fn words_on(ground: [u8; 3], ink: [u8; 3]) -> Ground {

@@ -1043,7 +1043,8 @@ windows is read on what the screen shows at its place
   while they grow or go back. What they cover takes the paper of a whole stretch beside
   them, never the colour of one line of pixels, which may be the coloured edge
   of a letter; the patches behind the dock's texts take that paper as it is
-  (KD-520).
+  (KD-520). Where they leave nothing free, on a dock of two or three icons, it
+  is read again once they are back (KD-523).
   From both the place behind the glass is put together and the dock's rule
   reads that, so the dock looks as it would after a reveal. It doesn't blink,
   move or leave a screen recording for it. Where nothing can be read it takes

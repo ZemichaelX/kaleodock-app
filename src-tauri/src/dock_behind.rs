@@ -386,7 +386,7 @@ fn go_on(app: &AppHandle, next: Next) {
             let started = Instant::now();
             let under = crate::glass::dock_under();
             if let Some(ground) =
-                under.and_then(|under| shot(|shown, shot| shown.behind(shot, under.1)))
+                under.and_then(|under| shot(|shown, shot| seen_behind(shown, shot, under.1)))
             {
                 crate::glass::dock_now(app, ground);
             }
@@ -462,7 +462,7 @@ fn read_shown(app: &AppHandle, under: Under) {
         if crate::glass::only_wallpaper(shown, shot, under.1) {
             return Some(Behind::Clear(under));
         }
-        let ground = shown.behind(shot, under.1)?;
+        let ground = seen_behind(shown, shot, under.1)?;
         Some(Behind::Seen(ground, Some(under)))
     });
     debug!(
@@ -473,6 +473,16 @@ fn read_shown(app: &AppHandle, under: Under) {
     );
     let now = seen.unwrap_or(Behind::Unread(under));
     take(app, |_| now, Some(under));
+}
+
+/// What is behind the dock that shows, over the window `under` it. That one
+/// may end in the middle of the dock (KD-524): then Windows is asked what
+/// lies past its end.
+fn seen_behind(shown: &Shown, shot: Shot<'_>, under: Rect) -> Option<Ground> {
+    let alone = shown
+        .beyond(under)
+        .is_none_or(|rest| behind::solid(rest).is_none());
+    crate::glass::behind_shown(shown, shot, under, alone)
 }
 
 /// What `seen` makes of the dock and what the screen shows around it, for
