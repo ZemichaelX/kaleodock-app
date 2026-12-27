@@ -2523,3 +2523,5 @@ The Windows jobs go on.
 
 **15:24: KD-565, new (S3): Edit dock's panel opens later than the 200 ms allowed, 5 of 6 on the build of 289b4cc5.** 209, 204, 206 and 230 ms in four more rounds (52107350447, lane 3), 242 on the slow machine, 172 on the fresh one; 167 and 184 on 8f734e87. The other six panels stay under 110 ms. Its page takes most of the time (205 of 230). The same four rounds run on 8f734e87 now (52108086328); they tell whether this build costs it, then it gets an owner.
 KD-564: 2.9 at the worst letters by lane 3's measure (mine 3.2 and 3.4). It counts the other widgets now (52108046606).
+
+**15:26: #531's Checks (161118298702) read:** the 16 known lines and the Island's high-contrast line, the same as on its base #529; that last one is mended on the build's branch. The build's head is fbce970f now, with KD-448 and KD-560.
