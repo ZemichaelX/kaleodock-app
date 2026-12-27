@@ -1120,9 +1120,16 @@ one (`src/glass/cover.ts`; a clock's face and a ring keep their round shape).
 A line with a value at its right end is one box across. Tracks and wells on a
 cover are the ink's, or they would vanish on it. `scripts/readable.mjs` checks
 in a real browser that every text of every widget, at every size, lies on a
-box. The Island's texts lie on the same boxes (`IslandGlass`): closed where an
-icon is behind the pill, open where one is behind the place it opens to, both
-known before it opens. Its panel's cards and tiles are no glass and need none.
+box. The Island has no boxes (KD-570): they were a second shape with a hard edge
+inside the pill. Its core reads the screen once behind the place it opens to and
+says where a name's letters and an icon's picture really are and what colour the
+glass has there (`readable/named.rs`, `IslandGlass::names`), and its page puts a
+soft patch in that colour behind the piece of a line a name runs behind, and
+none behind the rest (`src/glass/named.ts`). A picture stays, and is dimmed to
+60% only behind a text that would miss 4.5 on it or a sign that would miss 3.
+Behind a song's line and its times the patch is no wider than they are. An icon
+nobody saw there, or that wasn't drawn yet when the screen was read (KD-579),
+counts with all of its place, so a name is never left through.
 The glass between stays clear. Only for Clear and
 Prism on the bare desktop: over a window the rule above holds.
 
@@ -1186,8 +1193,7 @@ The name is let go at once, and not kept, sent or logged. One that can't be
 measured has all the room of its cell. A name counts at its own place: an icon
 that only stands beside a widget or the Island covers nothing on it, and of a
 widget's blocks only those a name or a picture lies behind have a box
-(`WidgetLook::over`, `IslandGlass::over`; the Island asks for each of its
-shapes where that rests). Without an answer the
+(`WidgetLook::over`). Without an answer the
 last places stand; if there never was one, an icon may be anywhere, and until
 the first answer or that second nothing is covered, so nothing flashes at the
 start. It is asked when the dock is placed (start, screen, scale,

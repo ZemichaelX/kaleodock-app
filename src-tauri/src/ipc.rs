@@ -400,8 +400,8 @@ pub struct IslandWay {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandLook(pub IslandGlass);
 
-/// As [`GlassLook`], and where the Island's texts cover the name of a
-/// desktop icon or a widget's text behind them (`kaleo_core::island::look::Names`).
+/// As [`GlassLook`], and what runs behind the Island's words on the bare
+/// desktop (`kaleo_core::glass::Named`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {
@@ -409,18 +409,28 @@ pub struct IslandGlass {
     pub guard: u8,
     #[specta(optional)]
     pub help: u8,
-    /// Behind the closed pill.
+    /// The icons' names, the widgets' texts, and the pictures the Island's
+    /// texts wouldn't read on. A line has a patch where one of them runs
+    /// behind it, and nowhere else.
     #[specta(optional)]
-    pub backed: bool,
-    /// Behind the place it opens to.
-    #[specta(optional)]
-    pub backed_open: bool,
-    /// What lies there, piece by piece: left, top, right and bottom in the
-    /// Island's window, in DIP. The page asks for the shape that shows and
-    /// line by line (KD-576). Empty with either above: not known, so it is
-    /// behind all of it.
-    #[specta(optional)]
-    pub over: Vec<[i32; 4]>,
+    pub names: Vec<IslandName>,
+}
+
+/// One piece of that, in the Island's window's own px, whole ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandName {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    /// What the glass shows there without it: red, green and blue.
+    pub colour: [u8; 3],
+    /// How much of that covers it, in percent.
+    pub strength: u8,
+    /// For an icon's picture the darkest and the brightest the glass shows
+    /// there without it: what reads on both needs nothing.
+    pub seen: Option<[[u8; 3]; 2]>,
 }
 
 /// The Island lost the keyboard while its panel was open (a click

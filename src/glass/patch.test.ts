@@ -76,6 +76,10 @@ describe("the patches right behind a widget's texts (KD-484)", () => {
     expect(patches(`<svg class="kl-ring" data-at="120 70 136 86"></svg>`)).toEqual([]);
   });
 
+  it("have one behind a song's bars, a sign of the Island's own (KD-543)", () => {
+    expect(patches('<span class="island-bars" data-at="120 70 150 86"><i style="background:rgb(35, 67, 128)"></i></span>')).toEqual([[10, 10, 60, 46]]);
+  });
+
   it("are one along a row of numbers, today's own ground in it, and end with the last that needs one", () => {
     const day = (left: number, rest = "") => `<div style="${rest}">${line(`${String(left)} 70 ${String(left + 12)} 86`)}</div>`;
     const today = "background:rgb(20, 40, 160)";

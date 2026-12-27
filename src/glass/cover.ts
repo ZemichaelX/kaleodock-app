@@ -58,15 +58,6 @@ export type Place = readonly [number, number, number, number];
 const lies = (places: readonly Place[], box: Box) =>
   places.some(([left, top, right, bottom]) => left < box.right + NEAR && right > box.left - NEAR && top < box.bottom + NEAR && bottom > box.top - NEAR);
 
-/** Whether one of `places` lies behind what `surface` draws, its left edge being at `left` among them (KD-576). */
-export const isOver = (surface: HTMLElement, places: readonly Place[], left = 0) => {
-  const own = shifted(places, left);
-  return thingsOf(surface).some((thing) => lies(own, thing));
-};
-
-const shifted = (places: readonly Place[], by: number) =>
-  by === 0 ? places : places.map(([left, top, right, bottom]): Place => [left - by, top, right - by, bottom]);
-
 /**
  * The covers behind `things` on a widget `width` by `height`. With `places`,
  * where the icons' pictures and names are: only the blocks one of them lies
@@ -130,8 +121,6 @@ const OPAQUE = "img, canvas, .kd-np-art, .kl-cover, .island-card, .island-tile";
 const DRAWN = "input, textarea, [role='slider'], [role='progressbar'], [role='switch']";
 /** The layer the covers are in. */
 export const LAYER = "kd-covers";
-/** What lies behind the texts, this or patch.ts's, is nothing the widget draws. */
-const LAYERS = `.${LAYER}, .kd-patches`;
 
 const painted = (style: CSSStyleDeclaration) =>
   style.backgroundImage !== "none" || !/^(?:transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(style.backgroundColor);
@@ -153,7 +142,7 @@ export function thingsOf(widget: HTMLElement): Thing[] {
   };
   const range = widget.ownerDocument.createRange();
   const walk = (element: Element, outside: Box, whole: object | null) => {
-    if (element.matches(LAYERS) || element.matches(OPAQUE)) return;
+    if (element.classList.contains(LAYER) || element.matches(OPAQUE)) return;
     const style = getComputedStyle(element);
     if (style.display === "none" || Number(style.opacity) === 0) return;
     const rect = element.getBoundingClientRect();
@@ -188,9 +177,9 @@ export function thingsOf(widget: HTMLElement): Thing[] {
   return things;
 }
 
-/** Draws `widget`'s covers into `layer`, where they are not what it shows already: over `places` alone, its left edge being at `left` among them. */
-export function drawCovers(widget: HTMLElement, layer: HTMLElement, places?: readonly Place[], left = 0): void {
-  const drawn = covers(thingsOf(widget), widget.offsetWidth, widget.offsetHeight, places && shifted(places, left));
+/** Draws `widget`'s covers into `layer`, where they are not what it shows already: over `places` alone, where they are known. */
+export function drawCovers(widget: HTMLElement, layer: HTMLElement, places?: readonly Place[]): void {
+  const drawn = covers(thingsOf(widget), widget.offsetWidth, widget.offsetHeight, places);
   const say = drawn.map(({ left, top, right, bottom, radius }) => [left, top, right, bottom, radius].join(" ")).join(", ");
   if (layer.dataset.drawn === say) return;
   layer.dataset.drawn = say;

@@ -200,7 +200,7 @@ pub fn right_behind(
 }
 
 /// What the glass is in `look`, over what lies behind it.
-fn fill_in(style: GlassStyle, look: TextLook) -> [u8; 4] {
+pub(super) fn fill_in(style: GlassStyle, look: TextLook) -> [u8; 4] {
     look.guard.map_or_else(
         || fill_of(style.fills(), look.tone),
         |guard| guard_at(look.tone, guard),
@@ -476,7 +476,7 @@ impl Behind {
 
 impl Ground {
     /// Every look at it in `area`, the darkest first.
-    fn all_in(&self, area: Rect) -> Vec<[u8; 3]> {
+    pub(super) fn all_in(&self, area: Rect) -> Vec<[u8; 3]> {
         let Some(area) = area.intersection(&self.monitor) else {
             return Vec::new();
         };
@@ -573,7 +573,7 @@ fn steps(text: Rect, down: bool) -> [Rect; STEPS] {
 
 /// The contrast of the tone's full ink on `colour`: a text on a patch is in
 /// that one (src/styles/legible.css).
-fn ink_on(tone: Tone, colour: [f64; 3]) -> f64 {
+pub(super) fn ink_on(tone: Tone, colour: [f64; 3]) -> f64 {
     let ink = match tone {
         Tone::Light => INK_LIGHT,
         Tone::Dark => INK_DARK,
@@ -586,7 +586,7 @@ fn ink_on(tone: Tone, colour: [f64; 3]) -> f64 {
 }
 
 /// `percent` of `colour`.
-fn shaded(colour: [u8; 3], percent: u8) -> [u8; 4] {
+pub(super) fn shaded(colour: [u8; 3], percent: u8) -> [u8; 4] {
     let [red, green, blue] = colour;
     let alpha = u8::try_from(u16::from(percent) * 255 / 100).unwrap_or(u8::MAX);
     [red, green, blue, alpha]
@@ -599,7 +599,7 @@ pub(super) fn full(tone: Tone) -> [f64; 3] {
 }
 
 /// `bar`, or as much nearer to glass/guard's colour as its text needs.
-fn toned(bar: [f64; 3], tone: Tone, reads: impl Fn([u8; 3]) -> bool) -> [u8; 3] {
+pub(super) fn toned(bar: [f64; 3], tone: Tone, reads: impl Fn([u8; 3]) -> bool) -> [u8; 3] {
     let to = full(tone);
     let mixed = |share: u8| {
         let share = f64::from(share) / 20.0;
