@@ -2263,3 +2263,5 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 **11:33: what the patches cost, tonight's test build (161025817612, red).**
 - Dock over a window: right. 0.046 % CPU untouched over ten minutes, 0.267 % while typing.
 - **KD-541, NOT JUDGED, lane 4: nine widgets with a song playing, 1.42 % in Light and 1.33 % on Auto, limit 1.** The patches make 0.09 % of it. But the check wrote half numbers for the widgets' places, so the app piled all nine up in three heaps; nobody's desk looks like that. And this machine draws without a graphics card. Again tonight with the widgets side by side, and once without the song. The app at rest is another matter: 0.10 to 0.17 % in the runs before.
+
+**11:35: KD-532, condition 1 met.** The job beside TranslucentTB (161036662870) is green too, 40 of 40, log read: Explorer frozen, hung and restarted all judged, TranslucentTB really ran, one crash event and it is the test's own. Conditions 2 to 4 wait for lane 3's start check on artifact 17964780244.
