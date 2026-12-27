@@ -25,7 +25,7 @@ pub mod wallpaper;
 pub mod windows;
 
 pub use guard::{
-    GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, SHOW_WITHIN, Shown,
+    GuardError, HideMode, HideReport, HideSteps, LogonRecovery, RestoreReport, SHOW_WITHIN, Shown,
     TaskbarGuard, TaskbarShell, Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};

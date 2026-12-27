@@ -72,6 +72,7 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
                 original_from_journal,
                 saved_autohide,
                 logon_recovery_armed,
+                steps,
             }) => {
                 info!(
                     ?self.mode,
@@ -79,6 +80,9 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
                     original_from_journal,
                     ?saved_autohide,
                     logon_recovery_armed,
+                    ready_ms = steps.ready_ms,
+                    hide_asked_ms = steps.hide_asked_ms,
+                    autohide_ms = steps.autohide_ms,
                     "taskbar hidden"
                 );
                 TaskbarState::Hidden { mode: self.mode }

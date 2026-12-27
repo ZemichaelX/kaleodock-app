@@ -77,6 +77,23 @@ pub struct HideReport {
     /// False if the sign-in safety net could not be set. The watchdog still
     /// covers crashes, so this is a warning, not a failure.
     pub logon_recovery_armed: bool,
+    /// How long each step took, in ms from the start of the hide.
+    pub steps: HideSteps,
+}
+
+/// When each step of a hide was done, in ms from its start (KD-532).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HideSteps {
+    /// The journal written and the sign-in safety net set.
+    pub ready_ms: u64,
+    /// The taskbar's window asked to hide (posted, not yet done by Explorer).
+    pub hide_asked_ms: u64,
+    /// Auto-hide on, as Explorer has said.
+    pub autohide_ms: u64,
+}
+
+fn ms_since(began: Instant) -> u64 {
+    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// What `restore` did.
@@ -172,16 +189,30 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     /// Takes the taskbar out of the way. The original state is on disk before
     /// the first change. On error the caller must call [`Self::restore`].
     pub fn hide(&self, mode: HideMode) -> Result<HideReport, GuardError> {
+        let began = Instant::now();
         let (original_autohide, original_from_journal) = self.original_autohide()?;
         let saved_autohide = self.shell.saved_autohide();
         self.journal
             .write(&Journal::new(original_autohide))
             .map_err(GuardError::Journal)?;
         let logon_recovery_armed = self.recovery.arm().is_ok();
+        let ready_ms = ms_since(began);
 
+        // Asked first, so it leaves the screen as soon as Explorer gets to
+        // it: asked only after auto-hide, it waited behind Explorer's own
+        // work on that setting, and stood under the dock for up to 0.85 s
+        // more (KD-532). The journal is already written: whatever ends the
+        // app from here, the watchdog shows it again.
+        if mode == HideMode::Full {
+            self.shell.hide_primary()?;
+        }
+        let hide_asked_ms = ms_since(began);
         if !self.shell.is_autohide()? {
             self.shell.set_autohide(true)?;
         }
+        let autohide_ms = ms_since(began);
+        // And once more after it, as before: should Explorer show its
+        // taskbar again for the change of setting, it goes again.
         if mode == HideMode::Full {
             self.shell.hide_primary()?;
         }
@@ -190,6 +221,11 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
             original_from_journal,
             saved_autohide,
             logon_recovery_armed,
+            steps: HideSteps {
+                ready_ms,
+                hide_asked_ms,
+                autohide_ms,
+            },
         })
     }
 
@@ -496,6 +532,46 @@ mod tests {
     }
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// Asked to hide before auto-hide, so the taskbar doesn't wait under the
+    /// dock for Explorer's work on that setting; and once more after it
+    /// (KD-532). The journal is written before either.
+    #[test]
+    fn a_full_hide_asks_the_taskbar_to_go_before_auto_hide_and_after() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+
+        let report = guard.hide(HideMode::Full)?;
+        let calls = shell.calls.borrow().clone();
+        let first_hide = calls.iter().position(|call| *call == "hide_primary");
+        let autohide = calls.iter().position(|call| *call == "set_autohide");
+        let last_hide = calls.iter().rposition(|call| *call == "hide_primary");
+        assert!(first_hide < autohide, "{calls:?}");
+        assert!(autohide < last_hide, "{calls:?}");
+        assert!(
+            matches!(fx.journal.read(), JournalRead::Valid(journal) if !journal.original_autohide)
+        );
+        assert!(report.steps.ready_ms <= report.steps.hide_asked_ms);
+        assert!(report.steps.hide_asked_ms <= report.steps.autohide_ms);
+        assert!(!shell.primary_visible.get());
+        Ok(())
+    }
+
+    /// Auto-hide alone asks nothing of the taskbar's window.
+    #[test]
+    fn an_auto_hide_hide_leaves_the_window_alone() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+
+        guard.hide(HideMode::AutoHide)?;
+        assert!(!shell.calls.borrow().contains(&"hide_primary"));
+        assert!(shell.autohide.get());
+        Ok(())
+    }
 
     #[test]
     fn full_hide_then_restore_returns_the_original_state() -> TestResult {
