@@ -2766,3 +2766,6 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Looked at close: Control Center, language, notifications, hidden icons, clock, Edit dock, both low windows. Nothing new. One picture has a notice of Windows itself in the corner, not ours.
 - **Taskbar job, plain: green,** 38 of 38, no stall of the page. The one beside TranslucentTB still runs.
 - Lane 3 has KD-576's round ready: 160 widgets with one icon beside each, 149 red on the second build, the other 11 at zero, so zero can be measured. The hovered Island's track has two lines of its own now for KD-570.
+
+**19:30: KD-576, the names' places on real Windows** (Desktop icons job 161216400343 on bf0b4484, picture opened): all 12 names lie inside the place measured for them, a one-letter name takes 17 px and no longer the whole square, asked and measured in 32 ms, at 100 %. My word for the second build of the 28th; the widgets themselves are judged there, by lane 3's 160 cells.
+- **KD-570, the smaller help drawn** (lane-4/drawings a60c6660, opened): no cloud under the song's track any more, only its own line; none in Light; the times as small as the digits. Drawn: words 7.2 and more, played part 3.5 and more, no name left behind a line. The 2.86 reported before was the measure's own mistake, lane 4 says. Code not pushed yet.
