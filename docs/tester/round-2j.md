@@ -3263,3 +3263,7 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Lowest: menu 4.6, language 4.7, previews 4.7, notifications 4.7, search 4.8, Island open 4.9 and hovered 5.1, clock 5.3, hidden icons 5.4, Control Center 6.7. Edit dock's switched-off Undo 3.3 (limit 3).
 - **KD-539 is right on test Windows** ('Language settings' and 'Notification settings' 4.7 and more, 4.3 before): neither needs an exception on this build.
 - By eye only: previews' titles over a window's words. Not shown here: the battery, the other three glasses.
+
+**01:57: the candidate's head is 0b28eb1d** (lane-2/kd463-on-ink): 434babc3 + #463 + the wider Win+D check. Read by me: its app code is line for line the ink plus #463 and nothing else, two files' conflicts were import lines and a comment. Green at lane 2: formatting, lints, 1,987 Rust tests, 4,407 page tests. Never on Windows. The Lead builds it now; it's a test build until the core chat decides.
+- The wider check (a window with a minimise box, the way back five times with a limit of 100 ms, the window ending meanwhile, all three hide settings) goes once over the morning build first, to be red.
+- Two screens can't be shown on the machines: real PC list.
