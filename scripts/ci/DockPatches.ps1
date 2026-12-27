@@ -6,7 +6,9 @@
 #   the Now playing tile looks as it did (every tile was filled before);
 # - one under the search button: that one alone (nothing helped it before);
 # - one between the search button and Now playing, under the apps: none;
-# - the clock on an icon's picture: 60 percent of one;
+# - the clock on an icon's picture, a text file's pale page: 60 percent of a
+#   patch on the dark dock, where it would be too faint, and none on the
+#   light one, where it reads as it is;
 # - a window over the left half of the dock, with a name under the clock:
 #   every text has one, in one change. The window closes, with the dock at
 #   rest: at once the clock alone;
@@ -173,8 +175,9 @@ function Hide-DockHere {
 }
 
 # One icon behind the dock, and the texts it may have a patch under. $Which:
-# the text it lies under, 'first', 'last' or 'none'; $Strength of its patch.
-function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string]$Which, $Rect, [double]$Needs, [int]$Strength, $Other) {
+# the text on it, 'second' (search, after Start), 'last' (the clock) or
+# 'none'; $Strength of its patch.
+function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string]$Which, $Rect, [double]$Needs, [int]$Strength, $Other, [switch]$Picture) {
     Write-Host "== $Case"
     try {
         Hide-DockHere
@@ -182,24 +185,30 @@ function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string
         Show-DockHere
         $alone = Get-ScreenBitmap $Other.Left $Other.Top ($Other.Right - $Other.Left) ($Other.Bottom - $Other.Top)
         Hide-DockHere
-        Set-Icons $X $Y -Picture:($Strength -ne 100)
+        Set-Icons $X $Y -Picture:$Picture
         Save-Band "$Case-a-behind"
         $was = if ($Rect) { Read-Text $Rect $Tone "$Case-a-behind" } else { $null }
         Show-DockHere
         Save-Band "$Case-b-dock"
         $patches = Get-Patches
-        $there = @($patches | Where-Object { $_ -gt 0 })
+        # A name under search reaches under Start beside it.
+        $from = if ($Which -eq 'second') { 1 } else { 0 }
+        $there = @($patches | Select-Object -Skip $from | Where-Object { $_ -gt 0 })
         if ($Which -eq 'none') {
             Assert ($there.Count -eq 0) "$Case`: no text lies on the icon and none has a patch ($(Format-Patches $patches))"
         } else {
-            $mine = if ($patches.Count -eq 0) { 0 } elseif ($Which -eq 'first') { $patches[0] } else { $patches[$patches.Count - 1] }
-            Assert ($there.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
-            if ($Strength -eq 100 -and $was.Behind -lt 3) {
+            $mine = if ($patches.Count -eq 0) { 0 } elseif ($Which -eq 'second') { $patches[1] } else { $patches[$patches.Count - 1] }
+            if ($Strength) {
+                Assert ($there.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
+            } else {
+                Assert ($there.Count -eq 0) "$Case`: the text reads on the picture as it is and has no patch ($(Format-Patches $patches))"
+            }
+            if (-not $Picture -and $was.Behind -lt 3) {
                 Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, no name was strong there before the dock came ($($was.Behind) to 1)"
             } else {
                 $now = Read-Text $Rect $Tone
                 Assert ($now.Text -ge $Needs) "$Case`: it has $($now.Text) to 1 on the screen ($Needs or more)"
-                if ($Strength -eq 100) { Assert ($now.Behind -le 1.3) "$Case`: the name had $($was.Behind) to 1 there and stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
+                if (-not $Picture) { Assert ($now.Behind -le 1.3) "$Case`: the name had $($was.Behind) to 1 there and stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
             }
         }
         # The rest of the dock is as it is with no icon near it.
@@ -225,7 +234,7 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Start-Sleep -Milliseconds 2500
         Save-Band "$Case-a-window"
         $patches = Get-Patches
-        Assert ($patches.Count -ge 4 -and @($patches | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text has a patch ($(Format-Patches $patches))"
+        Assert ($patches.Count -ge 5 -and @($patches | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text has a patch ($(Format-Patches $patches))"
         $now = Read-Text $Clock $Tone
         Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
         $gone = [Diagnostics.Stopwatch]::StartNew()
@@ -326,9 +335,9 @@ function Test-Patches([string]$Name, [string]$Tone) {
     $middle = { param($rect) [int](($rect.Left + $rect.Right) / 2); [int](($rect.Top + $rect.Bottom) / 2) }
     $x, $y = & $middle $clock
     Test-IconBehind "patch-$Name-clock" $Tone $x $y 'last' $clock 4.5 100 $playing
-    Test-IconBehind "patch-$Name-picture" $Tone $x $y 'last' $clock 4.5 60 $playing
+    Test-IconBehind "patch-$Name-picture" $Tone $x $y 'last' $clock 4.5 $(if ($Tone -eq 'Dark') { 60 } else { 0 }) $playing -Picture
     $x, $y = & $middle $search
-    Test-IconBehind "patch-$Name-search" $Tone $x $y 'first' $search 3 100 $playing
+    Test-IconBehind "patch-$Name-search" $Tone $x $y 'second' $search 3 100 $playing
     # The apps begin right of the search button; the name is 76 DIP at most.
     Test-IconBehind "patch-$Name-apps" $Tone ($x + [int](90 * (Get-DisplayScale))) $y 'none' $null 0 100 $playing
     Test-HalfWindow "patch-$Name-half" $paper $ink $Tone $Tone $clock
