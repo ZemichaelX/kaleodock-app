@@ -79,7 +79,9 @@ param(
     # Only the hand that moves over the icons while a window comes (KD-520).
     [switch]$MovingHand,
     # Only windows dragged under a dock that never hides (KD-524).
-    [switch]$NeverHides
+    [switch]$NeverHides,
+    # Only every Scene on its own wallpaper, for the launch table.
+    [switch]$SceneWalls
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -1862,6 +1864,8 @@ function Get-DockTexts {
     # The song stands left of its Pause, 19 to 91 DIP from its middle.
     foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
         $one = $all | Where-Object { $_.Current.Name -match $sign[1] } | Select-Object -First 1
+        # Night's own dock has no song.
+        if (-not $one -and $sign[0] -eq 'song') { continue }
         if (-not $one) { throw "$($sign[0]) is not in the dock" }
         $at = $one.Current.BoundingRectangle
         # With an input language beside it a narrow dock leaves the date out.
@@ -1948,6 +1952,70 @@ function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [st
     $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit } | ForEach-Object Name)
     if ($faint.Count) { Write-Wrong "READS ${Name}: $($faint -join ', ') $(if ($faint.Count -eq 1) { 'does' } else { 'do' }) not read; $said to 1 (limit 4.5, signs 3, $Number)" }
     else { Write-Host "  READS ${Name}: $said to 1 (limit 4.5, signs 3)" }
+}
+# A whole picture's pixels, to cut many places out of.
+function Get-Whole([string]$Name) { , (Get-Bytes $Name ([Drawing.Rectangle]::new(0, 0, [KaleoCi.Native]::GetSystemMetrics(0), [KaleoCi.Native]::GetSystemMetrics(1)))) }
+# The desk without some of Kaleo's windows: Windows hides them for the
+# picture and shows them again, and the app isn't asked.
+function Save-Without([string]$Name, [string[]]$Titles) {
+    $hidden = @($Titles | ForEach-Object { [KaleoCi.Native]::FindWindowW([NullString]::Value, $_) } | Where-Object { $_ -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($_) })
+    foreach ($one in $hidden) { [void][KaleoCi.Native]::ShowWindow($one, 0) }
+    try { Start-Sleep -Milliseconds 500; Save-Picture $Name } finally {
+        foreach ($one in $hidden) { [void][KaleoCi.Native]::ShowWindow($one, 8) }
+        Start-Sleep -Milliseconds 300
+    }
+}
+# Every text that a window of Kaleo's tells Windows about, and where it is:
+# plain texts, and the buttons with a name, whose words are in the button.
+function Get-Faces([string]$Title) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { throw "$Title is not on screen" }
+    $kinds = [Windows.Automation.OrCondition]::new(@([Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::MenuItem, [Windows.Automation.ControlType]::RadioButton | ForEach-Object { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $_) }))
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    foreach ($one in [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $kinds)) {
+        $its = $one.Current
+        $r = $its.BoundingRectangle
+        if ($r.IsEmpty -or $its.IsOffscreen -or -not "$($its.Name)".Trim() -or $r.Height -lt 9 -or $r.Width -lt 5) { continue }
+        if ($r.Left -lt 0 -or $r.Top -lt 0 -or $r.Right -gt $wide -or $r.Bottom -gt $high) { continue }
+        $kind = $its.ControlType.ProgrammaticName -replace 'ControlType\.'
+        # A button's round corners are not its words.
+        $in = if ($kind -eq 'Text') { 0 } else { [int](0.15 * [Math]::Min($r.Width, $r.Height)) }
+        [pscustomobject]@{ Name = $its.Name; Kind = $kind; Left = [int][Math]::Floor($r.Left) + $in; Top = [int][Math]::Floor($r.Top) + $in; Right = [int][Math]::Ceiling($r.Right) - $in; Bottom = [int][Math]::Ceiling($r.Bottom) - $in }
+    }
+}
+# How every text of a surface reads in a picture, each line of it by its own
+# ink, whatever its colour, against what is right beside its strokes. 4.5 to
+# 1, 3 for letters from 24 DIP on and for a button (its sign counts too, so
+# between 3 and 4.5 it is said and not judged). $NoVerdict: the surface has a
+# blur on a real card and none here.
+function Write-Faces([string]$Name, $Faces, [string]$With, [string]$Without, [switch]$NoVerdict) {
+    if (-not @($Faces).Count) { Write-NotJudged "FACES ${Name}: it tells Windows of no text"; return }
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $there = Get-Whole $With
+    $away = Get-Whole $Without
+    $reads = [Collections.Generic.List[object]]::new()
+    $unseen = @()
+    foreach ($one in $Faces) {
+        $lines = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top)
+        if (-not $lines.Count) { $unseen += $one.Name; continue }
+        # A text's worst line; a button's words or sign are what stands out
+        # most in it, not a rim.
+        $worst = $lines | Sort-Object { $_[3] } -Descending:($one.Kind -ne 'Text') | Select-Object -First 1
+        $limit = if ($one.Kind -ne 'Text' -or $worst[1] -ge 22 * $script:scale) { 3 } else { 4.5 }
+        $reads.Add([pscustomobject]@{ Name = $one.Name; Kind = $one.Kind; Limit = $limit; Contrast = [Math]::Round($worst[3], 1); Worst = [Math]::Round($worst[4], 1); Ink = ('#{0:X2}{1:X2}{2:X2}' -f [int]$worst[6], [int]$worst[7], [int]$worst[8]) })
+    }
+    $say = { param($Of) @($Of | Sort-Object Contrast | ForEach-Object { "'$($_.Name.Substring(0, [Math]::Min(28, $_.Name.Length)))' $($_.Contrast) ($($_.Worst) at its worst tenth, $($_.Ink))" }) -join ', ' }
+    $faint = @($reads | Where-Object { $_.Contrast -lt $_.Limit })
+    $between = @($reads | Where-Object { $_.Kind -ne 'Text' -and $_.Contrast -ge 3 -and $_.Contrast -lt 4.5 })
+    $texts = @($reads | Where-Object Kind -eq 'Text')
+    $said = "${Name}: $($reads.Count) texts, the lowest $(& $say @($reads | Sort-Object Contrast | Select-Object -First 3))"
+    if (-not $reads.Count) { Write-NotJudged "FACES ${Name}: none of its $(@($Faces).Count) texts stands out from what is behind it" }
+    elseif ($NoVerdict) { Write-Host "  FACES $said (no blur here, a number and no verdict)" }
+    elseif ($faint.Count) { Write-Wrong "FACES ${Name}: $($faint.Count) of $($reads.Count) texts don't read: $(& $say $faint) to 1 (limit 4.5, 3 for large ones and buttons)" }
+    else { Write-Host "  FACES $said to 1 (limit 4.5, 3 for large ones and buttons)" }
+    if ($between.Count) { Write-Host "    to look at, buttons between 3 and 4.5: $(& $say $between)" }
+    if ($unseen.Count) { Write-Host "    not found in the picture, $($unseen.Count): $(($unseen | Select-Object -First 12) -join ', ')" }
 }
 # A page of words in full size that is on its way: nothing waits for it.
 function Start-Words($Page) {
@@ -2342,6 +2410,53 @@ function Test-NeverSettings {
             Write-Host '::endgroup::'
         }
     }
+}
+# The launch table's first rows: every Scene on its own wallpaper, on Auto
+# and in both picked tones, the dock always there as a new user has it and
+# hiding: each line of the dock, every widget and the closed Island.
+function Test-SceneWalls([string]$Hides = 'never,always', [string]$Tones = 'auto,dark,light') {
+    $surfaces = 'Kaleo Dock', 'Kaleo Dock widgets', 'Kaleo Dock Island'
+    $cells = 0
+    foreach ($hide in $Hides -split ',') {
+        foreach ($tone in $Tones -split ',') {
+            $script:state = "walls-$hide-$tone"
+            $script:step = 0
+            Write-Host "::group::$script:state"
+            try {
+                Set-StartSettings $tone
+                Edit-Settings { param($settings) $settings.dock.hide = $hide }
+                $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
+                [KaleoCi.Walls]::Set($script:own[$script:paper], 4)
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Start-LookDock
+                Start-Sleep -Seconds 4
+                foreach ($scene in 'desktop', 'focus', 'game', 'stream', 'chill', 'night', 'code', 'create') {
+                    $name = "$script:state-$scene"
+                    try {
+                        if ($scene -ne 'desktop') { Switch-Scene $scene }
+                        if ($hide -eq 'never') { Send-PointerAside } else { Show-Dock }
+                        Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                        Start-Sleep -Seconds 1
+                        $texts = @(Get-DockLines)
+                        $widgets = @(try { Get-Faces 'Kaleo Dock widgets' } catch { Write-NotJudged "${name}: $_" })
+                        $island = @(try { Get-Faces 'Kaleo Dock Island' } catch { Write-NotJudged "${name}: $_" })
+                        Save-Picture $name
+                        Save-Without "$name-without" $surfaces
+                        Write-Reads "$name, the dock" $texts $name "$name-without" 'KD-484'
+                        if ($widgets.Count) { Write-Faces "$name, its widgets" $widgets $name "$name-without" }
+                        if ($island.Count) { Write-Faces "$name, the closed Island" $island $name "$name-without" }
+                        $cells++
+                    } catch { Write-NotJudged "${name}: $_" }
+                }
+            } catch { Write-NotJudged "${script:state}: $_" }
+            finally {
+                Send-PointerAside
+                Reset-Dock
+                Write-Host '::endgroup::'
+            }
+        }
+    }
+    Write-Host "WALLS: $cells of $(8 * ($Hides -split ',').Count * ($Tones -split ',').Count) Scenes on their own wallpaper were judged: the dock's lines, the widgets and the closed Island."
 }
 function Test-Tones {
     $right = 0
@@ -3111,6 +3226,8 @@ try {
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
     if ($MovingHand) {
         Test-MovingHand
+    } elseif ($SceneWalls) {
+        Test-SceneWalls
     } elseif ($NeverHides) {
         Test-NeverHides
         Test-NeverHides 'always'

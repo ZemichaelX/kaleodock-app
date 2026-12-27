@@ -218,6 +218,105 @@ namespace KaleoCi
             return new[] { share, To(has, around[around.Count / 2]), To(has, worst) };
         }
 
+        /// <summary>
+        /// The lines of text in a place, in any colour, each against what is
+        /// right beside its strokes: top, height, percent of the line that is
+        /// ink, contrast (the middle, then the worst tenth), 1 for light ink,
+        /// and the ink's red, green and blue. What stood out just as much
+        /// before (`away`, the same place without the window) is not its own.
+        /// None where nothing stands out: a text that can't be seen at all.
+        /// </summary>
+        public static double[][] Lines(byte[] picture, byte[] away, int width, int height)
+        {
+            double[][] dark = Side(picture, away, width, height, false), light = Side(picture, away, width, height, true);
+            // Letters with a shade of the other kind around them stand out
+            // both ways: they read by the stronger one.
+            Func<double[][], double> best = lines => { double most = 0; foreach (double[] line in lines) most = Math.Max(most, line[3]); return most; };
+            return best(light) > best(dark) ? light : dark;
+        }
+
+        static double[][] Side(byte[] picture, byte[] away, int width, int height, bool lightInk)
+        {
+            double[] off = Offs(picture, away, width, height, lightInk);
+            var rows = new int[height];
+            for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) if (off[y * width + x] > 0) rows[y]++;
+            var lines = new System.Collections.Generic.List<double[]>();
+            int from = -1, empty = 0;
+            for (int y = 0; y <= height; y++)
+            {
+                if (y < height && rows[y] > 0) { if (from < 0) from = y; empty = 0; continue; }
+                if (from < 0) continue;
+                // A gap of one row is an i's dot or an accent.
+                if (y < height && ++empty < 2) continue;
+                double[] line = Line(picture, off, width, height, from, y < height ? y - empty + 1 : height - empty, lightInk);
+                if (line != null) lines.Add(line);
+                from = -1;
+                empty = 0;
+            }
+            return lines.ToArray();
+        }
+
+        static int Grey(byte[] p, int n) { return (int)Math.Round(0.2126 * p[n * 4 + 2] + 0.7152 * p[n * 4 + 1] + 0.0722 * p[n * 4]); }
+
+        // How far each pixel is off its ground towards the ink's side: 0
+        // where it isn't by 24 or more, or was already without the window.
+        static double[] Offs(byte[] picture, byte[] away, int width, int height, bool lightInk)
+        {
+            var now = new int[width * height];
+            var was = new int[now.Length];
+            for (int n = 0; n < now.Length; n++) { now[n] = Grey(picture, n); was[n] = Grey(away, n); }
+            var a = (int[])now.Clone();
+            var b = (int[])was.Clone();
+            Array.Sort(a);
+            Array.Sort(b);
+            int ground = a[a.Length / 2], before = b[b.Length / 2];
+            var off = new double[now.Length];
+            for (int n = 0; n < now.Length; n++)
+            {
+                int far = lightInk ? now[n] - ground : ground - now[n], had = lightInk ? was[n] - before : before - was[n];
+                if (far >= 24 && far - had >= 16) off[n] = far;
+            }
+            return off;
+        }
+
+        static double[] Line(byte[] picture, double[] off, int width, int height, int top, int bottom, bool lightInk)
+        {
+            if (bottom - top < 4) return null;
+            var far = new System.Collections.Generic.List<double>();
+            for (int n = top * width; n < bottom * width; n++) if (off[n] > 0) far.Add(off[n]);
+            if (far.Count < 6) return null;
+            far.Sort();
+            double full = far[(int)((far.Count - 1) * 0.95)];
+            Func<int, double> light = n => 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+            var ink = new System.Collections.Generic.List<int>();
+            for (int n = top * width; n < bottom * width; n++) if (off[n] >= 0.9 * full) ink.Add(n);
+            ink.Sort((x, y) => light(x).CompareTo(light(y)));
+            int middle = ink[ink.Count / 2];
+            double has = light(middle);
+            var around = new System.Collections.Generic.List<double>();
+            for (int y = top; y < bottom; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int near = 99;
+                    for (int dy = -4; dy <= 4 && near > 1; dy++)
+                    {
+                        for (int dx = -4; dx <= 4; dx++)
+                        {
+                            int ox = x + dx, oy = y + dy;
+                            if (ox < 0 || oy < 0 || ox >= width || oy >= height || off[oy * width + ox] <= 0) continue;
+                            near = Math.Min(near, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                        }
+                    }
+                    if (near > 1 && near <= 4) around.Add(light(y * width + x));
+                }
+            }
+            if (around.Count == 0) return null;
+            around.Sort();
+            double worst = around[(int)((around.Count - 1) * (lightInk ? 0.9 : 0.1))];
+            return new[] { top, bottom - top, 100.0 * far.Count / ((bottom - top) * width), To(has, around[around.Count / 2]), To(has, worst), lightInk ? 1 : 0, picture[middle * 4 + 2], picture[middle * 4 + 1], picture[middle * 4] };
+        }
+
         /// <summary>Percent of the pixels that have a colour, not a grey: an app's icon has them, a letter doesn't.</summary>
         public static double Colourful(byte[] picture)
         {
