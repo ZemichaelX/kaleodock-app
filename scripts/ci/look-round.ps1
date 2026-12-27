@@ -4113,8 +4113,13 @@ function Test-AutoClear {
         param([string]$Text, [string]$What)
         $line = if ($What -eq 'dock') { @([regex]::Matches($Text, "the dock's look look=Some\(TextLook \{ tone: (?<tone>\w+), guard: (?:Some\((?<guard>\d+)\)|None), help: (?<help>\d+)")) }
         elseif ($What -eq 'widgets') { @([regex]::Matches($Text, "a widget's look in each tone widget=.*?looks=\[InTone \{ texts: \S+ look: TextLook \{ tone: (?<tone>\w+), guard: (?:Some\((?<guard>\d+)\)|None), help: (?<help>\d+)")) }
-        else { @([regex]::Matches($Text, "popup tone: picked what=`"$What`" tone=(?<tone>\w+) guard=\w+ worst=\S+(?: percent=(?<guard>\d+))?(?:.*? help=(?<help>\d+))?")) }
+        else { @([regex]::Matches($Text, "popup tone: picked what=`"$What`" tone=(?<tone>\w+) guard=(?<has>\w+) worst=\S+(?:[^\r\n]*? percent=(?<guard>\d+))?(?:[^\r\n]*? help=(?<help>\d+))?")) }
         if (-not $line.Count) { return $null }
+        # A guard with no figure is a line this check can't read, not none.
+        if ($line[-1].Groups['has'].Value -eq 'true' -and -not $line[-1].Groups['guard'].Success) {
+            Write-Wrong "AUTO CLEAR: the app tells of a guard for the $What and not how much: $($line[-1].Value)"
+            return $null
+        }
         # The widgets tell one line each: the most of the last four.
         $last = @(if ($What -eq 'widgets') { $line | Select-Object -Last 4 } else { $line[$line.Count - 1] })
         @{ tone = $last[0].Groups['tone'].Value; guard = [int](($last | ForEach-Object { [int]"0$($_.Groups['guard'].Value)" } | Measure-Object -Maximum).Maximum); help = [int](($last | ForEach-Object { [int]"0$($_.Groups['help'].Value)" } | Measure-Object -Maximum).Maximum) }
@@ -4191,7 +4196,12 @@ function Test-AutoClear {
                     $line = "AUTO CLEAR ${name}: then $(& $words $old); now $(& $words $is)"
                     if ($old.tone -ne $is.tone) {
                         $tones += $name
-                        if ($key -in 'menu', 'panel' -and $is.tone -eq $dockTone) { Write-Host "  $line; the dock's tone now, by itself (KD-448)" }
+                        if ($key -in 'menu', 'panel' -and $is.tone -eq $dockTone) {
+                            # KD Tester, 2026-12-27: no more than this at 125%.
+                            $most = @{ menu = 70; panel = 89 }[$key]
+                            if ($is.guard -gt $most) { $more += $name; Write-Wrong "$line; the dock's tone now (KD-448), and more guard than $most" }
+                            else { Write-Host "  $line; the dock's tone now, by itself (KD-448)" }
+                        }
                         else { Write-Wrong "$line; another tone than then" }
                         continue
                     }
