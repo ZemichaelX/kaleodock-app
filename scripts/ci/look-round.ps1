@@ -118,6 +118,8 @@ param(
     [switch]$WidgetIcons,
     # KD-485, 501, 502, 496 and 497, each in the state that had the fault.
     [switch]$Mended,
+    # KD-571: the Island's page listens late, over a window in the other tone.
+    [switch]$LateIsland,
     [switch]$BellPresses,
     [switch]$MixedWindow,
     [switch]$SetupTexts,
@@ -1732,6 +1734,74 @@ function Write-Mended([string]$Name, $Faces, [string]$Number, [switch]$Behind, [
 # the Island (KD-485) and in Control Center (KD-501), the old song's words
 # after Next (KD-502), the closed Island over a dialog and a small floating
 # window (KD-496), and a widget's texts under the Island (KD-497).
+# KD-571: the Island was told its look before its page listened, once in 28
+# starts, and stayed in the wrong tone for good. With the test build, whose
+# page can be kept from hearing it: first with the fault put back, which has to
+# be seen, then without, then ordinary starts. Judged by the pictures alone.
+function Test-LateIsland {
+    $slow = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $ordinary = $script:Dock
+    $counts = @{ red = 0; right = 0; plain = 0 }
+    $due = 0
+    try {
+        foreach ($plan in @{ Wall = 'dark'; Window = 'light'; Colour = '#FAFAF8'; Ink = '#1C1C20' }, @{ Wall = 'light'; Window = 'dark'; Colour = '#18181C'; Ink = '#ECECF0' }) {
+            foreach ($start in 'unasked', 'late', 'plain-1', 'plain-2', 'plain-3') {
+                $name = "late-island-over-$($plan.Window)-$start"
+                $script:state = $name
+                Write-Host "::group::$name"
+                $due++
+                try {
+                    Set-StartSettings 'auto'
+                    [KaleoCi.Walls]::Set($script:own[$plan.Wall], 4)
+                    foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                    Open-Words $plan.Colour $plan.Ink "Fieldnote in $($plan.Window)"
+                    $script:Dock = if ($start -match 'plain') { $ordinary } else { $slow }
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    Start-LookDock $(switch ($start) { 'unasked' { 'island-deaf=1500,island-unasked' } 'late' { 'island-deaf=1500' } default { '' } })
+                    $shots = @()
+                    # The tone it stays in is judged, the first ones are to look at.
+                    foreach ($at in 0, 1500, 3000, 5000, 10000) {
+                        while ($watch.ElapsedMilliseconds - $started -lt $at -and $shots.Count) { Start-Sleep -Milliseconds 50 }
+                        if (-not $shots.Count) { $started = $watch.ElapsedMilliseconds }
+                        $shot = "$name-$at"
+                        Save-Picture $shot
+                        $shots += $shot
+                    }
+                    $said = Read-LogSince $script:startedAt
+                    $deaf = $said -match "island: bench, the page isn't listening yet"
+                    $said -split "`r?`n" | Where-Object { $_ -match "island: (look|bench|the page|surface)|drawn_on_screen" } | Select-Object -First 10 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    if ($start -notmatch 'plain' -and -not $deaf) { throw "its page was not kept from hearing its look: this build doesn't know the switch, or none was told that early" }
+                    $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object Kind -eq 'Text')
+                    if ($faces.Count -lt 2) { throw "the Island tells Windows of $($faces.Count) texts" }
+                    Save-Without "$name-without" @('Kaleo Dock Island')
+                    foreach ($shot in $shots[0..2]) { Write-Faces "$shot (KD-571)" $faces $shot "$name-without" -NoVerdict }
+                    $reads = foreach ($shot in $shots[3..4]) {
+                        $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+                        $there = Get-Whole $shot
+                        $away = Get-Whole "$name-without"
+                        foreach ($one in $faces) {
+                            $line = [KaleoCi.Bars]::Lines((Get-Cut $there $wide $one), (Get-Cut $away $wide $one), $one.Right - $one.Left, $one.Bottom - $one.Top) | Where-Object { $_[2] -le 50 } | Sort-Object { $_[9] } | Select-Object -First 1
+                            if ($line) { [Math]::Round($line[9], 1) } else { 1 }
+                        }
+                    }
+                    $low = ($reads | Measure-Object -Minimum).Minimum
+                    $most = ($reads | Measure-Object -Maximum).Maximum
+                    if ($start -eq 'unasked') {
+                        # Every one of them, in both pictures: it stays wrong.
+                        if ($most -ge 4.5) { throw "the fault was put back and its texts read, $low to $most to 1: this start shows nothing" }
+                        $counts.red++
+                        Write-Host "  LATE ISLAND ${name}: red as it has to be with the fault put back, its texts $low to $most to 1 at 5 and at 10 s"
+                    } else {
+                        $line = "LATE ISLAND ${name}: its texts $low to $most to 1 at 5 and at 10 s (limit 4.5, KD-571)"
+                        if ($low -lt 4.5) { Write-Wrong $line } else { Write-Host "  $line"; $counts[$(if ($start -eq 'late') { 'right' } else { 'plain' })]++ }
+                    }
+                } catch { Write-NotJudged "${name}: $_ (KD-571)" }
+                finally { Close-Words; Reset-Dock; Write-Host '::endgroup::' }
+            }
+        }
+    } finally { $script:Dock = $ordinary }
+    Write-Host "LATE ISLAND: of $due starts, red with the fault put back $($counts.red) of 2, right with a late page $($counts.right) of 2, right as installed $($counts.plain) of 6."
+}
 function Test-Mended {
     $island = 'Kaleo Dock Island'
     $judged = [Collections.Generic.List[string]]::new()
@@ -6727,6 +6797,8 @@ try {
         Test-BellPresses
     } elseif ($Mended) {
         Test-Mended
+    } elseif ($LateIsland) {
+        Test-LateIsland
     } elseif ($WidgetIcons) {
         Test-WidgetIcons
     } elseif ($IslandShape) {
