@@ -2312,3 +2312,6 @@ The Windows jobs go on.
 - **KD-548 (S4, red launch cell, new, lane 2): words on the accent in Light come out at 4.3 to 4.4** (limit 4.5): the picked word of a row in Settings, "Free trial", Alt+Tab's picked title, Alarm's days, the calculator's "=". Only the Desktop Scene was measured; worked out, Game, Create, Night and Stream are worse. Lane 3 measures all eight.
 - Everything else on the ten pages, Alt+Tab's other titles and the tooltips is green.
 - Settings' Wallpapers page shows grey squares in 8 of 8. The check's: it starts the test copy of the app, which has no pictures beside it. The page with its 74 small pictures (they are in the installer) is **NOT JUDGED** on Windows; lane 3 takes it from the installed app.
+
+**12:38: KD-546's mend again, [#524](https://github.com/ZemichaelX/kaleodock-app/pull/524) 62adb77b, read and drawn from its built sheets, no fault:** Settings' accent button goes quiet too, in both tones; the rest as before. A test now weighs every rule for these buttons as a browser does, red before. For the next build once its own Checks job shows no red but the known 17; right once Windows shows it.
+- KD-547: To-dos' eight lines come from the test machine's font for Arabic words. The other eight aren't explained yet.
