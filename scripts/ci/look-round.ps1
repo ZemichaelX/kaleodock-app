@@ -519,6 +519,23 @@ function Save-Picture([string]$Name) {
         Test-NoLabel $Name
     } finally { $bitmap.Dispose() }
 }
+# One place of a picture already taken, three times as large, to be looked at.
+function Save-Close([string]$Name, $Place) {
+    try {
+        $whole = [Drawing.Bitmap]::new((Join-Path $OutDir "$Name.png"))
+        $edge = 12
+        $from = [Drawing.Rectangle]::new([Math]::Max(0, $Place.Left - $edge), [Math]::Max(0, $Place.Top - $edge), $Place.Width + 2 * $edge, $Place.Height + 2 * $edge)
+        $close = [Drawing.Bitmap]::new(3 * $from.Width, 3 * $from.Height)
+        $on = [Drawing.Graphics]::FromImage($close)
+        $on.InterpolationMode = 'NearestNeighbor'
+        $on.PixelOffsetMode = 'Half'
+        $on.DrawImage($whole, [Drawing.Rectangle]::new(0, 0, $close.Width, $close.Height), $from, [Drawing.GraphicsUnit]::Pixel)
+        $on.Dispose()
+        $whole.Dispose()
+        Save-Bitmap $close "$Name-close"
+        $close.Dispose()
+    } catch { Write-Host "  no close picture of ${Name}: $_" }
+}
 function Save-Bitmap($Bitmap, [string]$Name) {
     $Bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     $memory = New-Object IO.MemoryStream
@@ -1545,12 +1562,12 @@ function Get-IslandPlace {
 function Get-IslandSaid { "$([regex]::Matches((Read-LogSince $script:startedAt), 'dark=\w+ guard=\d+ help=\d+ shown=\w+ open=\w+ names=\w+ names_open=\w+') | Select-Object -Last 1)" }
 # What Bars.Through says of one glass, by pictures of its place alone. First
 # the same over the bare desk twice: what moves in it by itself is no cover.
-function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]$Radius, [byte[]]$Later = $null, [switch]$Beside) {
+function Get-Shape($With, $Without, [byte[][]]$Bare, $BareWithout, $Place, [int]$Radius, [byte[]]$Later = $null, [switch]$Beside, [int[]]$Only = $null) {
     $near = [int](2 * $script:scale)
     $reach = [int](8 * $script:scale)
     $still = [KaleoCi.Bars]::Through($Bare[1], $BareWithout, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $null)
     if ($still[2] -gt 6) { throw "it isn't itself twice over the bare desk: $($still[2]) pixels on an edge" }
-    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $Later)
+    $is = [KaleoCi.Bars]::Through($With, $Without, $Bare, $BareWithout, $Place.Width, $Place.Height, $Radius, $near, $reach, $Later, $Only)
     if (-not $Beside -and $is[9] -lt 60) { throw "an icon lies behind only $($is[9]) of its pixels" }
     [pscustomobject]@{
         Edge = [int]$is[2]
@@ -1631,6 +1648,47 @@ function Test-IslandBeside([hashtable]$Kinds) {
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "ISLAND BESIDE: $judged of 4 cells were judged."
 }
+# The song's track in the hovered Island: only its own line and the digits have
+# help, no cloud above or below it, and its played part is a sign, 3 to 1
+# against what is right above and below it (KD-570).
+function Get-Track {
+    $found = [Windows.Automation.AutomationElement]::FromHandle((Get-Island)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Position')) |
+        Where-Object { $_.Current.BoundingRectangle.Width -gt 60 * $script:scale } | Select-Object -First 1
+    if (-not $found) { return $null }
+    $r = $found.Current.BoundingRectangle
+    $part = 0.0
+    $value = $null
+    if ($found.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern, [ref]$value) -and $value.Current.Maximum -gt 0) { $part = $value.Current.Value / $value.Current.Maximum }
+    [pscustomobject]@{ Left = [int]$r.Left; Right = [int]$r.Right; Middle = [int]($r.Top + $r.Height / 2); Played = [int]($part * $r.Width) }
+}
+function Write-Track([string]$Name, $Track, [string]$Picture) {
+    try {
+        if (-not $Track) { throw 'the hovered Island tells Windows of no track' }
+        if ($Track.Played -lt 10) { throw "only $($Track.Played) pixels of it are played" }
+        $all = Get-Whole $Picture
+        $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+        $mean = {
+            param([int]$FromX, [int]$ToX, $Rows)
+            $sum = 0, 0, 0
+            $n = 0
+            foreach ($y in $Rows) { for ($x = $FromX; $x -lt $ToX; $x++) { $i = ($y * $wide + $x) * 4; $sum[0] += $all[$i + 2]; $sum[1] += $all[$i + 1]; $sum[2] += $all[$i]; $n++ } }
+            , [int[]]@($sum | ForEach-Object { [int]($_ / $n) })
+        }
+        $half = [int][Math]::Ceiling(2 * $script:scale)
+        $low = $null
+        # In pieces of 6 pixels: half of it can lie over a document.
+        for ($x = $Track.Left + 2; $x + 6 -le $Track.Left + $Track.Played - 2; $x += 6) {
+            $ink = & $mean $x ($x + 6) @(($Track.Middle - 1), $Track.Middle)
+            foreach ($rows in @(($Track.Middle - $half - 3), ($Track.Middle - $half - 2)), @(($Track.Middle + $half + 2), ($Track.Middle + $half + 3))) {
+                $ground = & $mean $x ($x + 6) $rows
+                $is = [KaleoCi.Bars]::Contrast($ink, $ground)
+                if (-not $low -or $is -lt $low.Is) { $low = [pscustomobject]@{ Is = $is; X = $x; Ink = $ink; Ground = $ground } }
+            }
+        }
+        $line = 'TRACK {0}: its played part, {1} pixels, {2:0.0} to 1 at its faintest, at x {3} (#{4:X2}{5:X2}{6:X2} on #{7:X2}{8:X2}{9:X2}, limit 3, KD-570)' -f $Name, $Track.Played, $low.Is, $low.X, $low.Ink[0], $low.Ink[1], $low.Ink[2], $low.Ground[0], $low.Ground[1], $low.Ground[2]
+        if ($low.Is -lt 3) { Write-Wrong $line } else { Write-Host "  $line" }
+    } catch { Write-NotJudged "TRACK ${Name}: $_ (KD-570)" }
+}
 function Test-IslandShape {
     $kinds = [ordered]@{ closed = { Send-PointerAside }; hovered = { Open-IslandHover }; open = { Open-Island } }
     $judged = 0
@@ -1667,7 +1725,14 @@ function Test-IslandShape {
                             $said["$kind $pass"] = "$(Get-IslandSaid)"
                             $place = Get-IslandPlace
                             $shots["$kind $pass"] = @(, (Get-Bytes $name $place))
-                            if ($pass -eq 'icons') { $shots["$kind place"] = $place }
+                            if ($pass -eq 'icons') {
+                                $shots["$kind place"] = $place
+                                if ($kind -eq 'hovered') {
+                                    $shots.track = Get-Track
+                                    Write-Track $name $shots.track $name
+                                    Save-Close $name $place
+                                }
+                            }
                             else { Start-Sleep -Milliseconds 230; Save-Picture "$name-b"; $shots["$kind $pass"] += , (Get-Bytes "$name-b" $place) }
                         } catch { Write-Host "  ${name}: $_" }
                         Send-Escape
@@ -1693,6 +1758,15 @@ function Test-IslandShape {
                         $judged++
                         $line = "ISLAND EDGE ${name}: $($is.Edge) pixels on a hard edge inside it$($is.At) (at most 12, KD-570)"
                         if ($is.Edge -gt 12) { Write-Wrong $line } else { Write-Host "  $line" }
+                        if ($kind -eq 'hovered' -and $shots.track) {
+                            $track = $shots.track
+                            $by = Get-Shape $with (Get-Bytes "$script:state-icons-alone" $place) $bare (Get-Bytes "$script:state-bare-1-alone" $place) $place $radius -Beside -Only @(($track.Left - $place.Left), ($track.Middle - $place.Top - [int](20 * $script:scale)), ($track.Right - $place.Left), $place.Height)
+                            if ($by.Ground -lt 60) { Write-Host "    TRACK CLOUD ${name}: only $($by.Ground) pixels of ground beside the track, so the rest of the card judges" }
+                            else {
+                                $line = "TRACK CLOUD ${name}: $([Math]::Round(100 * $by.CoveredPixels / $by.Ground, 1)) % of the ground above and below the track is covered (at most 5, KD-570)"
+                                if ($by.CoveredPixels -gt 0.05 * $by.Ground) { Write-Wrong $line } else { Write-Host "  $line" }
+                            }
+                        }
                         $line = "ISLAND EVEN ${name}: $($is.Says) (at most 10 points and 8 of 255 apart, KD-570); the glass by the log $(("$($said["$kind icons"])" -split ' ')[1]) here, $(("$($said["$kind bare-1"])" -split ' ')[1]) over the bare desk"
                         # A glass that is solid as a whole has no edge and covers
                         # nothing against itself (run 52129104156): of an icon as

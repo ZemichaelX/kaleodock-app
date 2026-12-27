@@ -160,7 +160,10 @@ namespace KaleoCi
         /// the glass over the bare desk, at the same two. `later` is the glass over the icons
         /// once more, or null: what has moved between the two is its content.
         /// </summary>
-        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later)
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later) { return Through(with, without, bareWith, bareWithout, wide, high, radius, near, reach, later, null); }
+        // `only`: left, top, right and bottom of the part whose covered pixels
+        // are counted.
+        public static double[] Through(byte[] with, byte[] without, byte[][] bareWith, byte[] bareWithout, int wide, int high, int radius, int near, int reach, byte[] later, int[] only)
         {
             int all = wide * high;
             var middle = new int[3];
@@ -242,6 +245,7 @@ namespace KaleoCi
                     }
                     edges[i] = edge;
                     if (still[i] <= reach) continue;
+                    if (only != null && (x < only[0] || y < only[1] || x >= only[2] || y >= only[3])) continue;
                     if (!double.IsNaN(through[i])) { beyond++; shows.Add(through[i]); if (through[i] < 0.75 * best) covered++; }
                     else if (off[i] != null)
                     {
