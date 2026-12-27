@@ -339,6 +339,39 @@ namespace KaleoCi
         }
 
         /// <summary>
+        /// How far the words behind a text stand out around it: where they are
+        /// is known from the same place without the window (`away`), and there
+        /// the picture is held against the rest of the place. The text's own
+        /// strokes lie on some of them, seldom on three of four: so the
+        /// quarter that stands out least decides. 0 where nothing with an edge lies behind.
+        /// </summary>
+        public static double Through(byte[] picture, byte[] away)
+        {
+            int many = away.Length / 4;
+            var was = new int[many];
+            for (int n = 0; n < many; n++) was[n] = Grey(away, n);
+            var sorted = (int[])was.Clone();
+            Array.Sort(sorted);
+            int ground = sorted[many / 2];
+            int far = Math.Max(sorted[many - 1 - many / 100] - ground, ground - sorted[many / 100]);
+            if (far < 60) return 0;
+            var words = new System.Collections.Generic.List<double>();
+            var rest = new System.Collections.Generic.List<double>();
+            for (int n = 0; n < many; n++)
+            {
+                int off = Math.Abs(was[n] - ground);
+                double light = 0.2126 * Linear(picture[n * 4 + 2]) + 0.7152 * Linear(picture[n * 4 + 1]) + 0.0722 * Linear(picture[n * 4]);
+                if (off >= 0.7 * far) words.Add(light); else if (off <= 0.1 * far) rest.Add(light);
+            }
+            if (words.Count < many / 50 || rest.Count < many / 5) return 0;
+            rest.Sort();
+            double plain = rest[rest.Count / 2];
+            var stands = words.ConvertAll(one => To(one, plain));
+            stands.Sort();
+            return stands[stands.Count / 4];
+        }
+
+        /// <summary>
         /// Percent of the pixels with a tint on them: a colour, but fainter
         /// than an app's or a cover's own.
         /// </summary>

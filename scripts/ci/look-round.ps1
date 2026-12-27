@@ -151,6 +151,30 @@ public static class LookDesk {
         }, IntPtr.Zero);
         return found;
     }
+    // Small windows of the shell's own, a button's label for one, that lie
+    // on a place: class, process id and where, never the text.
+    public static List<string> Labels(int left, int top, int right, int bottom) {
+        var found = new List<string>();
+        uint shell;
+        GetWindowThreadProcessId(FindBar("Shell_TrayWnd", null), out shell);
+        EnumWindows((hwnd, data) => {
+            RECT at;
+            int cloaked;
+            uint id;
+            if (!IsWindowVisible(hwnd) || GetFrame(hwnd, 9, out at, 16) != 0) return true;
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+            GetWindowThreadProcessId(hwnd, out id);
+            int wide = at.Right - at.Left, high = at.Bottom - at.Top;
+            if (id != shell || wide < 8 || high < 8 || wide > 500 || high > 120) return true;
+            if (at.Right <= left || at.Left >= right || at.Bottom <= top || at.Top >= bottom) return true;
+            var name = new StringBuilder(128);
+            GetClassNameW(hwnd, name, 128);
+            found.Add(name + " " + wide + " x " + high + " at " + at.Left + "," + at.Top);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)] static extern IntPtr FindBar(string name, string title);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int GetFrame(IntPtr hwnd, int attribute, out RECT value, int size);
     // Which of those windows lie in a rectangle of the screen (the dock's
@@ -346,6 +370,20 @@ function Test-Blank($Bitmap) {
     }
     return $true
 }
+# Windows' own label of its Start button once stayed on the dock in 48
+# pictures and three starts (run 52076865051), after the bar under it was
+# hidden. Said once in each state.
+function Test-NoLabel([string]$Name) {
+    if ($Starts -or $script:behind -match '^(the dock is away|not known)' -or $script:labelled -eq $script:state) { return }
+    try {
+        $glass = Get-DockGlassRect
+        if (-not $glass) { return }
+        $labels = @([KaleoCi.LookDesk]::Labels($glass.Left, $glass.Top, $glass.Right, $glass.Bottom))
+        if (-not $labels.Count) { return }
+        $script:labelled = $script:state
+        Write-Wrong "LABEL ${Name}: something of Windows' own lies on the dock: $($labels -join '; ')"
+    } catch { Write-Host "  whether a label of Windows lies on the dock: $_" }
+}
 function Save-Picture([string]$Name) {
     $bitmap = Get-ScreenBitmap 0 0 ([KaleoCi.Native]::GetSystemMetrics(0)) ([KaleoCi.Native]::GetSystemMetrics(1))
     try {
@@ -353,6 +391,7 @@ function Save-Picture([string]$Name) {
         Write-Host "  BEHIND THE DOCK ${Name}: $script:behind"
         if (Test-Blank $bitmap) { throw 'the picture is one colour all over' }
         Save-Bitmap $bitmap $Name
+        Test-NoLabel $Name
     } finally { $bitmap.Dispose() }
 }
 function Save-Bitmap($Bitmap, [string]$Name) {
@@ -1240,7 +1279,7 @@ function Test-PatchStarts {
             $said = "${name}: $($apart[0]) blocks of the bar are off what they are after a window came and went, $([Math]::Round($apart[1], 2)) to 1 at most$(if ($apart[0]) { ", from x $($apart[2]) to $($apart[3])" })"
             # A bar that is wrong both times is the same as well: the texts.
             $reads = Test-DockInk "$name-settled" 'dark' 'the bare desk'
-            if ($apart[0] -gt 12) { Write-Wrong "$said (KD-514)" } elseif ($reads) { Write-Host "  BAR $said"; $same[$order]++ }
+            if ($apart[0] -gt 12) { Write-Wrong "$said (KD-514)" } else { Write-Host "  BAR $said, and its texts $(if ($reads) { 'read' } else { 'do not all read, as said above' })"; $same[$order]++ }
         } catch { Write-NotJudged "${name}: $_" }
         finally { Close-Words }
         Write-Host '::endgroup::'
@@ -1433,10 +1472,10 @@ function Test-Sides([string]$Tone) {
                 Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                 Start-Sleep -Milliseconds 1500
                 Write-SignPlaces
-                $script:sideTexts = @(Get-SideTexts)
+                $script:signsHere = @(Get-SideTexts)
             } catch { Reset-Dock; throw }
         }
-        if ($script:lastStep) { Write-StepReads $script:sideTexts }
+        if ($script:lastStep) { Write-StepReads $script:signsHere }
         Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
     }
@@ -1452,10 +1491,10 @@ function Test-Sides([string]$Tone) {
                 Send-PointerTo ([int]($wide / 2)) $middle
                 Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                 Start-Sleep -Seconds 4
-                $script:sideTexts = @(Get-SideTexts)
+                $script:signsHere = @(Get-SideTexts)
             } catch { Reset-Dock; throw }
         }
-        if ($script:lastStep) { Write-StepReads $script:sideTexts }
+        if ($script:lastStep) { Write-StepReads $script:signsHere }
         Reset-Dock
         Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
     }
@@ -1495,9 +1534,9 @@ function Test-Edges {
                     Show-Dock
                     Write-Host "  the edge is at $x"
                     Write-SignPlaces
-                    $script:sideTexts = @(Get-DockLines)
+                    $script:signsHere = @(Get-DockLines)
                 }
-                if ($script:lastStep) { Write-StepReads $script:sideTexts }
+                if ($script:lastStep) { Write-StepReads $script:signsHere }
             }
         }
     } catch {
@@ -2008,7 +2047,7 @@ function Save-WithoutDock([string]$Name) {
 }
 # One line of numbers for the lines of the dock in two pictures. Red where
 # one of them does not read, in whichever ink.
-function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [string]$Number, [scriptblock]$Note = { '' }, [switch]$Twice) {
+function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [string]$Number, [scriptblock]$Note = { '' }, [switch]$Twice, [switch]$OverWords) {
     $reads = @(Get-Reads $Texts { param($there, $part) , (Get-Bytes $(if ($there) { $With } else { $Without }) $part) })
     # Get-Reads judges, the letters as they are drawn with their soft edges
     # (KD Tester, 2026-12-27). The lines' own colour stands beside it as a
@@ -2030,6 +2069,16 @@ function Write-Reads([string]$Name, $Texts, [string]$With, [string]$Without, [st
     if ($apart.Count) { Write-NotJudged "READS ${Name}: no ink found in a sign that is there: $(($apart | ForEach-Object { "$($_.Name) $($_.Contrast) and $($second[$_.Name])" }) -join ', ') to 1 (limit 4.5, signs 3, $Number)" }
     if ($faint.Count) { Write-Wrong "READS ${Name}: $($faint -join ', ') $(if ($faint.Count -eq 1) { 'does' } else { 'do' }) not read; $said to 1 (limit 4.5, signs 3, $Number)" }
     elseif (-not $apart.Count) { Write-Host "  READS ${Name}: $said to 1 (limit 4.5, signs 3)" }
+    # Letters that read by their contrast are still lost among the words of
+    # the window behind: those may stand out at most 1.3 to 1 there. Over a
+    # window's words 1.29 was the most with the patches, 1.54 the least
+    # without them (run 52077271063).
+    if (-not $OverWords) { return }
+    $words = @($Texts | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Stands = [Math]::Round([KaleoCi.Bars]::Through((Get-Bytes $With $_.Part), (Get-Bytes $Without $_.Part)), 2) } } | Where-Object Stands -gt 0)
+    if (-not $words.Count) { return }
+    $loud = @($words | Where-Object Stands -gt 1.3)
+    $all = ($words | ForEach-Object { "$($_.Name) $($_.Stands)" }) -join ', '
+    if ($loud.Count) { Write-Wrong "BEHIND ${Name}: the window's words stand out around $(($loud | ForEach-Object Name) -join ', '); $all to 1 (at most 1.3, $Number)" } else { Write-Host "  BEHIND ${Name}: $all to 1 (at most 1.3)" }
 }
 # A whole picture's pixels, to cut many places out of.
 function Get-Whole([string]$Name) { , (Get-Bytes $Name ([Drawing.Rectangle]::new(0, 0, [KaleoCi.Native]::GetSystemMetrics(0), [KaleoCi.Native]::GetSystemMetrics(1)))) }
@@ -2046,6 +2095,15 @@ function Save-Without([string]$Name, [string[]]$Titles) {
 # Every text that a window of Kaleo's tells Windows about, and where it is:
 # plain texts, and the buttons with a name, whose words are in the button.
 function Get-Faces([string]$Title) {
+    $all = @(Get-AllFaces $Title)
+    # A text whose place holds two others is a name for the whole of them,
+    # said to a screen reader and not drawn (the Island's pill).
+    foreach ($one in $all) {
+        $holds = @($all | Where-Object { $_ -ne $one -and $_.Left -ge $one.Left -and $_.Right -le $one.Right -and $_.Top -ge $one.Top -and $_.Bottom -le $one.Bottom }).Count
+        if ($one.Kind -ne 'Text' -or $holds -lt 2) { $one }
+    }
+}
+function Get-AllFaces([string]$Title) {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { throw "$Title is not on screen" }
     $kinds = [Windows.Automation.OrCondition]::new(@([Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::MenuItem, [Windows.Automation.ControlType]::RadioButton, [Windows.Automation.ControlType]::Edit, [Windows.Automation.ControlType]::ListItem, [Windows.Automation.ControlType]::CheckBox, [Windows.Automation.ControlType]::TabItem | ForEach-Object { [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $_) }))
@@ -2316,7 +2374,7 @@ function Test-NeverHides([string]$Hide = 'never') {
                 Start-Sleep -Seconds 1
                 foreach ($when in 'now', 'after-5-s') {
                     $name = "$script:state-$($case.Name)"
-                    Write-Reads "$name-$when" $texts "$name-$when" "$name-without" 'KD-524' { param($Lies) if ($Lies.Left -ge $case.Left -and $Lies.Right -le $case.Right) { '' } else { ' (no window there)' } }
+                    Write-Reads "$name-$when" $texts "$name-$when" "$name-without" 'KD-524' -OverWords { param($Lies) if ($Lies.Left -ge $case.Left -and $Lies.Right -le $case.Right) { '' } else { ' (no window there)' } }
                 }
             }
         } catch { Write-NotJudged "${script:state}: $_ (KD-524)" }
@@ -2383,6 +2441,7 @@ function Test-NeverStarts {
                         if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; New = [bool]$shot.Pixels; Icons = 0; Edge = 0; Reads = 0.0 }) }
                     }
                     if (-not $before) { throw 'no frame from before the dock' }
+                    [void](Write-BothBars $name $frames $before $wide $deep $glass $top)
                     $last = $frames[$frames.Count - 1].Pixels
                     # The dock's ink as it stays.
                     $light = [KaleoCi.Bars]::Ground((Get-Cut $last $wide $clock))[1] -lt 128
@@ -2502,7 +2561,7 @@ function Test-NeverSettings {
                 Save-WithoutDock "$name-without"
                 $page = [KaleoCi.Bars]::Ground((Get-Bytes "$name-without" ([Drawing.Rectangle]::new($case.Left + 60, $glass.Top - 100, $case.Right - $case.Left - 120, 60))))[1]
                 if (($plan.Name -eq 'dark') -ne ($page -lt 110)) { Write-NotJudged "${name}: Settings has $page of 255 there, not $($plan.Name) (KD-524)" }
-                else { foreach ($when in 'now', 'after-5-s') { Write-Reads "$name-$when" $texts "$name-$when" "$name-without" 'KD-524' { param($Lies) if ($Lies.Left -ge $case.Left -and $Lies.Right -le $case.Right) { '' } else { ' (no window there)' } } } }
+                else { foreach ($when in 'now', 'after-5-s') { Write-Reads "$name-$when" $texts "$name-$when" "$name-without" 'KD-524' -OverWords { param($Lies) if ($Lies.Left -ge $case.Left -and $Lies.Right -le $case.Right) { '' } else { ' (no window there)' } } } }
                 & $pull $rests.Left ([Math]::Min($rests.Top, $glass.Top - $high - 20))
                 Start-Sleep -Milliseconds 800
                 Save-Picture "$name-away-again-now"
