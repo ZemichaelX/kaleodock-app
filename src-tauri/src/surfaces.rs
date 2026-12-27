@@ -115,7 +115,7 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         "surfaces: a web view is asked for"
     );
     NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
-    let theme = crate::tone::window_theme(&label);
+    let theme = crate::tone::window_theme();
     NEXT_THEME.set(Some(theme));
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)

@@ -10,6 +10,8 @@ const view = (more: Partial<PatchView> = {}): PatchView => ({
   colours: ["#102030", "#112131", "#122232", "#132333", "#142434"],
   up: 0,
   down: 0,
+  tile: false,
+  denser: 0,
   ...more,
 });
 
@@ -142,6 +144,84 @@ describe("the patches behind the dock's texts", () => {
     expect(shade(clock)).toContain("drop-shadow");
     root.removeAttribute("data-help");
     sheet.remove();
+  });
+
+  it("takes a tile whose words are hidden for a sign", async () => {
+    const { glass, layer, sound, clock } = dock();
+    sound.innerHTML = '<svg></svg><span style="display: none">Home</span>';
+    clock.innerHTML = "<span>00:56</span>";
+    const { core, said } = fake(() => []);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    expect(said[0]?.kinds).toEqual(["start", "sign", "sign", "own"]);
+  });
+
+  // KD-484: on bare glass it can be seen, so it looks as the dock's tiles do.
+  describe("on bare glass, in a tone that goes against the wallpaper", () => {
+    const tile = view({ strength: 0, tile: true, denser: 29 });
+    const tray = (glass: HTMLElement, sound: HTMLElement, clock: HTMLElement) => {
+      put(sound, 400, 40);
+      // As icons, and the clock, they have no tile of their own.
+      sound.style.backgroundColor = clock.style.backgroundColor = "transparent";
+      const row = document.createElement("div");
+      row.className = "tray";
+      row.append(sound, clock);
+      glass.append(row);
+    };
+    const drawn = (layer: HTMLElement) =>
+      [...layer.children].map((one) => {
+        const { left, top, width, height, borderRadius } = (one as HTMLElement).style;
+        return [one.getAttribute("data-tile"), left, top, width, height, borderRadius];
+      });
+
+    it("is one tile from the arrow to the clock, and a round one for search", async () => {
+      const { glass, layer, search, sound, clock } = dock();
+      tray(glass, sound, clock);
+      clock.style.borderRadius = "20px";
+      // Of the tray only the clock needs it: never half of one.
+      const { core, tell } = fake(() => [null, tile, null, tile]);
+      drawPatches(core, glass, layer, false);
+      await settled();
+      expect(drawn(layer)).toEqual([
+        ["", "62px", "11px", "40px", "40px", "20px"],
+        ["", "400px", "11px", "174px", "40px", "20px"],
+      ]);
+      expect((layer.children[1] as HTMLElement).style.getPropertyValue("--kd-patch-share")).toBe("29%");
+      expect([search, sound, clock].every((one) => one.hasAttribute("data-backed"))).toBe(true);
+      // All of the tray reads: nothing there, and search has its own still.
+      tell({ nth: 1, patches: [null, tile, null, null] });
+      expect(drawn(layer)).toHaveLength(1);
+      expect([search, sound, clock].map((one) => one.hasAttribute("data-backed"))).toEqual([true, false, false]);
+    });
+
+    it("makes a tile that is there denser, in its own shape", async () => {
+      const { glass, layer, sound, clock } = dock();
+      tray(glass, sound, clock);
+      for (const one of [sound, clock]) {
+        one.style.backgroundColor = "rgba(14, 16, 20, 0.2)";
+        one.style.borderRadius = "16px";
+      }
+      const { core } = fake(() => [null, null, tile, tile]);
+      drawPatches(core, glass, layer, false);
+      await settled();
+      expect(drawn(layer).map(([own, left, , width, , round]) => [own, left, width, round])).toEqual([
+        ["own", "400px", "40px", "16px"],
+        ["own", "456px", "118px", "16px"],
+      ]);
+    });
+
+    it("has a name's patch under it, joined with the next one's", async () => {
+      const { glass, layer, sound, clock } = dock();
+      tray(glass, sound, clock);
+      const { core } = fake(() => [null, null, { ...tile, strength: 100 }, { ...tile, strength: 100 }]);
+      drawPatches(core, glass, layer, false);
+      await settled();
+      const [one, other, over] = layer.children as HTMLCollectionOf<HTMLElement>;
+      expect(over?.hasAttribute("data-tile")).toBe(true);
+      // 16 px between them, and each goes on under the other's soft rim.
+      expect([one?.style.left, one?.style.width]).toEqual(["400px", "52px"]);
+      expect([other?.style.left, other?.style.width]).toEqual(["444px", "130px"]);
+    });
   });
 
   // The widgets and the tray are zoomed with the dock's size, and an offset

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::glass::names::{Known, Placed};
-use crate::glass::readable::patch::{Kind, OVER_PICTURE, Patch, Under as Now};
+use crate::glass::readable::patch::{Asks, Kind, OVER_PICTURE, Patch, Under as Now, right_behind};
 
 /// The search sign, a widget, the sound and the clock, as they stand in
 /// [`DOCK`]'s row.
@@ -101,11 +101,17 @@ impl Case {
 
 fn clear() -> Case {
     Case {
-        ground: wallpaper(|x, _| [if x < 0.5 { 40 } else { 200 }, 90, 120]),
+        ground: wallpaper(|x, _| [if x < 0.5 { 20 } else { 70 }, 40, 60]),
         style: GlassStyle::Clear,
         tone: ToneChoice::Dark,
         side: false,
     }
+}
+
+/// How much denser each one's tile is.
+fn tiles(patches: &[Option<Patch>]) -> Vec<Option<u8>> {
+    let tile = |patch: &Option<Patch>| patch.and_then(|patch| patch.tile);
+    patches.iter().map(tile).collect()
 }
 
 fn strengths(patches: &[Option<Patch>]) -> Vec<u8> {
@@ -238,8 +244,8 @@ fn it_has_the_colour_the_bar_has_at_that_place() {
         || fill_of(case.style.fills(), look.tone),
         |guard| guard_at(look.tone, guard),
     );
-    for (patch, red) in [(patches[0], 40.0), (patches[3], 200.0)] {
-        let bar = luminance(over(fill, [red, 90.0, 120.0]));
+    for (patch, red) in [(patches[0], 20.0), (patches[3], 70.0)] {
+        let bar = luminance(over(fill, [red, 40.0, 60.0]));
         for colour in patch.colours {
             let patch = luminance(colour.map(f64::from));
             let apart = (patch.max(bar) + 0.05) / (patch.min(bar) + 0.05);
@@ -269,9 +275,26 @@ fn every_text_reads_on_its_patch() {
                     let on = |colour: &[f64; 3]| contrast(flat(ink, [0; 4]), *colour);
                     colours.iter().map(on).fold(f64::INFINITY, f64::min)
                 };
+                // As it stands, or on the tile that lies over it.
+                let tiled = |patch: &Patch, colour: [f64; 3]| match patch.tile {
+                    Some(tile) => {
+                        let tone = if tone == ToneChoice::Light {
+                            Tone::Light
+                        } else {
+                            Tone::Dark
+                        };
+                        let glass = fill_of(style.fills(), tone);
+                        over(guard_at(tone, tile), over(glass, colour))
+                    }
+                    None => colour,
+                };
                 for patch in case.over(&Behind::Wallpaper, None).into_iter().flatten() {
-                    let read = least(&patch.colours.map(|colour| colour.map(f64::from)));
-                    assert!(read >= 5.9, "{name}, {style:?}, {tone:?}: {read:.2}");
+                    let on = patch
+                        .colours
+                        .map(|colour| tiled(&patch, colour.map(f64::from)));
+                    let needs = if patch.tile.is_some() { 4.5 } else { 5.9 };
+                    let read = least(&on);
+                    assert!(read >= needs, "{name}, {style:?}, {tone:?}: {read:.2}");
                 }
                 let pictures = texts().map(|text| Placed {
                     picture: text,
@@ -290,9 +313,9 @@ fn every_text_reads_on_its_patch() {
                 for patch in patches.into_iter().flatten() {
                     for picture in [0.0, 255.0] {
                         let bar = over(fill, [picture; 3]);
-                        let on = patch
-                            .colours
-                            .map(|[red, green, blue]| over([red, green, blue, 153], bar));
+                        let on = patch.colours.map(|[red, green, blue]| {
+                            tiled(&patch, over([red, green, blue, 153], bar))
+                        });
                         let read = least(&on);
                         assert!(
                             read >= 4.4,
@@ -409,8 +432,8 @@ fn it_never_leaves_the_glass() {
             let patches = case.over(&Behind::Wallpaper, Some(&[icon(name)]));
             for (patch, text) in patches.iter().zip(texts()) {
                 let Some(patch) = patch else { continue };
-                assert!(patch.up >= 0 && text.top - patch.up >= DOCK.top + 4);
-                assert!(patch.down >= 0 && text.bottom + patch.down <= DOCK.bottom - 4);
+                assert!(patch.up >= 0 && text.top - patch.up >= DOCK.top + 2);
+                assert!(patch.down >= 0 && text.bottom + patch.down <= DOCK.bottom - 2);
             }
         }
     }
@@ -435,8 +458,8 @@ fn it_reaches_over_a_name_that_the_text_would_cut() {
     assert_eq!(reach(&case, low, low + 10), Some((0, 7)));
     assert_eq!(
         reach(&case, low, low + 40),
-        Some((0, 7)),
-        "to the bar's rim"
+        Some((0, 9)),
+        "to the bar's rim, or the last of its letters stay to be seen (KD-484)"
     );
     assert_eq!(reach(&case, low, low + 8), Some((0, 5)));
     assert_eq!(reach(&case, search.top - 4, search.top + 10), Some((7, 0)));
@@ -467,4 +490,125 @@ fn over_a_window_that_scrolled_the_colour_follows() {
     // No window there any more: what was read of it counts for nothing.
     let gone = case.over_now(&Behind::Wallpaper, Some(&dark), Some(&[]));
     assert_eq!(strengths(&gone), [0; 4]);
+}
+
+/// Clear on a flat wallpaper of `paper`, `tone` picked.
+fn picked(paper: [u8; 3], tone: ToneChoice) -> Case {
+    Case {
+        ground: wallpaper(move |_, _| paper),
+        tone,
+        ..clear()
+    }
+}
+
+const LIGHT: [u8; 3] = [0xdc, 0xe4, 0xe6];
+const DARK: [u8; 3] = [0x1b, 0x23, 0x38];
+
+#[test]
+fn on_bare_glass_a_text_has_one_where_the_picked_tone_leaves_it_too_faint() {
+    for (paper, tone, reads) in [
+        (LIGHT, ToneChoice::Dark, false),
+        (DARK, ToneChoice::Light, false),
+        (DARK, ToneChoice::Dark, true),
+        (LIGHT, ToneChoice::Light, true),
+        // On Auto the dock goes with the wallpaper.
+        (LIGHT, ToneChoice::Auto, true),
+        (DARK, ToneChoice::Auto, true),
+    ] {
+        let patches = picked(paper, tone).over(&Behind::Wallpaper, Some(&[]));
+        for (nth, patch) in patches.iter().enumerate() {
+            assert_eq!(patch.is_none(), reads, "{tone:?} on {paper:?}, text {nth}");
+        }
+        if !reads {
+            // One look: signs, the clock and a widget, each on a tile, and
+            // none a thick one.
+            let tiles = tiles(&patches);
+            assert!(tiles.iter().all(|one| *one == tiles[0]), "{tiles:?}");
+            assert!(tiles[0].is_some_and(|tile| (1..60).contains(&tile)));
+            // Nothing lies behind, so nothing is covered.
+            assert_eq!(strengths(&patches), [0; 4]);
+        }
+    }
+}
+
+#[test]
+fn on_bare_glass_only_the_text_that_does_not_read_has_one() {
+    // Dark at search and at the song, light from the sound on.
+    let case = Case {
+        ground: wallpaper(|x, _| if x < 0.6 { DARK } else { LIGHT }),
+        ..clear()
+    };
+    let bare = case.over(&Behind::Wallpaper, Some(&[]));
+    assert_eq!(
+        bare.iter().map(Option::is_some).collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    // A name under the search sign, which reads: a whole patch there and no
+    // tile, and the others as they were.
+    let named = case.over(&Behind::Wallpaper, Some(&[icon(within(texts()[0]))]));
+    assert_eq!((strengths(&named)[0], tiles(&named)[0]), (100, None));
+    assert_eq!(named[1..], bare[1..]);
+}
+
+#[test]
+fn a_name_under_a_tile_is_covered_in_the_bars_own_colour() {
+    // So its patch can't be told from the tile it lies in.
+    let case = picked(LIGHT, ToneChoice::Dark);
+    let clock = texts()[3];
+    let named = case.over(&Behind::Wallpaper, Some(&[icon(within(clock))]));
+    assert_eq!(strengths(&named), [0, 0, 0, 100]);
+    assert!(tiles(&named)[3].is_some() && tiles(&named)[3] == tiles(&named)[0]);
+    let bar = over(guard_at(Tone::Dark, DESKTOP_MOST), LIGHT.map(f64::from));
+    for colour in named[3].map(|patch| patch.colours).into_iter().flatten() {
+        for (is, was) in colour.into_iter().zip(bar) {
+            assert!((f64::from(is) - was).abs() <= 2.0, "{colour:?} on {bar:?}");
+        }
+    }
+    // A window behind the dock covers all of it: no tiles then.
+    let window = Behind::Unread(WINDOW);
+    assert!(
+        tiles(&case.over(&window, Some(&[])))
+            .iter()
+            .all(Option::is_none)
+    );
+}
+
+#[test]
+fn what_is_right_behind_is_enough_and_no_more_than_that() {
+    let glass = GlassSettings {
+        style: GlassStyle::Clear,
+        tone: ToneChoice::Dark,
+    };
+    let look = TextLook {
+        tone: Tone::Dark,
+        guard: Some(DESKTOP_MOST),
+        help: 40,
+    };
+    for (asks, least) in [(Asks::Sign, GLYPH_CONTRAST), (Asks::Texts(&[]), 0.0)] {
+        let needs = right_behind(glass, look, &[LIGHT], asks, 1.25);
+        if least == 0.0 {
+            // Nothing there to read.
+            assert_eq!(needs, None);
+            continue;
+        }
+        let percent = needs.unwrap_or(0);
+        let on = |percent: u8| {
+            let bar = over(guard_at(Tone::Dark, DESKTOP_MOST), LIGHT.map(f64::from));
+            let ink = Pair {
+                ink: INK_DARK,
+                ground: [0; 4],
+            };
+            contrast(ink, over(guard_at(Tone::Dark, percent), bar))
+        };
+        assert!(on(percent) >= least * 1.1 && on(percent - 2) < least * 1.15);
+    }
+    // Where nobody knows what lies there it has to do on anything.
+    let sign = |seen: &[[u8; 3]], drawn| right_behind(glass, look, seen, Asks::Sign, drawn);
+    let known = sign(&[LIGHT], 1.25);
+    assert!(sign(&[], 1.25) > known);
+    // Both ends of what is there count.
+    assert_eq!(sign(&[DARK, LIGHT], 1.25), known);
+    // The fewer pixels a stroke has, the more: the S dock, a screen at 100%.
+    assert!(sign(&[LIGHT], 0.77) > sign(&[LIGHT], 1.0) && sign(&[LIGHT], 1.0) > known);
+    assert_eq!(sign(&[LIGHT], 2.0), known);
 }

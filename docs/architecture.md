@@ -935,7 +935,16 @@ unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
    Windows' app theme.
 5. The tone goes to every web view as its `prefers-color-scheme`
    (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
-   scheme), so the CSS is unchanged, and to the native shadow.
+   scheme), so the CSS is unchanged. WebView2 keeps that scheme per profile,
+   and all our windows share one: making a window, or telling one, sets it for
+   every page. So it is always the desk's tone. The dock can have the other
+   tone (over a window, or where its texts can't be read in the desk's), and
+   its page is told that by name with its guard (`GlassView::dock_tone`, set
+   as `data-tone` on the page), as the widgets, the Island, the toast and the
+   popups are. Until 27 December the dock had its tone from the scheme too,
+   and the popups' window, made a second after the start, turned the dock's
+   page to the desk's tone; the read of the window behind it then took a dark
+   window for a light one (KD-478).
 
 **A new wallpaper's look is worked out before it is up (KD-444).** Kaleo's
 own picture is read on a thread of its own while Windows puts it up, from
@@ -1106,6 +1115,19 @@ are (`report_dock_texts`), the core which have one:
   the darkest and the brightest of it under the text decide, once for each
   icon, wallpaper, tone and place. Until it was read there is a patch: to
   read comes first. Start has none over a picture, it is one.
+- On bare glass only in a tone the user picked (Light, Dark or Windows'),
+  which can go against the wallpaper (KD-484). Clear stays at 30% there, and a
+  text that has under 4.5:1 on it (a sign 3:1) can't be helped unseen. So it
+  stands on a tile as the widgets have, in the same glass with the same rim:
+  search on a round one, the tray from the arrow to the clock on one pill, or
+  each on its own where the tray shows tiles anyway. As soon as one text of the
+  tray needs it, all of it has it. Pill and tiles are denser by the same
+  percent, what the one needs that needs most and no more; a tone in which all
+  read has none. `glass::right_behind` says how much; the shade around the
+  letters isn't counted and goes where the tile is. Thin letters measure
+  fainter than their ink, the more so the fewer pixels they have, so size S
+  and a screen at 100% get a little more. A name under the pill is covered in
+  the bar's plain colour, so that its patch can't be told from the pill.
 - Behind solid glass and Frost's picture none. The bar's own glass, tone and
   guard are the same with and without.
 

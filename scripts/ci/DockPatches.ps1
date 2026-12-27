@@ -22,9 +22,10 @@
 #   with the name and none stays behind;
 # - a name under the clock on a dock of size S and L;
 # - Light picked by hand on the dark wallpaper and Dark on the light one,
-#   with a name under the clock (KD-484): search, the arrow for hidden icons
-#   and the input language have no patch and read by their shade. With one
-#   name under the bar the shade was off for all of them.
+#   with a name under the clock (KD-484): search, the arrow for hidden icons,
+#   the input language and the clock read, on tiles as the widgets have, all
+#   of one strength and no stronger than it takes. On a wallpaper that is dark
+#   under search and light under the clock, Dark leaves search without one.
 #
 # Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
 # search sign 3:1) against the lightest and the darkest there is around it,
@@ -161,10 +162,30 @@ public static class DesktopIcons {
         }
         return worst;
     }
+    // What stands out in a strip in which only what is behind shows: row by
+    // row, as the glass is shaded towards its edge, the most between two
+    // pixels `apart` from each other.
+    public static double Rows(System.Drawing.Bitmap picture, int apart) {
+        double most = 1;
+        for (int y = 0; y < picture.Height; y++) {
+            double[] row = new double[picture.Width];
+            for (int x = 0; x < picture.Width; x++) {
+                var c = picture.GetPixel(x, y);
+                row[x] = 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+                if (x >= apart) most = Math.Max(most, Apart(row[x], row[x - apart]));
+            }
+        }
+        return most;
+    }
     public static double Between(double one, double other) { return Apart(one, other); }
 }
 }
 '@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Threading.Thread
+
+# Set by Test-PickedTone where the scale was changed while this process runs:
+# Get-DisplayScale knows the one it was started at.
+$script:scaleHere = 0
+function Get-ScaleHere { if ($script:scaleHere) { $script:scaleHere } else { Get-DisplayScale } }
 
 # Blots of a few colours, the same ones each time.
 function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
@@ -187,7 +208,7 @@ function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
 # Every icon in the upper left of the desktop, and one of them with the
 # middle of its name (or of its picture) at a place on the screen.
 function Set-Icons([int]$X = -1, [int]$Y = -1, [switch]$Picture) {
-    $scale = Get-DisplayScale
+    $scale = Get-ScaleHere
     $count = [KaleoCi.DesktopIcons]::Count()
     for ($n = 0; $n -lt $count; $n++) {
         [KaleoCi.DesktopIcons]::Place($n, [int]((40 + 90 * ($n % 8)) * $scale), [int]((30 + 110 * [math]::Floor($n / 8)) * $scale))
@@ -207,11 +228,17 @@ function Get-Patches {
     if (-not $said.Count) { return @() }
     return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
 }
+# How much denser each one's tile is, in percent; -1 where it has none.
+function Get-Tiles {
+    $said = [regex]::Matches([string](Read-LogSince $script:lookAt), "glass: behind the dock's texts.*?tiles=\[([-\d, ]*)\]")
+    if (-not $said.Count) { return @() }
+    return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+}
 function Format-Patches($Patches) { "[$($Patches -join ' ')]" }
 
 # A text in $Rect as the screen shows it now, or as Save-Band kept it.
 function Read-Text($Rect, [string]$Tone, [string]$Band = '') {
-    $scale = Get-DisplayScale
+    $scale = Get-ScaleHere
     $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
     if ($Band) {
         $whole = [Drawing.Bitmap]::FromFile((Join-Path $OutDir "$Band.png"))
@@ -608,46 +635,92 @@ function Stop-Neighbours {
     $script:neighbours = $null
 }
 
-# KD-484: a tone picked by hand against the wallpaper. What lies on bare
-# glass reads by its shade, with no patch, also while the clock has one.
-function Test-PickedTone([string]$Case, [string]$Tone) {
+# KD-484: a tone picked by hand against the wallpaper. What is too faint on
+# the bare glass stands on a tile, as strong as it takes and no more. $Wanted:
+# 'all'; 'half', where search is on the part of the wallpaper that goes with
+# the tone, reads there and has none; 'none', as on Auto; or 'any', where only
+# what can be read counts. Each with no name there, with one behind the clock,
+# and with one whose second line lies in the bar under it.
+function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', [double]$At = 0, [string]$Size = 'M') {
     Write-Host "== $Case"
     try {
+        $script:scaleHere = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) / 96.0
+        if ($At -and [math]::Abs($script:scaleHere - $At) -gt 0.01) { Write-NotJudged "$Case`: KD-484, lane 2, a real PC: Windows shows the dock at $(100 * $script:scaleHere) percent here and not at $(100 * $At)"; return }
         Find-ClockHere
-        Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone, as picked (logged: $((Get-LoggedLook).Tone))"
+        Test-DockSize $Case $Size
+        $is = (Get-LoggedLook).Tone
+        if ($Tone) { Assert ($is -eq $Tone) "$Case`: the dock is $Tone (logged: $is)" } else { $Tone = $is }
         $x, $y = Get-Middle $script:clockAt
-        $scale = Get-DisplayScale
-        foreach ($name in $false, $true) {
-            $when = if ($name) { "$Case-b-name" } else { "$Case-a-no-name" }
+        $scale = Get-ScaleHere
+        foreach ($name in 'a-no-name', 'b-name', 'c-name-low') {
+            $when = "$Case-$name"
             Hide-DockHere
-            if ($name) { Set-Icons $x $y } else { Set-Icons }
+            # Between the clock's tile and the rim, where only the bar is.
+            $low = [pscustomobject]@{ Left = $script:clockAt.Left; Top = $script:clockAt.Bottom + [int](2 * $scale); Width = $script:clockAt.Right - $script:clockAt.Left; Height = 0 }
+            if ($name -eq 'a-no-name') { Set-Icons }
+            elseif ($name -eq 'b-name') { Set-Icons $x $y }
+            else { Set-Icons $x ($y + [int](($script:clockAt.Bottom - $script:clockAt.Top) * 0.35)) }
+            $under = Get-ScreenBitmap $low.Left $low.Top $low.Width ([int](7 * $scale))
+            $was = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
+            $under.Dispose()
             Show-DockHere
+            $glass = Get-DockGlassRect
+            $low.Height = $glass.Bottom - [int][math]::Ceiling(2 * $scale) - $low.Top
             Save-Band $when
-            Test-ClockAlone $when (Get-Patches) $name
+            # Start, search, ..., the clock.
+            $tiles = @(Get-Tiles)
+            $said = Format-Patches $tiles
+            $there = @($tiles | Where-Object { $_ -ge 0 })
+            if ($tiles.Count -lt 3) {
+                Assert ($Wanted -in 'none', 'any' -and $name -eq 'a-no-name') "$when`: the core says what stands behind each text ($said)"
+            } elseif ($Wanted -eq 'none') {
+                Assert ($there.Count -eq 0) "$when`: every text reads on the bare glass and none has a tile ($said)"
+            } else {
+                Assert ($tiles[0] -eq -1) "$when`: Start has none ($said)"
+                if ($Wanted -eq 'all') { Assert ($there.Count -eq $tiles.Count - 1) "$when`: all others have one ($said)" }
+                if ($Wanted -eq 'half') { Assert ($tiles[1] -eq -1) "$when`: search reads there and has none ($said)" }
+                if ($Wanted -ne 'any') { Assert ($tiles[$tiles.Count - 1] -ge 0) "$when`: the clock has one ($said)" }
+                if ($there.Count) { Assert (@($there | Select-Object -Unique).Count -eq 1 -and $there[0] -le 60) "$when`: they are one look and none a thick one, 60 percent denser at most ($said)" }
+            }
+            $last = if ($tiles.Count) { @(Get-Patches)[-1] } else { 0 }
+            if ($name -eq 'a-no-name') { Assert ($last -eq 0) "$when`: nothing is covered where nothing lies ($last percent)" }
+            else { Assert ($last -eq 100) "$when`: the name behind the clock is covered ($last percent)" }
             foreach ($sign in @(
                     @{ What = 'the search sign'; Name = '^Search$'; Needs = 3 }
                     @{ What = 'the arrow'; Name = '^Show hidden icons$'; Needs = 3 }
                     @{ What = 'the input language'; Name = '^Keyboard: '; Needs = 4.5 })) {
                 $rect = Get-NamedRect $sign.Name
                 if ($null -eq $rect) { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, $($sign.What) was not in the dock"; continue }
-                $bitmap = Get-ScreenBitmap $rect.Left $rect.Top ($rect.Right - $rect.Left) ($rect.Bottom - $rect.Top)
+                # The sign alone, without the rim of its tile.
+                $x0, $y0 = Get-Middle $rect
+                $around = [int](0.33 * [math]::Min($rect.Right - $rect.Left, $rect.Bottom - $rect.Top))
+                $bitmap = Get-ScreenBitmap ($x0 - $around) ($y0 - $around) (2 * $around) (2 * $around)
                 $is = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', [int][math]::Round(1.2 * $scale), [int][math]::Round(3.2 * $scale)), 2)
                 $close = [math]::Round([KaleoCi.DesktopIcons]::Sign($bitmap, $Tone -eq 'Dark', 0, [int][math]::Round(1.6 * $scale)), 2)
                 $bitmap.Dispose()
                 Assert ($is -ge $sign.Needs) "$when, $Tone, $($sign.What) with nothing behind it: $is to 1 ($($sign.Needs) or more; $close right at its strokes)"
             }
+            $now = Read-Text (Get-Clock) $Tone
+            Assert ($now.Text -ge 4.5) "$when, $Tone, the clock: $($now.Text) to 1 (4.5 or more)"
+            if ($name -ne 'a-no-name') { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
+            if ($name -eq 'c-name-low') {
+                $under = Get-ScreenBitmap $low.Left $low.Top $low.Width $low.Height
+                $rest = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
+                $under.Dispose()
+                if ($was -lt 3) { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, no line of the name was strong under the clock before the dock came ($was to 1)" }
+                else { Assert ($rest -le 1.3) "$when, $Tone, the name's second line in the bar under the clock: $rest to 1, $was before the dock came (1.3 at most)" }
+            }
         }
-        $now = Read-Text (Get-Clock) $Tone
-        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, $Tone, the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
-    }
+    } finally { $script:scaleHere = 0 }
 }
 
 # A name under the clock on a dock of size S or L.
-function Test-OtherSize([string]$Case, [string]$Tone) {
+function Test-OtherSize([string]$Case, [string]$Tone, [string]$Size) {
     try {
         Find-ClockHere
+        Test-DockSize $Case $Size
         $playing = Get-NamedRect '^Nothing playing'
         if ($null -eq $playing) { $playing = Get-NamedRect '^More widgets' }
         if ($null -eq $playing) { throw 'no widget was found in the dock' }
@@ -681,7 +754,7 @@ function Test-Patches([string]$Name, [string]$Tone) {
     $x, $y = & $middle $search
     Test-IconBehind "patch-$Name-search" $Tone $x $y 'second' $search 3 100 $playing
     # The apps begin right of the search button; the name is 76 DIP at most.
-    Test-IconBehind "patch-$Name-apps" $Tone ($x + [int](90 * (Get-DisplayScale))) $y 'none' $null 0 100 $playing
+    Test-IconBehind "patch-$Name-apps" $Tone ($x + [int](90 * (Get-ScaleHere))) $y 'none' $null 0 100 $playing
     Test-HalfWindow "patch-$Name-half" $paper $ink $Tone $Tone $clock
     if ($Name -like 'flat*') { Test-PageTurns "patch-$Name-turns" $paper $ink $Tone $clock }
     Write-Host "  (the other tone, $other, is on the other wallpaper)"
