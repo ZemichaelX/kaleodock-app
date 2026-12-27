@@ -146,6 +146,10 @@ class Then extends RealDate {
   }
 }
 
+// From here on, not only once a test begins: what a file of samples works out
+// as it loads, such as when the PC started, belongs to the same moment.
+globalThis.Date = Then as DateConstructor;
+
 function sameLots() {
   let lots = 0;
   vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
