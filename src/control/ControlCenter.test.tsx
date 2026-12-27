@@ -482,6 +482,22 @@ describe("Panel", () => {
     rect.mockRestore();
   });
 
+  it("echoes the whole look it drew in, help too, so the core can show it", async () => {
+    const helped = { ...panel, look: { dark: true, guard: 55, help: 30 } };
+    const core = fakeCore({ panel: helped });
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: true, guard: 55, help: 30 }]]);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it("says once more that it is drawn when the core gives it another look before it shows (KD-428)", async () => {
     let send: (next: PanelView | null) => void = () => undefined;
     const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
