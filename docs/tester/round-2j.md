@@ -1916,3 +1916,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **What it could make worse:** a patch whose tone doesn't fit the page's isn't drawn at all, so a name could show through right after a start or a Scene change. Lane 3 looks for that.
 - **Next:** the Lead joins it with 8ae40b82 and 3b79f969, and the Windows build starts at once if all is green. KD-517 stays open.
 - **KD-482 (lane 2):** one of its two causes found, a returning window comes back at the very bottom first, under the widgets. The second isn't explained. Not in tonight's build.
+
+**08:43: the start check with a film, on build B (160980621068), films opened. Red first, as wanted: B hasn't got KD-478's mend.**
+- **The dock: 6 of 6 starts wrong.** Right for the first 1.5 s, then it turns to the desk's tone and stays there, while its patches keep the other: clock, search, arrow and Ethernet black on black or light on light.
+- **The widgets, new to us, taken for KD-478 too:** for 0.9 s after a start they stand in the wrong ink when only a window behind the dock has the other tone (937 to 1857 ms, and 909 to 1831 ms on the dark wallpaper, not readable there). A real PC would show it.
+- **NOT JUDGED:** over a light window the dock's very first frame is dark, for 50 ms.
+- Panels 39 to 195 ms.
+- **The same film judges the small build next:** six dock starts and two for the widgets, one red stops it.
