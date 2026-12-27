@@ -271,6 +271,8 @@ fn get_apps() -> Vec<DockAppInfo> {
 #[tauri::command]
 #[specta::specta]
 fn get_app_icons() -> Vec<AppIcon> {
+    #[cfg(windows)]
+    kaleo_core::win::apps::waited_for();
     ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
 }
 

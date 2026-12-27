@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import { Guard } from "../fault/Guard";
 import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import { lengthText } from "../island/length";
 import { useListened } from "../widgets/nowPlaying";
 import { sparkline } from "../widgets/sparkline";
@@ -584,25 +585,7 @@ export function DockWidgets({
   now?: number;
 }) {
   const [view, setView] = useState<WidgetsView | null>(null);
-  useEffect(() => {
-    let live = true;
-    let stop: (() => void) | null = null;
-    void core
-      .onWidgets((next) => {
-        if (live) setView(next);
-      })
-      .then((unlisten) => {
-        if (live) stop = unlisten;
-        else unlisten();
-      });
-    void core.getWidgets().then((next) => {
-      if (live) setView(next);
-    });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onWidgets, core.getWidgets, setView, { early: true }), [core]);
   useEffect(() => {
     if (view) noteTakenOut(view.takenOut.map(({ id }) => id));
   }, [view]);
