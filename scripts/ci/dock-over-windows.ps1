@@ -259,6 +259,21 @@ function Edit-Settings([scriptblock]$Change) {
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
 }
 
+# The settings know the sizes as s, m and l. 'S' is none of them, and the
+# dock stays as it was: two checks of a small dock had looked at a middle one.
+function Set-DockSize([string]$Size) {
+    Edit-Settings { param($settings) $settings.dock.size = $Size.ToLowerInvariant() }
+}
+
+# That it took: the bar's height, in the design's pixels.
+function Test-DockSize([string]$Case, [string]$Size) {
+    $wants = @{ S = 48; M = 62; L = 76 }[$Size]
+    $glass = Get-DockGlassRect
+    $scale = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) / 96.0
+    $is = if ($null -eq $glass) { 0 } else { ($glass.Bottom - $glass.Top) / $scale }
+    Assert ([math]::Abs($is - $wants) -le 1.5) "$Case`: the dock is of size $Size ($([math]::Round($is, 1)) high, $wants wanted)"
+}
+
 function Open-ColourWindow([string]$Colour, [string]$Ink, [switch]$NoMinimize, [string]$Title = 'Kaleo CI window', [string]$Box, [switch]$Behind, [switch]$Turns) {
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', $Colour)
     if ($Ink) { $arguments += '-Ink', $Ink }
@@ -369,14 +384,17 @@ function Test-StartsOver([string]$Case, [string]$Colour, [string]$Ink, [string]$
         $window = Open-ColourWindow $Colour $Ink
         Start-Sleep -Milliseconds 1000
         Save-Band "$Case-a-before"
-        Send-PointerTo ([int]($width / 2)) ($height - 1)
+        # At the screen's edge, so that the dock stays, and beside Windows'
+        # taskbar buttons: over one of them its large preview opens, and a
+        # slow start read that for the window (run 52046190702).
+        Send-PointerTo ([int]($width * 0.77)) ($height - 1)
         $script:lookAt = Get-LogLength
         $run = Start-Dock $Program $Bench
         foreach ($n in 1..3) { Save-Band "$Case-b-first-moment-$n"; Start-Sleep -Milliseconds 200 }
         Start-Sleep -Milliseconds 2500
         Save-Band "$Case-c-at-rest"
         $log = [string](Read-LogSince $script:lookAt)
-        @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        @($log -split "`n" | Where-Object { $_ -match "dock: read |glass: the dock's look|another window is behind|surfaces: web view built|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         $read = [regex]::Match($log, 'dock: read what is behind it before it comes in.*?\bms=([\d.]+)')
         Assert $read.Success "$Case`: what is behind the dock was read as it started"
         # On a thread of its own, so the start doesn't wait for it.
@@ -934,7 +952,8 @@ try {
         Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
         Start-Sleep -Milliseconds 1000
         Test-ChangesOver 'changes-never-to-always' 'Dark' { param($settings) $settings.dock.hide = 'always' }
-        Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 'S' }
+        Test-ChangesOver 'changes-size' 'Dark' { param($settings) $settings.dock.size = 's' }
+        Test-DockSize 'changes-size' 'S'
         Test-Unseen 'unseen-full-screen' 'Dark' { Start-FullWindow } { param($full) Stop-FullWindow $full } 'a full-screen app opened or closed open=true' 'a full-screen app opened or closed open=false'
         Test-ChangesOver 'changes-edge' 'Dark' { param($settings) $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue 'top' -Force } 'dock: read what is behind it before it comes in'
     } finally {
@@ -943,7 +962,7 @@ try {
     }
     Stop-Dock $dock $run.Process
     $run = $null
-    Edit-Settings { param($settings) $settings.dock.size = 'M'; $settings.dock.edge = 'bottom' }
+    Edit-Settings { param($settings) $settings.dock.size = 'm'; $settings.dock.edge = 'bottom' }
     if ($BenchDir) {
         $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
         Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
