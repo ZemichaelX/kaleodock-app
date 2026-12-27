@@ -13,8 +13,9 @@
 # style, as a picker may be.
 #
 # 'boxed' is 'opaque' with a minimise box in its style: Windows minimises
-# such a window at Win+D and leaves the other under the desktop (KD-463).
-param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside', 'tool', 'boxed')] [string]$Look)
+# such a window at Win+D and leaves the other under the desktop (KD-463). 'under' keeps itself below every
+# window, the desktop too, as a live wallpaper's own window may.
+param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked', 'frame', 'aside', 'tool', 'boxed', 'under')] [string]$Look)
 $ErrorActionPreference = 'Stop'
 # The class below only needs the assembly to compile; this script needs it loaded.
 Add-Type -AssemblyName System.Windows.Forms
@@ -35,7 +36,7 @@ public class OverAll : Form
         StartPosition = FormStartPosition.Manual;
         if (look == "frame") WindowState = FormWindowState.Maximized;
         else Bounds = Screen.PrimaryScreen.Bounds;
-        TopMost = look != "opaque" && look != "boxed" && look != "cloaked" && look != "frame";
+        TopMost = look != "opaque" && look != "boxed" && look != "under" && look != "cloaked" && look != "frame";
         if (look == "clear") Opacity = 0;
         if (look == "half" || look == "dimmed" || look == "aside") Opacity = 0.5;
     }
@@ -52,7 +53,7 @@ public class OverAll : Form
             if (look == "frame") made.Style |= ThickFrame;
             // WS_MINIMIZEBOX.
             if (look == "boxed") made.Style |= 0x20000;
-            if (look == "aside") made.ExStyle |= NoActivate;
+            if (look == "aside" || look == "under") made.ExStyle |= NoActivate;
             if (look == "tool") made.ExStyle |= ToolWindow;
             return made;
         }
@@ -64,8 +65,22 @@ public class OverAll : Form
         // What Windows does to the windows of another virtual desktop.
         if (look == "cloaked" && DwmSetWindowAttribute(Handle, Cloak, ref on, 4) != 0) throw new Exception("not cloaked");
     }
-    protected override bool ShowWithoutActivation { get { return look == "aside"; } }
-    protected override void OnShown(EventArgs e) { base.OnShown(e); if (look != "aside") Activate(); }
+    [StructLayout(LayoutKind.Sequential)] struct WindowPos { public IntPtr Hwnd, After; public int X, Y, Cx, Cy; public uint Flags; }
+    protected override void WndProc(ref Message m)
+    {
+        // WM_WINDOWPOSCHANGING: HWND_BOTTOM, whatever is asked, SWP_NOZORDER
+        // taken out.
+        if (look == "under" && m.Msg == 0x46)
+        {
+            var pos = Marshal.PtrToStructure<WindowPos>(m.LParam);
+            pos.After = (IntPtr)1;
+            pos.Flags &= ~4u;
+            Marshal.StructureToPtr(pos, m.LParam, false);
+        }
+        base.WndProc(ref m);
+    }
+    protected override bool ShowWithoutActivation { get { return look == "aside" || look == "under"; } }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); if (look != "aside" && look != "under") Activate(); }
 }
 '@
 [System.Windows.Forms.Application]::Run([OverAll]::new($Look))

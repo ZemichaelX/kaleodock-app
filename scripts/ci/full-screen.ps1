@@ -306,8 +306,8 @@ function Get-TilePoints([string]$Edge) {
 function Start-Full([string]$Kind) {
     $pwsh = (Get-Process -Id $PID).Path
     switch ($Kind) {
-        { $_ -in 'borderless', 'boxed', 'topmost', 'frame' } {
-            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } 'boxed' { 'boxed' } default { 'opaque' } }
+        { $_ -in 'borderless', 'boxed', 'under', 'topmost', 'frame' } {
+            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } 'boxed' { 'boxed' } 'under' { 'under' } default { 'opaque' } }
             $process = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', $look
             $script:made = [IntPtr]::Zero
             Wait-Until -TimeoutMs 30000 -What "the $Kind window" -Condition {
@@ -1107,11 +1107,11 @@ function Show-Desktop([string]$What, [string]$Hide, $Tile, $Full, [int]$Ms) {
     return $true
 }
 
-# Win+D again, five times: how long the dock lies over the window once that
+# Win+D again, $Rounds times: how long the dock lies over the window once that
 # is back, with a picture of that moment.
-function Test-WayBack([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full) {
-    foreach ($round in 1..5) {
-        if ($round -gt 1 -and -not (Show-Desktop "$What, $round of 5" $Hide $Tile $Full 1500)) { Fail "$What, $round of 5: Win+D did not show the desktop"; return }
+function Test-WayBack([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full, [int]$Rounds = 5) {
+    foreach ($round in 1..$Rounds) {
+        if ($round -gt 1 -and -not (Show-Desktop "$What, $round of $Rounds" $Hide $Tile $Full 1500)) { Fail "$What, $round of ${Rounds}: Win+D did not show the desktop"; return }
         [KaleoCi.Full]::StartBack($Full.Hwnd, $script:freeX, $script:freeY, (Get-DockHwnd), $Tile.X, $Tile.Y, 3000)
         Send-WinD
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -1122,12 +1122,75 @@ function Test-WayBack([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full)
         [KaleoCi.Full]::EndBack()
         Save-Picture "$Shot-back-$round" $picture
         $seen = [KaleoCi.Full]::Seen; $last = [KaleoCi.Full]::DockLast
-        if ($seen -lt 0) { Fail "$What, $round of 5: the window is not back 3 s after Win+D"; Write-Windows; return }
+        if ($seen -lt 0) { Fail "$What, $round of ${Rounds}: the window is not back 3 s after Win+D"; Write-Windows; return }
         $over = if ($last -lt 0) { 0 } else { $last - $seen }
-        Note "  ${round} of 5: the window was back $seen ms after Win+D, the dock lay over it for $over ms more; the picture was begun $($from - $seen) ms after it was back and took $took ms"
-        if ($over -gt 100) { Fail "$What, $round of 5: the dock lay over the window for $over ms, the limit is 100"; Write-Stayed $Tile }
-        else { Pass "$What, $round of 5: the window is back, and the dock under it after $over ms" }
-        Watch-Full "$What, $round of 5, the window back" $Tile @($Full.Hwnd) 700
+        Note "  ${round} of ${Rounds}: the window was back $seen ms after Win+D, the dock lay over it for $over ms more; the picture was begun $($from - $seen) ms after it was back and took $took ms"
+        if ($over -gt 100) { Fail "$What, $round of ${Rounds}: the dock lay over the window for $over ms, the limit is 100"; Write-Stayed $Tile }
+        else { Pass "$What, $round of ${Rounds}: the window is back, and the dock under it after $over ms" }
+        Watch-Full "$What, $round of $Rounds, the window back" $Tile @($Full.Hwnd) 700
+    }
+}
+
+# Explorer starts again while the desktop is shown over the window. The
+# desktop goes with it, so the window is there: the dock has to be under it,
+# and hear the new Explorer's desktop from then on.
+function Test-NewExplorer([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full) {
+    $tray = { [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value) }
+    $was = [KaleoCi.Full]::PidOf((& $tray))
+    Stop-Process -Id ([int]$was) -Force
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $new = -1
+    while ($clock.ElapsedMilliseconds -lt 40000 -and $new -lt 0) {
+        $one = & $tray
+        if ($one -ne [IntPtr]::Zero -and [KaleoCi.Full]::PidOf($one) -ne $was) { $new = [int]$clock.ElapsedMilliseconds }
+        # Windows starts it by itself; where it doesn't, as the taskbar jobs do.
+        elseif ($clock.ElapsedMilliseconds -gt 10000 -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 1 }
+        else { Start-Sleep -Milliseconds 20 }
+    }
+    if ($new -lt 0) { Skip-Case "$What" 'No new Explorer came within 40 s.'; return }
+    [void](Watch-Bars "after a new Explorer (its taskbar was made after $new ms)" $Tile $clock ($new + 5000))
+    Save-Picture "$Shot-after"
+    if (-not (Test-BackOver $Full.Hwnd)) { Note '  the window is still under the desktop'; Write-Windows }
+    Watch-Full "$What, 5 s after the new taskbar was made" $Tile @($Full.Hwnd) 1500
+    if (-not (Show-Desktop "$What, Win+D once more" $Hide $Tile $Full 2500)) { Fail "$What, Win+D once more did not show the desktop"; return }
+    Test-WayBack "$What, Win+D once more" $Shot $Hide $Tile $Full 2
+}
+
+# A window that fills the screen and always lies under the desktop, there
+# before the dock starts, and no app in full screen: the dock guards for
+# nothing. Then an app on top of it has the screen as ever.
+function Test-AlwaysUnder([string]$Dock) {
+    $what = 'a window that always lies under the desktop'
+    Note "- $what"
+    $under = Start-Full 'under'
+    $run = $null
+    try {
+        Start-Sleep -Seconds 1
+        $desktop = [KaleoCi.Native]::FindWindowW('Progman', [NullString]::Value)
+        $from = Get-LogLength
+        $run = Start-Dock $Dock
+        $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+        Start-Sleep -Seconds 30
+        if ([KaleoCi.Full]::IsOver($under.Hwnd, $desktop) -or -not [KaleoCi.Native]::IsWindowVisible($under.Hwnd)) {
+            Skip-Case $what 'Windows did not keep it under the desktop.'
+            Write-Windows
+            return
+        }
+        $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'went under the shown desktop|guards under it|a full-screen app' })
+        if ($said) { Fail "$what`: with no app in full screen the dock took it for one"; $said | Select-Object -Last 5 | ForEach-Object { Note "    $("$_".Trim())" } }
+        else { Pass "$what`: in 30 s the dock guarded for nothing" }
+        $tile = Get-TilePoints 'bottom'
+        $script:caseFrom = Get-LogLength
+        $full = Start-Full 'borderless'
+        try {
+            Wait-Under $tile $full.Hwnd
+            Watch-Full "$what, a borderless one over it" $tile @($full.Hwnd) 1000
+        } finally { $clock = Stop-Full $full $true }
+        Assert-Back "$what, the borderless one ended" $tile $clock $false
+    } finally {
+        if ($run -and -not $run.Process.HasExited) { Stop-Dock $Dock $run.Process }
+        [void](Stop-Full $under $true)
+        Start-Sleep -Seconds 1
     }
 }
 
@@ -1135,7 +1198,7 @@ function Test-WayBack([string]$What, [string]$Shot, [string]$Hide, $Tile, $Full)
 # other things a user could do then have nothing to judge.
 function Test-ShownDesktop([string]$Hide, [string]$Kind, [string]$Act, [int]$Number) {
     $what = "Hide $Hide, $Kind, Win+D, $Act"
-    $shot = "win-d-$Hide-$Kind-$Number"
+    $shot = "win-d-$Hide-$Kind-$(if ($Act -eq 'a new Explorer') { 'explorer' } else { $Number })"
     Note "- $what"
     Send-PointerTo 100 60
     $script:freeX = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 4); $script:freeY = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
@@ -1154,6 +1217,7 @@ function Test-ShownDesktop([string]$Hide, [string]$Kind, [string]$Act, [int]$Num
         if (-not $shown) { Skip-Case "$Kind under the shown desktop" 'Windows left the window over the desktop.'; return $false }
         if ($Act -like 'left alone*') { return $true }
         if ($Act -eq 'Win+D again') { Test-WayBack $what $shot $Hide $tile $full; return $true }
+        if ($Act -eq 'a new Explorer') { Test-NewExplorer $what $shot $Hide $tile $full; return $true }
 
         $from = Get-LogLength
         & $Acts[$Act]
@@ -1169,7 +1233,11 @@ function Test-ShownDesktop([string]$Hide, [string]$Kind, [string]$Act, [int]$Num
         elseif ($now -notlike 'dock*') { Fail "$what`: the dock came after $came ms and did not stay" }
         else { Pass "$what`: the dock is there after $came ms" }
         (Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'dock: |island|WARN' } | Select-Object -Last 6 | ForEach-Object { Note "    $("$_".Trim())" }
-        if ($Act -eq 'the Windows key') { Send-Combo ([byte[]](0x1B)); Start-Sleep -Milliseconds 500 }
+        # The pointer rests at the edge as the window comes back.
+        if ($Act -eq 'the pointer at the lower edge' -and -not $back) { Test-WayBack $what $shot $Hide $tile $full 1 }
+        # Start closes, and the dock gives the keyboard back: with "Always" it
+        # stays while it has that.
+        if ($Act -in 'the Windows key', 'the dock''s own keys') { Send-Combo ([byte[]](0x1B)); Start-Sleep -Milliseconds 500 }
         return $true
     } finally {
         $clock = Stop-Full $full $true
@@ -1197,10 +1265,13 @@ function Test-FinishedInstaller {
     $all = 'left alone for 20 s', 'Win+D again', 'the Windows key', 'the dock''s own keys', 'a click on a widget', 'a click on the bare desktop', 'the window ends', 'the pointer at the lower edge'
     $rounds = @(
         @{ Hide = 'never'; Kinds = [ordered]@{ borderless = $all; boxed = 'left alone for 20 s', 'the window ends', 'Win+D again'; video = 'left alone for 20 s', 'the window ends', 'Win+D again'; topmost = , 'left alone for 20 s' } }
-        @{ Hide = 'inTheWay'; Kinds = [ordered]@{ borderless = 'left alone for 20 s', 'the window ends', 'Win+D again' } }
-        @{ Hide = 'always'; Kinds = [ordered]@{ borderless = 'the pointer at the lower edge', 'the dock''s own keys', 'Win+D again' } }
+        @{ Hide = 'inTheWay'; Kinds = [ordered]@{ borderless = 'left alone for 20 s', 'the window ends', 'the pointer at the lower edge', 'Win+D again' } }
+        @{ Hide = 'always'; Kinds = [ordered]@{ borderless = 'the pointer at the lower edge', 'Win+D again', 'the dock''s own keys' } }
+        # Last, since Explorer starts again.
+        @{ Hide = 'never'; Kinds = [ordered]@{ borderless = , 'a new Explorer' } }
     )
     try {
+        try { Test-AlwaysUnder $dock } catch { Fail "a window that always lies under the desktop: $($_.Exception.Message)" }
         foreach ($round in $rounds) {
             [void](Set-DockHide $round.Hide)
             Note "### Win+D over a full-screen app (KD-463), Hide $($round.Hide): the screen is $([KaleoCi.Native]::GetSystemMetrics(0)) x $([KaleoCi.Native]::GetSystemMetrics(1))"
