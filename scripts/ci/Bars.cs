@@ -885,6 +885,11 @@ namespace KaleoCi
             inner.Sort();
             double ground = inner[inner.Count / 2];
             for (int n = 0; n < ink.Length; n++) ink[n] = To(was[n], ground) > 1.6;
+            // No letters over the bare desk: told to Windows and not drawn (the
+            // open Island's own texts while it is only hovered).
+            int drawn = 0;
+            for (int y = top; y < bottom; y++) for (int x = left; x < right; x++) if (ink[y * w + x]) drawn++;
+            if (drawn < Math.Max(4, inner.Count / 100)) return 0;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {

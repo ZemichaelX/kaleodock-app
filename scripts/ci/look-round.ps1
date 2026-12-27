@@ -1982,7 +1982,7 @@ function Test-IslandShape {
                                 if ($kind -eq 'hovered') {
                                     # Told later than drawn, now and then.
                                     $told = [Diagnostics.Stopwatch]::StartNew()
-                                    do { $shots.track = Get-Track; Start-Sleep -Milliseconds 300 } while (-not $shots.track -and $told.ElapsedMilliseconds -lt 5000)
+                                    do { $shots.track = Get-Track; Start-Sleep -Milliseconds 300 } while ((-not $shots.track -or $shots.track.Played -lt 1) -and $told.ElapsedMilliseconds -lt 5000)
                                     Write-Track $name $shots.track $name
                                     Save-Close $name $place
                                 }
