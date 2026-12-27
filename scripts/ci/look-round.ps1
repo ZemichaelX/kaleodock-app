@@ -35,7 +35,8 @@
 # With -OverIcons, instead: a desktop full of files up to its right edge, so
 # that widgets, dock and Island all lie on icons and their names, with every
 # window minimised. Each of $Scenes in Light and in Dark: the dock there, the
-# dock away with the Island closed, then hovered, then open.
+# dock away with the Island closed, then hovered, then open. Then the dock
+# on the left, right and on top, on the Desktop.
 #
 # With -Starts, instead: the start check, which comes before all of the above
 # (KD-475: a build hung about a second after every start, with both taskbar
@@ -808,6 +809,50 @@ function Step-AltTab([string]$Name) {
     foreach ($key in 0x1B, 0x12) { [KaleoCi.LookDesk]::Key($key, $false); [KaleoCi.LookDesk]::Key($key, $true) }
     Start-Sleep -Seconds 1
 }
+# A dock on the left, right or on top, over the icons themselves: pictures
+# of files and folders lie behind its signs there, and names behind its
+# texts (KD-479). S and L once each, on the left. Where each sign is comes
+# with it, for measuring; a machine without a sound device has no sound sign.
+function Write-SignPlaces {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
+        $at = $one.Current.BoundingRectangle
+        if ($at.Width -gt 0) { Write-Host "  SIGN '$($one.Current.Name)' $([int]$at.Left),$([int]$at.Top),$([int]$at.Right),$([int]$at.Bottom)" }
+    }
+}
+function Test-Sides([string]$Tone) {
+    $script:state = "side-dock-$Tone"
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $middle = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+    foreach ($one in @('left', 'm'), @('right', 'm'), @('top', 'm'), @('left', 's'), @('left', 'l')) {
+        Step "$($one[0])-$($one[1])" {
+            try {
+                Edit-Settings { param($settings) $settings.dock.edge = $one[0]; $settings.dock.size = $one[1] }
+                Start-State 'desktop'
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Set-Icons
+                # The usual place aside is on a dock at the right edge.
+                if ($one[0] -eq 'right') { Send-PointerTo ([int]($wide / 2)) $middle }
+                Wait-Until -TimeoutMs 15000 -What 'the dock away by itself' -Condition { Test-DockAway } | Out-Null
+                Start-Sleep -Milliseconds 500
+                # On top the Island is in the middle.
+                switch ($one[0]) {
+                    'left' { Send-PointerTo 0 $middle }
+                    'right' { Send-PointerTo ($wide - 1) $middle }
+                    'top' { Send-PointerTo ([int]($wide / 4)) 0 }
+                }
+                Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                Start-Sleep -Milliseconds 1500
+                Write-SignPlaces
+            } catch { Reset-Dock; throw }
+        }
+        Reset-Dock
+        Set-Content -Path $SettingsFile -Value $script:start -Encoding utf8NoBOM -NoNewline
+    }
+    Write-Host '::endgroup::'
+}
 function Test-Beside([string]$Tone) {
     $script:state = "beside-$Tone"
     $script:step = 0
@@ -1332,6 +1377,7 @@ try {
             Set-StartSettings $one
             $script:paper = $one
             foreach ($scene in ($Scenes -split ',' | ForEach-Object { $_.Trim() })) { Test-OverIcons $scene $one }
+            Test-Sides $one
         }
     } else {
         Set-StartSettings $Tone
