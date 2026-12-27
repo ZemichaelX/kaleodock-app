@@ -47,6 +47,11 @@ pub(super) const LETTERS: f64 = 12.0;
 /// far to both sides of it, in DIP.
 const NAME: f64 = 110.0;
 
+/// So far to both sides of where they are said to be icons can be drawn while
+/// they grow or go back, in DIP: about a slot. A big one pushes the others
+/// along by less.
+const ON_THE_WAY: f64 = 48.0;
+
 /// How large the squares are that are held against the wallpaper, in DIP.
 pub(super) const CELL: f64 = 8.0;
 /// How much darker the dock's shadow makes what lies around it at most
@@ -106,6 +111,45 @@ enum Spot {
 }
 
 impl Shown {
+    /// The same while its icons grow or go back: the screen is a step behind
+    /// what the page says of them, so more is left out around them. Somebody
+    /// who moves along the icons without a rest doesn't keep the dock from
+    /// being read (KD-520). `None` where next to nothing of the glass is left.
+    #[must_use]
+    pub fn on_the_way(mut self) -> Option<Self> {
+        let more = self.px(ON_THE_WAY);
+        let side = self.on_its_side();
+        for icon in &mut self.raised {
+            if side {
+                icon.top -= more;
+                icon.bottom += more;
+            } else {
+                icon.left -= more;
+                icon.right += more;
+            }
+        }
+        (self.free().len() >= self.stretch()).then_some(self)
+    }
+
+    /// The places along the glass where nothing of the dock's own reaches
+    /// into its margin.
+    fn free(&self) -> Vec<i32> {
+        let (long, deep) = self.size();
+        // Its ends are round.
+        let ends = deep / 2;
+        let raised = self.raised(self.px(RIM));
+        let free = |along: &i32| {
+            (ends..long - ends).contains(along)
+                && !raised.iter().any(|(from, to)| (*from..*to).contains(along))
+        };
+        (0..long).filter(free).collect()
+    }
+
+    /// So many places in a row tell what the letters there stand on.
+    fn stretch(&self) -> usize {
+        2 * usize::try_from(self.px(LETTERS)).unwrap_or(0) + 1
+    }
+
     const fn on_its_side(&self) -> bool {
         matches!(self.edge, Edge::Left | Edge::Right)
     }
@@ -175,14 +219,7 @@ impl Shown {
         let (long, deep) = self.size();
         let from = self.px(RIM);
         let to = whole(f64::from(deep) * MARGIN).max(from + 2);
-        // Its ends are round.
-        let ends = deep / 2;
-        let raised = self.raised(self.px(RIM));
-        let free = |along: &i32| {
-            (ends..long - ends).contains(along)
-                && !raised.iter().any(|(from, to)| (*from..*to).contains(along))
-        };
-        let columns: Vec<i32> = (0..long).filter(free).collect();
+        let columns = self.free();
         let seen: Vec<Vec<[u8; 3]>> = (from..to)
             .map(|row| {
                 let glass = self.made.at(self.edge, (f64::from(row) + 0.5) / self.scale);
@@ -195,8 +232,9 @@ impl Shown {
                     .collect()
             })
             .collect::<Option<_>>()?;
-        // As many free ones as `paper` takes, from the one of number `from`.
-        let many = 2 * usize::try_from(self.px(LETTERS)).ok()? + 1;
+        // A stretch of free ones, from the one of number `from`; past other
+        // big icons where there are too few between two.
+        let many = self.stretch();
         let paper_at = |from: usize| {
             let from = from.min(columns.len().saturating_sub(many));
             let there = from..(from + many).min(columns.len());
@@ -965,6 +1003,17 @@ mod tests {
         icons
     }
 
+    /// A page of words. Windows draws a letter's left edge reddish and its
+    /// right one bluish.
+    fn page(paper: [u8; 3], ink: [u8; 3], step: i32) -> impl Fn(i32, i32) -> [u8; 3] {
+        move |x: i32, y: i32| match ((x + y / 20 * 3 + step) % 9, y % 20 < 11) {
+            (0, true) => [paper[0], ink[1], ink[2]],
+            (1, true) => ink,
+            (2, true) => [ink[0], ink[1], paper[2]],
+            _ => paper,
+        }
+    }
+
     /// KD-520: over a page of words, with the pointer on one of the first
     /// icons, the patches behind Start and Search came in olive or dark blue
     /// on a grey bar. All that the big icons cover took the colour of one line
@@ -973,32 +1022,59 @@ mod tests {
     /// tone and glass are the ones of a reveal.
     #[test]
     fn no_patch_takes_a_letters_colour_while_icons_are_magnified() {
-        // Windows draws a letter's left edge reddish and its right one bluish.
-        let page = |paper: [u8; 3], ink: [u8; 3], step: i32| {
-            move |x: i32, y: i32| match ((x + y / 20 * 3 + step) % 9, y % 20 < 11) {
-                (0, true) => [paper[0], ink[1], ink[2]],
-                (1, true) => ink,
-                (2, true) => [ink[0], ink[1], paper[2]],
-                _ => paper,
-            }
-        };
         for (paper, ink) in [(LIGHT, DARK), (DARK, LIGHT)] {
             for tone in [ToneChoice::Dark, ToneChoice::Light] {
                 for edge in EDGES {
                     let steps = if edge == Edge::Bottom { 3 } else { 1 };
                     for step in 0..steps {
                         let page = page(paper, ink, step);
-                        patches_are_the_bar(paper, tone, edge, &page);
+                        patches_are_the_bar(paper, tone, edge, 0, &page);
                     }
                 }
             }
         }
     }
 
+    /// The pointer moves along the icons and never rests: they are read all
+    /// the same, and what the screen shows a step behind isn't taken for what
+    /// is behind the glass.
+    #[test]
+    fn icons_on_their_way_are_left_out_where_they_are_drawn() {
+        for (paper, ink, tone) in [
+            (LIGHT, DARK, ToneChoice::Dark),
+            (DARK, LIGHT, ToneChoice::Light),
+        ] {
+            for edge in EDGES {
+                for lag in [-40, 40] {
+                    patches_are_the_bar(paper, tone, edge, lag, &page(paper, ink, 0));
+                }
+            }
+        }
+        let small = |right: i32| Shown {
+            glass: Rect {
+                right: 460 + right,
+                ..glass(Edge::Bottom)
+            },
+            ..shown(
+                Edge::Bottom,
+                Made::new(GlassStyle::Clear, Tone::Dark, "desktop", [0; 4]),
+            )
+        };
+        assert!(small(1000).on_the_way().is_some());
+        assert!(small(500).on_the_way().is_some(), "the left half is free");
+        let small = Shown {
+            raised: under_the_pointer(Edge::Bottom, 1),
+            ..small(320)
+        };
+        assert!(small.on_the_way().is_none(), "nothing is made up");
+    }
+
+    /// `lag`: the icons are drawn so far from where the page says.
     fn patches_are_the_bar(
         paper: [u8; 3],
         tone: ToneChoice,
         edge: Edge,
+        lag: i32,
         page: &dyn Fn(i32, i32) -> [u8; 3],
     ) {
         let desk = desk(paper, GlassStyle::Clear, tone);
@@ -1034,7 +1110,23 @@ mod tests {
                 raised: on.map_or_else(Vec::new, |on| under_the_pointer(edge, on)),
                 ..shown(edge, made)
             };
-            let (bgra, place) = screen(&shown, page);
+            let mut drawn = shown.clone();
+            for icon in &mut drawn.raised {
+                *icon = if side {
+                    icon.offset(0, lag)
+                } else {
+                    icon.offset(lag, 0)
+                };
+            }
+            let (bgra, place) = screen(&drawn, page);
+            let shown = if lag == 0 {
+                Some(shown)
+            } else {
+                shown.on_the_way()
+            };
+            let Some(shown) = shown else {
+                continue;
+            };
             let seen = shown.behind(
                 Shot {
                     bgra: &bgra,

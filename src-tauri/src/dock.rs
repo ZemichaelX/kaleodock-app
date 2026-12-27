@@ -2350,11 +2350,6 @@ impl DockController {
         if !still || self.edge_change.is_some() || self.moving.is_some() || self.raised.lifted {
             return None;
         }
-        // Read then, an icon would lie where the glass counts as free
-        // (KD-520). Whoever wants to know asks again.
-        if self.raised.on_the_way() {
-            return None;
-        }
         let window = self.window_for(&placed);
         let raised = self.raised.icons.iter();
         let shown = Shown {
@@ -2366,6 +2361,11 @@ impl DockController {
                 .map(|icon| icon.offset(window.left, window.top))
                 .collect(),
             open: self.hold().is_some(),
+        };
+        let shown = if self.raised.on_the_way() {
+            shown.on_the_way()?
+        } else {
+            shown
         };
         Some((shown, placed.monitor))
     }
