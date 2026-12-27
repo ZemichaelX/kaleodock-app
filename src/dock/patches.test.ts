@@ -144,6 +144,32 @@ describe("the patches behind the dock's texts", () => {
     sheet.remove();
   });
 
+  // The widgets and the tray are zoomed with the dock's size, and an offset
+  // is in the element's own zoomed px: at S and L their patches lay beside them.
+  it("lies right behind a tile on a dock of another size", async () => {
+    const { glass, layer, search, sound, clock } = dock();
+    const tray = document.createElement("div");
+    glass.append(tray);
+    tray.append(sound, clock);
+    put(tray, 200, 200, 5);
+    const zoomed = (element: HTMLElement, offsetParent: HTMLElement, currentCSSZoom: number) => {
+      Object.defineProperty(element, "offsetParent", { configurable: true, value: offsetParent });
+      Object.defineProperty(element, "currentCSSZoom", { configurable: true, value: currentCSSZoom });
+    };
+    zoomed(search, glass, 1);
+    zoomed(tray, glass, 0.5);
+    zoomed(sound, tray, 0.5);
+    zoomed(clock, tray, 0.5);
+    const { core, said } = fake(() => [null, view(), null, view()]);
+    drawPatches(core, glass, layer, false);
+    await settled();
+    const [other, patch] = layer.children as HTMLCollectionOf<HTMLElement>;
+    expect(other?.style).toMatchObject({ left: "60px", width: "44px" });
+    // (200 + 456) / 2, (5 + 11) / 2, and half of 118 by 40.
+    expect(patch?.style).toMatchObject({ left: "328px", top: "8px", width: "59px", height: "20px" });
+    expect(said[0]?.boxes[3]).toEqual([410, 10, 484, 35]);
+  });
+
   it("gives all of them one over a window, in the same turn, and only new colours when it scrolls", async () => {
     const { glass, layer } = dock();
     const { core, tell } = fake(() => [view(), view(), view(), view()]);
