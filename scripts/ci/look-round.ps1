@@ -1200,6 +1200,94 @@ function Test-Panels {
     }
     Write-Host "PANELS: $quick of $($panels.Count) are on screen within $PanelMs ms: $($script:panelTimes -join ', ')."
 }
+# KD-478: on Auto the dock takes the tone of the window behind it, and keeps
+# it. It once came out right and turned to the wallpaper's tone 1.3 s later,
+# both ways round. The starts above can't show that: their tone is picked by
+# hand. So a dark window full of words on the light wallpaper and a light one
+# on the dark, each on a dock that starts under the pointer and on one that
+# comes back to it. Judged on the screen 4 s after it is out: a clear bar is
+# at most $ToneOff from the window's brightness (right: 5, turned: 163).
+$ToneOff = 60
+function Get-Middle([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
+    $bitmap = Get-ScreenBitmap $Left $Top $Width $Height
+    try {
+        $all = for ($y = 0; $y -lt $Height; $y++) { for ($x = 0; $x -lt $Width; $x += 2) { $c = $bitmap.GetPixel($x, $y); [int](($c.R + $c.G + $c.B) / 3) } }
+    } finally { $bitmap.Dispose() }
+    $sorted = @($all | Sort-Object)
+    return $sorted[[int]($sorted.Count / 2)]
+}
+# The bar where it draws nothing, in its top margin between its round ends,
+# and the window well above it, out of the bar's shadow.
+function Get-BarAndWindow {
+    $glass = Get-DockGlassRect
+    if (-not $glass) { throw 'the dock has no place on screen' }
+    $inset = [int](24 * $script:scale)
+    $left = $glass.Left + $inset
+    $width = $glass.Right - $glass.Left - 2 * $inset
+    if ($width -lt 100) { throw "the dock is only $($glass.Right - $glass.Left) px wide" }
+    return [pscustomobject]@{ Bar = Get-Middle $left ($glass.Top + 3) $width 5; Window = Get-Middle $left ($glass.Top - [int](90 * $script:scale)) $width ([int](40 * $script:scale)) }
+}
+function Test-Tones {
+    $right = 0
+    $judged = 0
+    $plans = @(
+        @{ Name = 'dark'; Paper = 'light'; Colour = '#18181C'; Ink = '#ECECF0' }
+        @{ Name = 'light'; Paper = 'dark'; Colour = '#FAFAF8'; Ink = '#1C1C20' }
+    )
+    foreach ($plan in $plans) {
+        $script:state = "tone-over-a-$($plan.Name)-window"
+        $script:step = 0
+        Write-Host "::group::$script:state"
+        try {
+            if ($script:hangs) { throw 'a start hung, so no tone was looked at' }
+            Set-StartSettings 'auto'
+            [KaleoCi.Walls]::Set($script:own[$plan.Paper], 4)
+            foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+            Open-Words $plan.Colour $plan.Ink "Fieldnote in $($plan.Name)"
+            foreach ($way in 'as-it-starts', 'back-again') {
+                $name = "$script:state-$way"
+                try {
+                    if ($way -eq 'as-it-starts') {
+                        Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+                        Reset-Looks
+                        $script:startedAt = Get-LogLength
+                        $script:run = Start-Dock $script:Dock
+                    } else {
+                        Hide-Dock
+                        Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+                    }
+                    $at = $script:looksAt
+                    Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                    $out = [Diagnostics.Stopwatch]::StartNew()
+                    $first = Get-BarAndWindow
+                    Save-Picture "$name-out"
+                    while ($out.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 100 }
+                    if (-not (Test-DockAtRest)) { throw 'the dock did not stay while the pointer was at the edge' }
+                    $then = Get-BarAndWindow
+                    Save-Picture "$name-4-s"
+                    (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read " } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    Write-Looks "$name-4-s"
+                    if ([Math]::Abs($then.Window - $(if ($plan.Name -eq 'dark') { 24 } else { 249 })) -gt 20) { throw "the $($plan.Name) window is not what lies above the dock (brightness $($then.Window))" }
+                    $judged++
+                    $said = "4 s after it was out the bar has $($then.Bar) and the $($plan.Name) window $($then.Window) (as it came out: $($first.Bar) and $($first.Window))"
+                    if ([Math]::Abs($then.Bar - $then.Window) -gt $ToneOff) { Write-Wrong "${name}: $said, more than $ToneOff apart: the wrong tone (KD-478)" }
+                    else { Write-Host "  TONE ${name}: $said"; $right++ }
+                } catch {
+                    Write-NotJudged "${name}: $_"
+                    # The second way needs the dock of the first.
+                    if (-not $script:run -or $script:run.Process.HasExited) { throw 'no dock is running' }
+                }
+            }
+        } catch { Write-NotJudged "${script:state}: $_" }
+        finally {
+            Send-PointerAside
+            Reset-Dock
+            Close-Words
+            Write-Host '::endgroup::'
+        }
+    }
+    Write-Host "TONES: $right of $($plans.Count * 2) are the window's 4 s after the dock is out, $judged were judged."
+}
 # Edit dock from the dock's menu, three times after each of six fresh
 # starts, closed with Done in between: is it opened every time its row is
 # pressed? The first of a start takes longer (KD-487), so the times are
@@ -1312,6 +1400,8 @@ function Test-Starts {
     # panels in time. A panel that nobody could judge is red, but holds
     # nothing up.
     if (-not $script:hangs -and -not $script:late -and $env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT 'answers=yes' }
+    # The wrong tone is red too, and holds no picture up: they show it.
+    Test-Tones
 }
 # Kaleo's settings for one tone and one glass: always hiding, and music and
 # the Focus timer in the dock, as on the owner's PC.
