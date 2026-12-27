@@ -1609,3 +1609,9 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 - After launch, at 1536 x 816, "Buy, $6.99" in the top bar falls under 4.5 to 1 while a bright picture passes behind it: 3.98 and 4.29 in CI. Measured here every 30 px over the whole page: two places, the Try it desk in a light Scene (3.87) and the small desk in "Set up in a minute" (3.58).
 - **Not from #56:** main (06fa239e), built beside it, has the same two places with 3.86 and 3.69. The live page shows no Buy button before launch.
 - 37 jobs green so far. The run goes on to its end, then one push with the mend and one run that counts. No merge.
+
+**03:45: first drawings for KD-479 and KD-499** (lane-2/words-behind-drawings d96f5edb, a browser, not Windows), looked at and passed on to the orchestrator. A soft patch without an edge at the letters in place of today's filled tiles.
+- Over a window right in both tones: what lies behind stands out by 1.15 (Light) and 1.26 (Dark) at most, 1.82 and 3.4 today (lane 2's figures).
+- Bare desktop: only the texts with a name behind them get it, as decided. Dark right. Light not yet: the clock's patch is a white glow. A second way is asked for, in the colour the bar shows there.
+- Search still over the limit, 1.33 and 1.67. Not drawn: arrow, "A", dots, Prism, Frost, Solid, the other edges, coming and going.
+- KD-473: the check's mend 77c282a4 read, right, not run. KD-482: lane 2 has cause and mend, head to follow. KD-500: the Site Builder has the mend, one push after the run's end.
