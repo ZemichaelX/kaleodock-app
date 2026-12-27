@@ -7245,16 +7245,53 @@ function Test-GreyWords {
 # KD-510: the widgets that lie worst on Kaleo's own pictures by lane 4's
 # reckoning, on Auto and Clear, each word at four places. Picture, kind, size
 # and place in Kaleo's own units on 1536 x 864, one at a time: they share the
-# place under the Scene's own two widgets. None of these asks online: the
-# three that would (exchange rates, on this day, UV) are not drawn here.
+# place under the Scene's own two widgets. Last the word it is about: without
+# it on the screen the cell isn't judged.
 $WallWords = @(
-    , @('focus', 'contrastChecker', 'M', 1168, 384)
-    , @('focus', 'rssFeed', 'S', 1348, 384)
-    , @('chill', 'screenTime', 'L', 1168, 384)
-    , @('chill', 'focus', 'L', 1168, 384)
+    , @('focus', 'exchangeRates', 'L', 1168, 384, '%')
+    , @('focus', 'contrastChecker', 'M', 1168, 384, ':\s*1')
+    , @('focus', 'rssFeed', 'S', 1348, 384, 'Feed')
+    , @('focus', 'onThisDay', 'M', 1168, 384, '\b\d{4}\b')
+    , @('focus', 'uvIndex', 'M', 1168, 384, '\d\d:00|\d ?[AP]M')
+    , @('chill', 'screenTime', 'L', 1168, 384, '\d\d:00|\d ?[AP]M')
+    , @('chill', 'focus', 'L', 1168, 384, 'of ')
 )
+# The three services those ask, answered on this machine from the recorded
+# files: the hosts file leads their names here, a certificate of its own is
+# trusted meanwhile. Both go again at the end, and nothing asks the real ones.
+$ServiceHosts = 'www.ecb.europa.eu', 'api.met.no', 'en.wikipedia.org'
+function Start-Recorded {
+    $made = @{ Hosts = "$env:WINDIR\System32\drivers\etc\hosts"; Out = Join-Path $env:RUNNER_TEMP 'recorded.log' }
+    $made.HostsWas = Get-Content $made.Hosts -Raw
+    $script:recorded = $made
+    # First, so that nothing goes out even when the rest fails.
+    Set-Content $made.Hosts -Value ($made.HostsWas + "`r`n" + (($ServiceHosts | ForEach-Object { "127.0.0.1 $_" }) -join "`r`n") + "`r`n") -NoNewline
+    Clear-DnsClientCache
+    $made.Certificate = New-SelfSignedCertificate -DnsName $ServiceHosts -CertStoreLocation 'Cert:\LocalMachine\My' -NotAfter (Get-Date).AddDays(1)
+    $password = [guid]::NewGuid().ToString('N')
+    $pfx = Join-Path $env:RUNNER_TEMP 'recorded.pfx'
+    $cer = Join-Path $env:RUNNER_TEMP 'recorded.cer'
+    Export-PfxCertificate -Cert $made.Certificate -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) -CryptoAlgorithmOption AES256_SHA256 | Out-Null
+    Export-Certificate -Cert $made.Certificate -FilePath $cer | Out-Null
+    $made.Trusted = Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root'
+    $fixtures = (Resolve-Path "$PSScriptRoot\..\..\crates\core\src\online\fixtures").Path
+    $made.Server = Start-Process -FilePath 'node' -PassThru -NoNewWindow -RedirectStandardOutput $made.Out -RedirectStandardError "$($made.Out).err" -ArgumentList "`"$PSScriptRoot\recorded-answers.mjs`"", "`"$fixtures`"", "`"$pfx`"", $password
+    Wait-Until -TimeoutMs 20000 -What 'the recorded answers' -Condition { "$(Get-Content $made.Out -Raw -ErrorAction SilentlyContinue)" -match 'ready' } | Out-Null
+}
+function Stop-Recorded {
+    $made = $script:recorded
+    if (-not $made) { return }
+    foreach ($file in $made.Out, "$($made.Out).err") { if (Test-Path $file) { Get-Content $file | Group-Object | ForEach-Object { Write-Host "  recorded answers: $($_.Name) ($($_.Count) times)" } } }
+    if ($made.Server -and -not $made.Server.HasExited) { $made.Server.Kill() }
+    foreach ($one in @($made.Certificate, $made.Trusted) | Where-Object { $_ }) { Remove-Item $one.PSPath -ErrorAction SilentlyContinue }
+    Set-Content $made.Hosts -Value $made.HostsWas -NoNewline
+    Clear-DnsClientCache
+}
 function Test-WallWords {
     $title = 'Kaleo Dock widgets'
+    # UTC has no city; the weather widgets start with the time zone's own.
+    $zone = (Get-TimeZone).Id
+    try { Start-Recorded; Set-TimeZone -Id 'GMT Standard Time' } catch { Write-NotJudged "the recorded answers: $_ (KD-510)" }
     foreach ($cell in $WallWords) {
         $scene = $cell[0]
         $file = if ($scene -match '[\\]') { Join-Path $env:SystemRoot $scene } else { Copy-Wallpaper $scene "own-words-$scene" }
@@ -7268,13 +7305,13 @@ function Test-WallWords {
                 foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
                 Switch-DeskIcons $false
                 Set-StartSettings 'auto'
-                $n = 1
                 Set-Widgets @([pscustomobject]@{ id = 1; kind = $cell[1]; size = $cell[2]; x = $cell[3] + $script:shift; y = $cell[4] })
                 Start-LookDock
                 Start-Sleep -Seconds 6
                 [void][KaleoCi.Native]::ShowWindow((Get-Island), 0)
                 $watch = [Diagnostics.Stopwatch]::StartNew()
-                do { Start-Sleep -Milliseconds 800; $faces = @(Get-Faces $title) } while ($faces.Count -lt 2 * $n -and $watch.Elapsed.TotalSeconds -lt 20)
+                do { Start-Sleep -Milliseconds 800; $faces = @(Get-Faces $title) } while (-not @($faces | Where-Object { $_.Name -match $cell[5] }).Count -and $watch.Elapsed.TotalSeconds -lt 20)
+                if (-not @($faces | Where-Object { $_.Name -match $cell[5] }).Count) { Write-NotJudged "${name}: no '$($cell[5])' in it, only '$(@($faces | ForEach-Object { $_.Name }) -join "', '")' (KD-510)" }
                 Save-Picture $name
                 Save-Without "$name-without" @($title)
                 foreach ($item in (Read-Settings).widgets.items) {
@@ -7288,6 +7325,7 @@ function Test-WallWords {
             finally { Reset-Dock; Write-Host '::endgroup::' }
         }
     }
+    try { Set-TimeZone -Id $zone; Stop-Recorded } catch { Write-NotJudged "the recorded answers are put away: $_" }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
 }
 function Test-FrostWords {
