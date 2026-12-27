@@ -2059,3 +2059,8 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 4. After 14:00 only a mend for a red launch cell, its own check red first and then green.
 - **KD-524 is a launch item** once Windows shows the fault, because Never is what a new user gets. Its run comes straight after the start check of the owner's next build.
 - **28 December, 12:00:** the text-on-background table goes to the core chat with green, red and not judged. Lane 3's numbers by 10:00, lists of PRs by 09:00, the last panels by 10:00.
+
+**09:58: two PRs for the build of the 28th read, no fault found in the code; both open until Windows shows it.**
+- **KD-482, [#494](https://github.com/ZemichaelX/kaleodock-app/pull/494) at 3a188ef6:** the widgets lie under minimised windows as well, so nothing has to move when one comes back. Red first is there (6 of 8 rounds, 160966031463); green is 20 of 20.
+- **KD-515, [#507](https://github.com/ZemichaelX/kaleodock-app/pull/507) at 0a37be32:** Edit dock and search show icons as they are ready, no longer all after the last one. The last one comes no sooner. Lane 3 films the very first opening, before and after.
+- Tonight's test build is built (52065754195); both taskbar jobs run since 09:56.
