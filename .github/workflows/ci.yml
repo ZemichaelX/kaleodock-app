@@ -465,8 +465,8 @@ jobs:
 
   installer-pages:
     name: Installer pages (checks and screenshots)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')))) }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -764,8 +764,8 @@ jobs:
     # Against a stand-in for the site's license API on the runner; the real
     # site is never asked (license-uninstall.ps1).
     name: License (uninstall frees the spot, a reinstall takes it back, the trial's reminder)
-    needs: windows
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    needs: [windows, safety]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (!inputs.design_only && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next')))) }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
