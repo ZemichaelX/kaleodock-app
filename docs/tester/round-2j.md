@@ -3216,3 +3216,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - One red, KD-511 (low dark window), known, after launch. NOT JUDGED: battery; typing in the small widgets in Dark, Windows told of no field there, page-draws judges it next.
 - 32 small widgets in Dark over icons (52179359353): there from the first second in 3 of 3 and never gone, KD-600's fault isn't in this build.
 - KD-538, Windows' "Start" label: stays while the pointer rests (40 s), goes once it moves or clicks.
+
+**01:21: the morning build, both taskbar jobs green, logs read** (161351073222 and 161351073232): 38 and 40 cases, every one passed, none red, none NOT JUDGED. Quit, End task, a panic, both processes killed, Explorer frozen or restarted, the trial's end, uninstall: Windows' taskbar came back each time. No stall over 250 ms, no crash but the one the test makes itself.
