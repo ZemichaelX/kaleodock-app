@@ -1948,3 +1948,8 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - Not proven. Lane 3 runs the same jump on B with and without a window, and with the pointer moved by one pixel after it.
 - What may be left: an icon that slides under a still pointer shows no name until the hand moves. It gets a number once it is shown.
 - **KD-484 on B in Chill, Dark:** on its own wallpaper time and date 3.6; on a light one time and date 3.3, language 4.3, search 2.9 and arrow 2.4 without a name behind. The pill has to mend these.
+
+**08:57: four jumps on build B (52065254246, 160987274747), pictures opened.**
+- **KD-520, new (S3, lane 2, first job now, holds the offer of tonight's last build), found by lane 3 by eye:** over a light window full of words, with the pointer among the left icons, the soft patches behind Start and search take a wrong colour: olive or dark blue spots in a grey bar. 7 of 7 such pictures, none with the pointer elsewhere. Likely the colour of a magnified icon. The code is the same in tonight's head. A real PC would show it, by my reading. The small build has no patches.
+- **KD-517, seen on test Windows (Chill in Dark):** after a window came and took the name away, the next icon's name came after 547 and 550 ms, 2 of 2. KD-488 is free of it. The other cases come with tonight's run.
+- **KD-519, new (S4, lane 2, not before the 28th):** a pointer that lands in the gap between two icons and lies still gets no name when an icon slides under it, with or without a window, 4 of 4 for 4 s. One pixel on, the name comes after 537 to 546 ms.
