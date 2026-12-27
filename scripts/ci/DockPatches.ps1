@@ -382,10 +382,13 @@ function Test-HalfWallpaper([string]$Case, [string]$Left, [string]$Right) {
         }
         Save-Band "$Case-a-no-name"
         Test-ClockAlone "$Case, no name there" (Get-Patches) $false
-        # The glass's own work, not the patches': for the table.
+        # The glass's own work, not the patches': for the table. Under what a
+        # text needs it stays open there, and this job is not clean.
         foreach ($half in $halves.Keys) {
             $now = Read-Text $halves[$half] $tone
-            Write-Host "  for docs/tester/text-on-background.md: $Case, $tone, no name, the $half half: $($now.Text) to 1"
+            $seen = "$Case, $tone, no name there, the $half half of the clock by the bar's own glass: $($now.Text) to 1"
+            if ($now.Text -ge 4.5) { Assert $true $seen }
+            else { Write-NotJudged "$seen, under 4.5: KD Tester gives it a number, docs/tester/text-on-background.md" }
         }
         Hide-DockHere
         Set-Icons $x $y
