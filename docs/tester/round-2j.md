@@ -2344,3 +2344,5 @@ The Windows jobs go on.
 - **Half and half, other glasses** ([52089357506](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52089357506)): Frost with a picked tone 3.8 to 4.2 in widgets, tray letter 4.4; Island's bars 1.4 in one case on Auto.
 - **KD-543 and KD-545 right on test Windows.** The ring's empty track counts with 1.3, as 25:00 stands in it.
 - Misread by the check: sticky's "Write a note", the analog clock's 9:41.
+
+**12:56: KD-448 counted on 8f734e87:** on Auto 17 of 40 panels have another tone than the dock, 16 of them with Hide on Never over a full-size window, one is Search in Light on Night. All red by the rule of 26 December (the dock's tone, more glass if needed). The mend, #471, is asked for tonight's head. Lane 3 read the other four runs too and came to the same faults.
