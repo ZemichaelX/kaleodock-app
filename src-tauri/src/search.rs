@@ -35,9 +35,10 @@ use kaleo_core::win::monitor::primary_monitor;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
+use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST,
+    GetCurrentThread, GetThreadTimes, SetThreadPriority, THREAD_PRIORITY_LOWEST,
 };
 
 use crate::ipc::{
@@ -186,12 +187,39 @@ fn read_ahead() {
             Some(asked.elapsed())
         });
         let ms = started.elapsed().as_millis();
-        info!(asked, ms, "search: Windows has the first icons ready");
+        let cpu_ms = cpu_of_this_thread().map(|cpu| cpu.as_millis());
+        info!(
+            asked,
+            ms, cpu_ms, "search: Windows has the first icons ready"
+        );
     }
     if com {
         // SAFETY: matches the CoInitializeEx above, on the same thread.
         unsafe { CoUninitialize() };
     }
+}
+
+/// The processor time this thread has had: what [`read_ahead`] costs.
+fn cpu_of_this_thread() -> Option<Duration> {
+    let [mut made, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: four valid places to write to, and a handle that may be asked.
+    unsafe {
+        GetThreadTimes(
+            this,
+            &raw mut made,
+            &raw mut ended,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .ok()?;
+    let hundreds_of_ns =
+        |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    Some(Duration::from_nanos(
+        (hundreds_of_ns(kernel) + hundreds_of_ns(user)) * 100,
+    ))
 }
 
 fn icon_px(scale: f64) -> u32 {
