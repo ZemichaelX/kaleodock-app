@@ -22,7 +22,7 @@
 //! Pixels in, pixels out; Windows is `kaleo_core::win::screen`'s.
 
 use super::made::Made;
-use super::readable::Ground;
+use super::readable::{Ground, Same, mixed};
 use super::{Rect, Small, whole};
 use crate::appbar::{Edge, to_px};
 
@@ -44,6 +44,12 @@ const LETTERS: f64 = 12.0;
 /// What lies over a magnified icon is its name, in a window of its own: this
 /// far to both sides of it, in DIP.
 const NAME: f64 = 110.0;
+
+/// How large the squares are that are held against the wallpaper, in DIP.
+const CELL: f64 = 8.0;
+/// How much darker the dock's shadow makes what lies around it at most
+/// (`--kd-shadow-drop`, Dark).
+const SHADOW: f64 = 0.28;
 
 /// The dock as it stands on the screen, in physical pixels.
 #[derive(Clone, Debug)]
@@ -265,6 +271,91 @@ impl Shown {
         Some(self.ground(&rows))
     }
 
+    /// Whether `shot` shows only the `wallpaper` and the desktop's `icons`,
+    /// through the glass and around it: the window `under` the dock is clear
+    /// there (KD-496).
+    #[must_use]
+    pub fn only_wallpaper(
+        &self,
+        shot: Shot<'_>,
+        under: Rect,
+        wallpaper: &Ground,
+        icons: &[Rect],
+    ) -> bool {
+        let (long, deep) = self.size();
+        let from = self.px(RIM);
+        let margin = Piece {
+            along: (deep / 2, long - deep / 2),
+            deep: (from, whole(f64::from(deep) * MARGIN).max(from + 2)),
+        };
+        let raised = self.raised(self.px(RIM));
+        let through = |along: i32, deep: i32| {
+            if raised
+                .iter()
+                .any(|(from, to)| (*from..*to).contains(&along))
+            {
+                return None;
+            }
+            let (x, y) = self.on_screen(along, deep);
+            let glass = self
+                .made
+                .at(self.edge, (f64::from(deep) + 0.5) / self.scale);
+            behind(shot.at(x, y)?, glass)
+        };
+        let beside = |along: i32, deep: i32| {
+            let (x, y) = self.on_screen(along, deep);
+            shot.at(x, y).filter(|_| under.contains(x, y))
+        };
+        self.is_wallpaper(margin, &through, wallpaper, icons, 0.0) == Some(true)
+            && self.around().into_iter().all(|piece| {
+                // One that isn't on the screen, or not in the window, says
+                // nothing.
+                self.is_wallpaper(piece, &beside, wallpaper, icons, SHADOW) != Some(false)
+            })
+    }
+
+    /// Whether `piece`, with the colours `at` its pixels, is the `wallpaper`.
+    /// `None` where nothing of it could be held against it.
+    fn is_wallpaper(
+        &self,
+        piece: Piece,
+        at: &dyn Fn(i32, i32) -> Option<[u8; 3]>,
+        wallpaper: &Ground,
+        icons: &[Rect],
+        dim: f64,
+    ) -> Option<bool> {
+        let side = usize::try_from(self.px(CELL)).ok()?.max(1);
+        let mut same = Same::default();
+        let mut any = false;
+        for along in (piece.along.0..piece.along.1).step_by(side) {
+            for deep in (piece.deep.0..piece.deep.1).step_by(side) {
+                let to = |from: i32, end: i32| (from + self.px(CELL)).min(end);
+                let (last, floor) = (to(along, piece.along.1), to(deep, piece.deep.1));
+                let colours: Option<Vec<_>> = (deep..floor)
+                    .flat_map(|deep| (along..last).map(move |along| (along, deep)))
+                    .map(|(along, deep)| at(along, deep))
+                    .collect();
+                let Some(seen) = colours.as_deref().and_then(mixed) else {
+                    continue;
+                };
+                let (one, two) = (
+                    self.on_screen(along, deep),
+                    self.on_screen(last - 1, floor - 1),
+                );
+                let cell = Rect {
+                    left: one.0.min(two.0),
+                    top: one.1.min(two.1),
+                    right: one.0.max(two.0) + 1,
+                    bottom: one.1.max(two.1) + 1,
+                };
+                any = true;
+                same.look(wallpaper, icons, cell, seen, dim);
+            }
+        }
+        // All of it icons: nothing speaks against it.
+        any.then(|| same.is_it() || same.is_empty())
+    }
+
     fn ground(&self, rows: &[Vec<[u8; 3]>]) -> Ground {
         let mut bgra = Vec::with_capacity(rows.len() * rows.first().map_or(0, Vec::len) * 4);
         let (width, height) = (self.glass.width(), self.glass.height());
@@ -371,7 +462,7 @@ mod tests {
     use crate::glass::{
         Behind, Desk, GlassSettings, GlassStyle, Shows, Surface, TextLook, ToneChoice, desk_look,
     };
-    use crate::tone::{Linear, Tone};
+    use crate::tone::{Fit, Linear, Placement, Tone};
     use crate::widgets::WidgetKind;
 
     const MONITOR: Rect = Rect {
@@ -595,6 +686,129 @@ mod tests {
         let (now, reveal) = looks(&desk, Edge::Bottom, was, MONITOR, &|_, _| DARK);
         assert_eq!(now, Some(reveal));
         assert_eq!(reveal.tone, Tone::Light);
+    }
+
+    type Paper<'a> = &'a dyn Fn(i32, i32) -> [u8; 3];
+
+    /// A wallpaper by its colour at each pixel, read finely as Windows' is.
+    fn wallpaper(at: &dyn Fn(i32, i32) -> [u8; 3]) -> Ground {
+        let read = |side: i32| -> Vec<u8> {
+            (0..1080 / side)
+                .flat_map(|y| (0..1920 / side).map(move |x| (x * side, y * side)))
+                .flat_map(|(x, y)| {
+                    let [red, green, blue] = at(x, y);
+                    [blue, green, red, 255]
+                })
+                .collect()
+        };
+        let (small, fine) = (read(8), read(1));
+        let picture = |bgra, width, height| Small {
+            bgra,
+            width,
+            height,
+        };
+        let placement = Placement {
+            width: 1920,
+            height: 1080,
+            fit: Fit::Fill,
+            monitor: MONITOR,
+            desktop: MONITOR,
+        };
+        Ground::new(
+            Some(picture(&small, 240, 135)),
+            Some(picture(&fine, 1920, 1080)),
+            &placement,
+            [0; 3],
+            1.0,
+        )
+    }
+
+    /// KD-496: a gadget that is clear where the dock lies comes while the
+    /// dock shows. What is seen through the glass and around it is the
+    /// wallpaper and an icon's name, so the desktop is bare, on every edge
+    /// and in every glass that shows what is behind it. One that draws
+    /// something there is a window.
+    #[test]
+    fn a_gadget_that_is_clear_at_the_dock_is_told_from_a_window() {
+        let flat = |colour: [u8; 3]| move |_: i32, _: i32| colour;
+        let soft = |x: i32, y: i32| {
+            let part = |at: i32, of: i32| u8::try_from(at * 120 / of).unwrap_or(0);
+            [60 + part(x, 1920), 80 + part(y, 1080), 150]
+        };
+        let city = |x: i32, y: i32| {
+            if x % 14 < 8 && y % 18 < 11 {
+                [238, 236, 230]
+            } else {
+                [18, 22, 30]
+            }
+        };
+        let (light, dark) = (flat(LIGHT), flat(DARK));
+        let papers: [(&str, Paper<'_>); 4] = [
+            ("light", &light),
+            ("dark", &dark),
+            ("soft", &soft),
+            ("a city's windows", &city),
+        ];
+        for (name, paper) in papers {
+            let ground = wallpaper(paper);
+            for style in [GlassStyle::Clear, GlassStyle::Prism] {
+                for edge in EDGES {
+                    let desk = Desk {
+                        ground: Some(ground.clone()),
+                        ..desk(paper(960, 1040), style, ToneChoice::Auto)
+                    };
+                    let look = desk.look(&dock(edge));
+                    let Some(made) = desk.dock_made(look, false) else {
+                        continue;
+                    };
+                    let shown = shown(edge, made);
+                    let glass = glass(edge);
+                    // An icon's name under the dock and past its edge.
+                    let icon = Rect {
+                        left: glass.left + 10,
+                        right: glass.left + 100,
+                        top: glass.top + 10,
+                        bottom: glass.top + 60,
+                    };
+                    let with_name = |x: i32, y: i32| {
+                        if icon.contains(x, y) && x % 5 < 2 {
+                            [250; 3]
+                        } else {
+                            paper(x, y)
+                        }
+                    };
+                    let only = |window: &dyn Fn(i32, i32) -> [u8; 3], icons: &[Rect]| {
+                        let (bgra, area) = screen(&shown, window);
+                        shown.only_wallpaper(Shot { bgra: &bgra, area }, MONITOR, &ground, icons)
+                    };
+                    let case = format!("{name} {style:?} {edge:?}");
+                    assert!(only(&with_name, &[icon]), "{case}: a clear gadget");
+                    // Of another colour than the wallpaper.
+                    assert!(!only(&|_, _| [200, 60, 60], &[icon]), "{case}: a window");
+                    let middle = [138, 137, 134];
+                    assert!(!only(&|_, _| middle, &[icon]), "{case}: a grey window");
+                    // Nothing but a line of words beside the dock. On a
+                    // wallpaper as busy as words they can't be told apart.
+                    let words = |x: i32, y: i32| {
+                        let on_line = match edge {
+                            Edge::Bottom => (glass.top - 40..glass.top - 26).contains(&y),
+                            Edge::Top => (glass.bottom + 26..glass.bottom + 40).contains(&y),
+                            Edge::Left => (glass.right + 14..glass.right + 46).contains(&x),
+                            Edge::Right => (glass.left - 46..glass.left - 14).contains(&x),
+                        };
+                        if on_line && x % 9 < 4 && y % 20 < 14 {
+                            [230, 30, 160]
+                        } else {
+                            paper(x, y)
+                        }
+                    };
+                    assert!(
+                        !only(&words, &[icon]) || name == "a city's windows",
+                        "{case}: words"
+                    );
+                }
+            }
+        }
     }
 
     /// Words behind it still get their glass, wherever a line of them

@@ -762,6 +762,34 @@ pub(crate) fn is_shell_pane_window(hwnd: HWND) -> bool {
     windows::is_shell_pane_window(hwnd)
 }
 
+/// Whether `hwnd` is a top-level window that is open (see
+/// `windows::is_open`).
+pub(crate) fn is_open(hwnd: HWND) -> bool {
+    windows::is_open(hwnd)
+}
+
+/// The class of `hwnd`; empty for a window that is gone.
+pub(crate) fn class_name(hwnd: HWND) -> String {
+    windows::class_name(hwnd)
+}
+
+/// Whether `hwnd` is on another virtual desktop, or kept from the screen.
+pub(crate) fn is_cloaked(hwnd: HWND) -> bool {
+    windows::is_cloaked(hwnd)
+}
+
+/// Whether a window of `class` is the shell's (see
+/// `windows::is_the_shells`).
+pub(crate) fn is_the_shells(class: &str) -> bool {
+    windows::is_the_shells(class)
+}
+
+/// Whether `hwnd` has an alpha of its own for each pixel (see
+/// `windows::blends_by_pixel`).
+pub(crate) fn blends_by_pixel(hwnd: HWND) -> bool {
+    windows::blends_by_pixel(hwnd)
+}
+
 /// Whether `hwnd` is a window the taskbar shows, and not minimised.
 pub(crate) fn is_open_app_window(hwnd: HWND) -> bool {
     windows::is_taskbar_window(hwnd) && windows::probe(hwnd) == Some(false)
@@ -819,6 +847,9 @@ unsafe extern "system" fn on_event(
     // again (KD-346). One read of the window's styles for any other.
     if event == EVENT_OBJECT_SHOW && crate::win::cover::is_overlay_over_a_screen(hwnd) {
         super::shell_window::tell(super::shell_window::ShellEvent::FullscreenAsk);
+    }
+    if event == EVENT_OBJECT_SHOW {
+        super::behind::came(hwnd);
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();

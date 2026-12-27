@@ -26,10 +26,10 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
-    dock_on_wallpaper, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are, looked,
-    scene, scene_on, settings, settle_dock, shows_names, start, tray_begins, wallpaper_in,
-    widget_looks,
+    FURTHER, ask_dark, backed, choose_style, choose_tone, dock_behind, dock_made, dock_now,
+    dock_on_wallpaper, dock_read, dock_texts, dock_tone, dock_under, dock_well, icons, icons_are,
+    looked, only_wallpaper, scene, scene_on, settings, settle_dock, shows_names, start,
+    tray_begins, wallpaper_in, widget_looks, window_behind,
 };
 
 /// A glass style, as the pages name it.
@@ -232,10 +232,11 @@ pub fn read_frost(window: tauri::WebviewWindow) -> Option<FrostView> {
 #[cfg(windows)]
 mod win {
     use std::path::Path;
-    use std::sync::Mutex;
+    use std::sync::{Mutex, PoisonError};
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
+    use kaleo_core::glass::beside::{self, Shot};
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::{
@@ -246,7 +247,7 @@ mod win {
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Linear, Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
-    use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
+    use kaleo_core::win::wallpaper::{Further, Picture, ReadAhead, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
     use tauri::{AppHandle, WebviewWindow};
     use tauri_specta::Event;
@@ -356,6 +357,9 @@ mod win {
         thicker: Vec::new(),
     });
 
+    /// See [`read_ahead`].
+    static AHEAD: Mutex<Option<(Source, Ground)>> = Mutex::new(None);
+
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
         // A panic while it was held leaves plain values, still usable.
         let mut state = STATE
@@ -411,6 +415,45 @@ mod win {
     }
 
     impl State {
+        /// A gadget that is clear at the dock's place is no window behind it
+        /// (KD-496): held against the wallpaper and the icons each time one
+        /// of the three is news.
+        fn see_through(&mut self) {
+            if let Some((desk, _)) = &self.desk {
+                let was = std::mem::replace(&mut self.behind, Behind::Wallpaper);
+                self.behind = desk.seen_through(was, self.icons.places());
+            }
+        }
+
+        /// From `was` to `now` behind the dock. `true` if that is news.
+        fn stands_on(&mut self, was: &Behind, now: Behind) -> bool {
+            self.behind = now;
+            self.see_through();
+            let news = self.behind != *was;
+            if news {
+                self.now = None;
+            }
+            news
+        }
+
+        /// The places of the texts whose patch reaches past them now, as far
+        /// as it does, its soft rim with it.
+        fn reaching(&self, scale: f64) -> Vec<Rect> {
+            let rim = kaleo_core::appbar::to_px(4.0, scale);
+            let patches = self.patches.patches.iter().zip(&self.texts.boxes);
+            patches
+                .filter_map(|(patch, (left, top, right, bottom))| {
+                    let patch = patch.as_ref()?;
+                    (patch.up > 0 || patch.down > 0).then(|| Rect {
+                        left: self.dock_area.left + left - rim,
+                        top: self.dock_area.top + top - patch.up - rim,
+                        right: self.dock_area.left + right + rim,
+                        bottom: self.dock_area.top + bottom + patch.down + rim,
+                    })
+                })
+                .collect()
+        }
+
         fn view(&self) -> GlassView {
             GlassView {
                 style: self.settings.style.into(),
@@ -561,7 +604,10 @@ mod win {
             let (desk, made_from) = state.desk.as_ref()?;
             (*made_from == source).then(|| desk.ground.clone())
         });
-        let ground = known.unwrap_or_else(|| source.as_ref().map(|made| cells(sampler, made)));
+        let ground = known.unwrap_or_else(|| {
+            let made = source.as_ref()?;
+            made_ahead(source.as_ref()).or_else(|| Some(cells(sampler, made)))
+        });
         let mut desk = Desk {
             glass,
             tone,
@@ -603,6 +649,7 @@ mod win {
                 state.widgets.forget();
             }
             state.desk = Some((desk, source));
+            state.see_through();
             let moved = state.dock_area != dock;
             state.dock_area = dock;
             (before, state.view(), changed || moved)
@@ -772,17 +819,56 @@ mod win {
         with(|state| {
             let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
             let now = change(was.clone());
-            let news = now != was;
-            if news {
-                state.now = None;
+            state.stands_on(&was, now)
+        })
+    }
+
+    /// What the screen shows at the dock's place before it comes in: with
+    /// the pictures of the desktop's icons, wherever no window hides them.
+    /// `true` if that is news.
+    pub fn dock_read(now: Behind) -> bool {
+        let screen = match &now {
+            Behind::Seen(ground, _) => Some(ground.clone()),
+            _ => None,
+        };
+        with(|state| {
+            let was = std::mem::replace(&mut state.behind, Behind::Wallpaper);
+            let news = state.stands_on(&was, now);
+            let bare = matches!(state.behind, Behind::Seen(_, None) | Behind::Clear(_));
+            if !bare || state.desktop == screen {
+                return news;
             }
-            if let Behind::Seen(ground, None) = &now
-                && news
-            {
-                state.desktop = Some(ground.clone());
-            }
-            state.behind = now;
-            news
+            state.desktop = screen;
+            true
+        })
+    }
+
+    /// Whether a window is behind the dock that can be seen there.
+    pub fn window_behind() -> bool {
+        with(|state| match state.behind {
+            Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_) => false,
+            Behind::Seen(_, Some(_)) | Behind::Unread(_) => true,
+        })
+    }
+
+    /// Whether `shot`, taken while the dock is there as `shown`, has nothing
+    /// but the wallpaper and the desktop's icons in it at the window `under`
+    /// the dock (KD-496).
+    pub fn only_wallpaper(shown: &beside::Shown, shot: Shot<'_>, under: Rect) -> bool {
+        with(|state| {
+            let ground = state
+                .desk
+                .as_ref()
+                .and_then(|(desk, _)| desk.ground.as_ref());
+            // The patches that reach into the glass's margin are no
+            // wallpaper, and no window.
+            let patched = state.reaching(shown.scale);
+            ground
+                .zip(state.icons.places())
+                .is_some_and(|(ground, icons)| {
+                    let aside: Vec<_> = icons.iter().copied().chain(patched).collect();
+                    shown.only_wallpaper(shot, under, ground, &aside)
+                })
         })
     }
 
@@ -855,6 +941,69 @@ mod win {
         })
     }
 
+    /// What the texts over a picture are judged on, worked out while Windows
+    /// puts it up: when it is there, the look is only to be picked (KD-444).
+    pub const FURTHER: Further = Further {
+        then: read_ahead,
+        over: || {
+            let _ = made_ahead(None);
+        },
+    };
+
+    fn read_ahead(read: &ReadAhead<'_>) {
+        let Some((fine, made_for)) = read.fine else {
+            return;
+        };
+        let started = Instant::now();
+        // The desktop's colour, which a picture that fills it covers.
+        let background = with(|state| {
+            let (_, made_from) = state.desk.as_ref()?;
+            Some(made_from.as_ref()?.shown.background)
+        });
+        let source = Source {
+            shown: Shown {
+                path: Some(read.path.to_owned()),
+                modified: read.modified,
+                fit: made_for.fit,
+                background: background.unwrap_or_default(),
+            },
+            monitor: made_for.monitor,
+            desktop: wallpaper::desktop(),
+            scale: made_for.scale,
+            fine: true,
+        };
+        let ground = Ground::new(
+            Some(small(read.picture)),
+            Some(Small {
+                bgra: &fine.bgra,
+                width: fine.width,
+                height: fine.height,
+            }),
+            &placement(
+                &source.shown,
+                Some(read.picture),
+                source.monitor,
+                source.desktop,
+            ),
+            source.shown.background,
+            source.scale,
+        );
+        debug!(
+            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "glass: the texts over the wallpaper are judged ahead"
+        );
+        *AHEAD.lock().unwrap_or_else(PoisonError::into_inner) = Some((source, ground));
+    }
+
+    /// The one worked out ahead, if it is of `source`. Let go of either way.
+    fn made_ahead(source: Option<&Source>) -> Option<Ground> {
+        let (made_from, ground) = AHEAD
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()?;
+        (Some(&made_from) == source).then_some(ground)
+    }
+
     /// Whether a name of one of the desktop's icons can show through the
     /// glass the user picked: only then it is asked where they are.
     pub fn shows_names() -> bool {
@@ -870,6 +1019,7 @@ mod win {
             if news {
                 state.desktop = None;
             }
+            state.see_through();
             news
         })
     }

@@ -720,11 +720,119 @@ pub struct Ground {
 /// square it is in) to be part of something that can be read: a word, an
 /// icon's name. Words read from about here; a soft picture has none.
 const WORD_CONTRAST: f64 = 2.0;
+/// How far a cell of the screen may be from the wallpaper's, in each colour
+/// of 255: Windows scales a picture a little differently than Kaleo does.
+/// And more where the picture is busy, a share of how far its looks spread
+/// there: they are points of it, and miss some of what is between.
+const SAME: f64 = 14.0;
+const SPREAD: f64 = 0.5;
+/// So many cells of a hundred may be another colour all the same: the caret
+/// of a screenshot, a speck.
+const OTHER: usize = 2;
 /// How many such looks make something to read: a short word has about as
 /// many. Fewer is a speck.
 const WORDS: usize = 6;
 /// The looks along a side of the square a look is held against: 16 DIP.
 const AROUND: u32 = 8;
+
+/// Colours taken together, as light mixes: each part, of 255, how far
+/// theirs spread, and of how many colours.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mixed {
+    parts: [(f64, f64); 3],
+    of: f64,
+}
+
+/// `None` where there are none.
+pub(super) fn mixed(colours: &[[u8; 3]]) -> Option<Mixed> {
+    let of = f64::from(u32::try_from(colours.len()).ok()?);
+    if colours.is_empty() {
+        return None;
+    }
+    let sum = colours.iter().fold([0.0; 3], |sum, colour| {
+        let Linear(colour) = Linear::from_rgb(*colour);
+        [0, 1, 2].map(|at| sum[at] + colour[at] / of)
+    });
+    let mixed = Linear(sum).to_rgb().map(f64::from);
+    let parts = [0, 1, 2].map(|at| {
+        let off = colours
+            .iter()
+            .map(|colour| (f64::from(colour[at]) - mixed[at]).powi(2));
+        (mixed[at], (off.sum::<f64>() / of).sqrt())
+    });
+    Some(Mixed { parts, of })
+}
+
+/// Whether a stretch of the screen is the wallpaper, cell by cell.
+#[derive(Debug, Default)]
+pub(super) struct Same {
+    judged: usize,
+    other: usize,
+    /// How far the wallpaper's colours spread within its cells, all added
+    /// up, and how far those of the screen do.
+    spread: f64,
+    apart: f64,
+}
+
+impl Same {
+    /// `cell` of the screen shows `seen`. One with an icon in it tells
+    /// nothing. `dim`: how much darker the dock's shadow may make it there.
+    /// Letters leave a cell's colour nearly as it is where they are thin, but
+    /// not how far its parts are from each other.
+    pub(super) fn look(
+        &mut self,
+        wallpaper: &Ground,
+        icons: &[Rect],
+        cell: Rect,
+        seen: Mixed,
+        dim: f64,
+    ) {
+        if icons.iter().any(|icon| icon.intersection(&cell).is_some()) {
+            return;
+        }
+        self.judged += 1;
+        // Thin things may lie between the looks of one cell and be hit in the
+        // next, so how busy it is there comes from around it too.
+        let (more, down) = (cell.width() / 2, cell.height() / 2);
+        let around = Rect {
+            left: cell.left - more,
+            top: cell.top - down,
+            right: cell.right + more,
+            bottom: cell.bottom + down,
+        };
+        let Some((paper, around)) = wallpaper.mixed_in(cell).zip(wallpaper.mixed_in(around)) else {
+            self.other += 1;
+            return;
+        };
+        // Few looks tell its colour less well.
+        let share = SPREAD.max(3.0 / paper.of.sqrt());
+        let near = [0, 1, 2].into_iter().all(|at| {
+            let ((paper, spread), (seen, apart)) = (paper.parts[at], seen.parts[at]);
+            let spread = spread.max(around.parts[at].1);
+            let more = SAME + share * spread;
+            (paper * (1.0 - dim) - more..=paper + more).contains(&seen)
+                && apart <= 2.0 * spread + 2.0 * SAME
+        });
+        for at in 0..3 {
+            self.spread += paper.parts[at].1 / 3.0;
+            self.apart += seen.parts[at].1 / 3.0;
+        }
+        self.other += usize::from(!near);
+    }
+
+    /// Nothing was looked at, or nothing but icons.
+    pub(super) const fn is_empty(&self) -> bool {
+        self.judged == 0
+    }
+
+    /// Nothing looked at is no wallpaper, and neither is a flat place where
+    /// the wallpaper is busy: a window in its middle colour.
+    pub(super) fn is_it(&self) -> bool {
+        self.judged > 0
+            && self.other * 100 <= self.judged * OTHER
+            && self.apart >= self.spread / 2.0
+    }
+}
 
 impl Ground {
     /// From the small picture the tone is picked from, and a finer one
@@ -845,6 +953,46 @@ impl Ground {
                     .count()
             })
             .sum()
+    }
+
+    /// Whether what was read off the screen is the `wallpaper`, cell by cell,
+    /// beside the desktop's `icons`.
+    fn is_of(&self, wallpaper: &Self, icons: &[Rect]) -> bool {
+        let on = self.monitor;
+        let at = |cell: u32, from: i32, to: i32, count: u32| {
+            let along = f64::from(to - from) * f64::from(cell) / f64::from(count.max(1));
+            from + crate::appbar::to_px(along, 1.0)
+        };
+        let mut same = Same::default();
+        let cells = (0..self.grid.height).flat_map(|y| (0..self.grid.width).map(move |x| (x, y)));
+        for (x, y) in cells {
+            let cell = Rect {
+                left: at(x, on.left, on.right, self.grid.width),
+                top: at(y, on.top, on.bottom, self.grid.height),
+                right: at(x + 1, on.left, on.right, self.grid.width),
+                bottom: at(y + 1, on.top, on.bottom, self.grid.height),
+            };
+            if let Some(seen) = self.mixed_in(cell) {
+                same.look(wallpaper, icons, cell, seen, 0.0);
+            }
+        }
+        same.is_it()
+    }
+
+    /// Its colour in `area` taken together, as finely as it was looked at,
+    /// and how far each part of that spreads. `None` where `area` is not on
+    /// it.
+    fn mixed_in(&self, area: Rect) -> Option<Mixed> {
+        let area = area.intersection(&self.monitor)?;
+        let grid = self.fine.as_deref().unwrap_or(&self.grid);
+        let on = self.monitor;
+        let across = looks_in(area.left, area.right, on.left, on.right, grid.width);
+        let down = looks_in(area.top, area.bottom, on.top, on.bottom, grid.height);
+        let looks: Vec<_> = down
+            .flat_map(|y| across.clone().map(move |x| y * grid.width + x))
+            .filter_map(|at| grid.rgb.get(usize::try_from(at).ok()?).copied())
+            .collect();
+        mixed(&looks)
     }
 
     /// The part of the screen it is of.
@@ -996,7 +1144,7 @@ pub struct Desk {
     pub scene: &'static str,
 }
 
-/// A window under a place on the screen: its handle and its frame. Two
+/// A window under a place on the screen: its name (`stands::behind`) and its frame. Two
 /// that are equal are taken for the same picture behind the place.
 pub type Under = (isize, Rect);
 
@@ -1013,6 +1161,10 @@ pub enum Behind {
     /// Another window has come under the dock since, and nothing can be read
     /// through the dock: it could be anything.
     Unread(Under),
+    /// A window is there and nothing of it can be seen at the dock's place,
+    /// only the wallpaper: a gadget or a helper that is clear there (KD-496).
+    /// As good as none.
+    Clear(Under),
 }
 
 impl Behind {
@@ -1022,7 +1174,7 @@ impl Behind {
         match self {
             Self::Wallpaper => None,
             Self::Seen(_, under) => *under,
-            Self::Unread(under) => Some(*under),
+            Self::Unread(under) | Self::Clear(under) => Some(*under),
         }
     }
 
@@ -1037,6 +1189,7 @@ impl Behind {
         match (self, now) {
             (Self::Seen(ground, was), now) if was == now => Self::Seen(ground, was),
             (Self::Unread(was), Some(now)) if was == now => Self::Unread(was),
+            (Self::Clear(was), Some(now)) if was == now => Self::Clear(was),
             (_, Some(now)) => Self::Unread(now),
             (_, None) => Self::Wallpaper,
         }
@@ -1100,7 +1253,10 @@ impl Desk {
         pictured: bool,
         icons: Option<&[Rect]>,
     ) -> bool {
-        let bare = matches!(behind, Behind::Wallpaper | Behind::Seen(_, None));
+        let bare = matches!(
+            behind,
+            Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_)
+        );
         bare && self.shows_through(pictured) && super::names::behind(icons, &surface.text_boxes())
     }
 
@@ -1119,6 +1275,24 @@ impl Desk {
         !self.solid && self.glass.style != GlassStyle::Solid && !frosted
     }
 
+    /// `behind` as it counts: where the screen showed the wallpaper and the
+    /// desktop's `icons` at the dock's place, the window there is clear and
+    /// nobody sees it. Only Windows' word for where the icons are leaves them
+    /// out; without it, or without the wallpaper, a window is a window.
+    /// What the window draws is missed only on a wallpaper that is as busy:
+    /// the dock has the glass for that one already.
+    #[must_use]
+    pub fn seen_through(&self, behind: Behind, icons: Option<&[Rect]>) -> Behind {
+        match (behind, &self.ground, icons) {
+            (Behind::Seen(seen, Some(under)), Some(wallpaper), Some(icons))
+                if seen.is_of(wallpaper, icons) =>
+            {
+                Behind::Clear(under)
+            }
+            (behind, ..) => behind,
+        }
+    }
+
     /// This desk as the dock at `area` is read on it, with `behind` it;
     /// `pictured`: Frost has its picture of the wallpaper. What was read for
     /// another place tells nothing of this one: the wallpaper. So does what
@@ -1132,7 +1306,7 @@ impl Desk {
         }
         let ground = match behind {
             Behind::Seen(ground, Some(_)) if ground.covers() == area => ground,
-            Behind::Wallpaper | Behind::Seen(..) => return self.clone(),
+            Behind::Wallpaper | Behind::Seen(..) | Behind::Clear(_) => return self.clone(),
             Behind::Unread(_) => {
                 return Self {
                     ground: None,

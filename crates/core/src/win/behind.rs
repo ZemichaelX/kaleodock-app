@@ -6,9 +6,24 @@
 //! a virtual desktop switched (cloaked), the desktop lifted over all windows
 //! or put back (Win+D), or one of two windows moved, sized, hidden or
 //! closed: the topmost app window over the place, and the one in front,
-//! which can be snapped or dragged there. So the busy "a window moved" event
-//! is only heard from two programs at most. Nothing polls: a
-//! change is told at once, and once more when the windows have settled.
+//! which can be snapped or dragged there. Nothing polls: a change is told
+//! at once, and once more when the windows have settled.
+//!
+//! A dialog, a tool window or a video in a small window of its own counts
+//! too for whoever asks [`solid`] (KD-496), and those come and go without
+//! ever being in front. So three more things are heard:
+//!
+//! - One that is shown: [`came`], from the hook the list of apps has on that
+//!   event already. Only one that stands behind a watched place gets here.
+//! - The end of a move or a sizing by hand, of any window.
+//! - Moves of the windows that could be the topmost one there next: those
+//!   that lie over the one that is it now, [`OVER`] at most. One that lies
+//!   under it changes nothing.
+//!
+//! So the busy "a window moved" event is never heard from every program. What
+//! that leaves out: a window that lies deeper than that, not in front, which
+//! its own program moves to the place without a hand on it.
+//!
 //! What a window draws inside itself (a page scrolled from dark to light)
 //! raises no event and is not heard.
 
@@ -26,25 +41,35 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GUI_INMOVESIZE,
-    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowRect,
-    GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE,
-    PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-    WM_APP, WM_QUIT, WM_TIMER,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, GUI_INMOVESIZE, GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG,
+    OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 
 use super::apps;
+use super::cover;
 use super::desktop_layer::windows_over_desktop;
 use super::monitor::from_win;
 use super::peek_scene::frame_bounds;
 use super::shell_order::{ShellOrder, is_new_order};
 use crate::appbar::Rect;
+use crate::glass::stands::{Asked, Layer, Whose, behind, lets_through, stands};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
 /// Posted to the thread when the place moved: which window is under it is
 /// looked up again.
 const LOOK: u32 = WM_APP + 0x44;
+/// Posted to the thread when a window has come to stand behind the place.
+const CAME: u32 = WM_APP + 0x45;
+/// How many windows that lie over the one behind the place are followed.
+/// On a desk at work there are none or one: a video, a pinned note.
+const OVER: usize = 4;
+
+/// The threads of the watches that run, and their places.
+static WATCHED: Mutex<Vec<(u32, Arc<Mutex<Rect>>)>> = Mutex::new(Vec::new());
 
 /// Hears that what is behind the place may have changed, on the watch's
 /// own thread.
@@ -53,9 +78,9 @@ pub type Changed = Box<dyn Fn() + Send>;
 struct State {
     place: Arc<Mutex<Rect>>,
     changed: Changed,
-    /// The windows whose moves are heard, the one under the place and the
-    /// one in front, and the hooks on their threads.
-    followed: [Option<HWND>; 2],
+    /// The windows whose moves are heard ([`look`]), and the hooks on their
+    /// threads.
+    followed: Vec<HWND>,
     hooks: Vec<HWINEVENTHOOK>,
     order: ShellOrder,
     settling: bool,
@@ -97,6 +122,7 @@ impl BehindWatch {
             return None;
         }
         let thread = started.recv().ok()?;
+        watched().push((thread, Arc::clone(&place)));
         Some(Self { thread, place })
     }
 
@@ -114,7 +140,34 @@ impl BehindWatch {
 
 impl Drop for BehindWatch {
     fn drop(&mut self) {
+        watched().retain(|(thread, _)| *thread != self.thread);
         self.post(WM_QUIT);
+    }
+}
+
+fn watched() -> std::sync::MutexGuard<'static, Vec<(u32, Arc<Mutex<Rect>>)>> {
+    WATCHED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A window of another program was shown. From the hook the list of apps
+/// has on that event, so a watch costs none of its own for it. Said on to
+/// the watches whose place it stands behind.
+pub(super) fn came(hwnd: HWND) {
+    let watched = watched();
+    if watched.is_empty() {
+        return;
+    }
+    // Asked without a place first: parts of windows are shown all the time,
+    // and are done with at the first question.
+    let Some(frame) = stands(&Shown(hwnd), None) else {
+        return;
+    };
+    for (thread, place) in watched.iter() {
+        let place = *place.lock().unwrap_or_else(PoisonError::into_inner);
+        if meets(frame, place) {
+            // SAFETY: plain values; an id of a thread that ended just fails.
+            let _ = unsafe { PostThreadMessageW(*thread, CAME, WPARAM(0), LPARAM(0)) };
+        }
     }
 }
 
@@ -126,7 +179,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
     STATE.set(Some(State {
         place,
         changed,
-        followed: [None; 2],
+        followed: Vec::new(),
         hooks: Vec::new(),
         order: ShellOrder::hear(EVENT_OBJECT_REORDER, Some(on_event)),
         settling: false,
@@ -135,6 +188,7 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
         (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+        (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
     ]
     .into_iter()
     .filter_map(|(min, max)| hook(min, max, 0))
@@ -155,12 +209,13 @@ fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
                 });
             }
             LOOK => with(look),
+            CAME => with(stirred),
             // SAFETY: `msg` came from GetMessageW. This is what delivers the
             // window events.
             _ => drop(unsafe { DispatchMessageW(&raw const msg) }),
         }
     }
-    with(|state| follow(state, [None; 2]));
+    with(|state| follow(state, Vec::new()));
     unhook(everywhere);
     STATE.set(None);
 }
@@ -208,7 +263,7 @@ unsafe extern "system" fn on_event(
         }
         let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
             || event == EVENT_OBJECT_LOCATIONCHANGE;
-        if !one_window || state.followed.contains(&Some(hwnd)) {
+        if !one_window || state.followed.contains(&hwnd) {
             stirred(state);
         }
     });
@@ -254,6 +309,75 @@ pub fn place_of(hwnd: HWND) -> Option<Rect> {
     Some(from_win(place))
 }
 
+/// The topmost window of any kind that can be seen behind `place`, and its
+/// frame (KD-496): an app's, a dialog, a tool window, a video in a small
+/// window of its own. `None` over the bare desktop. For what lies over it
+/// and takes its look from there; which app is there is [`under`]'s
+/// question. One that can be seen through is named together with what is
+/// under it, so the first number is a name and no handle.
+#[must_use]
+pub fn solid(place: Rect) -> Option<(isize, Rect)> {
+    let windows = windows_over_desktop().into_iter();
+    behind(windows.map(|hwnd| (hwnd.0 as isize, Shown(hwnd))), place)
+}
+
+/// A window, for the rule to ask ([`stands`]).
+struct Shown(HWND);
+
+impl Asked for Shown {
+    fn shown(&self) -> bool {
+        apps::is_open(self.0)
+    }
+
+    fn frame(&self) -> Option<Rect> {
+        frame_bounds(self.0)
+    }
+
+    fn click_through(&self) -> bool {
+        cover::is_click_through(self.0)
+    }
+
+    fn layer(&self) -> Layer {
+        if apps::wholly_clear(self.0) {
+            Layer::Clear
+        } else if apps::blends_by_pixel(self.0) || cover::is_drawn_by_the_card(self.0) {
+            Layer::PerPixel
+        } else {
+            Layer::Solid
+        }
+    }
+
+    fn is_an_apps(&self) -> bool {
+        apps::is_open_app_window(self.0)
+    }
+
+    fn fills_a_screen(&self) -> bool {
+        cover::covers_its_screen(self.0)
+    }
+
+    fn is_the_shells(&self) -> bool {
+        apps::is_the_shells(&self.class())
+    }
+
+    fn class(&self) -> String {
+        apps::class_name(self.0)
+    }
+
+    fn cloaked(&self) -> bool {
+        apps::is_cloaked(self.0)
+    }
+
+    fn whose(&self) -> Whose {
+        if apps::window_pid(self.0) != std::process::id() {
+            Whose::Another
+        } else if apps::is_open_app_window(self.0) {
+            Whose::OursOpen
+        } else {
+            Whose::Ours
+        }
+    }
+}
+
 /// Whether the user has a window in hand now, to move or size it.
 #[must_use]
 pub fn window_in_hand() -> bool {
@@ -282,15 +406,34 @@ pub fn idle() -> Duration {
     Duration::from_millis(now.wrapping_sub(info.dwTime).into())
 }
 
-/// Follows the window that is under the place now, and the one in front: it
-/// can be snapped or dragged over that one (KD-470).
+/// Follows the app window that is under the place now, the topmost window of
+/// any kind there and those over it, and the one in front: that can be
+/// snapped or dragged there (KD-470).
 fn look(state: &mut State) {
     let place = *state.place.lock().unwrap_or_else(PoisonError::into_inner);
     let under = under(place).map(|(handle, _)| HWND(handle as *mut core::ffi::c_void));
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
     let front = (!front.is_invalid()).then_some(front);
-    follow(state, [under, front.filter(|_| front != under)]);
+    let mut followed: Vec<HWND> = under.into_iter().chain(front).collect();
+    let mut over = 0;
+    for hwnd in windows_over_desktop() {
+        let Some(frame) = stands(&Shown(hwnd), None) else {
+            continue;
+        };
+        let there = meets(frame, place);
+        if there || over < OVER {
+            followed.push(hwnd);
+        }
+        if !there {
+            over += 1;
+        } else if !lets_through(&Shown(hwnd)) {
+            break;
+        }
+    }
+    followed.sort_unstable_by_key(|hwnd| hwnd.0 as isize);
+    followed.dedup();
+    follow(state, followed);
 }
 
 /// Whether `frame` and `place` share any of the screen.
@@ -302,20 +445,20 @@ fn meets(frame: Rect, place: Rect) -> bool {
 }
 
 /// Hears the moves of `targets` instead of the windows followed so far.
-fn follow(state: &mut State, targets: [Option<HWND>; 2]) {
+fn follow(state: &mut State, targets: Vec<HWND>) {
     if state.followed == targets {
         return;
     }
     unhook(std::mem::take(&mut state.hooks));
-    state.followed = targets;
     let mut threads: Vec<u32> = targets
-        .into_iter()
-        .flatten()
+        .iter()
         // SAFETY: plain query on a window handle; a stale one reads 0.
-        .map(|hwnd| unsafe { GetWindowThreadProcessId(hwnd, None) })
+        .map(|hwnd| unsafe { GetWindowThreadProcessId(*hwnd, None) })
         // 0 would hear every program.
         .filter(|thread| *thread != 0)
         .collect();
+    state.followed = targets;
+    threads.sort_unstable();
     threads.dedup();
     for thread in threads {
         let hooks = [

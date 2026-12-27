@@ -228,7 +228,7 @@ impl Behind {
     /// Whether a window is behind the dock at `area`.
     pub(super) fn is_window(&self, area: Rect) -> bool {
         match self {
-            Self::Wallpaper | Self::Seen(_, None) => false,
+            Self::Wallpaper | Self::Seen(_, None) | Self::Clear(_) => false,
             Self::Seen(ground, Some(_)) => ground.covers() == area,
             Self::Unread(_) => true,
         }

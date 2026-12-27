@@ -2,17 +2,18 @@
 //! picture is due (none until a folder is used), and one per run of
 //! downloads. Neither asks Windows anything while it waits.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kaleo_core::appbar::Rect;
 use kaleo_core::online::windows::WindowsNet;
 use kaleo_core::wallpapers::back::{Trouble, journal_dir};
 use kaleo_core::wallpapers::desk::{Contents, Desk, Job};
 use kaleo_core::wallpapers::folder;
 use kaleo_core::wallpapers::library::{File, Library, LibraryError, Shape, Wallpaper};
-use kaleo_core::wallpapers::picks::Coming;
+use kaleo_core::wallpapers::picks::{Coming, Due};
 use kaleo_core::wallpapers::{InScenes, Pick, Scene, Shown, WallpaperSettings};
 use tauri::{AppHandle, Manager as _};
 use tauri_specta::Event as _;
@@ -20,7 +21,7 @@ use tracing::{debug, info, warn};
 
 use super::{
     FolderState, LibraryWallpaper, ScenePick, WallpaperChange, WallpaperFolder, WallpaperSet,
-    WallpaperState, WallpapersChanged, WallpapersView, show,
+    WallpaperState, WallpapersChanged, WallpapersView, show, sized,
 };
 use crate::apps::base64;
 use crate::local::com::Com;
@@ -28,6 +29,8 @@ use crate::local::{cover, files};
 
 /// The folder of the installer's wallpapers, next to the app.
 const INSTALLED: &str = "wallpapers";
+/// The start is over by then, on a slow PC too.
+const COPIES_AFTER: Duration = Duration::from_secs(8);
 /// The shorter side of the folder's small picture: 100 px at 200%.
 const SMALL: u32 = 200;
 
@@ -37,11 +40,13 @@ pub(super) struct Run {
     /// The Scene that is on; the desktop with none.
     pub on: Scene,
     /// The user's pick for the desktop is still to come up.
-    pub due: bool,
+    pub due: Due,
     /// What the user has to say yes to before a Scene changes it.
     pub asks: Option<Trouble>,
     /// Windows didn't take the last one.
     pub refused: bool,
+    /// The file a Scene was last shown with.
+    pub given: Option<PathBuf>,
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -61,13 +66,24 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// The main screen may be another one since: from here on, what is shown and
-/// downloaded has its shape. While Windows names none, the last one counts.
+/// The screens may be others since: from here on, what is shown and
+/// downloaded has the main one's shape, and is large enough for them all.
+/// While Windows names none, the last ones count.
 pub(super) fn reshape() {
     let Some((rect, _)) = kaleo_core::win::monitor::primary_monitor() else {
         return;
     };
-    let shape = Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs());
+    let size = |rect: Rect| (rect.width().unsigned_abs(), rect.height().unsigned_abs());
+    let shape = Shape::of(size(rect).0, size(rect).1);
+    let screens: Vec<_> = kaleo_core::win::monitor::all()
+        .into_iter()
+        .map(size)
+        .collect();
+    if let Some(run) = run().as_mut()
+        && !screens.is_empty()
+    {
+        run.desk.screens = screens;
+    }
     if let Some(run) = run().as_mut()
         && run.desk.shape != shape
     {
@@ -97,9 +113,10 @@ pub fn configure(settings: WallpaperSettings) {
         desk,
         downloading: false,
         on: Scene::Desktop,
-        due: false,
+        due: Due::default(),
         asks: None,
         refused: false,
+        given: None,
     });
     reshape();
 }
@@ -132,6 +149,7 @@ pub fn start(app: &AppHandle, scene: Scene) {
     if turns {
         look();
     }
+    sized::make(COPIES_AFTER);
 }
 
 /// The PC is awake again: a picture may have been due while it slept.
@@ -386,6 +404,12 @@ fn fetch(job: &Job) {
         warn!(id, %why, "wallpapers: not downloaded");
     }
     let landed = how.is_ok();
+    if landed {
+        if let Some(run) = run().as_mut() {
+            run.desk.landed(job);
+        }
+        sized::of_download(id);
+    }
     let mut scenes = Vec::new();
     with(|desk| {
         scenes.extend(
