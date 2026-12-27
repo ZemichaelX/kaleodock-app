@@ -81,7 +81,9 @@ param(
     # Only windows dragged under a dock that never hides (KD-524).
     [switch]$NeverHides,
     # Only every Scene on its own wallpaper, for the launch table.
-    [switch]$SceneWalls
+    [switch]$SceneWalls,
+    # Only the very first start after the install and the very first Edit dock.
+    [switch]$FirstStart
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -1272,6 +1274,9 @@ function Test-FirstPatches {
                     $reads = Test-DockInk $name $(if ($tone -ne 'auto') { $tone } elseif ($act -match 'create|night') { @{ 'to-create' = 'light'; 'to-night' = 'dark' }[$act] } else { $script:paper }) 'the bare desk'
                     $judged++
                     if ($script:barOff -le 2500) { if ($reads) { $settled++ } }
+                    # Leaving Night, "do not disturb" ends seconds later: its moon
+                    # goes and the signs beside it move. No patch (KD-531).
+                    elseif ($act -eq 'to-desktop' -and $script:signOff -le 2500) { Write-Host "  ${name}: something in the bar still changes $($script:barOff) ms after the key, search is right after $($script:signOff) ms: the moon by the date (KD-531, after launch), unless the film shows a patch"; if ($reads) { $settled++ } }
                     else { Write-Wrong "${name}: the bar is still off its lasting colours $($script:barOff) ms after $(if ($act -like 'start-*') { "the dock's first frame" } else { 'the key' }) (KD-514)" }
                 } catch { Write-NotJudged "${name}: $_" }
                 finally { if ($film) { $film.Dispose() } }
@@ -1306,7 +1311,7 @@ function Write-BarSettles([string]$Name, $Film, [int]$Top, [double]$Begun, [bool
     $search = @(0, [int](($sign[0] - 20 * $script:scale) / 2), [int](($sign[0] + 20 * $script:scale) / 2), $wide)
     $last = & $cut $shots[$shots.Count - 1].Pixels
     $script:barOff = 0
-    $signOff = 0
+    $script:signOff = 0
     $lines = @()
     $keep = @()
     for ($n = 0; $n -lt $shots.Count; $n++) {
@@ -1317,13 +1322,13 @@ function Write-BarSettles([string]$Name, $Film, [int]$Top, [double]$Begun, [bool
         $bar = [KaleoCi.Bars]::Apart($now, $last, $wide, $rows, 0, 1.15, [int[]]$apps)
         $one = [KaleoCi.Bars]::Apart($now, $last, $wide, $rows, 0, 1.15, [int[]]$search)
         if ($bar[0] -gt 3) { $script:barOff = $until }
-        if ($one[0] -gt 1) { $signOff = $until }
+        if ($one[0] -gt 1) { $script:signOff = $until }
         $lines += "${ms}:$($bar[0])/$($one[0])"
         $keep += [pscustomobject]@{ Ms = $ms; Pixels = $shots[$n].Pixels }
     }
     # The latest are the ones that count.
     Save-Film @($keep | Select-Object -Last 14) $wide $Film.Height "$Name-film"
-    Write-Host "  ${Name}: the bar has its lasting colours $($script:barOff) ms after $(if ($Start) { "the dock's first frame" } else { 'the key' }), the search sign $signOff ms. By ms, the blocks more than 1.15 to 1 off, of the bar and of the sign:"
+    Write-Host "  ${Name}: the bar has its lasting colours $($script:barOff) ms after $(if ($Start) { "the dock's first frame" } else { 'the key' }), the search sign $($script:signOff) ms. By ms, the blocks more than 1.15 to 1 off, of the bar and of the sign:"
     Write-Host "    $($lines -join ' ')"
 }
 function Write-Patches([long]$Since) {
@@ -1862,12 +1867,13 @@ function Get-DockTexts {
     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
     # The song stands left of its Pause, 19 to 91 DIP from its middle.
-    foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('letter', 'mirror', 4.5, 0.25, 0.75), @('language', '^Keyboard: ', 4.5, 0.1, 0.9), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
+    foreach ($sign in @('search', '^Search$', 3, 0.15, 0.85), @('song', '^(Pause|Play)$', 4.5), @('arrow', '^Show hidden icons$', 3, 0.15, 0.85), @('tray letter', 'mirror', 4.5, 0.25, 0.75), @('language', '^Keyboard: ', 4.5, 0.1, 0.9), @('network', '^(Ethernet|Wi-Fi|Internet)', 4.5, 0.1, 0.9), @('time', '^\d{1,2}:\d{2}\b', 4.5, 0.05, 0.56), @('date', '^\d{1,2}:\d{2}\b', 4.5, 0.64, 0.95)) {
         # The runner's one icon of another app has no picture, so its letter
         # stands there; it is found by its class, its name is the app's.
-        $one = $all | Where-Object { $(if ($sign[0] -eq 'letter') { $_.Current.ClassName } else { $_.Current.Name }) -match $sign[1] } | Select-Object -First 1
-        # Night's own dock has no song, and one keyboard has no language tile.
-        if (-not $one -and $sign[0] -in 'song', 'letter', 'language') { continue }
+        $one = $all | Where-Object { $(if ($sign[0] -eq 'tray letter') { $_.Current.ClassName } else { $_.Current.Name }) -match $sign[1] } | Select-Object -First 1
+        # Night's own dock has no song. A machine that took no second
+        # keyboard has no language tile: the list of signs shows it.
+        if (-not $one -and $sign[0] -in 'song', 'tray letter', 'language') { continue }
         if (-not $one) { throw "$($sign[0]) is not in the dock" }
         $at = $one.Current.BoundingRectangle
         # With an input language beside it a narrow dock leaves the date out.
@@ -1900,11 +1906,33 @@ function Test-Ink([string]$Name, $Texts, [string]$With, [string]$Without, [strin
     return $right
 }
 # Leaves the dock away.
+# Whether Start stands on a square of its own (KD-530): the bar's colour just
+# inside its place against the bar's right of the search sign, at most 1.3 to
+# 1. Only over the wallpaper: over a window the bar isn't one colour.
+function Test-StartSquare([string]$Name, [string]$Picture) {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $all = @([Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button))
+    $start = $all | Where-Object { $_.Current.Name -eq 'Start' } | Select-Object -First 1
+    $search = $all | Where-Object { $_.Current.Name -eq 'Search' } | Select-Object -First 1
+    if (-not $start -or -not $search) { Write-NotJudged "START ${Name}: the dock has no Start or no Search (KD-530)"; return $false }
+    $s = $start.Current.BoundingRectangle
+    $n = $search.Current.BoundingRectangle
+    $row = [int]($s.Top + $s.Height / 2 - 6 * $script:scale)
+    $six = [int](5 * $script:scale)
+    $inside = [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new([int]($s.Left + 0.06 * $s.Width), $row, $six, [int](12 * $script:scale)))))
+    $beside = [KaleoCi.Bars]::Ground((Get-Bytes $Picture ([Drawing.Rectangle]::new([int]($n.Right + 2 * $script:scale), $row, $six, [int](12 * $script:scale)))))
+    $is = [Math]::Round([KaleoCi.Bars]::Contrast($inside, $beside), 2)
+    $line = "START ${Name}: the bar is $is to 1 between Start's own place and beside it (at most 1.3)"
+    if ($is -le 1.3) { Write-Host "  $line"; return $true }
+    Write-Wrong "$line (KD-530)"
+    return $false
+}
 function Test-DockInk([string]$Name, [string]$Tone, [string]$Over = "the $Tone window") {
     $texts = @(Get-DockTexts)
     Save-Picture "$Name-ink"
     Hide-Dock
     Save-Picture "$Name-without"
+    if ($Over -eq 'the bare desk') { [void](Test-StartSquare $Name "$Name-ink") }
     return Test-Ink $Name $texts "$Name-ink" "$Name-without" $Tone $Over
 }
 # In the round: the window's own tone on Auto, else the picked one.
@@ -1932,9 +1960,9 @@ function Get-Reads($Texts, [scriptblock]$Cut) {
 # The song and the date have two lines, and a window can end between them.
 function Get-DockLines {
     foreach ($one in Get-DockTexts) {
-        if ($one.Name -notin 'song', 'date') { $one; continue }
+        if ($one.Name -notin 'song', 'date', 'language') { $one; continue }
         $half = [int]($one.Part.Height / 2)
-        $names = if ($one.Name -eq 'song') { 'song', 'artist' } else { 'day', 'date' }
+        $names = switch ($one.Name) { 'song' { 'song', 'artist' } 'date' { 'day', 'date' } 'language' { 'language', 'keyboard' } }
         [pscustomobject]@{ Name = $names[0]; Limit = $one.Limit; Part = [Drawing.Rectangle]::new($one.Part.Left, $one.Part.Top, $one.Part.Width, $half) }
         [pscustomobject]@{ Name = $names[1]; Limit = $one.Limit; Part = [Drawing.Rectangle]::new($one.Part.Left, $one.Part.Top + $half, $one.Part.Width, $one.Part.Height - $half) }
     }
@@ -2306,7 +2334,8 @@ function Test-NeverStarts {
                     $coloured = @($has | Where-Object { $_ -ge 8 }).Count
                     Write-Host "  ${name}: the glass is $($glass.Top) to $($glass.Bottom), the time $($time.Top) to $($time.Bottom). By ms from the dock's first frame: how many of $coloured icons are there / where the window ends / what the dock's ink has at the clock's place, to 1:"
                     Write-Host "    $(($frames | Where-Object { $_.Ms -le 3000 } | ForEach-Object { "$($_.Ms):$($_.Icons)/$($_.Edge)/$($_.Reads)" }) -join ' ')"
-                    Write-Host "  ICONS ${name}: $(Get-Letters $frames $wide $before $cuts)"
+                    # No word on letters for icons here: Windows' own bar lies
+                    # behind them in the first frames.
                     $there = @($frames | Where-Object { $_.Icons -ge $coloured / 2 })
                     if (-not $there.Count) { throw 'its icons were never seen' }
                     $over = @($there | Where-Object { $_.Edge -gt $time.Top })
@@ -2352,11 +2381,15 @@ function Test-NeverSettings {
             $glass = Get-DockGlassRect
             $texts = @(Get-DockLines)
             $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            # On Auto it takes its tone from what lies behind it as it opens.
+            if ($plan.Name -eq 'dark') { Open-Words '#18181C' '#ECECF0' 'Fieldnote in dark' } else { Open-Words '#FAFAF8' '#1C1C20' 'Fieldnote in light' }
             $at = Get-DockEmptyPoint
             [void](Open-ContextMenu $at.X $at.Y)
             Invoke-MenuItem 'Settings'
             Wait-Until -TimeoutMs 10000 -What 'Settings' -Condition { $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w) } | Out-Null
             Start-Sleep -Seconds 2
+            Close-Words
+            Start-Sleep -Seconds 1
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
             $rests = Get-WindowRect $hwnd
             $begun = Get-LogLength
@@ -2407,10 +2440,134 @@ function Test-NeverSettings {
             (Read-LogSince $begun) -split "`r?`n" | Where-Object { $_ -match "glass: |dock: read |(?<!popup )tone: |another window is behind" } | Select-Object -First 40 | ForEach-Object { Write-Host "    $("$_".Trim())" }
         } catch { Write-NotJudged "${script:state}: $_ (KD-524)" }
         finally {
+            Close-Words
             Send-PointerAside
             Reset-Dock
             Write-Host '::endgroup::'
         }
+    }
+}
+# The frames a film has from the first in which the dock (or the panel) is
+# there, by ms, and the last picture from before.
+function Get-FilmFrames($Film, [string]$Of) {
+    $before = $null
+    $pixels = $null
+    $first = -1
+    $frames = [Collections.Generic.List[object]]::new()
+    foreach ($shot in $Film.Cut()) {
+        if ($first -lt 0 -and $shot.$Of.Seen) { $first = $shot.At; $before = $pixels }
+        if ($shot.Pixels) { $pixels = $shot.Pixels }
+        if ($first -ge 0) { $frames.Add([pscustomobject]@{ Ms = [int]($shot.At - $first); Pixels = $pixels; New = [bool]$shot.Pixels }) }
+    }
+    if (-not $before) { throw "no picture from before the $($Of.ToLowerInvariant())" }
+    if ($frames.Count -lt 15) { throw "only $($frames.Count) frames have the $($Of.ToLowerInvariant())" }
+    @{ Before = $before; Frames = $frames; At = $first }
+}
+# Which icons are a letter in one picture: a place that has colours in the
+# last one and none here, with a stroke or two in it.
+function Get-LetterCuts($Pixels, [int]$Wide, $Before, $Last, $Cuts) {
+    foreach ($cut in $Cuts) {
+        $has = [KaleoCi.Bars]::Colourful((Get-Cut $Last $Wide $cut))
+        if ($has -lt 8) { continue }
+        $part = Get-Cut $Pixels $Wide $cut
+        if ([KaleoCi.Bars]::Colourful($part) -ge $has / 5) { continue }
+        $away = Get-Cut $Before $Wide $cut
+        $ink = [Math]::Max([KaleoCi.Bars]::Strokes($part, $away, $true), [KaleoCi.Bars]::Strokes($part, $away, $false))
+        if ($ink -ge 2 -and $ink -le 40) { $cut }
+    }
+}
+# KD-515 and KD-527: the very first start after an install and the very first
+# Edit dock, on a machine that never ran Kaleo, both filmed, and each once
+# more. A buyer sees these two before anything else.
+function Test-FirstStart {
+    $script:state = 'first-start'
+    $script:step = 0
+    Write-Host "::group::$script:state"
+    $screen = @([KaleoCi.Native]::GetSystemMetrics(0), [KaleoCi.Native]::GetSystemMetrics(1))
+    $process = $null
+    try {
+        foreach ($start in 1, 2) {
+            $high = 2 * [int](70 * $script:scale)
+            $top = $screen[1] - $high
+            $film = $null
+            try {
+                Send-PointerAside
+                $film = [KaleoCi.Film+Camera]::new(0, $top, $screen[0], $high, 'no panel here', 'Kaleo Dock')
+                Start-Sleep -Milliseconds 300
+                $clicked = [Diagnostics.Stopwatch]::StartNew()
+                $process = Start-Dock $script:Dock
+                Wait-Until -TimeoutMs 20000 -What 'the dock on screen' -Condition { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'); $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) } | Out-Null
+                Write-Host "  start ${start}: the dock's window is there about $($clicked.ElapsedMilliseconds) ms after the start"
+                Start-Sleep -Seconds 8
+                $cuts = @(Get-AppCuts $top)
+                $is = Get-FilmFrames $film 'Dock'
+                $new = @($is.Frames | Where-Object New | Select-Object -First 16)
+                Save-Film $new $film.Width $film.Height "first-start-$start-film"
+                Save-Picture "first-start-$start-after"
+                $last = $is.Frames[$is.Frames.Count - 1].Pixels
+                $counts = foreach ($frame in $is.Frames | Where-Object { $_.New -and $_.Ms -le 4000 }) { [pscustomobject]@{ Ms = $frame.Ms; Letters = @(Get-LetterCuts $frame.Pixels $film.Width $is.Before $last $cuts).Count } }
+                $with = @($counts | Where-Object Letters)
+                Write-Host "    letters by ms: $(($counts | ForEach-Object { "$($_.Ms):$($_.Letters)" }) -join ' ')"
+                $line = "FIRST START ${start}: $($cuts.Count) apps in the dock, $(if ($with.Count) { "letters in place of icons in $($with.Count) pictures, from $($with[0].Ms) to $($with[$with.Count - 1].Ms) ms after the dock's first frame, up to $(($with | Measure-Object Letters -Maximum).Maximum) at once" } else { 'no letter in place of an icon' })"
+                if ($with.Count -and $with[$with.Count - 1].Ms -gt 300) { Write-Wrong "$line (KD-527)" } else { Write-Host "  $line" }
+            } catch { Write-NotJudged "first start ${start}: $_ (KD-527)" }
+            finally { if ($film) { $film.Dispose() } }
+            if ($start -eq 1) {
+                foreach ($n in 1, 2) { Test-FirstEdit $n $screen }
+                Stop-Dock $script:Dock $process.Process
+                $process = $null
+                Start-Sleep -Seconds 2
+            }
+        }
+    } catch { Write-NotJudged "the first start: $_ (KD-515)" }
+    finally {
+        if ($process) { Stop-Dock $script:Dock $process.Process }
+        Write-Host '::endgroup::'
+    }
+}
+function Test-FirstEdit([int]$Nth, $Screen) {
+    $title = 'Kaleo Dock Edit dock'
+    $film = $null
+    try {
+        $point = Get-DockEmptyPoint
+        [void](Open-ContextMenu $point.X $point.Y)
+        $row = Wait-MenuRow 'Edit dock'
+        $film = [KaleoCi.Film+Camera]::new(0, 0, $Screen[0], $Screen[1], $title, 'Kaleo Dock')
+        Start-Sleep -Milliseconds 300
+        Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
+        Wait-Until -TimeoutMs 8000 -What 'Edit dock on screen' -Condition { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title); $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) } | Out-Null
+        Send-PointerAside
+        Start-Sleep -Seconds 10
+        # A tile is 80 DIP tall, its icon 32 in the 44 at its top.
+        $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $cuts = @(foreach ($one in [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, $title)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
+            $r = $one.Current.BoundingRectangle
+            if ($one.Current.Name -notmatch ', (not )?in the dock$' -or $one.Current.IsOffscreen -or $r.Width -le 0 -or $r.Height -lt 70 * $script:scale) { continue }
+            $x = $r.Left + $r.Width / 2
+            $y = $r.Top + 26 * $script:scale
+            $half = 12 * $script:scale
+            @{ Name = $one.Current.Name; Row = [int]$r.Top; Left = [int](($x - $half) / 2); Right = [int](($x + $half) / 2); Top = [int](($y - $half) / 2); Bottom = [int](($y + $half) / 2) }
+        })
+        Save-Picture "first-edit-$Nth-settled"
+        $is = Get-FilmFrames $film 'Panel'
+        if (-not $cuts.Count) { throw 'the panel tells Windows of no tile' }
+        $rows = @($cuts | ForEach-Object { $_.Row } | Sort-Object -Unique).Count
+        $last = $is.Frames[$is.Frames.Count - 1].Pixels
+        $said = foreach ($when in 300, 1000, 2000) {
+            $frame = $is.Frames | Where-Object { $_.Ms -le $when } | Select-Object -Last 1
+            $letters = @(Get-LetterCuts $frame.Pixels $film.Width $is.Before $last $cuts)
+            Save-Film @($frame) $film.Width $film.Height "first-edit-$Nth-after-$when-ms"
+            [pscustomobject]@{ When = $when; Tiles = $letters.Count; Rows = @($letters | ForEach-Object { $_.Row } | Sort-Object -Unique).Count }
+        }
+        $line = "FIRST EDIT DOCK, opening ${Nth}: $($cuts.Count) tiles in $rows rows; letters in place of icons after $(($said | ForEach-Object { "$($_.When) ms: $($_.Tiles) in $($_.Rows) rows" }) -join ', ')"
+        if ($said | Where-Object { $_.When -ge 1000 -and $_.Tiles }) { Write-Wrong "$line (KD-515)" } else { Write-Host "  $line" }
+    } catch { Write-NotJudged "Edit dock, opening ${Nth}: $_ (KD-515)" }
+    finally {
+        if ($film) { $film.Dispose() }
+        Send-Escape
+        Start-Sleep -Seconds 1
+        Send-Escape
+        Start-Sleep -Seconds 1
     }
 }
 # The launch table's first rows: every Scene on its own wallpaper, on Auto
@@ -2445,6 +2602,7 @@ function Test-SceneWalls([string]$Hides = 'never,always', [string]$Tones = 'auto
                         Save-Picture $name
                         Save-Without "$name-without" $surfaces
                         Write-Reads "$name, the dock" $texts $name "$name-without" 'KD-484'
+                        [void](Test-StartSquare $name $name)
                         if ($widgets.Count) { Write-Faces "$name, its widgets" $widgets $name "$name-without" }
                         if ($island.Count) { Write-Faces "$name, the closed Island" $island $name "$name-without" }
                         $cells++
@@ -3215,6 +3373,8 @@ try {
     # This is its glass without Windows' blur.
     $env:KALEO_BLUR = 'off'
     Set-AnimationEffects $true
+    # Before anything else of Kaleo has run here.
+    if ($FirstStart) { Test-FirstStart }
     $first = Start-Dock $script:Dock
     Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
     Stop-Dock $script:Dock $first.Process
@@ -3224,9 +3384,11 @@ try {
     New-DeskFiles $(if ($OverIcons) { 150 } else { 105 })
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
-    if (-not ($PatchStarts -or $SceneTones -or $EditDock -or $Starts)) { Set-SecondKeyboard }
+    if (-not ($SceneTones -or $EditDock)) { Set-SecondKeyboard }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($MovingHand) {
+    if ($FirstStart) {
+        Write-Host 'The first starts were judged before the desk stood.'
+    } elseif ($MovingHand) {
         Test-MovingHand
     } elseif ($SceneWalls) {
         Test-SceneWalls
