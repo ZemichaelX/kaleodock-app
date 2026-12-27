@@ -2022,3 +2022,5 @@ Checks that measured something else than the text, and the greens they put in do
 - **KD-524, new, NOT JUDGED yet (S3 if Windows shows it, lane 2, before launch):** with Hide on Never the dock reads nothing behind it. Never is the default for a new user. A window in full size keeps clear of the dock then, but a smaller one dragged with its lower part under the bar would stay behind text in the desktop's ink. It was always so; holds neither tonight's build nor the next one. Lane 3 shows it.
 - So this morning's fault, the unreadable start, meets those who set Hide to Always or In the way, not a new user with a window in full size.
 - **KD-525, new (S4, lane 2, only if a start shows it):** a wrong first picture where the wallpaper wasn't read yet.
+
+**09:40: KD-516's mend read, [#509](https://github.com/ZemichaelX/kaleodock-app/pull/509) at ade10bc7, for the build of the 28th. Open until Windows shows it.** Two causes: the watch left out all of Kaleo's own windows, and Settings counted as a part of the dock. So the dock had the fault too, not only the Island. One question to lane 4: who tells the watch that a slowly opening Settings has become visible.
