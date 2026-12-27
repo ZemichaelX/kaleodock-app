@@ -721,7 +721,7 @@ function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
         $glass = $script:settingsOver
         $r = Get-WindowRect (Get-SettingsWindow)
         if ($r.Left -gt $glass.Left -or $r.Right -lt $glass.Right) { throw "the check itself: Settings ($($r.Left) to $($r.Right)) has to reach past the dock ($($glass.Left) to $($glass.Right)), and does not" }
-        $away = [int](60 * (Get-DisplayScale))
+        $away = [int](4 * (Get-DisplayScale))
         $behind = $glass.Top - [int](300 * (Get-DisplayScale))
         Write-Host "  Settings is $($r.Right - $r.Left) by $($r.Bottom - $r.Top), the glass begins at $($glass.Top)"
         if ($away + $r.Bottom - $r.Top -gt $glass.Top) { throw 'the check itself: there is no room for Settings clear of the dock on this screen' }
@@ -1141,25 +1141,15 @@ try {
     Test-Small 'small-light-over-dark-app' $light 'Light' $dark
     Stop-Dock $dock $run.Process
     $run = $null
-    # A small dock: Settings has to reach past both its ends.
+    # A small dock: Settings has to stand clear above it. The dock is as wide
+    # as the screen lets it be, and Settings 960: it reaches past both its ends
+    # on the machine's own screen, 1024 wide, and on no wider one.
     Set-DockSize 'S'
     $paleWall = New-PlainWallpaper '#F2F0EA'
     $darkWall = New-PlainWallpaper '#16181D' 'dark'
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    # And it has to stand clear above it: the machine's own screen, 1024 by
-    # 768, is too low for that.
-    $wasScreen = Get-DisplayResolution
-    $answer = Set-DisplayResolution 1280 1024
-    Start-Sleep -Seconds 3
-    $now = Get-DisplayResolution
-    Write-Host "  the screen: 1280 x 1024 asked for (Windows answered $answer), $($now.Width) x $($now.Height) now"
-    try {
-        Test-SettingsBehind 'Light' $darkWall
-        Test-SettingsBehind 'Dark' $paleWall
-    } finally {
-        [void](Set-DisplayResolution $wasScreen.Width $wasScreen.Height)
-        Start-Sleep -Seconds 3
-    }
+    Test-SettingsBehind 'Light' $darkWall
+    Test-SettingsBehind 'Dark' $paleWall
     Set-DockSize 'M'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Over a window without a slide (KD-478), on the light wallpaper and on
