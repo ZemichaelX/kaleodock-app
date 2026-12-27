@@ -89,6 +89,7 @@ impl Case {
         };
         let under = Now {
             behind,
+            windows: &[],
             now,
             pictured: self.style == GlassStyle::Frost,
             icons,
@@ -161,6 +162,45 @@ fn over_a_window_every_text_has_one_and_none_once_it_is_gone() {
     // It closed, was minimised or moved away, or Win+D.
     let gone = seen.after_change(None);
     assert_eq!(strengths(&case.over(&gone, Some(&[]))), [0; 4]);
+}
+
+/// The core chat for the owner, KD-563: "a sign gets a patch only where
+/// something lies right behind that sign".
+#[test]
+fn a_text_beside_the_window_has_none_but_over_a_name() {
+    let clear = clear();
+    let [search, song, sound, clock] = texts();
+    let right = Rect {
+        left: i32::midpoint(song.right, sound.left),
+        ..DOCK
+    };
+    let behind = Behind::Seen(shown(|_, _| [30, 40, 60]), Some((1, right)));
+    let at = |icons: &[Placed], windows: &[Rect]| {
+        let desk = desk(&clear.ground, clear.style, clear.tone, "desktop");
+        let dock = Surface {
+            shows: Shows::Dock(vec![WidgetKind::Weather], None),
+            area: DOCK,
+        };
+        let under = Now {
+            behind: &behind,
+            windows,
+            now: None,
+            pictured: false,
+            icons: Some(icons),
+            desktop: None,
+        };
+        let look = desk.dock_look(&behind, &dock, false);
+        let texts = [search, song, sound, clock].map(|text| (text, Kind::Sign));
+        strengths(&desk.dock_patches(&dock, look, &under, (false, 1.0), &texts))
+    };
+    assert_eq!(at(&[], &[]), [0, 0, 100, 100]);
+    assert_eq!(at(&[icon(within(search))], &[]), [100, 0, 100, 100]);
+    // Another window shows beside it.
+    let left = Rect {
+        right: search.right,
+        ..DOCK
+    };
+    assert_eq!(at(&[], &[right, left]), [100, 0, 100, 100]);
 }
 
 /// A gadget that is clear at the dock's place (KD-496) is the bare desktop
