@@ -669,7 +669,12 @@ impl Menus {
         if covered {
             popup::settle();
         }
-        let look = crate::tone::look_behind(rect, scale, "menu");
+        let from = if on_desk {
+            crate::tone::OpensFrom::Desk
+        } else {
+            crate::tone::OpensFrom::Dock
+        };
+        let look = crate::tone::look_behind(rect, scale, "menu", from);
         self.seq = self.seq.wrapping_add(1);
         let sections: Vec<MenuSection> = sections
             .into_iter()

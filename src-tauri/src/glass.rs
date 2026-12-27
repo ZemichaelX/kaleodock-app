@@ -128,6 +128,16 @@ pub struct GlassView {
     /// The help the dock's texts need (`WidgetLook::help`).
     #[specta(optional)]
     pub help_dock: u8,
+    /// The dock's look isn't known yet: what lies behind it is still being
+    /// read as Kaleo starts. Its page draws nothing until then, for a second
+    /// at most, as the first look stood there in the wrong tone (KD-525).
+    #[specta(optional)]
+    pub dock_waits: bool,
+    /// And that is because the wallpaper's picture is being read for the
+    /// first time ever, with Windows' own taskbar still there: that has
+    /// taken 2.7 seconds, and its page waits longer for it (KD-561).
+    #[specta(optional)]
+    pub dock_reads: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
 }
@@ -242,6 +252,8 @@ pub fn read_glass() -> GlassView {
             dock_tone: ToneName::Auto,
             guard_dock: 0,
             help_dock: 0,
+            dock_waits: false,
+            dock_reads: false,
             frost: 0,
         }
     }
@@ -348,6 +360,9 @@ mod win {
         unread: Option<(Tone, bool)>,
         /// What a dock that can lie over windows is read on (KD-404).
         behind: Behind,
+        /// Where all the windows behind it are: only a text over one of them
+        /// has a patch for it (KD-563).
+        windows: Vec<Rect>,
         widgets: Looks<Vec<InTone>>,
         /// Where the desktop's icons are, as far as Windows has said (KD-462).
         icons: Known,
@@ -391,6 +406,7 @@ mod win {
         dock_plain: None,
         unread: None,
         behind: Behind::Wallpaper,
+        windows: Vec::new(),
         widgets: Looks::new(),
         icons: Known::Asked,
         widgets_backed: 0,
@@ -532,6 +548,10 @@ mod win {
                     .into(),
                 guard_dock: look.and_then(|look| look.guard).unwrap_or(0),
                 help_dock: look.map_or(0, |look| look.help),
+                dock_waits: self.dock_look.is_none() || crate::dock_behind::first_is_open(),
+                dock_reads: self.dock_look.is_none()
+                    && self.unread.is_some()
+                    && crate::dock_behind::over_the_taskbar(),
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
         }
@@ -574,6 +594,7 @@ mod win {
                     let over = crate::desktop_names::may_be_behind_dock();
                     let under = PatchUnder {
                         behind: &self.behind,
+                        windows: &self.windows,
                         now: self.now.as_ref(),
                         pictured: self.picture.is_some(),
                         icons: if over { self.icons.placed() } else { Some(&[]) },
@@ -767,8 +788,11 @@ mod win {
     /// Whether the dock can be read where it is, with the widgets `docked` in
     /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
     pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
-        let (before, after, look, toned, tray, patches) = with(|state| {
-            let before = state.view();
+        let before = view();
+        crate::dock_behind::take_found();
+        let windows = windows_behind();
+        let (after, look, toned, tray, patches) = with(|state| {
+            state.windows = windows;
             if let Some(docked) = docked {
                 state.docked = docked;
             }
@@ -797,7 +821,7 @@ mod win {
             let patches = state.patch();
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (before, state.view(), look, toned, state.tray, patches)
+            (state.view(), look, toned, state.tray, patches)
         });
         if toned || before != after {
             info!(?look, tray, "glass: the dock's look");
@@ -836,13 +860,25 @@ mod win {
     /// The window behind the dock was read again while the user does
     /// something there. Main thread.
     pub fn dock_now(app: &AppHandle, ground: Ground) {
+        let windows = windows_behind();
         let patches = with(|state| {
+            state.windows = windows;
             state.now = Some(ground);
             state.patch()
         });
         if let Some(patches) = patches {
             tell_patches(app, &patches);
         }
+    }
+
+    /// Where the windows behind the dock are; Windows is asked only where
+    /// there is one. Not within [`with`].
+    fn windows_behind() -> Vec<Rect> {
+        let area = with(|state| {
+            let area = state.dock_area;
+            state.behind.under().map(|_| area)
+        });
+        area.map_or_else(Vec::new, kaleo_core::win::behind::all_solid)
     }
 
     /// Half a second after `patches` the ones before them, for the same

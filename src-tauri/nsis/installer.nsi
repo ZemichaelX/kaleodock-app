@@ -139,7 +139,10 @@ Var CmdLineInstallDir
 !include "shortcuts.nsh"
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+; Kaleo Dock: no engraved line at the lower left. It read 2.3 to 1 on the
+; installing page (KD-559). A single space blanks it: an empty one brings
+; back the NSIS default.
+BrandingText " "
 OutFile "${OUTFILE}"
 
 ; Kaleo Dock: a file that can't be written stops the installer. As NSIS has it,

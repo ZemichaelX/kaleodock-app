@@ -651,7 +651,7 @@ impl Previews {
         if covered {
             popup::settle();
         }
-        self.look = crate::tone::look_behind(card, scale, "previews");
+        self.look = crate::tone::look_behind(card, scale, "previews", crate::tone::OpensFrom::Dock);
     }
 
     fn lay_out(&mut self) {

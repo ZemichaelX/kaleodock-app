@@ -319,8 +319,9 @@ impl Shown {
     }
 
     /// `piece` as it is on the screen, as far as the window `under` the dock
-    /// reaches: rows of pixels, `None` where it reaches none of it.
-    fn cut(&self, piece: Piece, shot: Shot<'_>, under: Rect) -> Option<Vec<Vec<[u8; 3]>>> {
+    /// reaches: where that begins along the dock, and rows of pixels. `None`
+    /// where it reaches none of it.
+    fn cut(&self, piece: Piece, shot: Shot<'_>, under: Rect) -> Option<(i32, Vec<Vec<[u8; 3]>>)> {
         let seen = |along: i32, deep: i32| {
             let (x, y) = self.on_screen(along, deep);
             shot.at(x, y).filter(|_| under.contains(x, y))
@@ -332,7 +333,8 @@ impl Shown {
         let rows: Vec<Vec<_>> = (piece.deep.0..piece.deep.1)
             .filter_map(|deep| columns.iter().map(|along| seen(*along, deep)).collect())
             .collect();
-        (!columns.is_empty() && !rows.is_empty()).then_some(rows)
+        let first = *columns.first()?;
+        (!rows.is_empty()).then_some((first, rows))
     }
 
     /// The part of the glass `under` covers, as a piece of it.
@@ -454,20 +456,24 @@ impl Shown {
         let (_, deep) = self.size();
         let paper = paper(&through, usize::try_from(self.px(LETTERS)).ok()?);
         let mut rows = vec![paper.clone(); usize::try_from(deep).ok()?];
+        let mut bare = past.map(|_| rows.clone());
         if has_words(&through, self.scale) {
             write(&mut rows, &through, 0);
         }
         let around = self.around().into_iter();
         let words = around
-            .filter_map(|piece| Some((piece, self.cut(piece, shot, under)?)))
+            .filter_map(|piece| self.cut(piece, shot, under))
             .filter(|(_, rows)| has_words(rows, self.scale));
-        for (piece, words) in words {
-            write(&mut rows, &words, piece.along.0);
+        for (along, words) in words {
+            write(&mut rows, &words, along);
         }
         if let Some((piece, wallpaper)) = past.zip(wallpaper) {
             self.lay(&mut rows, piece, wallpaper)?;
-            // One paper for each place along the dock says nothing here.
-            return Some(self.ground(&rows));
+            // One paper for each place along the dock says nothing here, and
+            // a patch must not take the words' colour (KD-563).
+            let bare = bare.as_mut()?;
+            self.lay(bare, piece, wallpaper)?;
+            return Some(self.ground(&rows).without_words(self.ground(bare)));
         }
         Some(self.ground(&rows).on_paper(&paper))
     }
@@ -1475,6 +1481,7 @@ mod tests {
             let look = desk.dock_look(&behind, &dock, false);
             let under = PatchUnder {
                 behind: &behind,
+                windows: &[],
                 now: None,
                 pictured: false,
                 icons: None,
@@ -1583,6 +1590,7 @@ mod tests {
             .collect();
         let under = PatchUnder {
             behind: &behind,
+            windows: &[],
             now: None,
             pictured: false,
             icons: None,
@@ -1632,6 +1640,94 @@ mod tests {
                         for tone in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
                             let made = (style, tone);
                             along_the_dock(made, edge, (paper, window), deep, &beyond);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// KD-563, lane 3's pictures: a window whose lower edge is 40 px into the
+    /// dock lies under its right half only, or under its left one, and has
+    /// words. A sign over it stands on the colour the bar has there and not
+    /// on the words' one; one over the bare wallpaper on nothing at all.
+    #[test]
+    fn a_window_under_a_part_of_the_dock_colours_no_sign_with_its_words() {
+        for (paper, window, ink) in [(DARK, LIGHT, DARK), (LIGHT, DARK, LIGHT)] {
+            let beyond = wallpaper(&|_, _| paper);
+            for (from, to) in [(960, 1920), (0, 960)] {
+                let frame = Rect {
+                    left: from,
+                    right: to,
+                    ..into(Edge::Bottom, 40)
+                };
+                let there = move |x: i32, y: i32| {
+                    if !frame.contains(x, y) {
+                        paper
+                    } else if x % 9 < 3 && y % 16 < 11 {
+                        ink
+                    } else {
+                        window
+                    }
+                };
+                let desk = desk(paper, GlassStyle::Clear, ToneChoice::Auto);
+                let dock = dock(Edge::Bottom);
+                let was = desk.look(&dock);
+                // At rest.
+                let shown = Shown {
+                    raised: Vec::new(),
+                    ..shown(Edge::Bottom, desk.dock_made(was, false).unwrap())
+                };
+                let (bgra, area) = screen(&shown, &there);
+                let seen = shown
+                    .behind(Shot { bgra: &bgra, area }, frame, Some(&beyond))
+                    .unwrap();
+                // The words above the window's part of the dock stay there, and
+                // the bar takes no glass for them where none are.
+                let bare = Rect {
+                    left: if from > 0 { 460 } else { 1100 },
+                    right: if from > 0 { 900 } else { 1460 },
+                    ..glass(Edge::Bottom)
+                };
+                assert_eq!(seen.average_in(bare), Some(paper), "{from} to {to}");
+                let behind = Behind::Seen(seen, Some((1, frame)));
+                let look = desk.dock_look(&behind, &dock, false);
+                let made = desk.dock_made(look, false).unwrap().at(Edge::Bottom, 30.0);
+                let at = |left: i32| {
+                    let text = Rect {
+                        left,
+                        top: 1019,
+                        right: left + 44,
+                        bottom: 1063,
+                    };
+                    (text, PatchKind::Sign)
+                };
+                let texts = [470, 520, 600, 1300, 1400].map(at);
+                // Another one lies under all of it: each has its patch.
+                for windows in [&[][..], &[MONITOR]] {
+                    let under = PatchUnder {
+                        behind: &behind,
+                        windows,
+                        now: None,
+                        pictured: false,
+                        icons: Some(&[]),
+                        desktop: None,
+                    };
+                    let patches = desk.dock_patches(&dock, look, &under, (false, 1.0), &texts);
+                    for ((text, _), patch) in texts.iter().zip(patches) {
+                        let case = format!("{window:?} on {paper:?}, {from} to {to}, {text:?}");
+                        let on_it = frame.intersection(text).is_some();
+                        assert_eq!(patch.is_some(), on_it || !windows.is_empty(), "{case}");
+                        let below = if on_it { window } else { paper };
+                        let bar = [0, 1, 2].map(|at| {
+                            made[at] * 255.0 * made[3] + f64::from(below[at]) * (1.0 - made[3])
+                        });
+                        let light =
+                            |colour: [f64; 3]| 0.05 + crate::glass::readable::luminance(colour);
+                        for colour in patch.iter().flat_map(|patch| patch.colours) {
+                            let (one, two) = (light(colour.map(f64::from)), light(bar));
+                            let apart = one.max(two) / one.min(two);
+                            assert!(apart <= 1.3, "{case}: {colour:?} on {bar:?}, {apart}");
                         }
                     }
                 }

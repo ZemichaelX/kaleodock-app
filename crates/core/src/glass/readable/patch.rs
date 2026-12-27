@@ -2,9 +2,10 @@
 //! behind the dock (KD-479): a soft patch in the colour the bar shows at that
 //! place, so what is behind is covered and the patch itself isn't seen.
 //!
-//! - Over a window every text has one, all of them together. The window may
-//!   be scrolled to other words at any time, and Windows doesn't say so: the
-//!   patches don't go by its words, only by its being there.
+//! - A text over a window has one. The window may be scrolled to other words
+//!   at any time, and Windows doesn't say so: the patches don't go by its
+//!   words, only by its being there. One beside every window, over the bare
+//!   desktop, has none for it (KD-563).
 //! - On the bare desktop only a text that lies on an icon has one: the whole
 //!   of it over the icon's name, and over its picture a share of it, only
 //!   where the text would be too faint without.
@@ -243,6 +244,9 @@ impl Patch {
 #[derive(Clone, Copy, Debug)]
 pub struct Under<'a> {
     pub behind: &'a Behind,
+    /// Where the other windows are, that lie under the one `behind` tells of
+    /// and may show beside it.
+    pub windows: &'a [Rect],
     /// The window there as it was read last, where it has scrolled since.
     pub now: Option<&'a Ground>,
     /// Frost has its picture of the wallpaper.
@@ -271,12 +275,13 @@ impl Desk {
             return vec![None; texts.len()];
         }
         let window = under.behind.is_window(surface.area);
-        let icons = if window {
-            vec![Some(Icon::Name); texts.len()]
-        } else {
-            let boxes: Vec<_> = texts.iter().map(|(text, _)| *text).collect();
-            behind_each(under.icons, &boxes)
+        let over_one = |text: Rect| {
+            let first = under.behind.under().map(|(_, frame)| frame);
+            let mut frames = first.iter().chain(under.windows);
+            window && frames.any(|frame| frame.intersection(&text).is_some())
         };
+        let boxes: Vec<_> = texts.iter().map(|(text, _)| *text).collect();
+        let icons = behind_each(under.icons, &boxes);
         let read = self
             .behind_dock(under.behind, surface.area, under.pictured)
             .ground;
@@ -288,10 +293,16 @@ impl Desk {
             .into_iter()
             .zip(texts)
             .map(|(icon, (text, kind))| {
-                let icon = icon.filter(|icon| {
-                    *icon == Icon::Name
-                        || !self.reads_on_picture(surface, look, under, *text, *kind)
-                });
+                // Its words may be right behind it.
+                let window = over_one(*text);
+                let icon = if window {
+                    Some(Icon::Name)
+                } else {
+                    icon.filter(|icon| {
+                        *icon == Icon::Name
+                            || !self.reads_on_picture(surface, look, under, *text, *kind)
+                    })
+                };
                 let tile = if window {
                     None
                 } else {
@@ -499,6 +510,9 @@ impl Ground {
     /// fill a narrow one. Red, green and blue each for itself, as Windows
     /// draws a letter's edges in colour (KD-520).
     fn plain_in(&self, area: Rect, side: bool) -> Option<[u8; 3]> {
+        if let Some(bare) = &self.bare {
+            return bare.plain_in(area, side);
+        }
         let near = to_px(LETTERS, self.scale);
         if let Some(paper) = &self.paper {
             let (from, to) = if side {

@@ -69,9 +69,20 @@ pub struct Comes {
     waiting: Option<Waiting>,
     /// The window that is read, and the token it is looked at with.
     follows: Option<(u32, Under)>,
+    /// Windows' own taskbar still lies behind the dock.
+    taskbar: bool,
 }
 
 impl Comes {
+    /// The dock comes in `over` Windows' taskbar, or that one has gone.
+    /// Until then the taskbar is what the glass shows, and not the window
+    /// the dock will be on: a dark dock turned light for half a second over
+    /// a dark window (KD-549). What was read before the dock came holds.
+    /// Whoever takes the taskbar away asks for a read ([`Comes::look_again`]).
+    pub fn taskbar(&mut self, over: bool) {
+        self.taskbar = over;
+    }
+
     /// Windows says something changed. The dock's look is for `known`, and
     /// `now` is there.
     pub fn heard(&mut self, known: Option<Under>, now: Option<Under>) -> Next {
@@ -118,6 +129,7 @@ impl Comes {
                 Next::Bare
             }
             Some(now) if now != waiting.under => self.wait(now, false),
+            Some(_) if self.taskbar => Next::Nothing,
             Some(now) if !free => self.wait(now, waiting.again),
             Some(now) => {
                 self.waiting = Some(waiting);
@@ -143,7 +155,7 @@ impl Comes {
             return Next::Nothing;
         }
         let after = if idle < AWAY { FOLLOW } else { REST };
-        if free && self.waiting.is_none() && idle < since {
+        if free && !self.taskbar && self.waiting.is_none() && idle < since {
             Next::Colours(token, after)
         } else {
             Next::Follow(token, after)
@@ -399,6 +411,27 @@ mod tests {
             beside_what_goes(rect(300, 60, 1620, 138), &[small], small),
             None
         );
+    }
+
+    /// A start where Explorer takes 300 ms and more for its taskbar: nothing
+    /// is read through the dock until it has gone, and then at once (KD-549).
+    #[test]
+    fn nothing_is_read_while_windows_taskbar_is_behind_the_dock() {
+        let mut comes = Comes::default();
+        let there = Some(window(1, 0));
+        comes.taskbar(true);
+        let wait = token(comes.heard(None, there));
+        assert_eq!(comes.rang(wait, there, true), Next::Nothing);
+        // What was read from beside the taskbar is known by now.
+        let follow = comes.heard(there, there);
+        assert_eq!(follow, Next::Follow(2, FOLLOW));
+        let looks = comes.looks(2, true, Duration::ZERO, FOLLOW);
+        assert_eq!(looks, Next::Follow(2, FOLLOW), "nor its colours");
+        // The window that goes is the wallpaper, taskbar or not.
+        assert_eq!(comes.heard(there, None), Next::Bare);
+        comes.taskbar(false);
+        let wait = token(comes.look_again(there, there));
+        assert_eq!(comes.rang(wait, there, true), Next::Read(window(1, 0)));
     }
 
     /// One that came and went before it was read changes nothing, and a

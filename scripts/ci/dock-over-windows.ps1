@@ -396,8 +396,14 @@ function Test-ComesBehind([string]$Case, [string]$Colour, [string]$Ink, [string]
         } else {
             Assert ($look.Tone -eq $Tone -and $look.Guard -eq '') "$Case`: the window came and the dock is $Tone, as clear as before ($(& $said $look))"
         }
-        $changes = [regex]::Matches((Read-LogSince $script:lookAt), "glass: the dock's look look=[^\n]*")
-        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^.*tone: (\w+), guard: ([^,}]+).*$', '$1 $2' }) -join ', '))"
+        # With the time of each, and of what it was read from: how long the
+        # first of two stood there says whether anybody can see it.
+        $since = Read-LogSince $script:lookAt
+        $changes = [regex]::Matches($since, "[^\n]*glass: the dock's look look=[^\n]*")
+        Assert ($changes.Count -eq 1) "$Case`: in one change ($($changes.Count): $(($changes | ForEach-Object { $_.Value -replace '^\s*\S*T([\d:]+\.\d{3})\S*.*tone: (\w+), guard: ([^,}]+).*$', '$2 $3 at $1' }) -join ', '))"
+        if ($changes.Count -ne 1) {
+            [regex]::Matches($since, "[^\n]*(dock: read |another window is behind|glass: the dock's look)[^\n]*") | ForEach-Object { Write-Host "  log | $($_.Value.Trim())" }
+        }
         Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') $Tone
         $script:lookAt = Get-LogLength
         $window | Stop-Process -Force
@@ -507,6 +513,49 @@ function Test-StartsOnNever([string]$Case, [string]$Colour, [string]$Ink, [strin
         $script:lookAt = $wasLookAt
         if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
         if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 800
+    }
+}
+
+# KD-561: the very first start, on a dark wallpaper with Windows in Light, and
+# the picture takes $SlowMs to read. The dock may not be drawn in a look it
+# drops again, and Windows' taskbar is there until it is drawn. A read that
+# takes longer than anybody should wait doesn't keep the dock away.
+function Test-FirstStart([string]$Case, [string]$Program, [int]$SlowMs, [switch]$TooLong) {
+    Write-Host "== $Case"
+    $run = $null
+    $wasLookAt = $script:lookAt
+    try {
+        Edit-Settings { param($settings) $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
+        Remove-Item (Join-Path $script:DataDir 'tone.json') -ErrorAction SilentlyContinue
+        $script:lookAt = Get-LogLength
+        $run = Start-Dock $Program "slow-wallpaper=$SlowMs"
+        foreach ($n in 1..12) { Save-Band "$Case-$('{0:d2}' -f $n)"; Start-Sleep -Milliseconds 300 }
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while ($wait.ElapsedMilliseconds -lt $SlowMs + 4000 -and [string](Read-LogSince $script:lookAt) -notmatch "glass: the dock's look look=Some") { Start-Sleep -Milliseconds 100 }
+        Start-Sleep -Milliseconds 500
+        Save-Band "$Case-at-rest"
+        $log = [string](Read-LogSince $script:lookAt)
+        @($log -split "`n" | Where-Object { $_ -match "glass: the dock's look|before the wallpaper was read|read ahead of the dock|step=`"(page_loaded|drawn_on_screen|taskbar_hidden)" }) | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        if ($log -notmatch 'the dock starts before the wallpaper was read') { throw 'the check itself: this was no first start, an ink was kept' }
+        $drawn = $log.IndexOf('step="drawn_on_screen"')
+        $gone = $log.IndexOf('step="taskbar_hidden"')
+        $look = $log.IndexOf("glass: the dock's look look=Some")
+        Assert ($drawn -ge 0) "$Case`: the dock was drawn"
+        Assert ($gone -gt $drawn) "$Case`: Windows' taskbar went after that"
+        if ($TooLong) {
+            Assert ($drawn -ge 0 -and ($look -lt 0 -or $drawn -lt $look)) "$Case`: it didn't wait for a picture that takes $SlowMs ms"
+        } else {
+            Assert ($look -ge 0 -and $look -lt $drawn) "$Case`: its look was known before it was drawn"
+        }
+        $look = Get-LoggedLook
+        Assert ($look.Tone -eq 'Dark' -and $look.Guard -eq '') "$Case`: it ends Dark and clear ($($look.Tone), guard '$($look.Guard)')"
+        Assert-InInk $Case 'the clock' (Get-NamedRect '\b\d{1,2}:\d{2}\b' ' left\. ') 'Dark'
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
+    } finally {
+        $script:lookAt = $wasLookAt
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $Program $run.Process } catch { Assert $false "$Case`: $($_.Exception.Message)" } }
         Start-Sleep -Milliseconds 800
     }
 }
@@ -674,6 +723,7 @@ function Test-SettingsBehind([string]$Tone, [string]$Wallpaper) {
         if ($r.Left -gt $glass.Left -or $r.Right -lt $glass.Right) { throw "the check itself: Settings ($($r.Left) to $($r.Right)) has to reach past the dock ($($glass.Left) to $($glass.Right)), and does not" }
         $away = [int](60 * (Get-DisplayScale))
         $behind = $glass.Top - [int](300 * (Get-DisplayScale))
+        Write-Host "  Settings is $($r.Right - $r.Left) by $($r.Bottom - $r.Top), the glass begins at $($glass.Top)"
         if ($away + $r.Bottom - $r.Top -gt $glass.Top) { throw 'the check itself: there is no room for Settings clear of the dock on this screen' }
         $steps = @(
             [pscustomobject]@{ Name = 'dragged clear of it'; Over = $false; Do = { Move-SettingsTo $away } }
@@ -1096,8 +1146,20 @@ try {
     $paleWall = New-PlainWallpaper '#F2F0EA'
     $darkWall = New-PlainWallpaper '#16181D' 'dark'
     (New-Object -ComObject Shell.Application).MinimizeAll()
-    Test-SettingsBehind 'Light' $darkWall
-    Test-SettingsBehind 'Dark' $paleWall
+    # And it has to stand clear above it: the machine's own screen, 1024 by
+    # 768, is too low for that.
+    $wasScreen = Get-DisplayResolution
+    $answer = Set-DisplayResolution 1280 1024
+    Start-Sleep -Seconds 3
+    $now = Get-DisplayResolution
+    Write-Host "  the screen: 1280 x 1024 asked for (Windows answered $answer), $($now.Width) x $($now.Height) now"
+    try {
+        Test-SettingsBehind 'Light' $darkWall
+        Test-SettingsBehind 'Dark' $paleWall
+    } finally {
+        [void](Set-DisplayResolution $wasScreen.Width $wasScreen.Height)
+        Start-Sleep -Seconds 3
+    }
     Set-DockSize 'M'
     Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
     # Over a window without a slide (KD-478), on the light wallpaper and on
@@ -1125,9 +1187,15 @@ try {
         $testBuild = Join-Path $BenchDir 'kaleo-dock-bench.exe'
         Test-StartsOver 'starts-slowly-over-dark-words' $dark $darkInk 'Dark' $testBuild 'start-slow=4000'
         Test-StartsOnNever 'never-starts-slowly-over-dark-words' $dark $darkInk $testBuild 'start-slow=4000'
+        Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
+        Test-FirstStart 'first-start-slow-picture' $testBuild 2600
+        Test-FirstStart 'first-start-picture-too-late' $testBuild 9000 -TooLong
+        Set-Wallpaper (New-PlainWallpaper '#F2F0EA')
         $window = Open-ColourWindow $dark $darkInk
         try {
             Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([KaleoCi.Native]::GetSystemMetrics(1) - 1)
+            # The start on Never above leaves that in the settings.
+            Edit-Settings { param($settings) $settings.dock.hide = 'always' }
             $script:lookAt = Get-LogLength
             $run = Start-Dock $testBuild 'renderer-limit,recycle-now'
             Start-Sleep -Seconds 8
@@ -1140,7 +1208,7 @@ try {
             if ($run) { try { Stop-Dock $testBuild $run.Process } catch { Assert $false "the test build: $($_.Exception.Message)" }; $run = $null }
         }
     } else {
-        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
+        Write-NotJudged 'starts-slowly-over-dark-words, never-starts-slowly-over-dark-words, first-start-slow-picture, first-start-picture-too-late and unseen-page-drawn-again: KD-478, lane 2, the next run of this job with -BenchDir: they need the test build'
     }
     Set-Wallpaper (New-PlainWallpaper '#16181D' 'dark')
     Test-StartsOver 'starts-over-light-words' $light $lightInk 'Light'

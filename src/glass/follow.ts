@@ -22,6 +22,65 @@ const FROST = ["url", "size", "left", "top", "tint"] as const;
 /** How long the window holds still before its place is asked again. */
 const SETTLED_MS = 100;
 
+/**
+ * How long the dock's page draws nothing for want of its look and its place.
+ * Until the core has said where the glass stands in the window the page only
+ * guesses, and the dock jumped 100 to 200 ms after it came (KD-560). Windows' own
+ * taskbar is there until it has drawn (dock/useDrawnOnScreen.ts), so nobody
+ * is without one, however long it takes.
+ */
+export const WAITS_MS = 1000;
+
+/**
+ * And how long while the core reads the wallpaper's picture for the first
+ * time ever: that took 2.7 s, and the dock came Light and milky and turned
+ * Dark 0.9 s later (KD-561). The core says so only with Windows' taskbar there.
+ */
+export const READS_MS = 4000;
+
+/** Whether the dock's page still waits for them (dock/Dock.css). */
+export function dockWaits(root: HTMLElement = document.documentElement): boolean {
+  return root.hasAttribute("data-waits");
+}
+
+/** The pages whose dock has its place, and what to do once it has. */
+const placed = new WeakSet<HTMLElement>();
+const oncePlaced = new WeakMap<HTMLElement, () => void>();
+
+/** The dock's page knows where its glass stands. */
+export function dockPlaced(root: HTMLElement = document.documentElement): void {
+  if (placed.has(root)) return;
+  placed.add(root);
+  oncePlaced.get(root)?.();
+}
+
+/** Has the page wait until its look and its place are known, once: it never goes again. */
+function waiting(root: HTMLElement): (waits: boolean, reads: boolean) => void {
+  const began = performance.now();
+  let over = false;
+  let looks = false;
+  let late: number | undefined;
+  const end = () => {
+    over = true;
+    window.clearTimeout(late);
+    root.removeAttribute("data-waits");
+  };
+  oncePlaced.set(root, () => {
+    if (looks && !over) end();
+  });
+  return (waits, reads) => {
+    if (over) return;
+    looks = !waits;
+    if (looks && placed.has(root)) {
+      end();
+      return;
+    }
+    root.setAttribute("data-waits", "");
+    window.clearTimeout(late);
+    late = window.setTimeout(end, Math.max(0, began + (reads ? READS_MS : WAITS_MS) - performance.now()));
+  };
+}
+
 function set(root: HTMLElement, name: string, value: string | boolean) {
   if (value === false) root.removeAttribute(name);
   else root.setAttribute(name, value === true ? "" : value);
@@ -58,6 +117,7 @@ export async function followGlass(
   const seen = { event: false };
   let shown = 0;
   let asked = 0;
+  const wait = waiting(root);
   const readFrost = async () => {
     asked += 1;
     const mine = asked;
@@ -82,6 +142,8 @@ export async function followGlass(
       };
       percent("data-guarded", "--kd-guard", glass.guardDock);
       percent("data-help", "--kd-help", glass.helpDock ?? 0);
+      // Last: it shows with all of the above.
+      wait(glass.dockWaits ?? false, glass.dockReads ?? false);
     }
     if (glass.frost === shown) return;
     shown = glass.frost;

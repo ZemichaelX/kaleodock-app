@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { followGlass } from "./follow";
+import { dockPlaced, dockWaits, followGlass, READS_MS, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -28,6 +28,7 @@ function fake(now = clear, frost: FrostView | null = picture) {
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div");
+  dockPlaced(root);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -52,6 +53,93 @@ describe("the glass on a page's root", () => {
     expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
     expect(root.style.getPropertyValue("--kd-guard")).toBe("");
     expect(root.style.getPropertyValue("--kd-help")).toBe("");
+  });
+
+  it("shows the dock once its look is known, with that look, and never hides it again (KD-525)", async () => {
+    const { source, heard } = fake({ ...clear, dockTone: "dark", guardDock: 30, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockTone: "light", guardDock: 72, dockWaits: false });
+    expect(dockWaits(root)).toBe(false);
+    expect(root.dataset).toMatchObject({ tone: "light", guarded: "" });
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("shows the dock only once its place is known as well, or after the same second (KD-560)", async () => {
+    vi.useFakeTimers();
+    const fresh = document.createElement("div");
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, fresh);
+    heard.tell({ ...clear, dockTone: "light", dockWaits: false });
+    expect(dockWaits(fresh)).toBe(true);
+    dockPlaced(fresh);
+    expect(dockWaits(fresh)).toBe(false);
+
+    // The place first, then the look.
+    const other = document.createElement("div");
+    await followGlass(source, { over: "dock" }, other);
+    dockPlaced(other);
+    expect(dockWaits(other)).toBe(true);
+    heard.tell({ ...clear, dockTone: "light", dockWaits: false });
+    expect(dockWaits(other)).toBe(false);
+
+    // The place never comes.
+    const lost = document.createElement("div");
+    await followGlass(fake().source, { over: "dock" }, lost);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    expect(dockWaits(lost)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(lost)).toBe(false);
+  });
+
+  it("shows the dock after a second at the latest, whatever the core says", async () => {
+    vi.useFakeTimers();
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    heard.tell({ ...clear, dockWaits: true });
+    expect(dockWaits(root)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(root)).toBe(false);
+  });
+
+  it("waits longer while the picture is read for the first time ever, and not for good (KD-561)", async () => {
+    vi.useFakeTimers();
+    const { source, heard } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(300);
+    heard.tell({ ...clear, dockTone: "light", guardDock: 67, dockWaits: true, dockReads: true });
+    vi.advanceTimersByTime(2300);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockTone: "dark" });
+    expect(dockWaits(root)).toBe(false);
+    expect(root.dataset.tone).toBe("dark");
+
+    const slow = document.createElement("div");
+    dockPlaced(slow);
+    const { source: never } = fake({ ...clear, dockWaits: true, dockReads: true });
+    await followGlass(never, { over: "dock" }, slow);
+    vi.advanceTimersByTime(READS_MS - 1);
+    expect(dockWaits(slow)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(slow)).toBe(false);
+
+    // Read, and what is behind the dock isn't known: the second counts.
+    const other = document.createElement("div");
+    dockPlaced(other);
+    const { source: open, heard: then } = fake({ ...clear, dockWaits: true, dockReads: true });
+    await followGlass(open, { over: "dock" }, other);
+    vi.advanceTimersByTime(WAITS_MS + 500);
+    then.tell({ ...clear, dockWaits: true });
+    vi.advanceTimersByTime(0);
+    expect(dockWaits(other)).toBe(false);
+  });
+
+  it("has no other page wait for the dock's look", async () => {
+    const { source } = fake({ ...clear, dockWaits: true });
+    await followGlass(source, { over: "widgets" }, root);
+    expect(dockWaits(root)).toBe(false);
   });
 
   it("gives the dock its own tone, whatever colour scheme the pages share (KD-478)", async () => {

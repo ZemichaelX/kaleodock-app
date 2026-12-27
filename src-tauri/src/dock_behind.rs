@@ -15,7 +15,8 @@
 //! - A dock that comes without a slide is read too (KD-478): as Kaleo
 //!   starts, before its page draws, from beside the taskbar that is still
 //!   there (`kaleo_core::glass::comes::beside_what_goes`), and the
-//!   watch runs from then on. Once the taskbar has gone, after a change of
+//!   watch runs from then on, though nothing is read through its glass
+//!   while the taskbar is what lies there (KD-549). Once the taskbar has gone, after a change of
 //!   Hide, size, edge or screen, after a full-screen app and once its page
 //!   has drawn again it is read as it shows ([`look_again`]).
 //! - While it shows, a watch tells when the window behind may have changed
@@ -47,6 +48,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{self, Rect};
@@ -135,6 +137,7 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
         starting::card(),
     ];
     let taken: Vec<Rect> = taken.into_iter().flatten().collect();
+    COMES.with_borrow_mut(|comes| comes.taskbar(true));
     watch(app);
     let Some(from) = beside_what_goes(area, &taken, monitor) else {
         // It is read as it shows, once they have gone. Until then its glass
@@ -142,6 +145,7 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
         if let Some(under) = behind::solid(area) {
             crate::glass::dock_behind(|_| Behind::Unread(under));
         }
+        nothing_first(app);
         return;
     };
     let app = app.clone();
@@ -149,24 +153,89 @@ pub fn first_shows(app: &AppHandle, taskbar: Option<HWND>, monitor: Rect) {
         let started = Instant::now();
         let now = see(area, from, scale);
         said(&now, area, from, started);
+        *first() = First::Read(Some(Found { now, area, from }));
         let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            // Gone again, moved, or read as it shows: that one counts.
-            let first = WATCH.with_borrow(Option::is_some)
-                && PLACE.get() == area
-                && crate::glass::dock_under().is_none();
-            // From beside its place it doesn't show the icons that lie there.
-            let news = first
-                && if from == area {
-                    crate::glass::dock_read(now)
-                } else {
-                    crate::glass::dock_behind(|_| now)
-                };
-            if news {
-                crate::tone::settle_dock(&handle, None);
-            }
-        });
+        let _ = app.run_on_main_thread(move || crate::tone::settle_dock(&handle, None));
     });
+}
+
+/// The dock is about to be shown for the first time, and nothing is read
+/// for it before.
+pub fn nothing_first(app: &AppHandle) {
+    *first() = First::Read(None);
+    soon(app, |app| crate::tone::settle_dock(app, None));
+}
+
+/// What was read before the dock came in, for the glass at `area`.
+struct Found {
+    now: Behind,
+    area: Rect,
+    from: Rect,
+}
+
+/// How the read before the dock's first look stands.
+enum First {
+    /// Not begun, or not back yet.
+    Open,
+    /// There, or known not to come.
+    Read(Option<Found>),
+    /// The dock's look has it.
+    Taken,
+}
+
+fn first() -> MutexGuard<'static, First> {
+    static FIRST: Mutex<First> = Mutex::new(First::Open);
+    FIRST.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the dock's look may still change with that read: until then its
+/// page draws nothing (`crate::glass::GlassView::dock_waits`).
+pub fn first_is_open() -> bool {
+    !matches!(*first(), First::Taken)
+}
+
+/// Takes what was read before the dock came in, if that is not taken yet.
+/// Whoever settles the dock's look asks for it: while the web views are
+/// made, a word of the dock's page is heard long before what the thread
+/// sent here, and the dock came in the wallpaper's look over a window
+/// (KD-525). Main thread.
+pub fn take_found() {
+    let read = {
+        let mut first = first();
+        if !matches!(*first, First::Read(_)) {
+            return;
+        }
+        std::mem::replace(&mut *first, First::Taken)
+    };
+    let First::Read(Some(Found { now, area, from })) = read else {
+        return;
+    };
+    // Gone again, moved, or read as it shows: that one counts.
+    if WATCH.with_borrow(Option::is_none)
+        || PLACE.get() != area
+        || crate::glass::dock_under().is_some()
+    {
+        return;
+    }
+    // From beside its place it doesn't show the icons that lie there.
+    if from == area {
+        crate::glass::dock_read(now);
+    } else {
+        crate::glass::dock_behind(|_| now);
+    }
+}
+
+/// Whether the dock that starts has not taken over from Windows' taskbar yet.
+static OVER_THE_TASKBAR: AtomicBool = AtomicBool::new(true);
+
+pub fn over_the_taskbar() -> bool {
+    OVER_THE_TASKBAR.load(Ordering::SeqCst)
+}
+
+/// Windows' taskbar has gone from behind the dock that started over it.
+pub fn taskbar_gone() {
+    OVER_THE_TASKBAR.store(false, Ordering::SeqCst);
+    COMES.with_borrow_mut(|comes| comes.taskbar(false));
 }
 
 /// The taskbar has gone, or is there again, and the dock shows. With Hide on
