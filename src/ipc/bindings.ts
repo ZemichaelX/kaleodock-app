@@ -3301,6 +3301,12 @@ export type GlassView = {
 	 *  taken 2.7 seconds, and its page waits longer for it (KD-561).
 	 */
 	dockReads?: boolean,
+	/**
+	 *  How many icons the dock's own apps have, -1 while they are read for
+	 *  the first time: its page draws nothing until it has them, for a
+	 *  second at most (KD-550).
+	 */
+	dockIcons?: number,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };

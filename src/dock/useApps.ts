@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { dockFilled } from "../glass/follow";
 import type { AppIcon, DockAppInfo, DockCore, IconSource } from "../ipc/core";
 import { followLatest, whenListening } from "../ipc/latest";
 import { reorder } from "./drag";
@@ -49,11 +50,29 @@ export function useIcons(core: IconSource): ReadonlyMap<string, string> {
   return icons;
 }
 
+/** A picture that can't be drawn doesn't hold the others up. */
+async function ready(picture: HTMLImageElement): Promise<void> {
+  try {
+    await picture.decode();
+  } catch {
+    // Nothing to wait for.
+  }
+}
+
 /** The dock's apps and their icons, kept in sync with the core. */
 export function useApps(core: DockCore): Apps {
   const [apps, setApps] = useState<DockAppInfo[]>([]);
   const icons = useIcons(core);
   useEffect(() => followLatest(core.onApps, core.getApps, setApps, { early: true }), [core]);
+  // The dock comes with them (glass/follow.ts), drawn and not only named: a
+  // picture is read by the page itself before it shows.
+  useLayoutEffect(() => {
+    if (!apps.length) return;
+    const pictures = document.querySelectorAll<HTMLImageElement>("img.app-icon");
+    void Promise.all(Array.from(pictures, ready)).then(() => {
+      dockFilled(icons.size);
+    });
+  }, [apps, icons]);
   const move = useCallback((key: string, to: number) => {
     setApps((current) => reorder(current, key, to));
   }, []);

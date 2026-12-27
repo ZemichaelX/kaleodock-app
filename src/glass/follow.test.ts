@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrostView, GlassView } from "../ipc/bindings";
-import { dockPlaced, dockWaits, followGlass, READS_MS, WAITS_MS } from "./follow";
+import { dockFilled, dockPlaced, dockWaits, followGlass, READS_MS, WAITS_MS } from "./follow";
 
 const clear: GlassView = { style: "clear", asked: false, guardDock: 0, frost: 0 };
 const picture: FrostView = {
@@ -134,6 +134,31 @@ describe("the glass on a page's root", () => {
     then.tell({ ...clear, dockWaits: true });
     vi.advanceTimersByTime(0);
     expect(dockWaits(other)).toBe(false);
+  });
+
+  it("comes with its apps' icons, and with those it has after a second (KD-550)", async () => {
+    vi.useFakeTimers();
+    dockPlaced(root);
+    // Read by the core, but not there yet; then there, but one too few.
+    const { source, heard } = fake({ ...clear, dockIcons: -1 });
+    await followGlass(source, { over: "dock" }, root);
+    vi.advanceTimersByTime(700);
+    expect(dockWaits(root)).toBe(true);
+    heard.tell({ ...clear, dockIcons: 3 });
+    dockFilled(2, root);
+    expect(dockWaits(root)).toBe(true);
+    dockFilled(3, root);
+    expect(dockWaits(root)).toBe(false);
+
+    // No longer than that.
+    const slow = document.createElement("div");
+    dockPlaced(slow);
+    const { source: never } = fake({ ...clear, dockIcons: -1 });
+    await followGlass(never, { over: "dock" }, slow);
+    vi.advanceTimersByTime(WAITS_MS - 1);
+    expect(dockWaits(slow)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(dockWaits(slow)).toBe(false);
   });
 
   it("has no other page wait for the dock's look", async () => {

@@ -158,6 +158,9 @@ pub struct Listener {
     pub apps: Box<dyn Fn(Vec<AppView>) + Send>,
     /// Icons for apps seen for the first time, as PNG files.
     pub icons: IconSink,
+    /// The dock's own apps are listed, and every icon they have was sent.
+    /// Said once: the dock comes with them (KD-550).
+    pub filled: Box<dyn Fn() + Send>,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(SavePins) + Send>,
     /// The user is about to change the pinned apps of a Scene (`None`: the
@@ -397,14 +400,9 @@ fn run(
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    // The first pass (finding apps, their names and icons) runs while
-    // WebView2 starts. In background mode it gets only CPU and disk time
-    // nothing else wants, so it never slows the dock onto the screen. Once
-    // the page is there and asks for them, it does ([`hurry`]).
-    set_background(true);
     let Some(hwnd) = create_window() else {
         warn!("apps: could not create the service window; the dock shows no apps");
-        set_background(false);
+        (listener.filled)();
         return;
     };
     // SAFETY: registers our hidden window for shell notifications.
@@ -443,6 +441,15 @@ fn run(
         reconcile(state);
         publish(state);
         super::startup::mark("apps_listed");
+        (state.listener.filled)();
+        // The rest runs while WebView2 starts. In background mode it gets
+        // only CPU and disk time nothing else wants, so it never slows the
+        // dock onto the screen. The dock's own few apps and icons above are
+        // no such thing: it waits for them, and on a busy PC they took 2.2
+        // to 3.5 s in the background (KD-550). Once the page is there and
+        // asks, the rest isn't either ([`hurry`]).
+        set_background(true);
+        hurry();
         // Names and icons from Start for apps that aren't pinned. Built after
         // the first list so the dock fills in at once.
         let started = std::time::Instant::now();
@@ -1274,6 +1281,7 @@ fn send_icons(state: &mut State) {
         return;
     }
     let (started, asked) = (Instant::now(), new.len());
+    let background = QUIET.with(Background::on);
     let read = |app: &DockApp| {
         hurry();
         let sources = shell::icon_sources(&app.identity, app.launch.as_ref(), &state.index);
@@ -1289,6 +1297,7 @@ fn send_icons(state: &mut State) {
     debug!(
         asked,
         ms = started.elapsed().as_millis(),
+        background,
         "apps: icons read"
     );
 }
