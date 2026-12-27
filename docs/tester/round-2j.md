@@ -1854,3 +1854,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 **Build B, two jobs read by me:**
 - **KD-482: STILL FAILING on Windows** (6da79e3d, job 160966031463, lane 2, before launch). Win+M and back: 1 of 2 and 6 of 8 rounds red. A widget stands over a window for about 2 to 15 ms, 22 to 28 ms after the key, after all were under it. The app places them twice, 14.5 to 19 ms apart. My reading, not proven: the second placing lifts them, as it lays them under a window that is still on its way up. Win+D, the strip and the menu passed. Win+comma NOT JUDGED, Windows shows no desktop there.
 - **Wallpaper job (160966030909): 34 of 36,** both reds known. KD-483 is mended in [#486](https://github.com/ZemichaelX/kaleodock-app/pull/486), not in B. The sharpness check looks beside the screen: the machine stayed at 1024 x 768 and the check takes its part at 1100 across. So how sharp the copies are is NOT JUDGED (line 99). Lane 5 mends both today.
+
+**08:10: build B's other jobs, logs read by me, pictures of the open cases looked at. The Island pointer job still runs.**
+- **Both taskbar jobs green** (160966030984, and 160966030958 beside TranslucentTB). **Full screen green,** 15 of 15; a second screen NOT JUDGED, known.
+- **In the way (160966031428): 316 passed, 54 red, 27 NOT JUDGED.** Most is known: the check's own lines, KD-478, and the picked tones, which have no pill yet in B.
+- **KD-512, new (S2 if real, lane 2):** a Scene changes the wallpaper from light to dark on Auto, nothing behind the dock. The dock stayed light for more than 8 s, dark letters on dark blue, the clock 1.59 to 1. On #499 alone the same case was right, so 1 of 2. Has to be explained before tonight's build is offered.
+- **KD-511** may be KD-478 itself: two more cases end with the same "Light, 72" over a dark window. The small build will tell.
+- Seen once, to watch: the start stood still for 738 ms before the dock's first show, in WebView2's own code.
