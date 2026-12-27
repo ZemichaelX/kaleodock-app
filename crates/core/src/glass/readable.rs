@@ -384,12 +384,15 @@ impl On {
         picked: bool,
         reads: impl Fn([u8; 4], Tone, What) -> bool,
     ) -> TextLook {
+        let as_drawn = match glass.style {
+            GlassStyle::Frost => What::InFrost,
+            _ => What::AsDrawn,
+        };
         let most = self.most();
         let own = fill_of(glass.style.fills(), look.tone);
         let more = look.guard.is_some_and(|guard| guard > most);
         let has = look.guard.map_or(own, |guard| guard_at(look.tone, guard));
-        if !more
-            && (!picked || glass.style == GlassStyle::Solid || reads(has, look.tone, What::AsDrawn))
+        if !more && (!picked || glass.style == GlassStyle::Solid || reads(has, look.tone, as_drawn))
         {
             return look;
         }
@@ -402,7 +405,7 @@ impl On {
         };
         if self == Self::Anything {
             return TextLook {
-                guard: Some(first(What::AsDrawn)),
+                guard: Some(first(as_drawn)),
                 ..look
             };
         }
@@ -641,6 +644,8 @@ enum What {
     InFullInk,
     /// The texts alone in their own inks, as Windows draws them.
     AsDrawn,
+    /// The same in Frost, where no help stands right behind them.
+    InFrost,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
     All,
@@ -654,6 +659,7 @@ impl What {
     fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
         match self {
             Self::InFullInk | Self::AsDrawn if picked => patch::fainter_picked(tone, drawn),
+            Self::InFrost if picked => patch::fainter_in_frost(tone, drawn),
             _ => 1.0,
         }
     }
@@ -806,7 +812,7 @@ fn reads_drawn(
         // One on wells of its own never has all of that, however much glass
         // there is, and more of it would only be a solid plate: it has what
         // a popup's letters have.
-        if what == What::AsDrawn
+        if matches!(what, What::AsDrawn | What::InFrost)
             && contrast(one.in_tone(tone), patch::full(tone)) < TEXT_CONTRAST * asked
         {
             asked = asked.min(patch::fainter_on_wells(tone));

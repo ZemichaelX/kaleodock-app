@@ -427,7 +427,12 @@ fn as_drawn(texts: &[Text], look: TextLook, style: GlassStyle, grey: u8) -> f64 
     let guard = patch::full(look.tone);
     let behind = [0, 1, 2].map(|at| glass[at] + (guard[at] - glass[at]) * help);
     // Read from Windows' screen: what is left of a thin letter's contrast.
-    let left = if look.tone.is_dark() { 0.82 } else { 0.79 };
+    let left = match (look.tone, style) {
+        (Tone::Dark, _) => 0.82,
+        // Its letters keep their own ink there: 'of 25 min' had 4.3 (KD-582).
+        (Tone::Light, GlassStyle::Frost) => 0.72,
+        (Tone::Light, _) => 0.79,
+    };
     texts
         .iter()
         .map(|text| (text, text.in_tone(look.tone)))
