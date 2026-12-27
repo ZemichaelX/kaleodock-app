@@ -2816,3 +2816,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **20:31: KD-569 read** (lane 5, f00400e0, on the second build's head): right as read. On Auto a toast has the desk's tone, more glass only over a window of the other tone, and turns at once when a new wallpaper changes the desk's. The Design shots' toast check asks for that now, no limit looser. Merges with #546 and #545 without a clash. Into the 22:00 build only if its Checks are green before the start. NOT JUDGED: Windows has shown none of it; a toast that stands while the wallpaper changes has no case yet.
 - **#546's Checks are green** (161235593300). #545's still run.
+
+**20:44: lane 3's next rounds on tonight's build 0741a927.**
+- **Docks left, right and top** (52144608061): 50 pictures, no red, lowest 4.6. **The Island over a window's edge** (52145631961): right in every half, lowest 5.0, clear again when the edge has gone. **An icon's name when a window comes** (52146344369): 4 of 4, texts read after 252 to 366 ms (limit 500). **"Plenty free" and "Online"** are right now: 4.5 and 5.3 at the lowest.
+- **KD-538 once more** (52145631961, picture opened): Windows' "Start" label over an app's icon in the dock, the pointer not on Start. Second time that way. After launch as decided.
+- **Mended in the second build, still red here as due:** the language letters 4.3 to 4.4 (KD-577), the Island's bars 1.4 on a half wallpaper (KD-543).
+- **KD-582, new (S4, lane 4): small words still just under 4.5 with [#527](https://github.com/ZemichaelX/kaleodock-app/pull/527) in the build** (52144198815). Frost with Light picked on a dark wallpaper: "of 25 min" 4.3, "Memory" 3.7. On Auto over the edge of a half light, half dark wallpaper: the artist in the closed Island 4.4, "No city" 4.3, the date 4.4 and the artist 4.4 in widgets. Clear on a plain wallpaper has none. At the pixels "Memory" has the same ink and ground as "Focus", which passes, so its 3.7 is partly the measure; lane 3 looks.
+- **#545's Checks are green** by lane 4's word, #546's too.
