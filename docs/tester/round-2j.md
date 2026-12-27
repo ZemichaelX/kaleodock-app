@@ -2512,3 +2512,11 @@ The Windows jobs go on.
 - Texts within 57 to 126 ms in 6 of 6. Only red: KD-511, known, and its widgets' texts NOT JUDGED.
 - Lane 2's order: KD-563, which shows on every PC, before KD-550 unless that one is nearly done, then KD-561.
 - Widgets, exact count (lane 3): 63 with at least one text under the limit, of 237 judged; 61 with a picked tone, 2 on Auto. I had counted about 50 lines.
+
+**15:22: the core chat's answers of 15:23, passed on to all lanes.**
+- **KD-563:** the rule that all of the dock's texts get their patch together over a window is taken back. A sign gets one only where something lies right behind it, in the bar's colour at its own place. If the whole isn't quick and safe, the simple half first: no patch over the bare wallpaper. Order for lane 2: KD-563, KD-550, KD-561.
+- **KD-550:** the dock waits for its icons, one second at most, with Windows' taskbar there until then.
+- **The next build starts at 16:15 at the latest** with what is read by then: d0a5efd1 (KD-448), #531, KD-563 and KD-557 if ready.
+- **KD-564:** no more glass on Auto. After launch, unless a shade at the letters alone does it.
+- **Widget texts in a picked Dark:** one figure for all, before the cut-off.
+- #528 stays in.
