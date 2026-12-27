@@ -798,8 +798,15 @@ mod win {
         with(|state| state.patches.clone())
     }
 
-    /// How many there are, and nothing of what is behind them.
+    /// How strong each is and where its text stands (the middle, from the
+    /// screen's left), and nothing of what is behind them.
     fn say_patches(patches: &DockPatches) {
+        let at: Vec<_> = with(|state| {
+            let boxes = state.texts.boxes.iter();
+            boxes
+                .map(|(left, _, right, _)| state.dock_area.left + i32::midpoint(*left, *right))
+                .collect()
+        });
         let strengths: Vec<_> = patches
             .patches
             .iter()
@@ -827,6 +834,7 @@ mod win {
         info!(
             ?strengths,
             ?tiles,
+            ?at,
             up = up.count(),
             down = down.count(),
             "glass: behind the dock's texts"

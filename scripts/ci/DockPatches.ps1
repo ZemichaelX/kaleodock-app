@@ -19,7 +19,8 @@
 # - the wallpaper changes while the dock shows over a name, set by another
 #   program and by a Scene of Kaleo's: the patch has the new bar's colour;
 # - the icon is moved away and back, renamed and deleted: the patch goes
-#   with the name and none stays behind;
+#   with the name and none stays behind; and dragged there with the mouse
+#   while the dock stays;
 # - a name under the clock on a dock of size S and L;
 # - Light picked by hand on the dark wallpaper and Dark on the light one,
 #   with a name under the clock (KD-484): search, the arrow for hidden icons,
@@ -30,19 +31,132 @@
 # Measured in the screenshot, not in what Kaleo says: the text has 4.5:1 (the
 # search sign 3:1) against the lightest and the darkest there is around it,
 # and nothing in the rows above and below its letters stands out by more than
-# 1.3:1. Where the name wasn't strong there before the dock came, the check
-# has nothing to judge and says so.
+# 1.3:1.
+#
+# The icon is a file of the check's own whose name takes two lines: the first
+# runs through the clock's letters, the second right under them. Windows moved
+# it once ("Align icons to grid", run 52049632810: 24 px to the side and 22
+# up, and no case had a name behind the letters), so its place is asked for
+# again after it is set, and the name is looked for on the screen before the
+# dock comes. Where it isn't there, or not strong (3:1), the check has nothing
+# to judge and says so.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 namespace KaleoCi {
+[StructLayout(LayoutKind.Sequential)] public struct Spot { public int X, Y; }
+// The desktop's own view, as a program is meant to ask it: the places of its
+// icons and the two ticks "Auto arrange icons" and "Align icons to grid". A
+// message to the list alone left the grid on. The methods before the ones
+// used only hold their places.
+[ComImport, Guid("85cb6900-4d95-11cf-960c-0080c7f4ee85"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellWindows {
+    void D1(); void D2(); void D3(); void D4();
+    void Count(); void Item(); void NewEnum(); void Register(); void RegisterPending(); void Revoke(); void OnNavigate(); void OnActivated();
+    [return: MarshalAs(UnmanagedType.IUnknown)] object FindWindowSW([In] ref object place, [In] ref object root, int kind, out int hwnd, int options);
+}
+[ComImport, Guid("6d5140c1-7436-11ce-8034-00aa006009fa"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IServices {
+    [return: MarshalAs(UnmanagedType.IUnknown)] object QueryService([In] ref Guid service, [In] ref Guid kind);
+}
+[ComImport, Guid("000214e2-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellBrowser {
+    void GetWindow(); void ContextSensitiveHelp(); void InsertMenusSB(); void SetMenuSB(); void RemoveMenusSB(); void SetStatusTextSB();
+    void EnableModelessSB(); void TranslateAcceleratorSB(); void BrowseObject(); void GetViewStateStream(); void GetControlWindow(); void SendControlMsg();
+    [return: MarshalAs(UnmanagedType.IUnknown)] object QueryActiveShellView();
+}
+[ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellItem {
+    void BindToHandler(); void GetParent();
+    [return: MarshalAs(UnmanagedType.LPWStr)] string GetDisplayName(int form);
+}
+[ComImport, Guid("1af3a467-214f-4298-908e-06b03e0b39f9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IFolderView2 {
+    void GetCurrentViewMode(); void SetCurrentViewMode(); void GetFolder();
+    IntPtr Item(int nth);
+    int ItemCount(uint which);
+    void Items(); void GetSelectionMarkedItem(); void GetFocusedItem();
+    Spot GetItemPosition(IntPtr item);
+    void GetSpacing(); void GetDefaultSpacing(); void GetAutoArrange(); void SelectItem();
+    void SelectAndPositionItems(uint count, [In, MarshalAs(UnmanagedType.LPArray)] IntPtr[] items, [In, MarshalAs(UnmanagedType.LPArray)] Spot[] places, uint flags);
+    void SetGroupBy(); void GetGroupBy(); void SetViewProperty(); void GetViewProperty(); void SetTileViewProperties(); void SetExtendedTileViewProperties(); void SetText();
+    void SetCurrentFolderFlags(uint mask, uint flags);
+    uint GetCurrentFolderFlags();
+    void GetSortColumnCount(); void SetSortColumns(); void GetSortColumns();
+    [return: MarshalAs(UnmanagedType.IUnknown)] object GetItem(int nth, [In] ref Guid kind);
+}
+public static class DesktopView {
+    // On a thread of its own with an apartment of its own: the view refuses
+    // one that has none (KD-471).
+    static T With<T>(Func<IFolderView2, T> work) {
+        T said = default(T);
+        Exception failed = null;
+        var thread = new System.Threading.Thread(() => {
+            try {
+                var windows = (IShellWindows)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9ba05972-f6a8-11cf-a442-00a0c90a8f39")));
+                object desktop = 0, nowhere = null;
+                int hwnd;
+                var services = (IServices)windows.FindWindowSW(ref desktop, ref nowhere, 8, out hwnd, 1);
+                Guid top = new Guid("4c96be40-915c-11cf-99d3-00aa004ae837"), kind = typeof(IShellBrowser).GUID;
+                said = work((IFolderView2)((IShellBrowser)services.QueryService(ref top, ref kind)).QueryActiveShellView());
+            } catch (Exception wrong) { failed = wrong; }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failed != null) throw new InvalidOperationException("the desktop's view: " + failed.Message, failed);
+        return said;
+    }
+    static string Name(IFolderView2 view, int nth) {
+        Guid kind = typeof(IShellItem).GUID;
+        // SIGDN_PARENTRELATIVEPARSING: with its ending, also where the
+        // desktop hides that.
+        return ((IShellItem)view.GetItem(nth, ref kind)).GetDisplayName(unchecked((int)0x80018001));
+    }
+    public static int Count() { return With(view => view.ItemCount(2)); }
+    // Both ticks, FWF_AUTOARRANGE and FWF_SNAPTOGRID. Gives what there was.
+    public static uint Ticks(uint ticks) {
+        return With(view => { uint was = view.GetCurrentFolderFlags() & 5; view.SetCurrentFolderFlags(5, ticks); return was; });
+    }
+    // Where the corner of its picture is now.
+    public static Spot Where(string name) {
+        return With(view => {
+            for (int nth = 0; nth < view.ItemCount(2); nth++) {
+                if (Name(view, nth) != name) continue;
+                IntPtr item = view.Item(nth);
+                try { return view.GetItemPosition(item); } finally { Marshal.FreeCoTaskMem(item); }
+            }
+            throw new InvalidOperationException("'" + name + "' is not on the desktop");
+        });
+    }
+    // The corner of each picture, in the order of the view; `name` alone goes
+    // to `own` where that is one. Gives where that one stands afterwards.
+    public static Spot Place(Spot[] homes, string name, Spot own, bool placed) {
+        return With(view => {
+            int mine = -1;
+            var items = new System.Collections.Generic.List<IntPtr>();
+            try {
+                var spots = new System.Collections.Generic.List<Spot>();
+                for (int nth = 0; nth < view.ItemCount(2) && nth < homes.Length; nth++) {
+                    items.Add(view.Item(nth));
+                    bool it = placed && Name(view, nth) == name;
+                    if (it) mine = nth;
+                    spots.Add(it ? own : homes[nth]);
+                }
+                // SVSI_POSITIONITEM and nothing selected.
+                view.SelectAndPositionItems((uint)items.Count, items.ToArray(), spots.ToArray(), 0x80);
+                if (placed && mine < 0) throw new InvalidOperationException("'" + name + "' is not on the desktop");
+                return mine < 0 ? new Spot { X = -1, Y = -1 } : view.GetItemPosition(items[mine]);
+            } finally { foreach (IntPtr item in items) Marshal.FreeCoTaskMem(item); }
+        });
+    }
+}
 public static class DesktopIcons {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string title);
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
-    [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Spot spot);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
-    static long style, more;
     static IntPtr List() {
         foreach (string kind in new[] { "Progman", "WorkerW" })
             for (IntPtr top = FindWindowExW(IntPtr.Zero, IntPtr.Zero, kind, null); top != IntPtr.Zero; top = FindWindowExW(IntPtr.Zero, top, kind, null)) {
@@ -51,23 +165,19 @@ public static class DesktopIcons {
             }
         return IntPtr.Zero;
     }
-    public static int Count() { return (int)SendMessageW(List(), 0x1004, IntPtr.Zero, IntPtr.Zero); }
-    // "Auto arrange icons" and "Align icons to grid" off, for this check.
-    public static void Loosen() {
+    // The colour of the names, 0xBBGGRR. Gives the one there was.
+    public static int Ink(int colour) {
         IntPtr list = List();
-        style = (long)GetWindowLongPtrW(list, -16);
-        more = (long)SendMessageW(list, 0x1037, IntPtr.Zero, IntPtr.Zero);
-        SetWindowLongPtrW(list, -16, new IntPtr(style & ~0x100L));
-        SendMessageW(list, 0x1036, new IntPtr(0x80000), IntPtr.Zero);
+        int was = (int)(long)SendMessageW(list, 0x1023, IntPtr.Zero, IntPtr.Zero);
+        SendMessageW(list, 0x1024, IntPtr.Zero, new IntPtr(colour));
+        InvalidateRect(list, IntPtr.Zero, true);
+        return was;
     }
-    public static void PutBack() {
-        IntPtr list = List();
-        SetWindowLongPtrW(list, -16, new IntPtr(style));
-        SendMessageW(list, 0x1036, new IntPtr(0x80000), new IntPtr(more & 0x80000L));
-    }
-    // An icon's position is the corner of its picture.
-    public static void Place(int nth, int x, int y) {
-        SendMessageW(List(), 0x100F, new IntPtr(nth), new IntPtr((y << 16) | (x & 0xFFFF)));
+    // Where the list's own corner is on the screen: places are from there.
+    public static Spot Corner() {
+        var corner = new Spot();
+        ClientToScreen(List(), ref corner);
+        return corner;
     }
     public static void PressPageDown() {
         keybd_event(0x22, 0, 1, UIntPtr.Zero);
@@ -108,6 +218,12 @@ public static class DesktopIcons {
         double dark = ground[last / 100], bright = ground[last - last / 100];
         double ink = lightInk ? all[all.Length - 1 - all.Length / 200] : all[all.Length / 200];
         return new[] { Apart(dark, bright), Math.Min(Apart(ink, dark), Apart(ink, bright)), ground[last / 2] };
+    }
+    // How much the lightest and the darkest there is in `rows` are apart.
+    public static double Stands(System.Drawing.Bitmap picture, int side, int[] rows) {
+        double[] all = Sorted(picture, side, picture.Width - side, rows);
+        int last = all.Length - 1;
+        return Math.Round(Apart(all[last / 100], all[last - last / 100]), 2);
     }
     public static double Middle(System.Drawing.Bitmap picture) {
         double[] all = Sorted(picture, 0, picture.Width, new[] { 0, picture.Height });
@@ -180,7 +296,7 @@ public static class DesktopIcons {
     public static double Between(double one, double other) { return Apart(one, other); }
 }
 }
-'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Threading.Thread
+'@ -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Threading.Thread, System.Runtime.InteropServices
 
 # Set by Test-PickedTone where the scale was changed while this process runs:
 # Get-DisplayScale knows the one it was started at.
@@ -205,20 +321,80 @@ function New-BusyWallpaper([string[]]$Colours, [string]$Name) {
     return $path
 }
 
-# Every icon in the upper left of the desktop, and one of them with the
-# middle of its name (or of its picture) at a place on the screen.
-function Set-Icons([int]$X = -1, [int]$Y = -1, [switch]$Picture) {
+# The check's own icon. Its name takes two lines, each about as wide as there
+# is room for (76 DIP).
+$script:iconName = 'Kaleo check has a long name.txt'
+$script:iconAt = ''
+
+# "Auto arrange icons" and "Align icons to grid" off, for this check, and its
+# own icon there.
+function Start-Icons {
+    $script:ticksBefore = [KaleoCi.DesktopView]::Ticks(0)
+    $script:inkBefore = $null
+    $before = [KaleoCi.DesktopView]::Count()
+    Set-Content -Path (Join-Path ([Environment]::GetFolderPath('Desktop')) $script:iconName) -Value 'A file for the dock check.'
+    Wait-Until -TimeoutMs 10000 -What "the check's own icon on the desktop" -Condition { [KaleoCi.DesktopView]::Count() -gt $before } | Out-Null
+}
+function Stop-Icons {
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) $script:iconName) -Force -ErrorAction SilentlyContinue
+    if ($null -ne $script:inkBefore) { [void][KaleoCi.DesktopIcons]::Ink($script:inkBefore) }
+    if ($null -ne $script:ticksBefore) { [void][KaleoCi.DesktopView]::Ticks($script:ticksBefore) }
+}
+
+# Windows writes the names light or dark, as it takes the wallpaper for, and
+# on a test machine without the shadow a PC has: here in what stands out on
+# the wallpaper where the name goes, or in $Ink, 0xBBGGRR.
+function Set-NameInk([int]$X, [int]$Y, [int]$Ink = -1) {
+    if ($Ink -lt 0) {
+        $under = Get-ScreenBitmap ($X - 60) ($Y - 20) 120 40
+        $Ink = if ([KaleoCi.DesktopIcons]::Middle($under) -gt 0.18) { 0x181410 } else { 0xFFF4EE }
+        $under.Dispose()
+    }
+    $was = [KaleoCi.DesktopIcons]::Ink($Ink)
+    if ($null -eq $script:inkBefore) { $script:inkBefore = $was }
+}
+
+# Every icon in the upper left of the desktop, and the check's own (or the
+# one called $Name) with the first line of its name, or with its picture, at a
+# place on the screen: the middle of both.
+function Set-Icons([int]$X = -1, [int]$Y = -1, [switch]$Picture, [string]$Name = $script:iconName, [int]$Ink = -1) {
     $scale = Get-ScaleHere
-    $count = [KaleoCi.DesktopIcons]::Count()
-    for ($n = 0; $n -lt $count; $n++) {
-        [KaleoCi.DesktopIcons]::Place($n, [int]((40 + 90 * ($n % 8)) * $scale), [int]((30 + 110 * [math]::Floor($n / 8)) * $scale))
+    $corner = [KaleoCi.DesktopIcons]::Corner()
+    $spot = { param($left, $top) $one = New-Object KaleoCi.Spot; $one.X = [int]$left - $corner.X; $one.Y = [int]$top - $corner.Y; $one }
+    $homes = [KaleoCi.Spot[]]@(0..63 | ForEach-Object { & $spot ((40 + 90 * ($_ % 8)) * $scale) ((30 + 110 * [math]::Floor($_ / 8)) * $scale) })
+    $placed = $X -ge 0
+    # 48 DIP of picture, and the first line's middle 9 under it.
+    $up = if ($Picture) { 24 } else { 57 }
+    $own = & $spot ($X - 24 * $scale) ($Y - $up * $scale)
+    # First away, so that the wallpaper is what the ink is taken from.
+    if ($placed) {
+        [void][KaleoCi.DesktopView]::Place($homes, $Name, $own, $false)
+        Start-Sleep -Milliseconds 300
+        Set-NameInk $X $Y $Ink
     }
-    if ($X -ge 0 -and $count -gt 0) {
-        # 48 DIP of picture, 4 to the name, and two lines of 15.
-        $up = if ($Picture) { 24 } else { 67 }
-        [KaleoCi.DesktopIcons]::Place($count - 1, [int]($X - 24 * $scale), [int]($Y - $up * $scale))
-    }
+    $is = [KaleoCi.DesktopView]::Place($homes, $Name, $own, $placed)
+    $script:iconAt = if (-not $placed) { '' } elseif ([math]::Abs($is.X - $own.X) -le 2 -and [math]::Abs($is.Y - $own.Y) -le 2) { 'there' } else { "moved by Windows: set to $($own.X),$($own.Y), stands at $($is.X),$($is.Y)" }
+    if ($placed -and $script:iconAt -ne 'there') { Write-Host "  the icon was $($script:iconAt)" }
     Start-Sleep -Milliseconds 900
+}
+
+# Whether the name, on the screen with the dock away, runs through the letters
+# of the text in $Rect and through the rows above or below them that are read
+# later. Nothing else is worth judging, and where it doesn't this says so.
+function Test-NameThere([string]$What, $Rect, [string]$Number = 'KD-479') {
+    $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
+    $scale = Get-ScaleHere
+    $middle = [int]($h / 2); $half = [int](5 * $scale); $near = [int](4 * $scale); $far = [int](10 * $scale)
+    $bitmap = Get-ScreenBitmap $Rect.Left $Rect.Top $w $h
+    try {
+        $side = [int]([math]::Min(10 * $scale, $w / 5))
+        $through = [KaleoCi.DesktopIcons]::Stands($bitmap, $side, [int[]]@(($middle - $half), ($middle + $half)))
+        $beside = [KaleoCi.DesktopIcons]::Stands($bitmap, $side, [int[]]@($near, $far, ($h - $far), ($h - $near)))
+    } finally { $bitmap.Dispose() }
+    Write-Host "  the name before the dock comes: $through to 1 where the letters will be, $beside to 1 beside them; the icon stands $($script:iconAt)"
+    if ($script:iconAt -eq 'there' -and $through -ge 3 -and $beside -ge 3) { return $true }
+    Write-NotJudged "$What`: $Number, lane 2, the next run of this job: the check itself, no name ran through these letters before the dock came ($through to 1 there, $beside beside them, 3 or more needed; the icon stands $($script:iconAt))"
+    return $false
 }
 
 # How strong the patch behind each text is, first to last along the dock, as
@@ -234,19 +410,29 @@ function Get-Tiles {
     if (-not $said.Count) { return @() }
     return @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
 }
+# Which of them belongs to the text in $Rect: by its place on the screen. The
+# last one is the bell's, not the clock's.
+function Get-NthAt($Rect) {
+    $said = [regex]::Matches([string](Read-LogSince $script:lookAt), "glass: behind the dock's texts.*?\bat=\[([-\d, ]*)\]")
+    if (-not $said.Count) { return -1 }
+    $at = @($said[$said.Count - 1].Groups[1].Value -split ',\s*' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+    foreach ($nth in 0..([math]::Max(0, $at.Count - 1))) { if ($at.Count -and $at[$nth] -ge $Rect.Left -and $at[$nth] -le $Rect.Right) { return $nth } }
+    throw "none of the dock's texts stands between $($Rect.Left) and $($Rect.Right) (they are at $($at -join ' '))"
+}
+function Get-PatchAt($Patches, $Rect) {
+    $nth = Get-NthAt $Rect
+    if ($nth -lt 0 -or $nth -ge @($Patches).Count) { return 0 }
+    return @($Patches)[$nth]
+}
 function Format-Patches($Patches) { "[$($Patches -join ' ')]" }
 
-# A text in $Rect as the screen shows it now, or as Save-Band kept it.
-function Read-Text($Rect, [string]$Tone, [string]$Band = '') {
+# A text in $Rect as the screen shows it now, or as it is in $From, a picture
+# of the screen that begins at $Left, $Top.
+function Read-Text($Rect, [string]$Tone, $From = $null, [int]$Left = 0, [int]$Top = 0) {
     $scale = Get-ScaleHere
     $w = $Rect.Right - $Rect.Left; $h = $Rect.Bottom - $Rect.Top
-    if ($Band) {
-        $whole = [Drawing.Bitmap]::FromFile((Join-Path $OutDir "$Band.png"))
-        $bitmap = New-Object Drawing.Bitmap $w, $h
-        $g = [Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $g.DrawImage($whole, (New-Object Drawing.Rectangle 0, 0, $w, $h), (New-Object Drawing.Rectangle $Rect.Left, ($Rect.Top - ([KaleoCi.Native]::GetSystemMetrics(1) - 140)), $w, $h), [Drawing.GraphicsUnit]::Pixel)
-        } finally { $g.Dispose(); $whole.Dispose() }
+    if ($From) {
+        $bitmap = $From.Clone((New-Object Drawing.Rectangle ($Rect.Left - $Left), ($Rect.Top - $Top), $w, $h), $From.PixelFormat)
     } else {
         $bitmap = Get-ScreenBitmap $Rect.Left $Rect.Top $w $h
     }
@@ -269,8 +455,7 @@ function Hide-DockHere {
 }
 
 # One icon behind the dock, and the texts it may have a patch under. $Which:
-# the text on it, 'second' (search, after Start), 'last' (the clock) or
-# 'none'; $Strength of its patch.
+# the text on it, 'search', 'clock' or 'none'; $Strength of its patch.
 function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string]$Which, $Rect, [double]$Needs, [int]$Strength, $Other, [switch]$Picture) {
     Write-Host "== $Case"
     try {
@@ -281,28 +466,27 @@ function Test-IconBehind([string]$Case, [string]$Tone, [int]$X, [int]$Y, [string
         Hide-DockHere
         Set-Icons $X $Y -Picture:$Picture
         Save-Band "$Case-a-behind"
-        $was = if ($Rect) { Read-Text $Rect $Tone "$Case-a-behind" } else { $null }
+        $there = if ($Rect -and -not $Picture) { Test-NameThere $Case $Rect } else { $script:iconAt -eq 'there' }
+        if (-not $there -and ($Picture -or -not $Rect)) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the icon stands $($script:iconAt)" }
         Show-DockHere
         Save-Band "$Case-b-dock"
         $patches = Get-Patches
         # A name under search reaches under Start beside it.
-        $from = if ($Which -eq 'second') { 1 } else { 0 }
-        $there = @($patches | Select-Object -Skip $from | Where-Object { $_ -gt 0 })
+        $from = if ($Which -eq 'search') { 1 } else { 0 }
+        $covered = @($patches | Select-Object -Skip $from | Where-Object { $_ -gt 0 })
         if ($Which -eq 'none') {
-            Assert ($there.Count -eq 0) "$Case`: no text lies on the icon and none has a patch ($(Format-Patches $patches))"
+            Assert ($covered.Count -eq 0) "$Case`: no text lies on the icon and none has a patch ($(Format-Patches $patches))"
         } else {
-            $mine = if ($patches.Count -eq 0) { 0 } elseif ($Which -eq 'second') { $patches[1] } else { $patches[$patches.Count - 1] }
+            $mine = Get-PatchAt $patches $Rect
             if ($Strength) {
-                Assert ($there.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
+                Assert ($covered.Count -eq 1 -and $mine -eq $Strength) "$Case`: the text on it alone has a patch, $Strength percent ($(Format-Patches $patches))"
             } else {
-                Assert ($there.Count -eq 0) "$Case`: the text reads on the picture as it is and has no patch ($(Format-Patches $patches))"
+                Assert ($covered.Count -eq 0) "$Case`: the text reads on the picture as it is and has no patch ($(Format-Patches $patches))"
             }
-            if (-not $Picture -and $was.Behind -lt 3) {
-                Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, no name was strong there before the dock came ($($was.Behind) to 1)"
-            } else {
+            if ($there) {
                 $now = Read-Text $Rect $Tone
                 Assert ($now.Text -ge $Needs) "$Case`: it has $($now.Text) to 1 on the screen ($Needs or more)"
-                if (-not $Picture) { Assert ($now.Behind -le 1.3) "$Case`: the name had $($was.Behind) to 1 there and stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
+                if (-not $Picture) { Assert ($now.Behind -le 1.3) "$Case`: the name stands out by $($now.Behind) to 1 behind it (1.3 at most)" }
             }
         }
         # The rest of the dock is as it is with no icon near it.
@@ -321,7 +505,9 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
     $window = $null
     try {
         Hide-DockHere
-        Set-Icons ([int](($Clock.Left + $Clock.Right) / 2)) ([int](($Clock.Top + $Clock.Bottom) / 2))
+        $x, $y = Get-Middle $Clock
+        Set-Icons $x $y
+        $there = Test-NameThere $Case $Clock
         Show-DockHere
         $window = Open-ColourWindow $Colour $Ink -Box "0,$($height - 400),$([int]($width / 2)),400"
         # It is read once it stands still, and once more for one that draws late.
@@ -329,8 +515,10 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Save-Band "$Case-a-window"
         $patches = Get-Patches
         Assert ($patches.Count -ge 5 -and @($patches | Where-Object { $_ -ne 100 }).Count -eq 0) "$Case`: a window over half of the dock, and every text has a patch ($(Format-Patches $patches))"
-        $now = Read-Text $Clock $Tone
-        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        if ($there) {
+            $now = Read-Text $Clock $Tone
+            Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock, beside the window on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        }
         $gone = [Diagnostics.Stopwatch]::StartNew()
         $window | Stop-Process -Force
         while (@(Get-Patches | Where-Object { $_ -gt 0 }).Count -ne 1 -and $gone.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 40 }
@@ -338,9 +526,11 @@ function Test-HalfWindow([string]$Case, [string]$Colour, [string]$Ink, [string]$
         Start-Sleep -Milliseconds 500
         Save-Band "$Case-b-window-gone"
         $patches = Get-Patches
-        Assert ($ms -lt 1000 -and $patches[$patches.Count - 1] -eq 100) "$Case`: the window closes and the clock alone, on the name, has one, after $ms ms ($(Format-Patches $patches))"
-        $now = Read-Text $Clock $Before
-        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock then: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        Assert ($ms -lt 1000 -and @($patches | Where-Object { $_ -gt 0 }).Count -eq 1 -and (Get-PatchAt $patches $Clock) -eq 100) "$Case`: the window closes and the clock alone, on the name, has one, after $ms ms ($(Format-Patches $patches))"
+        if ($there) {
+            $now = Read-Text $Clock $Before
+            Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock then: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        }
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     } finally {
@@ -362,39 +552,48 @@ function Test-PageTurns([string]$Case, [string]$Colour, [string]$Ink, [string]$T
         Save-Band "$Case-a-before"
         $glass = Get-DockGlassRect
         $look = Get-LoggedLook
-        $film = New-Object Drawing.Bitmap 420, (24 * 70)
-        $g = [Drawing.Graphics]::FromImage($film)
-        $grounds = @(); $times = @(); $bars = @()
+        # The clock and the bar beside it, 0 the last one before the key. They
+        # are only taken here and read afterwards, so that they come close
+        # together: the page has turned 50 ms after the key.
+        $left = $Clock.Right - 400; $top = $glass.Top + 2; $last = 40
+        $frames = @(Get-ScreenBitmap $left $top 420 70); $times = @(0)
         $clockwork = [Diagnostics.Stopwatch]::StartNew()
         [KaleoCi.DesktopIcons]::PressPageDown()
-        foreach ($n in 0..23) {
-            $frame = Get-ScreenBitmap ($Clock.Right - 400) ($glass.Top + 2) 420 70
+        foreach ($n in 1..$last) {
             $times += $clockwork.ElapsedMilliseconds
-            $g.DrawImage($frame, 0, $n * 70)
-            $frame.Dispose()
-            $grounds += (Read-Text $Clock $Tone).Ground
-            $margin = Get-ScreenBitmap ($glass.Left + 30) ($glass.Top + 3) ($glass.Right - $glass.Left - 60) 5
+            $frames += Get-ScreenBitmap $left $top 420 70
+            Start-Sleep -Milliseconds 25
+        }
+        $film = New-Object Drawing.Bitmap 420, (($last + 1) * 70)
+        $g = [Drawing.Graphics]::FromImage($film)
+        $grounds = @(); $bars = @()
+        foreach ($n in 0..$last) {
+            $g.DrawImage($frames[$n], 0, ($n * 70))
+            $grounds += (Read-Text $Clock $Tone $frames[$n] $left $top).Ground
+            $margin = $frames[$n].Clone((New-Object Drawing.Rectangle 0, 1, 400, 5), $frames[$n].PixelFormat)
             $bars += [KaleoCi.DesktopIcons]::Middle($margin)
-            $margin.Dispose()
-            Start-Sleep -Milliseconds 60
+            $margin.Dispose(); $frames[$n].Dispose()
         }
         $g.Dispose()
         $film.Save((Join-Path $OutDir "$Case-b-film.png"), [Drawing.Imaging.ImageFormat]::Png)
         $film.Dispose()
         Start-Sleep -Milliseconds 800
         Save-Band "$Case-c-after"
-        $turned = [KaleoCi.DesktopIcons]::Between($bars[0], $bars[23])
+        $turned = [KaleoCi.DesktopIcons]::Between($bars[0], $bars[$last])
         if ($turned -lt 1.5) {
             Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, the page did not turn ($([math]::Round($turned, 2)) to 1)"
             return
         }
-        $match = 0..23 | Where-Object { [KaleoCi.DesktopIcons]::Between($grounds[$_], $bars[$_]) -gt 1.3 }
-        $late = if ($match) { $times[@($match)[-1]] } else { 0 }
-        Assert ([KaleoCi.DesktopIcons]::Between($grounds[23], $bars[23]) -le 1.3) "$Case`: the patch behind the clock has the bar's colour again ($([math]::Round([KaleoCi.DesktopIcons]::Between($grounds[23], $bars[23]), 2)) to 1, 1.3 at most), $late ms after the key"
+        $page = 1..$last | Where-Object { [KaleoCi.DesktopIcons]::Between($bars[$_], $bars[0]) -gt 1.3 } | Select-Object -First 1
+        $match = 0..$last | Where-Object { [KaleoCi.DesktopIcons]::Between($grounds[$_], $bars[$_]) -gt 1.3 }
+        # The first picture in which it is right again.
+        $late = if ($match) { $times[[math]::Min($last, @($match)[-1] + 1)] } else { $times[$page] }
+        Write-Host "  the bar has the new page $($times[$page]) ms after the key and the patch its colour after $late ms: $($late - $times[$page]) ms apart"
+        Assert ([KaleoCi.DesktopIcons]::Between($grounds[$last], $bars[$last]) -le 1.3) "$Case`: the patch behind the clock has the bar's colour again ($([math]::Round([KaleoCi.DesktopIcons]::Between($grounds[$last], $bars[$last]), 2)) to 1, 1.3 at most), $($late - $times[$page]) ms after the page has turned"
         # From one colour to the next and never back: a flicker goes back.
-        $way = [math]::Sign($grounds[23] - $grounds[0])
-        $back = 1..23 | Where-Object { ($grounds[$_ - 1] - $grounds[$_]) * $way -gt 0.01 }
-        Assert (-not $back) "$Case`: in one move, without a step back in 24 pictures"
+        $way = [math]::Sign($grounds[$last] - $grounds[0])
+        $back = 1..$last | Where-Object { ($grounds[$_ - 1] - $grounds[$_]) * $way -gt 0.01 }
+        Assert (-not $back) "$Case`: in one move, without a step back in $last pictures"
         $after = Get-LoggedLook
         Assert ($after.Tone -eq $look.Tone -and $after.Guard -eq $look.Guard) "$Case`: the dock's own glass and tone stay as they are ($($after.Tone), guard '$($after.Guard)')"
         $now = Read-Text $Clock $Tone
@@ -435,10 +634,10 @@ function Get-Clock {
 function Get-Middle($Rect) { return [int](($Rect.Left + $Rect.Right) / 2), [int](($Rect.Top + $Rect.Bottom) / 2) }
 
 # The clock alone has a patch, or none has one.
-function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true) {
+function Test-ClockAlone([string]$What, $Patches, [bool]$Has = $true, $Clock = $script:clockAt) {
     $Patches = @($Patches)
     $there = @($Patches | Where-Object { $_ -gt 0 })
-    if ($Has) { Assert ($there.Count -eq 1 -and $Patches[-1] -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches))" }
+    if ($Has) { Assert ($there.Count -eq 1 -and (Get-PatchAt $Patches $Clock) -eq 100) "$What`: the clock alone has a patch ($(Format-Patches $Patches))" }
     else { Assert ($there.Count -eq 0) "$What`: none stays behind ($(Format-Patches $Patches))" }
 }
 
@@ -472,17 +671,17 @@ function Test-HalfWallpaper([string]$Case, [string]$Left, [string]$Right) {
             else { Write-NotJudged "$seen, under 4.5: KD Tester gives it a number, docs/tester/text-on-background.md" }
         }
         Hide-DockHere
-        Set-Icons $x $y
+        # A blue that stands out on both halves.
+        Set-Icons $x $y -Ink 0xD7781E
         Save-Band "$Case-b-name"
-        $was = Read-Text $clock $tone "$Case-b-name"
+        $there = @($halves.Keys | Where-Object { Test-NameThere "$Case, the $_ half" $halves[$_] })
         Show-DockHere
         Save-Band "$Case-c-dock"
-        Test-ClockAlone $Case (Get-Patches)
-        foreach ($half in $halves.Keys) {
+        Test-ClockAlone $Case (Get-Patches) $true $clock
+        foreach ($half in $there) {
             $now = Read-Text $halves[$half] $tone
             Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, $tone, the $half half of the clock on a name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
         }
-        if ($was.Behind -lt 3) { Write-NotJudged "$Case`: KD-479, lane 2, the next run of this job: the check itself, no halves and no name were strong there ($($was.Behind) to 1)" }
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     }
@@ -496,6 +695,7 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         Hide-DockHere
         $x, $y = Get-Middle $script:clockAt
         Set-Icons $x $y
+        [void](Test-NameThere "$Case, before" $script:clockAt)
         Show-DockHere
         Test-ClockAlone "$Case, before" (Get-Patches)
         Save-Band "$Case-a-before"
@@ -506,10 +706,13 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         while ((Get-LoggedLook).Tone -ne $Tone -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
         $ms = $clockwork.ElapsedMilliseconds
         Start-Sleep -Milliseconds 1500
+        # The name in what stands out on the new one.
+        [void][KaleoCi.DesktopIcons]::Ink($(if ($Tone -eq 'Light') { 0x181410 } else { 0xFFF4EE }))
+        Start-Sleep -Milliseconds 300
         Save-Band "$Case-b-after"
         Assert ((Get-LoggedLook).Tone -eq $Tone) "$Case`: the dock is $Tone on the new one, after $ms ms"
-        Test-ClockAlone "$Case, after" (Get-Patches)
         $clock = Get-Clock
+        Test-ClockAlone "$Case, after" (Get-Patches) $true $clock
         $now = Read-Text $clock $Tone
         Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
         $glass = Get-DockGlassRect
@@ -517,6 +720,8 @@ function Test-OtherWallpaper([string]$Case, [string]$Tone, [scriptblock]$Change)
         $apart = [KaleoCi.DesktopIcons]::Between($now.Ground, [KaleoCi.DesktopIcons]::Middle($margin))
         $margin.Dispose()
         Assert ($apart -le 1.3) "$Case`: the patch has the colour of the bar above it ($([math]::Round($apart, 2)) to 1, 1.3 at most)"
+        Hide-DockHere
+        [void](Test-NameThere "$Case, after" $clock)
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     }
@@ -536,9 +741,9 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         Start-Sleep -Milliseconds 700
     }
     try {
-        $count = [KaleoCi.DesktopIcons]::Count()
+        $count = [KaleoCi.DesktopView]::Count()
         Set-Content -Path $file -Value 'A file for the dock check.'
-        Wait-Until -TimeoutMs 10000 -What 'its icon on the desktop' -Condition { [KaleoCi.DesktopIcons]::Count() -gt $count } | Out-Null
+        Wait-Until -TimeoutMs 10000 -What 'its icon on the desktop' -Condition { [KaleoCi.DesktopView]::Count() -gt $count } | Out-Null
         Hide-DockHere
         Set-Icons
         Show-DockHere
@@ -546,12 +751,18 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         $clock = Get-Clock
         $x, $y = Get-Middle $clock
         $bare = Read-Text $clock $Tone
-        Set-Icons $x $y
+        $name = Split-Path $file -Leaf
+        Set-Icons $x $y -Name $name
         $ms = & $wait $true
         Save-Band "$Case-a-moved-there"
-        Test-ClockAlone "$Case, moved under the clock, $ms ms after it stood there" (Get-Patches)
+        Test-ClockAlone "$Case, moved under the clock by a program, $ms ms after it stood there (KD-509)" (Get-Patches) $true $clock
+        # Whether or not that was noticed, it is by the time the dock comes.
+        Hide-DockHere
+        $there = Test-NameThere "$Case, moved there" $clock
+        Show-DockHere
+        Test-ClockAlone "$Case, moved there, the dock away and back" (Get-Patches) $true $clock
         $now = Read-Text $clock $Tone
-        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, moved there: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+        if ($there) { Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, moved there: $($now.Text) to 1, $($now.Behind) to 1 behind it" }
         Set-Icons
         $ms = & $wait $false
         Save-Band "$Case-b-moved-away"
@@ -559,18 +770,19 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         $now = Read-Text $clock $Tone
         $apart = [KaleoCi.DesktopIcons]::Between($now.Ground, $bare.Ground)
         Assert ($apart -le 1.02) "$Case, moved away: the clock's ground is as before ($([math]::Round($apart, 3)) to 1 apart, 1.02 at most)"
-        Set-Icons $x $y
+        Hide-DockHere
+        Set-Icons $x $y -Name $name
+        Show-DockHere
         [void](& $wait $true)
         Rename-Item -LiteralPath $file -NewName (Split-Path $new -Leaf)
         Start-Sleep -Seconds 3
         Save-Band "$Case-c-renamed"
-        Test-ClockAlone "$Case, renamed" (Get-Patches)
+        Test-ClockAlone "$Case, renamed" (Get-Patches) $true $clock
         $now = Read-Text $clock $Tone
         Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case, renamed: $($now.Text) to 1, $($now.Behind) to 1 behind it"
         Hide-DockHere
         Save-Band "$Case-d-renamed-name"
-        $was = Read-Text $clock $Tone "$Case-d-renamed-name"
-        if ($was.Behind -lt 3) { Write-NotJudged "$Case, renamed: KD-479, lane 2, the next run of this job: the check itself, the new name was not strong there ($($was.Behind) to 1)" }
+        [void](Test-NameThere "$Case, renamed" $clock)
         Show-DockHere
         Remove-Item -LiteralPath $new
         $ms = & $wait $false
@@ -580,6 +792,50 @@ function Test-IconChanges([string]$Case, [string]$Tone) {
         Assert $false "$Case`: $($_.Exception.Message)"
     } finally {
         foreach ($one in $file, $new) { if (Test-Path -LiteralPath $one) { Remove-Item -LiteralPath $one -Force -ErrorAction SilentlyContinue } }
+    }
+}
+
+# KD-509: an icon dragged there with the mouse, as a person moves one, while
+# the dock stays on the desktop (Hide on In the way). It is held by the upper
+# part of its picture, which is over the dock.
+function Test-IconDragged([string]$Case, [string]$Tone) {
+    Write-Host "== $Case"
+    try {
+        Set-Icons
+        Start-Sleep -Seconds 1
+        $clock = Get-Clock
+        $x, $y = Get-Middle $clock
+        $up = [int](260 * (Get-ScaleHere))
+        Set-Icons $x ($y - $up)
+        $from = [KaleoCi.DesktopView]::Where($script:iconName)
+        $corner = [KaleoCi.DesktopIcons]::Corner()
+        $handX = $from.X + $corner.X + [int](24 * (Get-ScaleHere)); $handY = $from.Y + $corner.Y + [int](8 * (Get-ScaleHere))
+        Test-ClockAlone "$Case, the icon high over the dock" (Get-Patches) $false $clock
+        Send-PointerTo $handX $handY
+        Start-Sleep -Milliseconds 200
+        [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # LEFTDOWN
+        try {
+            foreach ($step in 1..20) { Start-Sleep -Milliseconds 25; Send-PointerTo $handX ($handY + [int]($up * $step / 20)) }
+            Start-Sleep -Milliseconds 200
+        } finally { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) } # LEFTUP
+        $clockwork = [Diagnostics.Stopwatch]::StartNew()
+        while ((Get-PatchAt (Get-Patches) $clock) -ne 100 -and $clockwork.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 50 }
+        $ms = $clockwork.ElapsedMilliseconds
+        $is = [KaleoCi.DesktopView]::Where($script:iconName)
+        # It is selected as it lies there; a click beside it takes that away.
+        Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) 300
+        Start-Sleep -Milliseconds 900
+        Save-Band "$Case-dropped"
+        if ([math]::Abs($is.X - $from.X) -gt 4 -or [math]::Abs($is.Y - $from.Y - $up) -gt 4) {
+            Write-NotJudged "$Case`: KD-509, lane 2, the next run of this job: the check itself, the drag did not put the icon there (from $($from.X),$($from.Y) to $($is.X),$($is.Y), $up down wanted)"
+            return
+        }
+        Test-ClockAlone "$Case, dropped under the clock, $ms ms after the button was let go" (Get-Patches) $true $clock
+        Assert ($ms -le 1000) "$Case`: within a second ($ms ms)"
+        $now = Read-Text $clock $Tone
+        Assert ($now.Text -ge 4.5 -and $now.Behind -le 1.3) "$Case`: the clock on the name: $($now.Text) to 1, $($now.Behind) to 1 behind it"
+    } catch {
+        Assert $false "$Case`: $($_.Exception.Message)"
     }
 }
 
@@ -657,9 +913,11 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
             Hide-DockHere
             # Between the clock's tile and the rim, where only the bar is.
             $low = [pscustomobject]@{ Left = $script:clockAt.Left; Top = $script:clockAt.Bottom + [int](2 * $scale); Width = $script:clockAt.Right - $script:clockAt.Left; Height = 0 }
+            $there = $true
             if ($name -eq 'a-no-name') { Set-Icons }
-            elseif ($name -eq 'b-name') { Set-Icons $x $y }
-            else { Set-Icons $x ($y + [int](($script:clockAt.Bottom - $script:clockAt.Top) * 0.35)) }
+            elseif ($name -eq 'b-name') { Set-Icons $x $y; $there = Test-NameThere $when $script:clockAt 'KD-484' }
+            # The second line, 15 under the first, in the middle of that.
+            else { Set-Icons $x ($script:clockAt.Bottom + [int](5 * $scale) - [int](15 * $scale)) }
             $under = Get-ScreenBitmap $low.Left $low.Top $low.Width ([int](7 * $scale))
             $was = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
             $under.Dispose()
@@ -670,19 +928,19 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
             # Start, search, ..., the clock.
             $tiles = @(Get-Tiles)
             $said = Format-Patches $tiles
-            $there = @($tiles | Where-Object { $_ -ge 0 })
+            $tiled = @($tiles | Where-Object { $_ -ge 0 })
             if ($tiles.Count -lt 3) {
                 Assert ($Wanted -in 'none', 'any' -and $name -eq 'a-no-name') "$when`: the core says what stands behind each text ($said)"
             } elseif ($Wanted -eq 'none') {
-                Assert ($there.Count -eq 0) "$when`: every text reads on the bare glass and none has a tile ($said)"
+                Assert ($tiled.Count -eq 0) "$when`: every text reads on the bare glass and none has a tile ($said)"
             } else {
                 Assert ($tiles[0] -eq -1) "$when`: Start has none ($said)"
-                if ($Wanted -eq 'all') { Assert ($there.Count -eq $tiles.Count - 1) "$when`: all others have one ($said)" }
+                if ($Wanted -eq 'all') { Assert ($tiled.Count -eq $tiles.Count - 1) "$when`: all others have one ($said)" }
                 if ($Wanted -eq 'half') { Assert ($tiles[1] -eq -1) "$when`: search reads there and has none ($said)" }
-                if ($Wanted -ne 'any') { Assert ($tiles[$tiles.Count - 1] -ge 0) "$when`: the clock has one ($said)" }
-                if ($there.Count) { Assert (@($there | Select-Object -Unique).Count -eq 1 -and $there[0] -le 60) "$when`: they are one look and none a thick one, 60 percent denser at most ($said)" }
+                if ($Wanted -ne 'any') { Assert ((Get-PatchAt $tiles $script:clockAt) -ge 0) "$when`: the clock has one ($said)" }
+                if ($tiled.Count) { Assert (@($tiled | Select-Object -Unique).Count -eq 1 -and $tiled[0] -le 60) "$when`: they are one look and none a thick one, 60 percent denser at most ($said)" }
             }
-            $last = if ($tiles.Count) { @(Get-Patches)[-1] } else { 0 }
+            $last = Get-PatchAt (Get-Patches) $script:clockAt
             if ($name -eq 'a-no-name') { Assert ($last -eq 0) "$when`: nothing is covered where nothing lies ($last percent)" }
             else { Assert ($last -eq 100) "$when`: the name behind the clock is covered ($last percent)" }
             foreach ($sign in @(
@@ -702,12 +960,12 @@ function Test-PickedTone([string]$Case, [string]$Tone, [string]$Wanted = 'all', 
             }
             $now = Read-Text (Get-Clock) $Tone
             Assert ($now.Text -ge 4.5) "$when, $Tone, the clock: $($now.Text) to 1 (4.5 or more)"
-            if ($name -ne 'a-no-name') { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
+            if ($name -ne 'a-no-name' -and $there) { Assert ($now.Behind -le 1.3) "$when, $Tone, the name behind the clock: $($now.Behind) to 1 (1.3 at most)" }
             if ($name -eq 'c-name-low') {
                 $under = Get-ScreenBitmap $low.Left $low.Top $low.Width $low.Height
                 $rest = [math]::Round([KaleoCi.DesktopIcons]::Rows($under, [int](2 * $scale)), 2)
                 $under.Dispose()
-                if ($was -lt 3) { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, no line of the name was strong under the clock before the dock came ($was to 1)" }
+                if ($was -lt 3 -or $script:iconAt -ne 'there') { Write-NotJudged "$when`: KD-484, lane 2, the next run of this job: the check itself, no line of the name was strong under the clock before the dock came ($was to 1; the icon stands $($script:iconAt))" }
                 else { Assert ($rest -le 1.3) "$when, $Tone, the name's second line in the bar under the clock: $rest to 1, $was before the dock came (1.3 at most)" }
             }
         }
@@ -725,7 +983,7 @@ function Test-OtherSize([string]$Case, [string]$Tone, [string]$Size) {
         if ($null -eq $playing) { $playing = Get-NamedRect '^More widgets' }
         if ($null -eq $playing) { throw 'no widget was found in the dock' }
         $x, $y = Get-Middle $script:clockAt
-        Test-IconBehind $Case $Tone $x $y 'last' $script:clockAt 4.5 100 $playing
+        Test-IconBehind $Case $Tone $x $y 'clock' $script:clockAt 4.5 100 $playing
     } catch {
         Assert $false "$Case`: $($_.Exception.Message)"
     }
@@ -749,10 +1007,10 @@ function Test-Patches([string]$Name, [string]$Tone) {
     }
     $middle = { param($rect) [int](($rect.Left + $rect.Right) / 2); [int](($rect.Top + $rect.Bottom) / 2) }
     $x, $y = & $middle $clock
-    Test-IconBehind "patch-$Name-clock" $Tone $x $y 'last' $clock 4.5 100 $playing
-    Test-IconBehind "patch-$Name-picture" $Tone $x $y 'last' $clock 4.5 $(if ($Tone -eq 'Dark') { 60 } else { 0 }) $playing -Picture
+    Test-IconBehind "patch-$Name-clock" $Tone $x $y 'clock' $clock 4.5 100 $playing
+    Test-IconBehind "patch-$Name-picture" $Tone $x $y 'clock' $clock 4.5 $(if ($Tone -eq 'Dark') { 60 } else { 0 }) $playing -Picture
     $x, $y = & $middle $search
-    Test-IconBehind "patch-$Name-search" $Tone $x $y 'second' $search 3 100 $playing
+    Test-IconBehind "patch-$Name-search" $Tone $x $y 'search' $search 3 100 $playing
     # The apps begin right of the search button; the name is 76 DIP at most.
     Test-IconBehind "patch-$Name-apps" $Tone ($x + [int](90 * (Get-ScaleHere))) $y 'none' $null 0 100 $playing
     Test-HalfWindow "patch-$Name-half" $paper $ink $Tone $Tone $clock
