@@ -32,6 +32,9 @@
   content: "";
   position: absolute;
   inset: -1px 1px;
+  /* Its rim and its softness go with the dock's size, or at S it is mostly
+     rim (Apps.css). */
+  zoom: var(--app-k, 1);
   border-radius: 16px;
   background: linear-gradient(
     90deg,
