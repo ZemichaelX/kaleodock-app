@@ -344,7 +344,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
   const editing = useEditing();
   // An icon slid under a pointer that stands still: it is on that one now.
   const slidUnder = (x: number, y: number) => {
-    if (editing) return;
+    if (editing || !preview.slides()) return;
     const found = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
     const button = found?.closest("button.app");
     const key = button?.closest<HTMLElement>("[data-slot]")?.dataset.slot;
@@ -683,7 +683,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         onPointerLeave={(event) => {
           drag.onPointerLeave(event);
           magnify.onPointerLeave();
-          preview.dismiss();
+          preview.away();
         }}
         onPointerDown={(event) => {
           delete event.currentTarget.dataset.keys;

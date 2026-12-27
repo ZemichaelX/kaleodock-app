@@ -51,9 +51,17 @@ export interface PreviewTrigger {
   enterSearch: (slot: Element) => void;
   /** The pointer arrived on "More apps": its tooltip after a rest. */
   enterMore: (slot: Element) => void;
+  /**
+   * Whether an icon that slid under the still pointer may tell of itself:
+   * not after a press or whatever it opened, until the pointer arrives
+   * somewhere by itself.
+   */
+  slides: () => boolean;
   /** The pointer left `slot` (the core waits a moment before closing previews). */
   leave: (slot: Element) => void;
-  /** A menu, a drag, or the pointer off the dock: no previews or tooltip now. */
+  /** The pointer left the apps: no previews or tooltip now. */
+  away: () => void;
+  /** A menu or a drag: the same. */
   dismiss: () => void;
   /** A press on the dock: the tooltip goes. Previews are the click's to decide. */
   pressed: () => void;
@@ -84,6 +92,8 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
   const tipAsked = useRef(false);
   /** The slot the pointer is on. */
   const over = useRef<Element | null>(null);
+  /** A press or a menu came since the pointer arrived there. */
+  const used = useRef(false);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -103,6 +113,7 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     const arrives = (slot: Element) => {
       const news = over.current !== slot;
       over.current = slot;
+      used.current = false;
       return news;
     };
     const cancel = () => {
@@ -130,6 +141,7 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     // none show. Never sent for a click itself (see `clicked`).
     const dismiss = () => {
       over.current = null;
+      used.current = true;
       cancel();
       hideTip();
       open.current = false;
@@ -183,12 +195,19 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         hideTip();
         void core.hidePreview();
       },
+      slides: () => !used.current,
+      away: () => {
+        dismiss();
+        used.current = false;
+      },
       dismiss,
       pressed: () => {
+        used.current = true;
         cancel();
         hideTip();
       },
       clicked: (app, slot) => {
+        used.current = true;
         cancel();
         hideTip();
         open.current = false;
