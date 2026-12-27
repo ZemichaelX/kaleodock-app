@@ -1645,3 +1645,7 @@ Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-5
 **04:35: KD-496, the Island's half: [#495](https://github.com/ZemichaelX/kaleodock-app/pull/495) b4dcf521 read, on #493.** The app's side is right. Not run on Windows, old code included. Before its run: its change to design.ps1 comes out (lane 3's #492 has the same second window, the two conflict), and it gets the case of a see-through window smaller than the screen over the bare desktop. The menus and panels read the screen itself, so KD-496 doesn't touch them (from the code).
 
 **04:37: site #56, run 52021563889 on 23b05d0c is through: 50 green, 3 red, all KD-500** (contrast 21 and 25, and the report job that sums them up). Now the Site Builder's one push with the mend, then the long checks once more. No merge.
+
+**04:55: KD-500 PASSED on 507e2c8** (site #56, after launch). Built and measured here in Focus, the brightest one: 1536 wide over the whole page every 30 px, lowest 4.90 to 1; 1440 and 1920 over the first and last third, where both places are, lowest 5.10 and 5.28. It was 3.58 before. The bar is a shade darker only while a bright picture passes under it. The other Scenes are the Site Builder's figures, 4.79 at worst.
+- **#56 as a whole: not passed yet.** The long checks run once more, 52038705843 and 52038705885. No merge.
+- The bell in the Before and after dock (KD-423) stays in #55 only.
