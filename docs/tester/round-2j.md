@@ -3237,3 +3237,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - KD-469 (S3, #474): with an overlay up, a hidden dock can't be brought out over a window as big as the screen that isn't maximised.
 - KD-474 (S3, #481): a song that starts under a message loses its four seconds in the Island. KD-450 (S3, #468): Focus' timer can't be ended.
 - S4: KD-454 (#473), KD-243 (#475), KD-458 (#535). A wish: KD-464, the bar's corners (#465).
+
+**01:33: License green on the morning build** (161356138763, log read by me): 85 cases, none red, none NOT JUDGED. So KD-584, Start with Windows, is right on test Windows in the build to sell; a real sign-in stays open (line 123).
