@@ -2970,8 +2970,20 @@ function Test-FirstInk {
                     $deep = $film.Height
                     $glass = Get-DockGlassRect
                     $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-                    $clock = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match '^\d{1,2}:\d{2}\b' } | Select-Object -First 1
-                    if (-not $clock) { throw 'the dock has no clock' }
+                    # Windows can be told of the clock later than it is drawn; the
+                    # film above is cut already, so waiting hides nothing.
+                    $told = [Diagnostics.Stopwatch]::StartNew()
+                    $clock = $null
+                    $late = $false
+                    while (-not $clock -and $told.ElapsedMilliseconds -lt 5000) {
+                        $clock = [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match '^\d{1,2}:\d{2}\b' } | Select-Object -First 1
+                        if (-not $clock) {
+                            if (-not $late) { $late = $true; Save-Picture "$name-no-clock-yet" }
+                            Start-Sleep -Milliseconds 100
+                        }
+                    }
+                    if (-not $clock) { throw 'the dock tells Windows of no clock 7 s after its start; the picture no-clock-yet shows if it was drawn' }
+                    if ($late) { Write-Host "    to look at: Windows was told of the clock only $($told.ElapsedMilliseconds) ms after the dock was at rest; the picture no-clock-yet shows if it was drawn" }
                     $r = $clock.Current.BoundingRectangle
                     $letters = @{ Left = [int]($r.Left / 2); Right = [int](($r.Left + $r.Width / 2) / 2); Top = [int](($r.Top + $r.Height / 4 - $top) / 2); Bottom = [int](($r.Bottom - $r.Height / 4 - $top) / 2) }
                     $icons = @{ Left = [int](($glass.Left + 14 * $script:scale) / 2); Right = [int](($glass.Left + 330 * $script:scale) / 2); Top = $letters.Top; Bottom = $letters.Bottom }
