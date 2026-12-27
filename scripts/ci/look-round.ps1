@@ -5925,6 +5925,82 @@ function Test-WordPlaces {
         }
     }
 }
+# KD-569: a toast that stands while the wallpaper turns from dark to light and
+# the other way round. Three seconds after it the toast has the desk's tone
+# and reads; what it showed on the way there is printed.
+function Test-ToastTurns($Toast, $Gone) {
+    foreach ($to in 'light', 'dark') {
+        $name = "rest-texts-auto-toast-turns-$to"
+        try {
+            [KaleoCi.Walls]::Set($script:own[$(if ($to -eq 'light') { 'dark' } else { 'light' })], 4)
+            foreach ($hwnd in $script:windows) { if (-not [KaleoCi.Native]::IsIconic($hwnd)) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) } }
+            Send-PointerAside
+            Start-Sleep -Seconds 5
+            & $Toast.Open
+            Wait-Until -TimeoutMs 10000 -What $Toast.Title -Condition { -not (& $Gone $Toast.Title) } | Out-Null
+            Start-Sleep -Milliseconds 700
+            $faces = @(Get-Faces $Toast.Title)
+            if (-not $faces.Count) { throw 'the toast tells Windows of no text' }
+            [KaleoCi.Walls]::Set($script:own.$to, 4)
+            $since = [Diagnostics.Stopwatch]::StartNew()
+            $at = @()
+            foreach ($ms in 200, 600, 1000, 1500, 3000) {
+                if ($since.ElapsedMilliseconds -lt $ms) { Start-Sleep -Milliseconds ($ms - $since.ElapsedMilliseconds) }
+                if (& $Gone $Toast.Title) { break }
+                $at += [pscustomobject]@{ Name = "$name-$ms"; Ms = $since.ElapsedMilliseconds }
+                Save-Picture "$name-$ms"
+            }
+            Wait-Until -TimeoutMs 20000 -What 'the toast gone' -Condition { & $Gone $Toast.Title } | Out-Null
+            Start-Sleep -Milliseconds 700
+            Save-Picture "$name-without"
+            if (-not $at.Count -or $at[-1].Name -ne "$name-3000") { throw "the toast had gone before 3 s, the last picture is $(if ($at.Count) { "$($at[-1].Ms) ms" } else { 'none' })" }
+            $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+            $inks = foreach ($one in $at) { $whole = Get-Whole $one.Name; $most = $faces | ForEach-Object { Get-InkOf $whole $wide $_ } | Group-Object | Sort-Object Count -Descending | Select-Object -First 1; "$($one.Ms) ms: $($most.Name)" }
+            Write-Host "  TURNS ${name}: the toast's ink after the new wallpaper: $($inks -join ', ')"
+            foreach ($one in $at | Select-Object -SkipLast 1) { Write-Faces $one.Name $faces $one.Name "$name-without" -NoVerdict }
+            Write-Faces "$name-3000" $faces "$name-3000" "$name-without"
+            Write-DeskTone "$name-3000" $faces $to
+        } catch { Write-NotJudged "${name}: $_ (KD-569)" }
+    }
+}
+# Settings, minimised and opened again from the dock's menu: in front, where it
+# was, and it reads.
+function Test-SettingsAgain($Settings, $Gone) {
+    foreach ($wall in 'light', 'dark') {
+        $name = "rest-texts-auto-$wall-wallpaper-settings"
+        try {
+            [KaleoCi.Walls]::Set($script:own.$wall, 4)
+            Send-PointerAside
+            Start-Sleep -Seconds 4
+            & $Settings.Open
+            Wait-Until -TimeoutMs 10000 -What $Settings.Title -Condition { -not (& $Gone $Settings.Title) } | Out-Null
+            Start-Sleep -Seconds 1
+            $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)
+            $was = Get-WindowRect $hwnd
+            [void][KaleoCi.Native]::ShowWindow($hwnd, 6)
+            Start-Sleep -Seconds 2
+            $down = [KaleoCi.Native]::IsIconic($hwnd)
+            Save-Picture "$name-minimised"
+            & $Settings.Open
+            Wait-Until -TimeoutMs 10000 -What 'Settings up again' -Condition { -not (& $Gone $Settings.Title) -and -not [KaleoCi.Native]::IsIconic([KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)) } | Out-Null
+            Send-PointerAside
+            Start-Sleep -Milliseconds 1500
+            $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Settings.Title)
+            $is = Get-WindowRect $hwnd
+            $front = [KaleoCi.Native]::GetForegroundWindow() -eq $hwnd
+            $faces = @(Get-Faces $Settings.Title)
+            Save-Picture "$name-again"
+            & $Settings.Shut
+            Wait-Until -TimeoutMs 15000 -What 'Settings gone' -Condition { & $Gone $Settings.Title } | Out-Null
+            Start-Sleep -Milliseconds 700
+            Save-Picture "$name-again-without"
+            $same = "$($was.Left),$($was.Top),$($was.Right),$($was.Bottom)" -eq "$($is.Left),$($is.Top),$($is.Right),$($is.Bottom)"
+            $line = "SETTINGS AGAIN ${name}: $(if ($down) { 'minimised' } else { 'NOT minimised' }), then $(if ($front) { 'in front' } else { 'NOT in front' }), $(if ($same) { 'where it was' } else { "at $($is.Left),$($is.Top) and not at $($was.Left),$($was.Top)" })"
+            if ($down -and $front -and $same) { Write-Host "  $line" } else { Write-Wrong $line }
+            Write-Faces "$name-again" $faces "$name-again" "$name-again-without"
+        } catch { Write-NotJudged "${name}, opened again: $_"; & $Settings.Shut }
+    }
+}
 # What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
 # the license window, against the same place without them.
 function Test-RestTexts([string]$Tones = 'auto,dark,light') {
@@ -6030,6 +6106,10 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                 }
                 Close-Words
             }
+            if ($tone -eq 'auto') {
+                Test-ToastTurns ($opens | Where-Object Kind -eq 'toast') $gone
+                Test-SettingsAgain ($opens | Where-Object Kind -eq 'settings') $gone
+            }
         } catch { Write-NotJudged "${script:state}: $_" }
         finally {
             [KaleoCi.LookDesk]::Key(0x12, $true)
@@ -6040,7 +6120,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at, and $settled more pages of Settings."
+    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at, and $settled more pages of Settings. Beside them a toast that stands while the wallpaper changes, both ways, and Settings minimised and opened again."
 }
 # KD-548: words on the Scene's own colour, picked ones in Settings and the
 # picked card of Alt+Tab, in every Scene. With the installed app, not the
