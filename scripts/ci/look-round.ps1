@@ -7169,12 +7169,22 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
         $all = foreach ($one in $script:collect) {
             if ($one.Of -notmatch '^(.*)-at-(\d), (\w+)$') { continue }
             $page, $at, $kind = $Matches[1], [int]$Matches[2], $Matches[3]
-            [pscustomobject]@{ Key = "$page|$kind|$($one.Read.Name -replace '\d', '#')|$($one.Read.Top)"; At = $at; Page = $page; Kind = $kind; Read = $one.Read }
+            [pscustomobject]@{ Key = "$page|$kind|$($one.Read.Name -replace '\d', '#')"; At = $at; Page = $page; Kind = $kind; Read = $one.Read }
         }
-        # Two of a name in one row, a calendar's letters: by their turn.
+        # More of a name, a calendar's days and letters: by their row and their
+        # turn in it. A row is told by the step down to it, as a quarter of a
+        # pixel can move its top by one.
         $all = foreach ($same in $all | Group-Object Key, At) {
-            $turn = 0
-            foreach ($one in $same.Group | Sort-Object { $_.Read.Left }) { $one.Key += "|$turn"; $turn++; $one }
+            $row = 0; $top = $null
+            $rows = foreach ($one in $same.Group | Sort-Object { $_.Read.Top }) {
+                if ($null -ne $top -and $one.Read.Top - $top -gt 3) { $row++ }
+                $top = $one.Read.Top
+                [pscustomobject]@{ Row = $row; One = $one }
+            }
+            foreach ($line in $rows | Group-Object Row) {
+                $turn = 0
+                foreach ($in in $line.Group | Sort-Object { $_.One.Read.Left }) { $in.One.Key += "|$($in.Row)|$turn"; $turn++; $in.One }
+            }
         }
         # Not $Named for the limit: PowerShell knows no case, and this count put it to 0.
         $words = 0; $named = 0; $faint = 0; $few = 0
