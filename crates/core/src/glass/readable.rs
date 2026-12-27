@@ -1245,19 +1245,24 @@ impl Desk {
 
     /// Where the lines of `surface` are that read on the glass of `look`
     /// alone, in the full ink a surface with help has: they get no patch
-    /// (KD-484). In physical pixels on the screen.
+    /// (KD-484). As a thin letter comes out fainter on the screen than its ink
+    /// is, one reads there only with that much more ([`patch::fainter`]). In
+    /// physical pixels on the screen.
     #[must_use]
     pub fn read_alone(&self, surface: &Surface, look: TextLook) -> Vec<Rect> {
         let (Some(ground), Some(guard)) = (&self.ground, look.guard) else {
             return Vec::new();
         };
         let fill = guard_at(look.tone, guard);
+        let fainter = patch::fainter(ground.scale);
         let reads = |(nths, at): (Vec<usize>, Rect)| {
-            let line = Line {
-                texts: in_scene(self.scene, &nths),
-                on: ground.behind_line(at, false),
-            };
-            (at, line.reads(fill, look.tone, What::InFullInk))
+            let texts = in_scene(self.scene, &nths);
+            let on = ground.behind_line(at, false);
+            let reads = on.iter().zip(SPOTS).all(|(on, (_, needs))| {
+                let needs = needs * fainter;
+                reads_at(fill, look.tone, *on, &texts, What::InFullInk, needs)
+            });
+            (at, reads)
         };
         let (alone, helped): (Vec<_>, Vec<_>) = surface
             .lines(ground.scale)

@@ -165,6 +165,10 @@ pub struct PatchView {
     /// How far it reaches past the text, in physical pixels.
     pub up: i32,
     pub down: i32,
+    /// Its text stands on a tile, `denser` than the dock's own by so much, in
+    /// percent.
+    pub tile: bool,
+    pub denser: u8,
 }
 
 /// Something came behind one of the dock's texts, or went.
@@ -546,6 +550,8 @@ mod win {
                 colours: patch.colours.map(hex).to_vec(),
                 up: patch.up,
                 down: patch.down,
+                tile: patch.tile.is_some(),
+                denser: patch.tile.unwrap_or(0),
             }
         }
     }
@@ -780,6 +786,15 @@ mod win {
             .iter()
             .map(|patch| patch.as_ref().map_or(0, |patch| patch.strength))
             .collect();
+        // -1: that text has no tile.
+        let tiles: Vec<_> = patches
+            .patches
+            .iter()
+            .map(|patch| match patch {
+                Some(patch) if patch.tile => i16::from(patch.denser),
+                _ => -1,
+            })
+            .collect();
         let up = patches
             .patches
             .iter()
@@ -792,6 +807,7 @@ mod win {
             .filter(|patch| patch.down > 0);
         info!(
             ?strengths,
+            ?tiles,
             up = up.count(),
             down = down.count(),
             "glass: behind the dock's texts"

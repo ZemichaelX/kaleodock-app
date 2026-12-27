@@ -9,10 +9,13 @@
 //!   of it over the icon's name, and over its picture a share of it, only
 //!   where the text would be too faint without.
 //! - In a tone the user picked against the wallpaper Clear stays clear, and
-//!   a text can be too faint on the bare glass alone (KD-484). Then that one
+//!   a text can be too faint on the bare glass alone (KD-484), and on Auto
+//!   where a wallpaper is light and dark at once. Then that one
 //!   text has as much of glass/guard's colour behind it as it needs, and one
 //!   that reads has none ([`right_behind`], the same rule for the dock, the
-//!   widgets and the Island).
+//!   widgets and the Island). That one can be seen, so it isn't soft: it is
+//!   drawn as a tile, and all of the dock's have the strength of the one that
+//!   needs most, so that they stay one look.
 //!
 //! Boxes and a picture in, patches out; the page draws them
 //! (`src/dock/patches.ts`).
@@ -37,16 +40,30 @@ pub const OVER_PICTURE: u8 = 60;
 /// is soft, and thinner at its rim.
 const ON_PATCH: f64 = 6.0;
 /// A patch that reaches past its text ends this far from the bar's own edge,
-/// in DIP, and this far beyond the name it covers: its rim is soft.
-const RIM: f64 = 4.0;
+/// in DIP, just inside its line, and this far beyond the name it covers, as
+/// its rim is soft. The bar's shape cuts what goes past it.
+const RIM: f64 = 1.5;
 const SOFT: f64 = 3.0;
 /// How far it reaches at most towards the next text on a side dock, in DIP.
 const BETWEEN: f64 = 5.0;
 
 /// Thin strokes come out fainter on the screen than their ink is: so much
 /// more contrast a text or a sign has to have on bare glass, worked out, to
-/// have what it needs when it is measured there.
+/// have what it needs when it is measured there; and the fewer pixels a
+/// stroke has, the more. Measured with a DIP of the design at 1.25, 1, 0.97
+/// and 0.77 pixels.
 const FAINTER: f64 = 1.15;
+const THIN_BELOW: f64 = 1.1;
+const THINNER: f64 = 1.35;
+
+/// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
+/// display's scale, and in the dock its size as well.
+pub(super) fn fainter(drawn: f64) -> f64 {
+    FAINTER * (1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER)
+}
+
+/// How deep the M dock is, in DIP: the size its texts are designed at.
+const M_DEEP: f64 = 62.0;
 
 /// Beyond these percentiles of what a picture shows behind a text it is a
 /// speck.
@@ -79,11 +96,11 @@ impl Asks<'_> {
     /// Whether it reads on the glass `on`, in the full ink or in its own. A
     /// text that has a colour of its own under it and doesn't gain from more
     /// glass is left out.
-    fn reads(self, tone: Tone, on: [f64; 3], what: What) -> bool {
+    fn reads(self, tone: Tone, on: [f64; 3], what: What, fainter: f64) -> bool {
         match self {
-            Self::Sign => ink_on(tone, on) >= GLYPH_CONTRAST * FAINTER,
+            Self::Sign => ink_on(tone, on) >= GLYPH_CONTRAST * fainter,
             Self::Texts(texts) => {
-                let needs = TEXT_CONTRAST * FAINTER;
+                let needs = TEXT_CONTRAST * fainter;
                 let clear = [0; 4];
                 texts
                     .iter()
@@ -105,12 +122,14 @@ impl Asks<'_> {
 /// wrong half. The shade around the letters isn't counted: measured on the
 /// screen it is a quarter of what it was asked for at most, and it goes where
 /// this is.
+/// `drawn`: how many pixels a DIP of the design has there.
 #[must_use]
 pub fn right_behind(
     glass: GlassSettings,
     look: TextLook,
     seen: &[[u8; 3]],
     asks: Asks<'_>,
+    drawn: f64,
 ) -> Option<u8> {
     if glass.style == GlassStyle::Solid {
         return None;
@@ -120,7 +139,12 @@ pub fn right_behind(
     let reads = |percent: u8, what: What| {
         seen.iter().all(|seen| {
             let bar = over(fill, seen.map(f64::from));
-            asks.reads(look.tone, over(guard_at(look.tone, percent), bar), what)
+            asks.reads(
+                look.tone,
+                over(guard_at(look.tone, percent), bar),
+                what,
+                fainter(drawn),
+            )
         })
     };
     let as_it_is = if look.help > 0 {
@@ -157,6 +181,23 @@ pub struct Patch {
     /// line of a name isn't cut through its letters.
     pub up: i32,
     pub down: i32,
+    /// The text is too faint on the bar's own glass: it stands on a tile, as
+    /// the dock's others, that has so much more of glass/guard's colour, in
+    /// percent. It is seen. What `strength` says lies under it.
+    pub tile: Option<u8>,
+}
+
+impl Patch {
+    /// Nothing lies behind: a tile and nothing under it.
+    fn only_a_tile(tile: u8, tone: Tone) -> Self {
+        Self {
+            strength: 0,
+            colours: [full(tone).map(byte); STEPS],
+            up: 0,
+            down: 0,
+            tile: Some(tile),
+        }
+    }
 }
 
 /// What is behind the dock, for its patches.
@@ -202,7 +243,9 @@ impl Desk {
             .ground;
         let ground = under.now.filter(|_| window).or(read.as_ref());
         let fill = fill_in(self.glass.style, look);
-        icons
+        // What a tile is made of (src/tray/Tray.css).
+        let tile_glass = fill_of(self.glass.style.fills(), look.tone);
+        let mut patches: Vec<_> = icons
             .into_iter()
             .zip(texts)
             .map(|(icon, (text, kind))| {
@@ -210,16 +253,33 @@ impl Desk {
                     *icon == Icon::Name
                         || !self.reads_on_picture(surface, look, under, *text, *kind)
                 });
+                let tile = if window {
+                    None
+                } else {
+                    self.tile_behind(surface, look, *text, *kind)
+                };
                 let Some(icon) = icon else {
-                    return self.on_bare_glass(surface, look, *text, *kind);
+                    return tile.map(|tile| Patch::only_a_tile(tile, look.tone));
+                };
+                // The text's own tile lies over the patch, and gives it what
+                // it needs there.
+                let tiled = |colour: [f64; 3]| {
+                    tile.map_or(colour, |tile| {
+                        over(guard_at(look.tone, tile), over(tile_glass, colour))
+                    })
+                };
+                let needs = match (tile, kind) {
+                    (None, _) => ON_PATCH,
+                    (Some(_), Kind::Sign) => GLYPH_CONTRAST,
+                    (Some(_), _) => TEXT_CONTRAST,
                 };
                 let reads = |colour: [u8; 3]| match icon {
-                    Icon::Name => ink_on(look.tone, colour.map(f64::from)) >= ON_PATCH,
+                    Icon::Name => ink_on(look.tone, tiled(colour.map(f64::from))) >= needs,
                     // Over the darkest and the brightest there is.
                     Icon::Picture => [0.0, 255.0].into_iter().all(|picture| {
                         let bar = over(fill, [picture; 3]);
                         let patched = over(shaded(colour, OVER_PICTURE), bar);
-                        ink_on(look.tone, patched) >= TEXT_CONTRAST
+                        ink_on(look.tone, tiled(patched)) >= TEXT_CONTRAST
                     }),
                 };
                 let colours = steps(*text, side).map(|step| {
@@ -244,45 +304,51 @@ impl Desk {
                     colours,
                     up,
                     down,
+                    tile,
                 })
             })
-            .collect()
+            .collect();
+        // One look: all have what the one needs that needs most.
+        let most = patches
+            .iter()
+            .flatten()
+            .filter_map(|patch| patch.tile)
+            .max();
+        for patch in patches.iter_mut().flatten() {
+            patch.tile = patch.tile.and(most);
+        }
+        patches
     }
 
-    /// What stands behind a text of the dock on bare glass, the wallpaper
-    /// alone behind it.
-    fn on_bare_glass(
-        &self,
-        surface: &Surface,
-        look: TextLook,
-        text: Rect,
-        kind: Kind,
-    ) -> Option<Patch> {
+    /// How much denser than the bar's a tile of the dock's own has to be for
+    /// a text of `kind` at `text`, the wallpaper alone behind it; `None`
+    /// where the text reads as it is.
+    fn tile_behind(&self, surface: &Surface, look: TextLook, text: Rect, kind: Kind) -> Option<u8> {
         let texts = self.texts_of(surface, kind);
         let asks = match kind {
             Kind::Start => return None,
             Kind::Sign => Asks::Sign,
             Kind::Own | Kind::Widget => Asks::Texts(&texts),
         };
-        let mut seen = self
-            .ground
-            .as_ref()
-            .map_or_else(|| UNREAD.to_vec(), |ground| ground.ends_in(text));
-        if kind == Kind::Widget {
-            // Its tile has a little glass of its own (src/tray/Tray.css), in
-            // the bar's colour, so it counts the same below the bar.
-            let tile = fill_of(GlassStyle::Clear.fills(), look.tone);
-            for seen in &mut seen {
-                *seen = over(tile, seen.map(f64::from)).map(byte);
-            }
+        let ground = self.ground.as_ref();
+        let bare = ground.map_or_else(|| UNREAD.to_vec(), |ground| ground.ends_in(text));
+        // Its own glass is in the bar's colour, so it counts the same below
+        // the bar.
+        let glass = fill_of(self.glass.style.fills(), look.tone);
+        let tiled: Vec<_> = bare
+            .iter()
+            .map(|seen| over(glass, seen.map(f64::from)).map(byte))
+            .collect();
+        let (wide, high) = (surface.area.width(), surface.area.height());
+        let drawn = f64::from(wide.min(high)) / M_DEEP;
+        let behind = |seen: &[[u8; 3]]| right_behind(self.glass, look, seen, asks, drawn);
+        // A widget has its tile anyway, the others only get it where they
+        // don't read on the bar.
+        if kind != Kind::Widget {
+            behind(&bare)?;
+            return Some(behind(&tiled).unwrap_or(0));
         }
-        let strength = right_behind(self.glass, look, &seen, asks)?;
-        Some(Patch {
-            strength,
-            colours: [full(look.tone).map(byte); STEPS],
-            up: 0,
-            down: 0,
-        })
+        behind(&tiled)
     }
 
     /// The texts one of `kind` may have on it.
