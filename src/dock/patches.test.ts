@@ -283,6 +283,29 @@ describe("the patches behind the dock's texts", () => {
       expect([search, sound, clock].map((one) => one.hasAttribute("data-backed"))).toEqual([true, false, false]);
     });
 
+    // Lane 3's picture, Dark on Create, 27 December: the letter stood on
+    // bare glass between the arrow's tile and the network's, at 2.7 to 1.
+    it.each([
+      ["keeps the square of an icon without a picture between tiles of their own", "rgba(14, 16, 20, 0.2)", false],
+      ["takes that square away where its own tile lies under it", "transparent", true],
+    ])("%s", async (_, background, under) => {
+      const { glass, layer, sound, clock } = dock();
+      tray(glass, sound, clock);
+      for (const one of [sound, clock]) one.style.backgroundColor = background;
+      const [arrow, mirrors] = [document.createElement("button"), document.createElement("div")];
+      arrow.className = "overflow";
+      mirrors.className = "mirrors";
+      sound.before(arrow, mirrors);
+      for (const one of [arrow, mirrors, sound, clock]) Object.defineProperty(one, "offsetParent", { configurable: true, value: glass });
+      put(arrow, 340, 24);
+      put(mirrors, 370, 24, 19, 24);
+      const { core } = fake(() => [null, null, tile, tile, tile]);
+      drawPatches(core, glass, layer, false);
+      await settled();
+      expect(layer.children).toHaveLength(under ? 1 : 3);
+      expect(layer.hasAttribute("data-tray")).toBe(under);
+    });
+
     it("makes a tile that is there denser, in its own shape", async () => {
       const { glass, layer, sound, clock } = dock();
       tray(glass, sound, clock);

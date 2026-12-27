@@ -133,7 +133,8 @@
 }
 
 /* The square of an app's icon without a picture would be a second box in the
-   tray's. Its letter reads there as the clock does. */
+   tray's tile. Its letter reads there as the clock does. Between tiles of
+   their own it stands on bare glass and keeps it (dock/patches.ts). */
 .dock:has(> .dock-patches[data-tray]) .mirror-blank {
   background: none;
 }
