@@ -2207,3 +2207,7 @@ Each is shown red once before it counts: on a6c0bf9f or 711c44a1 where these hav
 - A double-click at the very top of the screen, 40 ms after the pointer came, didn't reach the window; and the Island went 179 ms after the pointer left where 300 are due. Both green on aae92bc8 and build B. Seen once each, so no number; the same job on the PC build decides. The script prints no app lines there, asked of lane 4.
 
 **10:57: read, all counts only once Windows shows it:** #515 3593fcaa (KD-527) and #513 06298c80 (KD-529), no fault. The language's second line gets the date's weight, decided by me (KD-533).
+
+**10:58: KD-449's red run on tonight's test build (52076285162, job 161022346118), log read, 30 pictures of Settings opened: red as it has to be.** 40 cases passed, 5 failed, 0 NOT JUDGED. All five are the fault itself: on Auto, Settings goes by the window behind it and not by the wallpaper, and doesn't turn when the Scene changes. So the check counts; KD-449 is right once the same cases are green in the evening build.
+- **#514 counts too:** in 28 changes the ink came 50 to 127 ms after the picture at most, never before it, and the early ink put there on purpose was seen. So the wallpaper job's red on the PC build and on tonight's test build was the check's own.
+- KD-483 and KD-444's sharpness green once more.
