@@ -26,6 +26,7 @@ use crate::appbar::Rect;
 use crate::glass::names;
 use crate::glass::{
     GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, popup_look,
+    popup_look_drawn,
 };
 use crate::tone::{Linear, Tone};
 
@@ -42,6 +43,9 @@ const CLOSED_HEIGHT: f64 = 46.0;
 /// may be. (Its shadow falls further and darkens a light window a little,
 /// not enough to change which ink is read.)
 const EDGE: f64 = 4.0;
+/// How many pixels a DIP has at the scale most screens are at: how much of a
+/// thin letter Windows leaves goes by it (`popup_look_drawn`).
+const DRAWN: f64 = 1.25;
 
 #[expect(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
 fn px(dip: f64, scale: f64) -> i32 {
@@ -215,12 +219,13 @@ impl By {
 
     /// [`By::guard`], and the least contrast its texts have there with it.
     fn glass(&self, tone: Tone, cells: &[Linear]) -> Glass {
-        Glass::of(&popup_look(
+        Glass::of(&popup_look_drawn(
             self.asking(tone),
             cells,
             self.apps_dark,
             NAME,
             self.scene,
+            DRAWN,
         ))
     }
 
@@ -234,6 +239,7 @@ impl By {
             NAME,
             self.scene,
             open,
+            self.glass.tone != ToneChoice::Auto,
         ))
     }
 
@@ -580,7 +586,7 @@ mod tests {
             ..PILL
         };
         let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
-        assert_eq!(as_it_was(&sight, open), (Tone::Light, 88));
+        assert_eq!(as_it_was(&sight, open), (Tone::Light, 86));
 
         let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(DARK_RED));
         let plain = Look {

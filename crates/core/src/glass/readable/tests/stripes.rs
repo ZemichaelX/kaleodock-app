@@ -165,7 +165,8 @@ fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: Te
                 } else {
                     text.light
                 };
-                least = least.min(contrast(pair, pixels[nth].1) / text.needs(needs));
+                let lost = text.as_drawn(look.tone, What::Texts, patch::fainter(look.tone, DRAWN));
+                least = least.min(contrast(pair, pixels[nth].1) / text.needs(needs * lost));
             }
         }
     }
