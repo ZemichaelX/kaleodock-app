@@ -65,7 +65,9 @@ param(
     [switch]$OverIcons,
     [switch]$Starts,
     # Only Edit dock, opened three times after each of four starts.
-    [switch]$EditDock
+    [switch]$EditDock,
+    # Only the dock's tone after a Scene change on Auto, 32 of them.
+    [switch]$SceneTones
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -449,13 +451,16 @@ function Reset-Dock {
         $script:run = $null
     }
 }
-function Switch-Scene([string]$Scene) {
+function Send-SceneKey([string]$Scene) {
     $key = [byte](0x30 + $Numbers[$Scene])
     [KaleoCi.LookDesk]::Key(0x12, $false)
     [KaleoCi.LookDesk]::Key($key, $false)
     Start-Sleep -Milliseconds 30
     [KaleoCi.LookDesk]::Key($key, $true)
     [KaleoCi.LookDesk]::Key(0x12, $true)
+}
+function Switch-Scene([string]$Scene) {
+    Send-SceneKey $Scene
     $wanted = if ($Scene -eq 'desktop') { $null } else { $Scene }
     Wait-Until -TimeoutMs 10000 -What "the Scene $Scene saved" -Condition {
         $now = Read-Settings
@@ -1463,6 +1468,90 @@ function Test-WindowBehind {
     }
     Write-Host "BESIDE: with $right of $($plans.Count) windows behind it the dock alone turned, $judged were judged."
 }
+# KD-512: on Auto the dock stayed Light with dark ink for over 8 s after a
+# Scene took the wallpaper from a light one to a dark one, once in two. So:
+# the bare desktop with the dock out, and Scenes with a light and a dark
+# wallpaper in turn, 32 changes, both ways as often. In every other round the
+# dock has only just come out. After each at 1, 4 and 9 s: the clock's
+# contrast on the screen and the ink it has there, beside the log's tone. At
+# 4 and 9 s under 4.5 is WRONG, and so is another ink than the log's.
+function Get-ClockOnScreen {
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($one in [Windows.Automation.AutomationElement]::FromHandle((Get-Dock)).FindAll([Windows.Automation.TreeScope]::Descendants, $button)) {
+        $r = $one.Current.BoundingRectangle
+        if ($one.Current.Name -notmatch '^\d{1,2}:\d{2}\b' -or $r.Width -le 0) { continue }
+        # The time alone, the left half of it: the date is smaller.
+        $bitmap = Get-ScreenBitmap ([int]$r.Left) ([int]($r.Top + $r.Height / 4)) ([int]($r.Width / 2)) ([int]($r.Height / 2))
+        try { $all = for ($y = 0; $y -lt $bitmap.Height; $y++) { for ($x = 0; $x -lt $bitmap.Width; $x += 2) { Get-Light $bitmap.GetPixel($x, $y) } } } finally { $bitmap.Dispose() }
+        $sorted = @($all | Sort-Object)
+        $few = [int]($sorted.Count / 50)
+        $ground = $sorted[[int]($sorted.Count / 2)] + 0.05
+        $dark = $ground / ($sorted[$few] + 0.05)
+        $light = ($sorted[$sorted.Count - 1 - $few] + 0.05) / $ground
+        # A dock in Light has dark ink.
+        return [pscustomobject]@{ Tone = $(if ($dark -ge $light) { 'Light' } else { 'Dark' }); Contrast = [Math]::Round([Math]::Max($dark, $light), 2) }
+    }
+    throw 'the dock has no clock'
+}
+function Test-SceneTones {
+    $ring = 'focus', 'night', 'chill', 'code', 'create', 'game', 'desktop', 'stream'
+    $right = 0
+    $judged = 0
+    Set-StartSettings 'auto'
+    $script:paper = 'light'
+    $script:state = 'scene-tones'
+    try {
+        Start-State 'desktop'
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Start-Sleep -Seconds 8
+        $was = 'desktop'
+        foreach ($round in 1..4) {
+            foreach ($scene in $ring) {
+                $name = "round-$round-$was-to-$scene"
+                Write-Host "::group::$name"
+                $at = $null
+                try {
+                    if ($round % 2 -eq 0) { Hide-Dock; Start-Sleep -Milliseconds 400 }
+                    Send-PointerBelowTray
+                    Wait-Until -TimeoutMs 10000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
+                    Start-Sleep -Milliseconds 700
+                    $before = Get-ClockOnScreen
+                    $at = Get-LogLength
+                    $clockwork = [Diagnostics.Stopwatch]::StartNew()
+                    Write-Host "  the key at $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) UTC, the clock before it: $($before.Tone), $($before.Contrast) to 1"
+                    Send-SceneKey $scene
+                    $looks = foreach ($second in 1, 4, 9) {
+                        while ($clockwork.ElapsedMilliseconds -lt 1000 * $second) { Start-Sleep -Milliseconds 20 }
+                        if (-not (Test-DockAtRest)) { throw "the dock was not at rest $second s after the key" }
+                        $now = Get-ClockOnScreen
+                        $said = [regex]::Matches((Read-LogSince $script:startedAt), "glass: the dock's look.*?tone: (Light|Dark)") | Select-Object -Last 1
+                        $log = if ($said) { $said.Groups[1].Value } else { '-' }
+                        Write-Host "    at $second s: the clock is $($now.Tone), $($now.Contrast) to 1; the log says $log"
+                        [pscustomobject]@{ Second = $second; Seen = $now.Tone; Log = $log; Contrast = $now.Contrast }
+                    }
+                    $on = (Read-Settings).scenes.on
+                    if ($on -ne $(if ($scene -eq 'desktop') { $null } else { $scene })) { throw "the Scene is '$on'" }
+                    $judged++
+                    $bad = @($looks | Where-Object { $_.Second -gt 1 -and ($_.Contrast -lt 4.5 -or $_.Seen -ne $_.Log) })
+                    if ($bad.Count) {
+                        Write-Wrong "${name}: $(($bad | ForEach-Object { "at $($_.Second) s the clock is $($_.Seen) with $($_.Contrast) to 1, the log says $($_.Log)" }) -join '; ') (KD-512)"
+                        Save-Picture "$name-9-s"
+                    } else { $right++ }
+                } catch { Write-NotJudged "${name}: $_" }
+                finally {
+                    if ($null -ne $at) { (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "tone: |wallpaper|glass: the dock's look|dock: read |scenes: switched" } | Select-Object -First 40 | ForEach-Object { Write-Host "    $("$_".Trim())" } }
+                    $was = $scene
+                    Write-Host '::endgroup::'
+                }
+            }
+        }
+    } finally {
+        Send-PointerAside
+        Reset-Dock
+    }
+    Write-Host "SCENE TONES: after $right of $($ring.Count * 4) Scene changes the clock reads in the dock's own tone at 4 and 9 s, $judged were judged."
+}
+
 # Edit dock from the dock's menu, three times after each of six fresh
 # starts, closed with Done in between: is it opened every time its row is
 # pressed? The first of a start takes longer (KD-487), so the times are
@@ -1633,7 +1722,9 @@ try {
     Open-Windows
     try { Start-Music } catch { Write-NotSeen "music playing: $_" }
     Write-Host "The desk stands after $([int]$clock.Elapsed.TotalSeconds) s"
-    if ($EditDock) {
+    if ($SceneTones) {
+        Test-SceneTones
+    } elseif ($EditDock) {
         Test-EditDock
     } elseif ($Starts) {
         Test-Starts
