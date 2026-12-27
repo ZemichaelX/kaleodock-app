@@ -2315,3 +2315,5 @@ The Windows jobs go on.
 
 **12:38: KD-546's mend again, [#524](https://github.com/ZemichaelX/kaleodock-app/pull/524) 62adb77b, read and drawn from its built sheets, no fault:** Settings' accent button goes quiet too, in both tones; the rest as before. A test now weighs every rule for these buttons as a browser does, red before. For the next build once its own Checks job shows no red but the known 17; right once Windows shows it.
 - KD-547: To-dos' eight lines come from the test machine's font for Arabic words. The other eight aren't explained yet.
+
+**12:38: the installer of the first build of the 28th is there.** Run [52084858922](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52084858922), commit 8f734e87 (= 4820fd8c + ci.yml), artifact 17967413161, 19,990,093 bytes, sha256 02f8850d80e4c6c85e1ec5f8c5c90b4be84ff77fa9357773fb2ad66570935394, compared with GitHub. **No pass, not offered.** Both taskbar jobs are running (161063783587, 161063783643). Asked of lane 3 first: the look round's pictures and the start check.
