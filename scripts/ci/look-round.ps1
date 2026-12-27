@@ -4236,6 +4236,71 @@ function Write-Halves([string]$Name, $One, $Letters, [int]$At, [string]$With, [s
     $line = "HALVES ${Name}, '$($One.Name)': $($said -join ', ') to 1 (limit 4.5, KD-557)"
     if ($faint) { Write-Wrong $line } else { Write-Host "  $line" }
 }
+# KD-557: a window's edge comes behind the closed Island, and goes again. The
+# glass there may grow for it, and has to go back with it: the core chat, 2026-12-27,
+# "gone again with it". How much of what lies behind is covered is read off the
+# edge itself: how far its two sides are apart in the pill, next to beside it.
+function Write-EdgeFilm([string]$Name, $Faces, [int]$At, $Pair) {
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $high = [KaleoCi.Native]::GetSystemMetrics(1)
+    $left = [int](($Faces | Measure-Object Left -Minimum).Minimum)
+    $right = [int](($Faces | Measure-Object Right -Maximum).Maximum)
+    $from = 2 * [int](($left - 130 * $script:scale) / 2)
+    $film = $null
+    try {
+        $title = "Fieldnote, an edge that comes, $($Pair[0])"
+        $script:words += Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$(Join-Path $PSScriptRoot 'ColourWindow.ps1')`"", '-Color', $Pair[1], '-Over', "$($Pair[2]),$At", '-Title', "`"$title`"", '-Box', "0,-40,$wide,$($high + 38)"
+        Wait-Until -TimeoutMs 20000 -What "the window $title" -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -ne [IntPtr]::Zero } | Out-Null
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
+        Start-Sleep -Milliseconds 1500
+        [void][KaleoCi.Native]::ShowWindow($hwnd, 0)
+        Send-PointerAside
+        Start-Sleep -Seconds 4
+        $since = Get-LogLength
+        $film = [KaleoCi.Film+Camera]::new($from, 0, 2 * [int](($right + 130 * $script:scale - $from) / 2), 2 * [int](40 * $script:scale), 'no panel here', 'Kaleo Dock Island')
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Start-Sleep -Milliseconds 500
+        $comes = $clock.ElapsedMilliseconds
+        [void][KaleoCi.Native]::ShowWindow($hwnd, 5)
+        [void][KaleoCi.LookDesk]::SetForegroundWindow($hwnd)
+        Start-Sleep -Milliseconds 3500
+        $goes = $clock.ElapsedMilliseconds
+        [void][KaleoCi.Native]::ShowWindow($hwnd, 0)
+        Start-Sleep -Milliseconds 3500
+        $shots = @($film.Cut() | Where-Object Pixels)
+        if ($shots.Count -lt 4) { throw "only $($shots.Count) pictures" }
+        $across = $film.Width
+        $y = [int]($At / 2)
+        # Four rows on each side, one off the edge; the middle of a row is the
+        # ground, whatever letters stand on it.
+        $apart = {
+            param($Pixels, [int]$A, [int]$B)
+            $over = [KaleoCi.Bars]::Ground((Get-Cut $Pixels $across @{ Left = $A; Right = $B; Top = $y - 5; Bottom = $y - 1 }))
+            $under = [KaleoCi.Bars]::Ground((Get-Cut $Pixels $across @{ Left = $A; Right = $B; Top = $y + 1; Bottom = $y + 5 }))
+            [Math]::Abs($over[1] - $under[1])
+        }
+        $covers = @(foreach ($shot in $shots) {
+                $out = & $apart $shot.Pixels 2 14
+                if ($out -lt 60) { continue }
+                [pscustomobject]@{ Ms = [int]($shot.At - $comes); Covers = [int](100 * (1 - (& $apart $shot.Pixels ([int](($left - $from) / 2)) ([int](($right - $from) / 2))) / $out)) }
+            })
+        $came = @($shots | Where-Object { $_.At -ge $comes -and $_.At -lt $goes })
+        $went = @($shots | Where-Object { $_.At -ge $goes })
+        $some = @(@($shots | Where-Object { $_.At -lt $comes } | Select-Object -Last 1) + @($came | Select-Object -First 7) + @($came | Select-Object -Last 1) + @($went | Select-Object -First 6) + @($went | Select-Object -Last 1) | Where-Object { $_ })
+        Save-Film @($some | ForEach-Object { [pscustomobject]@{ Ms = [int]($_.At - $comes); Pixels = $_.Pixels } }) $across $film.Height "$Name-film"
+        Write-Host "  EDGE ${Name}: the edge comes at 0 ms and goes at $($goes - $comes) ms. Of it the pill covers, by ms: $(($covers | Select-Object -First 40 | ForEach-Object { "$($_.Ms):$($_.Covers)%" }) -join ' ')"
+        (Read-LogSince $since) -split "`r?`n" | Where-Object { $_ -match 'island: look' } | Select-Object -First 8 | ForEach-Object { Write-Host "    $("$_".Trim())" }
+        # The pill's ground before the edge came and a while after it went.
+        $ground = { param($Pixels) [KaleoCi.Bars]::Ground((Get-Cut $Pixels $across @{ Left = [int](($left - $from) / 2); Right = [int](($right - $from) / 2); Top = $y - 5; Bottom = $y + 5 })) }
+        $was = & $ground (@($shots | Where-Object { $_.At -lt $comes })[-1]).Pixels
+        $is = & $ground $shots[-1].Pixels
+        $off = (0..2 | ForEach-Object { [Math]::Abs($was[$_] - $is[$_]) } | Measure-Object -Maximum).Maximum
+        $line = "EDGE GONE ${Name}: the pill's ground is $($is -join ',') three seconds after the edge went, $($was -join ',') before it came (at most 3 apart)"
+        if ($off -gt 3) { Write-Wrong "$line (KD-557)" } else { Write-Host "  $line" }
+    } catch { Write-NotJudged "EDGE ${Name}: $_ (KD-557)" }
+    finally { if ($film) { $film.Dispose() }; Close-Words; Start-Sleep -Seconds 1 }
+}
 function Test-MixedWindow {
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
     $high = [KaleoCi.Native]::GetSystemMetrics(1)
@@ -4281,6 +4346,11 @@ function Test-MixedWindow {
             # One edge through the middle of each line's letters: two texts in
             # one line share it.
             $rows = @($faces | Group-Object Top | ForEach-Object { $its = $letters[[int]$_.Name]; [int]$_.Name + $its[0] + [int]($its[1] / 2) })
+            if ($what -eq 'song' -and $tone -eq 'auto') {
+                foreach ($pair in @('light over dark', '#18181C', '#F3F3F3'), @('dark over light', '#FAFAF8', '#202020')) {
+                    Write-EdgeFilm "$script:state-film-$($pair[0] -replace ' ', '-')" $faces $rows[0] $pair
+                }
+            }
             foreach ($pair in @('light over dark', '#18181C', '#F3F3F3'), @('dark over light', '#FAFAF8', '#202020')) {
                 foreach ($at in $rows) {
                     $name = "$script:state-$($pair[0] -replace ' ', '-')-at-$at"
