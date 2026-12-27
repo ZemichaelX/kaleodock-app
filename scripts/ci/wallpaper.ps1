@@ -66,12 +66,15 @@ function Skip-Case([string]$Why) {
     Write-Host "  NOT JUDGED: $Why"
     $script:unjudged = $Why
 }
+$script:InkWrong = [System.Collections.Generic.List[string]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
     $script:unjudged = $null
+    $script:InkWrong.Clear()
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        & $Body
+        try { & $Body } catch { $script:InkWrong.Add("$_") }
+        if ($script:InkWrong.Count) { throw "$($script:InkWrong.Count) wrong: $($script:InkWrong -join '; ')" }
         $result = if ($script:unjudged) { 'NOT JUDGED' } else { 'pass' }
         $results.Add([pscustomobject]@{ Test = $Name; Result = $result; Detail = "$script:unjudged" })
         Write-Host "$($result.ToUpperInvariant()) $Name ($([int]$clock.Elapsed.TotalSeconds) s)"
@@ -480,44 +483,101 @@ function Get-OverPatch {
     return "$class"
 }
 
+# What is wrong with a film of the picture's patch and the dock's ink, if
+# anything, and how the two came. Each look reads the ink first and the patch
+# after it: a look with the new ink whose patch is still the old one has the
+# ink before the picture, however long a look takes. The other way round, a
+# picture that came up between the two reads made the ink look early (27 Dec).
+# How late the ink is counts from the last look before the picture was seen to
+# the first one from which the new ink stays: the longest it can have been.
+function Get-InkFaults([object[]]$Film, [string]$New, [string]$What) {
+    $at = 0
+    while ($at -lt $Film.Count -and -not $Film[$at].Up) { $at++ }
+    $early = @(for ($i = 0; $i -lt $at; $i++) { if ($Film[$i].Ink -eq $New -and $Film[$i].Old) { $Film[$i] } })
+    $from = [math]::Max(0, $at - 1)
+    $stays = $from
+    for ($i = $from; $i -lt $Film.Count; $i++) { if ($Film[$i].Ink -ne $New) { $stays = $i + 1 } }
+    $inked = if ($stays -lt $Film.Count) { $Film[$stays].Ms } else { $Film[-1].PatchMs }
+    $late = $inked - $Film[$from].Ms
+    $faults = @()
+    if ($early.Count) { $faults += "$What`: the ink should not change before the picture is up (new ink at $($early[0].Ms) ms with the old picture still there at $($early[0].PatchMs) ms, in $($early.Count) looks; picture at $($Film[$at].PatchMs) ms)" }
+    if ($late -gt 300) { $faults += "$What`: the dock's text should take the new picture's ink within 300 ms of it, took up to $late ms" }
+    [pscustomobject]@{ Late = $late; Between = @($Film | Select-Object -First $at | Where-Object { -not $_.Old }).Count; Faults = $faults }
+}
+
 # Films the picture's patch and the dock's ink from $Act on, for 6 s, and
 # judges: the picture comes up; the ink stays the old one until it is up;
 # and it is the new one, to stay, within 0.3 s of that. Both times go to
-# $script:Films.
+# $script:Films. What is wrong goes to $script:InkWrong and the case goes on:
+# Record names all of it at the case's end.
 $script:Films = [System.Collections.Generic.List[object]]::new()
 function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) {
     $wanted = [Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone])
     $before = Get-SettledInk
+    $old = Get-ScreenPixel $PatchAt.X $PatchAt.Y
     $at = Get-LogLength
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Act
     $film = [System.Collections.Generic.List[object]]::new()
     while ($clock.ElapsedMilliseconds -lt 6000) {
+        $ink = Get-DockInk
+        $ms = $clock.ElapsedMilliseconds
         $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
-        $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Ink = Get-DockInk })
+        $film.Add([pscustomobject]@{ Ms = $ms; Ink = $ink; PatchMs = $clock.ElapsedMilliseconds
+                Up = (Get-ColourDistance $patch $wanted) -le 24; Old = (Get-ColourDistance $patch $old) -le 24 })
     }
     $after = Get-SettledInk
     @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|wallpapers: a change, step by step|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
         ForEach-Object { Write-Host "  log | $($_.Trim())" }
     $up = $film | Where-Object { $_.Up } | Select-Object -First 1
-    Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')"
-    $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })" }) -join ' '
-    Write-Host "  $What`: picture up after $($up.Ms) ms; ink $before before, $after after; film (ms:ink) $inks"
+    if ($null -eq $up) {
+        $script:InkWrong.Add("$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')")
+        return
+    }
+    $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })$(if ($_.Up) { '+' })" }) -join ' '
+    Write-Host "  $What`: picture up after $($up.PatchMs) ms; ink $before before, $after after; film (ms:ink, + with the new picture) $inks"
     if (-not (Test-BehindDock $Tone $What)) { return }
     $should = if ($Tone -eq 'light') { 'dark' } else { 'light' }
-    Assert ($after -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is $after"
+    if ($after -ne $should) {
+        $script:InkWrong.Add("$What`: the dock's text over a $Tone picture should be $should, is $after")
+        return
+    }
     if ($null -eq $before -or $before -eq $after) {
         Skip-Case "$What`: the ink was $before before, so a change of ink can't be seen"
         return
     }
-    $early = @($film | Where-Object { $_.Ms -lt $up.Ms - 40 -and $_.Ink -eq $after })
-    Assert ($early.Count -eq 0) "$What`: the ink should not change before the picture is up (new ink at $($early[0].Ms) ms, picture at $($up.Ms) ms)"
-    $off = @($film | Where-Object { $_.Ms -ge $up.Ms -and $_.Ink -ne $after })
-    $inked = if ($off.Count) { $off[$off.Count - 1].Ms } else { $up.Ms }
-    $late = $inked - $up.Ms
-    Write-Host "  $What`: the new ink to stay $late ms after the picture ($($film.Count) looks)"
-    $script:Films.Add([pscustomobject]@{ What = $What; Picture = $up.Ms; Ink = $late })
-    Assert ($late -le 300) "$What`: the dock's text should take the new picture's ink within 300 ms of it, took $late ms"
+    $judged = Get-InkFaults $film $after $What
+    Write-Host "  $What`: the new ink to stay at most $($judged.Late) ms after the picture ($($film.Count) looks, $($judged.Between) with neither picture)"
+    $script:Films.Add([pscustomobject]@{ What = $What; Picture = $up.PatchMs; Ink = $judged.Late })
+    foreach ($fault in $judged.Faults) {
+        Write-Host "  WRONG $fault"
+        $script:InkWrong.Add($fault)
+    }
+}
+
+# A small window over the patch, in the colour that is there: it goes 1.2 s
+# after $It.Go, so on the screen the picture is that late and the ink early.
+function Start-PatchCover([hashtable]$It) {
+    Start-ThreadJob -ArgumentList $It -ScriptBlock {
+        param($It)
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = [Windows.Forms.Form]::new()
+        $form.FormBorderStyle = 'None'
+        $form.StartPosition = 'Manual'
+        $form.ShowInTaskbar = $false
+        $form.TopMost = $true
+        $form.BackColor = $It.Colour
+        $form.Bounds = [Drawing.Rectangle]::new($It.X - 8, $It.Y - 8, 17, 17)
+        try {
+            $form.Show()
+            $clock = [Diagnostics.Stopwatch]::new()
+            while (-not $It.Stop -and $clock.ElapsedMilliseconds -lt 1200) {
+                [Windows.Forms.Application]::DoEvents()
+                if ($It.Go -and -not $clock.IsRunning) { $clock.Start() }
+                Start-Sleep -Milliseconds 10
+            }
+        } finally { $form.Close(); $form.Dispose() }
+    }
 }
 
 # The test library's Chill (light) and Code (dark), and the Desktop's two,
@@ -626,6 +686,40 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     Stop-Dock $script:Dock $run.Process
 }
 
+# The check itself, on the screen: the picture comes up 1.2 s after its ink,
+# made so with a small window in the old colour over the patch.
+Record 'An ink that comes before its picture is seen, and named' {
+    Hide-Windows
+    Set-SceneOn $null
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 2
+    [KaleoCi.Walls]::Set($BigDark, $Fill)
+    Start-Sleep -Seconds 4
+    $it = [hashtable]::Synchronized(@{ X = $PatchAt.X; Y = $PatchAt.Y; Colour = Get-ScreenPixel $PatchAt.X $PatchAt.Y; Go = $false; Stop = $false })
+    $job = Start-PatchCover $it
+    try {
+        $bare = Get-OverPatch
+        Wait-Until -TimeoutMs 10000 -What 'the window over the patch' -Condition { (Get-OverPatch) -match 'WindowsForms' } | Out-Null
+        Assert-InkWithPicture 'light' { $it.Go = $true; [KaleoCi.Walls]::Set($BigLight, $Fill) } 'light, with the picture held back'
+        $said = @($script:InkWrong)
+        $script:InkWrong.Clear()
+        Write-Host "  over the patch it was '$bare' before; the check says: $($said -join '; ')"
+        if (-not $script:unjudged) {
+            Assert ($said.Count -eq 1 -and $said[0] -match 'the ink should not change before the picture is up') "the check should name the early ink and nothing else, it said $($said.Count): $($said -join '; ')"
+        }
+    } finally {
+        $it.Stop = $true
+        $job | Wait-Job -Timeout 5 | Out-Null
+        $job | Receive-Job -ErrorAction Continue
+        $job | Remove-Job -Force
+        [KaleoCi.Walls]::Set($Own, $Fit)
+    }
+    Wait-Up $Own | Out-Null
+    Stop-Dock $script:Dock $run.Process
+}
+
 # KD-444: a wallpaper comes up at once. Each picture of the library has a
 # copy in the size of the screen by now, and Windows gets that one. Ten
 # Scenes by key and ten picks in Settings, light and dark in turn; the worst
@@ -646,7 +740,7 @@ function Assert-Copy([string]$What) {
 function Write-Worst([string]$What) {
     $picture = ($script:Films | Measure-Object Picture -Maximum).Maximum
     $ink = ($script:Films | Measure-Object Ink -Maximum).Maximum
-    $line = "KD-444 $What, $($script:Films.Count) changes: the picture after $(($script:Films | ForEach-Object Picture) -join ', ') ms (worst $picture), the ink $(($script:Films | ForEach-Object Ink) -join ', ') ms after it (worst $ink)"
+    $line = "KD-444 $What, $($script:Films.Count) changes: the picture after $(($script:Films | ForEach-Object Picture) -join ', ') ms (worst $picture), the ink at most $(($script:Films | ForEach-Object Ink) -join ', ') ms after it (worst $ink)"
     Write-Host "  $line"
     if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 }
