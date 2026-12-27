@@ -1881,7 +1881,7 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-515, new (S4, lane 2, after tonight):** on a PC where Kaleo has never run, Edit dock's first opening shows letters instead of most app icons, still 1.2 s after opening. Seen once (160973678836); the first opening after five later starts has all icons.
 - **NOT JUDGED, line 115:** Edit dock in Light over a window full of words. Without a blur the two lower rows can't be read; a real PC has one there.
 - **No fault:** a dock on the right or at the top covers widgets when it is set to hide. It slides in over the desk, as Windows' taskbar does. With the dock always there the widgets have to make room, one picture of that is asked for.
-- **KD-484 on B, measured:** texts in widgets 2.0 to 4.1, clock and date 3.0 to 3.5, the arrow 2.4 to 3.2, search now 4.9 to 5.2. The pill comes with tonight's last build, the widgets' panels on the 28th. **On Auto all 48 pictures read,** and the side docks in every size measured do too.
+- **KD-484 on B, measured:** texts in widgets 2.0 to 4.1, clock and date 3.0 to 3.5, the arrow 2.4 to 3.2, search 4.9 to 5.2 only where an icon's name lies behind it (corrected below). The pill comes with tonight's last build, the widgets' panels on the 28th. **On Auto all 48 pictures read,** and the side docks in every size measured do too.
 - **KD-506 on B:** every text reads, the grey smudges are seen. The pill replaces them in the last build.
 - **KD-473:** seen 0 times in this round.
 
@@ -1890,3 +1890,16 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 **08:29: build B's last job, the Island pointer (160966031377), read, picture looked at.** The Island steps aside: 38 of 38. The Island's look: 28 passed, 1 red, 3 NOT JUDGED.
 - **KD-516, new (S3, lane 4, before launch, build of 28 December):** when Kaleo's own Settings comes under the Island, the Island keeps the look it had over the desktop. Here it still reads, 15.08 to 1, but by my reading only because an icon's name lay there and brought the patch. Without one it could be light letters on a light page. Cause, a guess from the code: Kaleo doesn't ask Windows for events of its own windows. Seen once, the case is new.
 - With this all of build B's jobs are read.
+
+**08:34: two things the core chat found in build B's In the way (160966031428), missing from my notes.**
+- **KD-517, new, NOT JUDGED (lane 2, must be seen before tonight's last build is offered):** after a window comes behind the dock and the open name goes (KD-488), does the next icon's name show? Red 4 of 4 on B, and that red is the check's: the pointer went to a fixed place, which is PowerShell, the window the case had just opened, and the pictures show its preview card there in all four. The new check (9fb42e8f) goes to Edge, which has no window. It has not run yet, so nobody has seen the name come. The small build doesn't have KD-488's mend, so it can't have this.
+- **KD-484, correction of 08:25:** "search 4.9 to 5.2, done" was wrong. That was lane 3's round on the Scenes' own wallpapers (Night in Light, Chill in Dark, Focus in Dark), where an icon's name lay behind search and brought the patch. On a bare flat wallpaper nothing helps it:
+
+| On B, no name behind | Dark on light #DCE4E6 | Light on dark #1B2338 | Needs |
+|---|---|---|---|
+| Search | 2.38 | 3.29 | 3 |
+| Arrow | 2.20 | 2.98 | 3 |
+| Input language | 2.32 | 3.20 | 4.5 |
+
+  On the Scenes' wallpapers: arrow 2.4 to 3.2, clock and date 3.0 to 3.5, the language sign not in the picture. The pill has to mend all of it, none counts as done.
+- **The pill's check** measures search, arrow, language and clock on both flat wallpapers, but not the date, which has no room at 1024 wide. Asked for: the same at 1920x1080 with the date, and lane 3's round with a second keyboard.
