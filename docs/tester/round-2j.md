@@ -1805,3 +1805,10 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-509, new (S4, lane 2):** an icon moved under the dock's clock had no patch after 8 s, so its name showed through the clock. After a rename it had one. Seen once.
 - **Seen in the film:** when a page behind the dock turns from dark to light, the old patches stay as dark spots for four pictures (time not printed, I guess 0.3 to 0.5 s), then all is right in one move.
 - **KD-506, now seen on Windows:** a wallpaper half light and half dark with the edge under the clock: 2.0 and 2.65 to 1 there, and with a name on it the patch shows as a grey smudge. Lane 4 and lane 2 settle it together.
+
+**07:47, from the core chat:**
+- Site #56: the owner has been asked for the merge, no answer yet, nothing merged. The Site Builder keeps the Privacy date ready as its own commit and pushes it only on the owner's yes.
+- The soft patch over a window full of words, seen on test Windows: right in both tones, that is the look.
+- **KD-506:** over the edge of a half light, half dark wallpaper the clock and the date may take KD-484's pill, on Auto too, only where a text there falls under its limit. Lanes 2 and 4, one rule. Doesn't hold up tonight's build.
+- KD-508 after launch. The morning build may still go on the owner's PC, KD-478 noted as known.
+- **The small square under the "A" in the dock, asked about:** no fault, no patch and not the language. It is another program's tray icon that gives no picture; the dock shows its first letter on a small square, in both tones, since 14 December. The language stands beside it as "ENG US". Lane 2 looks that the square isn't a second box inside the pill.
