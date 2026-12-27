@@ -1259,13 +1259,15 @@ function Test-Tones {
                     $at = $script:looksAt
                     Wait-Until -TimeoutMs 20000 -What 'the dock at rest' -Condition { Test-DockAtRest } | Out-Null
                     $out = [Diagnostics.Stopwatch]::StartNew()
+                    $outAt = [DateTime]::UtcNow
                     $first = Get-BarAndWindow
                     Save-Picture "$name-out"
                     while ($out.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 100 }
                     if (-not (Test-DockAtRest)) { throw 'the dock did not stay while the pointer was at the edge' }
                     $then = Get-BarAndWindow
                     Save-Picture "$name-4-s"
-                    (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read " } | ForEach-Object { Write-Host "    $("$_".Trim())" }
+                    Write-Host "  ${name}: out at $($outAt.ToString('HH:mm:ss.fff')) UTC, looked at again until $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')). What the log has of it:"
+                    (Read-LogSince $at) -split "`r?`n" | Where-Object { $_ -match "glass: the dock's look|dock: read |another window is behind|startup dock_visible_ms|step=`"(drawn_on_screen|taskbar_hidden)|dock pointer" } | ForEach-Object { Write-Host "    $("$_".Trim())" }
                     Write-Looks "$name-4-s"
                     if ([Math]::Abs($then.Window - $(if ($plan.Name -eq 'dark') { 24 } else { 249 })) -gt 20) { throw "the $($plan.Name) window is not what lies above the dock (brightness $($then.Window))" }
                     $judged++
