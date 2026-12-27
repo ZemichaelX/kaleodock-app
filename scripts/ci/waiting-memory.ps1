@@ -32,6 +32,8 @@ param(
 Remove-Item Env:\KALEO_ISLAND -ErrorAction SilentlyContinue
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\Glass.ps1"
+Use-Glass
 
 function New-Placed([int]$Id, [string]$Kind, [string]$Size, [int]$X, [int]$Y) {
     [pscustomobject]@{ id = $Id; kind = $Kind; size = $Size; x = $X; y = $Y }
@@ -88,7 +90,7 @@ try {
             Set-Content -Path $script:settingsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
             [void][KaleoCi.Native]::SetCursorPos(0, 0)
             $offset = Get-LogLength
-            $run = Start-Dock $dock
+            $run = Start-GlassDock $dock
             $clock = [Diagnostics.Stopwatch]::StartNew()
             try {
                 Wait-Until -What 'the widgets window' -Condition {
