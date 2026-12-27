@@ -2607,3 +2607,12 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **16:57: KD-557 is right on test Windows** (52118242489 on the second build, 52111342609): 30 of 30 lines read, lowest 5.0, against 16 red on the first build (52110334268, lowest 1.0). Pictures and both films opened by me, before and after side by side. The edge comes, about 0.1 s later the pill has 63 to 73 % glass; one picture after the edge goes it is clear again, its ground the same to the number. Over the bare desktop nothing changed. One line red beside it, Windows' own label on the dock: KD-538, known.
 - **KD-570, new number, not a new fault (S4, asked of the core chat):** on Auto over desktop icons the Island has a second, whiter pill inside its own, with a hard edge that cuts through the icons' pictures. It is KD-462's cover for icon names, in every build since 26 December. The texts read; the look is the question.
+
+**17:09: the second build: both taskbar jobs green, the start check red. No pass for this build.**
+- **Taskbar:** 38 of 38 and, beside TranslucentTB, 40 of 40 (161157906163, 161157906142); frozen Explorer and uninstalling with it judged and right, no UI stall.
+- **Start check** (52118601429, job 161157978692; log, films, pictures opened by me): 5 of 5 starts sound, tones 4 of 4. A slow machine: the dock comes after 2.1 to 3.1 s.
+- **KD-560 looks mended:** in 5 of 6 starts over a window every text is there with the dock's first pixel.
+- **KD-571, new (S3, launch, lane 4): after a start the Island can stand in the wrong tone and stay so.** One start of six over a light window: white words on light grey, about 1.5 to 1 by eye, in three pictures of that start, though the log says Light twice. No check said it, I found it in the pictures. 0 of 37 in six older start checks. Guess from the code: its page is told the look before it listens, and never asks. 
+- **KD-572, new (S3, lane 2): on a slow machine the dock can come dark for one picture (71 ms) over a light window,** then right; before it a shadow without a dock for 243 ms. One start of six. Guess: its one second of waiting ran out before its look was read.
+- Edit dock 253 ms, limit 250 (KD-565); the other six panels 60 to 172. Icons late in 4 of 6: KD-550, not in this build. KD-511 known. One UI stall of 751 ms at a start.
+- The same check runs once more on a fresh machine.
