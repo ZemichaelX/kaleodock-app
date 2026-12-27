@@ -57,8 +57,9 @@ const FAINTER: f64 = 1.15;
 const THIN_BELOW: f64 = 1.1;
 const THINNER: f64 = 1.35;
 /// A dark letter's edges come out fainter still, on a tile of the dock: so
-/// much more there (KD-533).
-const FAINTER_IN_LIGHT: f64 = 1.1;
+/// much more there. The right end has one strength, so it goes by its weakest
+/// text, the language's second line (KD-533).
+const FAINTER_IN_LIGHT: f64 = 1.15;
 
 /// [`FAINTER`] where a DIP of the design is `drawn` in so many pixels: the
 /// display's scale, and in the dock its size as well.
