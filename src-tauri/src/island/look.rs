@@ -482,7 +482,7 @@ fn names(kept: &Kept) -> Vec<IslandName> {
             bottom: ceil(on_page(name.area.bottom, top)),
             colour: name.colour,
             strength: name.strength,
-            signs: name.signs,
+            seen: name.seen,
         })
         .collect()
 }

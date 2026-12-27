@@ -24,7 +24,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const name = (left: number, top: number, right: number, bottom: number, more: Partial<IslandName> = {}): IslandName => ({ left, top, right, bottom, colour: [40, 44, 60], strength: 100, signs: true, ...more });
+const name = (left: number, top: number, right: number, bottom: number, more: Partial<IslandName> = {}): IslandName => ({ left, top, right, bottom, colour: [40, 44, 60], strength: 100, seen: null, ...more });
 const line = (at: string) => `<p style="font-size:12px" data-at="${at}">A song</p>`;
 
 /** Drawn 380 wide, its left edge at 50 in the window. */
@@ -52,7 +52,15 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     // As far as the name, and no more than one step on.
     expect(one?.right).toBeGreaterThanOrEqual(130);
     expect(one?.right).toBeLessThanOrEqual(143);
-    expect([one?.top, one?.bottom]).toEqual([13, 39]);
+    expect([one?.top, one?.bottom]).toEqual([20, 40]);
+  });
+
+  it("doesn't cut a name through its letters", () => {
+    // Its line begins behind the words and ends 9 px under their patch.
+    expect(behindLine(LINE, [name(100, 28, 220, 48)])[0]?.bottom).toBe(48);
+    // A picture's edge may stay, and so may a name that goes on for long.
+    expect(behindLine(LINE, [name(100, 28, 220, 48, { strength: 60 })])[0]?.bottom).toBe(39);
+    expect(behindLine(LINE, [name(100, 28, 220, 88)])[0]?.bottom).toBe(39);
   });
 
   it("is one for each of two names, and one for two that touch", () => {
@@ -60,8 +68,11 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     expect(behindLine(LINE, [name(100, 20, 160, 32), name(160, 20, 220, 32)])).toHaveLength(1);
   });
 
-  it("has the glass's own colour at each place, and a name's before a picture's", () => {
-    const [one] = behindLine(LINE, [name(90, 20, 160, 32, { colour: [10, 20, 30] }), name(160, 20, 230, 32, { colour: [50, 60, 70] }), name(90, 20, 230, 32, { colour: [1, 1, 1], strength: 60 })]);
+  it("has the glass's own colour at each place, and a name's over a picture's", () => {
+    const found = behindLine(LINE, [name(90, 20, 160, 32, { colour: [10, 20, 30] }), name(160, 20, 230, 32, { colour: [50, 60, 70] }), name(90, 20, 230, 32, { colour: [1, 1, 1], strength: 60 })]);
+    expect(found.map(({ colours }) => colours.at(0))).toEqual(["rgb(1 1 1 / 60%)", "rgb(10 20 30 / 100%)"]);
+    // The last one is on top.
+    const one = found.at(-1);
     expect(one?.colours.at(0)).toBe("rgb(10 20 30 / 100%)");
     expect(one?.colours.at(-1)).toBe("rgb(50 60 70 / 100%)");
   });
@@ -71,16 +82,25 @@ describe("what covers an icon's name behind a line (KD-570)", () => {
     // The name is behind the first line alone: 100 into the surface.
     const at = namedOf(content, layer, [name(150, 20, 230, 32)], 50);
     expect(at).toHaveLength(1);
-    expect([at[0]?.left, at[0]?.top, at[0]?.bottom]).toEqual([93, 13, 39]);
+    expect([at[0]?.left, at[0]?.top, at[0]?.bottom]).toEqual([93, 16, 36]);
     // The same name, the surface somewhere else: a half of the split Island.
     expect(namedOf(content, layer, [name(150, 20, 230, 32)], 250)).toEqual([]);
   });
 
-  it("is behind a sign only where the picture there takes too much from it", () => {
-    const sign = '<svg class="kd-icon" data-at="150 20 166 36"></svg>';
-    const [content, layer] = surface(sign);
-    expect(namedOf(content, layer, [name(140, 10, 180, 40, { strength: 60, signs: false })], 50)).toEqual([]);
-    expect(namedOf(content, layer, [name(140, 10, 180, 40, { strength: 60 })], 50)).toHaveLength(1);
+  it("is behind what reads on a picture only where it doesn't read there", () => {
+    // Behind dark ink: the sign needs 3 to 1, the words 4.5.
+    const seen = (grey: number): Partial<IslandName> => ({ strength: 60, seen: [[grey, grey, grey], [250, 250, 250]] });
+    const has = (body: string, grey: number) => {
+      const [content, layer] = surface(body);
+      return namedOf(content, layer, [name(140, 10, 240, 40, seen(grey))], 50).length;
+    };
+    const sign = '<svg class="kd-icon" style="color:rgb(20, 20, 20)" data-at="150 20 166 36"></svg>';
+    expect([has(sign, 60), has(sign, 110), has(sign, 200)]).toEqual([1, 0, 0]);
+    const words = `<div style="color:rgb(20, 20, 20)">${line("150 20 230 32")}</div>`;
+    expect([has(words, 60), has(words, 110), has(words, 200)]).toEqual([1, 1, 0]);
+    // A song's bars are drawn by what is in them.
+    const bars = '<span class="island-bars" data-at="150 20 180 36"><i style="background:rgb(20, 20, 20)"></i></span>';
+    expect([has(bars, 60), has(bars, 200)]).toEqual([1, 0]);
   });
 
   it("is behind the words on a tile's thin well, and not under a ground of their own", () => {

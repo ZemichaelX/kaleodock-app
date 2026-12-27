@@ -488,7 +488,7 @@ export const commands = {
 	 *  The look the Island's page was last told, for the page once it listens
 	 *  ([`toast_look`]).
 	 */
-	islandLook: (options?: InvokeOptions) => __TAURI_INVOKE<IslandGlass | null>("island_look", undefined, options),
+	islandLook: (options?: InvokeOptions) => __TAURI_INVOKE<IslandGlass_Serialize | null>("island_look", undefined, options),
 	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
@@ -1245,7 +1245,7 @@ export const events = {
 	glassChanged: makeEvent<GlassChanged, GlassChanged>("glass-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
-	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
+	islandLook: makeEvent<IslandLook_Serialize, IslandLook_Deserialize>("island-look"),
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
@@ -3541,7 +3541,13 @@ export type IslandChoice = "automatic" | "always" | "off";
  *  As [`GlassLook`], and what runs behind the Island's words on the bare
  *  desktop (`kaleo_core::glass::Named`).
  */
-export type IslandGlass = {
+export type IslandGlass = IslandGlass_Serialize | IslandGlass_Deserialize;
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Deserialize = {
 	dark: boolean,
 	guard: number,
 	help?: number,
@@ -3550,7 +3556,23 @@ export type IslandGlass = {
 	 *  texts wouldn't read on. A line has a patch where one of them runs
 	 *  behind it, and nowhere else.
 	 */
-	names?: IslandName[],
+	names?: IslandName_Deserialize[],
+};
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Serialize = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName_Serialize[],
 };
 
 /**
@@ -3587,10 +3609,29 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
-export type IslandLook = IslandGlass;
+export type IslandLook = IslandLook_Serialize | IslandLook_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Deserialize = IslandGlass_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Serialize = IslandGlass_Serialize;
 
 /**  One piece of that, in the Island's window's own px, whole ones. */
-export type IslandName = {
+export type IslandName = IslandName_Serialize | IslandName_Deserialize;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Deserialize = {
 	left: number,
 	top: number,
 	right: number,
@@ -3599,8 +3640,28 @@ export type IslandName = {
 	colour: [number, number, number],
 	/**  How much of that covers it, in percent. */
 	strength: number,
-	/**  Behind a sign too, not only a text. */
-	signs: boolean,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen?: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Serialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen: [([number, number, number]), ([number, number, number])] | null,
 };
 
 /**  "Next event on the Island" was switched in Settings: on or off. */

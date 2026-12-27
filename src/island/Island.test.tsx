@@ -90,7 +90,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ICON_NAME: IslandName = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, signs: true };
+const ICON_NAME: IslandName = { left: 200, top: 20, right: 260, bottom: 40, colour: [40, 44, 60], strength: 100, seen: null };
 
 describe("Island", () => {
   it("what can't be drawn says so, and the Island stays", () => {

@@ -129,17 +129,17 @@ function rows(spots: readonly Spot[]): Patch[] {
 }
 
 /** What is drawn in a surface: a line of words, a sign or a clock's face, and how much of it is seen. */
-type Found = (rect: Box, clip: Box, own: boolean, kind: "words" | "sign" | "face") => void;
+type Found = (rect: Box, clip: Box, own: boolean, kind: "words" | "sign" | "face", element: Element) => void;
 
-/** Finds the texts and the signs of `surface`, on the screen. `carries`: what has a ground of its own, whose words are nobody's here; `grounded`: a ground that does it for the words on it. */
-export function walkWords(surface: HTMLElement, layer: HTMLElement, carries: string, grounded: (style: CSSStyleDeclaration) => boolean, found: Found): void {
+/** Finds the texts and the signs of `surface`, on the screen. `carries`: what has a ground of its own, whose words are nobody's here; `grounded`: a ground that does it for the words on it; `marks`: what is no icon and has to be seen all the same. */
+export function walkWords(surface: HTMLElement, layer: HTMLElement, carries: string, grounded: (style: CSSStyleDeclaration) => boolean, found: Found, marks?: string): void {
   const frame = surface.getBoundingClientRect();
   const scale = frame.width / surface.offsetWidth || 1;
   const range = surface.ownerDocument.createRange();
   /** A line of words `size` high, without the air above and below its letters. */
-  const words = (line: Box, size: number, clip: Box, own: boolean) => {
+  const words = (line: Box, size: number, clip: Box, own: boolean, element: Element) => {
     const air = Math.max(0, (line.bottom - line.top - size) / 2);
-    found({ left: line.left, top: line.top + air, right: line.right, bottom: line.bottom - air }, clip, own, "words");
+    found({ left: line.left, top: line.top + air, right: line.right, bottom: line.bottom - air }, clip, own, "words", element);
   };
   const walk = (element: Element, outside: Box, under = false) => {
     if (element.classList.contains(PATCHES) || element.classList.contains(NAMED) || element.matches(carries)) return;
@@ -149,8 +149,12 @@ export function walkWords(surface: HTMLElement, layer: HTMLElement, carries: str
     const rect = element.getBoundingClientRect();
     const shown = style.visibility === "visible";
     if (element instanceof SVGElement) {
-      if (shown && element.matches(SIGNS)) found(rect, outside, own, "sign");
-      if (shown && element.matches(FACES)) found(rect, outside, own, "face");
+      if (shown && element.matches(SIGNS)) found(rect, outside, own, "sign", element);
+      if (shown && element.matches(FACES)) found(rect, outside, own, "face", element);
+      return;
+    }
+    if (marks && element.matches(marks)) {
+      if (shown) found(rect, outside, own, "sign", element);
       return;
     }
     // In the screen's px, as the lines are.
@@ -165,14 +169,14 @@ export function walkWords(surface: HTMLElement, layer: HTMLElement, carries: str
             bottom: Math.min(outside.bottom, rect.bottom + 4),
           };
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-      if (shown && !own && element.type !== "range") for (const line of typed(element, layer)) words(line, size, clip, own);
+      if (shown && !own && element.type !== "range") for (const line of typed(element, layer)) words(line, size, clip, own, element);
       return;
     }
     for (const node of element.childNodes) {
       if (node instanceof Element) walk(node, clip, own);
       else if (shown && node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
         range.selectNodeContents(node);
-        for (const line of range.getClientRects()) words(line, size, clip, own);
+        for (const line of range.getClientRects()) words(line, size, clip, own, element);
       }
     }
   };

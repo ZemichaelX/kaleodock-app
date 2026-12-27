@@ -428,8 +428,9 @@ pub struct IslandName {
     pub colour: [u8; 3],
     /// How much of that covers it, in percent.
     pub strength: u8,
-    /// Behind a sign too, not only a text.
-    pub signs: bool,
+    /// For an icon's picture the darkest and the brightest the glass shows
+    /// there without it: what reads on both needs nothing.
+    pub seen: Option<[[u8; 3]; 2]>,
 }
 
 /// The Island lost the keyboard while its panel was open (a click

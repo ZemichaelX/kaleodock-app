@@ -21,7 +21,7 @@ use super::{
     over, reads_at,
 };
 use crate::appbar::{Rect, to_px};
-use crate::tone::{TEXT_CONTRAST, Tone};
+use crate::tone::TEXT_CONTRAST;
 
 /// The screen is looked at in cells this wide and high, in DIP: a letter and
 /// what it stands on are in one, and a line of a name is a few of them high.
@@ -46,8 +46,10 @@ pub struct Named {
     pub colour: [u8; 3],
     /// How much of that colour covers it, in percent.
     pub strength: u8,
-    /// Behind a sign too. A picture a sign reads on is only behind the texts.
-    pub signs: bool,
+    /// For a picture the darkest and the brightest the glass shows there
+    /// without it: a text or a sign that reads on both needs nothing. `None`
+    /// for a name, which every one needs covered.
+    pub seen: Option<[[u8; 3]; 2]>,
 }
 
 /// What was written on the desktop where the Island opens to, by what the
@@ -59,9 +61,9 @@ pub struct Written {
     bare: Rect,
     cell: (i32, i32),
     across: usize,
-    /// Cell by cell: whether something in it can be read, and its darkest and
-    /// its brightest colour.
-    cells: Vec<(bool, Ends)>,
+    /// Cell by cell: whether something in it can be read, and its colour, all
+    /// of it taken together.
+    cells: Vec<(bool, [u8; 3])>,
     /// Where the icons were then, as far as it was known.
     icons: Option<Vec<Placed>>,
 }
@@ -94,10 +96,10 @@ impl Written {
                 .and_then(|paper| on_paper(paper, at))
                 .map(apart)
                 .filter(|paper| *paper < BUSY);
-            let seen = on_screen(bgra, wide, (area, at))?;
+            let (seen, all) = on_screen(bgra, wide, (area, at))?;
             let own = apart(seen);
             let more = paper.is_none_or(|paper| own >= paper * MORE_THAN_PAPER);
-            Some((own >= STANDS_OUT && more, seen))
+            Some((own >= STANDS_OUT && more, all))
         });
         Some(Self {
             area,
@@ -122,13 +124,13 @@ impl Written {
     }
 
     /// The cells in `area`, row by row.
-    fn rows(&self, area: Rect) -> impl Iterator<Item = Vec<(Rect, bool, Ends)>> + '_ {
+    fn rows(&self, area: Rect) -> impl Iterator<Item = Vec<(Rect, bool, [u8; 3])>> + '_ {
         (0..self.cells.len() / self.across.max(1)).filter_map(move |y| {
             let row: Vec<_> = (0..self.across)
                 .filter_map(|x| {
                     let at = cell_at(self.area, self.cell, (x, y)).intersection(&area)?;
-                    let (written, ends) = self.cells.get(y * self.across + x)?;
-                    Some((at, *written, *ends))
+                    let (written, all) = self.cells.get(y * self.across + x)?;
+                    Some((at, *written, *all))
                 })
                 .collect();
             (!row.is_empty()).then_some(row)
@@ -136,11 +138,13 @@ impl Written {
     }
 
     /// Where something is written in `area`: a box around each run of rows
-    /// that have letters.
-    fn letters(&self, area: Rect) -> Vec<Rect> {
+    /// that have letters. What is in one of `pictures` is no letter.
+    fn letters(&self, area: Rect, pictures: &[Rect]) -> Vec<Rect> {
         let mut found: Vec<Rect> = Vec::new();
         for row in self.rows(area) {
-            let written = row.iter().filter(|(_, written, _)| *written);
+            let written = row.iter().filter(|(at, written, _)| {
+                *written && !pictures.iter().any(|one| one.intersection(at).is_some())
+            });
             let Some(line) = written.map(|(at, ..)| *at).reduce(around) else {
                 continue;
             };
@@ -155,19 +159,25 @@ impl Written {
     /// The letters of `icon`'s name in `area`. How large its picture is drawn
     /// isn't sure, so its lower edge may be where the name's place begins: what
     /// begins there and ends with the picture is no name.
-    fn name(&self, icon: &Placed, area: Rect) -> Vec<Rect> {
-        let mut found = self.letters(area);
+    fn name(&self, icon: &Placed, area: Rect, icons: &[Placed]) -> Vec<Rect> {
+        // The place it has when it is shown whole reaches over the next one's.
+        let pictures: Vec<_> = icons
+            .iter()
+            .filter(|one| *one != icon)
+            .filter_map(|one| one.picture.intersection(&area))
+            .collect();
+        let mut found = self.letters(area, &pictures);
         let ends = icon.picture.bottom.max(icon.name.top) + 2 * self.cell.1;
         found.retain(|run| run.top > icon.name.top || run.bottom > ends);
         found
     }
 
-    /// The darkest and the brightest there is in `area`.
-    fn ends_in(&self, area: Rect) -> Vec<[u8; 3]> {
-        self.rows(area)
-            .flatten()
-            .flat_map(|(.., ends)| ends)
-            .collect()
+    /// The darkest and the brightest cell in `area`: a line a pixel wide
+    /// around a picture makes no text hard to read.
+    fn ends_in(&self, area: Rect) -> Option<Ends> {
+        let mut seen: Vec<_> = self.rows(area).flatten().map(|(.., all)| all).collect();
+        seen.sort_by_key(|colour| rough(*colour));
+        Some([*seen.first()?, *seen.last()?])
     }
 }
 
@@ -195,7 +205,7 @@ impl Desk {
         let Some(icons) = icons else {
             // Then any letters there may be a name's.
             let seen = written.filter(|seen| seen.covers(area));
-            let letters = seen.map_or_else(|| vec![area], |seen| seen.letters(area));
+            let letters = seen.map_or_else(|| vec![area], |seen| seen.letters(area, &[]));
             return letters
                 .into_iter()
                 .flat_map(|at| words.over(at, scale))
@@ -209,7 +219,8 @@ impl Desk {
         for icon in icons {
             let seen = |at: Rect| written.filter(|seen| seen.has(icon) && seen.covers(at));
             if let Some(name) = icon.name.intersection(&area) {
-                let letters = seen(name).map_or_else(|| vec![name], |seen| seen.name(icon, name));
+                let letters =
+                    seen(name).map_or_else(|| vec![name], |seen| seen.name(icon, name, icons));
                 found.extend(letters.into_iter().flat_map(|at| words.over(at, scale)));
             }
             if let Some(picture) = icon.picture.intersection(&area) {
@@ -232,11 +243,22 @@ impl Words<'_> {
     /// Whether the texts read on `colour`, in the inks they have there. What
     /// helps them where their glass isn't enough lies on it.
     fn read(&self, colour: [f64; 3]) -> bool {
-        let what = if self.look.help > 0 {
-            What::InFullInk
-        } else {
-            What::Texts
-        };
+        self.reads(
+            colour,
+            if self.look.help > 0 {
+                What::InFullInk
+            } else {
+                What::Texts
+            },
+        )
+    }
+
+    /// The same of the signs and the marks in the accent.
+    fn read_signs(&self, colour: [f64; 3]) -> bool {
+        ink_on(self.look.tone, colour) >= GLYPH_CONTRAST && self.reads(colour, What::All)
+    }
+
+    fn reads(&self, colour: [f64; 3], what: What) -> bool {
         reads_at(
             [0; 4],
             self.look.tone,
@@ -269,32 +291,36 @@ impl Words<'_> {
                 self.read(colour.map(f64::from))
             }),
             strength: 100,
-            signs: true,
+            seen: None,
         })
     }
 
     /// `area` of an icon's picture, where the texts wouldn't read on it.
     fn over_picture(&self, area: Rect, written: Option<&Written>) -> Option<Named> {
-        let seen = written.map_or_else(Vec::new, |seen| seen.ends_in(area));
-        let any = vec![[0; 3], [255; 3]];
-        let seen = if seen.is_empty() { any } else { seen };
-        let glass: Vec<_> = seen
-            .iter()
-            .map(|seen| self.glass(seen.map(f64::from)))
-            .collect();
-        if glass.iter().all(|on| self.read(*on)) {
+        let seen = written.and_then(|seen| seen.ends_in(area));
+        let glass = seen
+            .unwrap_or([[0; 3], [255; 3]])
+            .map(|seen| self.glass(seen.map(f64::from)));
+        let bare = self.bare(area);
+        let texts = !glass.iter().all(|on| self.read(*on));
+        // A mark that is too faint on the glass alone is no picture's fault.
+        let marks = self.read_signs(bare);
+        let signs = marks && !glass.iter().all(|on| self.read_signs(*on));
+        if !texts && !signs {
             return None;
         }
-        let tone: Tone = self.look.tone;
-        let colour = toned(self.bare(area), tone, |colour| {
+        let colour = toned(bare, self.look.tone, |colour| {
             let patch = shaded(colour, OVER_PICTURE);
-            glass.iter().all(|on| self.read(over(patch, *on)))
+            glass
+                .iter()
+                .map(|on| over(patch, *on))
+                .all(|on| (!texts || self.read(on)) && (!signs || self.read_signs(on)))
         });
         Some(Named {
             area,
             colour,
             strength: OVER_PICTURE,
-            signs: glass.iter().any(|on| ink_on(tone, *on) < GLYPH_CONTRAST),
+            seen: Some(glass.map(|on| on.map(byte))),
         })
     }
 }
@@ -305,11 +331,13 @@ fn on_paper(paper: &Ground, area: Rect) -> Option<Ends> {
     Some([*looks.first()?, *looks.last()?])
 }
 
-/// The same of the screen at `at`, read at `area` in rows `wide` pixels long.
-fn on_screen(bgra: &[u8], wide: usize, (area, at): (Rect, Rect)) -> Option<Ends> {
+/// The same of the screen at `at`, read at `area` in rows `wide` pixels long,
+/// and its colour all in all.
+fn on_screen(bgra: &[u8], wide: usize, (area, at): (Rect, Rect)) -> Option<(Ends, [u8; 3])> {
     let from = |place: i32, edge: i32| usize::try_from(place - edge).ok();
     let (left, right) = (from(at.left, area.left)?, from(at.right, area.left)?);
     let mut found: Option<([u8; 3], u32, [u8; 3], u32)> = None;
+    let mut sum = [0_u32; 4];
     for y in from(at.top, area.top)?..from(at.bottom, area.top)? {
         for pixel in bgra
             .get((y * wide + left) * 4..(y * wide + right) * 4)?
@@ -319,8 +347,10 @@ fn on_screen(bgra: &[u8], wide: usize, (area, at): (Rect, Rect)) -> Option<Ends>
                 continue;
             };
             let colour = [red, green, blue];
-            // About how light it is, for a quarter of a million pixels.
-            let own = 2 * u32::from(red) + 7 * u32::from(green) + u32::from(blue);
+            let own = rough(colour);
+            for (sum, part) in sum.iter_mut().zip([red, green, blue, 1]) {
+                *sum += u32::from(part);
+            }
             found = Some(match found {
                 None => (colour, own, colour, own),
                 Some((dark, least, bright, most)) => {
@@ -339,7 +369,14 @@ fn on_screen(bgra: &[u8], wide: usize, (area, at): (Rect, Rect)) -> Option<Ends>
             });
         }
     }
-    found.map(|(dark, _, bright, _)| [dark, bright])
+    let [red, green, blue, pixels] = sum;
+    let all = [red, green, blue].map(|part| u8::try_from(part / pixels.max(1)).unwrap_or(u8::MAX));
+    found.map(|(dark, _, bright, _)| ([dark, bright], all))
+}
+
+/// About how light it is: enough to sort a quarter of a million pixels.
+fn rough([red, green, blue]: [u8; 3]) -> u32 {
+    2 * u32::from(red) + 7 * u32::from(green) + u32::from(blue)
 }
 
 /// The contrast between the two.
@@ -386,7 +423,7 @@ mod tests {
     use super::*;
     use crate::glass::names::Cells;
     use crate::glass::{GlassSettings, Small, ToneChoice};
-    use crate::tone::{Fit, Placement};
+    use crate::tone::{Fit, Placement, Tone};
 
     /// The place the Island opens to at 100%, on a screen of 1920.
     const PLACE: Rect = rect(760, 16, 1160, 440);
@@ -518,6 +555,32 @@ mod tests {
     }
 
     #[test]
+    fn the_next_icon_s_picture_is_no_name() {
+        // A name has room down to there, for when it is shown whole.
+        let icons = [CELLS.placed(840, 8), CELLS.placed(840, 108)];
+        let picture = rect(842, 110, 886, 154);
+        let desk = desk(NIGHT, ToneChoice::Auto);
+        let boxes = [
+            name(rect(842, 62, 886, 72)),
+            vec![(picture, [255, 220, 130])],
+        ]
+        .concat();
+        let written = Written::new(
+            &drawn(NIGHT, &boxes),
+            desk.ground.as_ref(),
+            (PLACE, PLACE, 1.0),
+            Some(&icons),
+        );
+        let at = (PLACE, 1.0);
+        let found = desk.behind_words(look(Tone::Dark), at, Some(&icons), &[], written.as_ref());
+        let (names, pictures): (Vec<_>, Vec<_>) =
+            found.into_iter().partition(|one| one.seen.is_none());
+        assert!(overlaps(&names, rect(842, 62, 886, 72)));
+        assert!(!overlaps(&names, picture));
+        assert!(overlaps(&pictures, picture));
+    }
+
+    #[test]
     fn an_icon_nobody_saw_there_counts_as_a_whole() {
         let desk = desk(NIGHT, ToneChoice::Auto);
         let icon = CELLS.placed(840, 8);
@@ -557,17 +620,23 @@ mod tests {
         };
         // A dark one behind light ink, a pale one behind dark ink.
         assert_eq!(on(NIGHT, Tone::Dark, [20, 40, 90]), []);
-        assert_eq!(on(PALE, Tone::Light, [255, 220, 130]), []);
+        for one in on(PALE, Tone::Light, [255, 220, 130]) {
+            let seen = one.seen.unwrap_or_default();
+            assert!(
+                seen.iter()
+                    .all(|on| ink_on(Tone::Light, on.map(f64::from)) >= TEXT_CONTRAST)
+            );
+        }
         // And the other way round: so much of the glass's colour that it reads.
         for (ground, tone, picture) in [
             (NIGHT, Tone::Dark, [255, 220, 130]),
             (PALE, Tone::Light, [20, 40, 90]),
         ] {
             let found = on(ground, tone, picture);
-            assert!(!found.is_empty());
+            let mut seen = found.iter().filter_map(|one| one.seen).flatten();
+            assert!(seen.any(|on| ink_on(tone, on.map(f64::from)) < GLYPH_CONTRAST));
             for one in found {
                 assert_eq!(one.strength, OVER_PICTURE);
-                assert!(one.signs, "a sign has no 3 to 1 on it either");
                 let glass = over(
                     fill_in(GlassStyle::Clear, look(tone)),
                     picture.map(f64::from),
