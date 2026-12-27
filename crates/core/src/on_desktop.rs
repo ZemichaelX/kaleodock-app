@@ -7,6 +7,8 @@
 //! dock's end) lifts the desktop over every window instead, so a window kept
 //! at the bottom was under it and all widgets were gone (KD-447).
 
+use std::fmt::Write;
+
 /// A top-level window as the order needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
@@ -17,8 +19,10 @@ pub enum Layer {
     /// Any other that is shown, on another virtual desktop too: it can come
     /// up where it is.
     Window,
-    /// Not shown, or minimised: it comes up on top. Windows keeps minimised
-    /// ones below the widgets, right on the desktop.
+    /// Minimised. Windows puts it below the widgets, right on the desktop,
+    /// and shows it there first when it comes back, before it goes on top.
+    Minimised,
+    /// Not shown: it comes up on top.
     Hidden,
 }
 
@@ -40,8 +44,50 @@ pub enum Place {
     Bottom,
 }
 
+/// The order for the log, the top window first: W the widgets, D the desktop,
+/// a a window and m a minimised one. Of those that aren't shown only how many
+/// are under the desktop is said.
+#[must_use]
+pub fn said(order: &[Layer]) -> String {
+    let mut said: String = order
+        .iter()
+        .filter_map(|layer| match layer {
+            Layer::Widgets => Some('W'),
+            Layer::Desktop => Some('D'),
+            Layer::Window => Some('a'),
+            Layer::Minimised => Some('m'),
+            Layer::Hidden => None,
+        })
+        .collect();
+    let under = order
+        .iter()
+        .rev()
+        .take_while(|layer| **layer != Layer::Desktop)
+        .filter(|layer| **layer == Layer::Hidden)
+        .count();
+    if under > 0 && order.contains(&Layer::Desktop) {
+        let _ = write!(said, "+{under}");
+    }
+    said
+}
+
+/// Whether the widgets lie over a window that can be seen. Over a minimised
+/// one nobody sees where they are, nor that they go under it.
+#[must_use]
+pub fn over_a_window(order: &[Layer]) -> bool {
+    order
+        .iter()
+        .take_while(|layer| **layer != Layer::Desktop)
+        .skip_while(|layer| **layer != Layer::Widgets)
+        .any(|layer| *layer == Layer::Window)
+}
+
 /// Where the widgets go in `order`, the top window first. The upper one
 /// counts where the desktop is two windows, icons and wallpaper.
+///
+/// They go under the minimised windows too, while those are away: else one
+/// that comes back is under them until they have moved, and that was seen
+/// (KD-482).
 #[must_use]
 pub fn place(order: &[Layer]) -> Place {
     let Some(desktop) = order.iter().position(|layer| *layer == Layer::Desktop) else {
@@ -72,7 +118,7 @@ pub fn place(order: &[Layer]) -> Place {
 
 #[cfg(test)]
 mod tests {
-    use super::Layer::{Desktop, Hidden, Widgets, Window};
+    use super::Layer::{Desktop, Hidden, Minimised, Widgets, Window};
     use super::*;
 
     /// What Windows makes of the answer.
@@ -168,10 +214,46 @@ mod tests {
             [Window, Window, Window, Widgets, Desktop]
         );
         // Or the next one, still minimised as they looked.
-        let next = [Window, Widgets, Window, Hidden, Desktop];
+        let next = [Window, Widgets, Window, Minimised, Desktop];
         assert_eq!(
             moved_late(&next, Some(3)),
-            [Hidden, Window, Window, Widgets, Desktop]
+            [Minimised, Window, Window, Widgets, Desktop]
+        );
+    }
+
+    /// KD-482 again: a window that comes back is shown at its place first.
+    /// Below the widgets that was under them, for as long as they took to
+    /// hear of it. So they go below it while it is away, and nothing is left
+    /// to be done as it comes.
+    #[test]
+    fn they_are_under_a_minimised_window_before_it_comes_back() {
+        let away = [Widgets, Minimised, Hidden, Minimised, Desktop];
+        assert_eq!(place(&away), Place::Lowest);
+        assert!(!over_a_window(&away), "nobody sees them go");
+        let under = moved(&away);
+        assert_eq!(under, [Minimised, Hidden, Minimised, Widgets, Desktop]);
+        assert_eq!(place(&under), Place::Right);
+        let back: Vec<Layer> = under
+            .into_iter()
+            .map(|layer| if layer == Minimised { Window } else { layer })
+            .collect();
+        assert_eq!(place(&back), Place::Right);
+        assert!(!over_a_window(&back));
+        assert!(over_a_window(&[Widgets, Window, Desktop]));
+        assert!(!over_a_window(&[Widgets, Desktop, Window]), "it is lifted");
+    }
+
+    /// With the desktop up they go under the minimised ones over it, and
+    /// leave those under it alone.
+    #[test]
+    fn a_lifted_desktop_leaves_the_minimised_ones_under_it() {
+        assert_eq!(
+            place(&[Window, Widgets, Desktop, Window, Minimised]),
+            Place::Right
+        );
+        assert_eq!(
+            moved(&[Widgets, Minimised, Desktop, Window]),
+            [Minimised, Widgets, Desktop, Window]
         );
     }
 
@@ -180,8 +262,8 @@ mod tests {
     #[test]
     fn a_lifted_desktop_is_not_the_lowest_window() {
         assert_eq!(
-            moved(&[Window, Widgets, Window, Desktop, Hidden, Hidden]),
-            [Window, Window, Widgets, Desktop, Hidden, Hidden]
+            moved(&[Window, Widgets, Window, Desktop, Minimised, Hidden]),
+            [Window, Window, Widgets, Desktop, Minimised, Hidden]
         );
     }
 
@@ -216,6 +298,13 @@ mod tests {
             moved(&[Window, Desktop, Window]),
             [Window, Widgets, Desktop, Window]
         );
+    }
+
+    #[test]
+    fn the_log_says_the_order_and_no_name() {
+        assert_eq!(said(&[Window, Hidden, Widgets, Minimised, Desktop]), "aWmD");
+        assert_eq!(said(&[Widgets, Desktop, Hidden, Window, Hidden]), "WDa+2");
+        assert_eq!(said(&[Window, Hidden]), "a");
     }
 
     /// Between Explorer's end and its new start.

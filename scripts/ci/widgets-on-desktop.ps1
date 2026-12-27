@@ -339,12 +339,12 @@ try {
         }
     }
 
-    # The windows come back one by one there, and the widgets came up with one
-    # of them for 4 to 8 ms, in some rounds only (KD-482): so more of them, and
-    # how many it was in is said.
-    Record 'Win+M, eight more times: no widget is over a window as they come back' {
+    # The windows come back one by one there, and a widget was over one of them
+    # for 2 to 15 ms, in some rounds only (KD-482): so more of them, and how
+    # many it was in is said.
+    Record 'Win+M, twenty more times: no widget is over a window as they come back' {
         $flashes = [Collections.Generic.List[string]]::new()
-        $rounds = 8
+        $rounds = 20
         foreach ($n in 1..$rounds) {
             Send-Keys $WinM
             Assert-OnDesktop "Win+M, shown, $n of $rounds more"
