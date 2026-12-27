@@ -1874,3 +1874,5 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-512 closed: the check's own fault.** The case ran with the tone still on Light by hand from the case before. Lane 3 made 32 Scene changes on Auto, 32 right at 1, 4 and 9 s (52061461756). I gave it to the lanes as a fault before I had read the script.
 - **KD-487:** Edit dock came 18 of 18 times (52060971271). Two were over 200 ms, 431 and 239, both the first opening over an app window. That fits the 0.4 s on the owner's PC.
 - **NOT SEEN here, for a real PC:** blur. In Alt+Tab the window behind shows sharp through the card, because the job has the blur off on purpose: list line 28.
+
+**08:25: both checks of the wallpaper job are mended by lane 5, 8ae40b82, read, right (KD-483, KD-444's sharpness).** It goes into tonight's last build. The sharpness check tries 1920 x 1200, then 1920 x 1080, looks at a part inside the screen, and makes a too small copy in every run that has to be seen. NOT JUDGED on Windows yet. For KD-406: in the first seconds after a start and a Scene change all processes together held 168 and 149 MB, not at rest (160966030909).
