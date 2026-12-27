@@ -149,7 +149,18 @@ function Get-RestRow([int]$RootId) {
     "$sum MB, $(($rows | ForEach-Object { "$($_.Role) $($_.PrivateWsMB)" }) -join ', ')"
 }
 
+# The Focus timer of the case before goes on by the clock, also while no dock
+# runs: it is taken away where the page keeps it, with the dock stopped.
+function Clear-Timers {
+    $kept = Join-Path $script:DataDir 'WebView2\EBWebView\Default\Local Storage'
+    Wait-Until -TimeoutMs 15000 -What 'the page to let go of its saved timers' -Condition {
+        Remove-Item $kept -Recurse -Force -ErrorAction SilentlyContinue
+        -not (Test-Path $kept)
+    } | Out-Null
+}
+
 function Read-Case($Case) {
+    if ($LikeOwner) { Clear-Timers }
     $settings = $settingsWere | ConvertFrom-Json
     $layout = if ($Case.Widgets) { Get-CaseWidgets } else { [pscustomobject]@{ items = @(); dock = @() } }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
