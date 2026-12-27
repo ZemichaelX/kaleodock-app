@@ -53,6 +53,10 @@
       "game": "#ffa993"
     }
   },
+  "strongInk": {
+    "_note": "ink/strong, a preview's title: ink/primary, and in the dark tone paper/50, the lightest there is. It had 4.4 to 1 on test Windows over a light window (KD-539). When Figma has it, take the next export and delete this.",
+    "dark": "#fbfaf7"
+  },
   "dock": {
     "_note": "Figma has one dock size, with variants by screen width (391:20959). Values from get_design_context on 391:20658 (Screen=1440) and 475:28875 (pill).",
     "sizes": {
