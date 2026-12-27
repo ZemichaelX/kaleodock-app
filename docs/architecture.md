@@ -1114,7 +1114,11 @@ Prism on the bare desktop: over a window the rule above holds.
 `Desk::dock_patches`, src/dock/patches.ts). Each text and sign can have a soft
 patch right behind it, in the colour the bar shows at that very place, so what
 is behind is covered and the patch isn't seen. The page says where its texts
-are (`report_dock_texts`), the core which have one:
+are (`report_dock_texts`), the core which have one. Two things keep a wrong
+patch off the bar: each message says which tone it is for, and the page draws
+it only while the dock is in that one (KD-478); and each has a number that
+counts up, so an answer that comes late never puts old colours back over an
+event that was newer (KD-514). Which text has one:
 
 - Over a window all of them, in the same turn, and none once it is gone.
 - On the bare desktop only the text that lies on an icon. Over the icon's
