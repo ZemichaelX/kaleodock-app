@@ -1928,3 +1928,11 @@ Nothing comes on Auto or where a text reads. The code is right. The look isn't s
 - **KD-514: black patches 0 of 10.** So 1 of 24 starts altogether, and ten starts can't prove a mend. On tonight's build: twenty starts, with the log's own numbers for late answers.
 - **KD-518, new (S4, lane 2, after tonight):** the soft patches behind Start, search and the two tiles reach 4 pixels lower once a window has come and gone, 10 of 10, also with the icons lying still. Colour, strength and every text are the same, it looks like a slightly longer shadow. I had said that a first picture that stays off holds tonight's build. Having seen it, it doesn't.
 - With the icons in place before the start, Desktop in Dark is the same in 01, 02 and 04: 0 blocks off (52064151309).
+
+**08:45: KD-484, lane 3's four signs on build B (52064151309), Desktop in Dark, second keyboard on.** Before the pill, for comparison with tonight's last build.
+
+| | Search (3) | Arrow (3) | Language (4.5) | Time (4.5) | Date (4.5) |
+|---|---|---|---|---|---|
+| Its own dark wallpaper | 17 | 14 | 16 | 18 | 17 |
+| Light wallpaper, names behind | 6.3 | 5.7 | 4.3 | 3.5 | 3.4 |
+| Light wallpaper, no icons | 3.0 | 2.6 | 4.3 | 3.4 | 3.3 |
