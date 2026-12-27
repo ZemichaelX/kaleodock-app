@@ -3282,3 +3282,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The wider check over the morning build** (52184681805): 24 red, 23 of them the app's, one the check's own (mended). It settles which windows do it: a full-screen window **without a minimise box**, every time, with Never and In the way alike, and with Always the pointer at the edge brings nothing. The same window with a minimise box, and a browser's video, are right.
 - Not judged: a window always on top; the CPU at rest with a window kept under the desktop on purpose (first update, lane 2); one rare corner stays by reading: a second game started over the first one's shown desktop.
 - KD-615: in-the-way.ps1 waits for the glass now, on the same head.
+
+**02:18: Frost with Light picked over a dark and a grey desk reads on the morning build** (run 52184466040, on 52172500922's installer: 1,107 texts at four places; log and two pictures read by me). None under 4.3 by its middle; four were under it on the second build. The step is red because it takes 4.5 without exception: seven named exceptions of KD-582 stay between 4.3 and 4.45 (Date M and L 'W', Time zones M 'Here' 4.3 the lowest, Next event S 'Paste your secret iCal link', Calculator L 'Percent'). Two commas NOT JUDGED at four places.
+- KD-589's red 'Remove' 5.1: right on test Windows. Closed Island in Frost and Clear over both: 5.1 at least.
+- To the eye: Next event, Month without a calendar and the Recycle Bin are clearly brighter than their neighbours in this one look (223 against 181). Readable, uneven, S4, goes with KD-582's rest after launch.
+- On Auto over the grey, KD-510 as before.
