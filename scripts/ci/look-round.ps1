@@ -2939,7 +2939,7 @@ function Test-WidgetSizes([string]$Tones = 'dark,light,auto') {
             try {
                 Set-StartSettings $tone
                 Set-Widgets (0..($kinds.Count - 1) | ForEach-Object {
-                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + ($dip[0] + 16) * ($_ % $across); y = 24 + ($dip[1] + 16) * [Math]::Floor($_ / $across) }
+                        [pscustomobject]@{ id = $_ + 1; kind = $kinds[$_]; size = $size; x = 24 + ($dip[0] + 16) * ($_ % $across); y = [int](24 + ($dip[1] + 16) * [Math]::Floor($_ / $across)) }
                     })
                 Start-LookDock
                 Start-Sleep -Seconds 6
@@ -3083,6 +3083,13 @@ function Write-Film($Film, [string]$Name) {
 # Nothing of a widget is left outside the place it has now: there the desktop
 # is as it is without the widgets.
 function Write-Left([string]$Name, [string]$Title, $Now) {
+    # A menu that closes leaves a minimised window alone.
+    $came = @($script:windows | Where-Object { -not [KaleoCi.Native]::IsIconic($_) })
+    if ($came.Count) {
+        Write-Wrong "STAYS MINIMISED ${Name}: $($came.Count) minimised windows came up again"
+        foreach ($hwnd in $came) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Start-Sleep -Seconds 1
+    }
     Save-Picture "$Name-after"
     Save-Without "$Name-without" @($Title)
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
