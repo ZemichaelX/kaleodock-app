@@ -286,7 +286,7 @@ describe("the patches behind the dock's texts", () => {
     // Lane 3's picture, Dark on Create, 27 December: the letter stood on
     // bare glass between the arrow's tile and the network's, at 2.7 to 1.
     it.each([
-      ["keeps the square of an icon without a picture between tiles of their own", "rgba(14, 16, 20, 0.2)", false],
+      ["makes the square of an icon without a picture as the tiles between which it stands", "rgba(14, 16, 20, 0.2)", false],
       ["takes that square away where its own tile lies under it", "transparent", true],
     ])("%s", async (_, background, under) => {
       const { glass, layer, sound, clock } = dock();
@@ -304,6 +304,8 @@ describe("the patches behind the dock's texts", () => {
       await settled();
       expect(layer.children).toHaveLength(under ? 1 : 3);
       expect(layer.hasAttribute("data-tray")).toBe(under);
+      expect(layer.hasAttribute("data-letters")).toBe(!under);
+      expect(glass.style.getPropertyValue("--kd-patch-share")).toBe("29%");
     });
 
     it("makes a tile that is there denser, in its own shape", async () => {
