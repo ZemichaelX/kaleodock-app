@@ -112,6 +112,7 @@ param(
     [switch]$WordPlaces,
     [switch]$FrostWords,
     [switch]$NameRoom,
+    [switch]$NameGrid,
     # #548, widgets over icons without boxes: the field you type in, a song
     # that plays, a drag and a tone picked by hand; and processor time.
     [switch]$WidgetCases,
@@ -1837,6 +1838,102 @@ function Write-NameRoom {
     $icons = Get-Icons
     Write-Host "  ICONS' SCALE: $([KaleoCi.LookDesk]::IconsScale($icons))"
     foreach ($name in 'Fieldnote draft 80', 'Reading list 84', 'Invoice 35', 'Release notes 57') { Write-Host "  NAME ROOM '$name': $([KaleoCi.LookDesk]::NameRoom($icons, [uint32](96 * $script:scale), $name))" }
+}
+# KD-591: do names lie behind Kaleo's words where Windows itself puts the
+# icons, on its own grid, medium and large, and do they stand out? The dock on
+# Never and on Always hide, the Island closed and hovered, two widgets.
+function Test-NameGrid {
+    $titles = 'Kaleo Dock', 'Kaleo Dock Island', 'Kaleo Dock widgets'
+    $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+    $bag = 'HKCU:\Software\Microsoft\Windows\Shell\Bags\1\Desktop'
+    $judged = 0
+    $of = 0
+    $met = [ordered]@{ dock = 0; Island = 0; widgets = 0 }
+    foreach ($icon in @('M', 48), @('L', 96)) {
+        if (-not (Test-Path $bag)) { $null = New-Item $bag -Force }
+        # Read when Explorer begins; one that is ended, not asked to quit,
+        # doesn't write its own over it.
+        foreach ($value in @('IconSize', $icon[1]), @('Mode', 1), @('LogicalViewMode', 3)) { Set-ItemProperty $bag $value[0] $value[1] -Type DWord }
+        Restart-Explorer
+        Write-NameRoom
+        foreach ($wall in 'light', 'dark') {
+            foreach ($hide in 'never', 'always') {
+                $script:state = "name-grid-$($icon[0])-$wall-$hide"
+                Write-Host "::group::$script:state"
+                $of += 2
+                try {
+                    [KaleoCi.Walls]::Set($script:own.$wall, 4)
+                    foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                    Switch-DeskIcons $true
+                    Set-StartSettings 'auto'
+                    Edit-Settings { param($settings) $settings.dock.hide = $hide }
+                    Set-Widgets @(
+                        [pscustomobject]@{ id = 1; kind = 'clock'; size = 'M'; x = 60; y = 150 }
+                        [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 460; y = 150 }
+                    )
+                    Start-LookDock
+                    Send-PointerAside
+                    Start-Sleep -Seconds 6
+                    if ($hide -eq 'always') { Show-Dock }
+                    Set-Icons
+                    $faces = @{}
+                    foreach ($pass in 'names', 'bare') {
+                        if ($pass -eq 'bare') { Switch-DeskIcons $false; Start-Sleep -Seconds 3 }
+                        foreach ($shot in 'closed', 'hovered') {
+                            $name = "$script:state-$shot$(if ($pass -eq 'bare') { '-bare' })"
+                            if ($shot -eq 'hovered') { Open-IslandHover } elseif ($hide -eq 'always') { Show-Dock } else { Send-PointerAside; Start-Sleep -Seconds 1 }
+                            if ($pass -eq 'names') {
+                                $its = @()
+                                $place = Get-IslandPlace
+                                for ($i = 0; $i -lt 8; $i++) {
+                                    $its = @(Get-Faces 'Kaleo Dock Island' | Where-Object { $_.Kind -eq 'Text' -and $_.Left -ge $place.Left -and $_.Right -le $place.Right -and $_.Bottom -le $place.Bottom })
+                                    if ($its.Count -ge 2) { break }
+                                    Start-Sleep -Milliseconds 500
+                                }
+                                $faces[$shot] = @{
+                                    Island = $its
+                                    widgets = @(Get-Faces 'Kaleo Dock widgets' | Where-Object Kind -eq 'Text')
+                                    dock = if ($shot -eq 'closed') { @(Get-DockTexts | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Kind = 'Text'; Left = $_.Part.Left; Top = $_.Part.Top; Right = $_.Part.Right; Bottom = $_.Part.Bottom } }) } else { @() }
+                                }
+                            }
+                            Save-Picture $name
+                            Send-Escape
+                            Send-PointerAside
+                            Start-Sleep -Milliseconds 1200
+                        }
+                        Save-Without "$script:state-$pass-alone" $titles
+                    }
+                    $away = Get-Whole "$script:state-names-alone"
+                    $empty = Get-Whole "$script:state-bare-alone"
+                    foreach ($shot in 'closed', 'hovered') {
+                        $name = "$script:state-$shot"
+                        $there = Get-Whole $name
+                        $bare = Get-Whole "$name-bare"
+                        foreach ($kind in @($met.Keys)) {
+                            $its = @($faces[$shot].$kind)
+                            if ($kind -eq 'dock' -and $shot -eq 'hovered') { continue }
+                            if (-not $its.Count) { Write-NotJudged "NAME GRID $name, the ${kind}: it tells Windows of no text (KD-591)"; continue }
+                            $is = @($its | ForEach-Object {
+                                    [pscustomobject]@{
+                                        Name = $_.Name
+                                        Stands = Get-Named $there $away $bare $empty $wide $_
+                                        Lies = [Math]::Round([KaleoCi.Bars]::Unlike((Get-Cut $away $wide $_), (Get-Cut $empty $wide $_), 20), 1)
+                                    }
+                                })
+                            $met[$kind] += @($is | Where-Object Stands -gt 0).Count
+                            $line = "NAME GRID $name, the ${kind}: $(($is | ForEach-Object { "'$($_.Name)' $(if ($_.Stands) { $_.Stands } elseif ($_.Lies -gt 2) { 'a picture' } else { 'nothing there' })" }) -join ', ') (a name behind a text at most 1.3, KD-591)"
+                            if (@($is | Where-Object Stands -gt 1.3).Count) { Write-Wrong $line } else { Write-Host "  $line" }
+                        }
+                        Write-Faces "$name, the Island" $faces[$shot].Island $name "$script:state-names-alone"
+                        $judged++
+                    }
+                } catch { Write-NotJudged "${script:state}: $_ (KD-591)" }
+                finally { Reset-Dock; try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }; Write-Host '::endgroup::' }
+            }
+        }
+    }
+    Write-Host "NAME GRID: $judged of $of were judged; texts with a name behind them: the dock $($met.dock), the Island $($met.Island), the widgets $($met.widgets)."
+    foreach ($kind in 'dock', 'Island') { if (-not $met[$kind]) { Write-Host "  no icon's name came to lie behind the ${kind}'s texts on Windows' own grid, by these pictures" } }
 }
 function Test-IslandShape {
     Write-NameRoom
@@ -8262,6 +8359,8 @@ try {
         Test-SlowPicture
     } elseif ($LateIcons) {
         Test-LateIcons
+    } elseif ($NameGrid) {
+        Test-NameGrid
     } elseif ($NameRoom) {
         # The scale was set while Explorer ran. A PC that starts at 125 % has an
         # Explorer that began with it.
