@@ -1629,3 +1629,7 @@ KD-481 is lane 5's ([#487](https://github.com/ZemichaelX/kaleodock-app/pull/487)
 4. It passes only with pictures from Windows, both tones, flat and busy wallpaper, 4.5 to 1 and at most 1.3 behind.
 
 Passed on to lane 2 (build) and lane 3 (measuring). Site #56: one push with KD-500's mend after the run's end, then the long checks once more. No merge.
+
+**KD-479, a sign or text over an icon's picture (ad4ae3e0, a browser, not Windows), looked at and measured.** The full patch looks like a hole burnt into the picture. Half the strength looks better, but the picture's edge beside "Now" stands out by 1.76 (folder, Dark), 1.92 (black picture, Light) and 2.51 (pale picture, Dark); the limit is 1.3. Asked the orchestrator whether 1.3 holds for a picture's edge too. The sound sign over the pale picture in Dark is 2.8 at its outer edge and needs a little more.
+- Start gets no patch: it has its own colours and counts like the apps' icons.
+- KD-483: lane 5's #486 doesn't fit on #451, two conflicts (show.rs, glass.rs). Lane 5 gets the new place from lane 2.
