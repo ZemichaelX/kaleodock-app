@@ -51,6 +51,16 @@ What counts, measured from the screenshot:
 - Start's logo is on the list over a name and over a window with words: what lies behind it may stand out by 1.3 at most. Its own 3 to 1 isn't measured, as it has its own colours. Over an icon's picture it gets no patch and isn't measured.
 - The app icons are left out everywhere.
 
+## A tone picked by hand against the wallpaper (KD-484)
+
+From KD Tester, 27 December 2026, with the core chat's decision. Lane 4 mends the widgets, lane 2 the dock.
+
+- 4.5 to 1 for every small text, 3 to 1 for the dock's signs, measured from the screen and not from what the app reckons.
+- A stronger shade at the letters, if that gets there without a visible halo. Else a soft patch right at each text, in the picked tone's own glass colour, and none where the text reads without it.
+- Clear glass stays at 30 %. No patch for a sign on bare glass.
+- The proof is Night in Light, Chill in Dark and Focus in Dark, with their twins on Auto: `states.py`. It ends with one line per state on whether a shade or patch may be seen where the text reads without. That line says where to look; the picture decides.
+- Before: aae92bc8 (round 52002108797) has 9 red of 17, 9 of 19 and 11 of 20 in these three.
+
 ## The full table, estimated
 
 8 backgrounds (light, dark, busy, half and half wallpaper; icon names; light, dark, mixed window) x 3 tones x 4 glasses = 96 states.
