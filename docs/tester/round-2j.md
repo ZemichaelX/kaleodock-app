@@ -2708,3 +2708,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-570 with an icon only beside the pill** (52128012197): red in both tones, 625 and 645 px of edge, the ground covered though nothing lies behind.
 - **KD-575, new (S4, lane 4, on the 28th only if it rides along with KD-570, else after launch):** in the open Island's Do not disturb tile the line "Waiting for Windows" ends about 3 px from the tile's right edge, on the left it has 15. Light and Dark, 2 of 2.
 - The measure for version B is ready (ISLAND EVEN), switched on if B is picked. KD-571's round goes first on tonight's build.
+
+**18:20: KD-539's last text**, [#542](https://github.com/ZemichaelX/kaleodock-app/pull/542) 382edb1a on 585ac9ed, read, right as read: a preview's title in Dark a touch brighter, the glass the same in 46,656 cases by lane 5's count. For the second build of the 28th, merges into 8aa8c870 without a clash. #540's Checks (161180189740): only KD-547's 16 lines, which #527 takes away.
