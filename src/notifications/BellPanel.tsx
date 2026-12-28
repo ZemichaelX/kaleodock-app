@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clearedLastList, clearsSoFar, dismissedFromLastList, keepLastList, lastList } from "./lastList";
 import { keepLastSize, lastSize, type LastSize } from "./lastSize";
 import { NotificationList } from "./NotificationList";
 import type { ListActions } from "./NotificationList";
@@ -61,7 +62,9 @@ export const WITHOUT_WINDOWS_MS = 5000;
  * It opens once, at the size it had last, with its heading, the switch and
  * quiet rows where the notifications will be; they come in where they stand
  * when Windows has answered (KD-416). Never Kaleo's own first and Windows'
- * after.
+ * after. From the second opening on the list of the last time stands there
+ * instead of the quiet rows, and the answer takes its place row by row
+ * (KD-640, lastList.ts).
  */
 export function BellPanel({
   core,
@@ -90,7 +93,10 @@ export function BellPanel({
   const without = useRef(false);
   // Read once, as the list opens.
   const [last] = useState(() => lastSize(LAST));
-  const view = fixed ?? read;
+  const [before] = useState(() => (fixed ? null : lastList()));
+  // The list of the last time is no answer: `read` and `shown` don't know
+  // of it, so the waits go on as without it. The switch is the tray's.
+  const view = fixed ?? read ?? (before && { access: "allowed", quiet, groups: before });
 
   const ask = useCallback(
     (fresh: boolean) => {
@@ -98,6 +104,7 @@ export function BellPanel({
       // begun then would have nobody to show it to.
       if (!open.current) return;
       const mine = opening.current;
+      const asked = clearsSoFar();
       void core.read(fresh).then((next) => {
         if (next === null || mine !== opening.current) return;
         // The app counts its answers as it makes them. One made before
@@ -108,6 +115,7 @@ export function BellPanel({
         // Windows hasn't answered yet: Kaleo's own come with the rest.
         if (next.access === null && !without.current) return;
         shown.current = next.made;
+        keepLastList(next, asked);
         setRead(next);
       });
     },
@@ -161,17 +169,26 @@ export function BellPanel({
     keepLastSize(LAST, size);
   }, []);
 
+  // Out of the list of the last time at once, before the core has done it
+  // and whether or not this list is still open then.
+  const dismiss = (keys: ItemKey[]) => {
+    dismissedFromLastList(keys);
+    then(core.dismiss(keys));
+  };
   const actions: ListActions = {
     setQuiet: core.setQuiet,
     dismiss: (key) => {
-      then(core.dismiss([key]));
+      dismiss([key]);
     },
     dismissGroup: ({ app, source }) => {
       const group = view?.groups.find((one) => one.app === app && one.source === source);
-      if (group) then(core.dismiss(group.items.map((item) => item.key)));
+      if (group) dismiss(group.items.map((item) => item.key));
     },
     clearAll: () => {
-      then(core.clearAll());
+      // Now, and again once it is done: an answer made in between may still
+      // hold what was cleared.
+      clearedLastList();
+      then(Promise.resolve(core.clearAll()).then(clearedLastList));
     },
     openSettings: core.openSettings,
     openAccess: core.openAccess,
@@ -180,6 +197,7 @@ export function BellPanel({
     <NotificationList
       view={view ?? { access: null, quiet, groups: [] }}
       waiting={view === null ? (last ?? { height: FIRST_HEIGHT, count: 1 }) : undefined}
+      unanswered={!fixed && read === null}
       onDrawn={fixed ? undefined : drawn}
       actions={actions}
       inPanel={inPanel}

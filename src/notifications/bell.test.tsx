@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { badgeText, BellIcon, bellLabel } from "./BellIcon";
 import { BellPanel, FIRST_HEIGHT, WITHOUT_WINDOWS_MS, useBell, type BellCore, type NotificationsListCore } from "./BellPanel";
+import { forgetLastList, lastList } from "./lastList";
 import { forgetLastSizes, keepLastSize } from "./lastSize";
 import { COMING_MS } from "./NotificationList";
 import type { Bell, Listed, ListView } from "./types";
@@ -61,6 +62,7 @@ const settle = () => act(() => Promise.resolve());
 afterEach(() => {
   vi.useRealTimers();
   forgetLastSizes();
+  forgetLastList();
 });
 
 describe("the bell's icon", () => {
@@ -482,5 +484,163 @@ describe("the bell's list, when Windows is read", () => {
     expect(document.activeElement).toBe(document.body);
     rerender(<BellPanel core={core} takeFocus />);
     expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+});
+
+describe("the bell's list from the second opening on (KD-640)", () => {
+  /** A core whose answers come when the test says so, and a list opened and closed once before. */
+  async function openedBefore(first: ListView = VIEW) {
+    const { core, change } = listCore();
+    const answers: ((view: ListView) => Promise<void>)[] = [];
+    let made = 0;
+    core.read.mockImplementation(
+      () =>
+        new Promise<Listed>((done) =>
+          answers.push((view) =>
+            act(async () => {
+              done({ ...view, made: ++made });
+              await Promise.resolve();
+            }),
+          ),
+        ),
+    );
+    const { unmount } = render(<BellPanel core={core} />);
+    await answers[0]?.(first);
+    return { core, change, answers, close: unmount };
+  }
+  const titles = () => [...document.querySelectorAll(".note-item .note-title")].map((title) => title.textContent);
+  const LAST_TIME = ["Maya in #launch", "Daniel in #design", "Timer done"];
+
+  it("shows the list of the last time at once, and the answer takes its place row by row", async () => {
+    const { core, answers, close } = await openedBefore();
+    close();
+    const { container } = render(<BellPanel core={core} />);
+    expect(titles()).toEqual(LAST_TIME);
+    expect(container.querySelector(".note-waiting")).toBeNull();
+    const list = screen.getByRole("dialog");
+    expect(list.style.height).toBe("");
+    // It is no answer: the list is still busy, and nothing is cleared unseen.
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(core.clearAll).not.toHaveBeenCalled();
+    const stays = screen.getByText("Daniel in #design");
+    const slack = VIEW.groups[0];
+    const next = { key: { from: "windows" as const, id: 9 }, title: "Ines in #launch", body: "", age: "now" };
+    await answers[1]?.({
+      ...VIEW,
+      groups: slack ? [{ ...slack, items: [next, ...slack.items.slice(1)] }] : [],
+    });
+    // New on top, gone ones gone, the rest is the very same row; no fade.
+    expect(titles()).toEqual(["Ines in #launch", "Daniel in #design"]);
+    expect(screen.getByText("Daniel in #design")).toBe(stays);
+    expect(list.hasAttribute("data-coming")).toBe(false);
+    expect(list.hasAttribute("aria-busy")).toBe(false);
+    expect(core.read.mock.calls).toEqual([[true], [true]]);
+  });
+
+  it("the switch is the tray's, never the one of the last time", async () => {
+    const { core, close } = await openedBefore({ ...VIEW, quiet: false });
+    close();
+    const { rerender } = render(<BellPanel core={core} quiet />);
+    expect(titles()).toEqual(LAST_TIME);
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    rerender(<BellPanel core={core} quiet={false} />);
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("is not taken for an answer when Windows doesn't answer", async () => {
+    const { core, change, answers, close } = await openedBefore();
+    close();
+    vi.useFakeTimers();
+    render(<BellPanel core={core} />);
+    await settle();
+    // One of Kaleo's own came: its quick answer has nothing of Windows' yet.
+    act(change);
+    await answers[2]?.({ access: null, quiet: false, groups: VIEW.groups.slice(1) });
+    expect(titles()).toEqual(LAST_TIME);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WITHOUT_WINDOWS_MS);
+    });
+    expect(core.read.mock.calls.slice(1)).toEqual([[true], [false], [false]]);
+    await answers[3]?.({ access: null, quiet: false, groups: VIEW.groups.slice(1) });
+    expect(titles()).toEqual(["Timer done"]);
+  });
+
+  it("a dismissed group is out of it at once, also when the list closes before the answer", async () => {
+    const { core, change, answers, close } = await openedBefore();
+    core.dismiss.mockImplementation(() => new Promise<void>(() => undefined));
+    act(change);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Slack" }));
+    // An answer made before it was gone still has it.
+    await answers[1]?.(VIEW);
+    close();
+    render(<BellPanel core={core} />);
+    expect(titles()).toEqual(["Timer done"]);
+  });
+
+  it("a group of the list of the last time can be dismissed before the answer", async () => {
+    const { core, close } = await openedBefore();
+    close();
+    const second = render(<BellPanel core={core} />);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Timer" }));
+    expect(core.dismiss.mock.calls).toEqual([[[{ from: "kaleo", id: 3 }]]]);
+    second.unmount();
+    render(<BellPanel core={core} />);
+    expect(titles()).toEqual(LAST_TIME.slice(0, 2));
+  });
+
+  it("Clear all empties it at once, and an answer made before that doesn't bring it back", async () => {
+    const { core, change, answers, close } = await openedBefore();
+    let cleared: (() => void) | undefined;
+    core.clearAll.mockImplementation(() => new Promise<void>((done) => (cleared = done)));
+    act(change);
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(lastList()).toBeNull();
+    // Asked for before Clear all.
+    await answers[1]?.(VIEW);
+    expect(lastList()).toBeNull();
+    // Asked for after it, and made before it was done.
+    act(change);
+    await answers[2]?.(VIEW);
+    await act(async () => {
+      cleared?.();
+      await Promise.resolve();
+    });
+    expect(lastList()).toBeNull();
+    close();
+    // Quiet rows then: "All caught up" is only ever Windows' answer.
+    const { container } = render(<BellPanel core={core} />);
+    expect(titles()).toEqual([]);
+    expect(container.querySelector(".note-waiting")).not.toBeNull();
+    expect(screen.queryByText("All caught up")).toBeNull();
+  });
+
+  it("is emptied when access was taken back, and nothing of it is written anywhere", async () => {
+    const { core, answers, close } = await openedBefore();
+    expect(JSON.stringify([window.localStorage, window.sessionStorage])).not.toMatch(/Maya|Slack/);
+    close();
+    const second = render(<BellPanel core={core} />);
+    await answers[1]?.({ access: "denied", quiet: false, groups: [] });
+    expect(titles()).toEqual([]);
+    expect(screen.getByText("Windows notifications show here once access is on.")).toBeTruthy();
+    second.unmount();
+    render(<BellPanel core={core} />);
+    expect(titles()).toEqual([]);
+  });
+
+  it("leaves out ages that no longer hold until the answer has them", async () => {
+    vi.useFakeTimers();
+    const { core, answers, close } = await openedBefore();
+    close();
+    const ages = () => [...document.querySelectorAll(".note-age")].map((age) => age.textContent);
+    const second = render(<BellPanel core={core} />);
+    expect(ages()).toEqual(["2 min", "18 min", "1 h"]);
+    second.unmount();
+    vi.advanceTimersByTime(60_000);
+    render(<BellPanel core={core} />);
+    expect(titles()).toEqual(LAST_TIME);
+    expect(ages()).toEqual(["", "", ""]);
+    await answers[2]?.(VIEW);
+    expect(ages()).toEqual(["2 min", "18 min", "1 h"]);
   });
 });

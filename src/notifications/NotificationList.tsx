@@ -157,6 +157,7 @@ function useComing(list: RefObject<HTMLElement | null>, waits: boolean) {
 export function NotificationList({
   view,
   waiting,
+  unanswered = waiting !== undefined,
   onDrawn,
   actions: asked,
   inPanel = false,
@@ -165,6 +166,8 @@ export function NotificationList({
   view: ListView;
   /** The list's first answer is still on the way: it stands at this size, with quiet rows for what comes. */
   waiting?: LastSize | undefined;
+  /** The answer is still on the way, also with the list of the last time on the screen meanwhile. */
+  unanswered?: boolean;
   /** Hears the size the list has come to rest at with what it holds. */
   onDrawn?: ((size: LastSize) => void) | undefined;
   actions: ListActions;
@@ -229,7 +232,7 @@ export function NotificationList({
       aria-label="Notifications"
       // Never a tab stop; only where the focus rests when nothing else can take it.
       tabIndex={-1}
-      aria-busy={waits || undefined}
+      aria-busy={unanswered || undefined}
       data-coming={coming ?? undefined}
       style={waiting ? { height: `${String(waiting.height)}px` } : undefined}
     >
@@ -288,7 +291,7 @@ export function NotificationList({
           <button type="button" className="note-link" onClick={actions.openSettings}>
             Notification settings
           </button>
-          <button type="button" className="note-clear" disabled={waits} onClick={actions.clearAll}>
+          <button type="button" className="note-clear" disabled={unanswered} onClick={actions.clearAll}>
             Clear all
           </button>
         </div>
