@@ -1,0 +1,6 @@
+/* The glass is there, its words are not yet (FirstWords.tsx). A filter, as
+   what is drawn behind the words (src/glass) leaves out a text that is hidden
+   or has no opacity, and isn't told when it comes. */
+[data-unsaid] > :not(.dock-minus, .dock-cover) {
+  filter: opacity(0) !important;
+}

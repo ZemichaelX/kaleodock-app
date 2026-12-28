@@ -1,3 +1,4 @@
+import { useWaits } from "./FirstWords";
 import { useEffect, useMemo, useState } from "react";
 import { lengthText } from "../island/length";
 import { Icon } from "../design/Icon";
@@ -46,6 +47,7 @@ export function clockLeft(minutes: number): string {
 /** Keep awake as the page knows it: read once, then told of changes. */
 export function useKeepAwake(core: Pick<KeepAwakeCore, "read" | "listen">, fixed: KeepAwakeView | undefined): KeepAwakeView | null {
   const [view, setView] = useState<KeepAwakeView | null>(fixed ?? null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed) return undefined;
     let live = true;
@@ -58,14 +60,14 @@ export function useKeepAwake(core: Pick<KeepAwakeCore, "read" | "listen">, fixed
         if (live) unlisten = stop;
         else stop();
       });
-    void core.read().then((next) => {
+    void waits(core.read()).then((next) => {
       if (live) setView(next);
     });
     return () => {
       live = false;
       unlisten?.();
     };
-  }, [core, fixed]);
+  }, [core, fixed, waits]);
   return fixed ?? view;
 }
 

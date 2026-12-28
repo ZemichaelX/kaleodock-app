@@ -20,6 +20,7 @@ import { useKeyboardHere, useKeys } from "./keys";
 import { noteTakenOut } from "./local/saved";
 import { prune } from "./stopwatch";
 import { prune as pruneWeather } from "./weather";
+import { FirstWords } from "./FirstWords";
 import { FocusWidget } from "./FocusWidget";
 import { MemoryWidget } from "./MemoryWidget";
 import { NextEventWidget } from "./NextEventWidget";
@@ -274,7 +275,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
                 again={view}
                 instead={(retry) => <CouldNotShow name={nameOf(item.kind)} onRetry={retry} />}
               >
-                <Widget item={item} calendar={view.calendar} core={core} />
+                <FirstWords on={`[data-widget="${String(item.id)}"]`}>
+                  <Widget item={item} calendar={view.calendar} core={core} />
+                </FirstWords>
               </Guard>
             </NotSaved>
             {item.look?.backed ? <Covers over={item.look.help ? undefined : item.look.over} /> : item.look?.help ? asked ? <Panels alone={item.look.alone} /> : <Patches alone={item.look.alone} /> : null}

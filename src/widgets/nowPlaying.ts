@@ -1,6 +1,7 @@
 // What the player's widgets, its dock tile and the Island share. Apart from
 // NowPlayingWidget.tsx, which only the desktop's page loads.
 
+import { useWaits } from "./FirstWords";
 import { useEffect, useState } from "react";
 import type { IconName } from "../design/icons";
 import type { MediaButton, NowPlayingView, SoundView } from "../ipc/bindings";
@@ -63,6 +64,7 @@ export function useListened<T>(
   fixed: T | null | undefined,
 ): T | null {
   const [value, setValue] = useState<T | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     let live = true;
@@ -77,13 +79,13 @@ export function useListened<T>(
       if (live) unlisten = stop;
       else stop();
     });
-    void read().then((next) => {
+    void waits(read()).then((next) => {
       if (live && !heard) setValue(next);
     });
     return () => {
       live = false;
       unlisten?.();
     };
-  }, [read, listen, fixed]);
+  }, [read, listen, fixed, waits]);
   return fixed === undefined ? value : fixed;
 }

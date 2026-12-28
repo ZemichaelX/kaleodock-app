@@ -1,3 +1,4 @@
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { CityView } from "../../ipc/bindings";
 import { fold } from "../../language/fold";
@@ -32,16 +33,17 @@ export function forgetSpots(): void {
 /** Where one city is: null for none, undefined while it is looked up. */
 export function useSpot(name: string | null, search: CitySearch): Spot | null | undefined {
   const [read, setRead] = useState<{ name: string; spot: Spot | null } | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (name === null) return undefined;
     let live = true;
-    void spotOf(name, search).then((spot) => {
+    void waits(spotOf(name, search)).then((spot) => {
       if (live) setRead({ name, spot });
     });
     return () => {
       live = false;
     };
-  }, [name, search]);
+  }, [name, search, waits]);
   if (name === null) return null;
   return read?.name === name ? read.spot : undefined;
 }
@@ -49,17 +51,18 @@ export function useSpot(name: string | null, search: CitySearch): Spot | null | 
 /** Where each of `names` is, as far as it is known yet. `search` keeps its identity between renders. */
 export function useSpots(names: readonly string[], search: CitySearch): ReadonlyMap<string, Spot> {
   const [spots, setSpots] = useState<ReadonlyMap<string, Spot>>(new Map());
+  const waits = useWaits();
   const wanted = names.join("\n");
   useEffect(() => {
     let live = true;
     const list = wanted === "" ? [] : wanted.split("\n");
-    void Promise.all(list.map(async (name) => [name, await spotOf(name, search)] as const)).then((pairs) => {
+    void waits(Promise.all(list.map(async (name) => [name, await spotOf(name, search)] as const))).then((pairs) => {
       if (!live) return;
       setSpots(new Map(pairs.flatMap(([name, spot]) => (spot ? [[name, spot] as const] : []))));
     });
     return () => {
       live = false;
     };
-  }, [wanted, search]);
+  }, [wanted, search, waits]);
   return spots;
 }

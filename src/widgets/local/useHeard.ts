@@ -1,3 +1,4 @@
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 
 interface Told<T> {
@@ -12,6 +13,7 @@ interface Told<T> {
  */
 export function useHeard<T>(from: Told<T> | undefined, fixed: T | null | undefined): T | null {
   const [value, setValue] = useState<T | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined || !from) return undefined;
     let gone = false;
@@ -27,13 +29,13 @@ export function useHeard<T>(from: Told<T> | undefined, fixed: T | null | undefin
         if (gone) unlisten();
         else stop = unlisten;
       });
-    void from.read().then((next) => {
+    void waits(from.read()).then((next) => {
       if (!gone && !heard) setValue(next);
     });
     return () => {
       gone = true;
       stop?.();
     };
-  }, [from, fixed]);
+  }, [from, fixed, waits]);
   return fixed === undefined ? value : fixed;
 }

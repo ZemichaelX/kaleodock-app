@@ -1,5 +1,6 @@
 // What the dock's page loads of the local widgets at start: which kinds
 // there are. Their tiles come with the first one in the dock (tiles.test.ts).
+import { StillLoading } from "../FirstWords";
 import { Suspense, lazy } from "react";
 import type { LocalKind, TileProps } from "./tiles";
 
@@ -88,7 +89,7 @@ const Tile = lazy(async () => ({ default: (await import("./tiles")).LocalTile })
 /** A local widget's tile in the dock (DockWidgets.tsx). */
 export function LocalTile(props: TileProps & { kind: LocalKind }) {
   return (
-    <Suspense fallback={props.frame({ label: "Widget, loading", children: <span className="dock-w-figure">–</span> })}>
+    <Suspense fallback={<StillLoading>{props.frame({ label: "Widget, loading", children: <span className="dock-w-figure">–</span> })}</StillLoading>}>
       <Tile {...props} />
     </Suspense>
   );

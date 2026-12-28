@@ -1,3 +1,4 @@
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { MeetingsCore } from "./AgendaFrame";
@@ -63,6 +64,7 @@ export function useOnline<T>(
   soonest = SOONEST,
 ): Reading<T> | null {
   const [got, setGot] = useState<{ read: () => Promise<Reading<T>>; reading: Reading<T> } | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (!read) return undefined;
     let live = true;
@@ -72,7 +74,7 @@ export function useOnline<T>(
       window.clearTimeout(timer);
       if (busy || !live || document.visibilityState !== "visible") return;
       busy = true;
-      void read()
+      void waits(read())
         .catch(() => null)
         .then((reading) => {
           busy = false;
@@ -98,6 +100,6 @@ export function useOnline<T>(
       window.removeEventListener("online", online);
       deaf();
     };
-  }, [read, backOnline, soonest]);
+  }, [read, backOnline, soonest, waits]);
   return got !== null && got.read === read ? got.reading : null;
 }

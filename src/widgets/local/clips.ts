@@ -1,5 +1,6 @@
 // What the user copied last (the Clipboard history widget and its tile).
 // It stays in the core's memory: nothing here is saved.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import { localesOf } from "../../tray/clock";
 import type { Clips, LocalCore } from "./core";
@@ -8,6 +9,7 @@ import type { GlyphName } from "./Glyph";
 /** The clips with the words of `search`, kept up to date by the core's own word. */
 export function useClips({ clips: from }: Pick<LocalCore, "clips">, search: string, fixed: Clips | undefined): Clips | null {
   const [clips, setClips] = useState<Clips | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined || !from) return undefined;
     let gone = false;
@@ -15,7 +17,7 @@ export function useClips({ clips: from }: Pick<LocalCore, "clips">, search: stri
     let stop: (() => void) | undefined;
     const read = () => {
       const turn = ++asked;
-      void from.read(search).then((next) => {
+      void waits(from.read(search)).then((next) => {
         // An older answer may come after a newer one.
         if (!gone && turn === asked) setClips(next);
       });
@@ -29,7 +31,7 @@ export function useClips({ clips: from }: Pick<LocalCore, "clips">, search: stri
       gone = true;
       stop?.();
     };
-  }, [from, search, fixed]);
+  }, [from, search, fixed, waits]);
   return fixed ?? clips;
 }
 

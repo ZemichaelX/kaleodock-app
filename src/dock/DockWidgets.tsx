@@ -28,6 +28,7 @@ import {
   running as watchRunning,
   start as startWatch,
 } from "../widgets/stopwatch";
+import { FirstWords, StillLoading } from "../widgets/FirstWords";
 import { useReading } from "../widgets/useReading";
 
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
@@ -472,7 +473,7 @@ function KindTile({
   }
   if (isOnline(widget.kind)) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<StillLoading />}>
         <OnlineTile
           kind={widget.kind}
           id={widget.id}
@@ -504,7 +505,7 @@ function KindTile({
     case "keepAwake":
     case "recycleBin":
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<StillLoading />}>
           <EarlyTile
             kind={widget.kind}
             calendar={calendar}
@@ -516,7 +517,7 @@ function KindTile({
       );
     case "nextEvent":
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<StillLoading />}>
           <NextEventTile
             calendar={calendar}
             core={core.online}
@@ -620,7 +621,9 @@ export function DockWidgets({
       )}
     >
       <TileName value={nameOf(widget.kind)}>
-        <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+        <FirstWords on={`.dock-widgets > [data-widget-id="${String(widget.id)}"]`}>
+          <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+        </FirstWords>
       </TileName>
     </Guard>
   );

@@ -1,5 +1,6 @@
 // Which apps Quick launcher shows: the ones added by hand, then the most
 // used ones, then the dock's pinned ones.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { AppName, LocalCore, Usage } from "./core";
 import type { Store } from "./store";
@@ -53,6 +54,7 @@ export interface FixedApps {
 /** The apps on this PC and how much they were used; null until they are read. */
 export function useApps(core: Pick<LocalCore, "apps" | "readUsage">, fixed: FixedApps | undefined, fixedNow: number | undefined): { list: ListedApp[] | null; usage: Usage | null; now: number } {
   const [list, setList] = useState<ListedApp[] | null>(null);
+  const waits = useWaits();
   const { usage, now } = useUsage(core, fixed?.usage ?? undefined, fixedNow);
   const from = core.apps;
   // New ones are looked for with each new day, and when the list is opened.
@@ -60,12 +62,12 @@ export function useApps(core: Pick<LocalCore, "apps" | "readUsage">, fixed: Fixe
   useEffect(() => {
     if (fixed || !from) return undefined;
     let gone = false;
-    void from.list().then((next) => {
+    void waits(from.list()).then((next) => {
       if (!gone) setList(next);
     });
     return () => {
       gone = true;
     };
-  }, [from, fixed, day]);
+  }, [from, fixed, day, waits]);
   return { list: fixed?.list ?? list, usage, now };
 }

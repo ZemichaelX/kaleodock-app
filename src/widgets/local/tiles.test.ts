@@ -22,7 +22,8 @@ const heavy = (file: string) => /Widget\.tsx$|parts\.tsx$|(?:local|widgets|style
 
 describe("dock.tsx", () => {
   it("loads nothing at start: the tiles come with the first one in the dock", () => {
-    expect(names("dock.tsx")).toEqual(["local/dock.tsx"]);
+    // And what has the words wait until the tiles are here (FirstWords.tsx).
+    expect(names("dock.tsx")).toEqual(["local/dock.tsx", "FirstWords.tsx", "firstWords.css"]);
   });
 });
 

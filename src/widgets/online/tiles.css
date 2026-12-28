@@ -8,6 +8,22 @@
   color: var(--kd-ink-primary);
 }
 
+/* Netlify's own mark: its n is dark green on a light ground and light on a
+   dark one, where the green can't be seen. */
+.kd-on-netlify-n {
+  fill: #014847;
+}
+
+[data-tone="dark"] .kd-on-netlify-n {
+  fill: var(--kd-ink-primary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tone]) .kd-on-netlify-n:not([data-tone] *) {
+    fill: var(--kd-ink-primary);
+  }
+}
+
 /* A check's mark. */
 .kd-on-check {
   display: flex;

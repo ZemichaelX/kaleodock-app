@@ -1,3 +1,4 @@
+import { useWaits } from "../widgets/FirstWords";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalCore } from "../widgets/local/core";
 import type { ItemKey, WidgetView } from "./types";
@@ -50,6 +51,7 @@ export function useNotifications(
 ): { view: WidgetView | null; clear: () => void; again: () => void } {
   const [read, setRead] = useState<WidgetView | null>(null);
   const asked = useRef(0);
+  const waits = useWaits();
   // The latest ask with an answer.
   const answered = useRef(0);
   const view = fixed ?? read;
@@ -57,7 +59,7 @@ export function useNotifications(
   const ask = useCallback(
     (fresh: boolean) => {
       const mine = ++asked.current;
-      void core.read(fresh).then((next) => {
+      void waits(core.read(fresh)).then((next) => {
         // An answer older than the one shown is dropped. A later ask with
         // nothing to say yet doesn't count: the slow first read still shows.
         if (next === null || mine <= answered.current) return;
@@ -65,7 +67,7 @@ export function useNotifications(
         setRead(next);
       });
     },
-    [core],
+    [core, waits],
   );
 
   // Nothing that is still on its way is shown.

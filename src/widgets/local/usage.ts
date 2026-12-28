@@ -1,4 +1,5 @@
 // Screen time's sums, and the most used apps for Quick launcher.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { AppName, LocalCore, Usage } from "./core";
 import { useTick } from "./ticker";
@@ -9,18 +10,19 @@ const QUARTER = 15 * MINUTE;
 /** The times as noted last, read again each minute the widget can be seen. */
 export function useUsage(core: Pick<LocalCore, "readUsage">, fixed: Usage | undefined, fixedNow: number | undefined): { usage: Usage | null; now: number } {
   const [usage, setUsage] = useState<Usage | null>(null);
+  const waits = useWaits();
   const now = useTick("minute", fixedNow);
   const read = core.readUsage;
   useEffect(() => {
     if (fixed || !read) return undefined;
     let gone = false;
-    void read().then((next) => {
+    void waits(read()).then((next) => {
       if (!gone) setUsage(next);
     });
     return () => {
       gone = true;
     };
-  }, [read, fixed, now]);
+  }, [read, fixed, now, waits]);
   return { usage: fixed ?? usage, now };
 }
 

@@ -1,3 +1,4 @@
+import { useWaits } from "./FirstWords";
 import { useEffect, useState } from "react";
 
 /** How often the system widgets read again while they can be seen, ms. */
@@ -22,7 +23,8 @@ interface Loop<A, T> {
   join: (a: A, b: A) => A;
   /** It reads on every so many beats of READ_EVERY. */
   beats: number;
-  watchers: Map<number, { arg: A; show: Show<T> }>;
+  /** `answered` once there was an answer, also one with nothing in it. */
+  watchers: Map<number, { arg: A; show: Show<T>; answered: () => void }>;
   timer: number | undefined;
   busy: boolean;
   again: boolean;
@@ -62,6 +64,7 @@ function tick<A, T>(loop: Loop<A, T>): void {
     })
     .finally(() => {
       loop.busy = false;
+      for (const watcher of loop.watchers.values()) watcher.answered();
       if (loop.watchers.size === 0) return;
       if (loop.again) {
         tick(loop);
@@ -82,6 +85,7 @@ function watch<A, T>(
   beats: number,
   arg: A,
   show: Show<T>,
+  answered: () => void,
 ): () => void {
   let loop = loops.get(read) as Loop<A, T> | undefined;
   if (!loop) {
@@ -104,7 +108,7 @@ function watch<A, T>(
     loop = made;
   }
   const id = nextWatcher++;
-  loop.watchers.set(id, { arg, show });
+  loop.watchers.set(id, { arg, show, answered });
   const running = loop.busy || loop.timer !== undefined;
   // A widget that needs more than the last reading asked for reads now;
   // one that needs no more shows the last reading at once.
@@ -112,6 +116,7 @@ function watch<A, T>(
     tick(loop);
   } else if (loop.last !== null) {
     show(loop.last);
+    answered();
   }
   const owner = loop;
   return () => {
@@ -141,10 +146,23 @@ export function useReading<A, T>(
   beats = 1,
 ): T | null {
   const [reading, setReading] = useState<T | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined) return undefined;
-    return watch(read, join, beats, arg, setReading);
-  }, [read, arg, join, fixed, beats]);
+    let answered: () => void = () => undefined;
+    void waits(
+      new Promise<void>((settle) => {
+        answered = settle;
+      }),
+    );
+    const stop = watch(read, join, beats, arg, setReading, () => {
+      answered();
+    });
+    return () => {
+      stop();
+      answered();
+    };
+  }, [read, arg, join, fixed, beats, waits]);
   return fixed ?? reading;
 }
 

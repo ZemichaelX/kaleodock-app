@@ -1,6 +1,7 @@
 // The files apps are writing in the watched folders, for Export progress
 // and its tile. Windows lets nobody read how far another app is: there is
 // a size and a speed, never a percentage.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { Export, ExportFolder, LocalCore } from "./core";
 import { sizeText } from "./files";
@@ -14,16 +15,17 @@ export const useExports = (core: Pick<LocalCore, "exports">, fixed: readonly Exp
 export function useFolders(core: Pick<LocalCore, "exports">, news: unknown, fixed: readonly ExportFolder[] | undefined): readonly ExportFolder[] | null {
   const from = core.exports;
   const [folders, setFolders] = useState<readonly ExportFolder[] | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined || !from) return undefined;
     let gone = false;
-    void from.folders().then((next) => {
+    void waits(from.folders()).then((next) => {
       if (!gone) setFolders(next);
     });
     return () => {
       gone = true;
     };
-  }, [from, news, fixed]);
+  }, [from, news, fixed, waits]);
   return fixed ?? folders;
 }
 

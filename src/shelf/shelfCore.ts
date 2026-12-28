@@ -1,3 +1,4 @@
+import { useWaits } from "../widgets/FirstWords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PxRect } from "../ipc/core";
 import { useDropPlace } from "./dropPlaces";
@@ -89,6 +90,7 @@ export function useShelf(
 ): { view: ShelfView | null; actions: ShelfActions } {
   const [read, setRead] = useState<ShelfView | null>(null);
   const asked = useRef(0);
+  const waits = useWaits();
 
   // A read is on its way: the pointer coming on again does not ask twice.
   const reading = useRef(0);
@@ -96,8 +98,7 @@ export function useShelf(
   const ask = useCallback(() => {
     const mine = ++asked.current;
     reading.current += 1;
-    void core
-      .read()
+    void waits(core.read())
       .then((next) => {
         // An answer that a later ask overtook is dropped.
         if (next !== null && mine === asked.current) setRead(next);
@@ -105,7 +106,7 @@ export function useShelf(
       .finally(() => {
         reading.current -= 1;
       });
-  }, [core]);
+  }, [core, waits]);
 
   useEffect(() => {
     if (fixed) return undefined;

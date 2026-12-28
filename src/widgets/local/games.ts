@@ -1,5 +1,6 @@
 // The games on this PC and the times played, for Game library, Session
 // timer and their tiles.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { Game, GameArt, Games, GameSession, GameStore, LocalCore } from "./core";
 import type { Store } from "./store";
@@ -12,6 +13,7 @@ const AGAIN = 5 * MINUTE;
 /** Read again when a game starts or ends, and now and then for new ones. */
 export function useGames(core: Pick<LocalCore, "games">, fixed: Games | undefined, fixedNow: number | undefined): { games: Games | null; now: number } {
   const [games, setGames] = useState<Games | null>(null);
+  const waits = useWaits();
   const now = useTick("minute", fixedNow);
   const turn = Math.floor(now / AGAIN);
   const from = core.games;
@@ -35,13 +37,13 @@ export function useGames(core: Pick<LocalCore, "games">, fixed: Games | undefine
   useEffect(() => {
     if (fixed || !from) return undefined;
     let gone = false;
-    void from.read().then((next) => {
+    void waits(from.read()).then((next) => {
       if (!gone) setGames(next);
     });
     return () => {
       gone = true;
     };
-  }, [from, fixed, turn]);
+  }, [from, fixed, turn, waits]);
   return { games: fixed ?? games, now };
 }
 

@@ -1,3 +1,4 @@
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 
 /**
@@ -8,10 +9,11 @@ import { useEffect, useState } from "react";
  */
 export function useRarely<A, T>(read: ((arg: A) => Promise<T | null>) | undefined, arg: A, turn: number, fixed: T | undefined): T | null {
   const [value, setValue] = useState<T | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed !== undefined || !read) return undefined;
     let gone = false;
-    read(arg).then(
+    waits(read(arg)).then(
       (next) => {
         if (!gone && next !== null) setValue(next);
       },
@@ -20,6 +22,6 @@ export function useRarely<A, T>(read: ((arg: A) => Promise<T | null>) | undefine
     return () => {
       gone = true;
     };
-  }, [read, arg, turn, fixed]);
+  }, [read, arg, turn, fixed, waits]);
   return fixed ?? value;
 }

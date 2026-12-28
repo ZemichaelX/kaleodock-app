@@ -1,5 +1,6 @@
 // The quote and the word of the day: a list each, one a day in its order,
 // turning at 06:00. The lists are read on the PC and only when used.
+import { useWaits } from "../FirstWords";
 import { useEffect, useState } from "react";
 import type { Store } from "./store";
 import { HOUR, midnight } from "./when";
@@ -74,16 +75,17 @@ export const loadWords = once(() => import("./words.json").then((file) => wordsF
 /** The list, or null until it is read. */
 export function useList<T>(load: () => Promise<readonly T[]>, fixed: readonly T[] | undefined): readonly T[] | null {
   const [list, setList] = useState<readonly T[] | null>(null);
+  const waits = useWaits();
   useEffect(() => {
     if (fixed) return undefined;
     let live = true;
-    void load().then((read) => {
+    void waits(load()).then((read) => {
       if (live) setList(read);
     });
     return () => {
       live = false;
     };
-  }, [load, fixed]);
+  }, [load, fixed, waits]);
   return fixed ?? list;
 }
 

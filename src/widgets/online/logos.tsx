@@ -31,7 +31,7 @@ export function NetlifyLogo({ size = 16 }: { size?: 16 | 20 }) {
   return (
     <svg className="kd-on-logo" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
       <path d={NETLIFY_RAYS} fill="#05BDBA" />
-      <path d={NETLIFY_N} fill="#014847" />
+      <path className="kd-on-netlify-n" d={NETLIFY_N} />
     </svg>
   );
 }

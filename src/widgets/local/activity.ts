@@ -1,6 +1,7 @@
 // When the PC was in use today, from the core's record of keyboard and
 // mouse times (src-tauri/src/local/activity.rs), and what follows from it
 // for Break reminder, Stand up, Eye rest and Water.
+import { useWaits } from "../FirstWords";
 import { useEffect, useMemo, useState } from "react";
 import type { LocalCore, Nudge, Stretch } from "./core";
 import type { Store } from "./store";
@@ -52,11 +53,12 @@ function readOnce(read: NonNullable<LocalCore["readUse"]>, now: number): Promise
 /** The PC's use up to the last minute; nothing until the core has seen any. */
 export function useUse(read: LocalCore["readUse"], now: number, fixed: readonly Stretch[] | undefined): Use {
   const [use, setUse] = useState(NONE);
+  const waits = useWaits();
   const minute = Math.floor(now / MINUTE);
   useEffect(() => {
     if (fixed !== undefined || !read) return undefined;
     let gone = false;
-    readOnce(read, minute * MINUTE).then(
+    waits(readOnce(read, minute * MINUTE)).then(
       (value) => {
         if (!gone) setUse(value);
       },
@@ -65,7 +67,7 @@ export function useUse(read: LocalCore["readUse"], now: number, fixed: readonly 
     return () => {
       gone = true;
     };
-  }, [read, minute, fixed]);
+  }, [read, minute, fixed, waits]);
   return useMemo(() => (fixed === undefined ? use : { live: fixed, day: fixed }), [fixed, use]);
 }
 
