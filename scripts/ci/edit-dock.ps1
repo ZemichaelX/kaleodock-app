@@ -15,6 +15,12 @@
 # sight. A step whose frames are blank or have a hole in them says NOT
 # JUDGED, which fails the job: nothing is passed that wasn't seen.
 #
+# It is in parts, each with a start of its own (Start-Part): one that throws
+# ends only itself, and the next begins with a dock at the bottom in M. A
+# move is judged by the order it was made in, not by one that was hoped for,
+# so a move that fails isn't carried on into the steps after it. Front.cs
+# keeps which window was in front, for a panel that goes by itself (KD-628).
+#
 # The film goes to $OutDir (film.html plays it, frame by frame if wanted),
 # the pictures go there and into the log as KALEO_SHOT lines.
 param(
@@ -26,7 +32,7 @@ param(
 . "$PSScriptRoot\Memory.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Film.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Film.cs'), (Join-Path $PSScriptRoot 'Front.cs')
 Add-Type -Namespace KaleoCi -Name EditKeys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
@@ -45,11 +51,20 @@ $script:failures = [Collections.Generic.List[string]]::new()
 $script:notJudged = [Collections.Generic.List[string]]::new()
 $script:film = [Collections.Generic.List[object]]::new()
 $script:camera = $null
+$script:front = New-Object KaleoCi.Front
+$script:dock = $null; $script:run = $null; $script:other = $null; $script:full = $null
 
 function Assert([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures.Add($What) }
 }
 function Write-NotJudged([string]$What) { Write-Host "  NOT JUDGED $What"; $script:notJudged.Add($What) }
+
+# Which windows were in front since the last look, the newest $Most of them.
+function Write-Front([int]$Most = 14) {
+    $changes = @($script:front.Cut())
+    foreach ($line in @($changes | Select-Object -Last $Most)) { Write-Host "  front | $line" }
+    Write-Host "  front | now $([KaleoCi.Front]::Now())"
+}
 
 # --- the mouse and the keys
 
@@ -174,6 +189,14 @@ function Assert-Saved([string]$Expected, [string]$What) {
     Assert $right "$What$(if (-not $right) { ": saved is '$(Get-Saved)', not '$Expected'" })"
 }
 
+# A move is judged by the order it was made in ($From): one whose end is
+# the order it began with would be right without the move.
+function Assert-Moved([string]$From, [string]$Expected, [string]$What) {
+    if ($Expected -eq $From) { Write-NotJudged "${What}: that was the order before the move ('$From')"; return }
+    Assert-Saved $Expected $What
+    if ((Get-Saved) -eq $From) { Write-Host '  note: the order is the one from before the move, nothing moved' }
+}
+
 function Set-Settings([scriptblock]$Change) {
     $now = Read-Settings
     & $Change $now
@@ -198,18 +221,26 @@ function Save-Pixels([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Path) {
 # (and doesn't come back), or 'away'.
 function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [string]$Panel, [scriptblock]$Body) {
     Write-Host "== $Name"
-    if ($Panel -in 'stays', 'closes' -and -not (Test-PanelOpen)) { Write-NotJudged "${Name}: the panel wasn't open for it"; return }
+    if ($Panel -in 'stays', 'closes' -and -not (Test-PanelOpen)) {
+        Assert $false "${Name}: the panel was open before it"
+        Write-Front
+        try { Open-Edit "again, for: $Name" } catch { Write-NotJudged "${Name}: the panel wasn't open for it ($($_.Exception.Message))"; return }
+    }
     [void]$script:camera.Cut()
+    [void]$script:front.Cut()
     $since = Get-LogLength
     try { & $Body } catch {
         Assert $false "${Name}: $($_.Exception.Message)"
         # What there was instead, for whoever has only this log.
         (Read-LogSince $since) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         Write-Host "  the keyboard is on '$(try { $Uia::FocusedElement.Current.Name } catch { '' })'"
+        Write-Front
         $script:failed++
         Save-Picture "failed-$($script:failed)-$($Name.ToLowerInvariant() -replace '[^a-z0-9]+', '-')"
     }
     Start-Sleep -Milliseconds 400
+    # What the next step begins with, whatever became of this one.
+    if (Get-Pinned) { $script:apps = @(Get-Pinned); $script:tiles = @(Get-Docked) }
     $shots = $script:camera.Cut()
     $hole = [math]::Round([KaleoCi.Film]::LongestGap($shots))
     $blank = @($shots | Where-Object Blank).Count
@@ -231,6 +262,7 @@ function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [
         'away' { $places.Count -eq 1 -and $places[0] -eq 'not seen' }
     }
     Assert $right "${Name}: the panel $Panel in every frame ($($places -join ' -> '))"
+    if (-not $right) { Write-Front }
     if ($Panel -ne 'away' -and $script:dockStays) {
         $gone = @($shots | Where-Object { -not $_.Dock.Seen }).Count
         Assert ($gone -eq 0) "${Name}: the dock is there in every frame$(if ($gone) { " (not in $gone)" })"
@@ -381,6 +413,66 @@ function Close-Edit {
     }
 }
 
+# --- parts, each with a start of its own
+
+function Start-Edited {
+    $since = Get-LogLength
+    $script:run = Start-Dock $script:dock
+    $script:sinceStart = $since
+    Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince $script:sinceStart) -match 'panels ready' } | Out-Null
+    Start-Sleep -Seconds 8
+}
+
+function Start-Part([string]$Name) {
+    $script:section = $Name
+    $script:sectionLog = Get-LogLength
+    Write-Host "=== $Name"
+    $script:dockStays = $true
+    if (-not $script:run -or $script:run.Process.HasExited) { Start-Edited }
+    if (Test-MenuShown) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+    Close-Edit
+    if ($script:camera) { [void]$script:camera.Cut() }
+    [void]$script:front.Cut()
+    $script:was = Get-Saved
+}
+
+# What a part threw, and all put back for the next one.
+function Stop-Part($Thrown) {
+    Send-Button $LeftUp
+    Assert $false "$($script:section): $($Thrown.Exception.Message)"
+    Write-Host $Thrown.ScriptStackTrace
+    Write-Front
+    (Read-LogSince $script:sectionLog) -split "`n" | Where-Object { $_ -match 'panels|edit dock|menus|widgets|shortcut' } | Select-Object -Last 30 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $script:failed++
+    try { Save-Picture "failed-$($script:failed)-$($script:section.ToLowerInvariant() -replace '[^a-z0-9]+', '-')" } catch { Write-Host "  no picture: $($_.Exception.Message)" }
+    if ($script:full) { Stop-FullWindow $script:full; $script:full = $null }
+    if ($script:other) { Stop-Process -Id $script:other.Id -Force -ErrorAction SilentlyContinue; $script:other = $null }
+    if ($script:run -and -not $script:run.Process.HasExited) {
+        try { Stop-Dock $script:dock $script:run.Process } catch {
+            Assert $false "$($script:section): it quits after that ($($_.Exception.Message))"
+            Stop-Process -Id $script:run.Process.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+        }
+    }
+    $script:run = $null
+    Stop-LeftDocks
+    try {
+        Set-Settings { param($s) foreach ($one in @{ edge = 'bottom'; size = 'm'; hide = 'never' }.GetEnumerator()) { $s.dock | Add-Member -NotePropertyName $one.Key -NotePropertyValue $one.Value -Force } }
+    } catch { Assert $false "$($script:section): the settings can be read after that ($($_.Exception.Message))" }
+}
+
+# The panel is still there a while after the last thing done in it: one that
+# goes by itself does so within half a second (KD-628). Opened again for the
+# rest when it isn't.
+function Confirm-Panel([string]$For) {
+    Start-Sleep -Milliseconds 700
+    if (Test-PanelOpen) { return }
+    Assert $false "${For}: the panel is still open"
+    Write-Front
+    (Read-LogSince $script:sectionLog) -split "`n" | Where-Object { $_ -match 'panels: |widgets: |edit dock' } | Select-Object -Last 8 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Open-Edit "again, for: $For"
+}
+
 # --- the run
 
 try { $dock = Find-InstalledDock } catch { $dock = $null }
@@ -400,10 +492,11 @@ if ($now.Width -lt 1920) { throw "Windows gives no screen of 1920 across here ($
 Set-DisplayScale 125
 Set-Look 'dark'
 Set-AnimationEffects $true
-$other = $null
-$run = $null
 try {
     $env:KALEO_LOG = 'debug'
+    try {
+    $script:section = 'Put in, move, take out, undo'
+    $script:sectionLog = Get-LogLength
     $run = Start-Dock $dock
     Wait-Until -TimeoutMs 20000 -What 'panels ready' -Condition { (Read-LogSince 0) -match 'panels ready' } | Out-Null
     Start-Sleep -Seconds 60
@@ -457,21 +550,23 @@ try {
     $two = Join-Dock $script:apps $script:tiles
     Step 'Drag an app in from the panel' 'stays' {
         Show-Shelf 'Apps'
+        $before = Get-Saved
         $from = Get-Tile $dragged 'not in the dock'
         $slots = @(Get-Slots 'Apps')
         $to = [pscustomobject]@{ X = [int](($slots[0].X + $slots[1].X) / 2); Y = $slots[0].Y }
         Move-ByHand $from $to { Save-Picture '5-drag-in-dark' }
         $script:apps = @($script:apps[0], $dragged) + @($script:apps[1..($script:apps.Count - 1)])
-        Assert-Saved (Join-Dock $script:apps $script:tiles) "$dragged lands between the first two, where it was let go"
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) "$dragged lands between the first two, where it was let go"
     }
     Step 'Drag a widget in from the panel' 'stays' {
         Show-Shelf 'Widgets'
+        $before = Get-Saved
         $from = Get-Tile 'Disk space' 'not in the dock'
         $slots = @(Get-Slots 'Widgets')
         $to = [pscustomobject]@{ X = [int]($slots[0].X - $slots[0].Width / 4); Y = $slots[0].Y }
         Move-ByHand $from $to
         $script:tiles = @('diskSpace') + $script:tiles
-        Assert-Saved (Join-Dock $script:apps $script:tiles) 'Disk space lands in front of the first widget'
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) 'Disk space lands in front of the first widget'
     }
     Step 'Let one go beside the dock' 'stays' {
         $was = Get-Saved
@@ -482,38 +577,42 @@ try {
         Assert-Saved $was 'let go anywhere else, nothing changes'
     }
     Step 'Move an app in the dock' 'stays' {
+        $before = Get-Saved
         $slots = @(Get-Slots 'Apps')
         Move-ByHand $slots[0] ([pscustomobject]@{ X = $slots[2].X + 4; Y = $slots[2].Y })
         $a = $script:apps
         $script:apps = @($a[1], $a[2], $a[0]) + @($a[3..($a.Count - 1)])
-        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two"
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two"
     }
     # That press was in the icon's exact middle, which the minus's 24 px to
     # hit reach (KD-623). The lower left is the icon's alone, and the minus
     # itself is a drag too once the press on it moves.
-    Step 'Move it back by its lower left' 'stays' {
+    Step 'Move the third one by its lower left' 'stays' {
+        $before = Get-Saved
         $slots = @(Get-Slots 'Apps')
         $from = $slots[2]; $in = [int]($from.Width / 5)
         Move-ByHand ([pscustomobject]@{ X = $from.X - $in; Y = $from.Y + $in }) ([pscustomobject]@{ X = $slots[0].X - $in - 4; Y = $slots[0].Y + $in })
         $a = $script:apps
         $script:apps = @($a[2], $a[0], $a[1]) + @($a[3..($a.Count - 1)])
-        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[2]) is in front again"
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) "$($a[2]) goes in front of the two before it"
     }
-    Step 'Move it by its minus' 'stays' {
+    Step 'Move an app by its minus' 'stays' {
+        $before = Get-Saved
         $a = $script:apps
         $minus = Get-Centre (Wait-Part $DockTitle $Kinds::Button "^Take $([regex]::Escape($a[0])) out of the dock$")
         $slots = @(Get-Slots 'Apps')
         Move-ByHand $minus ([pscustomobject]@{ X = $minus.X + ($slots[2].X - $slots[0].X) + 4; Y = $minus.Y })
         $script:apps = @($a[1], $a[2], $a[0]) + @($a[3..($a.Count - 1)])
-        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two, and is not taken out"
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two, and is not taken out"
     }
     Step 'Move a widget in the dock' 'stays' {
+        $before = Get-Saved
         $slots = @(Get-Slots 'Widgets')
         $last = $slots[-1]
         Move-ByHand $last ([pscustomobject]@{ X = $slots[0].X; Y = $slots[0].Y })
         $t = $script:tiles
         $script:tiles = @($t[-1]) + @($t[0..($t.Count - 2)])
-        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($t[-1]) goes to the front"
+        Assert-Moved $before (Join-Dock $script:apps $script:tiles) "$($t[-1]) goes to the front"
     }
     $undo = @(Get-Saved)
     Step 'Press the minus of a widget' 'stays' {
@@ -571,12 +670,12 @@ try {
     Assert ($after.Processes -le $before.Processes) "no process more than before ($($before.Processes), then $($after.Processes))"
 
     Stop-Dock $dock $run.Process
-    $run = Start-Dock $dock
-    Wait-Until -TimeoutMs 20000 -What 'panels ready again' -Condition { (Read-LogSince 0) -match 'panels ready' } | Out-Null
-    Start-Sleep -Seconds 8
+    Start-Edited
     Assert-Saved $left 'after a restart the dock is as it was left'
     Assert (@(Get-Slots 'Widgets').Count -eq @(Get-Docked).Count) "and draws its $(@(Get-Docked).Count) widgets"
-    Start-Camera
+    } catch { Stop-Part $_ }
+    if (-not $script:run) { Start-Edited }
+    if (-not $script:camera) { Start-Camera }
 
     # The keyboard alone: the dock's shortcut, the menu key, and on from there.
     $shortcut = (Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -Last 1
@@ -600,15 +699,36 @@ try {
         [KaleoCi.EditKeys]::keybd_event($hold, 0, ($more -bor 2), [UIntPtr]::Zero)
         if ($ShiftF10) { [KaleoCi.EditKeys]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
     }
+    # The dock's shortcut puts the keyboard on the app in front, or on the
+    # first after Start and Search, and Tab stops at either end of the dock
+    # (src/dock/keysStay.ts): Start is behind it. So first to the dock's
+    # front, then on from there. Says which way it went.
+    $BackTab = [byte[]]@(0x10, 0x09)
+    function Set-KeyboardOn([string]$Name) {
+        Send-Keys $keys
+        Start-Sleep -Milliseconds 400
+        $now = Get-Focused
+        $went = @($now)
+        foreach ($way in $BackTab, $Tab) {
+            $same = 0
+            foreach ($i in 1..60) {
+                if ($now -eq $Name -or $same -ge 2) { break }
+                Send-Keys $way
+                Start-Sleep -Milliseconds 80
+                $next = Get-Focused
+                if ($next -eq $now) { $same++ } else { $same = 0; $went += $next }
+                $now = $next
+            }
+        }
+        return $went -join ' > '
+    }
     function Test-MenuKey([string]$On, [string]$Name) {
         foreach ($way in 'a tap', 'held', 'Shift+F10') {
             $case = "the menu key on $On, $way"
             # Nothing here is judged by its film.
             [void]$script:camera.Cut()
-            Send-Keys $keys
-            Start-Sleep -Milliseconds 400
-            foreach ($i in 1..60) { if ((Get-Focused) -eq $Name) { break }; Send-Keys $Tab; Start-Sleep -Milliseconds 80 }
-            if ((Get-Focused) -ne $Name) { Write-NotJudged "${case}: the keyboard didn't get to '$Name' (it is on '$(Get-Focused)')"; continue }
+            $went = Set-KeyboardOn $Name
+            if ((Get-Focused) -ne $Name) { Write-NotJudged "${case}: the keyboard didn't get to '$Name' (it went $went)"; continue }
             $since = Get-LogLength
             Send-MenuKey $(if ($way -eq 'held') { 800 } else { 40 }) -ShiftF10:($way -eq 'Shift+F10')
             $came = try { [void](Wait-Menu $since); $true } catch { $false }
@@ -634,7 +754,8 @@ try {
         if ($Of -eq 'Apps') { $names = @($names | Where-Object { $pinned -and $_ -match "^$([regex]::Escape($pinned))\b" }) }
         return "$($names | Select-Object -First 1)"
     }
-    Write-Host '== The menu key'
+    try {
+    Start-Part 'The menu key'
     Test-MenuKey 'Start' 'Start'
     foreach ($of in 'Apps', 'Widgets') {
         $name = Get-FirstName $of
@@ -642,12 +763,13 @@ try {
         if ($name) { Test-MenuKey "$what ($name)" $name } else { Write-NotJudged "the menu key on ${what}: UI Automation names none in the dock" }
     }
     [void]$script:camera.Cut()
+    } catch { Stop-Part $_ }
 
+    try {
+    Start-Part 'By keyboard'
     Step 'By keyboard: open' 'opens' {
-        Send-Keys $keys
-        Start-Sleep -Milliseconds 600
         # To Start, whose menu is the dock's.
-        foreach ($i in 1..40) { if ((Get-Focused) -eq 'Start') { break }; Send-Keys ([byte[]]@(0x10, 0x09)); Start-Sleep -Milliseconds 80 }
+        Write-Host "  the keyboard went $(Set-KeyboardOn 'Start')"
         [void](Wait-Focused '^Start$' 'the keyboard on Start')
         Send-Keys $MenuKey
         [void](Wait-Menu)
@@ -699,9 +821,11 @@ try {
         Wait-Until -TimeoutMs 3000 -What 'the whole list again' -Condition { @(Get-TileNames).Count -gt 5 } | Out-Null
     }
     Step 'By keyboard: Esc closes it' 'closes' { Send-Keys $Esc }
-    Close-Edit
+    } catch { Stop-Part $_ }
 
     # What closes it, and what doesn't.
+    try {
+    Start-Part 'A Scene, with the panel open'
     Step 'Open for a Scene' 'opens' { Open-Edit 'for a Scene'; Start-Sleep -Milliseconds 600 }
     Step 'Another Scene comes on' 'stays' {
         Send-Keys ([byte[]]@(0x12, 0x31)) # Alt+1
@@ -717,7 +841,10 @@ try {
         Start-Sleep -Milliseconds 1500
         Assert-Saved $was 'and the Desktop''s dock is as it was'
     }
-    Close-Edit
+    } catch { Stop-Part $_ }
+
+    try {
+    Start-Part 'Another app'
     $clicks = Join-Path $OutDir 'other-app.log'
     $other = Start-Backdrop '#3A5A78' -ClickLog $clicks
     Step 'Open over another app' 'opens' { Open-Edit 'over another app'; Start-Sleep -Milliseconds 600 }
@@ -725,15 +852,21 @@ try {
     Close-Edit
     Stop-Process -Id $other.Id -Force; $other = $null
     Start-Sleep -Milliseconds 800
+    } catch { Stop-Part $_ }
+
+    try {
+    Start-Part 'A full screen'
     Step 'Open for a full screen' 'opens' { Open-Edit 'for a full screen'; Start-Sleep -Milliseconds 600 }
     $script:dockStays = $false # A full-screen app covers the dock too.
     Step 'An app takes the whole screen' 'closes' { $script:full = Start-FullWindow }
     if ($script:full) { Stop-FullWindow $script:full; $script:full = $null }
     $script:dockStays = $true
     Start-Sleep -Seconds 2
-    Close-Edit
+    } catch { Stop-Part $_ }
 
     # The same with Hide on Always, over a maximised window.
+    try {
+    Start-Part 'Hide on Always'
     Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force }
     # One with a title bar: a backdrop without one that is maximised takes the
     # whole screen, and the dock is right to stay away. With words on it, so
@@ -796,9 +929,12 @@ try {
     Stop-LeftDocks
     Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'never' -Force }
 
+    } catch { Stop-Part $_ }
+
     # What the user wrote or set in a widget is there again: after Undo, and
     # after Done, a restart and adding it once more.
-    Write-Host '== What a widget taken out of the dock keeps'
+    try {
+    Start-Part 'What a widget taken out of the dock keeps'
     $keepers = [ordered]@{ quickNote = 'Quick note'; todos = 'To-dos'; timer = 'Timer'; alarm = 'Alarm' }
     $widgetsFile = Join-Path (Split-Path $settingsFile) 'widgets.json'
     function Get-Kept([string]$Key) { try { (Get-Content $widgetsFile -Raw | ConvertFrom-Json).$Key.value } catch { $null } }
@@ -821,19 +957,18 @@ try {
         } catch { $right = $false }
         Assert $right "$When$(if (-not $right) { ": the dock has $((Get-Docked) -join ', '); taken out are $((Get-TakenOut) -join ', ')" })"
     }
-    function Add-Keepers {
-        if (-not (Test-PanelOpen)) { Open-Edit 'to add the four' }
+    function Add-Keepers([switch]$StillOpen) {
+        if ($StillOpen) { Confirm-Panel 'The four taken out' } elseif (-not (Test-PanelOpen)) { Open-Edit 'to add the four' }
         Show-Shelf 'Widgets'
         foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'not in the dock'); Start-Sleep -Milliseconds 300 }
     }
     function Remove-Keepers {
         # The last tiles are behind "+3" in a full dock, so by the panel.
+        Confirm-Panel 'The four in the dock'
         Show-Shelf 'Widgets'
         foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'in the dock'); Start-Sleep -Milliseconds 300 }
     }
     function Get-Ids { $items = (Read-Settings).widgets.items; @($keepers.Keys | ForEach-Object { $kind = $_; ($items | Where-Object kind -eq $kind | Select-Object -Last 1).id }) -join ',' }
-    $run = Start-Dock $dock
-    Start-Sleep -Seconds 8
     Add-Keepers
     Wait-Docked $true 'the four are in the dock'
     Click-Panel 'Done'
@@ -864,12 +999,13 @@ try {
     Assert-Kept 'after Undo'
     Remove-Keepers
     Wait-Docked $false 'the four are out again'
-    Add-Keepers
+    Add-Keepers -StillOpen
     Wait-Docked $true 'pressed again in the panel they are in the dock'
     Assert ((Get-Ids) -eq $ids) 'and they are the same ones after that'
     Assert-Kept 'pressed again'
     Remove-Keepers
     Wait-Docked $false 'the four are out once more'
+    Confirm-Panel 'The four out once more'
     Click-Panel 'Done'
     Start-Sleep -Seconds 3
     Assert-Kept 'after Done'
@@ -900,10 +1036,56 @@ try {
     Assert-Kept 'added after End task'
     Remove-Keepers
     Wait-Docked $false 'out for the pictures'
+    Confirm-Panel 'The four out for the pictures'
     Click-Panel 'Done'
     Start-Sleep -Seconds 1
+    } catch { Stop-Part $_ }
+
+    # KD-628: with the last timer or alarm the desktop widgets' own window
+    # goes, and once the panel went a third of a second later, "another app
+    # came forward". In every other round this script asks the panel something
+    # through UI Automation at that very time, as it did then, so the two can
+    # be told apart.
+    try {
+    Start-Part 'Take the last widget out, twelve times (KD-628)'
+    if ('alarm' -in @(Get-Docked) -or 'timer' -in @(Get-Docked)) { Write-Host "  note: the dock has one already: $(Get-Saved)" }
+    Open-Edit 'for the last widget'
+    Show-Shelf 'Widgets'
+    $judged = 0
+    foreach ($round in 1..12) {
+        $asks = $round % 2 -eq 0
+        $what = "round $round, $(if ($asks) { 'asked right after' } else { 'left alone' })"
+        try {
+            if (-not (Test-PanelOpen)) { Open-Edit "for $what"; Show-Shelf 'Widgets' }
+            $script:roundLog = Get-LogLength
+            Click-At (Get-Tile 'Alarm' 'not in the dock')
+            Wait-Until -TimeoutMs 6000 -What 'the widgets'' window' -Condition { (Read-LogSince $script:roundLog) -match 'widgets: window made' } | Out-Null
+            Start-Sleep -Milliseconds 1500
+            $at = Get-Tile 'Alarm' 'in the dock'
+            $script:roundLog = Get-LogLength
+            [void]$script:front.Cut()
+            Click-At $at
+            Start-Sleep -Milliseconds 300
+            if ($asks) { try { Show-Shelf 'Widgets' } catch { Write-Host "  note: $($_.Exception.Message)" } }
+            Start-Sleep -Milliseconds 1700
+            $log = Read-LogSince $script:roundLog
+            if ($log -notmatch 'widgets: window closed, none out') { Write-NotJudged "${what}: the widgets' window didn't go" }
+            else {
+                $judged++
+                $stays = Test-PanelOpen
+                Assert $stays "${what}: the panel stays when the last widget is taken out"
+                if (-not $stays) { $log -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log | $($_.Trim())" } }
+            }
+        } catch { Assert $false "${what}: $($_.Exception.Message)" }
+        Write-Front
+    }
+    Write-Host "LAST WIDGET $judged of 12 rounds judged"
+    if ($judged -lt 10) { Write-NotJudged "the last widget: only $judged rounds" }
+    } catch { Stop-Part $_ }
 
     # The other way out: the menu of a tile that is only in the dock.
+    try {
+    Start-Part 'Unpin from dock'
     $at = [array]::IndexOf(@(Get-Docked), 'uptime')
     $slots = @(Get-Slots 'Widgets')
     if ($at -lt 0 -or $at -ge $slots.Count) { Write-NotJudged 'Unpin from dock: Uptime has no tile to press' }
@@ -923,26 +1105,60 @@ try {
         Click-Panel 'Done'
         Start-Sleep -Seconds 1
     }
-    Stop-Dock $dock $run.Process
+    } catch { Stop-Part $_ }
 
     # The orchestrator's eight pictures, Dark and Light. The sixth is on the
-    # left edge, the last is every other edge and size.
+    # left edge, the last is every other edge and size. Each is on its own.
+    function Shoot([string]$What, [scriptblock]$Body) {
+        Write-Host "== Picture: $What"
+        [void]$script:front.Cut()
+        $since = Get-LogLength
+        try { & $Body } catch {
+            Assert $false "${What}: $($_.Exception.Message)"
+            Write-Host $_.ScriptStackTrace
+            Write-Front
+            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels|edit dock|menus|placement|edge' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            $script:failed++
+            try { Save-Picture "failed-$($script:failed)-$($What -replace '[^a-z0-9]+', '-')" } catch { Write-Host "  no picture: $($_.Exception.Message)" }
+        } finally {
+            Send-Button $LeftUp
+            if (Test-MenuShown) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+            Close-Edit
+        }
+    }
+    # On a side edge: the glass between the last app and what comes after it.
+    function Get-SideEmptyPoint {
+        $glass = Get-DockGlassRect
+        $end = (@(Get-Slots 'Apps') | ForEach-Object { $_.Y + $_.Height / 2 } | Measure-Object -Maximum).Maximum
+        $next = (@(Get-Slots 'Widgets') | ForEach-Object { $_.Y - $_.Height / 2 } | Measure-Object -Minimum).Minimum
+        $x = [int](($glass.Left + $glass.Right) / 2)
+        if ($null -ne $end -and $null -ne $next -and $next - $end -ge 4) { return [pscustomobject]@{ X = $x; Y = [int](($end + $next) / 2) } }
+        # Between Start and the glass's own edge.
+        return [pscustomobject]@{ X = $x; Y = $glass.Top + 5 }
+    }
     foreach ($tone in 'dark', 'light') {
-        Write-Host "== Pictures, $tone"
-        Set-Look $tone
-        $run = Start-Dock $dock
-        Start-Sleep -Seconds 8
         try {
+        Stop-Camera
+        if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
+        $script:run = $null
+        Set-Look $tone
+        Start-Part "Pictures, $tone"
+        Shoot "the apps and an undo, $tone" {
             Open-Edit "pictures, $tone"
             Start-Sleep -Milliseconds 1200
             Move-Pointer 4 200
             Save-Picture "1-apps-$tone"
-            Click-At (Get-Tile $script:more[-1])
+            $one = $script:more | Where-Object { $_ -notin @(Get-Pinned) -and $_ -ne 'Services' } | Select-Object -Last 1
+            Click-At (Get-Tile $one 'not in the dock')
             $hover = Get-Tile 'Services'
             Move-Pointer $hover.X $hover.Y
             Start-Sleep -Milliseconds 500
             Save-Picture "2-hover-undo-$tone"
             Send-Keys $CtrlZ
+            Assert-Saved $script:was "$one is out again after the picture"
+        }
+        Shoot "the widgets, $tone" {
+            Open-Edit "the widgets, $tone"
             Show-Shelf 'Widgets'
             Move-Pointer 4 200
             Start-Sleep -Milliseconds 500
@@ -958,20 +1174,21 @@ try {
                 # Off the dock again, so nothing is changed.
                 foreach ($step in 1..10) { Send-PointerTo ([int]($slot.X + ($panel.Left - 120 - $slot.X) * $step / 10)) ([int]($slot.Y + ($panel.Top - $slot.Y) * $step / 10)); Start-Sleep -Milliseconds 16 }
                 Send-Button $LeftUp
+                Assert-Saved $script:was 'let go off the dock, nothing changes'
             }
+        }
+        Shoot "the search, $tone" {
+            Open-Edit "the search, $tone"
             Click-At (Get-Centre (Wait-Part $Title $Kinds::Edit '^Search apps and widgets$'))
             Send-Text 're'
             Start-Sleep -Milliseconds 700
             Save-Picture "4-search-$tone"
-            Close-Edit
-            foreach ($edge in 'left', 'top', 'right') {
+        }
+        foreach ($edge in 'left', 'top', 'right') {
+            Shoot "the $edge edge, $tone" {
                 Set-DockEdge $edge
                 Start-Sleep -Milliseconds 800
-                $glass = Get-DockGlassRect
-                $at = if ($edge -eq 'top') { Get-DockEmptyPoint } else {
-                    # Between Start's end and the first app, on the glass's own edge.
-                    [pscustomobject]@{ X = [int](($glass.Left + $glass.Right) / 2); Y = $glass.Top + 5 }
-                }
+                $at = if ($edge -eq 'top') { Get-DockEmptyPoint } else { Get-SideEmptyPoint }
                 [void](Open-ContextMenu $at.X $at.Y)
                 # Not Invoke-MenuItem: that waits for the menu's window to go,
                 # and the panel comes in the same one.
@@ -981,33 +1198,32 @@ try {
                 Wait-Until -TimeoutMs 5000 -What "the panel on the $edge edge" -Condition { Test-PanelOpen } | Out-Null
                 Start-Sleep -Milliseconds 1200
                 Assert-Place $edge
+                Assert (@(Get-MinusNames).Count -gt 0) "on the $edge edge the apps have their minus"
                 Save-Picture $(if ($edge -eq 'left') { "6-left-$tone" } else { "8-minus-$edge-$tone" })
-                Close-Edit
             }
-            Set-DockEdge 'bottom'
-            foreach ($size in 's', 'l') {
+        }
+        Shoot "back at the bottom, $tone" { Set-DockEdge 'bottom'; Start-Sleep -Milliseconds 800 }
+        foreach ($size in 's', 'l') {
+            Shoot "size $size, $tone" {
                 Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName size -NotePropertyValue $size -Force }
                 Open-Edit "size $size, $tone"
                 Start-Sleep -Milliseconds 1200
+                Assert-Place 'bottom'
                 Move-Pointer 4 200
                 Save-Picture "8-minus-size-$size-$tone"
-                Close-Edit
             }
-            Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName size -NotePropertyValue 'm' -Force }
-            Set-Look $tone $false
+        }
+        Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName size -NotePropertyValue 'm' -Force }
+        Set-Look $tone $false
+        Shoot "solid, $tone" {
             Open-Edit "solid, $tone"
             Start-Sleep -Milliseconds 1200
             Move-Pointer 4 200
             Save-Picture "7-solid-$tone"
-            Close-Edit
-        } catch {
-            Assert $false "pictures, ${tone}: $($_.Exception.Message)"
-            Save-Picture "failed-$tone"
-        } finally {
-            Close-Edit
-            Stop-Dock $dock $run.Process
         }
+        } catch { Stop-Part $_ }
     }
+    if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
 } catch {
     Assert $false $_.Exception.Message
     Write-Host $_.ScriptStackTrace
@@ -1020,6 +1236,7 @@ try {
     Set-AnimationEffects $animated
     Set-Look 'light'
     Set-DisplayScale 100
+    $script:front.Dispose()
     [void](Set-DisplayResolution $original.Width $original.Height)
     Write-Film
     Write-Shots
