@@ -3810,3 +3810,6 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - To read: Checks, both taskbar safety jobs on Windows 11's shell, one start check, the +2 list in Light and Dark, KD-640's film.
 - Reach of the merged lines, by the diff: the menu's page (only the rows of the +2 list), the bell's list, and two tiles in the dock itself: Claude Code's words, and Network speed, which can now be pressed on a PC with Wi-Fi. That press can't be judged on the test machines.
 - The Lead prepares the pull request for 1.0.0 meanwhile, a draft, no tag, no merge. The live site gives the live key; looked at by me at 17:55, the same one the core chat named.
+
+**18:03: the closing build runs: [52320506764](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52320506764), head 2dfe9daea3212db1c3feca3b7c54d9cfad295d61.** The same tree as my own merge of the four, no tag.
+- The draft for 1.0.0 stands: [pull request 572](https://github.com/ZemichaelX/kaleodock-app/pull/572), head 328cce8d4a412a93479ebf50412f9b01c189c246 on main. Compared by me with the closing build's head: the version in four files, and the lines of ci.yml that the test runs had switched off. No tag, no conflict with main.
