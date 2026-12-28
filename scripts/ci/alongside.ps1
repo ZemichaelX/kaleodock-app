@@ -8,6 +8,18 @@
 
 $script:TtbDir = Join-Path $env:RUNNER_TEMP 'translucenttb'
 
+# Windows' own package commands. PowerShell 7 can't load them on Windows 10's
+# kind of shell ("Operation is not supported on this platform", run
+# 52206574830): there they run in Windows PowerShell, which hands back plain
+# copies of the packages, so nothing here may count on more than their text.
+function Import-Appx {
+    try { Import-Module Appx -ErrorAction Stop }
+    catch {
+        Write-Host "The Appx commands run in Windows PowerShell here: $($_.Exception.Message)"
+        Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue -ErrorAction Stop
+    }
+}
+
 function Write-ScreenShot([string]$Name) {
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Windows.Forms
@@ -52,7 +64,7 @@ function Install-TranslucentTBDependencies($Release) {
     if (-not $wanted) { throw "TranslucentTB: its .appinstaller lists no x64 package it runs on" }
     foreach ($package in $wanted) {
         $have = @(Get-AppxPackage -Name $package.Name -ErrorAction SilentlyContinue |
-            Where-Object { $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]$package.Version })
+            Where-Object { $_.PackageFullName -match '_x64_' -and [version]$_.Version -ge [version]$package.Version })
         if ($have) {
             Write-Host "TranslucentTB runs on $($package.Name) $($package.Version): here ($($have[0].Version))"
             continue
@@ -90,6 +102,7 @@ function Install-TranslucentTB {
     $release = Invoke-RestMethod -Headers $headers 'https://api.github.com/repos/TranslucentTB/TranslucentTB/releases/latest'
     Write-Host "TranslucentTB $($release.tag_name), assets: $(($release.assets | ForEach-Object name) -join ', ')"
     New-Item -ItemType Directory -Force $script:TtbDir | Out-Null
+    Import-Appx
     $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
     if ($portable) {
         Install-TranslucentTBDependencies $release
