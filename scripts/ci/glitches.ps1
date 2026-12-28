@@ -45,18 +45,21 @@
 # 3 and 4 are seen (run on the build the owner recorded, to show the
 # watcher sees them); glitch 2 is judged the same way, and a warning says so
 # when the runner doesn't produce it (see the verdict).
+# -Expect rows: only the notifications panel's list, three openings: never
+# empty from its first frame on (KD-640).
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Name,
     [Parameter(Mandatory)] [string]$OutDir,
-    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners')] [string]$Expect
+    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners', 'rows')] [string]$Expect
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Still.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Still.cs'), (Join-Path $PSScriptRoot 'Watch.cs'), (Join-Path $PSScriptRoot 'BellRows.cs')
+. $PSScriptRoot/BellRows.ps1
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
@@ -1020,6 +1023,71 @@ function Watch-Opening([string]$Kind, [int]$N, $Tile) {
     Start-Sleep -Milliseconds 900
 }
 
+# The notifications panel's list as it opens, Windows' answer 600 ms late: in
+# no frame from the panel's first one on may the card be empty where the quiet
+# rows and then the list stand (KD-640). Only a strip of the card is grabbed,
+# from its empty padding over the list's left half, so more frames are seen.
+# $Card: the panel's box, read from an earlier opening; its left and its
+# bottom edge are the same in every one.
+function Watch-BellList([int]$N, $Tile, [int[]]$Card) {
+    $scenario = "The bell's list, opening $N"
+    $s = $script:scale
+    # Under the heading and over the foot of the smallest card, 480 px tall.
+    $x = $Card[0] + [int](8 * $s); $y = $Card[3] - [int](424 * $s)
+    $wide = [int](208 * $s); $high = [int](200 * $s)
+    Move-Pointer $Tile.X $Tile.Y
+    Start-Sleep -Milliseconds 300
+    $at = Get-LogLength
+    $rec = New-Recorder $x $y $wide $high 600
+    try {
+        $rec.Start()
+        Start-Sleep -Milliseconds 100
+        Send-Click $Tile.X $Tile.Y
+        $grabbed = $rec.Shots.Count
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 1900
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        if (-not $grabbed -or $shots.Count -le $grabbed) { throw "NOT JUDGED: no frame from before the press" }
+        $answer = [regex]::Match((Read-LogSince $at), '(?m)^.*notifications: the list was read.*read=true.*$').Value
+        $ms = [regex]::Match($answer, '\bms=(\d+)').Groups[1].Value
+        $groups = [regex]::Match($answer, 'groups=(\d+)').Groups[1].Value
+        if (-not $ms -or [int]$ms -lt 600 -or -not $groups -or [int]$groups -lt 10) {
+            throw "NOT JUDGED: Windows' answer was to come 600 ms late with 10 groups or more (ms '$ms', groups '$groups')"
+        }
+        $first = $grabbed
+        while ($first -lt $shots.Count) {
+            $box = Get-PanelBox $shots[$first]
+            if ($null -ne $box -and $box[3] - $box[1] -gt 2) { break }
+            $first++
+        }
+        if ($first -eq $shots.Count) { throw "NOT JUDGED: the panel was not seen open" }
+        $frames = @($shots[$first..($shots.Count - 1)])
+        $end = Get-PanelBox $frames[$frames.Count - 1]
+        if ($null -eq $end -or $end[0] -ne $Card[0] -or $end[3] -ne $Card[3]) { throw "NOT JUDGED: the card ends at '$($end -join ',')', not where it was read ($($Card -join ','))" }
+        $read = Read-BellList $frames $wide $high ([int](5 * $s)) ([int](10 * $s))
+        Note "- $scenario`: $($read.Looked) frames looked at ($($rec.Rate().ToString('0')) fps, at most $($read.Step.ToString('0')) ms apart where the list comes; $($read.Fading) more before them as the panel fades in, by $($read.FadedBy.ToString('0')) ms), LOWEST $($read.Lowest.Stands.ToString('0.0')) of 255 at $($read.Lowest.At.ToString('0')) ms (empty is under $($read.Limit)); quiet rows $($read.Rows.ToString('0.0')), list $($read.List.ToString('0.0')); Windows' answer after $ms ms, $groups groups; $($read.Empty.Count) frames empty"
+        Note "  ms:stands out $($read.Series)"
+        # The lowest frame, the one before it and the settled list.
+        $k = $read.Lowest.Frame
+        Write-Png $frames[[Math]::Max(0, $k - 1)].Pixels $wide $high "bell-$N-before-lowest"
+        Write-Png $frames[$k].Pixels $wide $high "bell-$N-lowest"
+        Write-Png $frames[$frames.Count - 1].Pixels $wide $high "bell-$N-list"
+        if ($read.Empty.Count) {
+            $gone = $read.Empty
+            $found.Add([pscustomobject]@{ Kind = 'panel empty'; Scenario = $scenario; What = "nothing on the card in $($gone.Count) frames, from $($gone[0].At.ToString('0')) to $($gone[$gone.Count - 1].At.ToString('0')) ms" })
+            Note "  - RED: nothing stands on the card in $($gone.Count) frames, from $($gone[0].At.ToString('0')) to $($gone[$gone.Count - 1].At.ToString('0')) ms after the panel's first one"
+        }
+    } finally {
+        # Shut for the next one, also when this one couldn't be judged.
+        $now = Get-PanelBox $rec.Take()
+        $rec.Dispose()
+        if ($null -ne $now) { Send-Click $Tile.X $Tile.Y }
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 900
+    }
+}
+
 # Kaleo's Alt+Tab with the UI thread held up for 300 ms once the page has
 # laid it out (alt-tab-late): by then the keys are Windows', whose own
 # switcher is on the screen, and ours must not show in any frame (KD-439).
@@ -1264,6 +1332,37 @@ try {
             Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
             $run = Start-Watched
             Test-Corners 'corners, right after a start'
+        }
+    } elseif ($Expect -eq 'rows') {
+        # Only the notifications panel's list. Once to read where its card
+        # is, then a new start, so that the first opening is a first one.
+        $over = $null
+        try {
+            Note ''
+            Note "### $Name, the bell's list as it opens, Windows' notifications 600 ms late"
+            $over = Add-Backdrop '#2060C0'
+            foreach ($round in 'read', 'judge') {
+                Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+                Write-Settings 'm' @('cmd', 'notepad' | ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" }) 'bottom'
+                $run = Start-Watched ',slow-notes=600'
+                $script:scale = Get-DisplayScale
+                $tile = Get-SteadyButton '^Notifications(,|$)'
+                if ($round -eq 'read') {
+                    Send-Click $tile.X $tile.Y
+                    Move-Pointer 5 5
+                    Start-Sleep -Milliseconds 2000
+                    $rec = New-Recorder 8 200 8 8 1
+                    try { $card = Get-PanelBox $rec.Take() } finally { $rec.Dispose() }
+                    if ($null -eq $card) { throw "NOT JUDGED: the panel didn't open" }
+                    Note "The card stands at $($card -join ',')."
+                } else {
+                    for ($n = 1; $n -le 3; $n++) {
+                        try { Watch-BellList $n $tile $card } catch { Stopped "The bell's list, opening $n" $_ }
+                    }
+                }
+            }
+        } catch { Stopped "the bell's list" $_ } finally {
+            if ($over) { $over | Stop-Process -Force -ErrorAction SilentlyContinue }
         }
     } else {
     try {
@@ -1790,6 +1889,12 @@ foreach ($g in $groups.Keys) {
 }
 $summary -join "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 $summary -join "`n" | Out-File (Join-Path $OutDir 'report.md')
+if ($Expect -eq 'rows') {
+    $empty = @($found | Where-Object { $_.Kind -eq 'panel empty' }).Count
+    $unread = @($found | Where-Object { $_.Kind -eq 'watcher stopped' }).Count
+    Write-Host "KD-640 on $Name`: $empty of 3 openings with an empty list, $unread NOT JUDGED: $(if ($empty) { 'RED' } elseif ($unread) { 'NOT JUDGED' } else { 'GREEN' })"
+    exit $(if ($empty -or $unread) { 1 } else { 0 })
+}
 if ($Expect -eq 'corners') {
     $corners = '5. pale bar at the top corners (KD-007)'
     if ($seen[$corners] -eq 0 -or $seen['other']) {
