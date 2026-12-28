@@ -20,7 +20,7 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
-    # Only the steps of the design job's parts whose pictures have the fault
+    # Also the steps of the design job's parts whose pictures had the fault
     # (Test-DesignWay), with its test build from this folder.
     [string]$DesignWay = '',
     [int]$SettleSeconds = 10
@@ -42,6 +42,7 @@ $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personali
 $wasWallpaper = (Get-ItemProperty -Path $desktopKey -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
 $wasLight = Get-ItemProperty -Path $personalize -ErrorAction SilentlyContinue
 $settingsFile = Join-Path $script:DataDir 'settings.json'
+$script:shots = 0
 
 function New-Picture([string]$Name, [string]$Colour) {
     $path = Join-Path $OutDir "$Name.bmp"
@@ -119,10 +120,14 @@ function Write-Picture([string]$Name) {
     $file = Join-Path $OutDir "$Name.png"
     $bitmap.Save($file, [Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
-    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+    Write-Shot $file
+}
+function Write-Shot([string]$File) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($File)
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($File))
     $count = [Math]::Ceiling($data.Length / 12000)
     for ($i = 0; $i -lt $count; $i++) {
-        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+        Write-Host "KALEO_SHOT $name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
     }
 }
 
@@ -248,6 +253,37 @@ function Get-Reserved([int]$Since) {
     $all = [regex]::Matches((Read-LogSince $Since), 'dock placed .*reserved=(\d+)')
     if ($all.Count) { [int]$all[$all.Count - 1].Groups[1].Value } else { 0 }
 }
+# The screen's lowest 300 px as a picture, printed too (KALEO_SHOT).
+function Save-Bottom([string]$Name) {
+    $bitmap = Get-ScreenBitmap 0 ($screen - 300) ([KaleoCi.Native]::GetSystemMetrics(0)) 300
+    $script:shots++
+    $file = '{0:00}-{1}' -f $script:shots, ($Name.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+    $path = Join-Path $OutDir "$file.png"
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    Write-Shot $path
+    return $bitmap
+}
+# The dock's top as drawn: over this check's flat wallpaper, with the open
+# windows minimised, the first row where most of the screen's middle isn't the
+# wallpaper's colour beside the dock. 0 if nothing is drawn there.
+function Get-DrawnTop([string]$Name) {
+    foreach ($app in $script:apps) { [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 6) }
+    Start-Sleep -Milliseconds 1200
+    $bitmap = Save-Bottom "$Name alone"
+    $top = 0
+    try {
+        $columns = 0..95 | ForEach-Object { [int]($bitmap.Width * (0.1 + 0.8 * $_ / 95)) }
+        for ($y = 0; $y -lt 300 -and -not $top; $y++) {
+            $wall = $bitmap.GetPixel(4, $y)
+            $drawn = 0
+            foreach ($x in $columns) { if ((Get-ColourDistance $bitmap.GetPixel($x, $y) $wall) -gt 6) { $drawn++ } }
+            if ($drawn -gt 48) { $top = $screen - 300 + $y }
+        }
+    } finally { $bitmap.Dispose() }
+    foreach ($app in $script:apps) { [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 3) }
+    Start-Sleep -Milliseconds 800
+    return $top
+}
 function Test-Steps([string]$Name, [object[]]$Steps) {
     Write-Host "== $Name"
     $lost = @(); $why = ''; $offset = Get-LogLength
@@ -262,14 +298,27 @@ function Test-Steps([string]$Name, [object[]]$Steps) {
                 $line += "; the window ends at $((Get-FrameBounds $hwnd).Bottom), the dock begins at $($screen - (Get-Reserved $offset))"
             }
             Write-Host $line
+            if ($step.Drawn) {
+                (Save-Bottom $step.Name).Dispose()
+                $drawn = Get-DrawnTop $step.Name
+                $frame = Get-DockWindowRect
+                $placed = $screen - (Get-Reserved $offset)
+                Write-Host "    the dock is drawn from $drawn, should be $placed; its window $($frame.Top) to $($frame.Bottom); UI Automation says $($screen - (Get-DockRoom))"
+                if (-not $drawn) { $script:nothing = "no dock found in the picture at '$($step.Name)'" }
+                # Its soft shadow reaches a little above it.
+                elseif ($drawn -lt $placed - 24 -or $drawn -gt $placed + 2) { $lost += "$($step.Name) (drawn from $drawn, not $placed)" }
+            }
             if ($script:holds) {
                 $need = Get-Reserved $offset
                 if ($need -le 0) { $script:nothing = "the log has no place of the dock at '$($step.Name)'" }
-                elseif ((Get-Room) -lt $need - 1) { $lost += "$($step.Name) ($(Get-Room) of $need px)" }
+                elseif ((Get-Room) -lt $need - 1) {
+                    $lost += "$($step.Name) ($(Get-Room) of $need px)"
+                    (Save-Bottom "red $Name $($step.Name)").Dispose()
+                }
             }
         }
         if ($lost.Count) {
-            $why = "without the dock's room: $($lost -join '; ')"
+            $why = "not as it should be: $($lost -join '; ')"
             (Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'dock band|dock: |dock placed|registered|watchdog|taskbar|work area|quit requested|starting version' } | Select-Object -First 120 | ForEach-Object { Write-Host "    $($_.Trim())" }
             Get-Back (Get-Reserved $offset)
         }
@@ -324,8 +373,9 @@ function Test-DesignWay {
         @{ Name = 'Quit under that window, dark, a picture, and at once a dock'; Do = { & $quit; & $look $false $one; & $start } }, @{ Name = 'the same window'; Do = { } })
     Set-LightApps $true
     Test-Steps 'the scale changed while the dock runs' @(
-        @{ Name = 'a dock'; Do = $start }, @{ Name = 'a maximised window'; Do = { [void](Open-Maximised) } }
-        @{ Name = '125 percent, the window'; Do = { Set-DisplayScale 125; Start-Sleep -Seconds 4 } }, @{ Name = '100 percent, the window'; Do = { Set-DisplayScale 100; Start-Sleep -Seconds 4 } })
+        @{ Name = 'a dock'; Do = $start }, @{ Name = 'a maximised window'; Do = { [void](Open-Maximised) }; Drawn = $true }
+        @{ Name = '125 percent, the window'; Do = { Set-DisplayScale 125; Start-Sleep -Seconds 4 }; Drawn = $true }
+        @{ Name = '100 percent, the window'; Do = { Set-DisplayScale 100; Start-Sleep -Seconds 4 }; Drawn = $true })
     Test-Steps 'End task, and at once a new start' @(
         @{ Name = 'a first dock'; Do = $start }
         @{ Name = 'ended, and at once a second dock'; Do = { $script:holds = $false; Stop-Process -Id $script:run.Process.Id -Force; & $start } }, @{ Name = 'a window over it'; Do = $window })
@@ -344,7 +394,6 @@ try {
     Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); before the dock's first start the room was $free px, after its Quit $(Get-Room) px"
     if ($settings.dock.hide -ne 'never') { Write-Host "::error::NOT JUDGED: the dock's hide is $($settings.dock.hide), not never"; exit 1 }
 
-    if (-not $DesignWay) {
     Test-Room 'nothing changes' { }
     Test-Room 'only the broadcast' { Send-SettingChange 'ImmersiveColorSet' }
     Test-Room 'light to dark apps' { Set-LightApps $false; Send-SettingChange 'ImmersiveColorSet' }
@@ -379,7 +428,7 @@ try {
             if ($changed -ne $scene.Changes) { $script:nothing = "the Scene changed the wallpaper: $changed" }
         }
     }
-    } else { Test-DesignWay }
+    if ($DesignWay) { Test-DesignWay }
 } finally {
     Close-Apps
     if ($run) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  quit at the end: $_" } }
@@ -396,7 +445,7 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-$wanted = if ($DesignWay) { 10 } else { 11 }
+$wanted = if ($DesignWay) { 21 } else { 11 }
 if ($rows.Count -lt $wanted) { Write-Host "::error::only $($rows.Count) of $wanted cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
