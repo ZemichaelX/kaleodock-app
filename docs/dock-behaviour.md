@@ -160,7 +160,8 @@ last widgets go first, and they come back with the room; nothing is saved.
   tile would, and the list follows them while it is open. Closed, nothing
   watches them.
 - A tile that only shows something does nothing on a click, and neither does
-  its row: the list closes.
+  its row: it doesn't light up under the pointer, and the list stays open. The
+  arrows still reach it, for its menu.
 - Narrator hears "More widgets, 3" and their names.
 
 ## Show desktop

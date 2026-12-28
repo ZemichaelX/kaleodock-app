@@ -120,6 +120,11 @@
   background: var(--kd-fill-well);
 }
 
+/* A widget that opens nothing: only the keyboard's ring. */
+.menu-row[aria-disabled]:focus {
+  background: none;
+}
+
 .menu-row:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: -2px;
