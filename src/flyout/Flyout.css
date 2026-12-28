@@ -56,6 +56,16 @@
   color: var(--kd-ink-secondary);
 }
 
+/* Prism's glow, half as deep as on the other surfaces (styles/glass.css): here
+   the last line stands 8 px above the lower edge, and the glow lay right
+   behind it. Light letters lost by it what they need: the second line had 4.0
+   to 1 in the Stream Scene, over something light. */
+[data-glass="prism"] .tooltip.kd-glass {
+  --kd-glass-edge:
+    inset 0 1.5px 0.5px var(--kd-rim-highlight), inset -3px -4px 7px var(--kd-accent-glow),
+    inset 0 -1.5px 2px var(--kd-rim-shade);
+}
+
 /* A tray tile's two lines (Figma 431:24357): the tooltip's padding, 48 px
    tall, radius 12, the second line 2 px under the first in the caption
    type and the secondary ink. */
