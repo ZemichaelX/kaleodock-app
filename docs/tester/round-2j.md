@@ -3596,3 +3596,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Run again on the new build: start check, Edit dock, both taskbar safety jobs on both shells, first start and smoke on Windows 10's shell, Full screen, Win+D, the matrix, Windows 10's design part; added by me because the mends reach them: Windows 11's Design shots, Island pointer, the two-line tooltips, KD-633's check on both shells, Performance.
 - KD-633's check gets more: the room after a restart of Explorer, after Quit and End task, Hide on Never as a condition. The run of 7a8fe227 goes to its end first.
 - Site #58 is merged: main 31b3dd45, the same files as the 52c18c66 I passed, Vercel success. The Site Builder looks at the live page; KD-585, 597 and 598 stay open until I have read that.
+
+**05:45: two-line tooltips on 1b5a19dc (161454137146), the red half for KD-626: red for the right reason, read, eight pictures opened.** A Dark dock over a light window or wallpaper, 124 pictures, 32 lines under 4.5:
+- Prism over a light window: middle of the four second lines 4.0 on the desktop, 3.9 in Stream. Red, KD-626; #565 has to lift it.
+- Prism's names there: 'File Explorer' 4.2, 'Notepad' 4.4. To be looked at on the last build.
+- Clear and Frost: middle 4.3, named exception (KD-582). Solid 9.4 and more.
+- The small hovered Island in Stream and Night: the time left 4.4 and 4.3, named exception. That gap in the table is closed.
