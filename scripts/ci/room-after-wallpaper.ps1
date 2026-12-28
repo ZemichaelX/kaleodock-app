@@ -72,6 +72,31 @@ function Send-SceneKey([int]$Number) {
 
 function Get-Room { $screen - (Get-WorkArea).Bottom }
 
+# How deep the dock is, from the screen's edge to its glass's top. The page
+# answers UI Automation's first question with nothing (run 52211596730), so
+# it is asked until it does.
+function Get-DockRoom {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 10000) {
+        $glass = Get-DockGlassRect
+        if ($glass) { return $screen - $glass.Top }
+        Start-Sleep -Milliseconds 200
+    }
+    return 0
+}
+
+# Sends Explorer a band for the dock's own window, as the dock does. Explorer
+# goes by the window, not by who asks.
+function Send-Band([int]$Depth) {
+    $data = New-AppBarData
+    $data.hWnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    $data.uEdge = 3 # ABE_BOTTOM
+    $rect = New-Object KaleoCi.Native+RECT
+    $rect.Left = 0; $rect.Right = [KaleoCi.Native]::GetSystemMetrics(0); $rect.Bottom = $screen; $rect.Top = $screen - $Depth
+    $data.rc = $rect
+    [void][KaleoCi.Native]::SHAppBarMessage(3, [ref]$data) # ABM_SETPOS
+}
+
 # The room every 100 ms for $Seconds, as "ms:room" for each change of it.
 function Watch-Room([double]$Seconds) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -117,6 +142,13 @@ function Edit-Settings([scriptblock]$Edit) {
 # next case's new start says whether a restart does.
 function Get-Back([int]$DockRoom) {
     Write-Host "  what gives the room back: $(Get-Room) px of $DockRoom now, with a window opened and maximised since"
+    Send-Band $DockRoom
+    Write-Host "    the same band sent once more: $((Watch-Room 3) -join ', ')"
+    Send-Band 0
+    Send-Band $DockRoom
+    $back = Watch-Room 3
+    Write-Host "    first no band, then the same one: $($back -join ', ')"
+    if ((Get-Room) -ge $DockRoom) { return }
     $size = (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.size
     foreach ($try in @{ Name = 'the clock with seconds'; Do = { param($s) $s.dock | Add-Member -NotePropertyName clockSeconds -NotePropertyValue $true -Force } },
         @{ Name = 'the dock large'; Do = { param($s) $s.dock.size = 'l' } },
@@ -135,9 +167,10 @@ function Close-Apps {
     $script:apps = @()
 }
 
-# One case: a new dock, its room, $Do, and the room after it. $Before runs
-# right before the dock starts.
-function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
+# One case: a new dock, its room, $Do, and the room after it, then Quit (or
+# with -Kill what End task does), after which the room is Windows' own again.
+# $Before runs right before the dock starts.
+function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [switch]$Kill) {
     Write-Host "== $Name"
     $result = 'pass'; $why = ''
     $script:nothing = ''
@@ -148,8 +181,7 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
         $script:run = Start-Dock $dock
         # The dock takes its room once the taskbar is hidden.
         $start = Watch-Room 6
-        $glass = Get-DockGlassRect
-        $dockRoom = if ($glass) { $screen - $glass.Top } else { 0 }
+        $dockRoom = Get-DockRoom
         $room = Get-Room
         Write-Host "  start: $($start -join ', '); the glass begins $dockRoom px from the screen's edge"
         $after = @()
@@ -165,8 +197,7 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
             $room = Get-Room
             Write-Host "  after: $($after -join ', ')"
             (Read-LogSince $changed) -split "`n" | Where-Object { $_ -match 'work area|dock band|dock placed|scenes: switched|wallpaper' } | Select-Object -First 14 | ForEach-Object { Write-Host "    $($_.Trim())" }
-            $glass = Get-DockGlassRect
-            $dockRoom = if ($glass) { $screen - $glass.Top } else { 0 }
+            $dockRoom = Get-DockRoom
             $top = $screen - $dockRoom
             $shot = "room-$($Name -replace '[^A-Za-z0-9]+', '-')"
             $earlyIs = Get-Bottom $early
@@ -183,15 +214,24 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
         }
         if (Test-TaskbarVisible) { $result = 'FAIL'; $why = "the taskbar is on screen; $why" }
     } catch { $result = 'FAIL'; $why = "$_" }
-    finally {
-        Close-Apps
-    }
-    # Quit gives the taskbar back, and its own room.
+    # Gives the taskbar back, and its own room, also to a window that stays
+    # maximised over it.
+    $how = if ($Kill) { 'End task' } else { 'Quit' }
     try {
-        if ($script:run) { Stop-Dock $dock $script:run.Process }
+        $stays = if ($script:apps.Count) { $script:apps[0] } else { Open-Maximised }
+        if ($script:run) {
+            if ($Kill) { Stop-Process -Id $script:run.Process.Id -Force } else { Stop-Dock $dock $script:run.Process }
+        }
         $script:run = $null
-        Wait-Until -TimeoutMs 10000 -What 'the taskbar on screen after Quit' -Condition { Test-TaskbarVisible } | Out-Null
-    } catch { $result = 'FAIL'; $why = "$why; after it: $_" }
+        Wait-Until -TimeoutMs 10000 -What "the taskbar on screen after $how" -Condition { Test-TaskbarVisible } | Out-Null
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (((Get-Room) -ne $free -or [math]::Abs((Get-Bottom $stays) - ($screen - $free)) -gt 1) -and $clock.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 100 }
+        $left = Get-Room
+        $ends = Get-Bottom $stays
+        Write-Host "  after ${how}: $left px after $($clock.ElapsedMilliseconds) ms, $free px before the dock's first start; the maximised window ends at $ends"
+        if ($left -ne $free -or [math]::Abs($ends - ($screen - $free)) -gt 1) { throw "the room is $left px and the window ends at $ends, not $free px and $($screen - $free)" }
+    } catch { $result = 'FAIL'; $why = "$(if ($why) { "$why; " })after ${how}: $_" }
+    finally { Close-Apps }
     $rows.Add([pscustomobject]@{ Case = $Name; Result = $result; Why = $why })
     Write-Host "$(if ($result -eq 'pass') { 'PASS' } else { "::error::$result" }) $Name$(if ($why) { ": $why" })"
 }
@@ -199,13 +239,15 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
 $env:KALEO_LOG = 'debug'
 try {
     powercfg /change monitor-timeout-ac 0
+    $free = Get-Room
     $dock = Install-Dock $Installer
     $first = Start-Dock $dock
     Wait-Until -What 'settings.json' -Condition { Test-Path $settingsFile } | Out-Null
     Stop-Dock $dock $first.Process
     # The case is a dock that keeps its room, the one a new user gets.
     $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
-    Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); without the dock the room is $(Get-Room) px"
+    Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); before the dock's first start the room was $free px, after its Quit $(Get-Room) px"
+    if ($settings.dock.hide -ne 'never') { Write-Host "::error::NOT JUDGED: the dock's hide is $($settings.dock.hide), not never"; exit 1 }
 
     Test-Room 'nothing changes' { }
     Test-Room 'only the broadcast' { Send-SettingChange 'ImmersiveColorSet' }
@@ -215,6 +257,16 @@ try {
     Test-Room 'a picture, as Settings sets it' { [KaleoCi.Walls]::Set($two, 4) }
     Test-Room 'a plain colour' { Set-ByOldCall '' }
     Test-Room 'a picture right before the start' { } { Set-ByOldCall $two }
+    # Windows starts a killed Explorer by itself; if not, the script does.
+    Test-Room 'Explorer starts again' {
+        Get-Process explorer | Stop-Process -Force
+        Start-Sleep -Seconds 3
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (((Get-Room) -lt $dockRoom -or (Test-TaskbarVisible)) -and $clock.ElapsedMilliseconds -lt 20000) { Start-Sleep -Milliseconds 100 }
+        Write-Host "  Explorer is back; the room is $(Get-Room) px after $($clock.ElapsedMilliseconds + 3000) ms"
+    }
+    Test-Room 'a picture, then End task' { [KaleoCi.Walls]::Set($two, 4) } -Kill
     # Chill (Alt+4) leaves Do Not Disturb alone. Once with its own picture
     # and once where the user keeps theirs in every Scene.
     foreach ($scene in @{ Name = "a Scene with its own picture"; May = 'yes'; Changes = $true }, @{ Name = 'a Scene that keeps the picture'; May = 'no'; Changes = $false }) {
@@ -247,6 +299,6 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-if ($rows.Count -lt 9) { Write-Host "::error::only $($rows.Count) of 9 cases ran"; exit 1 }
+if ($rows.Count -lt 11) { Write-Host "::error::only $($rows.Count) of 11 cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
