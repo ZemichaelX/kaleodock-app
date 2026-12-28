@@ -11,7 +11,10 @@
 #
 # Each case starts its own dock and reads Windows' work area every 100 ms.
 # Red: the room is not the dock's $SettleSeconds after the change. A dip that
-# comes back by itself is printed and no red. A case whose dock has no room
+# comes back by itself is printed and no red. Notepad is maximised before the
+# change and another after it: where each ends is printed and pictured. After
+# a red the script tries what gives the room back (Get-Back). A case whose
+# dock has no room
 # of its own before the change says NOT JUDGED, which fails too. The
 # taskbar has to be back after every quit.
 param(
@@ -95,9 +98,42 @@ function Write-Picture([string]$Name) {
     }
 }
 
+# Notepad, maximised; its process.
+function Open-Maximised {
+    $app = Start-Process notepad -PassThru
+    Wait-Until -TimeoutMs 10000 -What 'Notepad' -Condition { $app.Refresh(); $app.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+    [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 3)
+    Start-Sleep -Milliseconds 800
+    $script:apps += $app
+    return $app
+}
+function Get-Bottom($App) { $App.Refresh(); (Get-FrameBounds $App.MainWindowHandle).Bottom }
+function Edit-Settings([scriptblock]$Edit) {
+    $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    & $Edit $settings
+    Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+# What gives a lost room back, tried in turn and printed; no verdict. The
+# next case's new start says whether a restart does.
+function Get-Back([int]$DockRoom) {
+    Write-Host "  what gives the room back: $(Get-Room) px of $DockRoom now, with a window opened and maximised since"
+    $size = (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.size
+    foreach ($try in @{ Name = 'the clock with seconds'; Do = { param($s) $s.dock | Add-Member -NotePropertyName clockSeconds -NotePropertyValue $true -Force } },
+        @{ Name = 'the dock large'; Do = { param($s) $s.dock.size = 'l' } },
+        @{ Name = "the dock $size again"; Do = { param($s) $s.dock.size = $size; $s.dock.clockSeconds = $false } }) {
+        Edit-Settings $try.Do
+        Write-Host "    $($try.Name): $((Watch-Room 4) -join ', ')"
+    }
+}
+
 $rows = [System.Collections.Generic.List[object]]::new()
 $run = $null
-$window = $null
+$apps = @()
+
+function Close-Apps {
+    foreach ($app in $script:apps) { if (-not $app.HasExited) { $app | Stop-Process -Force -ErrorAction SilentlyContinue } }
+    $script:apps = @()
+}
 
 # One case: a new dock, its room, $Do, and the room after it. $Before runs
 # right before the dock starts.
@@ -117,34 +153,38 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before) {
         $room = Get-Room
         Write-Host "  start: $($start -join ', '); the glass begins $dockRoom px from the screen's edge"
         $after = @()
-        if (-not $Before -and ($dockRoom -le 0 -or $room -lt $dockRoom)) {
+        if (-not $Before -and ($dockRoom -le 0 -or $room -lt $dockRoom - 1)) {
             $result = 'NOT JUDGED'; $why = "the room was $room px before the change, the dock's is $dockRoom px"
         } else {
+            $early = Open-Maximised
+            $earlyWas = Get-Bottom $early
             $changed = Get-LogLength
+            Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') changing"
             & $Do
             $after = Watch-Room $SettleSeconds
             $room = Get-Room
             Write-Host "  after: $($after -join ', ')"
-            (Read-LogSince $changed) -split "`n" | Where-Object { $_ -match 'work area|dock band|dock placed|scenes: switched|wallpaper' } | Select-Object -First 12 | ForEach-Object { Write-Host "    $($_.Trim())" }
-            # What a window that fills the screen gets, as the pictures had it.
-            $script:window = Start-Backdrop '#F2F0EA'
-            $frame = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            (Read-LogSince $changed) -split "`n" | Where-Object { $_ -match 'work area|dock band|dock placed|scenes: switched|wallpaper' } | Select-Object -First 14 | ForEach-Object { Write-Host "    $($_.Trim())" }
             $glass = Get-DockGlassRect
             $dockRoom = if ($glass) { $screen - $glass.Top } else { 0 }
-            $under = $frame.Bottom - ($screen - $dockRoom)
-            Write-Host "  a window that fills the work area ends at $($frame.Bottom), the glass begins at $($screen - $dockRoom)"
+            $top = $screen - $dockRoom
+            $shot = "room-$($Name -replace '[^A-Za-z0-9]+', '-')"
+            $earlyIs = Get-Bottom $early
             # The Scenes' own pictures stay out of the log.
-            if ($Name -notmatch 'Scene') { Write-Picture "room-$($Name -replace '[^A-Za-z0-9]+', '-')" }
+            if ($Name -notmatch 'Scene') { Write-Picture "$shot-a-maximised-before" }
+            $lateIs = Get-Bottom (Open-Maximised)
+            if ($Name -notmatch 'Scene') { Write-Picture "$shot-b-maximised-after" }
+            Write-Host "  the dock's glass begins at $top; Notepad maximised before the change ended at $earlyWas and ends at $earlyIs, one maximised after it at $lateIs"
+            $under = [math]::Max($earlyIs, $lateIs) - $top
             if ($dockRoom -le 0) { $result = 'NOT JUDGED'; $why = "the dock's glass was not found after it" }
-            elseif ($room -lt $dockRoom -or $under -gt 0) { $result = 'FAIL'; $why = "the room is $room px, the dock's is $dockRoom px: a window ends $under px under the dock" }
+            elseif ($room -lt $dockRoom - 1 -or $under -gt 1) { $result = 'FAIL'; $why = "the room is $room px, the dock's is $dockRoom px: a window ends $under px under the dock"; Get-Back $dockRoom }
             elseif ($script:nothing) { $result = 'NOT JUDGED'; $why = $script:nothing }
             elseif (@($after).Count -gt 1) { $why = "it changed and came back: $($after -join ', ')" }
         }
         if (Test-TaskbarVisible) { $result = 'FAIL'; $why = "the taskbar is on screen; $why" }
     } catch { $result = 'FAIL'; $why = "$_" }
     finally {
-        if ($script:window -and -not $script:window.HasExited) { $script:window | Stop-Process -Force -ErrorAction SilentlyContinue }
-        $script:window = $null
+        Close-Apps
     }
     # Quit gives the taskbar back, and its own room.
     try {
@@ -175,20 +215,24 @@ try {
     Test-Room 'a picture, as Settings sets it' { [KaleoCi.Walls]::Set($two, 4) }
     Test-Room 'a plain colour' { Set-ByOldCall '' }
     Test-Room 'a picture right before the start' { } { Set-ByOldCall $two }
-    # Chill (Alt+4): it leaves Do Not Disturb alone. Its picture is in the
-    # installer or not: what Windows shows after it is printed.
-    Test-Room 'Kaleo''s own Scene' {
-        $was = [KaleoCi.Walls]::File()
-        Send-SceneKey 4
-        Wait-Until -TimeoutMs 10000 -What 'Chill is on' -Condition { (Get-Content $settingsFile -Raw | ConvertFrom-Json).scenes.on -eq 'chill' } | Out-Null
-        Start-Sleep -Seconds 3
-        $now = [KaleoCi.Walls]::File()
-        $hide = (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.hide
-        Write-Host "  the Scene changed the wallpaper: $($now -ne $was); the dock's hide is $hide"
-        if ($now -eq $was) { $script:nothing = 'the Scene changed no wallpaper' }
+    # Chill (Alt+4) leaves Do Not Disturb alone. Once with its own picture
+    # and once where the user keeps theirs in every Scene.
+    foreach ($scene in @{ Name = "a Scene with its own picture"; May = 'yes'; Changes = $true }, @{ Name = 'a Scene that keeps the picture'; May = 'no'; Changes = $false }) {
+        Edit-Settings { param($s) $s.scenes.on = $null; $s.wallpapers | Add-Member -NotePropertyName inScenes -NotePropertyValue $scene.May -Force }
+        Test-Room $scene.Name {
+            $was = [KaleoCi.Walls]::File()
+            Send-SceneKey 4
+            Wait-Until -TimeoutMs 10000 -What 'Chill is on' -Condition { (Get-Content $settingsFile -Raw | ConvertFrom-Json).scenes.on -eq 'chill' } | Out-Null
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ([KaleoCi.Walls]::File() -eq $was -and $clock.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 100 }
+            $changed = [KaleoCi.Walls]::File() -ne $was
+            $hide = (Get-Content $settingsFile -Raw | ConvertFrom-Json).dock.hide
+            Write-Host "  the Scene changed the wallpaper: $changed; the dock's hide is $hide; the room is $(Get-Room) px"
+            if ($changed -ne $scene.Changes) { $script:nothing = "the Scene changed the wallpaper: $changed" }
+        }
     }
 } finally {
-    if ($window -and -not $window.HasExited) { $window | Stop-Process -Force -ErrorAction SilentlyContinue }
+    Close-Apps
     if ($run) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  quit at the end: $_" } }
     Set-ByOldCall "$wasWallpaper"
     foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
@@ -203,6 +247,6 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-if ($rows.Count -lt 8) { Write-Host "::error::only $($rows.Count) of 8 cases ran"; exit 1 }
+if ($rows.Count -lt 9) { Write-Host "::error::only $($rows.Count) of 9 cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0

@@ -44,7 +44,7 @@ on:
         type: string
         default: ""
       windows10_parts:
-        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design, room). Empty for all"
+        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design, room, room-on-11). Empty for all"
         type: string
         default: ""
       installs:
@@ -2367,7 +2367,8 @@ jobs:
             @{ part = 'island-pointer'; minutes = 90; asked = 'windows10/island-pointer/asked-stalls.txt' },
             @{ part = 'quiet'; minutes = 60; asked = '' },
             @{ part = 'design'; minutes = 120; asked = '' },
-            @{ part = 'room'; minutes = 30; asked = '' }
+            @{ part = 'room'; minutes = 30; asked = '' },
+            @{ part = 'room-on-11'; minutes = 30; asked = ''; os = 'windows-2025' }
           )
           $wanted = @("$env:ASKED" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
           $unknown = @($wanted | Where-Object { $_ -notin $all.part })
@@ -2450,7 +2451,8 @@ jobs:
     needs: windows10-image
     # "facts" asks for the first job alone.
     if: ${{ inputs.windows10 != 'facts' }}
-    runs-on: windows-2022
+    # Windows 10's kind, but for a counter-check on Windows 11's (room-on-11).
+    runs-on: ${{ matrix.os || 'windows-2022' }}
     timeout-minutes: ${{ matrix.minutes }}
     permissions:
       contents: read

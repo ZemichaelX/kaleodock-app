@@ -9,7 +9,7 @@
 # reason to stop looking. The part fails if any of its scripts did.
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design', 'room')]
+    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design', 'room', 'room-on-11')]
     [string]$Part,
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -66,7 +66,9 @@ $steps = switch ($Part) {
     'quiet' {
         @{ Name = 'Do not disturb and Warm screen: switch them, then end the dock every way'; Script = 'quiet.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir) }
     }
-    'room' {
+    # The second one is the counter-check: the same script on windows-2025,
+    # Windows 11's kind of shell.
+    { $_ -in 'room', 'room-on-11' } {
         @{ Name = "The dock's room stays when the wallpaper changes"; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir) }
     }
     'design' {
