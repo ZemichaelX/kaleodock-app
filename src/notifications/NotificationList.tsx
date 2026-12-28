@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { whenAtRest } from "../control/gliding";
 import { Icon } from "../design/Icon";
 import { Switch } from "../design/Switch";
@@ -79,9 +80,9 @@ function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
 const WAITING_GROUPS = 12;
 
 /** Where the notifications will be, until Windows has answered: shapes of rows, no words. */
-function WaitingRows() {
+function WaitingRows({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
   return (
-    <div className="note-waiting" aria-hidden="true">
+    <div ref={ref} className="note-waiting" aria-hidden="true">
       {Array.from({ length: WAITING_GROUPS }, (_, at) => (
         <div key={at} className="note-group">
           <div className="note-group-head">
@@ -98,6 +99,59 @@ function WaitingRows() {
       ))}
     </div>
   );
+}
+
+/** How long the quiet rows stay once what they stood for comes over them: its fade, and a frame. */
+export const COMING_MS = 200;
+
+/**
+ * How the list's first answer takes the quiet rows' place (KD-640). It is
+ * laid out over them first, all but clear (`under`), while they stay as they
+ * are: a long list takes a moment to be painted, and taken away with the
+ * answer they left an empty panel for that long. Once it is painted the two
+ * change over in one step (`over`), and then the quiet rows are gone (null).
+ * Give the ref to the quiet rows: they stay where they stood meanwhile.
+ */
+function useComing(list: RefObject<HTMLElement | null>, waits: boolean) {
+  const [stage, setStage] = useState<"waits" | "under" | "over" | null>(waits ? "waits" : null);
+  if (stage === "waits" && !waits) setStage("under");
+  const rows = useRef<HTMLDivElement>(null);
+  const stood = useRef({ top: 0, bottom: 0 });
+  useLayoutEffect(() => {
+    const [card, element] = [list.current, rows.current];
+    if (!card || !element) return;
+    if (waits) {
+      const top = element.offsetTop;
+      stood.current = { top, bottom: card.clientHeight - top - element.offsetHeight };
+      return;
+    }
+    // Out of the layout, which is the answer's own now; never over the foot.
+    const foot = card.querySelector<HTMLElement>(".note-foot");
+    const above = foot ? card.clientHeight - foot.offsetTop + 12 : 0;
+    element.style.top = `${String(stood.current.top)}px`;
+    element.style.bottom = `${String(Math.max(stood.current.bottom, above))}px`;
+  }, [list, waits]);
+  useEffect(() => {
+    if (stage === "over") {
+      const timer = window.setTimeout(() => {
+        setStage(null);
+      }, COMING_MS);
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
+    if (stage !== "under") return undefined;
+    // The first frame paints it, the second comes after that.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        setStage("over");
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [stage]);
+  return { rows, there: stage !== null, coming: stage === "waits" ? null : stage };
 }
 
 export function NotificationList({
@@ -123,9 +177,9 @@ export function NotificationList({
   const empty = view.groups.length === 0;
   const count = view.groups.reduce((all, group) => all + group.items.length, 0);
   const waits = waiting !== undefined;
-  // What comes after a wait comes in softly; a list drawn whole is just there.
-  const [waited] = useState(waits);
   const root = useRef<HTMLDivElement>(null);
+  // What comes after a wait comes in softly; a list drawn whole is just there.
+  const { rows, there, coming } = useComing(root, waits);
   const groups = useRef<HTMLDivElement>(null);
   // With more than fits, half of the next row shows where the list is cut.
   useHalfRow(groups, ".note-group-head, .note-item", !empty);
@@ -176,7 +230,7 @@ export function NotificationList({
       // Never a tab stop; only where the focus rests when nothing else can take it.
       tabIndex={-1}
       aria-busy={waits || undefined}
-      data-waited={waited ? "" : undefined}
+      data-coming={coming ?? undefined}
       style={waiting ? { height: `${String(waiting.height)}px` } : undefined}
     >
       <div className="note-head">
@@ -211,7 +265,7 @@ export function NotificationList({
           </button>
         </div>
       ) : null}
-      {waits ? <WaitingRows /> : null}
+      {there ? <WaitingRows ref={rows} /> : null}
       {empty ? null : (
         // Only the groups scroll, newest first: the heading and the
         // switch above and the two actions below stay in place.
