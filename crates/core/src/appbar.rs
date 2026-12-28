@@ -295,6 +295,20 @@ pub fn keeps_clear(area: Rect, band: Rect) -> bool {
     area.intersection(&band).is_none()
 }
 
+/// `read`, below Windows 11 only: there Explorer pushes the dock's window out
+/// of its band on a new scale (KD-638). On Windows 11 it doesn't, so nothing
+/// is read there, and nothing follows.
+pub fn below_eleven<T>(eleven: bool, read: impl FnOnce() -> T) -> Option<T> {
+    (!eleven).then(read)
+}
+
+/// Whether somebody else moved the dock's window: `stands`, read from Windows,
+/// isn't where it `belongs`. A window that can't be read is left alone.
+#[must_use]
+pub fn moved_away(stands: Option<Rect>, belongs: Rect) -> bool {
+    stands.is_some_and(|stands| stands != belongs)
+}
+
 /// What to send Explorer for a band, by the one it was sent last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BandSend {
@@ -838,6 +852,37 @@ mod tests {
         assert_eq!(room.look(false, at(2500)), RoomStep::Rest);
         // The next one that comes after it is asked about again.
         assert_eq!(room.look(false, at(61_000)), RoomStep::Ask);
+    }
+
+    /// The places of run 52226113409, Windows 10's kind of shell (KD-638).
+    #[test]
+    fn a_dock_moved_out_of_its_band_goes_back() {
+        let at = |left, top, bottom| Rect {
+            left,
+            top,
+            right: left + 1840,
+            bottom,
+        };
+        let belongs = at(40, 992, 1080);
+        assert!(moved_away(Some(at(0, 877, 965)), belongs));
+        assert!(!moved_away(Some(belongs), belongs));
+        // Only sideways, or only another size.
+        assert!(moved_away(Some(at(0, 992, 1080)), belongs));
+        assert!(moved_away(Some(at(40, 992, 1062)), belongs));
+        assert!(!moved_away(None, belongs));
+    }
+
+    #[test]
+    fn the_window_is_read_below_build_22000_only() {
+        use crate::feedback::is_eleven;
+        for build in [22_000, 22_631, 26_100, 26_200] {
+            let mut read = false;
+            assert_eq!(below_eleven(is_eleven(build), || read = true), None);
+            assert!(!read, "read on build {build}");
+        }
+        for build in [19_041, 19_045, 20_348, 21_999] {
+            assert_eq!(below_eleven(is_eleven(build), || build), Some(build));
+        }
     }
 
     #[test]

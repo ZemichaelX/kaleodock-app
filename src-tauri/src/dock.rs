@@ -29,7 +29,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{DockLayout, Edge, Rect, RoomStep, RoomWatch, area_beside, keeps_clear};
+use kaleo_core::appbar::{
+    DockLayout, Edge, Rect, RoomStep, RoomWatch, area_beside, below_eleven, keeps_clear, moved_away,
+};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, Guard, LookOut};
 use kaleo_core::glass::beside::Shown;
@@ -272,6 +274,9 @@ struct DockController {
     area_looks: u64,
     /// The dock's own room in it, which Windows may give away (KD-633).
     room: RoomWatch,
+    /// The same limits for a window that somebody else moved, below Windows 11
+    /// (KD-638).
+    window_back: RoomWatch,
     /// A gap change being animated: the window spans the old and new
     /// places until the UI says the glass has arrived.
     moving: Option<(u64, Placed)>,
@@ -777,6 +782,7 @@ pub fn start(
         area: None,
         area_looks: 0,
         room: RoomWatch::default(),
+        window_back: RoomWatch::default(),
         moving: None,
         move_count: 0,
         arrival: Arrival::Hidden,
@@ -1893,6 +1899,7 @@ impl DockController {
         if self.taskbar_state().is_none() || taskbar_guard::windows::primary_taskbar().is_none() {
             return;
         }
+        self.put_window_back(&placed);
         let Some(area) = monitor::work_area(placed.monitor) else {
             return;
         };
@@ -1902,6 +1909,47 @@ impl DockController {
         if self.area != Some(area) {
             info!(?area, "dock: the work area changed");
             self.tell_area(area, &placed);
+        }
+    }
+
+    /// Below Windows 11, puts the window back where it belongs if somebody else
+    /// moved it, a few times at most, and looks again after that (KD-638).
+    /// [`Self::place`] can't: it goes by the place the dock was given last.
+    fn put_window_back(&mut self, placed: &Placed) {
+        // The build number behind it is read once, for the glass (KD-634).
+        let eleven = kaleo_core::win::version::has_host_backdrop();
+        let Some((stands, belongs)) = below_eleven(eleven, || {
+            let stands = self.appbar.as_ref().and_then(AppBar::stands);
+            (stands, self.window_for(placed))
+        }) else {
+            return;
+        };
+        // On its way to a new gap it spans both places.
+        if self.moving.is_some() {
+            return;
+        }
+        let in_place = !moved_away(stands, belongs);
+        match self.window_back.look(in_place, Instant::now()) {
+            RoomStep::Clear | RoomStep::Rest => {}
+            RoomStep::GiveUp => {
+                info!(
+                    ?stands,
+                    ?belongs,
+                    "dock: its window doesn't stay in its place"
+                );
+            }
+            RoomStep::Ask => {
+                info!(
+                    ?stands,
+                    ?belongs,
+                    "dock: its window was moved away; put back"
+                );
+                self.move_window(belongs);
+                // As after every move ([`Self::place_by`]).
+                self.clipped = None;
+                self.apply_reach();
+                self.look_at_area();
+            }
         }
     }
 

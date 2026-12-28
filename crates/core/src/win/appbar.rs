@@ -15,14 +15,14 @@ use std::time::Instant;
 
 use tracing::{debug, info, warn};
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
     ABM_SETPOS, ABM_WINDOWPOSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    GetWindowRect, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
 use super::monitor::{from_win, to_win};
@@ -311,6 +311,15 @@ impl AppBar {
             )
         }
         .map_err(AppBarError::Move)
+    }
+
+    /// Where the dock window stands now, read from Windows.
+    #[must_use]
+    pub fn stands(&self) -> Option<Rect> {
+        let mut rect = RECT::default();
+        // SAFETY: `self.hwnd` is our live dock window; `rect` outlives the call.
+        unsafe { GetWindowRect(self.hwnd, &raw mut rect) }.ok()?;
+        Some(from_win(rect))
     }
 
     /// Moves and sizes the dock window to `rect` where it is in the
