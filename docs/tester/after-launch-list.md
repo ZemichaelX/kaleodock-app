@@ -44,3 +44,4 @@ Bugs and wishes the orchestrator or the owner has put off until after launch. No
 | KD-619: a widget that stands right behind the closed Island shows its sign and its rim through the Island's words. They read, 5.7 or more | S4 | The Island over a widget at the top middle, lane 4 | 28 December |
 | Design shots: an Island look without help is judged by the faintest text of the whole app (KD-618, no fault of the app); it has to be read from the screen | S4 | Checks only, lane 4 | 28 December |
 | Glitch watcher can never be green: its Alt+Tab proof runs on a build that does not know the switch (KD-490), and a panel fading out counts as a jump when one picture of the film is missing | S4 | Checks only, Lead | 28 December |
+| Timer S: the number touches the ring, as it is drawn in Figma. Proposal: the smaller number Focus has, for Timer S and M | S4 | Timer widget, the owner decides | 28 December |
