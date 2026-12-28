@@ -1123,7 +1123,7 @@ function ClaudeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
     children: (
       <>
-        <Shown icon="claude-code" figure={tokens} />
+        <Shown icon="claude-code" figure={use && !use.block ? "No recent use" : tokens} short={[tokens]} />
         {/* How much of the five hours is over, as on the widget: the logs don't say how much of a plan is left. */}
         {use?.block ? (
           <span className="kl-tile-bar" aria-hidden="true">

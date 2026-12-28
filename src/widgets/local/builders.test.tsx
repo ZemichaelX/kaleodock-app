@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Side } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
+import { layOutSmallTiles } from "../../test/smallTile";
 import { countText, sumsOf } from "./claude";
 import { ClaudeWidget } from "./ClaudeWidget";
 import type { ClaudeUse, LocalCore, Port, Repo } from "./core";
@@ -53,8 +55,12 @@ const frame: Frame = ({ label, onPress, children }) => (
     {children}
   </button>
 );
-const tile = (kind: Parameters<typeof LocalTile>[0]["kind"], core: Partial<LocalCore>) =>
-  render(<LocalTile kind={kind} id={1} calendar={calendar} core={{ copyText, ...core } as LocalCore} frame={frame} now={NOW} />);
+const tile = (kind: Parameters<typeof LocalTile>[0]["kind"], core: Partial<LocalCore>, side = false) =>
+  render(
+    <Side value={side}>
+      <LocalTile kind={kind} id={1} calendar={calendar} core={{ copyText, ...core } as LocalCore} frame={frame} now={NOW} />
+    </Side>,
+  );
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -64,6 +70,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("git branch", () => {
@@ -311,6 +318,29 @@ describe("claude code usage", () => {
     tile("claudeCode", { readClaude: () => Promise.resolve(used({ block: null })) });
     await settle();
     expect(document.querySelector(".kl-tile-bar")).toBeNull();
+  });
+
+  it("says in the dock that there was no recent use, not a bare 0", async () => {
+    const none = () => Promise.resolve(used({ block: null }));
+    tile("claudeCode", { readClaude: none });
+    await settle();
+    expect(screen.getByRole("button", { name: "Claude Code, no 5-hour block going on" }).textContent).toBe("No recent use");
+    cleanup();
+    // Three lines on a small tile, which has room for two.
+    layOutSmallTiles();
+    tile("claudeCode", { readClaude: none }, true);
+    await settle();
+    expect(document.querySelector(".dock-w-figure")?.textContent).toBe("0");
+  });
+
+  it("doesn't say so before the first reading, nor on a PC that never had it", async () => {
+    tile("claudeCode", { readClaude: () => new Promise(() => undefined) });
+    await settle();
+    expect(document.body.textContent).not.toContain("No recent use");
+    cleanup();
+    tile("claudeCode", { readClaude: () => Promise.resolve(used({ found: false, block: null })) });
+    await settle();
+    expect(screen.getByRole("button", { name: "Claude Code, not used on this PC yet" }).textContent).toBe("Not used yet");
   });
 
   it("has the block's tokens in the dock", async () => {
