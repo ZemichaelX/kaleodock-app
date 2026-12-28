@@ -299,8 +299,23 @@
   }
 }
 
-.island-paused {
-  color: var(--kd-ink-secondary);
+/* Play on the closed Island: as wide as the bars it stands in for, and 32
+   to press. */
+.island-again {
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--kd-ink-primary);
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .island-status {
@@ -413,7 +428,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.island-content[data-live="true"] :is(.island-round, .island-pill-button, .island-track[data-seek="true"]) {
+.island-content[data-live="true"] :is(.island-round, .island-pill-button, .island-again, .island-track[data-seek="true"]) {
   pointer-events: auto;
 }
 
@@ -471,6 +486,14 @@
 
 :is(.island-round, .island-pill-button)[data-press]::after {
   opacity: 0.16;
+}
+
+.island-again[data-hover] {
+  background: color-mix(in srgb, var(--kd-ink-primary) 8%, transparent);
+}
+
+.island-again[data-press] {
+  background: color-mix(in srgb, var(--kd-ink-primary) 16%, transparent);
 }
 
 .island-round:disabled {

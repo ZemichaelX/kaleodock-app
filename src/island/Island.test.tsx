@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockAppInfo, IslandGlass, IslandName, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
@@ -131,17 +131,32 @@ describe("Island", () => {
     );
   });
 
-  it("paused music shows the pause mark instead of bars", () => {
-    render(
-      <Island
-        core={core()}
-        fixedNow={NOW}
-        fixedMusic={{ ...TRACK, playing: false }}
-      />,
-    );
+  it("paused music shows Play instead of bars, and no pause sign", () => {
+    const media = vi.fn(() => Promise.resolve());
+    const island: IslandCore = {
+      ...core(),
+      controls: {
+        surface: vi.fn(() => Promise.resolve()),
+        onInput: vi.fn(() => Promise.resolve(() => undefined)),
+        media,
+        volume: vi.fn(() => Promise.resolve()),
+        quietOff: vi.fn(() => Promise.resolve()),
+        open: vi.fn(() => Promise.resolve()),
+      },
+    };
+    const paused = { ...TRACK, playing: false };
+    const { rerender } = render(<Island core={island} fixedNow={NOW} fixedMusic={paused} />);
+    const closed = () => document.querySelector<HTMLElement>(".island-content[data-level='compact'][data-kind='music']");
     expect(document.querySelector(".island-bars")).toBeNull();
-    expect(document.querySelector("[data-icon='pause']")).toBeTruthy();
+    expect(document.querySelector("[data-icon='pause']")).toBeNull();
     expect(screen.getByRole("group", { name: /paused$/ })).toBeTruthy();
+    const play = closed()?.querySelector("button");
+    expect(play?.getAttribute("aria-label")).toBe("Play");
+    if (play) fireEvent.click(play);
+    expect(media).toHaveBeenCalledWith("playPause");
+    // A player that can't be started from here: no sign that says it can.
+    rerender(<Island core={island} fixedNow={NOW} fixedMusic={{ ...paused, controls: { ...TRACK.controls, toggle: false } }} />);
+    expect(closed()?.querySelector("button")).toBeNull();
   });
 
   it("a running Focus timer comes first, with its time and round", () => {

@@ -630,7 +630,21 @@ function useShown(core: IslandCore) {
   return state;
 }
 
-function MusicContent({ view }: { view: NowPlayingView }) {
+/**
+ * At the end of a paused song: Play, as on the open Island, and it plays. A
+ * pause sign there read as "press to pause". Where the player can't be
+ * started from here there is no sign. Tab goes to the open Island's.
+ */
+function PlayAgain({ view, onPlay }: { view: NowPlayingView; onPlay: (() => void) | undefined }) {
+  if (!onPlay || !view.controls.toggle) return null;
+  return (
+    <button type="button" className="island-again" aria-label="Play" tabIndex={-1} onClick={onPlay}>
+      <Icon name="play" size={16} />
+    </button>
+  );
+}
+
+function MusicContent({ view, onPlay }: { view: NowPlayingView; onPlay: (() => void) | undefined }) {
   const picture = view.art ?? view.appIcon ?? null;
   return (
     <>
@@ -656,7 +670,7 @@ function MusicContent({ view }: { view: NowPlayingView }) {
           ))}
         </span>
       ) : (
-        <Icon name="pause" size={16} className="island-paused" />
+        <PlayAgain view={view} onPlay={onPlay} />
       )}
     </>
   );
@@ -2023,8 +2037,14 @@ export function Island({
         ? "Timer running"
         : islandLabel(kind, view, null, more);
 
+  const { media } = actions;
+  const playAgain = media
+    ? () => {
+        media("playPause");
+      }
+    : undefined;
   const compact: Record<Kind, ReactNode> = {
-    music: view ? <MusicContent view={view} /> : null,
+    music: view ? <MusicContent view={view} onPlay={playAgain} /> : null,
     timer: timing ? <TimerContent timer={timing} /> : null,
     done:
       doneLast !== null ? (
@@ -2092,7 +2112,7 @@ export function Island({
               ))}
             </span>
           ) : (
-            <Icon name="pause" size={16} className="island-paused" />
+            <PlayAgain view={view} onPlay={playAgain} />
           )}
         </>
       );
