@@ -3788,3 +3788,10 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 **10:23: KD-640's film is red where it has to be** (161559887561, 2a0f534a): in 2 of 3 openings one frame about 0.56 s after the panel came has nothing on the card (0.0 of 255; quiet rows 11, list 21). Opening 1 had none in 20 frames a second. The check counts now; the green half comes with the closing build.
 
 **10:23: KD-641, from the core chat for the closing build:** the Claude Code tile says a bare 0 when no five hours are going on; "No recent use" in its place, 0 as the short form, one file and its test, else first update. Given to lane 2, on top of ca7c27d2.
+
+**10:36: Full screen on 463830832 is green (161560235136):** 15 and 4 cases right, the faults put back went red as they should, no stall. NOT JUDGED as ever: a topmost window under the shown desktop, a window that always lies under the desktop.
+
+**10:36: KD-641's mend read, no fault found, it rides:** f027204fcdf87121a3e6e83d61bdd76c8c0b9d61 (lane-2/no-recent-use), one line in tiles.tsx on ca7c27d2, tests red first; texts.rs stays. Not run on Windows.
+- Bottom and top dock and the +2 list say "No recent use" in every size; a side dock still says 0, by the core chat's word, with the meaning in the tooltip.
+- It moves the dock by 13 px to each side when a block ends in M (before 37 px, the other way). A dock that is just full can give its last widget to the +2 list then.
+- Until the first reading after a start it says 0 for a moment, as before.
