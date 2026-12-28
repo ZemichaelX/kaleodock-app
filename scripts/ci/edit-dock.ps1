@@ -25,7 +25,9 @@
 # the pictures go there and into the log as KALEO_SHOT lines.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    # One part alone: a regex for its name, such as 'taken out of the dock keeps'.
+    [string]$Only = ''
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -419,6 +421,9 @@ function Close-Edit {
 
 # --- parts, each with a start of its own
 
+# A part that wasn't asked for ends here, before anything is started.
+function Assert-Asked([string]$Name) { if ($Only -and $Name -notmatch $Only) { throw 'not asked for' } }
+
 function Start-Edited {
     $since = Get-LogLength
     $script:run = Start-Dock $script:dock
@@ -428,6 +433,7 @@ function Start-Edited {
 }
 
 function Start-Part([string]$Name) {
+    Assert-Asked $Name
     $script:section = $Name
     $script:sectionLog = Get-LogLength
     Write-Host "=== $Name"
@@ -442,6 +448,7 @@ function Start-Part([string]$Name) {
 
 # What a part threw, and all put back for the next one.
 function Stop-Part($Thrown) {
+    if ($Thrown.Exception.Message -eq 'not asked for') { return }
     Send-Button $LeftUp
     Assert $false "$($script:section): $($Thrown.Exception.Message)"
     Write-Host $Thrown.ScriptStackTrace
@@ -463,18 +470,6 @@ function Stop-Part($Thrown) {
     try {
         Set-Settings { param($s) foreach ($one in @{ edge = 'bottom'; size = 'm'; hide = 'never' }.GetEnumerator()) { $s.dock | Add-Member -NotePropertyName $one.Key -NotePropertyValue $one.Value -Force } }
     } catch { Assert $false "$($script:section): the settings can be read after that ($($_.Exception.Message))" }
-}
-
-# The panel is still there a while after the last thing done in it: one that
-# goes by itself does so within half a second (KD-628). Opened again for the
-# rest when it isn't.
-function Confirm-Panel([string]$For) {
-    Start-Sleep -Milliseconds 700
-    if (Test-PanelOpen) { return }
-    Assert $false "${For}: the panel is still open"
-    Write-Front
-    (Read-LogSince $script:sectionLog) -split "`n" | Where-Object { $_ -match 'panels: |widgets: |edit dock' } | Select-Object -Last 8 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-    Open-Edit "again, for: $For"
 }
 
 # --- the run
@@ -499,6 +494,7 @@ Set-AnimationEffects $true
 try {
     $env:KALEO_LOG = 'debug'
     try {
+    Assert-Asked 'Put in, move, take out, undo'
     $script:section = 'Put in, move, take out, undo'
     $script:sectionLog = Get-LogLength
     $run = Start-Dock $dock
@@ -939,10 +935,20 @@ try {
     # after Done, a restart and adding it once more.
     try {
     Start-Part 'What a widget taken out of the dock keeps'
+    # What it judges, in order, so that a part that ends early says by name
+    # what is still open (KD-636).
+    $script:toKeep = [Collections.Generic.List[string]]@(
+        'the four are in the dock', 'before', 'the four are out of the dock, and noted', 'Undo has the four back', 'and they are the same ones',
+        'after Undo', 'the four are out again', 'pressed again in the panel they are in the dock', 'and they are the same ones after that', 'pressed again',
+        'the four are out once more', 'after Done', 'after a restart', 'and the four are still out of the dock', 'added again they are in the dock',
+        'and they are the same ones once more', 'added again', 'out before the dock is ended', 'after End task', 'added after End task they are in the dock',
+        'and they are the same ones after End task', 'added after End task', 'out for the pictures')
+    $script:went = 0
     $keepers = [ordered]@{ quickNote = 'Quick note'; todos = 'To-dos'; timer = 'Timer'; alarm = 'Alarm' }
     $widgetsFile = Join-Path (Split-Path $settingsFile) 'widgets.json'
     function Get-Kept([string]$Key) { try { (Get-Content $widgetsFile -Raw | ConvertFrom-Json).$Key.value } catch { $null } }
     function Assert-Kept([string]$When) {
+        [void]$script:toKeep.Remove($When)
         foreach ($one in $script:content.GetEnumerator()) {
             $now = Get-Kept $one.Key
             $missing = @($one.Value.Words | Where-Object { -not $now -or -not $now.Contains($_) })
@@ -959,23 +965,66 @@ try {
                 @($keepers.Keys | Where-Object { ($_ -in $docked) -eq $script:wanted -and ($_ -in $gone) -ne $script:wanted }).Count -eq 4
             } | Out-Null
         } catch { $right = $false }
+        [void]$script:toKeep.Remove($When)
         Assert $right "$When$(if (-not $right) { ": the dock has $((Get-Docked) -join ', '); taken out are $((Get-TakenOut) -join ', ')" })"
     }
-    function Add-Keepers([switch]$StillOpen) {
-        if ($StillOpen) { Confirm-Panel 'The four taken out' } elseif (-not (Test-PanelOpen)) { Open-Edit 'to add the four' }
-        Show-Shelf 'Widgets'
-        foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'not in the dock'); Start-Sleep -Milliseconds 300 }
+    function Assert-Same([string]$When) {
+        [void]$script:toKeep.Remove($When)
+        $now = Get-Ids
+        Assert ($now -eq $ids) "$When$(if ($now -ne $ids) { " (was $ids, now $now)" })"
     }
-    function Remove-Keepers {
-        # The last tiles are behind "+3" in a full dock, so by the panel.
-        Confirm-Panel 'The four in the dock'
-        Show-Shelf 'Widgets'
-        foreach ($name in $keepers.Values) { Click-At (Get-Tile $name 'in the dock'); Start-Sleep -Milliseconds 300 }
+    # The panel is open. It can go by itself while this script asks the page
+    # something (KD-628): that is judged further down, not here, so it is
+    # opened again and the part goes on, five times at most.
+    function Resume-Panel([string]$For) {
+        if (Test-PanelOpen) { return }
+        $script:went++
+        $byItself = @((Read-LogSince $script:sectionLog) -split "`n" | Where-Object { $_ -match 'Edit dock closed, (another app|it is not in front)' })
+        if ($byItself.Count -ge $script:went) { Write-Host "  the panel went (KD-628), $($script:went) of at most 5, ${For}: $("$($byItself[-1])".Trim())" }
+        else { Assert $false "${For}: the panel is still open, and it didn't go as in KD-628" }
+        Write-Front 6
+        if ($script:went -gt 5) { throw "the panel went more than five times, $For" }
+        Open-Edit "again, $For"
+    }
+    # Every keeper in the dock, or out of it: only those that aren't yet are
+    # pressed. The last tiles are behind "+3" in a full dock, so by the panel.
+    function Set-Keepers([bool]$In, [string]$For) {
+        $script:wanted = $In
+        $state = if ($In) { 'not in the dock' } else { 'in the dock' }
+        while ($true) {
+            Resume-Panel $For
+            $docked = @(Get-Docked)
+            $left = @($keepers.Keys | Where-Object { ($_ -in $docked) -ne $In })
+            if (-not $left.Count) { return }
+            try {
+                Show-Shelf 'Widgets'
+                foreach ($kind in $left) {
+                    $at = Get-Tile $keepers[$kind] $state
+                    if (-not (Test-PanelOpen)) { break }
+                    Click-At $at
+                    # Saved as it is made, so a press that counted isn't made twice.
+                    $script:pressed = $kind
+                    Wait-Until -TimeoutMs 3000 -What "$kind to be saved" -Condition { ($script:pressed -in @(Get-Docked)) -eq $script:wanted } | Out-Null
+                    Start-Sleep -Milliseconds 300
+                }
+            } catch { if (Test-PanelOpen) { throw } }
+        }
+    }
+    function Close-ByDone([string]$For) {
+        while ($true) {
+            Start-Sleep -Milliseconds 700
+            Resume-Panel $For
+            try { Click-Panel 'Done' } catch { if (Test-PanelOpen) { throw } else { continue } }
+            Start-Sleep -Milliseconds 700
+            if (-not (Test-PanelOpen)) { return }
+            throw "Done didn't close the panel, $For"
+        }
     }
     function Get-Ids { $items = (Read-Settings).widgets.items; @($keepers.Keys | ForEach-Object { $kind = $_; ($items | Where-Object kind -eq $kind | Select-Object -Last 1).id }) -join ',' }
-    Add-Keepers
+    Open-Edit 'to add the four'
+    Set-Keepers $true 'to add the four'
     Wait-Docked $true 'the four are in the dock'
-    Click-Panel 'Done'
+    Close-ByDone 'with the four in the dock'
     Start-Sleep -Seconds 2
     $ids = Get-Ids
     $timerId, $alarmId = ($ids -split ',')[2, 3]
@@ -995,22 +1044,29 @@ try {
     Start-Sleep -Seconds 8
     Assert-Kept 'before'
     Open-Edit 'to take the four out'
-    Remove-Keepers
+    # Undo knows only what was done since the panel was opened: all four are
+    # taken out in one go, or put back and taken out once more.
+    while ($true) {
+        $before = $script:went
+        Set-Keepers $false 'to take the four out'
+        Start-Sleep -Milliseconds 700
+        if ($script:went -eq $before -and (Test-PanelOpen)) { break }
+        Set-Keepers $true 'to put the four back before Undo'
+    }
     Wait-Docked $false 'the four are out of the dock, and noted'
     foreach ($time in 1..4) { Send-Keys $CtrlZ; Start-Sleep -Milliseconds 400 }
     Wait-Docked $true 'Undo has the four back'
-    Assert ((Get-Ids) -eq $ids) 'and they are the same ones'
+    Assert-Same 'and they are the same ones'
     Assert-Kept 'after Undo'
-    Remove-Keepers
+    Set-Keepers $false 'to take the four out again'
     Wait-Docked $false 'the four are out again'
-    Add-Keepers -StillOpen
+    Set-Keepers $true 'to press the four again'
     Wait-Docked $true 'pressed again in the panel they are in the dock'
-    Assert ((Get-Ids) -eq $ids) 'and they are the same ones after that'
+    Assert-Same 'and they are the same ones after that'
     Assert-Kept 'pressed again'
-    Remove-Keepers
+    Set-Keepers $false 'to take the four out once more'
     Wait-Docked $false 'the four are out once more'
-    Confirm-Panel 'The four out once more'
-    Click-Panel 'Done'
+    Close-ByDone 'with the four out'
     Start-Sleep -Seconds 3
     Assert-Kept 'after Done'
     Stop-Dock $dock $run.Process
@@ -1018,32 +1074,38 @@ try {
     Start-Sleep -Seconds 8
     Assert-Kept 'after a restart'
     Wait-Docked $false 'and the four are still out of the dock'
-    Add-Keepers
+    Open-Edit 'to add the four after a restart'
+    Set-Keepers $true 'to add the four after a restart'
     Wait-Docked $true 'added again they are in the dock'
-    Assert ((Get-Ids) -eq $ids) 'and they are the same ones once more'
+    Assert-Same 'and they are the same ones once more'
     Start-Sleep -Seconds 2
     Assert-Kept 'added again'
     Save-Picture 'kept-added-again'
     # Out, and the dock is ended with the panel open.
-    Remove-Keepers
+    Set-Keepers $false 'to take the four out before the dock is ended'
     Wait-Docked $false 'out before the dock is ended'
+    Resume-Panel 'before the dock is ended'
     Stop-Process -Id $run.Process.Id -Force
     Start-Sleep -Seconds 3
     Stop-LeftDocks
     $run = Start-Dock $dock
     Start-Sleep -Seconds 8
     Assert-Kept 'after End task'
-    Add-Keepers
+    Open-Edit 'to add the four after End task'
+    Set-Keepers $true 'to add the four after End task'
     Wait-Docked $true 'added after End task they are in the dock'
-    Assert ((Get-Ids) -eq $ids) 'and they are the same ones after End task'
+    Assert-Same 'and they are the same ones after End task'
     Start-Sleep -Seconds 2
     Assert-Kept 'added after End task'
-    Remove-Keepers
+    Set-Keepers $false 'to take the four out for the pictures'
     Wait-Docked $false 'out for the pictures'
-    Confirm-Panel 'The four out for the pictures'
-    Click-Panel 'Done'
+    Close-ByDone 'with the four out for the pictures'
     Start-Sleep -Seconds 1
     } catch { Stop-Part $_ }
+    if ($null -ne $script:toKeep) {
+        Write-Host "KEPT $(23 - $script:toKeep.Count) of 23 steps judged; the panel went $($script:went) times"
+        foreach ($step in $script:toKeep) { Write-NotJudged "What a widget taken out of the dock keeps: '$step'" }
+    }
 
     # KD-628: with the last timer or alarm the desktop widgets' own window
     # goes, and once the panel went a third of a second later, "another app
@@ -1204,6 +1266,7 @@ try {
     }
     foreach ($tone in 'dark', 'light') {
         try {
+        Assert-Asked "Pictures, $tone"
         Stop-Camera
         if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
         $script:run = $null
@@ -1316,4 +1379,4 @@ foreach ($line in $script:failures) { Write-Host "FAILED: $line" }
 if ($script:failures.Count -or $script:notJudged.Count) {
     throw "$($script:failures.Count) check(s) failed; $($script:notJudged.Count) NOT JUDGED: $($script:notJudged -join '; ')"
 }
-Write-Host 'Edit dock: every step passed, every frame judged; 0 NOT JUDGED'
+Write-Host "Edit dock$(if ($Only) { ", only the part /$Only/" }): every step passed, every frame judged; 0 NOT JUDGED"
