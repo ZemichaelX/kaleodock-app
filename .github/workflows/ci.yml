@@ -79,6 +79,14 @@ on:
         description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
         type: boolean
         default: false
+      matrix_of:
+        description: "Only this: the dock behaviour matrix with a finished run's installer. That run's id"
+        type: string
+        default: ""
+      matrix_only:
+        description: "With matrix_of: only these scenarios, by name, with commas between them"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -87,7 +95,7 @@ concurrency:
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
   # the installer from, and each of the others that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.matrix_of && '-matrix-of' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -117,7 +125,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_of }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -179,7 +187,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_of }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -291,7 +299,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_of }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -947,7 +955,7 @@ jobs:
     needs: windows
     if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
-    timeout-minutes: 95
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
       # Windows' own messages on the desk (a temporary paging file, ...)
@@ -966,7 +974,13 @@ jobs:
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Windows' own Alt+Tab without Kaleo, 10 times (said, not judged)
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Control no-dock -Only alt-tab-bare -Runs 10
       - name: Run the scenarios in docs/dock-behaviour.md
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -1799,7 +1813,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.matrix_of }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -2207,6 +2221,65 @@ jobs:
         with:
           name: without-webview2
           path: ${{ runner.temp }}/installer-pages/
+
+  # The behaviour matrix alone, by hand, on a finished run's installer: a
+  # mend of the script is tried without a new build. The control goes first:
+  # it needs a machine on which Kaleo has never been.
+  matrix-of:
+    name: Dock behaviour matrix with a finished run's installer
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.matrix_of != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # The installer and the symbols, from the run named in matrix_of.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+          run-id: ${{ inputs.matrix_of }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.matrix_of }}
+          github-token: ${{ github.token }}
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Windows' own Alt+Tab without Kaleo, 10 times (said, not judged)
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Control no-dock -Only alt-tab-bare -Runs 10
+      - name: Run the scenarios, all of them or those named
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          ONLY: ${{ inputs.matrix_only }}
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          $only = @("$env:ONLY" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          ./scripts/ci/matrix.ps1 -Installer $installer -Only $only
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/matrix-asked-stalls.txt"
 
   # --- Windows 10's kind of shell, by hand only ---------------------------
   # Every job above runs on windows-2025, which has Windows 11's shell. The
