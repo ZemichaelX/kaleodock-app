@@ -359,6 +359,7 @@ fn widget_rows(widgets: Vec<HiddenWidget>) -> (Vec<MenuItem>, Shown) {
                 id: widget.id,
                 icon: widget.icon,
                 value: widget.value,
+                opens: widget.opens,
                 menu: widget.id | OWN_MENU,
             };
             (item, row)
@@ -1211,12 +1212,20 @@ mod tests {
 
     #[test]
     fn a_row_of_more_widgets_is_its_widget_or_its_menu() {
-        let (items, shown) = widget_rows(vec![HiddenWidget {
+        let weather = HiddenWidget {
             id: 7,
             name: "Weather".into(),
             icon: "data:".into(),
             value: "18\u{b0}".into(),
-        }]);
+            opens: true,
+        };
+        let uptime = HiddenWidget {
+            id: 8,
+            opens: false,
+            ..weather.clone()
+        };
+        let (items, shown) = widget_rows(vec![weather, uptime]);
+        assert!(shown.widgets[0].opens && !shown.widgets[1].opens);
         assert_eq!((items[0].id, items[0].label.as_str()), (7, "Weather"));
         assert!(shown.apps.is_empty());
         let row = &shown.widgets[0];

@@ -101,7 +101,8 @@ function rowsOf(group: Element | null, widgets: readonly Pinned[]): HiddenWidget
   return widgets.map(({ id, kind }) => {
     const tile = group?.querySelector(`:scope > [data-widget-id="${String(id)}"]`) ?? null;
     const name = nameOf(kind);
-    return { id, name, icon: iconOf(tile, kind), value: valueOf(tile, name) };
+    // A tile without a press is no button (DockWidgets.tsx).
+    return { id, name, icon: iconOf(tile, kind), value: valueOf(tile, name), opens: tile?.matches("button") ?? false };
   });
 }
 

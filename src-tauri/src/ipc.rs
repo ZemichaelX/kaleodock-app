@@ -2042,6 +2042,8 @@ pub struct HiddenWidget {
     pub icon: String,
     /// What its tile says; empty when it says nothing.
     pub value: String,
+    /// A press on its tile does something.
+    pub opens: bool,
 }
 
 /// What was chosen in that list.
@@ -2159,6 +2161,8 @@ pub struct MenuWidget {
     pub id: u32,
     pub icon: String,
     pub value: String,
+    /// A press on the row does something, as on its tile.
+    pub opens: bool,
     /// What a right-click on the row chooses: the widget's own menu.
     pub menu: u32,
 }

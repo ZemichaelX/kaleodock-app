@@ -481,6 +481,19 @@ describe("the widgets without room (+3)", () => {
     expect(core.reportMoreWidgets).toHaveBeenCalledTimes(calls);
   });
 
+  // KD-639: a row whose tile does nothing says so, and only that one.
+  it("says which rows open something", async () => {
+    const { core } = fakeCore([1, 2, 6]);
+    render(<DockWidgets core={core} behind={[1, 2, 6]} />);
+    await settled();
+    await press();
+    expect(core.openMoreWidgets.mock.calls[0]?.[0].map(({ name, opens }) => [name, opens])).toEqual([
+      ["CPU", false],
+      ["Memory", false],
+      ["Stopwatch", true],
+    ]);
+  });
+
   // KD-639: in the list a sign is a picture of its own, which knows none of
   // the page's variables and classes: Claude Code's was black.
   describe("a sign that is no icon of ours", () => {
