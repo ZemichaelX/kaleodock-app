@@ -566,6 +566,17 @@ pub(crate) fn dock_is_back() -> bool {
     DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Whether the pointer goes through `hwnd`.
+pub(crate) fn is_click_through(hwnd: HWND) -> bool {
+    ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0
+}
+
+/// Whether only the graphics card has what `hwnd` draws, so nobody else can
+/// say where it is clear. New overlays are that, and new apps too.
+pub(crate) fn is_drawn_by_the_card(hwnd: HWND) -> bool {
+    ex_style(hwnd) & WS_EX_NOREDIRECTIONBITMAP.0 != 0
+}
+
 /// Whether `hwnd` covers the whole of the screen it is on.
 pub(crate) fn covers_its_screen(hwnd: HWND) -> bool {
     frame_bounds(hwnd)
@@ -715,7 +726,7 @@ fn app_fills(monitor: Rect) -> bool {
     app_has_screen(windows, monitor)
 }
 
-fn is_maximised(hwnd: HWND) -> bool {
+pub(super) fn is_maximised(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     unsafe { IsZoomed(hwnd) }.as_bool()
 }

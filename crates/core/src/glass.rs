@@ -16,7 +16,9 @@ pub mod blur;
 pub mod comes;
 pub mod made;
 pub mod names;
+pub mod pill;
 mod readable;
+pub mod stands;
 #[rustfmt::skip] // As scripts/readable.mjs writes it.
 mod texts;
 
@@ -30,9 +32,10 @@ use crate::tokens::{
 };
 use crate::tone::{Linear, Placement, Reason, Tone, average, coverage, pick_on, with_background};
 pub use readable::{
-    Asker, Behind, DESKTOP_MOST, DESKTOP_OPEN_MOST, Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone,
-    Looks, PopupLook, Shows, Surface, TextLook, Under, Well, desktop_look, fine_size, popup_look,
-    text_look, together,
+    Asker, Asks, Behind, DESKTOP_MOST, DESKTOP_OPEN_MOST, Desk, FaintOn, GLYPH_CONTRAST, Ground,
+    InTone, Looks, Named, OVER_PICTURE, Patch, PatchKind, PatchUnder, PopupLook, STEPS, Shows,
+    Surface, TextLook, Under, Well, Written, desktop_look, fine_size, pill_look, popup_look,
+    popup_look_drawn, right_behind, text_look, together,
 };
 
 /// What the glass is made of.
@@ -97,6 +100,22 @@ pub enum ToneChoice {
 pub struct GlassSettings {
     pub style: GlassStyle,
     pub tone: ToneChoice,
+}
+
+impl GlassSettings {
+    /// These settings for something that opens from a surface in `tone`: in
+    /// Auto it takes that tone, whatever is behind it, and what it lies on
+    /// says only how much glass it needs (KD-448). A tone the user asked for
+    /// stays.
+    #[must_use]
+    pub fn opened_from(self, tone: Tone) -> Self {
+        let tone = match (self.tone, tone) {
+            (ToneChoice::Auto, Tone::Light) => ToneChoice::Light,
+            (ToneChoice::Auto, Tone::Dark) => ToneChoice::Dark,
+            (asked, _) => asked,
+        };
+        Self { tone, ..self }
+    }
 }
 
 /// A style's fill in each tone, as RGBA.

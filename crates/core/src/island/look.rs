@@ -16,16 +16,21 @@
 //! - Open over a window it has the glass that reads over anything: the
 //!   window's words ran right through the song's title (KD-446).
 //! - While it is open the tone stays.
-//! - Where a desktop icon lies behind it on the bare desktop, its texts lie
-//!   on a cover, as a widget's do (KD-462).
+//! - Closed over a window it can't see what is behind it while it shows. The
+//!   row under it says that, and right beside it, on its own rows, whether an
+//!   edge runs through there: a light title bar over a dark page. Then, and
+//!   only then, its glass is for both ([`beside`], KD-557).
+//! - Where the name of a desktop icon runs behind one of its lines on the
+//!   bare desktop, that line has a soft patch in the glass's own colour
+//!   (`crate::glass::Named`, KD-462, KD-570).
 //! - Closed again, it is read afresh.
 //!
 //! No Windows in here; `src-tauri/src/island/look.rs` reads the screen.
 
 use crate::appbar::Rect;
-use crate::glass::names;
 use crate::glass::{
-    GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, popup_look,
+    GlassSettings, GlassStyle, PopupLook, ToneChoice, Under, desk_look, desktop_look, pill_look,
+    popup_look, popup_look_drawn,
 };
 use crate::tone::{Linear, Tone};
 
@@ -42,6 +47,15 @@ const CLOSED_HEIGHT: f64 = 46.0;
 /// may be. (Its shadow falls further and darkens a light window a little,
 /// not enough to change which ink is read.)
 const EDGE: f64 = 4.0;
+/// How many pixels a DIP has at the scale most screens are at: how much of a
+/// thin letter Windows leaves goes by it (`popup_look_drawn`).
+const DRAWN: f64 = 1.25;
+/// So far to its left and right it is looked for an edge behind it, in DIP:
+/// a button of a title bar is less than half of that.
+const BESIDE: f64 = 44.0;
+/// The rows there are taken so many DIP at a time, and so much of the pill's
+/// top and bottom has no text.
+const BAND: f64 = 4.0;
 
 #[expect(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
 fn px(dip: f64, scale: f64) -> i32 {
@@ -80,6 +94,92 @@ pub fn hides(surface: Rect, scale: f64) -> Rect {
     }
 }
 
+/// The place to read for `closed`'s look while its surface is at `hidden`:
+/// all it opens to, and what is beside it.
+#[must_use]
+pub fn reads(closed: Rect, hidden: Rect, scale: f64) -> Rect {
+    let place = opens_to(closed, scale);
+    Rect {
+        left: place.left.min(hidden.left - px(BESIDE, scale)),
+        right: place.right.max(hidden.right + px(BESIDE, scale)),
+        ..place
+    }
+}
+
+/// The columns of `place` out of the picture of `area` ([`reads`]), which has
+/// the same rows, and how many they are.
+#[must_use]
+pub fn columns(bgra: &[u8], area: Rect, place: Rect) -> Option<(Vec<u8>, u32)> {
+    let bytes = |pixels: i32| usize::try_from(pixels).ok().map(|pixels| pixels * 4);
+    let (row, from) = (bytes(area.width())?, bytes(place.left - area.left)?);
+    let to = from + bytes(place.width())?;
+    let rows = bgra.chunks_exact(row).filter_map(|row| row.get(from..to));
+    let across = u32::try_from(place.width()).ok()?;
+    Some((rows.flatten().copied().collect(), across))
+}
+
+/// The ground the pill `closed` stands on, from its top down to its bottom:
+/// of each band the colour in the middle of all there are, so that words and
+/// signs on it don't count. While the Island is at `hidden` the one right
+/// beside it, left and right. `bgra` is the screen at `area` ([`reads`]).
+#[must_use]
+pub fn beside(bgra: &[u8], area: Rect, closed: Rect, hidden: Option<Rect>, scale: f64) -> Beside {
+    let (reach, band) = (px(BESIDE, scale), px(BAND, scale).max(1));
+    let places: Vec<_> = match hidden {
+        Some(on) => vec![(on.left - reach, on.left), (on.right, on.right + reach)],
+        None => (closed.left..closed.right)
+            .step_by(usize::try_from(reach).unwrap_or(1).max(1))
+            .map(|left| (left, (left + reach).min(closed.right)))
+            .collect(),
+    };
+    let mut grounds = Vec::new();
+    let mut top = closed.top + band;
+    while top + band <= closed.bottom - band {
+        for &(left, right) in &places {
+            let on = Rect {
+                left,
+                top,
+                right,
+                bottom: top + band,
+            };
+            grounds.extend(ground(bgra, area, on));
+        }
+        top += band;
+    }
+    Beside { grounds, scale }
+}
+
+/// What the pill stands on, as far as that can be seen ([`beside`]), and how
+/// many pixels a DIP has there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Beside {
+    grounds: Vec<Linear>,
+    scale: f64,
+}
+
+/// The colour in the middle of all in `on`, channel by channel; `None` where
+/// it isn't all in the picture of `area`.
+fn ground(bgra: &[u8], area: Rect, on: Rect) -> Option<Linear> {
+    if area.intersection(&on) != Some(on) {
+        return None;
+    }
+    let mut channels: [Vec<u8>; 3] = Default::default();
+    for y in on.top..on.bottom {
+        for x in on.left..on.right {
+            let at = i64::from(y - area.top) * i64::from(area.width()) + i64::from(x - area.left);
+            let at = usize::try_from(at * 4).ok()?;
+            let pixel = bgra.get(at..at + 3)?;
+            for (channel, value) in channels.iter_mut().zip([pixel[2], pixel[1], pixel[0]]) {
+                channel.push(value);
+            }
+        }
+    }
+    Some(Linear::from_rgb(channels.map(|mut all| {
+        let middle = all.len() / 2;
+        *all.select_nth_unstable(middle).1
+    })))
+}
+
 /// What the screen shows at the place the Island opens to, in cells.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sight {
@@ -89,6 +189,8 @@ pub struct Sight {
     across: i32,
     /// Row by row; `None` where the Island itself was in the way.
     cells: Vec<Option<Linear>>,
+    /// What is right beside it then ([`beside`]).
+    beside: Beside,
 }
 
 impl Sight {
@@ -102,6 +204,7 @@ impl Sight {
             cell,
             across: (place.width().max(1) + cell - 1) / cell,
             cells: cells.into_iter().map(Some).collect(),
+            beside: Beside::default(),
         };
         if let Some(hidden) = hidden {
             for at in 0..sight.cells.len() {
@@ -111,6 +214,12 @@ impl Sight {
             }
         }
         sight
+    }
+
+    /// With what the pill stands on ([`beside`]).
+    #[must_use]
+    pub fn and_beside(self, beside: Beside) -> Self {
+        Self { beside, ..self }
     }
 
     /// Where the cell `at` is on the screen.
@@ -215,13 +324,39 @@ impl By {
 
     /// [`By::guard`], and the least contrast its texts have there with it.
     fn glass(&self, tone: Tone, cells: &[Linear]) -> Glass {
-        Glass::of(&popup_look(
-            self.asking(tone),
-            cells,
-            self.apps_dark,
-            NAME,
-            self.scene,
-        ))
+        let (glass, dark, scene) = (self.asking(tone), self.apps_dark, self.scene);
+        // More only in a tone picked by hand: on Auto Clear stays as it was.
+        Glass::of(&if self.glass.tone == ToneChoice::Auto {
+            popup_look(glass, cells, dark, NAME, scene)
+        } else {
+            popup_look_drawn(glass, cells, dark, NAME, scene, DRAWN)
+        })
+    }
+
+    /// The closed pill where a window's edge runs behind it, so that one side
+    /// of it takes more glass and the other none (KD-557): as much as its own
+    /// lines need on both. Also where they don't read on the `tone` and the
+    /// `guard` that what else was seen asks for. `None` everywhere else.
+    fn over_edge(
+        &self,
+        (tone, guard): (Tone, u8),
+        beside: &Beside,
+        opened: &[Linear],
+    ) -> Option<(Tone, Glass)> {
+        let Beside { grounds, scale } = beside;
+        if grounds.is_empty() {
+            return None;
+        }
+        let look = |tone, has, on: &[Linear]| {
+            let has = Some(has).filter(|has| *has > 0);
+            Glass::of(&pill_look(self.glass, (tone, has), on, self.scene, *scale))
+        };
+        let read = look(tone, guard, grounds).guard == guard;
+        let tone = self.tone(grounds, opened, false);
+        let bare = |ground: &&Linear| look(tone, 0, std::slice::from_ref(*ground)).guard == 0;
+        let clear = grounds.iter().filter(bare).count();
+        let edge = clear > 0 && clear < grounds.len();
+        (edge || !read).then(|| (tone, look(tone, 0, grounds)))
     }
 
     /// The same over the bare desktop's own `cells`, closed or `open`.
@@ -234,6 +369,7 @@ impl By {
             NAME,
             self.scene,
             open,
+            self.glass.tone != ToneChoice::Auto,
         ))
     }
 
@@ -303,16 +439,6 @@ pub struct Bare {
     pub opened: Option<Vec<Linear>>,
 }
 
-/// Whether one of the desktop's icons lies behind it and shows through its
-/// glass (`kaleo_core::glass::names`): behind the pill, and behind the place
-/// it opens to. Both are known before it opens, so the open one's covers
-/// come with its texts and not after them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Names {
-    pub closed: bool,
-    pub opened: bool,
-}
-
 /// The Island's look from one reading of the screen to the next.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
@@ -358,7 +484,9 @@ impl Kept {
             }
             (None, _) => {
                 let tone = by.tone(&behind, &opened, false);
-                (tone, by.glass(tone, &behind))
+                let glass = by.glass(tone, &behind);
+                by.over_edge((tone, glass.guard), &sight.beside, &opened)
+                    .unwrap_or((tone, glass))
             }
         };
         Self {
@@ -387,21 +515,30 @@ impl Kept {
         self.worst
     }
 
-    /// Whether one of `icons` lies behind it; `None` where Windows never
-    /// said. Not where a window covers the desktop, nor through Frost and
-    /// Solid.
+    /// Where nothing but the desktop is behind it and seen through its glass:
+    /// what lies on that runs behind its words (KD-462, KD-497, KD-570). All
+    /// of the place it opens to, or the pill alone where a window has the
+    /// rest. Nothing over a window, nor through Frost and Solid.
     #[must_use]
-    pub fn names(&self, by: &By, icons: Option<&[Rect]>) -> Names {
-        let on = |bare: bool, area| bare && by.is_clear() && names::behind(icons, &[area]);
-        Names {
-            closed: on(self.bare.closed.is_some(), self.closed),
-            opened: on(self.bare.opened.is_some(), self.sight.place),
-        }
+    pub fn on_desktop(&self, by: &By) -> Option<Rect> {
+        let Bare { closed, opened } = &self.bare;
+        let on = match (opened, closed) {
+            (Some(_), _) => self.sight.place,
+            (None, Some(_)) => self.closed,
+            (None, None) => return None,
+        };
+        by.is_clear().then_some(on)
     }
 
     #[must_use]
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// A window is behind the place it opens to.
+    #[must_use]
+    pub fn is_over_window(&self) -> bool {
+        self.under.is_some()
     }
 
     /// It begins to open, in the tone it shows.
@@ -568,7 +705,7 @@ mod tests {
             ..PILL
         };
         let sight = desktop(DARK_RED, &[90, 190, 290, 392], None);
-        assert_eq!(as_it_was(&sight, open), (Tone::Light, 88));
+        assert_eq!(as_it_was(&sight, open), (Tone::Light, 82));
 
         let mut kept = Kept::read(&AUTO, PILL, sight, None, bare(DARK_RED));
         let plain = Look {
@@ -583,29 +720,18 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_behind_it_is_covered_where_it_lies() {
-        let icon = |top| Rect {
-            left: 940,
-            top,
-            right: 1040,
-            bottom: top + 100,
-        };
+    fn only_the_bare_desktop_runs_behind_its_words() {
         let desk = |by: &By, bare| Kept::read(by, PILL, desktop(DARK_RED, &[], None), None, bare);
-        let kept = desk(&AUTO, bare(DARK_RED));
-        let names = |icons: Option<&[Rect]>| {
-            let Names { closed, opened } = kept.names(&AUTO, icons);
-            (closed, opened)
+        let place = opens_to(PILL, 1.0);
+        assert_eq!(desk(&AUTO, bare(DARK_RED)).on_desktop(&AUTO), Some(place));
+        // A window under the rest of the place: the pill's own part alone.
+        let half = Bare {
+            opened: None,
+            ..bare(DARK_RED)
         };
-        assert_eq!(names(Some(&[icon(20)])), (true, true));
-        assert_eq!(names(Some(&[icon(80)])), (false, true), "under the pill");
-        assert_eq!(names(Some(&[icon(700)])), (false, false));
-        assert_eq!(names(Some(&[])), (false, false));
-        assert_eq!(names(None), (true, true), "Windows never said");
-
-        // Over a window the desktop doesn't show; Frost doesn't let it.
-        let icons = [icon(20)];
-        let over = desk(&AUTO, Bare::default());
-        assert_eq!(over.names(&AUTO, Some(&icons)), Names::default());
+        assert_eq!(desk(&AUTO, half).on_desktop(&AUTO), Some(PILL));
+        assert_eq!(desk(&AUTO, Bare::default()).on_desktop(&AUTO), None);
+        // Frost doesn't let it through.
         let frost = By {
             glass: GlassSettings {
                 style: GlassStyle::Frost,
@@ -613,8 +739,7 @@ mod tests {
             },
             ..AUTO
         };
-        let frosted = desk(&frost, bare(DARK_RED));
-        assert_eq!(frosted.names(&frost, Some(&icons)), Names::default());
+        assert_eq!(desk(&frost, bare(DARK_RED)).on_desktop(&frost), None);
     }
 
     #[test]
@@ -991,5 +1116,132 @@ mod tests {
             .collect();
         assert!(grown.windows(2).all(|two| two[0].guard < two[1].guard));
         assert!(grown.iter().all(|look| look.tone == Tone::Dark));
+    }
+
+    /// A window over the whole screen with the pill at rest on it, at 125%,
+    /// as the screen is read: `colour` by the pixel's place.
+    fn over_window(by: &By, pill: Rect, colour: impl Fn(i32, i32) -> [u8; 3]) -> Kept {
+        seen_over(by, pill, true, colour)
+    }
+
+    /// The same, or while it isn't on the screen yet.
+    fn seen_over(by: &By, pill: Rect, shown: bool, colour: impl Fn(i32, i32) -> [u8; 3]) -> Kept {
+        const SCALE: f64 = 1.25;
+        let hidden = shown.then(|| hides(pill, SCALE));
+        let area = hidden.map_or(opens_to(pill, SCALE), |on| reads(pill, on, SCALE));
+        let place = opens_to(pill, SCALE);
+        let picture = |on: Rect| -> Vec<u8> {
+            let rows = on.top..on.bottom;
+            rows.flat_map(|y| (on.left..on.right).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let lies =
+                        hidden.is_some_and(|on| on.left <= x && x < on.right && y < on.bottom);
+                    let [red, green, blue] = if lies { [120; 3] } else { colour(x, y) };
+                    [blue, green, red, 255]
+                })
+                .collect()
+        };
+        let size = |pixels: i32| u32::try_from(pixels).unwrap_or(0);
+        let (there, across) = columns(&picture(area), area, place).unwrap_or_default();
+        assert_eq!((&there, across), (&picture(place), size(place.width())));
+        let cells = crate::tone::cells(&there, across, size(place.height()), 20);
+        let sight = Sight::new(place, 20, cells, hidden).and_beside(beside(
+            &picture(area),
+            area,
+            pill,
+            hidden,
+            SCALE,
+        ));
+        Kept::read(by, pill, sight, Some(WINDOW), Bare::default())
+    }
+
+    const LIGHT_BAR: [u8; 3] = [243, 243, 243];
+    const DARK_PAGE: [u8; 3] = [24, 24, 28];
+    /// The pill at 125%, with a song's title and a timer.
+    const SONG: Rect = Rect {
+        left: 780,
+        top: 20,
+        right: 1140,
+        bottom: 75,
+    };
+
+    /// An app with light tabs over a dark page, or the other way round, and
+    /// the edge anywhere behind the pill (KD-557): in every tone its texts
+    /// read on both. On test Windows 16 of 30 lines had 1.5 to 1.
+    #[test]
+    fn over_a_windows_edge_its_texts_read_on_both_sides_of_it() {
+        // One narrow, one wider than the place it opens to.
+        let wide = Rect {
+            left: 660,
+            right: 1260,
+            ..SONG
+        };
+        for pill in [SONG, wide] {
+            for choice in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
+                for (above, below) in [(LIGHT_BAR, DARK_PAGE), (DARK_PAGE, LIGHT_BAR)] {
+                    for edge in (SONG.top + 10..SONG.bottom - 10).step_by(5) {
+                        let by = By {
+                            glass: GlassSettings {
+                                tone: choice,
+                                ..AUTO.glass
+                            },
+                            ..AUTO
+                        };
+                        let kept =
+                            over_window(&by, pill, |_, y| if y < edge { above } else { below });
+                        let look = kept.look();
+                        let both = [above, below].map(Linear::from_rgb);
+                        let has = (look.tone, Some(look.guard));
+                        let needs = pill_look(by.glass, has, &both, by.scene, 1.25);
+                        assert!(look.guard > 0);
+                        assert_eq!(needs.look.guard, has.1, "{choice:?} {above:?} {edge}");
+                        assert!(look.guard <= 75, "no more than its lines take: {look:?}");
+                        // The same before it shows, so that nothing pops.
+                        if pill == SONG {
+                            let first =
+                                seen_over(
+                                    &by,
+                                    pill,
+                                    false,
+                                    |_, y| {
+                                        if y < edge { above } else { below }
+                                    },
+                                );
+                            assert_eq!(first.look(), look, "{choice:?} {above:?} {edge}");
+                        }
+                        assert!(kept.worst() >= 4.5, "{choice:?} {edge}: {kept:?}");
+                        assert_eq!(choice.asked(false).unwrap_or(look.tone), look.tone);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Nothing more over a window of one ground, whatever is written on it,
+    /// nor once the edge has gone past the pill.
+    #[test]
+    fn a_window_without_an_edge_behind_it_gets_no_more_glass() {
+        for (ground, ink) in [(LIGHT_BAR, DARK_PAGE), (DARK_PAGE, LIGHT_BAR)] {
+            // Lines of words left of it, a button in the other colour right.
+            let written = |x: i32, y: i32| {
+                let word = x < 960 && y % 24 < 12 && x % 5 < 2;
+                let button = (1150..1170).contains(&x) && (30..50).contains(&y);
+                if word || button { ink } else { ground }
+            };
+            // As it was: the row under it alone.
+            let today = |colour: &dyn Fn(i32, i32) -> [u8; 3]| {
+                let kept = over_window(&AUTO, SONG, colour);
+                let sight = kept.sight.clone().and_beside(Beside::default());
+                let was = Kept::read(&AUTO, SONG, sight, Some(WINDOW), Bare::default());
+                (was.look(), kept.look())
+            };
+            let (was, now) = today(&written);
+            assert_eq!(was, now, "{ground:?}");
+            let (was, now) = today(&|_, _| ground);
+            assert_eq!((was, now.guard), (now, 0), "{ground:?}");
+            let past = SONG.bottom + 60;
+            let (was, now) = today(&|_, y| if y < past { ground } else { ink });
+            assert_eq!(was, now, "{ground:?}, the edge is lower");
+        }
     }
 }

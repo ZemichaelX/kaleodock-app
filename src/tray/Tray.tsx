@@ -2,6 +2,7 @@ import { breakable, useFirstThatFits } from "../dock/side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
@@ -30,27 +31,7 @@ const WHEEL_STEP = 2;
 /** The tray from the core, and the latest one only. */
 export function useTray(core: TrayCore): TrayView | null {
   const [tray, setTray] = useState<TrayView | null>(null);
-  useEffect(() => {
-    let active = true;
-    const seen = { event: false };
-    let stop: (() => void) | undefined;
-    void core
-      .onTray((next) => {
-        seen.event = true;
-        if (active) setTray(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getTray().then((current) => {
-      if (active && !seen.event) setTray(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onTray, core.getTray, setTray, { early: true }), [core]);
   return tray;
 }
 
@@ -341,6 +322,29 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
       >
         <Icon name={soundIcon(sound)} className="tile-glyph" />
       </button>
+      {/* Down to its sign, without the slider, this stands in the mute's
+          place (Tray.css): a click opens the panel, as on the tiles beside
+          it, and the middle button mutes. */}
+      <button
+        type="button"
+        className="sound-open"
+        aria-expanded={open}
+        aria-label={`${name}, ${String(volume)}%${sound.muted ? ", muted" : ""}`}
+        onClick={(event) => {
+          openPanel(core, "sound", event);
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          void core.setMuted(!sound.muted);
+        }}
+        onMouseDown={(event) => {
+          // A middle click must not start autoscroll.
+          if (event.button === 1) event.preventDefault();
+        }}
+      >
+        <Icon name={soundIcon(sound)} className="tile-glyph" />
+      </button>
       <span
         ref={track}
         className="sound-slider"
@@ -553,7 +557,8 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * which never drops, in the order the user dragged them (Windows' order
  * to start). In the same Clear glass as the dock. When the apps need the
  * room, the dock sets `data-layout="icon"` on this group and battery,
- * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
+ * Wi-Fi and sound collapse to their glyphs (Figma 392:21287); the sound's
+ * then opens its panel, as the others do.
  */
 /**
  * Whether the "Windows taskbar" tile stands in for other apps' icons: the

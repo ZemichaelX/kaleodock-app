@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::edit::WidgetsChange;
-use kaleo_core::glass::{Shows, Surface, TextLook};
+use kaleo_core::glass::{Shows, Surface};
 use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
@@ -39,6 +39,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
+use crate::glass::WidgetOn;
 use crate::ipc::{CalendarView, KeysToWidget, WidgetLook, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
@@ -275,30 +276,46 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
     let Some((area, scale)) = area else {
         return Vec::new();
     };
-    let surfaces = items.iter().map(|item| {
-        let (left, top) = (
-            area.left + to_px(item.x, scale),
-            area.top + to_px(item.y, scale),
-        );
-        let (width, height) = item.size.dip();
-        Surface {
-            shows: Shows::Widget(item.kind, item.size),
-            area: Rect {
-                left,
-                top,
-                right: left + to_px(width, scale),
-                bottom: top + to_px(height, scale),
-            },
+    let surfaces: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let (left, top) = (
+                area.left + to_px(item.x, scale),
+                area.top + to_px(item.y, scale),
+            );
+            let (width, height) = item.size.dip();
+            Surface {
+                shows: Shows::Widget(item.kind, item.size),
+                area: Rect {
+                    left,
+                    top,
+                    right: left + to_px(width, scale),
+                    bottom: top + to_px(height, scale),
+                },
+            }
+        })
+        .collect();
+    let corners: Vec<_> = surfaces
+        .iter()
+        .map(|surface| (surface.area.left, surface.area.top))
+        .collect();
+    let looks = crate::glass::widget_looks(surfaces);
+    let drawn = |(on, (left, top)): (WidgetOn, (i32, i32))| {
+        let own = |place: &Rect| on_page(place, (left, top), scale);
+        WidgetLook {
+            dark: on.look.tone.is_dark(),
+            guard: on.look.guard.unwrap_or(0),
+            help: on.look.help,
+            backed: on.backed,
+            over: on.over.iter().map(own).collect(),
+            alone: on.alone.iter().map(own).collect(),
         }
-    });
-    let looks = crate::glass::widget_looks(surfaces.collect());
-    let drawn = |(look, backed): (TextLook, bool)| WidgetLook {
-        dark: look.tone.is_dark(),
-        guard: look.guard.unwrap_or(0),
-        help: look.help,
-        backed,
     };
-    looks.into_iter().map(|look| look.map(drawn)).collect()
+    looks
+        .into_iter()
+        .zip(corners)
+        .map(|(on, corner)| Some(drawn((on?, corner))))
+        .collect()
 }
 
 /// The widgets whose tiles the dock shows, in their order: those that wait
@@ -875,6 +892,18 @@ fn dip_size(area: Rect, scale: f64) -> (i32, i32) {
     (to_dip(area.width(), scale), to_dip(area.height(), scale))
 }
 
+/// `place` on the screen as a page says it whose left top corner is at
+/// `corner`, on a screen of `scale`: left, top, right and bottom in DIP.
+pub fn on_page(place: &Rect, corner: (i32, i32), scale: f64) -> [i32; 4] {
+    let (left, top) = corner;
+    [
+        to_dip(place.left - left, scale),
+        to_dip(place.top - top, scale),
+        to_dip(place.right - left, scale),
+        to_dip(place.bottom - top, scale),
+    ]
+}
+
 #[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
 fn to_dip(px: i32, scale: f64) -> i32 {
     (f64::from(px) / scale).round() as i32
@@ -1217,6 +1246,8 @@ fn publish() {
         with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
     );
     tell_wanted(&app);
+    // The view above says where their texts are: one may lie under the Island.
+    crate::island::names_heard();
     // The dock draws the pinned widgets' tiles, and has to be read with them.
     crate::tone::settle_dock(&app, Some(docked_kinds()));
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
@@ -1228,5 +1259,23 @@ fn publish() {
     }
     if let Err(err) = WidgetsChanged(view).emit_to(&app, LABEL) {
         warn!(%err, "widgets: the page was not told");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_where_its_own_screen_has_it() {
+        // One name on a screen at 150 percent left of the first one.
+        let name = Rect {
+            left: -1770,
+            top: 330,
+            right: -1650,
+            bottom: 360,
+        };
+        assert_eq!(on_page(&name, (-1800, 300), 1.5), [20, 20, 100, 40]);
+        assert_eq!(on_page(&name, (-1800, 300), 1.0), [30, 30, 150, 60]);
     }
 }

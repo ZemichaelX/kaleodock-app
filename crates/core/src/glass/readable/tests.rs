@@ -1,5 +1,7 @@
+mod auto;
 mod clear;
 mod names;
+mod patches;
 mod popups;
 mod stripes;
 
@@ -475,7 +477,7 @@ fn an_asked_tone_stays_and_only_the_widgets_that_need_it_get_guard() {
 }
 
 /// KD-324: over a mid grey a card's texts read on Clear, but a ring in the
-/// Desktop accent (#2A5BBA) doesn't; the ring alone gets the card its guard,
+/// Desktop accent (#2857B2) doesn't; the ring alone gets the card its guard,
 /// and with it the ring has the 3:1 a graphic needs.
 #[test]
 fn a_ring_that_does_not_read_gets_more_glass() {
@@ -490,7 +492,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
         mark: false,
     };
     let ring = Pair {
-        ink: [42, 91, 186, 255],
+        ink: [40, 87, 178, 255],
         ground: [0; 4],
     };
     let ring = Text {
@@ -510,7 +512,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
             let fill = both.guard.map(|percent| guard_at(Tone::Light, percent));
             let fill = fill.unwrap_or_default();
             assert!(
-                read_on(fill, Tone::Light, [value; 3], &[ring], What::All),
+                read_on(fill, Tone::Light, [value; 3], &[ring], What::All, false),
                 "{value}"
             );
         }
@@ -518,7 +520,7 @@ fn a_ring_that_does_not_read_gets_more_glass() {
     assert!(held > 0, "no grey where only the ring needs more glass");
 }
 
-/// The accent and a letter on a tile are fainter than the main ink: over this
+/// A faint line and a letter on a tile are fainter than the main ink: over this
 /// grey the main ink still reads and they don't.
 #[test]
 fn the_faintest_text_decides_and_not_the_main_ink() {
@@ -536,7 +538,7 @@ fn the_faintest_text_decides_and_not_the_main_ink() {
     let plain = |texts: &[Text]| text_look(glass, Tone::Light, &cells, texts).guard;
     assert_eq!(plain(&[main]), None);
     for (kind, size) in [
-        (WidgetKind::Calculator, WidgetSize::L),
+        (WidgetKind::Weather, WidgetSize::L),
         (WidgetKind::QuickLauncher, WidgetSize::M),
     ] {
         assert!(plain(&Shows::Widget(kind, size).texts("desktop")).is_some());
@@ -965,6 +967,57 @@ fn a_dock_over_a_window_it_cannot_read_reads_over_anything() {
     }
 }
 
+/// The first start on a PC, filmed on 27 December: Windows in Light, a dark
+/// blue wallpaper that took 3.4 s to read, and dark texts on it until then
+/// (KD-525).
+#[test]
+fn a_dock_whose_wallpaper_was_never_read_reads_over_anything() {
+    for (tone, style) in [Tone::Light, Tone::Dark]
+        .into_iter()
+        .flat_map(|tone| STYLES.map(|style| (tone, style)))
+    {
+        let glass = GlassSettings {
+            style,
+            tone: ToneChoice::Auto,
+        };
+        for dock in docks() {
+            let look = |solid| Desk::before_a_look(glass, tone, solid, "desktop", &dock);
+            // The tone thread asks for it before the dock has a place.
+            let nowhere = Surface {
+                area: Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                ..dock.clone()
+            };
+            let nowhere = Desk::before_a_look(glass, tone, false, "desktop", &nowhere);
+            assert_eq!(nowhere, look(false), "{style:?}");
+            assert_eq!(look(true).guard, None, "{style:?}");
+            let look = look(false);
+            assert_eq!(look.tone, tone, "{style:?}");
+            if style == GlassStyle::Solid {
+                assert_eq!(look.guard, None);
+                continue;
+            }
+            for colour in [[14, 52, 160], [255; 3]] {
+                let there = desk(
+                    &wallpaper(|_, _| colour),
+                    style,
+                    ToneChoice::Auto,
+                    "desktop",
+                );
+                let least = faintest(&there, &dock, look);
+                assert!(
+                    least >= 1.0,
+                    "{tone:?} {style:?} over {colour:?}: {least:.2}"
+                );
+            }
+        }
+    }
+}
+
 /// On the wallpaper, and with what was read for another place, the dock is
 /// read exactly as it always was.
 #[test]
@@ -1107,6 +1160,20 @@ fn a_new_wallpaper_while_the_dock_shows_is_not_read_as_the_old_one() {
         Behind::Unread(WINDOW)
     );
     assert_eq!(Behind::Wallpaper.after_wallpaper(DOCK), Behind::Wallpaper);
+}
+
+/// KD-523: two or three icons, all of them big, leave nothing free to read
+/// through. The glass for that goes again with them, though no window moved.
+#[test]
+fn a_dock_that_was_covered_by_its_icons_is_read_once_they_are_back() {
+    let unread = Behind::Unread(WINDOW);
+    assert!(unread.once_icons_are_back(3, 0));
+    assert!(!unread.once_icons_are_back(3, 2), "still there");
+    assert!(!unread.once_icons_are_back(0, 0), "they never were");
+    let seen = Behind::Seen(screen_at_the_dock(|_| DARK_WINDOW), Some(WINDOW));
+    for read in [seen, Behind::Wallpaper, Behind::Clear(WINDOW)] {
+        assert!(!read.once_icons_are_back(3, 0), "it holds");
+    }
 }
 
 /// A flat ground with a few lines of words on it, as a window or an icon's

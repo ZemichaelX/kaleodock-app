@@ -150,15 +150,11 @@ pub fn settings_changed(app: &AppHandle) {
         // anything opened from now on does (`tone::look_behind`). Back on,
         // it keeps that look until it closes: read again, the screen
         // behind it would be itself.
-        let look = crate::ipc::GlassLook {
-            dark: crate::tone::current().is_dark(),
-            guard: 0,
-            help: 0,
-        };
+        let look = crate::tone::OpensFrom::Dock.bare();
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
-        crate::switcher::retone(look);
+        crate::switcher::retone(crate::switcher::FROM.bare());
     }
 }
 

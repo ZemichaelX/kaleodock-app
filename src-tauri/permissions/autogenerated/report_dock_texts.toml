@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-dock-texts"
+description = "Enables the report_dock_texts command without any pre-configured scope."
+commands.allow = ["report_dock_texts"]
+
+[[permission]]
+identifier = "deny-report-dock-texts"
+description = "Denies the report_dock_texts command without any pre-configured scope."
+commands.deny = ["report_dock_texts"]

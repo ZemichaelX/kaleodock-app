@@ -11,8 +11,9 @@ import {
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
-import { Covers } from "../glass/Covers";
-import type { IslandGlass, MediaButton, NowPlayingView } from "../ipc/bindings";
+import { useAsked } from "../glass/asked";
+import { NamesBehind, Patches, PillPanel } from "../glass/Covers";
+import type { IslandGlass, IslandName, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -92,6 +93,7 @@ import "./Island.css";
 import { lengthText } from "./length";
 import { isChanging, songOf, type Way } from "./aside";
 import { useAside, type AsideCore } from "./useAside";
+import { followLatest } from "../ipc/latest";
 
 export { timerCaption } from "./timer";
 
@@ -223,6 +225,8 @@ export interface IslandCore extends IslandSourcesCore, AsideCore {
    * own. Without it the page keeps the tone the window was given.
    */
   onLook?: (listener: (look: IslandGlass) => void) => Promise<() => void>;
+  /** The look the core told last, for the page once it listens; null: none yet. */
+  getLook?: () => Promise<IslandGlass | null>;
   /** The page has drawn with the look it was last told: the window may show. */
   lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
@@ -266,6 +270,19 @@ const LEVELS: readonly StateLevel[] = ["compact", "hover", "split"];
 const LASTING: readonly Kind[] = ["music", "timer", "event", "quiet"];
 /** Two capsules sit this far apart (Figma Level=Split 729:74122). */
 const SPLIT_GAP = 6;
+const NO_NAMES: readonly IslandName[] = [];
+/** What shows of the split Island: how wide one half is says where the other rests. */
+const HALVES = '.island-content[data-level="split"][data-live="true"]';
+
+/** Where the left edge of `content` rests in the window: in its middle, or as a half of the split Island beside the other one. */
+function restsAt(content: HTMLElement): number {
+  const wide = content.offsetWidth;
+  const middle = (STAGE.width - wide) / 2;
+  if (content.dataset.level !== "split" || content.dataset.live !== "true") return middle;
+  const second = content.closest(".island-second") !== null;
+  const other = [...(content.closest(".island")?.querySelectorAll<HTMLElement>(HALVES) ?? [])].find((half) => (half.closest(".island-second") !== null) !== second);
+  return middle + ((second ? 1 : -1) * (SPLIT_GAP + (other?.offsetWidth ?? 0))) / 2;
+}
 
 /**
  * The live states in the order they became live, oldest first: `was`
@@ -515,6 +532,8 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  */
 const FRAME_WAIT_MS = 60;
 
+const noLook = () => Promise.resolve(null);
+
 /**
  * The look the core picked from what is behind the Island. Each one is
  * drawn (the attributes are on the root and a frame has passed) before the
@@ -526,27 +545,21 @@ const FRAME_WAIT_MS = 60;
  * as old as the hide. `fresh` reads the time again, in the same draw as
  * the look, and the show then waits for that draw too (KD-335: a timer
  * came back reading 19:03 where 16:30 was left, then jumped).
+ *
+ * And once it listens it asks for the look: one told before that was lost,
+ * and the core tells the same one only once (KD-571).
  */
 function useLook(core: IslandCore, fresh: RefObject<() => void>): IslandGlass | null {
   const [look, setLook] = useState<IslandGlass | null>(null);
-  const { onLook, lookDrawn } = core;
+  const { onLook, getLook = noLook, lookDrawn } = core;
   useEffect(() => {
     if (!onLook) return;
-    let live = true;
-    let stop: (() => void) | null = null;
-    void onLook((next) => {
-      if (!live) return;
+    return followLatest<IslandGlass | null>(onLook, getLook, (next) => {
+      if (!next) return;
       fresh.current();
       setLook(next);
-    }).then((unlisten) => {
-      if (live) stop = unlisten;
-      else unlisten();
     });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [onLook, fresh]);
+  }, [onLook, getLook, fresh]);
   useEffect(() => {
     if (!look || !lookDrawn) return;
     let said = false;
@@ -2118,10 +2131,24 @@ export function Island({
   const shownKind = level === "split" && older ? older : kind;
   const quietView = sources.tray?.quiet ?? null;
 
-  // Where a desktop icon lies behind it, its texts cover the icon's name
-  // (KD-462): closed as it lies behind the pill, open as behind the rest.
-  const behind = (at: Level) => (at === "compact" || at === "split" ? look?.backed : look?.backedOpen) === true;
-  const backing = (at: Level) => (behind(at) ? { "data-backed": "", "data-help": "" } : {});
+  // Where a desktop icon's name runs behind a line of its words, that line
+  // has a soft patch in the glass's own colour (KD-570), and no other line.
+  const names = look?.names ?? NO_NAMES;
+  // Where the bare desktop calls for more than its glass may have, each
+  // text has the rest right behind it (KD-484): a soft patch, and closed one
+  // crisp panel as round as the pill where the tone was picked by hand. Open
+  // its glass is twice as strong and needs next to nothing more: a panel
+  // there would be a rim round nothing.
+  const helped = (look?.help ?? 0) > 0;
+  const asked = useAsked();
+  const crisp = (at: Level) => asked && (at === "compact" || at === "split");
+  const backing = (at: Level) => (helped ? { "data-patched": "", ...(crisp(at) ? { "data-panels": "" } : {}) } : {});
+  const beneath = (at: Level) => (
+    <>
+      {names.length > 0 ? <NamesBehind key={at === "split" ? `${level} ${newer ?? ""}` : at} names={names} from={restsAt} beside={HALVES} /> : null}
+      {!helped ? null : crisp(at) ? <PillPanel /> : <Patches />}
+    </>
+  );
   return (
     <div
       className="island"
@@ -2164,7 +2191,7 @@ export function Island({
               }}
             >
               <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
-              {behind("split") ? <Covers /> : null}
+              {beneath("split")}
             </div>
           ),
         )}
@@ -2243,7 +2270,7 @@ export function Island({
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
-                        {behind(each) ? <Covers /> : null}
+                        {beneath(each)}
                       </div>
                     ),
                   ),
@@ -2273,7 +2300,7 @@ export function Island({
                       actions={actions}
                     />
                   </Guarded>
-                  {behind("panel") ? <Covers /> : null}
+                  {beneath("panel")}
                 </div>
               </div>
             </div>

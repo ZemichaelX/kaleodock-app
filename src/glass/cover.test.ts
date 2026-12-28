@@ -33,6 +33,17 @@ describe("the boxes behind a widget's texts", () => {
     ]);
   });
 
+  it("are there only where a desktop icon's name lies behind a line of theirs (KD-576)", () => {
+    const things = [thing(20, 20, 120, 40), thing(20, 100, 120, 116), thing(20, 118, 200, 134)];
+    const over = (...places: [number, number, number, number][]) => covers(things, 344, 164, places).map(({ top }) => top);
+    // A folder beside it, and one in the clear glass between two blocks.
+    expect(over([-110, 0, -10, 130], [150, 45, 250, 95])).toEqual([]);
+    // One block's own box, and the whole of it where one of its lines is on the name.
+    expect(over([90, 30, 190, 50])).toEqual([14]);
+    expect(over([190, 120, 290, 150])).toEqual([94]);
+    expect(over([100, 0, 130, 164])).toEqual([14, 94]);
+  });
+
   it("are none where nothing is drawn", () => {
     expect(at([])).toEqual([]);
   });

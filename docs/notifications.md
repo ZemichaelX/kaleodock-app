@@ -2,16 +2,16 @@
 
 Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Empty, Access off), "Toast" 463:27394 (Kind=Kaleo), "Tray notifications" 463:27308. Decision: docs/decisions.md, "Notifications in v1" (owner, 2026-12-17). Research: docs/research-system-features.md, section 3.
 
-## The toast's tone (KD-070)
+## The toast's tone (KD-070, KD-569)
 
-The toast lies over other programs' windows, not over the wallpaper, so the dock's tone is not its own. Over a light window with a dark wallpaper it used to keep the dock's Dark tone: pale words on pale glass, and an alarm's Stop and Snooze could not be read.
+The toast lies over other programs' windows as well as over the wallpaper. Over a light window with a dark wallpaper it once had bare Dark glass: pale words on pale glass, and an alarm's Stop and Snooze could not be read.
 
-It now picks its tone from what is behind it, the way the Island does:
+Until 27 December it then picked its tone from what is behind it, and came Light alone on a Dark desk over a dark picture with something bright in it. On Auto it now has the desk's tone, as Alt+Tab, the Island and the widgets have it, and more glass where its words need it. A tone picked by hand stays.
 
 - Before the window shows, the screen is read where the toast's box will be (the window is hidden, so nothing of the toast is in it). The page is told the look (`ToastLook`), draws it, and answers `toast_look_drawn`; only then does the window show. A page that is slow is not waited for longer than 300 ms. So the toast never shows in one tone and turns to another.
-- While it shows, the window under it is followed. When that changes, a strip beside the box that the toast does not cover is read again, and the toast turns without being hidden.
-- With transparency effects off the toast is solid and takes the dock's tone, as every popup does.
-- Measured in Chromium on an alarm's and a timer's toast, every line and both buttons: as found, 1.2:1 to 1.4:1 over a white window with the dock Dark; told its look, 12.3:1 at the least, over white, light grey, dark grey and black windows, whichever tone the dock has. On Windows the design job's toast case measures the same on screen (`Test-ToastTone`), which has not run yet.
+- While it shows, the window under it is followed. When that changes, a strip beside the box that the toast does not cover is read again, and the toast gets more or less glass without being hidden. When the wallpaper turns the desk, the toast turns with it at once, and its glass is read again once the new picture stands still.
+- With transparency effects off the toast is solid and has the desk's tone.
+- Measured in Chromium when it still picked its own tone, on an alarm's and a timer's toast, every line and both buttons: as found, 1.2:1 to 1.4:1 over a white window with the dock Dark; told its look, 12.3:1 at the least, over white, light grey, dark grey and black windows, whichever tone the dock has. On Windows the design job's toast case measures the same on screen (`Test-ToastTone`), which has not run yet.
 
 ## What v1 does
 

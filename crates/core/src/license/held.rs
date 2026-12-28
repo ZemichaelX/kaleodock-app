@@ -87,6 +87,7 @@ pub enum Trouble {
 /// `license.json` in the app's data folder.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[allow(clippy::struct_excessive_bools)] // Each is a field of the file.
 pub struct Stored {
     pub trial_started_ms: Option<i64>,
     pub key: Option<String>,
@@ -115,6 +116,8 @@ pub struct Stored {
     pub taken_off: bool,
     /// The trial day its last reminder showed on.
     pub reminded_day: Option<u32>,
+    /// The license window has been on screen for a trial that was over.
+    pub end_shown: bool,
 }
 
 /// What the site said to one request.
@@ -385,6 +388,23 @@ impl Held {
     #[must_use]
     pub fn paid(&self) -> bool {
         self.stored.key.is_some() || self.stored.gone.is_some()
+    }
+
+    /// The license window is on screen. Whether that is news to keep: the
+    /// first time it says that the trial is over to who never had a key.
+    pub fn window_shown(&mut self) -> bool {
+        let first = self.gated && !self.paid() && !self.stored.end_shown;
+        self.stored.end_shown |= first;
+        first
+    }
+
+    /// Whether this start has nothing to show and ends by itself: Windows
+    /// made it at sign-in, the trial is over, and the window has said so
+    /// once. Never with a key, or after one: the site may still have to be
+    /// asked, or the window has more to say than that.
+    #[must_use]
+    pub fn ends_quietly(&self, at_sign_in: bool) -> bool {
+        at_sign_in && self.gated && !self.paid() && self.stored.end_shown
     }
 
     /// Judges a token the site just sent. A good token's site time becomes

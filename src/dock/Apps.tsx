@@ -85,7 +85,9 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
         onPointerEnter={(event) => {
           if (!editing) preview.enter(app, event.currentTarget);
         }}
-        onPointerLeave={preview.leave}
+        onPointerLeave={(event) => {
+          preview.leave(event.currentTarget);
+        }}
         onClick={(event) => {
           click(event, false);
         }}
@@ -163,7 +165,9 @@ function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger 
         onPointerEnter={(event) => {
           preview.enterStart(event.currentTarget);
         }}
-        onPointerLeave={preview.leave}
+        onPointerLeave={(event) => {
+          preview.leave(event.currentTarget);
+        }}
         onClick={() => {
           preview.dismiss();
           void core.openStart();
@@ -204,7 +208,9 @@ function SearchSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger
         onPointerEnter={(event) => {
           preview.enterSearch(event.currentTarget);
         }}
-        onPointerLeave={preview.leave}
+        onPointerLeave={(event) => {
+          preview.leave(event.currentTarget);
+        }}
         onClick={(event) => {
           preview.dismiss();
           const start = event.currentTarget.closest("ul")?.querySelector('[data-slot="start"] button');
@@ -248,7 +254,9 @@ function MoreSlot({ apps, core, preview }: { apps: readonly DockAppInfo[]; core:
         onPointerEnter={(event) => {
           preview.enterMore(event.currentTarget);
         }}
-        onPointerLeave={preview.leave}
+        onPointerLeave={(event) => {
+          preview.leave(event.currentTarget);
+        }}
         onClick={(event) => {
           preview.dismiss();
           const keys = apps.map((app) => app.key);
@@ -332,14 +340,29 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
     void core.reportMotion(reduced);
   }, [core, reduced]);
   const raise = useMemo(() => (onRaised ? { edge, report: onRaised } : null), [edge, onRaised]);
-  const magnify = useMagnify(list, vertical, !reduced, raise);
-  const { refresh, setDrag, carry, onPointerLeave: settle } = magnify;
   const preview = usePreviewTrigger(core);
+  const editing = useEditing();
+  // An icon slid under a pointer that stands still: it is on that one now.
+  const slidUnder = (x: number, y: number) => {
+    if (editing || !preview.slides()) return;
+    const found = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+    const button = found?.closest("button.app");
+    const key = button?.closest<HTMLElement>("[data-slot]")?.dataset.slot;
+    if (!button || !key) return;
+    if (key === "start") preview.enterStart(button);
+    else if (key === "search") preview.enterSearch(button);
+    else if (key === "more") preview.enterMore(button);
+    else {
+      const app = apps.find((one) => one.key === key);
+      if (app) preview.enter(app, button);
+    }
+  };
+  const magnify = useMagnify(list, vertical, !reduced, raise, slidUnder);
+  const { refresh, setDrag, carry, onPointerLeave: settle } = magnify;
   useFileHold(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
 
   // While the dock is edited nothing magnifies and nothing opens.
-  const editing = useEditing();
   const { dismiss } = preview;
   useEffect(() => {
     if (!editing) return;
@@ -660,7 +683,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
         onPointerLeave={(event) => {
           drag.onPointerLeave(event);
           magnify.onPointerLeave();
-          preview.dismiss();
+          preview.away();
         }}
         onPointerDown={(event) => {
           delete event.currentTarget.dataset.keys;

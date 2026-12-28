@@ -319,6 +319,12 @@ export const commands = {
 	 *  changes.
 	 */
 	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
+	/**
+	 *  Where the dock's texts are; what stands right behind each of them comes
+	 *  back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+	 *  start and when a text comes, goes or moves (KD-479).
+	 */
+	reportDockTexts: (texts: DockTexts, options?: InvokeOptions) => __TAURI_INVOKE<DockPatches>("report_dock_texts", { texts }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
@@ -479,10 +485,21 @@ export const commands = {
 	 */
 	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
 	/**
+	 *  The look the Island's page was last told, for the page once it listens
+	 *  ([`toast_look`]).
+	 */
+	islandLook: (options?: InvokeOptions) => __TAURI_INVOKE<IslandGlass_Serialize | null>("island_look", undefined, options),
+	/**
 	 *  The Island's page has drawn with the look it was last told
 	 *  (`IslandLook`): its window may show.
 	 */
 	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
+	/**
+	 *  The look the toast's page was last told, for the page once it listens:
+	 *  one told before that never reached it, and the same one isn't told twice
+	 *  (KD-571). `None`: none yet, the first is still to come.
+	 */
+	toastLook: (options?: InvokeOptions) => __TAURI_INVOKE<GlassLook_Serialize | null>("toast_look", undefined, options),
 	/**
 	 *  The toast's page has drawn with the look it was last told
 	 *  (`ToastLook`): its window may show.
@@ -1212,6 +1229,7 @@ export const events = {
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
+	dockPatchesChanged: makeEvent<DockPatchesChanged, DockPatchesChanged>("dock-patches-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
@@ -1227,7 +1245,7 @@ export const events = {
 	glassChanged: makeEvent<GlassChanged, GlassChanged>("glass-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
-	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
+	islandLook: makeEvent<IslandLook_Serialize, IslandLook_Deserialize>("island-look"),
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
@@ -2082,6 +2100,29 @@ export type DockDragOver_Serialize = DragPlace | null;
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
+/**  What stands right behind each of them. */
+export type DockPatches = {
+	/**  [`DockTexts::nth`]. */
+	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
+	/**
+	 *  Counts up with each change. The answer to the page's own report and
+	 *  the event of a change go different ways, and the older one can come
+	 *  last: with the colours of the wallpaper there was before, it stayed
+	 *  until the next change (KD-514).
+	 */
+	turn?: number,
+	patches: (PatchView | null)[],
+};
+
+/**  Something came behind one of the dock's texts, or went. */
+export type DockPatchesChanged = DockPatches;
+
 /**
  *  Where the dock sits, how big it is and where the glass is inside the
  *  dock window. The UI lays itself out from this. Pixel values are physical
@@ -2142,6 +2183,36 @@ export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
+
+/**  `kaleo_core::glass::PatchKind` for the page. */
+export type DockTextKind = 
+/**  Start, a picture itself. */
+"start" | 
+/**  A sign alone. */
+"sign" | 
+/**  One of the dock's own texts. */
+"own" | 
+/**  A widget's. */
+"widget";
+
+/**
+ *  Where the dock's texts are, from its page: the search button, the tiles,
+ *  the arrow before other apps' icons (KD-479).
+ */
+export type DockTexts = {
+	/**  Counts the times the page said so: an answer is for one of them. */
+	nth: number,
+	/**  The dock is at the left or the right of the screen. */
+	side: boolean,
+	scale: number | null,
+	/**
+	 *  Left, top, right and bottom from the corner of the dock's glass, in
+	 *  physical pixels.
+	 */
+	boxes: ([number, number, number, number])[],
+	/**  What each of them is. */
+	kinds: DockTextKind[],
+};
 
 /**  One window of an app in the dock. */
 export type DockWindowInfo = {
@@ -3217,6 +3288,11 @@ export type GlassView = {
 	/**  The user picked the tone. */
 	asked: boolean,
 	/**
+	 *  The dock's own tone, light or dark: the pages' colour scheme is the
+	 *  desk's for all of them (`crate::tone`). Auto until it has one.
+	 */
+	dockTone?: ToneName,
+	/**
 	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
 	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
 	 *  and the toast (`GlassLook`) say for themselves.
@@ -3224,8 +3300,25 @@ export type GlassView = {
 	guardDock: number,
 	/**  The help the dock's texts need (`WidgetLook::help`). */
 	helpDock?: number,
-	/**  A desktop icon's name lies behind the dock's texts (`WidgetLook::backed`). */
-	dockBacked?: boolean,
+	/**
+	 *  The dock's look isn't known yet: what lies behind it is still being
+	 *  read as Kaleo starts. Its page draws nothing until then, for a second
+	 *  at most, as the first look stood there in the wrong tone (KD-525).
+	 */
+	dockWaits?: boolean,
+	/**
+	 *  Windows' own taskbar is still there, as Kaleo starts: the page waits
+	 *  longer for its look then. The wallpaper's picture has taken 2.7
+	 *  seconds the first time ever (KD-561), and on a slow PC the look came
+	 *  a moment after the first second (KD-572).
+	 */
+	overTaskbar?: boolean,
+	/**
+	 *  How many icons the dock's own apps have, -1 while they are read for
+	 *  the first time: its page draws nothing until it has them, for a
+	 *  second at most (KD-550).
+	 */
+	dockIcons?: number,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
 };
@@ -3445,17 +3538,41 @@ export type IslandButton = "left" | "right" | "middle";
 export type IslandChoice = "automatic" | "always" | "off";
 
 /**
- *  As [`GlassLook`], and where the Island's texts cover the name of a
- *  desktop icon behind them (`kaleo_core::island::look::Names`).
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
  */
-export type IslandGlass = {
+export type IslandGlass = IslandGlass_Serialize | IslandGlass_Deserialize;
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Deserialize = {
 	dark: boolean,
 	guard: number,
 	help?: number,
-	/**  Behind the closed pill. */
-	backed?: boolean,
-	/**  Behind the place it opens to. */
-	backedOpen?: boolean,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName_Deserialize[],
+};
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Serialize = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName_Serialize[],
 };
 
 /**
@@ -3492,7 +3609,60 @@ export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
  *  whether that patch is mixed enough to need the guard fill. The page
  *  draws it and answers `island_look_drawn`; a show waits for that.
  */
-export type IslandLook = IslandGlass;
+export type IslandLook = IslandLook_Serialize | IslandLook_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Deserialize = IslandGlass_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Serialize = IslandGlass_Serialize;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName = IslandName_Serialize | IslandName_Deserialize;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Deserialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen?: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Serialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen: [([number, number, number]), ([number, number, number])] | null,
+};
 
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;
@@ -5212,6 +5382,23 @@ export type PastView = {
 	value: number,
 };
 
+/**  `kaleo_core::glass::Patch` for the page. */
+export type PatchView = {
+	/**  In percent. */
+	strength: number,
+	/**  `#rrggbb`, along the dock. */
+	colours: string[],
+	/**  How far it reaches past the text, in physical pixels. */
+	up: number,
+	down: number,
+	/**
+	 *  Its text stands on a tile, `denser` than the dock's own by so much, in
+	 *  percent.
+	 */
+	tile: boolean,
+	denser: number,
+};
+
 /**  What became of a waiting widget the user asked to place. */
 export type PlaceWaiting = { kind: "placed" } | 
 /**
@@ -5964,8 +6151,8 @@ export type SettingsTile = "airplaneMode" |
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
 	/**
-	 *  The tone the user asked for, or the one picked from what was behind
-	 *  the window as it opened.
+	 *  The tone the user asked for, or on Auto the wallpaper's, also as that
+	 *  changes while the window is open.
 	 */
 	dark: boolean,
 	hide: HideChoice,
@@ -7127,6 +7314,18 @@ export type WidgetLook = {
 	 *  (`kaleo_core::glass::names`).
 	 */
 	backed?: boolean,
+	/**
+	 *  The icons' pictures and names behind it, as `alone`: a block of its
+	 *  texts none of these lies behind has no cover (KD-576). Empty with
+	 *  `backed`: not known, so each has one.
+	 */
+	over?: ([number, number, number, number])[],
+	/**
+	 *  Its lines that read without that patch and get none: left, top, right
+	 *  and bottom of each in the widget's own DIP. A line that isn't here,
+	 *  or isn't known, has the patch.
+	 */
+	alone?: ([number, number, number, number])[],
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

@@ -1,10 +1,15 @@
-import { Suspense, lazy, useEffect } from "react";
+import { useEffect } from "react";
+import { later } from "../control/later";
 import { useCoreValue } from "../ipc/useCoreValue";
 import type { EditPanelCore } from "./core";
 
 const load = () => import("./EditCard");
-/** Loaded as the menu with "Edit dock" in it opens, so the panel is there at the press. */
-const EditCard = lazy(async () => ({ default: (await load()).EditCard }));
+/**
+ * Loaded as the menu with "Edit dock" in it opens, so the panel is there at
+ * the press. Not with React's `lazy`, which held the first one after a start
+ * back for 300 ms (KD-487).
+ */
+const EditCard = later(async () => ({ default: (await load()).EditCard }));
 
 /** Edit dock's panel in the popups' window, while it is the one that is open. */
 export function Edit({ core }: { core: EditPanelCore }) {
@@ -26,9 +31,5 @@ export function Edit({ core }: { core: EditPanelCore }) {
     };
   }, [core]);
   if (panel?.kind !== "edit") return null;
-  return (
-    <Suspense fallback={null}>
-      <EditCard key={panel.seq} core={core} panel={panel} />
-    </Suspense>
-  );
+  return <EditCard key={panel.seq} core={core} panel={panel} />;
 }

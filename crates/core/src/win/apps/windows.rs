@@ -76,6 +76,7 @@ pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
     let mut found = Vec::new();
     let mut pids = Vec::new();
     for hwnd in handles {
+        super::hurry();
         if let Some((pid, window)) = read(hwnd, cache, own_pid) {
             pids.push(pid);
             found.push(window);
@@ -209,6 +210,28 @@ fn is_shell_pane(class: &str) -> bool {
     )
 }
 
+/// Whether a window of this class is the shell's: the desktop, a taskbar, or
+/// one of Windows' own panes.
+pub fn is_the_shells(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+    ) || is_shell_pane(class)
+}
+
+/// Whether `hwnd` is a layered window with an alpha of its own for each
+/// pixel: Windows has no one answer for how clear it is.
+pub fn blends_by_pixel(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    // SAFETY: no answer is asked for; the call fails for a window drawn
+    // with an alpha per pixel.
+    unsafe { GetLayeredWindowAttributes(hwnd, None, None, None) }.is_err()
+}
+
 /// The window that shows the wallpaper: the lowest shown top-level desktop
 /// window (`Progman`, or a `WorkerW` when Windows has put one behind the
 /// desktop icons).
@@ -258,6 +281,13 @@ pub fn probe(hwnd: HWND) -> Option<bool> {
     // SAFETY: plain query on a window handle; a stale handle reads false.
     let alive = unsafe { IsWindow(Some(hwnd)) }.as_bool();
     (alive && is_top_level(hwnd)).then(|| is_minimized(hwnd))
+}
+
+/// Whether `hwnd` is a top-level window that is open: shown and not
+/// minimised. It may still be cloaked.
+pub fn is_open(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    unsafe { IsWindowVisible(hwnd) }.as_bool() && probe(hwnd) == Some(false)
 }
 
 /// Whether `hwnd` is a top-level window: only those get a taskbar button.
@@ -360,7 +390,7 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
     )
 }
 
-fn is_cloaked(hwnd: HWND) -> bool {
+pub fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     // SAFETY: `cloaked` is a valid u32 out-buffer of the size passed.
     let result = unsafe {

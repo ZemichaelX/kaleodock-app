@@ -5,7 +5,7 @@
 //! The service starts with the watchdog, before the dock window exists, so
 //! its first list is usually ready when the UI asks for it.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -66,6 +66,23 @@ const JUMP: u32 = 100;
 /// In "More apps", row `n` is item `n`, and its app's own menu `OWN_MENU + n`.
 const OWN_MENU: u32 = 1000;
 
+/// How many icons the dock's own apps have, -1 while they are read for the
+/// first time: the dock comes with them (KD-550).
+static FILLED: AtomicI32 = AtomicI32::new(0);
+
+pub fn filled() -> i32 {
+    FILLED.load(Ordering::SeqCst)
+}
+
+/// They were all read, or none will come. The dock's page is told.
+fn fill() {
+    let icons = ICONS.lock().map_or(0, |icons| icons.len());
+    FILLED.store(i32::try_from(icons).unwrap_or(0), Ordering::SeqCst);
+    if let Some(app) = HANDLE.get() {
+        crate::glass::dock_filled(app);
+    }
+}
+
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
 pub fn start(settings: &Settings, icon_px: u32) {
@@ -73,7 +90,9 @@ pub fn start(settings: &Settings, icon_px: u32) {
     if crate::bench::no_apps() {
         return;
     }
+    FILLED.store(-1, Ordering::SeqCst);
     let listener = Listener {
+        filled: Box::new(fill),
         apps: Box::new(|views| {
             let windows = views.iter().flat_map(|app| &app.windows);
             crate::now_playing::windows_changed(
@@ -104,6 +123,8 @@ pub fn start(settings: &Settings, icon_px: u32) {
             }
         }),
         icons: Box::new(|icons| {
+            #[cfg(feature = "bench")]
+            crate::bench::hold_icons();
             let icons: Vec<AppIcon> = icons
                 .into_iter()
                 .map(|(key, png)| AppIcon {
@@ -143,7 +164,10 @@ pub fn start(settings: &Settings, icon_px: u32) {
         Ok(service) => {
             let _ = SERVICE.set(service);
         }
-        Err(err) => warn!(%err, "apps service failed to start; the dock shows no apps"),
+        Err(err) => {
+            warn!(%err, "apps service failed to start; the dock shows no apps");
+            fill();
+        }
     }
 }
 

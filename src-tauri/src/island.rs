@@ -111,7 +111,7 @@ struct State {
 
 /// The look the page was last told, and whether it has drawn it: the
 /// window shows once it has.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 enum Told {
     /// The page knows no look yet.
     #[default]
@@ -125,7 +125,7 @@ enum Told {
 }
 
 impl Told {
-    fn look(self) -> Option<IslandGlass> {
+    fn look(&self) -> Option<&IslandGlass> {
         match self {
             Self::Nothing => None,
             Self::Waiting(look) | Self::Drawn(look) | Self::Old(look) => Some(look),
@@ -715,6 +715,8 @@ pub fn bench_freeze() {
 /// away. What it drew is gone, so the window has no surface, nothing takes
 /// the pointer and it is not live until the new page says so.
 fn page_left() {
+    #[cfg(feature = "bench")]
+    crate::bench::island_loads();
     with(|state| {
         state.parts.clear();
         state.surface.reset();
@@ -917,28 +919,43 @@ pub fn fullscreen(open: bool) {
 /// it has drawn since the window was last hidden.
 fn draw_afresh() -> bool {
     let Some(Some((app, look))) = with(|state| {
-        let Told::Old(look) = state.look else {
+        let Told::Old(look) = &state.look else {
             return None;
         };
+        let look = look.clone();
         let app = state.app.clone()?;
-        state.look = Told::Waiting(look);
+        state.look = Told::Waiting(look.clone());
         state.told = state.told.wrapping_add(1);
         Some((app, look))
     }) else {
         return false;
     };
-    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
-        warn!(%err, "island: the page was not asked to draw afresh");
-    }
+    say_look(&app, &look);
     true
+}
+
+fn say_look(app: &AppHandle, look: &IslandGlass) {
+    #[cfg(feature = "bench")]
+    if crate::bench::island_deaf().is_some() {
+        info!("island: bench, the page isn't listening yet");
+        return;
+    }
+    if let Err(err) = IslandLook(look.clone()).emit_to(app, LABEL) {
+        warn!(%err, "island: the page was not told its look");
+    }
+}
+
+/// The look the page was last told, whether it heard it or not (KD-571).
+pub fn look() -> Option<IslandGlass> {
+    with(|state| state.look.look().cloned()).flatten()
 }
 
 /// The page has drawn with the look it was last told: a show that waited
 /// for it goes on.
 pub fn look_drawn() {
     with(|state| {
-        if let Told::Waiting(look) = state.look {
-            state.look = Told::Drawn(look);
+        if let Told::Waiting(look) = &mut state.look {
+            state.look = Told::Drawn(std::mem::take(look));
         }
     });
     refresh();
@@ -1077,7 +1094,7 @@ fn refresh() {
         drop(with(|state| state.behind.take()));
         // And what the page has drawn grows old from here on.
         with(|state| {
-            state.look = state.look.hidden();
+            state.look = std::mem::take(&mut state.look).hidden();
             state.looks.hidden();
         });
     }

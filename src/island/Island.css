@@ -224,11 +224,15 @@
 }
 
 /* Next or Previous was pressed and the song is still to come (KD-420): its
-   title, its artist and its cover stand at half their strength until then,
-   as in the widget and the dock's tile. At once, with no motion. */
-.island[data-changing]
-  :is([data-kind="music"], [data-card="music"])
-  :is(.island-title, .island-caption, .island-art) {
+   cover stands at half its strength until then and its title in the quieter
+   ink of its artist, as in the widget and the dock's tile. At once, with no
+   motion. The words never by opacity: at half strength they couldn't be
+   read (KD-502). */
+.island[data-changing] :is([data-kind="music"], [data-card="music"]) .island-title {
+  color: var(--kd-ink-secondary);
+}
+
+.island[data-changing] :is([data-kind="music"], [data-card="music"]) .island-art {
   opacity: 0.5;
 }
 
@@ -257,6 +261,16 @@
   background: var(--kd-accent-mark);
   transform-origin: center;
   animation: island-bar 0.9s ease-in-out infinite alternate;
+}
+
+/* On the soft patch they have over a wallpaper of two halves (KD-543), nearer to
+   the ink than what stands on more of the glass's colour (legible.css, 70%). */
+[data-patched]:not([data-panels]) .island-bars {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+}
+
+[data-tone="dark"] [data-patched]:not([data-panels]) .island-bars {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-hi) 40%, var(--kd-ink-primary));
 }
 
 .island-bars > i:nth-child(2n) {
@@ -380,6 +394,11 @@
   max-width: 160px;
 }
 
+/* A half of the split Island has nothing around it that cuts it off. */
+.island-content > .kd-named {
+  clip-path: inset(0 round 22px);
+}
+
 /* The controls. They take the pointer only while their layer shows. */
 .island-round,
 .island-pill-button {
@@ -454,8 +473,12 @@
   opacity: 0.16;
 }
 
-:is(.island-round, .island-pill-button):disabled {
-  opacity: 0.4;
+.island-round:disabled {
+  opacity: var(--kd-off-signs);
+}
+
+.island-pill-button:disabled {
+  opacity: var(--kd-off-words);
 }
 
 :is(.island-round, .island-pill-button):disabled::after {
@@ -694,8 +717,15 @@ button.island-tile[data-press]::after {
   opacity: 0.16;
 }
 
+/* Can't be pressed, as while it waits for Windows: its words and its glyph
+   are quieter and the tile stays as filled as its neighbours. Faded as a
+   whole it let through what lies behind the Island (KD-485). */
 button.island-tile:disabled {
-  opacity: 0.5;
+  color: var(--kd-ink-tertiary);
+}
+
+button.island-tile:disabled :is(.island-title, .island-caption) {
+  color: inherit;
 }
 
 button.island-tile:disabled::after {

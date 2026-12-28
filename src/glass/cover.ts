@@ -48,8 +48,22 @@ const touch = (one: Box, other: Box) =>
 const holds = (one: Box, other: Box) =>
   one.left <= other.left && one.top <= other.top && one.right >= other.right && one.bottom >= other.bottom;
 
-/** The covers behind `things` on a widget `width` by `height`. */
-export function covers(things: readonly Thing[], width: number, height: number): Cover[] {
+/** A name this near what the widget draws is behind it. */
+const NEAR = 3;
+
+/** Left, top, right and bottom of an icon's picture or its name, as the app says them. */
+export type Place = readonly [number, number, number, number];
+
+/** Whether one of `places` lies behind `box`. */
+const lies = (places: readonly Place[], box: Box) =>
+  places.some(([left, top, right, bottom]) => left < box.right + NEAR && right > box.left - NEAR && top < box.bottom + NEAR && bottom > box.top - NEAR);
+
+/**
+ * The covers behind `things` on a widget `width` by `height`. With `places`,
+ * where the icons' pictures and names are: only the blocks one of them lies
+ * behind (KD-576).
+ */
+export function covers(things: readonly Thing[], width: number, height: number, places?: readonly Place[]): Cover[] {
   const rounds: Cover[] = things
     .filter(({ round }) => round)
     .map((face) => ({
@@ -83,9 +97,11 @@ export function covers(things: readonly Thing[], width: number, height: number):
       return all.with(at, joined(other, box));
     }, []);
   }
+  const wanted = (block: Box) => !places || things.some((thing) => holds(block, thing) && lies(places, thing));
   return [
-    ...rounds,
+    ...rounds.filter(wanted),
     ...boxes
+      .filter(wanted)
       .map((box) => ({
         left: Math.round(Math.max(EDGE, box.left)),
         top: Math.round(Math.max(EDGE, box.top)),
@@ -161,9 +177,9 @@ export function thingsOf(widget: HTMLElement): Thing[] {
   return things;
 }
 
-/** Draws `widget`'s covers into `layer`, where they are not what it shows already. */
-export function drawCovers(widget: HTMLElement, layer: HTMLElement): void {
-  const drawn = covers(thingsOf(widget), widget.offsetWidth, widget.offsetHeight);
+/** Draws `widget`'s covers into `layer`, where they are not what it shows already: over `places` alone, where they are known. */
+export function drawCovers(widget: HTMLElement, layer: HTMLElement, places?: readonly Place[]): void {
+  const drawn = covers(thingsOf(widget), widget.offsetWidth, widget.offsetHeight, places);
   const say = drawn.map(({ left, top, right, bottom, radius }) => [left, top, right, bottom, radius].join(" ")).join(", ");
   if (layer.dataset.drawn === say) return;
   layer.dataset.drawn = say;
