@@ -82,9 +82,25 @@ function Get-TranslucentTBMessages {
     return @($texts)
 }
 
+# PowerShell 7 can't load the Appx module on every Windows: on the
+# Windows 10 kind of shell it fails with "Operation is not supported on
+# this platform" (run 52206574830). There it goes through Windows
+# PowerShell, which hands back copies of the packages: their names,
+# versions and architecture read the same.
+function Import-AppxModule {
+    if (Get-Module Appx) { return }
+    try {
+        Import-Module Appx -ErrorAction Stop
+    } catch {
+        Write-Host "Appx through Windows PowerShell: $($_.Exception.Message)"
+        Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue -ErrorAction Stop
+    }
+}
+
 # Downloads the latest release once: the portable build if there is one,
 # else the package. Returns how to start it.
 function Install-TranslucentTB {
+    Import-AppxModule
     $headers = @{ 'User-Agent' = 'kaleo-dock-ci' }
     if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
     $release = Invoke-RestMethod -Headers $headers 'https://api.github.com/repos/TranslucentTB/TranslucentTB/releases/latest'
