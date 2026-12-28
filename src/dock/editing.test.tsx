@@ -492,4 +492,10 @@ describe("The minus", () => {
   it("is 24 px to hit at 16 and at 18", () => {
     expect(css).toContain("inset: 0 0 calc(var(--minus) - 24px) calc(var(--minus) - 24px)");
   });
+  // KD-623: it reached over the icon's middle, and a still press there took the app out.
+  it("lies on an app's icon no further than it is drawn", () => {
+    const rule = /\.apps > li > \.dock-minus::after \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("inset: calc(-1 * var(--out)) calc(-1 * var(--out)) 0 0;");
+    expect(rule).toContain("border-bottom-left-radius: calc(var(--minus) / 2);");
+  });
 });
