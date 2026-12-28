@@ -2196,7 +2196,22 @@ function Get-ProbeOrder {
 }
 
 function Get-PinnedProbes {
-    $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
+    # Kaleo swaps a new file in with each change, and for that moment nobody
+    # else can open it: tried again for a second. Shared with all, so the
+    # reading here never stands in Kaleo's way.
+    $path = Join-Path $script:DataDir 'settings.json'
+    $text = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($null -eq $text) {
+        try {
+            $file = [IO.FileStream]::new($path, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $text = [IO.StreamReader]::new($file).ReadToEnd() } finally { $file.Dispose() }
+        } catch {
+            if ($clock.ElapsedMilliseconds -ge 1000) { throw }
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    $settings = $text | ConvertFrom-Json
     @($settings.apps.pinned | Where-Object { $_.name -match '^Probe' } | ForEach-Object { $_.name })
 }
 
