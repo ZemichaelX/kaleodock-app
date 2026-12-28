@@ -286,9 +286,13 @@ try {
 
     # The widgets have the room beside the dock, no more: a window that
     # ends at the dock covers them all, and none lies under the dock.
-    Wait-Until -What "the widgets' window over the work area" -Condition { (Get-WidgetsArea) -eq (Get-WorkArea) } | Out-Null
-
-    $areaAtStart = Get-WorkArea
+    # Only once the dock has its band: for the first moment both can still
+    # stand on the taskbar's room (48 px on Windows 11, 40 on Windows 10),
+    # and "the dock hides itself" would take the band's coming for the
+    # room it gives back.
+    $areaAtStart = "0,0,$([KaleoCi.Native]::GetSystemMetrics(0)),$([KaleoCi.Native]::GetSystemMetrics(1) - 70)"
+    Wait-Area 'the dock has its band' $areaAtStart
+    Write-Host "  the dock has its band | work area and widgets $areaAtStart"
     Assert-Lowest 'after the start'
 
     # Open but not maximised: the desktop still shows.
