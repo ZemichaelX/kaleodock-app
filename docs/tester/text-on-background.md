@@ -2,7 +2,7 @@
 
 A launch rule since 26 December, 19:50, the owner's wish: **text must be readable on every background, in every case, for good.** No launch while a cell here is red or known from a drawing only.
 
-**First version, 27 December, from the evening build aae92bc8** (the look round's pictures, run 52002108797, measured by lane 3 from the screen). Most of it is still a gap. No cell is green yet, because each one also stands for glasses and tones nobody has measured. What is good so far is written beside it.
+**Second version, 28 December, for the morning build** (56523ccd, installer 18003093087): every figure is the lowest one measured on its Windows pictures, read by lane 3, unless a cell says otherwise. The first version, of the evening build of 26 December, is in this file's history. The test build (1b5a19dc) gets its own column once its rounds are read.
 
 ## What a cell says
 
@@ -29,51 +29,55 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-**Measured so far, Clear glass only:** the dock's signs without a tile in all 315 pictures of the round; the texts in the dock's tiles and on the closed Island only in Night, Chill and Focus, with a tone picked against the wallpaper and on Auto; the widgets' small texts in eight pictures against the wallpaper and a few that match. Prism, Frost and Solid: not measured anywhere, a gap in every row.
+Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. Clear glass on Auto unless a cell says otherwise; menus, panels, Settings, Alt+Tab, side docks and the widgets were read in the four glasses too, in the Desktop Scene.
 
-| Surface | Light wallpaper | Dark wallpaper | Busy | Half light, half dark | Icon names behind | Light window | Dark window | Mixed window |
-|---|---|---|---|---|---|---|---|---|
-| **Dock, signs and language** (no filled tile) | **red**, KD-484: arrow 2.52, search 1.97, language 4.10 (Focus in Dark) | **red**, KD-484: arrow 2.31, language 1.92 (Night in Light) | gap | gap | **red**, KD-499: a name through search, up to 11.3 where 1.3 is allowed; on Auto too | **red**, KD-563: white patches under Start, search and song, 1.9, with a light window 40 px under the right end | **red**, KD-563: grey patches, 1.6, and over dark Settings | gap |
-| **Dock, texts in tiles** | gap. Clear 5 or more, on filled tiles that go with #499 | gap. The same | gap | **red** in drawings, KD-506: 2.4 to 3.6 on Auto | gap. Clear 5 or more on filled tiles | **red**, KD-479: words run through | **red**, KD-479 | gap |
-| **Island, closed** | gap. Clear 5 or more | gap. Clear 5 or more | gap | gap | gap. Clear 5 or more | **red** over dialogs and small windows, KD-496 | **red**, KD-496 | **red**, KD-557: 1.5 on a light title bar over a dark page, Auto |
-| **Island, hovered** | gap | gap | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
-| **Island, open** | **red**, KD-485 (waiting tile), KD-502 (song on its way out) | **red**, KD-485, KD-502 | gap | gap | **red** over a widget's text, KD-497 | gap | gap | gap |
-| **Widgets** | **red**, KD-484: 2.01 with the tone picked against the wallpaper; matching 5.87 or more | **red**, KD-484: 2.60; matching 5.87 or more | gap | gap | gap. Clear 14.5 or more with their cover | not possible | not possible | not possible |
-| **Menus** | gap | gap | gap | gap | not judged, no blur there: a name stood out by 1.9 | not judged | not judged | gap |
-| **Tooltips, toasts** | right on test Windows, run 52108066647: tooltips 5.0, toasts 7.7 at the lowest, Auto and both tones | the same | gap | gap | gap | right on test Windows, the same run; the dock's name closes when the window comes (KD-507 passed) | the same | gap |
-| **Control Center** | **red**, KD-501 (waiting tile, 2.0 to 2.8 reckoned) | **red**, KD-501 (2.7 to 4.1 reckoned) | gap | gap | not judged | not judged | not judged | gap |
-| **Clock and calendar, hidden icons, search** | not judged | not judged | gap | gap | not judged | not judged | not judged | gap |
-| **Alt+Tab, Edit panel** | Alt+Tab right on test Windows, run 52108066647, 4.7 at the lowest; Edit panel not judged | Alt+Tab reads, 4.9, but **red** for its tone on Auto (KD-568); Edit panel not judged | gap | gap | not judged | Alt+Tab right on test Windows; Edit panel not judged | the same | gap |
-| **Settings, license window, setup** | right on test Windows, run 52108066647: Settings 4.6 at the lowest in 84 pages, license window none red (KD-546). **Red:** setup's foot line in Dark 2.3 (KD-559, mend in the next build) | the same | gap | gap | gap | Settings and license window right on test Windows, the same run | the same | gap |
+| Surface | Lowest measured | Word | What is open |
+|---|---|---|---|
+| **Dock, over windows** | 5.0; beside a low dark window 7.5 | test Windows | KD-511: the bar stays light there with 70 % glass, after launch |
+| **Dock, half light half dark wallpaper** | 4.5 | test Windows | |
+| **Dock on a side** | 7.4 in Light, 11.8 in Dark | test Windows | |
+| **Dock, over icon names, on Always** | right on the build before, not measured on this one | **gap** | On the test build's list. With Hide on Never, the default, no name can lie behind the dock |
+| **Dock, a window that is half light, half dark** | the same | **gap** | The same list |
+| **Island, closed** | 5.1; half and half wallpaper 4.4 | test Windows | 4.4 is a named exception. KD-617: some starts are soft, 4.2, asked for as an exception |
+| **Island, hovered** | 5.1 | test Windows | KD-590 and KD-591 over icons, named exceptions |
+| **Island, open** | 4.9 | test Windows | |
+| **Widgets, wallpapers that are light or dark** | 4.3 | test Windows | Seven words at 4.3 to 4.45, KD-582, named exceptions |
+| **Widgets, middle greys, and wallpapers with such parts** | 3.3 | **red** | KD-510. Kaleo's own and Windows' own wallpapers have such parts, so it holds the launch. The ink is in the test build; size L is measured on no build |
+| **Widgets over icons** | reads, on nearly solid panels | test Windows | KD-462: first thing of the first update |
+| **Menus of the dock and of apps** | 4.6 | test Windows | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
+| **Tooltips** | 5.0 | test Windows | |
+| **Messages** | 6.8 at rest | test Windows | KD-569: for up to 0.4 s on a new wallpaper in the old ink, 4.1, after launch |
+| **Control Center** | 6.7 | test Windows | |
+| **Clock and calendar** | 5.3 | test Windows | |
+| **Hidden icons** | 5.4 | test Windows | |
+| **Languages** | 4.7 | test Windows | |
+| **Notifications** | 4.9, with a full list 4.7 | test Windows | The small link under the list was never drawn there: line 128 of the real PC list |
+| **Search** | 4.8 | test Windows | |
+| **Previews** | 4.7 | test Windows | Titles over a window's words by eye only |
+| **Alt+Tab** | 4.7 | test Windows | **red** on a PC that draws its blur black, KD-498, asked for as an exception |
+| **Edit dock** | 3.3, 'Undo' switched off | test Windows | |
+| **Settings** | 4.6 | test Windows | |
+| **License window** | 4.6; switched off 4.2 | test Windows | |
+| **Setup** | 10.5; switched off 3.1 | test Windows | Not looked at at 250 and 300 % |
 
-"Not judged" means that the test machine has no blur, so only a real PC can say. It blocks the launch like a gap. KD-501 and KD-502 are worked out from the colours, not measured.
+**No blur on the test machines.** Whatever has Windows' blur behind it was measured without one. The owner's PC has shown the second build with its blur: no text there was found hard to read but KD-601.
+
+**Texts read by eye only:** the battery's number, the bell on a dock at the bottom.
 
 ## After each event
 
-| Event | Dock | Island, closed | Widgets |
-|---|---|---|---|
-| Scene change | gap | gap | gap |
-| Wallpaper changed from inside | **red** in a tone picked by hand, KD-484: arrow 2.25 to 2.36 | gap | **red** in a tone picked by hand, KD-484 |
-| Wallpaper changed from outside | gap | gap | gap |
-| A window comes or goes behind it | **red**, KD-479 | **red**, KD-496 | not possible |
-| Hide and reveal | gap. The same red as at the start | does not hide | does not hide |
-| Win+D | gap | gap | gap |
-| Restart | gap | gap | gap |
+| Event | What was read on Windows | Word |
+|---|---|---|
+| A start over a light and over a dark window | Dock, Island and widgets, three starts each | test Windows |
+| A window comes or goes behind it | Dock and Island. The dock can take up to 0.5 s to turn, KD-566 | test Windows |
+| Change of wallpaper | Dock, Island, widgets, messages (KD-569) | test Windows |
+| Change of Scene, all eight | On the build before; this one only in the start check | **gap**, on the test build's list |
+| Hide on Always, the dock comes up again | On the build before | **gap**, on the test build's list |
+| Win+D | Widgets and dock. KD-463: no dock at all after some full-screen windows | **red** in this build, mended in the test build, being read |
 
-## What closes the red cells
+## What stands between this table and a launch
 
-| Number | Where the mend is |
-|---|---|
-| KD-479, KD-499 | #499, build B |
-| KD-484 | Lane 4, on top of #499, build B if it's ready in time |
-| KD-496 | #493 and #495, build B |
-| KD-485, KD-497 | #497 and #498, the build after B |
-| KD-506 | Lane 4, with KD-484's core rule |
-| KD-507 | Lane 4, with #471 (KD-448) |
-| KD-501, KD-502 | Lane 4, the build after B |
-
-## What closes the gaps
-
-1. Build B's look round, with lane 3's `states.py` and `signs.py`: the dock, the closed Island and the widgets again, with the three states of KD-484 and their twins on Auto.
-2. One night with the whole table, about 1,780 pictures by lane 3's estimate: the four glasses, the busy and the half light half dark wallpaper, everything that opens, and every event.
-3. The owner's PC, for all that blurs: menus, tooltips, previews, Control Center, calendar, hidden icons, search, Alt+Tab, the Edit panel, Settings, the license window and setup.
+1. **KD-510 and KD-463**, both mended in the test build only.
+2. The four gaps: lane 3 runs them on the test build after its first wave; if that build falls, on the morning build.
+3. The core chat's word on KD-498 and KD-617.
+4. The owner's PC: KD-601's eight pictures, line 128.

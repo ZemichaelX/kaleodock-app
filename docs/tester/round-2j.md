@@ -3401,3 +3401,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Full screen, with KD-463's cases, still runs.
 
 **Morning code, wider set:** Do Not Disturb and Warm screen green, 23 of 23 (161375776098); Do Not Disturb while Windows stalls, start, green (161409416772); Drag magnify, 200 runs, green, no stall (161401453722).
+
+**03:50: the [text table](text-on-background.md) is written anew for the morning build,** from lane 3's figures. Red: the widgets over middle greys (KD-510) and no dock after some full-screen windows (KD-463), both mended in the test build only. Four gaps: the dock over icon names on Always, a window half light half dark, all eight Scenes, and the dock coming up again on Always; they were read on the build before and are on the test build's list. KD-511 on the test build is the same as on earlier builds.
