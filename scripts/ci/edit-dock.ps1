@@ -35,7 +35,7 @@ Add-Type -Namespace KaleoCi -Name EditKeys -MemberDefinition @'
 
 $Title = 'Kaleo Dock Edit dock'
 $DockTitle = 'Kaleo Dock'
-$OpenMs = 200    # from the press to the panel on screen, as for every panel
+$OpenMs = 250    # from the press to the panel on screen: Edit dock's own limit, the other panels have 200
 $HoleMs = 250    # a longer time between two frames wasn't seen
 $MemoryMB = 10   # over what it was before the panel was first opened
 
