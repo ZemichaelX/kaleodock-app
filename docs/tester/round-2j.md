@@ -3757,7 +3757,7 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 **09:51: the last build (463830832), four more jobs read; the start check runs a second time.**
 - Green: taskbar safety on Windows 11's shell (161547743029, 38 of 38, no stall), Windows 10's smoke (161550532316) and safety (161550532397, 38 of 38, no stall).
 - **Start check (161548421253) red, five of five starts sound, pictures of the starts opened, nothing new to see.** A machine about a quarter slower than the one for 2a0f534a (dock after 1.5 s and more, there 1.2). Four lines:
-  - **KD-641, new, seen once: as the Island opened in start 4 the app's main thread didn't answer for 266 ms, limit 250.** The Island came to rest 0.24 s later, the picture is right. No such stall in 2a0f534a's run.
+  - **KD-642 (first written as KD-641), new, seen once: as the Island opened in start 4 the app's main thread didn't answer for 266 ms, limit 250.** The Island came to rest 0.24 s later, the picture is right. No such stall in 2a0f534a's run.
   - Edit dock 316 ms, limit 250 (KD-565); the other six 51 to 130. 210 on 2a0f534a.
   - The typing case judged nothing: the check asked for the note's field before Windows told of it, got none and clicked the screen's corner (all desktop icons are selected in its pictures). The check's own. Right after it 42 was typed into five fields and stands in all five. Typing after a full-size window: NOT JUDGED in this run.
   - KD-511 with its NOT JUDGED, as ever.
@@ -3775,3 +3775,16 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - A second screen: NOT JUDGED, no means.
 - Windows 10's shell is read to its end on this build: first start (KD-384), smoke, safety, room.
 - `text-on-background.md` is brought up to this build. No red without a name; four gaps stay.
+
+**10:23: the taskbar job beside TranslucentTB is red on 463830832 (161547742993), 22 right, 18 red. One thing by the log, KD-643, new. It runs once more on a fresh machine.**
+- Until 06:37 all right, crash, kill and Explorer's restart among them. At "Auto-hide on is kept: menu Quit" the dock put the taskbar back and wrote "stopped; a new copy can start" at 06:38:08, but its process didn't end fully: the exit code was there, the watchdog was never told of an end, 15 s later the process was still listed, and the script's kill didn't take it away.
+- The other 17 are what follows: the script asks the process left over to quit, nobody takes that signal, and each new dock finds it and ends itself within half a second (read in the code: a starting dock clears Show, not Quit). They judged nothing, the two cases beside TranslucentTB among them.
+- **The taskbar was seen after every case, 40 of 40.** No crash but the one made on purpose, no stall.
+- Not known: what held the process, and whether a real PC does it. From the code a buyer's next start would work, as nothing has asked it to quit.
+- Not from KD-638's mend, that runs below Windows build 22000 only. The plain job on this installer is 38 of 38, and the four earlier runs of this job last night were green.
+
+**10:23: the second start check is right (161556185886): only KD-511, red as ever.** Five of five starts sound, no stall, panels 53 to 78 ms, Edit dock 205, and the words typed after a full-size window are there. So the first one's three lines were its slow machine and the check itself. The 266 ms are **KD-642** now (written as KD-641 before; the core chat gave that number to the Claude Code tile).
+
+**10:23: KD-640's film is red where it has to be** (161559887561, 2a0f534a): in 2 of 3 openings one frame about 0.56 s after the panel came has nothing on the card (0.0 of 255; quiet rows 11, list 21). Opening 1 had none in 20 frames a second. The check counts now; the green half comes with the closing build.
+
+**10:23: KD-641, from the core chat for the closing build:** the Claude Code tile says a bare 0 when no five hours are going on; "No recent use" in its place, 0 as the short form, one file and its test, else first update. Given to lane 2, on top of ca7c27d2.
