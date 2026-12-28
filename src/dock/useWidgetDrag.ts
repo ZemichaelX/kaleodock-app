@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, RefObject } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent, RefObject } from "react";
 import { SLIDE_MS } from "./magnify";
 import { dropAmong, movedLabel, onDock, pastThreshold } from "./drag";
 import type { Slot } from "./drag";
@@ -68,6 +68,7 @@ export const zoomOf = (element: Element): number =>
 export function useWidgetDrag({ editing, list: listRef, vertical, reduced, widgets, move }: Options) {
   const press = useRef<{ id: string; pointerId: number; x: number; y: number } | null>(null);
   const dragging = useRef<Dragging | null>(null);
+  const suppressClick = useRef(false);
   const threshold = useRef(4);
   /** Where the tiles were drawn before a move, to come from. */
   const drawn = useRef<Map<string, number> | null>(null);
@@ -176,6 +177,7 @@ export function useWidgetDrag({ editing, list: listRef, vertical, reduced, widge
       const [first, second] = slots;
       if (!own) return;
       element.setPointerCapture(event.pointerId);
+      suppressClick.current = true;
       dragging.current = {
         id: from.id,
         pointerId: event.pointerId,
@@ -223,6 +225,7 @@ export function useWidgetDrag({ editing, list: listRef, vertical, reduced, widge
 
   const handlers = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      suppressClick.current = false;
       press.current = null;
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       const id = event.target.closest<HTMLElement>("[data-widget-id]")?.dataset.widgetId;
@@ -250,6 +253,13 @@ export function useWidgetDrag({ editing, list: listRef, vertical, reduced, widge
     },
     onLostPointerCapture: () => {
       finish(null);
+    },
+    // A press that became a drag is not also a click on its minus.
+    onClickCapture: (event: MouseEvent<HTMLElement>) => {
+      if (!suppressClick.current) return;
+      suppressClick.current = false;
+      event.preventDefault();
+      event.stopPropagation();
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       const back = vertical ? "ArrowUp" : "ArrowLeft";

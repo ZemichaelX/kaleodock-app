@@ -22,17 +22,18 @@ function nextMinus(from: HTMLElement): HTMLElement | undefined {
   return all[at + 1] ?? all[at - 1];
 }
 
-/** The minus in the corner of an app or a widget that can go: 18 px drawn, 24 to hit. */
+/**
+ * The minus in the corner of an app or a widget that can go: 18 px drawn, 24
+ * to hit. That reaches the middle of an app's icon, so a press on it that
+ * moves past Windows' threshold drags what it is on, as anywhere else there
+ * (useDrag.ts, useWidgetDrag.ts); such a press is not also a click.
+ */
 export function Minus({ name, onPress }: { name: string; onPress: () => void }) {
   return (
     <button
       type="button"
       className="dock-minus"
       aria-label={`Take ${name} out of the dock`}
-      onPointerDown={(event) => {
-        // Not the start of a drag.
-        event.stopPropagation();
-      }}
       onClick={(event) => {
         event.stopPropagation();
         // From the keyboard: on to the next one, as this one goes.
