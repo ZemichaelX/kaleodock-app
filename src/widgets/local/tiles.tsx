@@ -513,11 +513,22 @@ function UptimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 
 function NetworkTile({ calendar, core, frame }: TileProps) {
   const links = useLinks(core, null, undefined);
+  const [radios] = useRadios(core, undefined);
   const link = links?.find(({ main }) => main) ?? links?.[0];
-  if (!link) return frame({ label: links ? "Network, this PC is offline" : "Network, not known", children: <Shown icon="download" figure={links ? "Offline" : "–"} short={["None"]} /> });
+  // Windows' networks, as Wi-Fi has them. Without Wi-Fi there are none to choose from.
+  const none = radios?.wifi === null;
+  const hint = none ? "" : ". Choose a network";
+  const choose = none
+    ? {}
+    : {
+        onPress: () => {
+          core.openSettings?.("wifi");
+        },
+      };
+  if (!link) return frame({ label: `Network, ${links ? "this PC is offline" : "not known"}${hint}`, ...choose, children: <Shown icon="download" figure={links ? "Offline" : "–"} short={["None"]} /> });
   const { down, up } = speedNow(link);
   const { figure, unit } = speedParts(calendar.locale, down, true);
-  return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up`, children: <Shown icon="download" accent figure={`${figure} ${unit}`} /> });
+  return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up${hint}`, ...choose, children: <Shown icon="download" accent figure={`${figure} ${unit}`} /> });
 }
 
 function WifiTile({ core, frame }: TileProps) {
