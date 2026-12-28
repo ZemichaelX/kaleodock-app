@@ -3396,14 +3396,15 @@ function Test-Widgets {
                             $shown = { @(& $texts | Where-Object { $_ -eq 'Design review' }).Count -ge 3 }
                             # The calendar is on GitHub's file server, which now
                             # and then answers 503. The widget says to try again
-                            # then, and so does this, three times.
+                            # then, and so does this, three times. $Done: what
+                            # ends the wait.
                             $connected = {
-                                param([string]$What)
+                                param([string]$What, [scriptblock]$Done)
                                 foreach ($try in 1..4) {
                                     $script:busy = $false
                                     Wait-Until -TimeoutMs 30000 -What $What -Condition {
                                         $script:busy = @(& $texts | Where-Object { $_ -like '*Try again in a few minutes.' }).Count -gt 0
-                                        $script:busy -or (& $shown)
+                                        $script:busy -or (& $Done)
                                     } | Out-Null
                                     if (-not $script:busy) { return }
                                     Write-Host "    note: $script:prefix the calendar's server is busy (try $try)"
@@ -3425,15 +3426,15 @@ function Test-Widgets {
                                 # A page that isn't a calendar: refused, nothing kept.
                                 Set-Clipboard -Value "$raw/CLAUDE.md"
                                 & $press 'Paste link'
-                                Wait-Until -TimeoutMs 30000 -What 'a page that is not a calendar refused' -Condition {
+                                & $connected 'a page that is not a calendar refused' {
                                     @(& $texts | Where-Object { $_ -like 'That link did not load*' }).Count -eq 1 -and (& $named 'Try again').Count -eq 1
-                                } | Out-Null
+                                }
                                 Assert (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) "$script:prefix a refused link is not kept"
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-refused"
                                 & $press 'Back'
                                 Set-Clipboard -Value "$raw/scripts/ci/half-hourly.ics"
                                 & $press 'Paste link'
-                                & $connected 'the calendar read'
+                                & $connected 'the calendar read' $shown
                                 Assert (Test-Path (Join-Path $script:DataDir 'calendar.json')) "$script:prefix the link is kept on the PC"
                             } else {
                                 Wait-Until -TimeoutMs 30000 -What 'the calendar read at start' -Condition $shown | Out-Null
