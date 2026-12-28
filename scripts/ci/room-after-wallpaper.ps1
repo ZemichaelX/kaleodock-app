@@ -381,6 +381,11 @@ function Test-DesignWay {
         @{ Name = 'a dock'; Do = $start }, @{ Name = 'a maximised window'; Do = { [void](Open-Maximised) }; Drawn = $true }
         @{ Name = '125 percent, the window'; Do = { Set-DisplayScale 125; Start-Sleep -Seconds 4 }; Drawn = $true }
         @{ Name = '100 percent, the window'; Do = { Set-DisplayScale 100; Start-Sleep -Seconds 4 }; Drawn = $true })
+    $size = { param([int]$Width, [int]$Height) [void](Set-DisplayResolution $Width $Height); $script:screen = [KaleoCi.Native]::GetSystemMetrics(1); Start-Sleep -Seconds 4; if ($screen -ne $Height) { $script:nothing = "the machine has no $Width by $Height" } }
+    Test-Steps 'the resolution changed while the dock runs' @(
+        @{ Name = 'a dock'; Do = $start }, @{ Name = 'a maximised window'; Do = { [void](Open-Maximised) }; Drawn = $true }
+        @{ Name = '1600 by 900, the window'; Do = { & $size 1600 900 }; Drawn = $true }
+        @{ Name = '1920 by 1080, the window'; Do = { & $size 1920 1080 }; Drawn = $true })
     Test-Steps 'End task, and at once a new start' @(
         @{ Name = 'a first dock'; Do = $start }
         @{ Name = 'ended, and at once a second dock'; Do = { $script:holds = $false; Stop-Process -Id $script:run.Process.Id -Force; & $start } }, @{ Name = 'a window over it'; Do = $window })
@@ -598,7 +603,7 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-$wanted = if ($DesignWay) { 21 } else { 11 }
+$wanted = if ($DesignWay) { 22 } else { 11 }
 if ($rows.Count -lt $wanted) { Write-Host "::error::only $($rows.Count) of $wanted cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
