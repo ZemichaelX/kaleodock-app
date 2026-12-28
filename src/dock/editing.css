@@ -1,6 +1,7 @@
 /* The dock while it is edited (KD-417): a minus on each pinned app and each
    widget. It is 18 px at every dock size, 16 on the S dock, and always
-   inside the dock's window; the 24 px to hit reach inward from it. */
+   inside the dock's window; the 24 px to hit reach inward from it on a
+   widget, and outward on an app, whose middle is the app's. */
 .dock-band {
   --minus: 18px;
 }
@@ -49,6 +50,16 @@
   content: "";
   position: absolute;
   inset: 0 0 calc(var(--minus) - 24px) calc(var(--minus) - 24px);
+}
+
+/* On an app only the minus itself, round as it is, lies on the icon: with 24
+   px inward it reached over the icon's middle at S and M, and a still press
+   there took the app out (KD-623). The rest of the 24 is above and beside
+   it, up to the next icon at most (22 of the slot's px away). */
+.apps > li > .dock-minus::after {
+  --out: max(0px, min(24px - var(--minus), 22px * var(--app-unit) - var(--minus) / 2));
+  inset: calc(-1 * var(--out)) calc(-1 * var(--out)) 0 0;
+  border-bottom-left-radius: calc(var(--minus) / 2);
 }
 
 .dock-minus:hover {
