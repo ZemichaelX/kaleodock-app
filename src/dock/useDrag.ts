@@ -295,7 +295,8 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
 
   // A press that became a drag is not also a click.
   const onClickCapture = useCallback((event: MouseEvent<HTMLUListElement>) => {
-    if (!suppressClick.current) return;
+    // Enter's or Space's own (no detail) goes through: a drag's click may never come.
+    if (!suppressClick.current || event.detail === 0) return;
     suppressClick.current = false;
     event.preventDefault();
     event.stopPropagation();

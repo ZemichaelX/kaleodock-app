@@ -817,10 +817,20 @@ describe("Apps drag to reorder", () => {
     expect(core.dragStarted).toHaveBeenCalledTimes(1);
     fireEvent.pointerMove(button("A"), pointer(190));
     fireEvent.pointerUp(button("A"), pointer(190, 30, 0));
-    fireEvent.click(button("A"));
+    fireEvent.click(button("A"), { detail: 1 });
     expect(core.clickApp).not.toHaveBeenCalled();
     expect(core.dragApp).toHaveBeenCalledWith("a", { kind: "dropped", to: 2 });
     expect(order()).toEqual(["B", "C", "A"]);
+  });
+
+  // The mouse sends no click after a drag onto another place (KD-624).
+  it("opens an app with the first Enter after a drag", async () => {
+    const { core } = await renderApps();
+    fireEvent.pointerDown(button("A"), pointer(75));
+    fireEvent.pointerMove(button("A"), pointer(190));
+    fireEvent.pointerUp(button("A"), pointer(190, 30, 0));
+    fireEvent.click(button("B"), { detail: 0 });
+    expect(core.clickApp).toHaveBeenCalledTimes(1);
   });
 
   it("drops where the pointer is let go, even if the moves before it were never handled", async () => {
