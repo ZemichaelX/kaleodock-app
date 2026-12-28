@@ -3766,3 +3766,12 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 
 **09:51: KD-640's mend read, no fault found:** 2a1a4e035dd69e388d1ad09b3c3ea93b3dbd349d (lane-4/kd-640-mend, one commit on 463830832, page only, three files). The quiet rows stay until the list has been painted, then both change in one step of 200 ms; reduced motion is a plain swap. Not run on Windows. The film needs one judgement more in glitches.ps1; lane 4 writes it, red first on 2a0f534a.
 - The same gap elsewhere, lane 4 by reading: nowhere. Near it: Hidden icons shows an empty grid of the last height until its icons are read. No mend.
+
+**09:52: KD-638 PASSED on test Windows 10 (463830832, room check 161551358302, log and pictures read).** 16 right, 6 red, none unjudged.
+- **The scale changed to 125 and back while the dock runs: right both times.** Drawn from 992 and from 1010, as it should be, about six seconds after each change, a full-size window ends right at it. On 1b5a19dc and 2a0f534a the same case was wrong 4 of 4 times. Pictures the same.
+- **New, the resolution changed to 1600 by 900 and back: right both times,** drawn from 830 and 1010.
+- Not read: the app's own line that it put its window back. A case that passes doesn't print its log, and the log file lies on a host I can't reach. So the half second in which it may stand wrong is lane 4's measurement, not mine.
+- **The six red are KD-633's rest, the named exception:** a second dock right after a change of scale gets 40 of 70 px, 6 of 6.
+- A second screen: NOT JUDGED, no means.
+- Windows 10's shell is read to its end on this build: first start (KD-384), smoke, safety, room.
+- `text-on-background.md` is brought up to this build. No red without a name; four gaps stay.
