@@ -3813,3 +3813,9 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 
 **18:03: the closing build runs: [52320506764](https://github.com/ZemichaelX/kaleodock-app/actions/runs/52320506764), head 2dfe9daea3212db1c3feca3b7c54d9cfad295d61.** The same tree as my own merge of the four, no tag.
 - The draft for 1.0.0 stands: [pull request 572](https://github.com/ZemichaelX/kaleodock-app/pull/572), head 328cce8d4a412a93479ebf50412f9b01c189c246 on main. Compared by me with the closing build's head: the version in four files, and the lines of ci.yml that the test runs had switched off. No tag, no conflict with main.
+
+**18:58: the closing build, first readings.** Installer artifact 18064841509, 20,031,729 bytes, sha256 e73522ec60077c6ed864e480f699e1343e2e1ffed8af6db40c5cce47f0ad416a.
+- GREEN: Checks 161813779714. KD-640's film 161847983400: three openings, 116 frames, none empty, the lowest 8.4 of 255 (empty is under 4); red on 2a0f534a before (2 of 3).
+- The +2 list 161846837950: KD-639 right in Light and Dark, by the figures and by the pictures. Claude Code's sign in its own orange, Uptime's row stays unlit, a click on it leaves the list open, a right-click opens its menu. The job is red for the two NOT JUDGED lines alone: Network speed's click, no Wi-Fi there.
+- KD-641's words "No recent use" can't show there: nobody uses Claude Code on that machine, so its row says "Not used yet". Right in the unit test, NOT JUDGED on Windows.
+- Behind the list a terminal's words stand sharp, as the test machines draw no blur. Not new, nothing in this build touches it.
