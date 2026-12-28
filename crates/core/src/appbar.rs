@@ -304,9 +304,10 @@ pub enum BandSend {
     Nothing,
     /// A new band.
     Band,
-    /// The same band, whose room Windows gave away: first none, then the
-    /// band. The same one alone is no change to Explorer.
-    NoneThenBand,
+    /// The same band, whose room Windows gave away: first a pixel deeper,
+    /// then the band. The same one alone may be no change to Explorer, and
+    /// with none in between every maximised window would grow down first.
+    DeeperThenBand,
 }
 
 impl BandSend {
@@ -315,7 +316,7 @@ impl BandSend {
     #[must_use]
     pub const fn of(same: bool, lost: bool) -> Self {
         match (same, lost) {
-            (true, true) => Self::NoneThenBand,
+            (true, true) => Self::DeeperThenBand,
             (true, false) => Self::Nothing,
             (false, _) => Self::Band,
         }
@@ -336,8 +337,8 @@ pub enum RoomStep {
     Rest,
 }
 
-/// The room Windows gives away while the dock runs: Windows 10 does when the
-/// wallpaper changes (KD-633). The dock asks for it again, a few times at
+/// The room Windows gives away while the dock runs, as seen in pictures of
+/// Windows 10's kind of shell (KD-633). The dock asks for it again, a few times at
 /// most, and never keeps up a fight over the edge with another program.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RoomWatch {
@@ -804,8 +805,7 @@ mod tests {
 
     #[test]
     fn a_window_under_the_dock_is_a_lost_room() {
-        // Windows 10 after a new wallpaper: the taskbar's 40 px, not the
-        // dock's 70 (KD-633).
+        // Windows 10's taskbar's 40 px, not the dock's 70 (KD-633).
         for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
             let band = proposed_band(SCREEN, edge, 70);
             assert!(keeps_clear(area_beside(SCREEN, edge, 70), band));
@@ -819,7 +819,7 @@ mod tests {
     #[test]
     fn the_same_band_is_sent_again_only_where_its_room_was_lost() {
         assert_eq!(BandSend::of(true, false), BandSend::Nothing);
-        assert_eq!(BandSend::of(true, true), BandSend::NoneThenBand);
+        assert_eq!(BandSend::of(true, true), BandSend::DeeperThenBand);
         assert_eq!(BandSend::of(false, false), BandSend::Band);
         assert_eq!(BandSend::of(false, true), BandSend::Band);
     }

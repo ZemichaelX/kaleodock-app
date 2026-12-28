@@ -96,9 +96,9 @@ fn ask_explorer(shared: &Shared, window: Window) {
             ..last
         }
     } else {
-        if send == BandSend::NoneThenBand {
-            msg.rc = to_win(fit_band(wanted, request.edge, 0));
-            // SAFETY: as above; a band with no depth takes no room.
+        if send == BandSend::DeeperThenBand {
+            msg.rc = to_win(fit_band(wanted, request.edge, request.thickness_px + 1));
+            // SAFETY: as above.
             unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
         }
         msg.rc = to_win(wanted);
