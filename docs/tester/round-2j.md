@@ -3527,3 +3527,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Openings: 163 to 278 ms, two over 250 (the first after a start 278, one after a restart 253); on the morning code 147 to 220. The limit for the launch was 250, with 253 on a slow machine let through on 27 December; 278 is said openly to the core chat.
 - Memory a minute after Edit dock: 5.2 MB over, limit 10. So KD-625's 22 MB didn't come again.
 - Right: undo, Ctrl+Z, find and move by keyboard, a Scene change with the panel open, Hide on Always, the taskbar back after the dock was ended with the panel open, the four widgets keep what was in them.
+
+**05:15: my miss: two faults stood in Windows 10's pictures that I had opened and called right.** Lane 4 found both; I looked again, enlarged.
+- **KD-629 (S4), new:** menus, previews and small panels have corners in steps on Windows 10; the window is cut there in whole pixels (`popup.rs`, round_region). The dock's own corners are smooth. Lane 4 also says whether Windows 11 can show it: I had put a stepped tooltip there down to smoothing at 04:51, that is open again.
+- **KD-630 (S3), new, seen once:** Windows' own small tip, "Kaleo test icon renamed", over the dock's clock while a tray icon was dragged (161441437846, m-hidden-drag-in). Windows 10 only by the code, cause likely but not proven.
+- Both for the first update; neither hides a thing for good or touches the taskbar. Lines 130 and 131 for a real PC. The empty picture of the Control Center stays NOT JUDGED for its look there (KD-427), mended script 217d340e.
