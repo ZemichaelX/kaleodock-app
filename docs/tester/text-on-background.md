@@ -29,33 +29,33 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. Clear glass on Auto unless a cell says otherwise; menus, panels, Settings, Alt+Tab, side docks and the widgets were read in the four glasses too, in the Desktop Scene.
+Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The figures are for Clear.** In Prism, Frost and Solid only the dock and the closed Island over windows, both over plain wallpapers, and the widgets there have been read, in the Desktop Scene. For everything marked **P F S** below the other three glasses are a **gap on every build so far** (lane 3, 28 December, 03:51; the line that stood here before said the opposite and was wrong). Settings and the license window have one glass of their own.
 
 | Surface | Lowest measured | Word | What is open |
 |---|---|---|---|
-| **Dock, over windows** | 5.0; beside a low dark window 7.5 | test Windows | KD-511: the bar stays light there with 70 % glass, after launch |
+| **Dock, over windows** | 5.0; beside a low dark window 7.3 | test Windows | KD-511: the bar stays light there with 70 % glass, after launch |
 | **Dock, half light half dark wallpaper** | 4.5 | test Windows | |
-| **Dock on a side** | 7.4 in Light, 11.8 in Dark | test Windows | |
+| **Dock on a side** | 7.4 in Light, 11.8 in Dark | test Windows in Clear, **gap** P F S | |
 | **Dock, over icon names, on Always** | right on the build before, not measured on this one | **gap** | On the test build's list. With Hide on Never, the default, no name can lie behind the dock |
 | **Dock, a window that is half light, half dark** | the same | **gap** | The same list |
 | **Island, closed** | 5.1; half and half wallpaper 4.4 | test Windows | 4.4 is a named exception. KD-617: some starts are soft, 4.2, asked for as an exception |
-| **Island, hovered** | 5.1 | test Windows | KD-590 and KD-591 over icons, named exceptions |
-| **Island, open** | 4.9 | test Windows | |
-| **Widgets, wallpapers that are light or dark** | 4.3 | test Windows | Seven words at 4.3 to 4.45, KD-582, named exceptions |
+| **Island, hovered** | 5.1 | test Windows in Clear, **gap** P F S | KD-590 and KD-591 over icons, named exceptions |
+| **Island, open** | 4.9 | test Windows in Clear, **gap** P F S | |
+| **Widgets, wallpapers that are light, dark, or half and half** | 4.3 | test Windows | Seven words at 4.3 to 4.45, KD-582, named exceptions |
 | **Widgets, middle greys, and wallpapers with such parts** | 3.3 | **red** | KD-510. Kaleo's own and Windows' own wallpapers have such parts, so it holds the launch. The ink is in the test build; size L is measured on no build |
 | **Widgets over icons** | reads, on nearly solid panels | test Windows | KD-462: first thing of the first update |
-| **Menus of the dock and of apps** | 4.6 | test Windows | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
-| **Tooltips** | 5.0 | test Windows | |
-| **Messages** | 6.8 at rest | test Windows | KD-569: for up to 0.4 s on a new wallpaper in the old ink, 4.1, after launch |
-| **Control Center** | 6.7 | test Windows | |
-| **Clock and calendar** | 5.3 | test Windows | |
-| **Hidden icons** | 5.4 | test Windows | |
-| **Languages** | 4.7 | test Windows | |
-| **Notifications** | 4.9, with a full list 4.7 | test Windows | The small link under the list was never drawn there: line 128 of the real PC list |
-| **Search** | 4.8 | test Windows | |
-| **Previews** | 4.7 | test Windows | Titles over a window's words by eye only |
-| **Alt+Tab** | 4.7 | test Windows | **red** on a PC that draws its blur black, KD-498, asked for as an exception |
-| **Edit dock** | 3.3, 'Undo' switched off | test Windows | |
+| **Menus of the dock and of apps** | 4.6 | test Windows in Clear, **gap** P F S | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
+| **Tooltips** | 5.0 | test Windows in Clear, **gap** P F S | |
+| **Messages** | 6.8 at rest | test Windows in Clear, **gap** P F S | KD-569: for up to 0.4 s on a new wallpaper in the old ink, 4.1, after launch |
+| **Control Center** | 6.7 | test Windows in Clear, **gap** P F S | |
+| **Clock and calendar** | 5.3 | test Windows in Clear, **gap** P F S | |
+| **Hidden icons** | 5.4 | test Windows in Clear, **gap** P F S | |
+| **Languages** | 4.7 | test Windows in Clear, **gap** P F S | |
+| **Notifications** | 4.9, with a full list 4.7 | test Windows in Clear, **gap** P F S | The small link under the list was never drawn there: line 128 of the real PC list |
+| **Search** | 4.8 | test Windows in Clear, **gap** P F S | |
+| **Previews** | 4.7 | test Windows in Clear, **gap** P F S | Titles over a window's words by eye only |
+| **Alt+Tab** | 4.7 | test Windows in Clear, **gap** P F S | **red** on a PC that draws its blur black, KD-498, asked for as an exception |
+| **Edit dock** | 5.5; 'Undo' switched off 3.3 | test Windows in Clear, **gap** P F S | |
 | **Settings** | 4.6 | test Windows | |
 | **License window** | 4.6; switched off 4.2 | test Windows | |
 | **Setup** | 10.5; switched off 3.1 | test Windows | Not looked at at 250 and 300 % |
@@ -78,6 +78,7 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. Clear gl
 ## What stands between this table and a launch
 
 1. **KD-510 and KD-463**, both mended in the test build only.
-2. The four gaps: lane 3 runs them on the test build after its first wave; if that build falls, on the morning build.
-3. The core chat's word on KD-498 and KD-617.
-4. The owner's PC: KD-601's eight pictures, line 128.
+2. **Prism, Frost and Solid for all that opens** (P F S above). A buyer who picks one of them sees it in the first ten minutes. Lane 3 is writing the round; it runs first on the morning build, as both builds draw these the same.
+3. The other four gaps: lane 3 runs them on the test build after its first wave; if that build falls, on the morning build.
+4. The core chat's word on KD-498 and KD-617.
+5. The owner's PC: KD-601's eight pictures, line 128.
