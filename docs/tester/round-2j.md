@@ -3721,3 +3721,5 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - It leaves a dock alone that is on its way to a new gap, keeps its place among the windows in full screen, and gives the window its clip again. What it could make worse, Windows 10 only: a program that keeps moving the dock is answered three times, then left.
 - Right by reading only; Windows shows it in the room check (43ed3245).
 - **The matrix's 36 behind the stop on 2a0f534a (52225629674): all 20 of 20,** alt-tab-bare 10 of 10, no crash, no dump.
+
+**08:30: the last build's head read and let go:** 463830832f6fde7fb85c7aaf9798cb10010a3477 on claude/run-lastC-1798435821 = e21cab56 + three lines of ci.yml (matrix, Win+D and Island pointer off for this run). No tag. The Lead has read KD-638's mend too, no fault.
