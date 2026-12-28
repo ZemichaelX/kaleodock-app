@@ -74,7 +74,7 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 | Change of wallpaper | Dock, Island, widgets, messages (KD-569) | test Windows |
 | Change of Scene, all eight | On the build before; this one only in the start check | **gap**, on the test build's list |
 | Hide on Always, the dock comes up again | On the build before | **gap**, on the test build's list |
-| Win+D | Widgets and dock. KD-463: no dock at all after some full-screen windows | **red** in this build, mended in the test build, being read |
+| Win+D | Widgets and dock. KD-463: no dock at all after some full-screen windows | **red** in this build; right on test Windows in the test build |
 
 ## What stands between this table and a launch
 

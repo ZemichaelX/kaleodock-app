@@ -3407,3 +3407,12 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **03:51: a new gap, found as lane 3 read my table: menus, panels, search, previews, Alt+Tab, Edit dock, tooltips, messages, the open and hovered Island and the side docks have only ever been measured in Clear,** on every build. I had written that they were read in all four glasses; that was wrong, from a line I misread. Prism, Frost and Solid are NOT JUDGED there. It matters: the widgets' worst case was Frost with a tone picked. Lane 3 writes the round now. Four smaller things in the table put right too.
 
 **03:53: the round for Frost, Prism and Solid is written** (lane-3/look-round 280c8198), three machines, on the morning build's installer. Each text at one place first, a suspect then at four before anything is called red. The dock's own menu was never measured by itself either, set to gap in the table.
+
+**03:59: KD-463 is right on test Windows in the test build** (Full screen, 161406422759, green, every step success, log and 79 pictures read by me). On the morning build the same window left no dock and no taskbar, every time.
+- **The case:** a borderless full-screen window without a minimise box, then Win+D. Windows leaves it under the desktop.
+- **Hide on Never:** the dock is there 1 to 11 ms after the desktop, in eight ways of going on. **In the way:** after about 0.85 s. **Always:** no dock unasked, 161 ms after the pointer reaches the edge, 31 ms with the dock's own keys.
+- **The way back, five times each:** the window is back and the dock under it within 0 to 5 ms, nothing of Kaleo's over it.
+- **After Explorer was restarted:** the dock there 0 to 2 ms after the desktop, Windows' taskbar back after a quit.
+- Beside it: steps aside for every full-screen window that could be made, keeps its place on top 15 of 15, comes out at the edge 84 of 84, slowest 171 ms. No stall. Each check red first with its fault put back.
+- **NOT JUDGED:** a second screen, a window that always lies under the desktop, an always-on-top window under the desktop (Windows would not leave them there). No real game tried.
+- In two pictures a faint box beside the Island: the browser's own "To exit full screen, press Esc", fading out. No fault of ours.
