@@ -3795,3 +3795,11 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - Bottom and top dock and the +2 list say "No recent use" in every size; a side dock still says 0, by the core chat's word, with the meaning in the tooltip.
 - It moves the dock by 13 px to each side when a block ends in M (before 37 px, the other way). A dock that is just full can give its last widget to the +2 list then.
 - Until the first reading after a start it says 0 for a moment, as before.
+
+**10:37: the second taskbar job beside TranslucentTB is green, 40 of 40** (161570587284, run 52247404228, a fresh machine, the same installer 18028255833). "menu Quit, twice" ended both times, no process left over, no stall, no crash but the one made on purpose. So KD-643 came once in two runs of this job on this installer, and not in the four of last night's builds.
+
+**10:37: verdict on 463830832: every job of 08:14 is read, and nothing that stays red is without a name, if the core chat lets KD-643 through.** Then it is the base of the closing build: 463830832 + ca7c27d2 (KD-639) + f027204f (KD-641) + 2a1a4e03 (KD-640). The three go together without a conflict (tried by git only).
+- Installer 18028255833, 20,031,663 bytes, sha256 c382b6505ebba9cfc586f6af2b0b293dc7c774a7eb984756966ad1e7d1fcab5f.
+- Green: Checks; taskbar safety on Windows 11 (38) and beside TranslucentTB (40, second run); Full screen; Windows 10's smoke, safety (38), change of scale and of resolution.
+- Red with a name: KD-384, KD-633's rest, KD-511, KD-643 (once).
+- NOT JUDGED: a second screen, a battery, the two odd windows of Full screen.
