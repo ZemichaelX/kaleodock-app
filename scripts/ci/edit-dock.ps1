@@ -1208,7 +1208,12 @@ try {
         if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
         $script:run = $null
         Set-Look $tone
+        # These machines draw no blur, and there the dock is solid whatever
+        # is chosen (KD-071), so all 24 pictures of run 52210602359 showed
+        # Solid. They ask for the glass without its blur, as design.ps1's do.
+        $env:KALEO_BLUR = 'off'
         Start-Part "Pictures, $tone"
+        if ((Read-LogSince $script:sinceStart) -notmatch 'transparency effects: on, surfaces glass') { Write-NotJudged "pictures, ${tone}: the dock isn't glass, so they show Solid" }
         Shoot "the apps and an undo, $tone" {
             Open-Edit "pictures, $tone"
             Start-Sleep -Milliseconds 1200
@@ -1295,7 +1300,7 @@ try {
     Write-Host $_.ScriptStackTrace
     (Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'panels|edit dock|menus|widgets' } | Select-Object -Last 30 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 } finally {
-    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Remove-Item Env:\KALEO_LOG, Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     Stop-Camera
     if ($other) { Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue }
     Stop-LeftDocks
