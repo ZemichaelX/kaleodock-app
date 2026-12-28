@@ -2305,10 +2305,10 @@ jobs:
   # silent installs of 24 Dec 2026 left no program behind, among some sixty
   # that worked.
   installs:
-    name: Install, check and uninstall, many times on one machine
+    name: Performance, the finished installer (KD-635, run-only)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.installs != '' }}
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read
       # The installer, from the run named in installs.
@@ -2326,19 +2326,49 @@ jobs:
           path: installer
           run-id: ${{ inputs.installs }}
           github-token: ${{ github.token }}
-      - name: Install, check and uninstall
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.installs }}
+          github-token: ${{ github.token }}
+      # The build before Hidden icons (e74b22b), as in the measure job.
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: baseline
+          run-id: 49280494514
+          github-token: ${{ github.token }}
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Measure
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.installs }}
-          TIMES: ${{ inputs.installs_times }}
         run: |
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+          $baseline = (Get-ChildItem baseline/*.exe | Select-Object -First 1).FullName
+          Write-Host "sha256 $((Get-FileHash $installer -Algorithm SHA256).Hash)"
+          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measurements
+          path: ${{ runner.temp }}/*.json
       - name: Logs
-        if: failure()
+        if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
