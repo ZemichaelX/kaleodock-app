@@ -9,7 +9,7 @@
 # reason to stop looking. The part fails if any of its scripts did.
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design', 'room', 'room-on-11')]
+    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design', 'room', 'room-on-11', 'room-ways')]
     [string]$Part,
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -70,6 +70,9 @@ $steps = switch ($Part) {
     # Windows 11's kind of shell.
     { $_ -in 'room', 'room-on-11' } {
         @{ Name = "The dock's room stays when the wallpaper changes"; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-DesignWay', $BenchDir) }
+    }
+    'room-ways' {
+        @{ Name = 'What wakes an Explorer that stopped working out the room (probe)'; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-DesignWay', $BenchDir, '-Ways') }
     }
     'design' {
         @{ Name = 'Shoot every dock part at 100% and 150%'; Script = 'design.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir, '-Zoom', '150') + $glass }

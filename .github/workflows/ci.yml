@@ -44,7 +44,7 @@ on:
         type: string
         default: ""
       windows10_parts:
-        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design, room, room-on-11). Empty for all"
+        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design, room, room-on-11). Empty for all of these; room-ways, a probe, only by its name"
         type: string
         default: ""
       installs:
@@ -2368,12 +2368,13 @@ jobs:
             @{ part = 'quiet'; minutes = 60; asked = '' },
             @{ part = 'design'; minutes = 120; asked = '' },
             @{ part = 'room'; minutes = 30; asked = '' },
-            @{ part = 'room-on-11'; minutes = 30; asked = ''; os = 'windows-2025' }
+            @{ part = 'room-on-11'; minutes = 30; asked = ''; os = 'windows-2025' },
+            @{ part = 'room-ways'; minutes = 20; asked = ''; only = 'by its name' }
           )
           $wanted = @("$env:ASKED" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
           $unknown = @($wanted | Where-Object { $_ -notin $all.part })
           if ($unknown.Count) { throw "no such part: $($unknown -join ', ')" }
-          $parts = @(if ($wanted.Count) { $all | Where-Object { $_.part -in $wanted } } else { $all })
+          $parts = @(if ($wanted.Count) { $all | Where-Object { $_.part -in $wanted } } else { $all | Where-Object { -not $_.only } })
           Write-Host "parts: $(($parts.part) -join ', ')"
           "parts=$(ConvertTo-Json -Compress -InputObject $parts)" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Which Windows this is

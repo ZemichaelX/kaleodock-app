@@ -23,6 +23,9 @@ param(
     # Also the steps of the design job's parts whose pictures had the fault
     # (Test-DesignWay), with its test build from this folder.
     [string]$DesignWay = '',
+    # Only this: what wakes an Explorer that stopped working out the room
+    # (Test-Ways, KD-633). A probe: it prints, and judges nothing.
+    [switch]$Ways,
     [int]$SettleSeconds = 10
 )
 . "$PSScriptRoot\Kaleo.ps1"
@@ -32,6 +35,8 @@ Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name RoomKeys -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int width, int height, uint flags);
+[System.Runtime.InteropServices.DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr w, string l, uint flags, uint ms, out System.UIntPtr result);
 '@
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -381,7 +386,148 @@ function Test-DesignWay {
         @{ Name = 'ended, and at once a second dock'; Do = { $script:holds = $false; Stop-Process -Id $script:run.Process.Id -Force; & $start } }, @{ Name = 'a window over it'; Do = $window })
 }
 
+# The dock's window as Windows has it (its room for magnified icons included)
+# and the part that shows.
+function Get-Stand {
+    $whole = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
+    $shows = Get-DockWindowRect
+    "window $($whole.Left),$($whole.Top) to $($whole.Right),$($whole.Bottom), shows $($shows.Left),$($shows.Top) to $($shows.Right),$($shows.Bottom), the room $(Get-Room) px"
+}
+function Watch-Stand([double]$Seconds, [int]$EveryMs) {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = ''
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        $now = Get-Stand
+        if ($now -ne $last -or $EveryMs -ge 1000) { Write-Host "    $(Get-Date -Format 'HH:mm:ss.fff') $now"; $last = $now }
+        Start-Sleep -Milliseconds $EveryMs
+    }
+}
+
+# How long the dock floats after a change of scale and what ends it (KD-638).
+function Test-Floating {
+    $exe = Join-Path $DesignWay 'kaleo-dock-bench.exe'
+    $offset = Get-LogLength
+    Write-Host '== the dock after a change of scale'
+    try {
+        $script:run = Start-Dock $exe 'renderer-limit,glass-anyway'
+        Start-Sleep -Seconds 3
+        Write-Host "  at 100 percent: $(Get-Stand)"
+        Write-Host '  125 percent, each change of its place for 5 s:'
+        Set-DisplayScale 125
+        Watch-Stand 5 15
+        Write-Host '  left alone for 60 s:'
+        Watch-Stand 60 5000
+        [void](Open-Maximised)
+        Start-Sleep -Seconds 3
+        Write-Host "  a new window over it: $(Get-Stand)"
+        Close-Apps
+        Start-Sleep -Seconds 4
+        Write-Host "  that window closed: $(Get-Stand)"
+        $placed = [regex]::Matches((Read-LogSince $offset), 'dock placed window=Rect \{ left: (-?\d+), top: (-?\d+)') | Select-Object -Last 1
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+        $whole = Get-WindowRect $hwnd; $shows = Get-DockWindowRect
+        $x = $whole.Left + [int]$placed.Groups[1].Value - $shows.Left; $y = $whole.Top + [int]$placed.Groups[2].Value - $shows.Top
+        $took = [KaleoCi.RoomKeys]::SetWindowPos($hwnd, [IntPtr]::Zero, $x, $y, 0, 0, 0x15) # size and order kept, not activated
+        Write-Host "  put back by the check to $x,$y (the app placed it at $($placed.Groups[1].Value),$($placed.Groups[2].Value)), Windows took it: $took. For 10 s:"
+        Watch-Stand 10 1000
+        Write-Picture 'floating-put-back'
+        Stop-Dock $exe $script:run.Process
+        $script:run = Start-Dock $exe 'renderer-limit,glass-anyway'
+        Start-Sleep -Seconds 3
+        Write-Host "  Quit and start: $(Get-Stand)"
+        Write-Host '  back to 100 percent, each change of its place for 5 s:'
+        Set-DisplayScale 100
+        Watch-Stand 5 15
+        (Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'dock placed|dock band|Explorer restarted|registered with|work area changed' } | ForEach-Object { Write-Host "    $($_.Trim())" }
+    } catch { $script:missed++; Write-Host "  error: $_" }
+    finally {
+        Close-Apps
+        Set-DisplayScale 100
+        try { if ($script:run) { Stop-Dock $exe $script:run.Process } } catch { $script:missed++; Write-Host "  the quit failed: $_" }
+        $script:run = $null
+    }
+}
+
+# The start of the popup part's way, whose dock had no room in 6 of 6 tries
+# (run 52226113409): each way of waking Explorer in a start of its own, the
+# first as a control with nothing done.
+function Test-Ways {
+    [void](Set-DisplayResolution 1920 1080)
+    $script:screen = [KaleoCi.Native]::GetSystemMetrics(1)
+    Set-ByOldCall $one
+    Start-Sleep -Seconds 3
+    $exe = Join-Path $DesignWay 'kaleo-dock-bench.exe'
+    $deeper = { Send-Band 71; Send-Band 70 }
+    $tries = @(
+        @{ Name = 'nothing, 15 s'; Do = { }; Watch = 15 }
+        @{ Name = 'the band again after 3 s'; Do = { Start-Sleep -Seconds 3; & $deeper }; Watch = 4 }
+        @{ Name = 'the band again after 10 s'; Do = { Start-Sleep -Seconds 10; & $deeper }; Watch = 4 }
+        @{ Name = 'the dock registered anew'; Do = {
+                $data = New-AppBarData
+                $data.hWnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+                $data.uCallbackMessage = 0x804B # APPBAR_CALLBACK
+                [void][KaleoCi.Native]::SHAppBarMessage(1, [ref]$data) # ABM_REMOVE
+                Write-Host "    registered: $([KaleoCi.Native]::SHAppBarMessage(0, [ref]$data))" # ABM_NEW
+                Send-Band 70
+            }; Watch = 5
+        }
+        @{ Name = "the taskbar's auto-hide off and on"; Do = { Set-TaskbarAutoHide $false; Start-Sleep -Milliseconds 300; Set-TaskbarAutoHide $true }; Watch = 5 }
+        @{ Name = 'the broadcast of a new work area'; Do = {
+                $result = [UIntPtr]::Zero
+                [void][KaleoCi.RoomKeys]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]0x2F, $null, 2, 5000, [ref]$result)
+            }; Watch = 5
+        }
+        # What Explorer did by itself when the room came back; the dock hides it.
+        @{ Name = 'the taskbar shown, and hidden again by the dock'; Do = {
+                [void][KaleoCi.Native]::ShowWindow([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value), 4)
+            }; Watch = 5
+        }
+        @{ Name = 'the work area set by the check'; Do = {
+                $area = New-Object KaleoCi.Native+RECT
+                [void][KaleoCi.Native]::SystemParametersInfoW(0x30, 0, [ref]$area, 0)
+                $area.Bottom = $screen - 70
+                Write-Host "    Windows took it: $([KaleoCi.Native]::SystemParametersInfoW(0x2F, 0, [ref]$area, 2))" # SPI_SETWORKAREA, said to all
+            }; Watch = 8
+        }
+        @{ Name = 'a window opened and closed'; Do = { [void](Open-Maximised); Start-Sleep -Seconds 1; Close-Apps }; Watch = 6 }
+        @{ Name = 'the dock quit and started once more'; Do = { Stop-Dock $exe $script:run.Process; $script:run = Start-Dock $exe 'renderer-limit,glass-anyway' }; Watch = 5 })
+    $env:KALEO_BLUR = 'off'
+    $table = @()
+    foreach ($way in $tries) {
+        Write-Host "== $($way.Name)"
+        $offset = Get-LogLength
+        try {
+            $script:run = Start-Dock $exe 'renderer-limit,glass-anyway'
+            Start-Sleep -Seconds 3
+            Stop-Dock $exe $script:run.Process
+            Set-DisplayScale 125; Set-DisplayScale 100
+            $script:run = Start-Dock $exe 'renderer-limit,glass-anyway'
+            $before = Watch-Room 1
+            $state = 0
+            [void][KaleoCi.RoomKeys]::SHQueryUserNotificationState([ref]$state)
+            Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') the new dock: $($before -join ', '); auto-hide $(Get-TaskbarAutoHide), the taskbar shows $(Test-TaskbarVisible), Windows' notification state $state"
+            if ((Get-Room) -ge 70) { $script:missed++; $table += "$($way.Name): NOT JUDGED, the room was there"; continue }
+            & $way.Do
+            $done = Get-Date -Format 'HH:mm:ss.fff'
+            $seen = (Watch-Room $way.Watch) -join ', '
+            Write-Host "  $done done: $seen"
+            $table += "$($way.Name): $seen"
+            (Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'dock band|gave its room|room back|Windows showed|Explorer restarted|registered with|work area changed' } | Select-Object -Last 25 | ForEach-Object { Write-Host "    $($_.Trim())" }
+        } catch { $script:missed++; $table += "$($way.Name): error, $_" }
+        finally {
+            Close-Apps
+            try { if ($script:run) { Stop-Dock $exe $script:run.Process } } catch { $script:missed++; $table += "$($way.Name): the quit failed, $_" }
+            $script:run = $null
+            Start-Sleep -Seconds 3
+            Write-Host "  after Quit: $(Get-Room) px, the taskbar shows $(Test-TaskbarVisible)"
+        }
+    }
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Write-Host '### What gives the room back (a probe, no verdict)'
+    $table | ForEach-Object { Write-Host "- $_" }
+}
+
 $env:KALEO_LOG = 'debug'
+$script:missed = 0
 try {
     powercfg /change monitor-timeout-ac 0
     $free = Get-Room
@@ -393,6 +539,13 @@ try {
     $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
     Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); before the dock's first start the room was $free px, after its Quit $(Get-Room) px"
     if ($settings.dock.hide -ne 'never') { Write-Host "::error::NOT JUDGED: the dock's hide is $($settings.dock.hide), not never"; exit 1 }
+    if ($Ways) {
+        Test-Ways | Out-Null
+        Test-Floating | Out-Null
+        # Its table is the last thing it prints; the settings go back below.
+        if ($script:missed) { Write-Host "::error::$script:missed of the ways could not be tried"; exit 1 }
+        exit 0
+    }
 
     Test-Room 'nothing changes' { }
     Test-Room 'only the broadcast' { Send-SettingChange 'ImmersiveColorSet' }
