@@ -3676,3 +3676,12 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 **The last build, 2a0f534a: Update test green** (52215829713, 161470092839), 53 of 53: settings kept, a held file, no room on the disk, a copy that breaks off and a version that doesn't start each end with one dock running and the taskbar back after Quit.
 
 **07:04: the fallback's run 52188259592 (1b5a19dc) has ended.** Its last open jobs read by lane 2, the list of results checked by me: six red, all with a name (In the way, Design shots, matrix KD-492/493, Performance KD-635, Glitch watcher KD-632, Edit dock with the old script), the rest green, the licence, Scenes and the three recycle jobs among them. It lacks the mends of KD-633 and KD-628.
+
+**07:42: the last build, 2a0f534a (run 52215694187): installer artifact 18019818577, 20,026,947 bytes, sha256 ce72f2f3d5cdbbe208a19856794245274c140d331545b4f5a17ff81d18482c3e.** Read so far:
+- **Green:** Checks; taskbar safety on Windows 11's shell (161494207336, 38 of 38) and beside TranslucentTB (161494207349); on Windows 10's shell first start, smoke and safety (52224075779; safety 38 of 38, the three cases left open on the build before are judged now); Update test (53 of 53).
+- **KD-628 mended on Windows** (52223843040, 161495775957): focused as a screen reader does, Edit dock, Control Center and an app's menu closed 0 of 40 times each; without the mend 40 of 40 for the last two. A click into another app still closes each.
+- **KD-636 judged and right:** 23 of 23 steps, the panel went 0 times.
+- **Edit dock in Clear, seen now:** 22 pictures, dark and light, all edges, S and L, every name reads even with a terminal full of words behind and no blur. With real blur NOT JUDGED on a test machine.
+- **Edit dock's reds:** the menu by keyboard on Start is gone after 28 ms (**KD-489**, first update); first opening after a start once 297 ms, over the 278 let through (**KD-565**), the 27 others 151 to 264; memory a minute after Done 11.2 MB over, limit 10 (**KD-625**, watch: 22, 5.2, 10.3, 11.2). Three blank frames, the camera's.
+- **Win+D (161499246057): red, KD-482 is back once.** "Show desktop" in the dock's menu, the second way back: the widgets lie over the windows for 8 ms. 13 of 15 right, Win+comma NOT JUDGED as ever. No line of the widgets' code changed since the build before, where the same job was green.
+- **Start check (161495029415): sound,** five of five, panels 44 to 113 ms, Edit dock 210. Red only by KD-511 and its NOT JUDGED. The 15 pictures of the starts opened: nothing new.
