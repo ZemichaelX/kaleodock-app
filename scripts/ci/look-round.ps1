@@ -7750,7 +7750,7 @@ function Test-LowTips {
             $put[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
             Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
         }
-        foreach ($style in 'prism', 'clear', 'frost') {
+        foreach ($style in 'prism', 'clear', 'frost', 'solid') {
             $script:state = "low-tips-$style-dark"
             $scenes = if ($style -eq 'prism') { 'desktop', 'stream' } else { , 'desktop' }
             $of += $scenes.Count * 2 * ($notes.Count + $counts.Count)
