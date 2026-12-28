@@ -3674,3 +3674,5 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - The start check's 102 pictures weren't opened: this build can't be sold without KD-633's mend, the look is taken on the new one.
 
 **The last build, 2a0f534a: Update test green** (52215829713, 161470092839), 53 of 53: settings kept, a held file, no room on the disk, a copy that breaks off and a version that doesn't start each end with one dock running and the taskbar back after Quit.
+
+**07:04: the fallback's run 52188259592 (1b5a19dc) has ended.** Its last open jobs read by lane 2, the list of results checked by me: six red, all with a name (In the way, Design shots, matrix KD-492/493, Performance KD-635, Glitch watcher KD-632, Edit dock with the old script), the rest green, the licence, Scenes and the three recycle jobs among them. It lacks the mends of KD-633 and KD-628.
