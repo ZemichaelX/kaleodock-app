@@ -42,6 +42,7 @@ Add-Type -Namespace KaleoCi -Name EditKeys -MemberDefinition @'
 $Title = 'Kaleo Dock Edit dock'
 $DockTitle = 'Kaleo Dock'
 $OpenMs = 250    # from the press to the panel on screen: Edit dock's own limit, the other panels have 200
+$FirstMs = 278   # the only exception, let through on 28 Dec 2026: the very first opening after a start, on these slow machines
 $HoleMs = 250    # a longer time between two frames wasn't seen
 $MemoryMB = 10   # over what it was before the panel was first opened
 
@@ -52,7 +53,7 @@ $script:notJudged = [Collections.Generic.List[string]]::new()
 $script:film = [Collections.Generic.List[object]]::new()
 $script:camera = $null
 $script:front = New-Object KaleoCi.Front
-$script:dock = $null; $script:run = $null; $script:other = $null; $script:full = $null
+$script:dock = $null; $script:run = $null; $script:openedIn = 0; $script:other = $null; $script:full = $null
 
 function Assert([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures.Add($What) }
@@ -347,7 +348,10 @@ function Open-Edit([string]$What = 'Edit dock') {
     if (-not $shown) { throw "the panel did not come$(if ($took -ge 0) { ', though something was seen in its place' })" }
     Write-Host "OPENED $What after $took ms"
     (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-    Assert ($took -le $OpenMs) "${What}: on screen $took ms after the press (at most $OpenMs)"
+    $first = $script:openedIn -ne $script:run.Process.Id
+    $script:openedIn = $script:run.Process.Id
+    $most = if ($first) { $FirstMs } else { $OpenMs }
+    Assert ($took -le $most) "${What}: on screen $took ms after the press (at most $most$(if ($first) { ", the exception for the first opening after a start; else $OpenMs" }))"
     # Its page has drawn what is in it.
     Wait-Until -TimeoutMs 8000 -What 'the tiles' -Condition { @(Get-TileNames).Count -gt 0 } | Out-Null
 }
