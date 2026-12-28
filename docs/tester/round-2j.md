@@ -3512,3 +3512,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **05:09: Windows 10, wave 1, first part: TranslucentTB beside Kaleo is NOT JUDGED there** (161441437772, morning installer). The job is red after 0.3 minutes, before any dock had started: PowerShell 7 can't load Windows' package commands on windows-2022. The check's own; the plain safety part on the same installer was right 38 of 38, and beside TranslucentTB on Windows 11's kind 40 of 40. The mend (6419e43e, one script) read, no fault found, not run; asked for in wave 2, before a build is sold.
 - **KD-622's cause holds so far:** that machine has WebView2 131.0.2903.86, and what those two widgets need came with 133. A normal PC keeps WebView2 up to date by itself, so it takes a PC that doesn't.
+
+**05:12: Windows 10, wave 1 of the morning installer read** (52206574830, Windows Server 2022 with Windows 10's shell; every step looked at, 30 pictures opened).
+- **Tray, 161441437846: right.** 50 checks of the icons and 11 of the taskbar tile passed, none judged nothing. **KD-620's four keyboard cases were judged here and pass:** Win+T gives the dock the keyboard, Enter on the tile brings the taskbar, a quit in between gives it back, Esc closes its menu first. So the skipped cases on the other machine are that machine's; the candidate's own tile job has to show it for Windows 11's kind, line 129 stays for a real PC.
+- **Apps, 161441437786: right,** all 105. **Quiet, 161441437804: right,** 23 of 23, Do not disturb and Warm screen are put back after Quit, End task, a crash and the uninstall.
+- **TranslucentTB beside it: not judged,** runs again now in wave 2 (52207566551, with corners and Island pointer); design follows alone.
+- Known and no finding: all is solid there, as the machine has no graphics card for the blur; the empty picture of the Control Center is KD-427; two "Access is denied" lines stand in the second in which the test restarts Explorer.
