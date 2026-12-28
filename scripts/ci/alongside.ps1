@@ -94,8 +94,23 @@ function Get-TranslucentTBMessages {
     return @($texts)
 }
 
-# Downloads the latest release once: the portable build if there is one,
-# else the package. Returns how to start it.
+# Whether TranslucentTB's portable build runs here. On Windows 10's kind of
+# shell it says "Portable mode only works on Windows 11." and stops (job
+# 161444554052); its package runs on both.
+function Test-PortableRuns([version]$Windows = [Environment]::OSVersion.Version) { $Windows.Build -ge 22000 }
+
+# The name Windows starts an installed package by: its family and the id its
+# own manifest gives the app.
+function Get-PackageApp([string]$Folder, [string]$Family) {
+    $manifest = New-Object Xml.XmlDocument
+    $manifest.Load((Join-Path $Folder 'AppxManifest.xml'))
+    $id = @($manifest.GetElementsByTagName('Application') | ForEach-Object { $_.GetAttribute('Id') } | Where-Object { $_ })[0]
+    if (-not $id) { throw "TranslucentTB: its package's manifest names no app" }
+    "shell:AppsFolder\$Family!$id"
+}
+
+# Downloads the latest release once: the portable build if there is one that
+# runs here, else the package. Returns how to start it.
 function Install-TranslucentTB {
     $headers = @{ 'User-Agent' = 'kaleo-dock-ci' }
     if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
@@ -104,8 +119,8 @@ function Install-TranslucentTB {
     New-Item -ItemType Directory -Force $script:TtbDir | Out-Null
     Import-Appx
     $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
-    if ($portable) {
-        Install-TranslucentTBDependencies $release
+    Install-TranslucentTBDependencies $release
+    if ($portable -and (Test-PortableRuns)) {
         $zip = Join-Path $script:TtbDir $portable.name
         Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $portable.browser_download_url -OutFile $zip
         Expand-Archive -Path $zip -DestinationPath (Join-Path $script:TtbDir 'portable') -Force
@@ -115,14 +130,14 @@ function Install-TranslucentTB {
         return [pscustomobject]@{ Kind = 'portable'; Exe = $exe.FullName }
     }
     $bundle = $release.assets | Where-Object { $_.name -match '\.(msixbundle|appxbundle)$' } | Select-Object -First 1
-    if (-not $bundle) { throw 'TranslucentTB: no portable build and no package in the latest release' }
+    if (-not $bundle) { throw 'TranslucentTB: no portable build that runs here and no package in the latest release' }
     $path = Join-Path $script:TtbDir $bundle.name
     Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $bundle.browser_download_url -OutFile $path
     Add-AppxPackage -Path $path
     $package = Get-AppxPackage -Name '*TranslucentTB*' | Select-Object -First 1
     if (-not $package) { throw 'TranslucentTB: the package did not install' }
     Write-Host "TranslucentTB package: $($package.PackageFullName)"
-    return [pscustomobject]@{ Kind = 'package'; Exe = "shell:AppsFolder\$($package.PackageFamilyName)!TranslucentTB" }
+    return [pscustomobject]@{ Kind = 'package'; Exe = (Get-PackageApp $package.InstallLocation $package.PackageFamilyName) }
 }
 
 # TranslucentTB's own windows (its welcome, its message boxes) with a
