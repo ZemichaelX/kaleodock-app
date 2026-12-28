@@ -126,4 +126,124 @@ namespace KaleoCi
             return rows.ToArray();
         }
     }
+
+    /// <summary>The share of all processors that processes use, by the cycles they were given.
+    /// By Windows' ticks a thread that runs as the tick falls pays for all 15.6 ms and one
+    /// between two ticks for none: the same work read 0.13 % on one machine and 1.003 % on
+    /// another, whose cycles were 1.31 times as many (jobs 161375776069 and 161416719589).</summary>
+    public static class Cpu
+    {
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+        [DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+
+        const uint ProcessQueryLimitedInformation = 0x1000;
+        const int NoSuchProcess = 87;
+        static double perMs;
+
+        /// <summary>The cycles of each process so far, threads that ended included.</summary>
+        public static Dictionary<int, ulong> Take(int[] pids)
+        {
+            var all = new Dictionary<int, ulong>();
+            foreach (int pid in pids)
+            {
+                IntPtr handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
+                if (handle == IntPtr.Zero)
+                {
+                    int why = Marshal.GetLastWin32Error();
+                    if (why == NoSuchProcess) continue;
+                    throw new InvalidOperationException("process " + pid + " can't be read: error " + why);
+                }
+                try
+                {
+                    if (!QueryProcessCycleTime(handle, out ulong cycles)) throw new InvalidOperationException("QueryProcessCycleTime failed for process " + pid);
+                    all[pid] = cycles;
+                }
+                finally
+                {
+                    CloseHandle(handle);
+                }
+            }
+            return all;
+        }
+
+        /// <summary>The cycles a thread is charged for a millisecond of running, read from one
+        /// that does nothing else. The most of twenty tries: another thread in between only
+        /// takes from it.</summary>
+        public static double CyclesPerMs()
+        {
+            if (perMs > 0) return perMs;
+            for (int i = 0; i < 20; i++)
+            {
+                ulong from = Own();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.Elapsed.TotalMilliseconds < 20) { }
+                double ms = clock.Elapsed.TotalMilliseconds;
+                perMs = Math.Max(perMs, (Own() - from) / ms);
+            }
+            if (perMs <= 0) throw new InvalidOperationException("Windows gave no cycles for a thread that ran for 400 ms");
+            return perMs;
+        }
+
+        /// <summary>What part of all processors, in percent, `cycles` over `ms` are.</summary>
+        public static double Percent(double cycles, double ms)
+        {
+            return 100 * cycles / CyclesPerMs() / (ms * Environment.ProcessorCount);
+        }
+
+        /// <summary>What part the processes used since `before`, in percent.</summary>
+        public static double Since(Dictionary<int, ulong> before, double ms)
+        {
+            var pids = new int[before.Count];
+            before.Keys.CopyTo(pids, 0);
+            double cycles = 0;
+            foreach (var now in Take(pids)) cycles += now.Value - before[now.Key];
+            return Percent(cycles, ms);
+        }
+
+        /// <summary>Uses `percent` of all processors for `ms`, in bursts as an app's timers do,
+        /// and says what the cycles make of it.</summary>
+        public static double Read(double percent, double ms)
+        {
+            CyclesPerMs();
+            double read = 0;
+            var thread = new System.Threading.Thread(() =>
+            {
+                double share = percent / 100 * Environment.ProcessorCount, ran = 0;
+                ulong from = Own();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.Elapsed.TotalMilliseconds < ms)
+                {
+                    double at = clock.Elapsed.TotalMilliseconds, owed = at * share - ran;
+                    while (clock.Elapsed.TotalMilliseconds - at < owed) { }
+                    ran += clock.Elapsed.TotalMilliseconds - at;
+                    System.Threading.Thread.Sleep(20);
+                }
+                read = Percent(Own() - from, clock.Elapsed.TotalMilliseconds);
+            });
+            thread.Start();
+            thread.Join();
+            return read;
+        }
+
+        /// <summary>Throws unless a load over `limit` percent reads as over it and one under it
+        /// as under it, on this machine, now.</summary>
+        public static string Proof(double limit)
+        {
+            double over = Read(limit * 1.5, 5000), under = Read(limit * 0.5, 5000);
+            string said = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{0:0} cycles a ms; a load of {1:0.0##} % reads {2:0.000} %, one of {3:0.0##} % reads {4:0.000} %",
+                CyclesPerMs(), limit * 1.5, over, limit * 0.5, under);
+            if (over < limit || under >= limit) throw new InvalidOperationException("CPU by cycles can't be judged here: " + said);
+            return said;
+        }
+
+        static ulong Own()
+        {
+            if (!QueryThreadCycleTime(GetCurrentThread(), out ulong cycles)) throw new InvalidOperationException("QueryThreadCycleTime failed");
+            return cycles;
+        }
+    }
 }

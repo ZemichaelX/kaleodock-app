@@ -250,16 +250,15 @@ function Test-Case([string]$Name, [scriptblock]$Do) {
 function Measure-Cpu([int]$RootId, [int]$Seconds, [scriptblock]$While = { Start-Sleep -Milliseconds 250 }) {
     $tree = @(Get-DockProcessTree $RootId)
     $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
-    $spent = { ($pids | ForEach-Object { (Get-Process -Id $_ -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum }
     $threads = [KaleoCi.Wakes]::Take($pids)
-    $before = & $spent
+    $before = [KaleoCi.Cpu]::Take($pids)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) { & $While }
     $ms = $clock.Elapsed.TotalMilliseconds
-    $after = & $spent
+    $percent = [KaleoCi.Cpu]::Since($before, $ms)
     $watch = @([KaleoCi.Wakes]::Since($threads, $pids) | Where-Object Name -eq 'in-the-way')
     return [pscustomobject]@{
-        Percent = [math]::Round(100 * ($after - $before) / ($ms * [Environment]::ProcessorCount), 3)
+        Percent = [math]::Round($percent, 3)
         WatchWakes = [math]::Round((($watch | Measure-Object Wakes -Sum).Sum ?? 0) / ($ms / 1000), 1)
         WatchMegaCycles = [math]::Round((($watch | Measure-Object MegaCycles -Sum).Sum ?? 0) / ($ms / 1000), 2)
     }
@@ -483,6 +482,7 @@ try {
     # Windows tells every such watch about; that one is only reported.
     Reset-Desktop
     Start-Sleep -Seconds 15
+    Write-Host "CPU by cycles: $([KaleoCi.Cpu]::Proof(1))"
     $idle = Measure-Cpu $run.Process.Id $SampleSeconds
     $script:step = 0
     $pointer = Measure-Cpu $run.Process.Id 10 {

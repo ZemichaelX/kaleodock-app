@@ -40,9 +40,11 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
     }
     $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
     $threads0 = [KaleoCi.Wakes]::Take($pids)
+    $cycles0 = [KaleoCi.Cpu]::Take($pids)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $SampleSeconds
     $elapsed = $sw.Elapsed.TotalMilliseconds
+    $cpuPercent = [KaleoCi.Cpu]::Since($cycles0, $elapsed)
     $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
     $perf = @{}
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
@@ -96,7 +98,9 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         PrivateWsMB = [math]::Round(($rows | Measure-Object PrivateWsMB -Sum).Sum, 1)
         WorkingSetMB = [math]::Round(($rows | Measure-Object WorkingSetMB -Sum).Sum, 1)
         CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
-        CpuPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
+        CpuPercent = [math]::Round($cpuPercent, 3)
+        # By Windows' ticks: printed, not judged.
+        TickPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
         WakesPerSecond = [math]::Round(($rows | Measure-Object WakesPerSecond -Sum).Sum, 1)
         MegaCycles = [math]::Round(($rows | Measure-Object MegaCycles -Sum).Sum, 1)
         Busiest = $busiest
@@ -115,6 +119,11 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
     return $result
 }
 
+# Before Kaleo is judged by it: 1.5 % has to read as over the budget of 1 %,
+# and 0.5 % as under it. If not, idle CPU is NOT JUDGED, which is red.
+$cpuProof = $null
+try { $cpuProof = [KaleoCi.Cpu]::Proof(1); Write-Host "CPU by cycles: $cpuProof" } catch { Write-Host "NOT JUDGED idle CPU: $_" }
+$notJudged = @(if (-not $cpuProof) { 'idle CPU: a known load over and under the budget did not read as such' })
 $installTimer = [Diagnostics.Stopwatch]::StartNew()
 $null = Install-Dock $Installer
 $installMs = $installTimer.ElapsedMilliseconds
@@ -368,7 +377,6 @@ try {
     )
     # One that can't be read is red at the end, after everything else has been
     # measured: in run 51821602055 it took hover and the ten minutes with it.
-    $notJudged = @()
     $inUseMemory = @()
     foreach ($case in @(
             @{ Exe = $dock; Label = '21 widgets on the desktop, in use (Control Center open)'; PartsAt = 0 }
@@ -659,7 +667,7 @@ $slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
     $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name -replace '^webview2 ', '') $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.TickPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -667,12 +675,12 @@ $summary = @"
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
-Wakes = context switches of every thread of every process over the same $SampleSeconds s, a second; cycles = the CPU cycles they used. Both are exact, where Windows charges CPU time in 15.6 ms ticks, so a row's Idle CPU % moves in steps of $([math]::Round(1.56 / ($SampleSeconds * [Environment]::ProcessorCount), 3)).
+Wakes = context switches of every thread of every process over the same $SampleSeconds s, a second; cycles = the CPU cycles they used. Both are exact, and Idle CPU % is the cycles as a share of what this machine gives in that time ($($cpuProof ?? 'NOT JUDGED')). By ticks = the same in Windows' 15.6 ms ticks, which can read many times too much or too little; not judged.
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
 Mirrored tray icons: compare "shipped settings" with "without mirrored tray icons" for what the UI Automation client costs.
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | Wakes a second | CPU cycles (millions) | DWM private MB | Shadow drawn in ms | RAM private MB by process |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | By ticks % | Wakes a second | CPU cycles (millions) | DWM private MB | Shadow drawn in ms | RAM private MB by process |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 
 "Profile warmed": by $warmedBy.$(if ($warmUpSkipped) { ' "Installed elevated, first start (no warm-up)" is the first start after an install run as administrator, which does not warm the profile; it is reported, not judged.' })
@@ -775,6 +783,9 @@ $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.j
 $memory | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'memory.json')
 Write-Host $summary
 
+# Every verdict is given before the step ends, so one red hides no other.
+$reds = @()
+
 # Every hover must reach a frame; the numbers above are written first so a
 # miss still leaves them to read.
 # The first hover after a long idle (the dock at its Low memory target):
@@ -782,33 +793,46 @@ Write-Host $summary
 $slowFromIdle = @($hover | Where-Object { $_.IdleSeconds -ge 15 -and $_.Bench -notmatch 'memory-normal' -and $_.Label -match 'shipped' } |
     Where-Object { $_.MaxMs -gt 100 -or $_.StallsMs.Count -gt 0 -or $_.Missed -gt 0 } |
     ForEach-Object { "$($_.Label): max $($_.MaxMs) ms, stalls $($_.StallsMs -join ', ') ms, no frame $($_.Missed)" })
-if ($slowFromIdle.Count) { throw "the first hover after idle was slow or stalled: $($slowFromIdle -join '; ')" }
+if ($slowFromIdle.Count) { $reds += "the first hover after idle was slow or stalled: $($slowFromIdle -join '; ')" }
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
-if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
+if ($missedCases.Count) { $reds += "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
+# What the widgets cost, with the machine's own measure beside it: the old
+# build is the same file on every runner. On 25 Dec 2026, on an EPYC 7763,
+# the widgets took 1,480.6 million cycles and it about 210, 7.0 times.
+$oldCycles = @($ab | Where-Object Build -eq $BaselineName | ForEach-Object MegaCycles | Sort-Object)
+$old = if ($oldCycles.Count) { $oldCycles[[int][math]::Floor(($oldCycles.Count - 1) / 2)] } else { $null }
+foreach ($row in $widgetRows) {
+    Write-Host "KALEO_IDLE $($row.Label) | $("$cpu".Trim()) | $(if ($cpuProof) { "$([math]::Round([KaleoCi.Cpu]::CyclesPerMs() / 1e6, 3)) GHz" } else { 'rate NOT JUDGED' }) | $($row.MegaCycles) million cycles over $SampleSeconds s, $($row.CpuPercent) % ($($row.TickPercent) % by ticks) | $(if ($old) { "$BaselineName $old million ($($oldCycles -join ', ')), $([math]::Round($row.MegaCycles / $old, 2)) times" } else { "no $BaselineName in this run" })"
+}
 # The widget rows, after the tables are written.
 foreach ($row in $widgetRows) {
-    if ($row.PrivateWsMB -ge $MemoryBudgetMB) { throw "$($row.Label): $($row.PrivateWsMB) MB, over the $MemoryBudgetMB MB budget" }
-    if ($row.CpuPercent -ge 1) { throw "$($row.Label): $($row.CpuPercent)% idle CPU, over 1%" }
+    if ($row.PrivateWsMB -ge $MemoryBudgetMB) { $reds += "$($row.Label): $($row.PrivateWsMB) MB, over the $MemoryBudgetMB MB budget" }
+    if ($cpuProof -and $row.CpuPercent -ge 1) { $reds += "$($row.Label): $($row.CpuPercent)% idle CPU, over 1%" }
 }
-if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the page was never told that it can't be seen" }
+if (-not $widgetRows[1].WidgetsRested) { $reds += "$($widgetRows[1].Label): the page was never told that it can't be seen" }
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
-if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
+if ($over.Count) { $reds += "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
 # A regression: kept at Normal, more than the baseline allows at 45 s in
 # memory or after use in commit, from 75 to 105 s.
 $baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
 Write-Host "Kept at Normal, used: $($normal[-1].PrivateWsMB) MB of memory (written down, not judged: Windows takes pages back at its own moment)"
 $steady = @($memoryRow | Where-Object { $_.AtSeconds -ge 74 -and $_.AtSeconds -le 106 })
-if ($steady.Count -lt 5) { throw "Kept at Normal, commit after use: $($steady.Count) readings from 75 to 105 s, so nothing to judge (KALEO_MEMORY_ROW says how far the row got)" }
+if ($steady.Count -lt 5) { $notJudged += "Kept at Normal, commit after use: $($steady.Count) readings from 75 to 105 s, so nothing to judge (KALEO_MEMORY_ROW says how far the row got)" }
 $grew = @(foreach ($check in @(
             @{ What = 'memory at 45 s'; MB = $normal[0].PrivateWsMB; Usual = $baseline.normalStartMB }
             @{ What = 'commit after use'; MB = Get-Median ([double[]]@($steady | ForEach-Object { $_.CommitMB })); Usual = $baseline.normalUsedCommitMB }
         )) {
-        if (-not $check.MB -or -not $check.Usual) { throw "Kept at Normal, $($check.What): no reading or no baseline, so nothing to judge" }
+        if (-not $check.MB -or -not $check.Usual) { $notJudged += "Kept at Normal, $($check.What): no reading or no baseline, so nothing to judge"; continue }
         $most = $check.Usual + $baseline.toleranceMB
         Write-Host "Kept at Normal, $($check.What): $($check.MB) MB (baseline $($check.Usual) MB, allowed up to $most MB)"
         if ($check.MB -gt $most) { "$($check.What) $($check.MB) MB, over the baseline $($check.Usual) MB + $($baseline.toleranceMB) MB" }
     })
 if ($grew.Count) {
-    throw "Memory kept at Normal grew: $($grew -join '; ') (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
+    $reds += "Memory kept at Normal grew: $($grew -join '; ') (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
 }
-if ($notJudged.Count) { throw "NOT JUDGED, $($notJudged.Count): $($notJudged -join '; ')" }
+foreach ($red in $reds) { Write-Host "::error::$red" }
+foreach ($open in $notJudged) { Write-Host "::error::NOT JUDGED: $open" }
+if ($reds.Count + $notJudged.Count) {
+    throw "$($reds.Count) red$(if ($reds.Count) { ": $($reds -join '; ')" }), $($notJudged.Count) NOT JUDGED$(if ($notJudged.Count) { ": $($notJudged -join '; ')" })"
+}
+Write-Host 'Every verdict of this step is green: first hover, widgets, memory, idle CPU.'
