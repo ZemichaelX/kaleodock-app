@@ -1262,6 +1262,138 @@ try {
     }
     } catch { Stop-Part $_ }
 
+    # The dock's list of widgets without room (KD-639, found by the owner):
+    # Claude Code's sign was black, and a row whose tile does nothing had a
+    # button's look. In L the last ones have no room. Stopwatch is there as
+    # the row that does light up: without it "no light" would prove nothing.
+    function Get-ListRow([string]$Name) {
+        $script:listName = $Name; $script:listAt = $null
+        Wait-Until -TimeoutMs 3000 -What "the row $Name at rest in the list" -Condition {
+            $before = $script:listAt
+            $row = Get-MenuRows | Where-Object { $_.Current.Name -match "^$($script:listName)(,|$)" } | Select-Object -First 1
+            $script:listAt = if ($row) { $row.Current.BoundingRectangle }
+            $menu = Get-WindowRect (Get-MenuWindow)
+            $null -ne $before -and $null -ne $script:listAt -and -not $script:listAt.IsEmpty -and $before -eq $script:listAt -and
+                $script:listAt.Top -ge $menu.Top - 1 -and $script:listAt.Bottom -le $menu.Bottom + 1
+        } | Out-Null
+        return $script:listAt
+    }
+    function Move-ToRow($Row) { Move-Pointer ([int]($Row.X + $Row.Width / 2)) ([int]($Row.Y + $Row.Height / 2)); Start-Sleep -Milliseconds 500 }
+    # The middle colour of the row's bare ground, left of its sign.
+    function Get-RowGround($Row) {
+        $scale = $Row.Height / 32
+        $picture = Get-ScreenBitmap ([int]($Row.X + 5 * $scale)) ([int]($Row.Y + 10 * $scale)) ([int](4 * $scale)) ([int](12 * $scale))
+        try {
+            $all = foreach ($x in 0..($picture.Width - 1)) { foreach ($y in 0..($picture.Height - 1)) { $picture.GetPixel($x, $y) } }
+            return @('R', 'G', 'B' | ForEach-Object { $part = $_; ($all | Measure-Object -Property $part -Average).Average })
+        } finally { $picture.Dispose() }
+    }
+    # How much brighter or darker it gets with the pointer on it.
+    function Get-RowLight([string]$Name) {
+        Move-Pointer 4 200; Start-Sleep -Milliseconds 500
+        $row = Get-ListRow $Name
+        $off = Get-RowGround $row
+        Move-ToRow $row
+        $on = Get-RowGround $row
+        return [math]::Round((0..2 | ForEach-Object { [math]::Abs($on[$_] - $off[$_]) } | Measure-Object -Maximum).Maximum, 1)
+    }
+    function Open-List {
+        if (Test-MenuShown) { Send-Keys $Esc; Start-Sleep -Milliseconds 600 }
+        $since = Get-LogLength
+        Click-At (Get-Centre (Wait-Part $DockTitle $Kinds::Button '^More widgets, \d+' 10000))
+        [void](Wait-Menu $since)
+        Start-Sleep -Milliseconds 400
+    }
+    foreach ($tone in 'dark', 'light') {
+        $kept = $null
+        try {
+        Assert-Asked "Widgets without room, $tone"
+        Stop-Camera
+        if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
+        $script:run = $null
+        # Alone, this part comes before the dock has ever run: its first start writes the file.
+        if (-not (Test-Path $settingsFile)) { Start-Edited; Stop-Dock $dock $script:run.Process; $script:run = $null }
+        $kept = Get-Content $settingsFile -Raw
+        Set-Look $tone
+        $env:KALEO_BLUR = 'off'
+        Set-Settings {
+            param($s)
+            $id = 900
+            $items = @('cpu', 'memory', 'weekNumber', 'diskSpace', 'date', 'analogClock', 'quickNote', 'stickyNote', 'volume', 'stopwatch', 'claudeCode', 'networkSpeed', 'uptime' | ForEach-Object { $id++; [pscustomobject]@{ id = $id; kind = $_; size = 'S'; x = -1; y = -1 } })
+            $s | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = $items; dock = @($items.id); waiting = @($items.id) }) -Force
+            $s.dock | Add-Member -NotePropertyName size -NotePropertyValue 'l' -Force
+        }
+        Start-Part "Widgets without room, $tone"
+        Open-List
+        Write-Host "  the list: $($script:menuItems -join ' | ')"
+        foreach ($name in 'Stopwatch', 'Claude Code usage', 'Network speed', 'Uptime') {
+            if (-not @($script:menuItems | Where-Object { $_ -match "^$name(,|$)" }).Count) { throw "$name has room in the dock, so it isn't in the list" }
+        }
+        $sign = Get-ListRow 'Claude Code usage'
+        Move-Pointer 4 200; Start-Sleep -Milliseconds 500
+        Save-Picture "9-list-$tone"
+
+        # Its sign: 16 px, 12 px from the row's left. The mark fills about half of that.
+        $scale = $sign.Height / 32
+        $side = [int](16 * $scale)
+        $picture = Get-ScreenBitmap ([int]($sign.X + 12 * $scale)) ([int]($sign.Y + 8 * $scale)) $side $side
+        try {
+            $all = foreach ($x in 0..($side - 1)) { foreach ($y in 0..($side - 1)) { $picture.GetPixel($x, $y) } }
+            $own = @($all | Where-Object { [math]::Abs($_.R - 217) -le 30 -and [math]::Abs($_.G - 119) -le 30 -and [math]::Abs($_.B - 87) -le 30 }).Count
+            $black = @($all | Where-Object { $_.R -le 12 -and $_.G -le 12 -and $_.B -le 12 }).Count
+            $share = [math]::Round(100 * $own / $all.Count); $dark = [math]::Round(100 * $black / $all.Count)
+            Write-Host "LIST ${tone}: Claude Code's sign is $share % in its own orange, $dark % black, the ground beside it $((Get-RowGround $sign | ForEach-Object { [math]::Round($_) }) -join ',')"
+            Assert ($share -ge 20 -and $dark -lt 10) "Claude Code's sign has its own colour in the list, $tone ($share % of it, $dark % black)"
+        } finally { $picture.Dispose() }
+
+        $lit = Get-RowLight 'Stopwatch'
+        $still = Get-RowLight 'Uptime'
+        Save-Picture "9-list-on-uptime-$tone"
+        Write-Host "LIST ${tone}: with the pointer on it Stopwatch's row changes by $lit of 255, Uptime's by $still"
+        if ($lit -lt 2) { Write-NotJudged "no light on Uptime's row, ${tone}: Stopwatch's shows none either ($lit)" }
+        else { Assert ($still -lt 1) "Uptime's row, which opens nothing, doesn't light up under the pointer, $tone ($still)" }
+
+        $since = Get-LogLength
+        $row = Get-ListRow 'Uptime'
+        Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
+        Start-Sleep -Milliseconds 1000
+        $stays = (Test-MenuShown) -and @(Get-MenuRows | Where-Object { $_.Current.Name -match '^Claude Code usage' }).Count -eq 1
+        Assert $stays "a click on Uptime's row leaves the list open, $tone"
+        Assert ((Read-LogSince $since) -notmatch 'menus: opened|panels: shown') "and opens nothing, $tone"
+
+        if (-not $stays) { Open-List }
+        $row = Get-ListRow 'Uptime'
+        Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2)) $true
+        $menu = try { Wait-Until -TimeoutMs 4000 -What "Uptime's own menu" -Condition { (Test-MenuShown) -and @(Get-MenuRows | Where-Object { $_.Current.Name -eq 'Unpin from dock' }).Count -eq 1 } | Out-Null; $true } catch { $false }
+        Assert $menu "a right-click on it opens its own menu, $tone"
+        if ($menu) { Save-Picture "9-list-own-menu-$tone" }
+        Send-Keys $Esc; Start-Sleep -Milliseconds 600
+
+        $wifi = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { "$($_.PhysicalMediaType)" -match '802\.11' }).Count
+        if (-not $wifi) { Write-NotJudged "a click on Network speed, ${tone}: this machine has no Wi-Fi, only the owner's PC can show it" }
+        else {
+            Open-List
+            $row = Get-ListRow 'Network speed'
+            $script:frontWas = [KaleoCi.Native]::GetForegroundWindow()
+            $script:ours = @((Get-MenuWindow), (Get-Window $DockTitle), [IntPtr]::Zero, $script:frontWas)
+            Send-Click ([int]($row.X + $row.Width / 2)) ([int]($row.Y + $row.Height / 2))
+            $came = try { Wait-Until -TimeoutMs 4000 -What "Windows' networks" -Condition { [KaleoCi.Native]::GetForegroundWindow() -notin $script:ours } | Out-Null; $true } catch { $false }
+            Write-Host "  front | now $([KaleoCi.Front]::Now())"
+            Assert $came "a click on Network speed opens Windows' networks, $tone"
+            Save-Picture "9-list-network-$tone"
+            Send-Keys $Esc
+        }
+        } catch { Stop-Part $_ } finally {
+            if ($kept) {
+                if (Test-MenuShown) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+                if ($script:run -and -not $script:run.Process.HasExited) { Stop-Dock $dock $script:run.Process }
+                $script:run = $null
+                Set-Content -Path $settingsFile -Value $kept -Encoding utf8NoBOM -NoNewline
+                Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
     # The orchestrator's eight pictures, Dark and Light. The sixth is on the
     # left edge, the last is every other edge and size. Each is on its own.
     function Shoot([string]$What, [scriptblock]$Body) {

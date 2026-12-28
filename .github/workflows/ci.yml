@@ -52,7 +52,7 @@ on:
         type: string
         default: ""
       installs_times:
-        description: "With installs, here: which parts of Edit dock's check: all, keeps, screen-reader, or keeps+screen-reader"
+        description: "With installs, here: which parts of Edit dock's check: all, or keeps, screen-reader and list, joined by a +"
         type: string
         default: "all"
       without_webview2:
@@ -2336,7 +2336,7 @@ jobs:
           PARTS: ${{ inputs.installs_times }}
         run: |
           Write-Host "The installer of run $env:FROM_RUN, parts: $env:PARTS"
-          $names = @{ 'keeps' = 'taken out of the dock keeps'; 'screen-reader' = 'Pressed by a screen reader' }
+          $names = @{ 'keeps' = 'taken out of the dock keeps'; 'screen-reader' = 'Pressed by a screen reader'; 'list' = 'Widgets without room' }
           $only = if ($env:PARTS -in '', 'all') { '' } else {
               ($env:PARTS -split '\+' | ForEach-Object { if (-not $names.ContainsKey($_)) { throw "no part '$_'" }; $names[$_] }) -join '|'
           }
