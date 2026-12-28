@@ -224,6 +224,8 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 57 | Weather, Next event, GitHub and Netlify with a real account | They connect and show the right thing. Signed out, they say how to connect | B | Owner's PC, by the owner | Lane 3 |
 | 58 | A mobile network, on a laptop with a SIM. Then a VPN over Wi-Fi and over a cable | The Control Center and the Network widget name the same network. The mobile one is "Cellular", never Ethernet or a cable. With a VPN on they name the Wi-Fi or the cable under it (**KD-352**) | A, with #392 | After launch | Lane 2 |
 | 59 | A film of numbers that change: Stopwatch, CPU, Now playing | The text beside them doesn't jump | A | Owner's PC | Lane 2 |
+| 134 | On Wi-Fi, one click on Network speed, in the dock and in the +2 list | Windows' own list of networks opens, as from the Wi-Fi tile (**KD-639**) | 2dfe9dae | The owner's PC | Lane 2 |
+| 135 | The Claude Code tile on a PC where Claude Code was used, but not in the last hours | It says "No recent use", not a bare 0 (**KD-641**) | 2dfe9dae | The owner's PC | Lane 2 |
 
 ## 7. Settings
 
