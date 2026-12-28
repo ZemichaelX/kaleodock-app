@@ -3747,3 +3747,7 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 **09:16: KD-639's check is written** (lane-2/list-check 10bc0ca0161d45c3b2b92719854e2b3902d3acfb, run only, never on Windows yet); one run on 2a0f534a's installer asked of the Lead, red first: expected red in both tones are the sign's colour, Uptime's light, and the click on Uptime. If the sign or the light is green there, the check is wrong.
 
 **09:20: the core chat's word of 09:23.** KD-640: the crossfade only, on every opening; no remembered list, the rule in docs/notifications.md stands. KD-639's check runs red first on 2a0f534a (52238038007). A wish of the owner for the first update is on the list (Island, Step aside); no work on it now.
+
+**09:40: the last build's installer is out, and KD-639's check is red where it has to be.**
+- 463830832, run 52232130322: Checks green; installer artifact 18028255833, 20,031,663 bytes, sha256 c382b6505ebba9cfc586f6af2b0b293dc7c774a7eb984756966ad1e7d1fcab5f. Running: both taskbar safety jobs, then Full screen; start check 52240430577; Windows 10's shell 52240692417; room check 52240952684.
+- KD-639 on 2a0f534a (52238038007, pictures opened): red in Dark and in Light in all three points, the sign black (0 percent of its own colour), Uptime lit under the pointer, the list closed by a click on it. Its own menu by right-click comes. Network speed's click NOT JUDGED, the machine has no Wi-Fi. The check holds for the closing build.
