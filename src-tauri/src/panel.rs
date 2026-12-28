@@ -49,7 +49,7 @@ use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::edit;
 use kaleo_core::flyout::{
     PanelFrame, Unseen, across, around, early_click, early_click_stands, glide, place, room,
-    start_aligned,
+    start_aligned, stays_open,
 };
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -753,15 +753,17 @@ unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u3
             .filter(|open| open.stage == PanelStage::Show)
             .map(|open| open.tile)
         {
+            let front = popup::front();
+            let dock = crate::dock::hwnd().filter(|_| tile == Opener::Edit);
+            if stays_open(front, popup::top_of, &panels.hwnd, dock.as_ref()) {
+                return;
+            }
             if tile == Opener::Edit {
-                // SAFETY: no arguments; it only reads which window is in
-                // front.
-                let front =
-                    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-                if front == panels.hwnd || crate::dock::hwnd() == Some(front) {
-                    return;
-                }
-                info!("panels: Edit dock closed, another app came forward");
+                let front = popup::kind_for_the_log(front);
+                info!(
+                    front,
+                    "panels: Edit dock closed, it is not in front any more"
+                );
                 panels.close_quietly();
                 return;
             }

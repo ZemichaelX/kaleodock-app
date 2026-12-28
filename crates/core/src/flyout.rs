@@ -292,6 +292,23 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
+/// Whether what is open in `window` stays, with `front` in front: that is
+/// `window` itself, or `also` (the dock, for Edit dock's panel). `top` gives
+/// the top-level window that a window lies in. A program that reads the
+/// screen and presses or focuses something in the page brings the page's own
+/// child window to the front for a few milliseconds, and Windows says then
+/// that ours isn't the active one any more (KD-628).
+#[must_use]
+pub fn stays_open<W: PartialEq>(
+    front: W,
+    top: impl FnOnce(W) -> W,
+    window: &W,
+    also: Option<&W>,
+) -> bool {
+    let front = top(front);
+    front == *window || Some(&front) == also
+}
+
 /// What a panel that is drawn but still hidden waits for: the screen behind
 /// it is read while its page draws it in a guessed look, and it shows once
 /// both are done and the page has drawn it in the look that was read
@@ -898,5 +915,31 @@ mod tests {
             EARLY_CLICK_KEPT + Duration::from_millis(1),
             true
         ));
+    }
+
+    /// KD-628: Edit dock closed for "another app" when a screen reader had
+    /// pressed something in it. Another app still closes what is open, and
+    /// so does any other window of our own.
+    #[test]
+    fn what_is_open_stays_while_its_own_page_is_in_front() {
+        const POPUPS: u32 = 1;
+        const DOCK: u32 = 2;
+        const SETTINGS: u32 = 3;
+        const NOTEPAD: u32 = 4;
+        // A page's own window lies in the window that shows it.
+        let top = |window: u32| window % 10;
+        let edit = |front| stays_open(front, top, &POPUPS, Some(&DOCK));
+        let other = |front| stays_open(front, top, &POPUPS, None);
+        for page in [POPUPS, 11] {
+            assert!(edit(page) && other(page), "{page}: its own");
+        }
+        // The dock is what Edit dock edits. It closes every other panel, and
+        // a menu.
+        for dock in [DOCK, 22] {
+            assert!(edit(dock) && !other(dock), "{dock}: the dock");
+        }
+        for elsewhere in [SETTINGS, 33, NOTEPAD, 44, 0] {
+            assert!(!edit(elsewhere) && !other(elsewhere), "{elsewhere}");
+        }
     }
 }

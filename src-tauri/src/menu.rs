@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::autohide::{Coming, OnTheWay};
-use kaleo_core::flyout::place;
+use kaleo_core::flyout::{place, stays_open};
 use kaleo_core::menu::{
     APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk,
     room_dip,
@@ -570,6 +570,9 @@ pub fn on_deactivate(hwnd: HWND) {
 
 unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
+    if stays_open(popup::front(), popup::top_of, &hwnd, None) {
+        return;
+    }
     with_menus(|menus| {
         if menus.open.as_ref().is_some_and(|open| open.revealed) {
             debug!("menus: lost the keyboard");
