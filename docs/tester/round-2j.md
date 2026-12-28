@@ -3743,3 +3743,5 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - Network speed opens Windows' list of networks; on a PC without Wi-Fi it has no press.
 - What it could make worse: Network speed in the dock takes a click now, also one by mistake, and asks for the radios as the Wi-Fi tile does.
 - The pictures on Windows: about 15 lines in edit-dock.ps1, being written; red first on 2a0f534a's installer. Opening Windows' list of networks will be NOT JUDGED on a machine without Wi-Fi: the owner's PC.
+
+**09:16: KD-639's check is written** (lane-2/list-check 10bc0ca0161d45c3b2b92719854e2b3902d3acfb, run only, never on Windows yet); one run on 2a0f534a's installer asked of the Lead, red first: expected red in both tones are the sign's colour, Uptime's light, and the click on Uptime. If the sign or the light is green there, the check is wrong.
