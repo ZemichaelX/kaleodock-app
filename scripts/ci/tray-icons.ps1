@@ -849,6 +849,10 @@ foreach ($case in @(
             $log = Read-LogSince $since
             Assert ($log -match 'the click from before they were ready opens it') 'the kept click opened the Control Center'
             Assert ($log -notmatch 'did not draw the panel in time') 'the panel was drawn before it showed'
+            # Its shape is there a moment before Windows draws it: without the
+            # wait the picture showed the bare desktop (jobs 159432629727 and
+            # 161441437846).
+            Start-Sleep -Milliseconds 400
             $shot = Get-WindowRect (Get-PanelHwnd)
             Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-control-center'
         }
