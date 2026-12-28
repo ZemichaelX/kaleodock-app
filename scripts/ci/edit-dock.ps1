@@ -38,6 +38,7 @@ $DockTitle = 'Kaleo Dock'
 $OpenMs = 200    # from the press to the panel on screen, as for every panel
 $HoleMs = 250    # a longer time between two frames wasn't seen
 $MemoryMB = 10   # over what it was before the panel was first opened
+$RoundsMB = 5    # what kaleo-dock.exe itself may commit more after two further rounds
 
 New-Item -ItemType Directory -Force -Path $OutDir, (Join-Path $OutDir 'film') | Out-Null
 $settingsFile = Join-Path $script:DataDir 'settings.json'
@@ -381,6 +382,53 @@ function Close-Edit {
     }
 }
 
+# --- its memory, round after round
+
+# Edits the dock a second and a third time in the same start, each time the
+# same and each time back to $Left, and reads the memory a minute after
+# Done. What the panel needs once may stay (the icons of every app); what is
+# added by every round is a leak (KD-603). Judged by what kaleo-dock.exe has
+# committed for itself: the private working set also falls when Windows
+# trims it, which would hide a leak.
+function Test-MemoryRounds([int]$RootId, $First, [string]$Left) {
+    Write-Host '== Its memory after a second and a third round'
+    $app = $script:more | Where-Object { $_ -notin @(Get-Pinned) } | Select-Object -First 1
+    if (-not $app -or @(Get-Docked) -contains 'memory') { Write-NotJudged 'memory, round after round: no app and no widget left to put in'; return }
+    $own = { param($sample) ($sample.Breakdown | Where-Object Role -eq 'kaleo-dock' | Select-Object -First 1).CommitMB }
+    $samples = @($First)
+    foreach ($round in 2, 3) {
+        try {
+            Open-Edit "round $round"
+            Start-Sleep -Milliseconds 1200
+            Click-At (Get-Tile $app 'not in the dock')
+            Wait-Until -TimeoutMs 4000 -What "$app in the dock" -Condition { @(Get-Pinned) -contains $app } | Out-Null
+            Show-Shelf 'Widgets'
+            $from = Get-Tile 'Memory' 'not in the dock'
+            $slots = @(Get-Slots 'Widgets')
+            Move-ByHand $from ([pscustomobject]@{ X = [int]($slots[0].X - $slots[0].Width / 4); Y = $slots[0].Y })
+            Wait-Until -TimeoutMs 4000 -What 'Memory in the dock' -Condition { @(Get-Docked) -contains 'memory' } | Out-Null
+            foreach ($name in 'Memory', $app) {
+                Start-Sleep -Milliseconds 800
+                Click-At (Get-Centre (Wait-Part $DockTitle $Kinds::Button "^Take $([regex]::Escape($name)) out of the dock$"))
+            }
+            Wait-Until -TimeoutMs 4000 -What 'the dock as it was' -Condition { (Get-Saved) -eq $Left } | Out-Null
+            Click-Panel 'Done'
+            Wait-Until -TimeoutMs 4000 -What 'the panel away' -Condition { -not (Test-PanelOpen) } | Out-Null
+        } catch {
+            Write-NotJudged "memory, round after round: round ${round}: $($_.Exception.Message)"
+            Close-Edit
+            return
+        }
+        Start-Sleep -Seconds 60
+        $samples += Get-MemorySample "60 s after Done, round $round" $RootId 60
+    }
+    $mine = @($samples | ForEach-Object { & $own $_ })
+    Write-Host "MEMORY ROUNDS kaleo-dock.exe has committed $($mine -join ', then ') MB; all processes in Task Manager $(@($samples | ForEach-Object PrivateWsMB) -join ', then ') MB"
+    if (@($mine | Where-Object { $_ -gt 0 }).Count -ne 3) { Write-NotJudged 'memory, round after round: Windows gave no reading'; return }
+    $grown = [math]::Round($mine[2] - $mine[0], 1)
+    Assert ($grown -le $RoundsMB) "two more rounds of editing leave its memory where it was ($grown MB more, at most $RoundsMB)"
+}
+
 # --- the run
 
 try { $dock = Find-InstalledDock } catch { $dock = $null }
@@ -550,6 +598,8 @@ try {
     if ($before.PrivateWsMB -le 0 -or $after.PrivateWsMB -le 0) { Write-NotJudged 'memory: Windows gave no reading' }
     else { Assert ($grown -le $MemoryMB) "a minute after Done its memory is back ($grown MB over what it was, at most $MemoryMB)" }
     Assert ($after.Processes -le $before.Processes) "no process more than before ($($before.Processes), then $($after.Processes))"
+
+    Test-MemoryRounds $run.Process.Id $after $left
 
     Stop-Dock $dock $run.Process
     $run = Start-Dock $dock
