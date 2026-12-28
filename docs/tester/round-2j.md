@@ -3602,3 +3602,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Prism's names there: 'File Explorer' 4.2, 'Notepad' 4.4. To be looked at on the last build.
 - Clear and Frost: middle 4.3, named exception (KD-582). Solid 9.4 and more.
 - The small hovered Island in Stream and Night: the time left 4.4 and 4.3, named exception. That gap in the table is closed.
+
+**05:47: Edit dock on 1b5a19dc (161453374362, script 191f6e0e): every part ran and is read, 24 pictures opened (bottom, top, left and right edge, S, M and L, Solid, Light and Dark).** Nothing wrong in the pictures. Reds, all with a number:
+- KD-623, two lines: the app grabbed by its middle doesn't move. The red half; the last build has the mend.
+- KD-565: one opening of 25 took 253 ms at a limit of 250, others 129 to 246, first ones after a start 178 to 278.
+- KD-489: the menu on Start by keyboard is gone after 25 ms.
+- KD-625: memory 47.0 MB before, 57.3 a minute after Done, 10.3 more at a limit of 10. Third reading: 22, 5.2, 10.3.
+- KD-628: **cause shown.** 0.3 s after opening, Kaleo's own page window (Chrome Legacy Window) was in front for 2 ms and the app closed the panel for "another app". It comes to the front in all six rounds in which the test asks through UI Automation and in none of the six left alone. So a buyer with Narrator can meet it; with a mouse alone it hasn't been seen. Twelve rounds of taking the last widget out: the panel stayed twelve times. The draft cc574da4 doesn't mend this. First update.
+- NOT JUDGED: an app takes the whole screen, 6 blank frames, the camera's (line 90).
