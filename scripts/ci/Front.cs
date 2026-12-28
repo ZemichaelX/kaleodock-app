@@ -20,6 +20,7 @@ namespace KaleoCi
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint which);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
         [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint from, uint to, IntPtr module, Told told, uint process, uint thread, uint flags);
         [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
@@ -50,7 +51,10 @@ namespace KaleoCi
             GetWindowThreadProcessId(hwnd, out process);
             string whose = "?";
             try { using (var of = Process.GetProcessById((int)process)) whose = of.ProcessName; } catch (Exception) { }
-            return "'" + title + "', class " + name + ", " + whose + " (" + process + ")";
+            // A page's own window lies in the one that shows it: that one is what counts.
+            IntPtr root = GetAncestor(hwnd, 2); // GA_ROOT
+            string within = root == hwnd || root == IntPtr.Zero ? "" : ", in " + Say(root);
+            return "'" + title + "', class " + name + ", " + whose + " (" + process + ")" + within;
         }
 
         public static string Now() { return Say(GetForegroundWindow()); }
