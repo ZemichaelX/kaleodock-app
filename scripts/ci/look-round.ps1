@@ -101,7 +101,7 @@ param(
     [switch]$RestTexts,
     # The panels, menus, previews, Alt+Tab, a toast, the tooltip and the dock on
     # the sides in this glass.
-    [ValidateSet('', 'frost', 'prism', 'solid', 'mild')][string]$Glass = '',
+    [ValidateSet('', 'frost', 'prism', 'solid', 'mild', 'tips')][string]$Glass = '',
     # KD-548: the picked blue in Settings and Alt+Tab in every Scene, and
     # Settings' Wallpapers page of the installed app.
     [switch]$SceneBlue,
@@ -7692,6 +7692,177 @@ function Test-SettingsAgain($Settings, $Gone) {
         } catch { Write-NotJudged "${name}, opened again: $_"; & $Settings.Shut }
     }
 }
+# A tooltip tells Windows of no text, so its lines are cut out by where its page
+# puts them (Flyout.css, measured in the page at 125 %): letters from 2 px under
+# their line's top to 1 px over its foot. No taller: Prism's glow lies right under
+# them and was taken for a part of them (3.4 for a word at 5.2, run 52203037175).
+# `$Kind`: 'name' alone in the middle, 'count' after a name, 'note' two lines.
+# `$Wide`, `$Second`: how wide its texts are, in CSS px.
+function Get-TipFaces([string]$Kind, [string]$Name, [double]$Wide, [string]$Then = '', [double]$Second = 0) {
+    $r = Get-WindowRect (Get-FlyoutHwnd)
+    $high = ($r.Bottom - $r.Top) / $script:scale
+    $due = if ($Kind -eq 'note') { 48 } else { 32 }
+    if ([Math]::Abs($high - $due) -gt 1.5) { throw "the tooltip is $([Math]::Round($high, 1)) high, not $due" }
+    $whole = ($r.Right - $r.Left) / $script:scale
+    $cut = {
+        param($Text, $From, $Width, $Top, $Foot)
+        [pscustomobject]@{
+            Name = $Text; Kind = 'Text'
+            Left = $r.Left + [int][Math]::Floor($From * $script:scale) - 2; Right = $r.Left + [int][Math]::Ceiling(($From + $Width) * $script:scale) + 2
+            Top = $r.Top + [int]($Top * $script:scale); Bottom = $r.Top + [int]($Foot * $script:scale)
+        }
+    }
+    if ($Kind -eq 'note') {
+        & $cut $Name 13 $Wide 10.1 22.1
+        & $cut $Then 13 $Second 28 39.2
+        return
+    }
+    $all = if ($Kind -eq 'count') { $Wide + 6 + $Second } else { $Wide }
+    # The room left and right of them is 13 each: with any other their widths
+    # here are not the page's, and the glow at the right end would be cut in.
+    if ($Kind -eq 'count' -and [Math]::Abs($whole - $all - 26) -gt 3) { throw "the tooltip is $([Math]::Round($whole, 1)) wide, not $($all + 26)" }
+    $from = ($whole - $all) / 2
+    & $cut $Name $from $Wide 10.1 22.1
+    if ($Kind -eq 'count') { & $cut $Then ($from + $Wide + 6) $Second 10.1 22.1 }
+}
+# KD-626: the second line of a two-line tooltip and the count beside a name, in
+# Prism 4.0 to 4.2 and 4.5 by a drawing. No sound and no battery here, so an app's
+# own icon has the two lines. A tooltip's letters lie on the same part of a pixel
+# wherever it comes up: four different second lines in place of four places. And
+# the closed Island with nothing but the song, in the Scenes that put Do not
+# disturb beside it.
+function Test-LowTips {
+    $log = Join-Path $desk 'two-lines.log'
+    $app = 'Fieldnote sync'
+    $notes = @(@('Online', 33), @('Signed in', 47.5), @('2 hr 10 min left', 76.5), @('Everything is up to date', 120))
+    $counts = @(@('Notepad', 46.5, '2 windows', 57.5), @('File Explorer', 67.3, '3 windows', 57.5))
+    $helper = $null
+    $put = @{}
+    $cells = 0; $of = 0
+    try {
+        Remove-Item "$log*" -ErrorAction SilentlyContinue
+        $helper = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -STA -File `"$(Join-Path $PSScriptRoot 'tray-test-app.ps1')`" -Log `"$log`" -Tip `"$app`""
+        Wait-Until -TimeoutMs 30000 -What 'the icon with two lines' -Condition { (Test-Path $log) -and (@(Get-Content $log) -contains 'ready') } | Out-Null
+        # Shown in Windows as its Settings do it, and put back at the end.
+        $of_it = { @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).InitialTooltip -eq $app }) }
+        Wait-Until -TimeoutMs 15000 -What "Windows' record of the icon" -Condition { (& $of_it).Count -gt 0 } | Out-Null
+        foreach ($record in (& $of_it)) {
+            $put[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+        foreach ($style in 'prism', 'clear', 'frost') {
+            $script:state = "low-tips-$style-dark"
+            $scenes = if ($style -eq 'prism') { 'desktop', 'stream' } else { , 'desktop' }
+            $of += $scenes.Count * 2 * ($notes.Count + $counts.Count)
+            Write-Host "::group::$script:state"
+            try {
+                Set-StartSettings 'dark' $style
+                Edit-Settings { param($settings) $settings.dock.hide = 'never' }
+                [KaleoCi.Walls]::Set($script:own['light'], 4)
+                foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+                Switch-DeskIcons $false
+                Start-LookDock
+                Start-Sleep -Seconds 6
+                foreach ($scene in $scenes) {
+                    if ($scene -ne 'desktop') { Switch-Scene $scene }
+                    foreach ($ground in 'light-wallpaper', 'light-window') {
+                        [KaleoCi.Walls]::Set($script:own[$(if ($ground -eq 'light-window') { 'dark' } else { 'light' })], 4)
+                        if ($ground -eq 'light-window') { Open-Plain $Pages[0].Colour }
+                        Send-PointerAside
+                        Start-Sleep -Seconds 4
+                        foreach ($note in $notes) {
+                            $its = "$script:state-$scene-$ground-note-$(($note[0] -replace '\W+', '-').ToLower())"
+                            try {
+                                Set-Content -Path "$log.rename" -Value "$app`n$($note[0])" -NoNewline
+                                $pattern = "^$app[\s,]+$([regex]::Escape($note[0]))"
+                                Wait-Until -TimeoutMs 15000 -What "the icon named '$($note[0])' in the dock" -Condition { try { [bool](Get-DockPoint $pattern) } catch { $false } } | Out-Null
+                                $at = Get-DockPoint $pattern
+                                Send-PointerTo $at[0] $at[1]
+                                Save-LowTip $its { Get-TipFaces 'note' $app 78.5 $note[0] $note[1] }
+                                $cells++
+                            } catch { Write-NotJudged "${its}: $_ (KD-626)"; Send-PointerAside }
+                        }
+                        foreach ($count in $counts) {
+                            $its = "$script:state-$scene-$ground-count-$(($count[0] -replace '\W+', '-').ToLower())"
+                            try {
+                                # A rest shows its previews; a click closes them,
+                                # and its name comes if the pointer stays.
+                                $at = Get-DockPoint "^$($count[0]), $($count[2])"
+                                Send-PointerTo $at[0] $at[1]
+                                Wait-Open 'Kaleo Dock previews'
+                                Start-Sleep -Milliseconds 500
+                                Send-Click $at[0] $at[1]
+                                Save-LowTip $its { Get-TipFaces 'count' $count[0] $count[1] $count[2] $count[3] }
+                                $cells++
+                            } catch { Write-NotJudged "${its}: $_ (KD-626)"; Send-Escape; Send-PointerAside }
+                        }
+                        Close-Words
+                    }
+                }
+            } catch { Write-NotJudged "${script:state}: $_ (KD-626)" }
+            finally { Close-Words; Reset-Dock; Write-Host '::endgroup::' }
+        }
+    } catch { Write-NotJudged "the icon with two lines: $_ (KD-626)" }
+    finally {
+        Set-Content -Path "$log.stop" -Value ''
+        if ($helper -and -not $helper.WaitForExit(5000)) { $helper | Stop-Process -Force }
+        foreach ($path in $put.Keys) {
+            if ($null -eq $put[$path]) { Remove-ItemProperty $path -Name IsPromoted -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty $path -Name IsPromoted -Value $put[$path] -Type DWord -ErrorAction SilentlyContinue }
+        }
+    }
+    $songs = 0
+    $script:state = 'low-tips-island'
+    Write-Host "::group::$script:state"
+    try {
+        Set-StartSettings 'dark' 'prism'
+        Edit-Settings {
+            param($settings)
+            $settings.dock.hide = 'never'
+            $settings.scenes | Add-Member -NotePropertyName scenes -NotePropertyValue ([pscustomobject]@{ stream = [pscustomobject]@{ quiet = $false }; night = [pscustomobject]@{ quiet = $false } }) -Force
+        }
+        [KaleoCi.Walls]::Set($script:own['light'], 4)
+        foreach ($hwnd in $script:windows) { [void][KaleoCi.Native]::ShowWindow($hwnd, 6) }
+        Switch-DeskIcons $false
+        Start-LookDock
+        Start-Sleep -Seconds 6
+        foreach ($scene in 'stream', 'night') {
+            $its = "$script:state-$scene-song-hovered"
+            try {
+                Switch-Scene $scene
+                [KaleoCi.Walls]::Set($script:own['light'], 4)
+                Send-PointerAside
+                Start-Sleep -Seconds 4
+                Open-IslandHover
+                $faces = @(Get-Faces 'Kaleo Dock Island' | Where-Object Name -ne 'Live now')
+                Save-Picture $its
+                Send-Escape
+                Send-PointerAside
+                Save-Without "$its-without" @('Kaleo Dock Island')
+                if (-not @($faces | Where-Object Name -match '^-?\d+:\d\d').Count) { throw "no song's time in it, only $($faces.Name -join ', ')" }
+                if (@($faces | Where-Object Name -match '^Do not disturb').Count) { throw 'Do not disturb is in it' }
+                Write-Faces $its $faces $its "$its-without"
+                $songs++
+            } catch { Write-NotJudged "${its}: $_"; Send-Escape; Send-PointerAside }
+        }
+    } catch { Write-NotJudged "${script:state}: $_" }
+    finally { Reset-Dock; Write-Host '::endgroup::' }
+    try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+    Write-Host "LOW TIPS: $cells of $of tooltips and $songs of 2 Islands were looked at (KD-626)."
+}
+# Its picture with it and without it, and its lines' figures.
+function Save-LowTip([string]$Name, [scriptblock]$Faces) {
+    Wait-Until -TimeoutMs 6000 -What 'the tooltip' -Condition { $hwnd = Get-FlyoutHwnd; $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
+    Start-Sleep -Milliseconds 700
+    $its = @(& $Faces)
+    Save-Picture $Name
+    if (-not [KaleoCi.Native]::IsWindowVisible((Get-FlyoutHwnd))) { throw 'it had gone before its picture was taken' }
+    Send-PointerAside
+    Wait-Until -TimeoutMs 6000 -What 'the tooltip gone' -Condition { -not [KaleoCi.Native]::IsWindowVisible((Get-FlyoutHwnd)) } | Out-Null
+    Start-Sleep -Milliseconds 500
+    Save-Picture "$Name-without"
+    Write-Faces $Name $its $Name "$Name-without"
+}
 # What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
 # the license window, against the same place without them.
 function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear', [switch]$Mild) {
@@ -7765,11 +7936,8 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'cl
                         Start-Sleep -Milliseconds 700
                         $watch = [Diagnostics.Stopwatch]::StartNew()
                         if ($one.Kind -eq 'tooltip') {
-                            # It tells Windows of no text; its word lies in
-                            # the middle of its window.
-                            $r = Get-WindowRect (Get-FlyoutHwnd)
-                            $x = [int](0.12 * ($r.Right - $r.Left)); $y = [int](0.2 * ($r.Bottom - $r.Top))
-                            $faces = @([pscustomobject]@{ Name = 'Search'; Kind = 'Text'; Left = $r.Left + $x; Top = $r.Top + $y; Right = $r.Right - $x; Bottom = $r.Bottom - $y })
+                            # It tells Windows of no text.
+                            $faces = @(Get-TipFaces 'name' 'Search' 38)
                         } else {
                             do { $faces = @(Get-Faces $one.Title); if (-not $faces.Count) { Start-Sleep -Milliseconds 200 } } while (-not $faces.Count -and $watch.ElapsedMilliseconds -lt 3000)
                         }
@@ -9070,6 +9238,8 @@ try {
         Test-SceneWalls
     } elseif ($PanelTexts) {
         Test-PanelTexts
+    } elseif ($Glass -eq 'tips') {
+        Test-LowTips
     } elseif ($Glass -eq 'mild') {
         foreach ($style in 'frost', 'clear', 'prism') {
             Test-PanelTexts 'light,dark' $style -Mild
