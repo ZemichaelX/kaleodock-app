@@ -1149,66 +1149,93 @@ try {
     if ($judged -lt 10) { Write-NotJudged "the last widget: only $judged rounds" }
     } catch { Stop-Part $_ }
 
-    # What a program that reads the screen does with a panel: it presses or
-    # focuses something by UI Automation, and the page's own window comes to
-    # the front for 2 to 5 ms (run 52210602359). Edit dock took that for
-    # another app whenever it looked just then, about one press in eight, so
-    # it takes forty.
+    # What a program that reads the screen does (a screen reader, a writing
+    # helper, dictation): it presses or focuses something by UI Automation,
+    # and the page's own window comes to the front for 2 to 5 ms (run
+    # 52210602359). Edit dock took that for another app whenever it looked
+    # just then. The other panels and the menus close when Windows says that
+    # their window isn't the active one any more; whether it says so then is
+    # judged here too. Forty times each, and after them a click into another
+    # app, which has to close each of them all the same.
     try {
     Start-Part 'Pressed by a screen reader, forty times (KD-628)'
-    $within = ", in '$([regex]::Escape($Title))'"
-    Open-Edit 'for a screen reader'
-    [void]$script:front.Cut()
-    $gone = @(); $met = 0
-    foreach ($press in 1..40) {
-        if (-not (Test-PanelOpen)) { Open-Edit "again after press $($press - 1)"; [void]$script:front.Cut() }
-        $since = Get-LogLength
-        $shelf = Wait-Part $Title $Kinds::RadioButton "^$(if ($press % 2) { 'Widgets' } else { 'Apps' })$"
-        $shelf.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Start-Sleep -Milliseconds 400
-        $changes = @($script:front.Cut())
-        if (@($changes | Where-Object { $_ -match $within }).Count) { $met++ }
-        if (-not (Test-PanelOpen)) {
-            $gone += $press
-            $changes | Select-Object -Last 6 | ForEach-Object { Write-Host "  front | $_" }
-            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-        }
-    }
-    Write-Host "SCREEN READER 40 presses, the page's own window came to the front in $met, the panel went in $($gone.Count)"
-    if ($met -lt 25) { Write-NotJudged "pressed by a screen reader: the page's own window came to the front in $met of 40 presses" }
-    Assert ($gone.Count -eq 0) "the panel stays when a screen reader presses something in it (gone after press $($gone -join ', '))"
-    Close-Edit
-    # The same in Control Center, which closes as it loses the keyboard. Only
-    # focused: a press there would change a setting of Windows'.
     $control = 'Kaleo Dock Control Center'
-    $open = { [KaleoCi.Film]::Of($control).Seen }
-    $gone = @(); $met = 0; $tries = 0
-    foreach ($round in 1..10) {
-        if (-not (& $open)) {
-            $tile = Wait-Part $DockTitle $Kinds::Button '^(Ethernet|Wi-Fi|Internet)'
-            Click-At (Get-Centre $tile)
-            Wait-Until -TimeoutMs 4000 -What 'Control Center' -Condition $open | Out-Null
-            Start-Sleep -Milliseconds 800
+    $icon = @(Get-Slots 'Apps')[0]
+    $surfaces = @(
+        @{
+            Name = 'Edit dock'; Does = 'presses'; Is = { Test-PanelOpen }
+            Open = { Open-Edit 'for a screen reader' }
+            Act = {
+                $shelf = Wait-Part $Title $Kinds::RadioButton "^$(if ($press % 2) { 'Widgets' } else { 'Apps' })$"
+                $shelf.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+            }
         }
-        $buttons = @(Get-Parts $control $Kinds::Button | Where-Object { $_.Current.IsKeyboardFocusable })
-        if (-not $buttons.Count) { continue }
-        [void]$script:front.Cut()
-        $since = Get-LogLength
-        $tries++
-        $buttons[$round % $buttons.Count].SetFocus()
-        Start-Sleep -Milliseconds 700
-        $changes = @($script:front.Cut())
-        if (@($changes | Where-Object { $_ -match ", in '$([regex]::Escape($control))'" }).Count) { $met++ }
-        if (-not (& $open)) {
-            $gone += $round
-            $changes | Select-Object -Last 6 | ForEach-Object { Write-Host "  front | $_" }
-            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        @{
+            # Only focused: a press there would change a setting of Windows'.
+            Name = 'Control Center'; Does = 'focuses'; Is = { [KaleoCi.Film]::Of($control).Seen }
+            Open = {
+                Click-At (Get-Centre (Wait-Part $DockTitle $Kinds::Button '^(Ethernet|Wi-Fi|Internet)'))
+                Wait-Until -TimeoutMs 4000 -What 'Control Center' -Condition { [KaleoCi.Film]::Of($control).Seen } | Out-Null
+            }
+            Act = { Set-NextFocus @(Get-Parts $control $Kinds::Button) }
         }
+        @{
+            Name = "an app's menu"; Does = 'focuses'; Is = { Test-MenuShown }
+            Open = { [void](Open-ContextMenu $icon.X $icon.Y) }
+            Act = { Set-NextFocus @(Get-MenuRows) }
+        }
+    )
+    function Set-NextFocus($Of) {
+        $can = @($Of | Where-Object { $_.Current.IsKeyboardFocusable })
+        if (-not $can.Count) { throw 'nothing in it takes the focus' }
+        $can[$press % $can.Count].SetFocus()
     }
-    Write-Host "SCREEN READER Control Center: $tries times focused, the page's own window came to the front in $met, the panel went in $($gone.Count)"
-    if ($tries -lt 10) { Write-NotJudged "Control Center focused by a screen reader: only $tries of 10 rounds" }
-    Assert ($gone.Count -eq 0) "Control Center stays when a screen reader focuses something in it (gone in round $($gone -join ', '))"
-    if (& $open) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+    foreach ($surface in $surfaces) {
+        $name = $surface.Name
+        $script:surface = $surface
+        try {
+            $gone = @(); $met = 0; $done = 0; $notes = @()
+            foreach ($press in 1..40) {
+                if (-not (& $surface.Is)) { & $surface.Open; Start-Sleep -Milliseconds 700 }
+                [void]$script:front.Cut()
+                $since = Get-LogLength
+                try { & $surface.Act; $done++ } catch { $notes += $_.Exception.Message }
+                Start-Sleep -Milliseconds 400
+                $changes = @($script:front.Cut())
+                if (@($changes | Where-Object { $_ -match ", in '" }).Count) { $met++ }
+                if (-not (& $surface.Is)) {
+                    $gone += $press
+                    if ($gone.Count -le 5) {
+                        $changes | Select-Object -Last 6 | ForEach-Object { Write-Host "  front | $_" }
+                        (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: |menus: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                    }
+                }
+            }
+            $notes | Group-Object | ForEach-Object { Write-Host "  note: $($_.Count) times: $($_.Name)" }
+            Write-Host "SCREEN READER ${name}: $done of 40 $($surface.Does), the page's own window came to the front in $met, it closed in $($gone.Count)"
+            if ($done -lt 30) { Write-NotJudged "$name and a screen reader: only $done of 40 $($surface.Does)" }
+            elseif (-not $met -and -not $gone.Count) { Write-NotJudged "$name and a screen reader: the page's own window never came to the front" }
+            Assert ($gone.Count -eq 0) "$name stays when a screen reader $($surface.Does) something in it$(if ($gone.Count) { " (gone after $($gone -join ', '))" })"
+            # And another app still closes it.
+            if (& $surface.Is) { Send-Keys $Esc; Start-Sleep -Milliseconds 500 }
+            $script:other = Start-Backdrop '#3A5A78'
+            & $surface.Open
+            Start-Sleep -Milliseconds 700
+            if (-not (& $surface.Is)) { Write-NotJudged "a click into another app, with ${name}: it wasn't open" }
+            else {
+                [void]$script:front.Cut()
+                Send-Click 60 200
+                $closed = try { Wait-Until -TimeoutMs 1500 -What "$name to close" -Condition { -not (& $script:surface.Is) } | Out-Null; $true } catch { $false }
+                Assert $closed "a click into another app closes $name"
+                if (-not $closed) { Write-Front 6 }
+            }
+        } catch {
+            Assert $false "a screen reader and ${name}: $($_.Exception.Message)"
+            Write-Host $_.ScriptStackTrace
+        }
+        if ($script:other) { Stop-Process -Id $script:other.Id -Force -ErrorAction SilentlyContinue; $script:other = $null; Start-Sleep -Milliseconds 800 }
+        if (& $surface.Is) { Send-Keys $Esc; Start-Sleep -Milliseconds 500 }
+    }
     } catch { Stop-Part $_ }
 
     # The other way out: the menu of a tile that is only in the dock.
