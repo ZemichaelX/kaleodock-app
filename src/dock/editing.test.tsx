@@ -370,6 +370,24 @@ describe("The dock while it is edited (KD-417)", () => {
     expect(set.edit.takeOut).not.toHaveBeenCalled();
   });
 
+  // After a captured drag the mouse sends no click: the next one can be Enter's (KD-624).
+  it("takes out with the first Enter on a minus after a drag", async () => {
+    const set = setUp();
+    const container = await draw(set);
+    const tiles = container.querySelector<HTMLElement>(".dock-widgets");
+    const list = container.querySelector<HTMLElement>(".apps");
+    const [files, , cpu] = minuses();
+    if (!files || !cpu || !tiles || !list) throw new Error("no minus");
+    const at = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 30 });
+    for (const [group, minus, x, to] of [[list, files, 110, 160], [tiles, cpu, 490, 560]] as const) {
+      fireEvent.pointerDown(minus, at(x));
+      fireEvent.pointerMove(group, at(to));
+      fireEvent.pointerUp(group, at(to, 0));
+      fireEvent.click(minus, { detail: 0 });
+    }
+    expect(set.edit.takeOut.mock.calls).toEqual([[{ type: "app", key: "a" }], [{ type: "widget", id: 1 }]]);
+  });
+
   it("takes out what a minus is on, when the press on it stands still or wobbles", async () => {
     const set = setUp();
     await draw(set);

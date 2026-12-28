@@ -256,7 +256,8 @@ export function useWidgetDrag({ editing, list: listRef, vertical, reduced, widge
     },
     // A press that became a drag is not also a click on its minus.
     onClickCapture: (event: MouseEvent<HTMLElement>) => {
-      if (!suppressClick.current) return;
+      // Enter's or Space's own (no detail) goes through: a drag's click may never come.
+      if (!suppressClick.current || event.detail === 0) return;
       suppressClick.current = false;
       event.preventDefault();
       event.stopPropagation();
