@@ -103,9 +103,15 @@ function Install-TranslucentTB {
     Write-Host "TranslucentTB $($release.tag_name), assets: $(($release.assets | ForEach-Object name) -join ', ')"
     New-Item -ItemType Directory -Force $script:TtbDir | Out-Null
     Import-Appx
-    $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
+    Install-TranslucentTBDependencies $release
+    # Its portable build runs on Windows 11 only: on Windows 10's kind of
+    # shell it shows "Portable mode only works on Windows 11." and stops
+    # (run 52207566551). Below Windows 11 (build 22000) it is the package.
+    $portable = $null
+    if ([Environment]::OSVersion.Version.Build -ge 22000) {
+        $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
+    }
     if ($portable) {
-        Install-TranslucentTBDependencies $release
         $zip = Join-Path $script:TtbDir $portable.name
         Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $portable.browser_download_url -OutFile $zip
         Expand-Archive -Path $zip -DestinationPath (Join-Path $script:TtbDir 'portable') -Force
@@ -121,8 +127,13 @@ function Install-TranslucentTB {
     Add-AppxPackage -Path $path
     $package = Get-AppxPackage -Name '*TranslucentTB*' | Select-Object -First 1
     if (-not $package) { throw 'TranslucentTB: the package did not install' }
-    Write-Host "TranslucentTB package: $($package.PackageFullName)"
-    return [pscustomobject]@{ Kind = 'package'; Exe = "shell:AppsFolder\$($package.PackageFamilyName)!TranslucentTB" }
+    # Its application id, from its own manifest rather than guessed.
+    $manifest = New-Object Xml.XmlDocument
+    $manifest.Load((Join-Path $package.InstallLocation 'AppxManifest.xml'))
+    $appId = @($manifest.Package.Applications.Application)[0].Id
+    if (-not $appId) { throw "TranslucentTB: no application in $($package.PackageFullName)'s manifest" }
+    Write-Host "TranslucentTB package: $($package.PackageFullName), application $appId"
+    return [pscustomobject]@{ Kind = 'package'; Exe = "shell:AppsFolder\$($package.PackageFamilyName)!$appId" }
 }
 
 # TranslucentTB's own windows (its welcome, its message boxes) with a
