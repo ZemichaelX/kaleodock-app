@@ -292,6 +292,22 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
+/// Whether Edit dock's panel stays open with `front` in front: the panel
+/// itself, or the dock it edits. `top` gives the top-level window that a
+/// window lies in. A program that reads the screen and presses something in
+/// the panel brings the page's own child window to the front for a few
+/// milliseconds, and the panel took that for another app (KD-628).
+#[must_use]
+pub fn edit_stays<W: PartialEq>(
+    front: W,
+    top: impl FnOnce(W) -> W,
+    panel: &W,
+    dock: Option<&W>,
+) -> bool {
+    let front = top(front);
+    front == *panel || Some(&front) == dock
+}
+
 /// What a panel that is drawn but still hidden waits for: the screen behind
 /// it is read while its page draws it in a guessed look, and it shows once
 /// both are done and the page has drawn it in the look that was read
@@ -898,5 +914,24 @@ mod tests {
             EARLY_CLICK_KEPT + Duration::from_millis(1),
             true
         ));
+    }
+
+    /// KD-628: the panel closed for "another app" when a screen reader had
+    /// pressed something in it.
+    #[test]
+    fn edit_dock_stays_while_its_page_or_the_docks_is_in_front() {
+        const PANEL: u32 = 1;
+        const DOCK: u32 = 2;
+        const NOTEPAD: u32 = 3;
+        // A page's own window lies in the window that shows it.
+        let top = |window: u32| window % 10;
+        let stays = |front| edit_stays(front, top, &PANEL, Some(&DOCK));
+        assert!(stays(PANEL) && stays(DOCK));
+        assert!(stays(11), "the panel's page");
+        assert!(stays(22), "the dock's page");
+        assert!(!stays(NOTEPAD) && !stays(33), "another app, or its page");
+        // Nothing in front, and no dock.
+        assert!(!stays(0));
+        assert!(!edit_stays(NOTEPAD, top, &PANEL, None));
     }
 }
