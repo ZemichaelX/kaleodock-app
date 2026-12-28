@@ -444,7 +444,7 @@ describe("the dock tiles", () => {
   );
 
   it.each([
-    ["networkSpeed", "Network, 84.2 Mb/s down, 12.6 Mb/s up", "84 Mb/s"],
+    ["networkSpeed", "Network, 84.2 Mb/s down, 12.6 Mb/s up. Choose a network", "84 Mb/s"],
     ["wifi", "Wi-Fi, Studio 5G. Choose a network", "Studio 5G"],
     ["bluetooth", "Bluetooth on, 3 connected. Open its settings", "3connected"],
     ["headphoneBattery", "Aura Buds Pro, 66%", "66%"],
@@ -462,5 +462,29 @@ describe("the dock tiles", () => {
     expect(screen.getByText("No Bluetooth")).toBeTruthy();
     // There is nothing to open for it.
     expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
+  });
+
+  // KD-639: the owner's click on Network speed did nothing.
+  it("Network speed opens Windows' networks, as Wi-Fi does", async () => {
+    const openSettings = vi.fn();
+    render(<LocalTile kind="networkSpeed" id={1} calendar={calendar} core={{ ...core, openSettings }} frame={frame} />);
+    await pass();
+    fireEvent.click(screen.getByRole("button"));
+    expect(openSettings.mock.calls).toEqual([["wifi"]]);
+  });
+
+  it("Network speed opens them offline too, where they are most wanted", async () => {
+    const openSettings = vi.fn();
+    render(<LocalTile kind="networkSpeed" id={1} calendar={calendar} core={{ ...core, readNetwork: () => Promise.resolve([]), openSettings }} frame={frame} />);
+    await pass();
+    fireEvent.click(screen.getByRole("button", { name: "Network, this PC is offline. Choose a network" }));
+    expect(openSettings.mock.calls).toEqual([["wifi"]]);
+  });
+
+  it("Network speed has no press on a PC without Wi-Fi", async () => {
+    const cable = { ...core, readNetwork: () => Promise.resolve([link({ over: "cable", name: "Office" })]), readRadios: () => Promise.resolve({ ...ON, wifi: null }) };
+    render(<LocalTile kind="networkSpeed" id={1} calendar={calendar} core={cable} frame={frame} />);
+    await pass();
+    expect(screen.getByRole("button", { name: "Network, 84.2 Mb/s down, 12.6 Mb/s up" }).hasAttribute("disabled")).toBe(true);
   });
 });
