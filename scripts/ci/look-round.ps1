@@ -99,6 +99,10 @@ param(
     # tone over wallpapers and windows, and the dock and the closed Island
     # over a light and a dark window in Prism, Frost and Solid.
     [switch]$RestTexts,
+    # The panels, menus, previews, Alt+Tab, a toast and the tooltip in Frost,
+    # Prism and Solid, and the dock on the sides in them.
+    [switch]$PanelGlasses,
+    [switch]$SideGlasses,
     # KD-548: the picked blue in Settings and Alt+Tab in every Scene, and
     # Settings' Wallpapers page of the installed app.
     [switch]$SceneBlue,
@@ -3971,8 +3975,8 @@ function Write-SignPlaces {
         if ($at.Width -gt 0) { Write-Host "  SIGN '$($one.Current.Name)' $([int]$at.Left),$([int]$at.Top),$([int]$at.Right),$([int]$at.Bottom)" }
     }
 }
-function Test-Sides([string]$Tone) {
-    $script:state = "side-dock-$Tone"
+function Test-Sides([string]$Tone, [string]$Style = 'clear') {
+    $script:state = "side-dock-$(if ($Style -ne 'clear') { "$Style-" })$Tone"
     $script:step = 0
     Write-Host "::group::$script:state"
     $wide = [KaleoCi.Native]::GetSystemMetrics(0)
@@ -5886,7 +5890,14 @@ function Write-SameTone([string]$Name, $Faces) {
         if ($texts[0].Name -eq $dock) { Write-Host "  $line" } else { Write-Wrong "$line (KD-448)" }
     } catch { Write-NotJudged "SAME TONE ${Name}: $_ (KD-448)" }
 }
-function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
+# `$Style`: another glass than Clear, on the grounds where it is hardest: a picked
+# tone over its opposite, Auto over both windows. Solid lets nothing through,
+# so one ground each.
+function Get-GlassGrounds([string]$Style, [string]$Tone) {
+    $over = switch ($Tone) { 'light' { 'dark-window', 'dark-wallpaper' } 'dark' { 'light-window', 'light-wallpaper' } default { 'light-window', 'dark-window' } }
+    if ($Style -eq 'solid') { @($over)[0] } else { $over }
+}
+function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear') {
     $app = '^Notepad, ', '^File Explorer, ', '^Task Manager, '
     $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
     $opens = @(
@@ -5916,12 +5927,15 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
     )
     $script:own.busy = Copy-Wallpaper 'chill' 'own-busy'
     $cells = 0
+    $of = 0
     foreach ($tone in $Tones -split ',') {
-        $script:state = "panel-texts-$tone"
+        $script:state = "panel-texts-$(if ($Style -ne 'clear') { "$Style-" })$tone"
+        $these = @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) })
+        $of += $these.Count * $opens.Count
         $script:step = 0
         Write-Host "::group::$script:state"
         try {
-            Set-StartSettings $tone
+            Set-StartSettings $tone $Style
             Edit-Settings { param($settings) $settings.dock.hide = 'never' }
             $script:paper = if ($tone -eq 'dark') { 'dark' } else { 'light' }
             [KaleoCi.Walls]::Set($script:own[$script:paper], 4)
@@ -5930,7 +5944,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
             Start-LookDock
             Start-Sleep -Seconds 8
             Wait-Until -TimeoutMs 30000 -What 'the network sign' -Condition { try { [bool](Get-DockPoint '^(Ethernet|Wi-Fi|Internet)') } catch { $false } } | Out-Null
-            foreach ($ground in $grounds) {
+            foreach ($ground in $these) {
                 try {
                     [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
                     if ($ground.Page) { Open-Plain $ground.Page }
@@ -5981,6 +5995,11 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
             Reset-Dock
             Write-Host '::endgroup::'
         }
+    }
+    if ($Style -ne 'clear') {
+        try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
+        Write-Host "PANEL TEXTS in ${Style}: $cells of $of cells were looked at."
+        return
     }
     # The bell's list full, and 'Notification settings' under it (KD-539,
     # #550), by the measuring build's made-up notifications.
@@ -6035,7 +6054,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light') {
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
     Write-Host "THE BELL'S LIST: $lists of $listsOf cells were judged (KD-539)."
-    Write-Host "PANEL TEXTS: $cells of $(@($Tones -split ',').Count * $grounds.Count * $opens.Count) cells were looked at."
+    Write-Host "PANEL TEXTS: $cells of $of cells were looked at."
 }
 # Kaleo's settings with these widgets on the desktop, and nothing in the dock.
 # KD-576: every widget in S, M and L with an icon just left of it, whose cell
@@ -7252,7 +7271,7 @@ function Test-WordsFourTimes([string]$Tones = 'dark,light,auto', [string]$Style 
 function Test-GreyWords {
     foreach ($paper in '#808080', '#909090', '#707070') {
         Write-Host "  GREY WORDS over $paper"
-        Test-WordsFourTimes 'auto' 'clear' $paper 4.3 'S,M'
+        Test-WordsFourTimes 'auto' 'clear' $paper 4.3
     }
 }
 # The widgets on Auto with a half light, half dark wallpaper's edge through
@@ -7637,7 +7656,7 @@ function Test-SettingsAgain($Settings, $Gone) {
 }
 # What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
 # the license window, against the same place without them.
-function Test-RestTexts([string]$Tones = 'auto,dark,light') {
+function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear') {
     $its = $script:Dock
     $cued = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $menu = {
@@ -7664,13 +7683,18 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         @{ Name = 'lime-discs'; Paper = 'dark'; Own = 'lime'; Only = 'toast' }
     )
     $script:own.lime = Copy-Wallpaper 'stream' 'own-lime'
+    # Settings and the license window have one glass of their own.
+    if ($Style -ne 'clear') { $opens = @($opens | Where-Object Kind -notin 'license', 'settings') }
+    $of = 0
     $cells = 0
     $settled = 0
     foreach ($tone in $Tones -split ',') {
-        $script:state = "rest-texts-$tone"
+        $script:state = "rest-texts-$(if ($Style -ne 'clear') { "$Style-" })$tone"
+        $these = @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) })
+        $of += @($these | Where-Object { -not $_.Only }).Count * $opens.Count + [int]($tone -eq 'auto' -and $Style -eq 'clear')
         Write-Host "::group::$script:state"
         try {
-            Set-StartSettings $tone
+            Set-StartSettings $tone $Style
             Edit-Settings {
                 param($settings)
                 $settings.dock.hide = 'never'
@@ -7682,7 +7706,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
             $script:Dock = $cued
             Start-LookDock 'toast-cue'
             Start-Sleep -Seconds 6
-            foreach ($ground in $grounds) {
+            foreach ($ground in $these) {
                 try {
                     if ($ground.Only -and $tone -ne 'auto') { continue }
                     [KaleoCi.Walls]::Set($script:own[$(if ($ground.Own) { $ground.Own } else { $ground.Paper })], 4)
@@ -7740,7 +7764,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
                 }
                 Close-Words
             }
-            if ($tone -eq 'auto') {
+            if ($tone -eq 'auto' -and $Style -eq 'clear') {
                 Test-ToastTurns ($opens | Where-Object Kind -eq 'toast') $gone
                 Test-SettingsAgain ($opens | Where-Object Kind -eq 'settings') $gone
             }
@@ -7754,7 +7778,8 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light') {
         }
     }
     try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
-    Write-Host "REST TEXTS: $cells of $(@($Tones -split ',').Count * 4 * $opens.Count + [int](@($Tones -split ',') -contains 'auto')) cells were looked at, and $settled more pages of Settings. Beside them a toast that stands while the wallpaper changes, both ways, and Settings minimised and opened again."
+    if ($Style -ne 'clear') { Write-Host "REST TEXTS in ${Style}: $cells of $of cells were looked at."; return }
+    Write-Host "REST TEXTS: $cells of $of cells were looked at, and $settled more pages of Settings. Beside them a toast that stands while the wallpaper changes, both ways, and Settings minimised and opened again."
 }
 # KD-548: words on the Scene's own colour, picked ones in Settings and the
 # picked card of Alt+Tab, in every Scene. With the installed app, not the
@@ -9004,6 +9029,20 @@ try {
         Test-SceneWalls
     } elseif ($PanelTexts) {
         Test-PanelTexts
+    } elseif ($PanelGlasses) {
+        foreach ($style in 'frost', 'prism', 'solid') {
+            $tones = if ($style -eq 'solid') { 'light,dark' } else { 'light,dark,auto' }
+            Test-PanelTexts $tones $style
+            Test-RestTexts $tones $style
+        }
+    } elseif ($SideGlasses) {
+        foreach ($style in 'frost', 'prism', 'solid') {
+            foreach ($one in 'light', 'dark') {
+                Set-StartSettings $one $style
+                $script:paper = $one
+                Test-Sides $one $style
+            }
+        }
     } elseif ($SideTexts) {
         foreach ($one in 'light', 'dark') {
             Set-StartSettings $one
