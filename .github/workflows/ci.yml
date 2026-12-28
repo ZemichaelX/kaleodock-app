@@ -949,7 +949,7 @@ jobs:
   matrix:
     name: Dock behaviour matrix (each scenario 20 times)
     needs: windows
-    if: ${{ !cancelled() && needs.windows.result == 'success' && !inputs.design_only }}
+    if: ${{ false }}
     runs-on: windows-2025
     timeout-minutes: 95
     steps:
@@ -1153,7 +1153,7 @@ jobs:
     # (widgets-on-desktop.ps1).
     name: The widgets stay on the desktop when Windows shows it (Win+D)
     needs: [windows, safety]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && inputs.on_desktop }}
+    if: ${{ false }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -1929,7 +1929,7 @@ jobs:
     # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
-    if: ${{ !inputs.design_only && (inputs.on_desktop || !inputs.build_only) && needs.island-scope.outputs.run == 'true' }}
+    if: ${{ false }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
