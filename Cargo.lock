@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "kaleo-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "kaleo-dock"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "kaleo-core",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "kaleo-watchdog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3497,7 +3497,7 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "taskbar-guard"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
