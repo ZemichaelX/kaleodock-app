@@ -99,10 +99,9 @@ param(
     # tone over wallpapers and windows, and the dock and the closed Island
     # over a light and a dark window in Prism, Frost and Solid.
     [switch]$RestTexts,
-    # The panels, menus, previews, Alt+Tab, a toast and the tooltip in Frost,
-    # Prism and Solid, and the dock on the sides in them.
-    [switch]$PanelGlasses,
-    [switch]$SideGlasses,
+    # The panels, menus, previews, Alt+Tab, a toast, the tooltip and the dock on
+    # the sides in this glass.
+    [ValidateSet('', 'frost', 'prism', 'solid')][string]$Glass = '',
     # KD-548: the picked blue in Settings and Alt+Tab in every Scene, and
     # Settings' Wallpapers page of the installed app.
     [switch]$SceneBlue,
@@ -5908,6 +5907,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
         @{ Kind = 'language'; Title = 'Kaleo Dock keyboard'; Open = { & $press '^Keyboard: ' $false } }
         @{ Kind = 'hidden-icons'; Title = 'Kaleo Dock hidden icons'; Open = { & $press '^Show hidden icons$' $false } }
         @{ Kind = 'app-menu'; Title = 'Kaleo Dock menu'; Open = { & $press $app $true } }
+        @{ Kind = 'dock-menu'; Title = 'Kaleo Dock menu'; Open = { $point = Get-DockEmptyPoint; [void](Open-ContextMenu $point.X $point.Y) } }
         @{ Kind = 'previews'; Title = 'Kaleo Dock previews'; Open = { $at = Get-DockPoint $app; Send-PointerTo $at[0] $at[1] } }
         @{ Kind = 'edit-dock'; Title = 'Kaleo Dock Edit dock'; Open = {
                 $point = Get-DockEmptyPoint
@@ -9029,19 +9029,14 @@ try {
         Test-SceneWalls
     } elseif ($PanelTexts) {
         Test-PanelTexts
-    } elseif ($PanelGlasses) {
-        foreach ($style in 'frost', 'prism', 'solid') {
-            $tones = if ($style -eq 'solid') { 'light,dark' } else { 'light,dark,auto' }
-            Test-PanelTexts $tones $style
-            Test-RestTexts $tones $style
-        }
-    } elseif ($SideGlasses) {
-        foreach ($style in 'frost', 'prism', 'solid') {
-            foreach ($one in 'light', 'dark') {
-                Set-StartSettings $one $style
-                $script:paper = $one
-                Test-Sides $one $style
-            }
+    } elseif ($Glass) {
+        $tones = if ($Glass -eq 'solid') { 'light,dark' } else { 'light,dark,auto' }
+        Test-PanelTexts $tones $Glass
+        Test-RestTexts $tones $Glass
+        foreach ($one in 'light', 'dark') {
+            Set-StartSettings $one $Glass
+            $script:paper = $one
+            Test-Sides $one $Glass
         }
     } elseif ($SideTexts) {
         foreach ($one in 'light', 'dark') {
