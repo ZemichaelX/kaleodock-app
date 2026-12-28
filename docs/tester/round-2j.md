@@ -3736,3 +3736,10 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - Open with the core chat: the second one goes against docs/notifications.md line 22 ("Closing the list drops it ... nothing of Windows' outlives the list").
 - The closing build not before the core chat's word, about 18:00.
 - **Performance, by cycles (52226349186, 161503758808): green, KD-635 closed.** Idle 0.391 percent with 21 widgets on the desktop, 0.163 under a full-size window; 5.89 times the old build's cycles, limit 7.0. The check's proof: a load of 1.5 percent read as 1.498, 0.5 as 0.498. Another processor than on 25 December (EPYC 9V45), so the 1,480 million can't be compared. Memory with 21 widgets in use 80.5 MB.
+
+**09:09: KD-639's mend read, no fault found:** lane-2/list-rows ca7c27d2978665396d24eb5341e1368dc8312d03, four commits on 463830832, for the closing build.
+- The sign's fill and stroke are written into the copy; what is in the ink stays currentColor, so GitHub's and Vercel's marks follow the tone as before. Claude Code's is its orange on both cards (seen by lane 2 in Chromium, not on Windows, not in high contrast).
+- A tile that is no button makes a row without hover, press or click; the arrows, right-click and the menu key still reach it, the list stays open. One bool through Rust, data only.
+- Network speed opens Windows' list of networks; on a PC without Wi-Fi it has no press.
+- What it could make worse: Network speed in the dock takes a click now, also one by mistake, and asks for the radios as the Wi-Fi tile does.
+- The pictures on Windows: about 15 lines in edit-dock.ps1, being written; red first on 2a0f534a's installer. Opening Windows' list of networks will be NOT JUDGED on a machine without Wi-Fi: the owner's PC.
