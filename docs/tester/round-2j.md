@@ -3667,3 +3667,10 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - **The last build runs:** 52215694187 (2a0f534a), Update test 52215829713. KD-633's check for it, 41e896a1, read: 21 cases on each shell, the failing way six times, pictures for KD-638.
 
 **06:26: KD-633 without its mend: red 6 of 6** (lane 4's count, 52215893060, Windows 10's shell, 1b5a19dc). So no race: Quit, a change of scale and a new start at once lose the room each time, for 11 to 15 s; without the change of scale it's green. On the new build the six tries count only if each prints "asked for its room again 1 time(s)" and the room is back at 70; a green without that line proves nothing, more than one ask per loss is a finding. Site, part 2: hero right on a slowed network too, Seven moods red only with the pictures held back (KD-637, 8 of 8, 1.51 at worst).
+
+**06:57: 52209877371 (ea25279d) read to its end, no new fault.** Green: both taskbar safety jobs (Windows 11's shell alone and beside TranslucentTB), Win+D (14 of 15, Win+comma NOT JUDGED as ever), Full screen (its known NOT JUDGED kinds), KD-636.
+- Red with a name: the matrix, KD-492 and KD-493, then the known stop, the 36 behind it not run here; start check (161468456842), five starts sound, KD-511 with its one NOT JUDGED, Edit dock 201 ms; first start on Windows 10, KD-384; KD-628.
+- Windows 10's smoke (161470269361): red in covered.ps1, the check's own fault of 28 December 03:00: this run's branch had the script without ff42dbb2. **NOT JUDGED on this installer:** the dock hides itself and gives its room back, it stays and takes it again, Explorer restarts with widgets. The mended script goes with the new build's run (the Lead).
+- The start check's 102 pictures weren't opened: this build can't be sold without KD-633's mend, the look is taken on the new one.
+
+**The last build, 2a0f534a: Update test green** (52215829713, 161470092839), 53 of 53: settings kept, a held file, no room on the disk, a copy that breaks off and a version that doesn't start each end with one dock running and the taskbar back after Quit.
