@@ -3359,3 +3359,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **The message's tone right for the first time in this job** (KD-569, 36 of 36).
 
 **KD-617, taken back in part:** I called lane 4's mend right too early. It rounds to a page pixel, which at 125 percent is 1.25 on the screen, so it can still land between two (lane 3). And lane 3's 13 soft starts were at 125 percent with no change of song, lane 4's at 100 percent after one. Two ways to the same fault, or two faults. No mend is ready; first update.
+
+**03:15: Design shots, the count set right** (lane 5, and the list agrees): eight Island looks were never read, not seven, and nine lines are the check's own. So 27 = 7 open (KD-618) + 8 NOT JUDGED (KD-443) + 9 the check's + 2 over the Stopwatch + the switcher. Also NOT JUDGED, KD-539's last piece: the link "Notification settings" under a list of notifications; it only stands there once Windows has given access. Line 128 of the real PC list.
