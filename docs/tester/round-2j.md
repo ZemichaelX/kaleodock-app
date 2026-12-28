@@ -3723,3 +3723,9 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - **The matrix's 36 behind the stop on 2a0f534a (52225629674): all 20 of 20,** alt-tab-bare 10 of 10, no crash, no dump.
 
 **08:30: the last build's head read and let go:** 463830832f6fde7fb85c7aaf9798cb10010a3477 on claude/run-lastC-1798435821 = e21cab56 + three lines of ci.yml (matrix, Win+D and Island pointer off for this run). No tag. The Lead has read KD-638's mend too, no fault.
+
+**08:59: the core chat's word of 09:00.** 2a0f534a is right on the owner's Windows 11 PC (08:33 to 08:51); **KD-603 closed**; KD-601 open, the owner looks. The last build runs since 08:30 (52232130322).
+- **KD-639, found by the owner first, launch cell: the dock's "+2" list.** The row Claude Code usage has a black sign on the dark card, and a click on a row does nothing. Cause read in the code on 463830832: Glyph.tsx colours the sign by `var(--kd-brand-claude)`, and iconOf (MoreWidgets.tsx) hands the drawing to the list's image, where that variable doesn't exist; NetworkTile, ClaudeTile and every other kind without onPress are no buttons, so the row's press reaches nothing.
+- GitHub's and Vercel's marks are in ink (currentColor) and drawn as a mask there, so they aren't hit by it; the mend must not turn them into a fixed colour.
+- For the core chat: Kaleo has no Wi-Fi list of its own, the Wi-Fi tile opens Windows' list of networks; Network speed gets the same. And a row can't know that it opens nothing without one yes or no passed through Rust.
+- Lane 2 has it, draft only. One closing build on the core chat's word. Not caught by the tester: the list's pictures were never judged with a widget whose sign has a colour of its own.
