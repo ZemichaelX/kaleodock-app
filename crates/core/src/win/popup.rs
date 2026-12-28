@@ -17,9 +17,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible,
-    KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer,
-    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
+    GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow,
+    IsWindowVisible, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow,
+    SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -197,6 +197,35 @@ pub fn take_foreground(hwnd: HWND) -> bool {
 pub fn is_front(hwnd: HWND) -> bool {
     // SAFETY: no arguments; it only asks.
     unsafe { GetForegroundWindow() == hwnd }
+}
+
+/// The window in front, as Windows has it: also a child, or none.
+#[must_use]
+pub fn front() -> HWND {
+    // SAFETY: no arguments; it only asks.
+    unsafe { GetForegroundWindow() }
+}
+
+/// The top-level window that `hwnd` lies in, or `hwnd` where it lies in none.
+#[must_use]
+pub fn top_of(hwnd: HWND) -> HWND {
+    // SAFETY: a plain query; a stale handle or none gives none.
+    let top = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    if top.is_invalid() { hwnd } else { top }
+}
+
+/// What a window in front is, for the log: never whose, or its title.
+#[must_use]
+pub fn kind_for_the_log(front: HWND) -> &'static str {
+    if front.is_invalid() {
+        "nothing"
+    } else if super::apps::is_desktop(front) {
+        "the desktop"
+    } else if super::apps::window_pid(top_of(front)) == std::process::id() {
+        "a window of Kaleo's own"
+    } else {
+        "another app's window"
+    }
 }
 
 /// One try of [`take_foreground`], without the wait: the empty input event,
