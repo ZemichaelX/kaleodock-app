@@ -1,6 +1,8 @@
 # What Kaleo costs while something happens: for dock-behind-cost.ps1 and
 # widget-patch-cost.ps1. Dot-source it after Kaleo.ps1 and Memory.ps1.
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
+# What it says is judged by its callers: it has to read a known load right first.
+Write-Host "CPU by cycles: $([KaleoCi.Cpu]::Proof(1))"
 
 # What Kaleo's processes used while $Work ran.
 function Measure-While([int]$RootId, [scriptblock]$Work) {
@@ -17,9 +19,11 @@ function Measure-While([int]$RootId, [scriptblock]$Work) {
     $at = Get-LogLength
     $before = & $used
     $threads0 = [KaleoCi.Wakes]::Take($pids)
+    $cycles0 = [KaleoCi.Cpu]::Take($pids)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Work
     $elapsed = $clock.Elapsed.TotalMilliseconds
+    $cpuPercent = [KaleoCi.Cpu]::Since($cycles0, $elapsed)
     $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
     $after = & $used
     $cpu = 0.0
@@ -31,7 +35,8 @@ function Measure-While([int]$RootId, [scriptblock]$Work) {
     $own = @($threads | Where-Object Pid -eq $RootId)
     return [pscustomobject]@{
         Seconds = [math]::Round($elapsed / 1000, 1)
-        CpuPercent = [math]::Round(100 * $cpu / ($elapsed * [Environment]::ProcessorCount), 3)
+        CpuPercent = [math]::Round($cpuPercent, 3)
+        TickPercent = [math]::Round(100 * $cpu / ($elapsed * [Environment]::ProcessorCount), 3)
         WakesPerSecond = [math]::Round((($threads | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 1000), 1)
         MegaCycles = [math]::Round((($threads | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         OwnMegaCycles = [math]::Round((($own | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
