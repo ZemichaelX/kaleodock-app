@@ -14,6 +14,13 @@
 # Before it says anything it has to call drawn strokes sharp, and the same
 # strokes half a pixel aside soft.
 #
+# For each start it also says whether the page's own font was there before
+# the page drew anything one could see, by the browser's own times: a title
+# drawn once in another font may keep that drawing's place. It asks only
+# after the title is measured, through WebView2's debugging port, which this
+# script opens on the test machine and the app never does. No answer, or two
+# times too close together, is "can't say", and that is no verdict.
+#
 # The songs are made up, so their names and pictures may stand in this log
 # (KALEO_SHOT): the first sharp title and up to four soft ones.
 param(
@@ -84,6 +91,35 @@ function Get-Bytes([Drawing.Bitmap]$Bitmap) {
     } finally { $Bitmap.UnlockBits($held) }
 }
 
+$Port = 9617
+$FontAsk = @'
+(() => {
+  const fonts = performance.getEntriesByType("resource").filter((each) => /funnel-sans[^/]*\.woff2/.test(each.name));
+  const paint = performance.getEntriesByName("first-contentful-paint")[0];
+  return JSON.stringify({ font: fonts.length ? Math.max(...fonts.map((each) => each.responseEnd)) : 0, paint: paint ? paint.startTime : 0 });
+})()
+'@
+# Whether the font was there before the page's first drawing, in words.
+function Get-FontWords {
+    $socket = $null
+    try {
+        $pages = Invoke-RestMethod "http://127.0.0.1:$Port/json" -TimeoutSec 5
+        $page = $pages | Where-Object { $_.type -eq 'page' -and ($_.title -like '*Island*' -or $_.url -like '*island*') } | Select-Object -First 1
+        if (-not $page) { return "can't say (the Island's page isn't in the browser's list)" }
+        $socket = [Net.WebSockets.ClientWebSocket]::new()
+        $stop = [Threading.CancellationTokenSource]::new(5000)
+        [void]$socket.ConnectAsync([Uri]$page.webSocketDebuggerUrl, $stop.Token).GetAwaiter().GetResult()
+        $ask = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $FontAsk; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5
+        [void]$socket.SendAsync([ArraySegment[byte]]::new([Text.Encoding]::UTF8.GetBytes($ask)), 'Text', $true, $stop.Token).GetAwaiter().GetResult()
+        $room = New-Object byte[] 65536
+        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($room), $stop.Token).GetAwaiter().GetResult()
+        $times = ([Text.Encoding]::UTF8.GetString($room, 0, $got.Count) | ConvertFrom-Json).result.result.value | ConvertFrom-Json
+        $said = 'font {0:n0} ms, first drawing {1:n0} ms' -f $times.font, $times.paint
+        if (-not $times.font -or -not $times.paint -or [Math]::Abs($times.font - $times.paint) -lt 20) { return "can't say ($said)" }
+        if ($times.font -lt $times.paint) { return "there before ($said)" } else { return "came after ($said)" }
+    } catch { return "can't say ($($_.Exception.Message))" } finally { if ($socket) { $socket.Dispose() } }
+}
+
 # Waits until the title stands still (two pictures 400 ms apart are the
 # same), then measures it.
 function Measure-Title([string]$Case, [int]$Song) {
@@ -134,6 +170,7 @@ $flat.Dispose()
 [void][KaleoCi.Desk617]::SystemParametersInfoW(0x0014, 0, $wallpaper, 3) # SPI_SETDESKWALLPAPER
 
 $dock = Install-Dock $Installer
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
 Set-DisplayScale $Scale
 Start-Sleep -Seconds 3
 $run = $null
@@ -160,6 +197,9 @@ try {
     foreach ($time in 1..$Starts) {
         $run = Start-Dock $dock
         Measure-Title "start $time" 7
+        $font = Get-FontWords
+        $measures[$measures.Count - 1] | Add-Member -NotePropertyName Font -NotePropertyValue $font
+        Write-Host "    the page's font: $font"
         if ($time -lt $Starts) { Stop-Dock $dock $run.Process }
     }
     Write-Host "== $Changes changes of song at $Scale%"
@@ -180,6 +220,11 @@ try {
     Start-Process -FilePath (Join-Path (Split-Path $dock) 'uninstall.exe') -ArgumentList '/S' -Wait
 }
 
+# Only the starts whose title was judged can say anything about the font.
+foreach ($kind in 'there before', 'came after', "can't say") {
+    $of = @($measures | Where-Object { $_.Font -and $_.Font.StartsWith($kind) })
+    Write-Host "The page's font $kind`: $($of.Count) start(s), of them $(@($of | Where-Object { $_.Verdict -eq 'FAIL' }).Count) soft, $(@($of | Where-Object { $_.Verdict -eq 'PASS' }).Count) sharp"
+}
 $bad = 0
 foreach ($part in 'start', 'change') {
     $of = @($measures | Where-Object { $_.Case -like "$part *" })
