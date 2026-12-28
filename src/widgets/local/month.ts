@@ -11,6 +11,9 @@ import { daysBetween, midnight, timeText, weekday, written } from "./when";
 
 export type MonthEvent = AgendaEvent;
 
+/** The most events the month's reading holds (`MONTH_MOST` in src-tauri/src/calendar.rs): a full one may have left some out, those that are over first. */
+export const MOST = 2000;
+
 /** An event's last moment: one that ends at midnight isn't on the next day too. */
 const lastOf = (event: MonthEvent) => Math.max(event.startMs, event.endMs - 1);
 
@@ -72,7 +75,9 @@ export function dayLine(calendar: Pick<CalendarView, "locale" | "hour12">, event
   return midnight(event.startMs) === midnight(now) ? `${day}, ${timeText(calendar, event.startMs)}` : day;
 }
 
-export const countText = (count: number) => (count === 0 ? "No events" : count === 1 ? "1 event" : `${String(count)} events`);
+/** `more`: there may be more of them than were counted. */
+export const countText = (count: number, more = false) =>
+  more ? `${String(count)}+ events` : count === 0 ? "No events" : count === 1 ? "1 event" : `${String(count)} events`;
 
 export interface Month {
   /** A calendar link is set. */
