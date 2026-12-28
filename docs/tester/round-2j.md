@@ -3581,3 +3581,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **05:40: KD-510 at 150 %, the last three widgets (161449734001, 1b5a19dc): green, read.** 24 pictures, no word under 5.5, one picture of each widget opened. So the pale words are at 100 % only. One word stays NOT JUDGED at 125 %: the '12' of Date L on Focus (two places, 5.1 and 4.2; I read it in the picture); it goes with KD-510's exception and is drawn again with the ink mend.
 - KD-633: the code can lose the dock's room for good (win/appbar.rs doesn't send an unchanged band again, dock.rs passes the new area on only); whether a change of wallpaper is what takes it is for the check to show. Lane 4 is writing it.
 - #568's build stands ready, not started: c93934c7, against ea25279d only editing.css and its test. The core chat decides when.
+
+**05:44: Performance on 1b5a19dc (161416719589): red in one line, KD-635, the check's own.** "Installed, 21 widgets on the desktop: 1.003 % idle CPU, over 1 %". Lane 2's reading, and mine from eleven older jobs:
+- Same processor (EPYC 7763), same row: 1,452.5 million cycles on 24 December (159410314012), 1,480.6 on the 25th (160133229620), 1,510.0 now. Ticks for the same three: 0.482, 0.456, 1.003.
+- The old comparison build e74b22b took 208 to 212 on the 25th and 276 to 285 now, so this machine was dearer by about a third.
+- 1,510 million cycles are about 0.5 % of the machine at the processor's nominal rate; the rate isn't printed in the job, so that is reckoned and not measured.
+- The other verdicts of that step were never given, as it stops at the first red; by hand from its tables: memory in use 80.4 MB, 21 widgets 53.4 MB, under a maximised window 0.286 %, kept at Normal 94.8 MB (allowed 96.2), first hover after idle 17.1 ms at most, start 850 to 1,081 ms. Two UI stalls of 350 and 800 ms are the check's own.
+- Lane 2 mends the check (cycles, a known load red first, every verdict given); one run on the last build before 22:00.
