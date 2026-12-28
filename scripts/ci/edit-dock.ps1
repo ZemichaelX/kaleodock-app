@@ -488,6 +488,25 @@ try {
         $script:apps = @($a[1], $a[2], $a[0]) + @($a[3..($a.Count - 1)])
         Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two"
     }
+    # That press was in the icon's exact middle, which the minus's 24 px to
+    # hit reach (KD-623). The lower left is the icon's alone, and the minus
+    # itself is a drag too once the press on it moves.
+    Step 'Move it back by its lower left' 'stays' {
+        $slots = @(Get-Slots 'Apps')
+        $from = $slots[2]; $in = [int]($from.Width / 5)
+        Move-ByHand ([pscustomobject]@{ X = $from.X - $in; Y = $from.Y + $in }) ([pscustomobject]@{ X = $slots[0].X - $in - 4; Y = $slots[0].Y + $in })
+        $a = $script:apps
+        $script:apps = @($a[2], $a[0], $a[1]) + @($a[3..($a.Count - 1)])
+        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[2]) is in front again"
+    }
+    Step 'Move it by its minus' 'stays' {
+        $a = $script:apps
+        $minus = Get-Centre (Wait-Part $DockTitle $Kinds::Button "^Take $([regex]::Escape($a[0])) out of the dock$")
+        $slots = @(Get-Slots 'Apps')
+        Move-ByHand $minus ([pscustomobject]@{ X = $minus.X + ($slots[2].X - $slots[0].X) + 4; Y = $minus.Y })
+        $script:apps = @($a[1], $a[2], $a[0]) + @($a[3..($a.Count - 1)])
+        Assert-Saved (Join-Dock $script:apps $script:tiles) "$($a[0]) goes behind the next two, and is not taken out"
+    }
     Step 'Move a widget in the dock' 'stays' {
         $slots = @(Get-Slots 'Widgets')
         $last = $slots[-1]
@@ -740,8 +759,16 @@ try {
         Show-Shelf 'Widgets'
         Click-At (Get-Tile 'Memory' 'not in the dock')
         Wait-Until -TimeoutMs 4000 -What 'Memory in the dock' -Condition { (Get-Docked) -contains 'memory' } | Out-Null
-        Click-At (Get-Centre (Wait-Part $DockTitle $Kinds::Button '^Take Memory out of the dock$'))
-        Assert-Saved $was 'the minus takes it out'
+        Start-Sleep -Milliseconds 500
+        if ('Take Memory out of the dock' -in (Get-MinusNames)) {
+            Click-At (Get-Centre (Wait-Part $DockTitle $Kinds::Button '^Take Memory out of the dock$'))
+            Assert-Saved $was 'the minus takes it out'
+        } else {
+            # Without room in the dock it is behind the "+2" tile, which has no minus: out by its tile in the panel.
+            Write-Host '  note: no room for Memory, it is behind the tile for the rest'
+            Click-At (Get-Tile 'Memory' 'in the dock')
+            Assert-Saved $was 'its tile in the panel takes it out'
+        }
         Send-Keys $CtrlZ
         Wait-Until -TimeoutMs 4000 -What 'Memory back' -Condition { (Get-Docked) -contains 'memory' } | Out-Null
         Send-Keys $CtrlZ
@@ -946,7 +973,11 @@ try {
                     [pscustomobject]@{ X = [int](($glass.Left + $glass.Right) / 2); Y = $glass.Top + 5 }
                 }
                 [void](Open-ContextMenu $at.X $at.Y)
-                Invoke-MenuItem 'Edit dock'
+                # Not Invoke-MenuItem: that waits for the menu's window to go,
+                # and the panel comes in the same one.
+                [void](Move-ToMenuRow 'Edit dock')
+                Send-Button $LeftDown
+                Send-Button $LeftUp
                 Wait-Until -TimeoutMs 5000 -What "the panel on the $edge edge" -Condition { Test-PanelOpen } | Out-Null
                 Start-Sleep -Milliseconds 1200
                 Assert-Place $edge
