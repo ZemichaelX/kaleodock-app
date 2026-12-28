@@ -3545,3 +3545,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **KD-631 (S4), new, from those pictures:** the open Island over Firefox's icon: the timer's sign lies on the white shortcut arrow, 1.9 on its lower inside (limit 3), 8 on its outside. Same code in both builds. First update.
 - **Corners on Windows 10's shell, 161444554144, morning installer: green,** 72 of 72 popups without a square corner. It doesn't look for steps in the curve (KD-629).
 - TranslucentTB's third try runs lane 4's 916dda4c, not e530ea79: read, no fault found.
+
+**05:21: corrected: Windows 10's corners (161444554144) are right for solid cards only.** The machine draws no blur, so the rounds named Light and Dark were solid too. Whether the blur of a real Windows 10 PC stands out square at the corners is NOT JUDGED, red until seen: lane 4 looks for it in the design part (52207797510), then line 130 on a real PC. One stall of 637 ms before the dock's first show, in WebView2's own start, 1 of 12 starts; none after. TranslucentTB's last try is e530ea79 after all; both versions are read, neither has a fault.
