@@ -43,6 +43,10 @@ public static class TileInput {
     [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint maxCount, uint mode);
     [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] contacts);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+
+    /// Whether either Windows key is down now.
+    public static bool WinDown() { return GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0; }
 
     /// A key, down and up, to whichever window has the keyboard.
     public static void Key(byte key) {
@@ -320,6 +324,7 @@ function Set-KeyboardOnTile {
     $focused = { try { [Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
     $way = [System.Collections.Generic.List[string]]::new()
     [KaleoCi.TileInput]::Keys(@(0x5B, 0x54)) # Win+T
+    $winAfterKeys = [KaleoCi.TileInput]::WinDown()
     try {
         Wait-Until -TimeoutMs 5000 -What 'the dock with the keyboard after Win+T' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
         # Tab, as a person presses it, until the tile has the keyboard. The
@@ -338,7 +343,18 @@ function Set-KeyboardOnTile {
         }
         if ((& $focused) -notlike "$TileName*") { throw 'Tab never reached the tile' }
     } catch {
-        Skip-Case "the check could not put the keyboard on the tile ($($_.Exception.Message); focus is on '$(& $focused)'; the way: $(($way | Select-Object -Last 12) -join ' > '))"
+        $reason = $_.Exception.Message
+        # KD-620: what had the screen then, and whether Windows' key stayed down.
+        $front = [KaleoCi.Native]::GetForegroundWindow()
+        $frontClass = New-Object Text.StringBuilder 128
+        [void][KaleoCi.Layers]::GetClassNameW($front, $frontClass, 128)
+        [uint32]$frontId = 0
+        [void][KaleoCi.Layers]::GetWindowThreadProcessId($front, [ref]$frontId)
+        $frontProcess = if ($frontId -ne 0) { Get-Process -Id $frontId -ErrorAction SilentlyContinue }
+        $frontName = if ($frontProcess) { $frontProcess.ProcessName } else { $script:NoOwner }
+        $winNow = if ([KaleoCi.TileInput]::WinDown()) { 'down' } else { 'up' }
+        $winThen = if ($winAfterKeys) { 'down' } else { 'up' }
+        Skip-Case "the check could not put the keyboard on the tile ($reason; focus is on '$(& $focused)'; the way: $(($way | Select-Object -Last 12) -join ' > '); in front: class '$frontClass', process $frontId ($frontName); the Windows key right after Win+T: $winThen, now: $winNow)"
         return $false
     }
     Write-Host "  the keyboard is on '$(& $focused)' after $($way.Count) press(es) of Tab"
