@@ -3805,3 +3805,8 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - NOT JUDGED: a second screen, a battery, the two odd windows of Full screen.
 
 **11:24: the core chat's word.** KD-643 is let through, first update, with the cause; if a process stays over again in the closing build's safety jobs, it goes to the core chat. **463830832 is the base of the closing build and, until that one is read, the one to sell** (installer 18028255833, sha256 c382b650...); 2a0f534a is no longer needed. KD-642 first update. KD-641 right as read. The closing build: 463830832 + ca7c27d2 + f027204f + 2a1a4e03 + what the owner still finds, on the core chat's word at about 18:00. Nothing to do until then.
+
+**17:56: the closing build has its go (the core chat, 17:52),** passed to the Lead: 463830832 + ca7c27d2 + f027204f + 2a1a4e03, nothing else. My own merge of the four gives the tree a82cab98fb1f65774dbca74b4e8b3ac8b631066e; the head's app code has to be the same.
+- To read: Checks, both taskbar safety jobs on Windows 11's shell, one start check, the +2 list in Light and Dark, KD-640's film.
+- Reach of the merged lines, by the diff: the menu's page (only the rows of the +2 list), the bell's list, and two tiles in the dock itself: Claude Code's words, and Network speed, which can now be pressed on a PC with Wi-Fi. That press can't be judged on the test machines.
+- The Lead prepares the pull request for 1.0.0 meanwhile, a draft, no tag, no merge. The live site gives the live key; looked at by me at 17:55, the same one the core chat named.
