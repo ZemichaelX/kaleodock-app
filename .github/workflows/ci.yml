@@ -2296,7 +2296,7 @@ jobs:
   # silent installs of 24 Dec 2026 left no program behind, among some sixty
   # that worked.
   installs:
-    name: Install, check and uninstall, many times on one machine
+    name: Edit dock, the finished installer (KD-486's check, run-only)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.installs != '' }}
     runs-on: windows-2025
     timeout-minutes: 90
@@ -2317,19 +2317,35 @@ jobs:
           path: installer
           run-id: ${{ inputs.installs }}
           github-token: ${{ github.token }}
-      - name: Install, check and uninstall
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Open, add, drag, take out, undo, Done, restart
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.installs }}
-          TIMES: ${{ inputs.installs_times }}
         run: |
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+          Write-Host "sha256 $((Get-FileHash $installer -Algorithm SHA256).Hash)"
+          ./scripts/ci/edit-dock.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-dock"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edit-dock
+          path: ${{ runner.temp }}/edit-dock/
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
-        if: failure()
+        if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs

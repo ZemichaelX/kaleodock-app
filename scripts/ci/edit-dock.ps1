@@ -35,7 +35,7 @@ Add-Type -Namespace KaleoCi -Name EditKeys -MemberDefinition @'
 
 $Title = 'Kaleo Dock Edit dock'
 $DockTitle = 'Kaleo Dock'
-$OpenMs = 100    # from the press to the panel on screen
+$OpenMs = 200    # from the press to the panel on screen, as for every panel
 $HoleMs = 250    # a longer time between two frames wasn't seen
 $MemoryMB = 10   # over what it was before the panel was first opened
 
@@ -200,7 +200,15 @@ function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [
     Write-Host "== $Name"
     if ($Panel -in 'stays', 'closes' -and -not (Test-PanelOpen)) { Write-NotJudged "${Name}: the panel wasn't open for it"; return }
     [void]$script:camera.Cut()
-    try { & $Body } catch { Assert $false "${Name}: $($_.Exception.Message)" }
+    $since = Get-LogLength
+    try { & $Body } catch {
+        Assert $false "${Name}: $($_.Exception.Message)"
+        # What there was instead, for whoever has only this log.
+        (Read-LogSince $since) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Write-Host "  the keyboard is on '$(try { $Uia::FocusedElement.Current.Name } catch { '' })'"
+        $script:failed++
+        Save-Picture "failed-$($script:failed)-$($Name.ToLowerInvariant() -replace '[^a-z0-9]+', '-')"
+    }
     Start-Sleep -Milliseconds 400
     $shots = $script:camera.Cut()
     $hole = [math]::Round([KaleoCi.Film]::LongestGap($shots))
@@ -229,6 +237,7 @@ function Step([string]$Name, [ValidateSet('opens', 'stays', 'closes', 'away')] [
     }
 }
 $script:dockStays = $true
+$script:failed = 0
 
 function Save-Picture([string]$Name) {
     $screen = Get-MonitorRect (Get-Window $DockTitle)
@@ -282,20 +291,30 @@ show(0);
 # after the press the panel stood on screen.
 function Open-Edit([string]$What = 'Edit dock') {
     $at = Get-DockEmptyPoint
+    $since = Get-LogLength
     $rows = @(Open-ContextMenu $at.X $at.Y)
     $first = @($rows | Where-Object { $_ -ne 'Restart to update' -and $_ -notmatch '^Restart to update' })[0]
     Assert ($first -eq 'Edit dock') "${What}: the menu's first row is Edit dock ($($rows -join ' | '))"
-    $row = $script:menuRows | Where-Object { $_.Current.Name -eq 'Edit dock' } | Select-Object -First 1
-    $on = Get-Centre $row
-    Move-Pointer $on.X $on.Y
-    Start-Sleep -Milliseconds 300
+    # Where the menu shows the row now: UI Automation can still have it where
+    # the menu before stood, and a press there only closes this one (KD-437).
+    [void](Move-ToMenuRow 'Edit dock')
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Send-Button $LeftDown
     Send-Button $LeftUp
-    while (-not (Test-PanelOpen) -and $clock.ElapsedMilliseconds -lt 5000) { [Threading.Thread]::Sleep(1) }
-    $took = $clock.ElapsedMilliseconds
-    if (-not (Test-PanelOpen)) { throw 'the panel did not come' }
+    # Seen on screen, and the app says that it has shown it: one look alone
+    # can say "there" while the window is only being got ready (lane 3, run
+    # 52010264370). The time is the first look that both agree on.
+    $took = -1; $shown = $false
+    while (-not $shown -and $clock.ElapsedMilliseconds -lt 5000) {
+        if (Test-PanelOpen) {
+            $took = $clock.ElapsedMilliseconds
+            $shown = (Read-LogSince $since) -match 'panels: shown.* kind=Edit\b' -and (Test-PanelOpen)
+        }
+        if (-not $shown) { [Threading.Thread]::Sleep(1) }
+    }
+    if (-not $shown) { throw "the panel did not come$(if ($took -ge 0) { ', though something was seen in its place' })" }
     Write-Host "OPENED $What after $took ms"
+    (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Assert ($took -le $OpenMs) "${What}: on screen $took ms after the press (at most $OpenMs)"
     # Its page has drawn what is in it.
     Wait-Until -TimeoutMs 8000 -What 'the tiles' -Condition { @(Get-TileNames).Count -gt 0 } | Out-Null
@@ -304,7 +323,9 @@ function Open-Edit([string]$What = 'Edit dock') {
 function Assert-Place([string]$Edge) {
     $panel = [KaleoCi.Film]::Of($Title)
     $glass = Get-DockGlassRect
-    $scale = Get-DisplayScale
+    # The dock's own: this script began before the scale was set, and Windows
+    # keeps telling it the one it began with.
+    $scale = [KaleoCi.Native]::GetDpiForWindow((Get-Window $DockTitle)) / 96
     $work = Get-WorkArea
     $gap = Get-GapToGlass $Edge $glass $panel
     Assert ([math]::Abs($gap - 12 * $scale) -le 1) "on the $Edge edge it is 12 px from the glass ($([math]::Round($gap / $scale, 1)))"
@@ -370,7 +391,12 @@ if (-not $dock) {
 Invoke-WarmUpIfSkipped $dock
 $original = Get-DisplayResolution
 $animated = Get-AnimationEffects
-[void](Set-DisplayResolution 1920 1200)
+# Not every machine has 1920 x 1200. At 1024 x 768 the dock has no room for
+# its widgets: they are behind "+6", where no step finds them.
+foreach ($size in @(1920, 1200), @(1920, 1080)) { if ((Set-DisplayResolution $size[0] $size[1]) -eq 0) { break } }
+$now = Get-DisplayResolution
+Write-Host "the screen: $($now.Width) x $($now.Height)"
+if ($now.Width -lt 1920) { throw "Windows gives no screen of 1920 across here ($($now.Width) x $($now.Height))" }
 Set-DisplayScale 125
 Set-Look 'dark'
 Set-AnimationEffects $true
@@ -518,10 +544,11 @@ try {
     Stop-Camera
     Start-Sleep -Milliseconds ([math]::Max(0, 60000 - $clock.ElapsedMilliseconds))
     $after = Get-MemorySample '60 s after Done' $run.Process.Id 60
-    $more = [math]::Round($after.PrivateWsMB - $before.PrivateWsMB, 1)
+    # Not $more: that is the list of apps, which the pictures still need.
+    $grown = [math]::Round($after.PrivateWsMB - $before.PrivateWsMB, 1)
     Write-Host "MEMORY $($before.PrivateWsMB) MB before, $($after.PrivateWsMB) MB a minute after Done"
     if ($before.PrivateWsMB -le 0 -or $after.PrivateWsMB -le 0) { Write-NotJudged 'memory: Windows gave no reading' }
-    else { Assert ($more -le $MemoryMB) "a minute after Done its memory is back ($more MB over what it was, at most $MemoryMB)" }
+    else { Assert ($grown -le $MemoryMB) "a minute after Done its memory is back ($grown MB over what it was, at most $MemoryMB)" }
     Assert ($after.Processes -le $before.Processes) "no process more than before ($($before.Processes), then $($after.Processes))"
 
     Stop-Dock $dock $run.Process
@@ -541,6 +568,62 @@ try {
         Wait-Until -TimeoutMs 3000 -What $What -Condition { $script:focused = Get-Focused; $script:focused -match $Pattern } | Out-Null
         return $script:focused
     }
+    # The menu key opens the menu of what has the keyboard, and it stays. The
+    # web view tells the page of that key twice, going down and coming up,
+    # and the second closed the menu again (KD-489): so once as a tap and
+    # once held until the menu is there, and the same with Shift+F10.
+    function Send-MenuKey([int]$HeldMs, [switch]$ShiftF10) {
+        $hold = if ($ShiftF10) { 0x79 } else { 0x5D }
+        $more = if ($ShiftF10) { 0 } else { 1 }
+        if ($ShiftF10) { [KaleoCi.EditKeys]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) }
+        [KaleoCi.EditKeys]::keybd_event($hold, 0, $more, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds $HeldMs
+        [KaleoCi.EditKeys]::keybd_event($hold, 0, ($more -bor 2), [UIntPtr]::Zero)
+        if ($ShiftF10) { [KaleoCi.EditKeys]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+    }
+    function Test-MenuKey([string]$On, [string]$Name) {
+        foreach ($way in 'a tap', 'held', 'Shift+F10') {
+            $case = "the menu key on $On, $way"
+            # Nothing here is judged by its film.
+            [void]$script:camera.Cut()
+            Send-Keys $keys
+            Start-Sleep -Milliseconds 400
+            foreach ($i in 1..60) { if ((Get-Focused) -eq $Name) { break }; Send-Keys $Tab; Start-Sleep -Milliseconds 80 }
+            if ((Get-Focused) -ne $Name) { Write-NotJudged "${case}: the keyboard didn't get to '$Name' (it is on '$(Get-Focused)')"; continue }
+            $since = Get-LogLength
+            Send-MenuKey $(if ($way -eq 'held') { 800 } else { 40 }) -ShiftF10:($way -eq 'Shift+F10')
+            $came = try { [void](Wait-Menu $since); $true } catch { $false }
+            Start-Sleep -Milliseconds 700
+            $stays = $came -and (Test-MenuShown)
+            Assert $stays "${case}: the menu $(if ($stays) { 'opens and stays' } elseif ($came) { 'went again by itself' } else { 'did not open' })"
+            if (-not $stays) { (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" } }
+            Send-Keys $Esc
+            Start-Sleep -Milliseconds 400
+            if (Test-MenuShown) { Assert $false "${case}: Esc closes it" }
+        }
+    }
+    # The first of them that isn't Start or Search.
+    function Get-FirstName([string]$Of) {
+        $named = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Of)
+        $list = $Uia::FromHandle((Get-Window $DockTitle)).FindAll($Tree::Descendants, $named) |
+            Where-Object { $_.Current.ControlType -in $Kinds::List, $Kinds::Group } | Select-Object -First 1
+        if ($null -eq $list) { return '' }
+        # What the keyboard can be on: an app's button, or a widget's tile.
+        $takes = New-Object Windows.Automation.PropertyCondition($Uia::IsKeyboardFocusableProperty, $true)
+        $pinned = @(Get-Pinned)[0]
+        $names = @($list.FindAll($Tree::Descendants, $takes) | ForEach-Object { $_.Current.Name })
+        if ($Of -eq 'Apps') { $names = @($names | Where-Object { $pinned -and $_ -match "^$([regex]::Escape($pinned))\b" }) }
+        return "$($names | Select-Object -First 1)"
+    }
+    Write-Host '== The menu key'
+    Test-MenuKey 'Start' 'Start'
+    foreach ($of in 'Apps', 'Widgets') {
+        $name = Get-FirstName $of
+        $what = if ($of -eq 'Apps') { 'an app' } else { 'a widget' }
+        if ($name) { Test-MenuKey "$what ($name)" $name } else { Write-NotJudged "the menu key on ${what}: UI Automation names none in the dock" }
+    }
+    [void]$script:camera.Cut()
+
     Step 'By keyboard: open' 'opens' {
         Send-Keys $keys
         Start-Sleep -Milliseconds 600
@@ -554,6 +637,15 @@ try {
         Send-Keys $Enter
         [void](Wait-Focused '^Search apps and widgets$' 'the keyboard in the search field')
         Assert $true 'the menu key on Start opens the menu, Enter opens the panel, and the search field has the keyboard'
+    }
+    # Red without KD-489's mend. The rest of the keyboard's way is judged all
+    # the same, in a panel the mouse opened.
+    if (-not (Test-PanelOpen)) {
+        if (Test-MenuShown) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+        Step 'By keyboard: the panel, opened by mouse for the rest' 'opens' {
+            Open-Edit 'for the keyboard'
+            [void](Wait-Focused '^Search apps and widgets$' 'the keyboard in the search field')
+        }
     }
     $was = Get-Saved
     Step 'By keyboard: find, in and out' 'stays' {
@@ -624,8 +716,12 @@ try {
 
     # The same with Hide on Always, over a maximised window.
     Set-Settings { param($s) $s.dock | Add-Member -NotePropertyName hide -NotePropertyValue 'always' -Force }
-    $other = Start-Backdrop '#3A5A78'
-    [void][KaleoCi.Native]::ShowWindow((Get-Window 'Kaleo CI backdrop'), 3)
+    # One with a title bar: a backdrop without one that is maximised takes the
+    # whole screen, and the dock is right to stay away. With words on it, so
+    # a frame without the dock isn't one colour.
+    $other = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', (Join-Path $PSScriptRoot 'ColourWindow.ps1'), '-Color', '#3A5A78', '-Ink', '#E6E6EA'
+    Wait-Until -TimeoutMs 20000 -What 'a maximised window' -Condition { (Get-Window 'Kaleo CI window') -ne [IntPtr]::Zero } | Out-Null
+    Start-Sleep -Milliseconds 1500
     $screen = Get-MonitorRect (Get-Window $DockTitle)
     function Show-HiddenDock {
         Send-PointerTo ([int](($screen.Left + $screen.Right) / 2)) ($screen.Bottom - 1)
