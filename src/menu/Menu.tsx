@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
@@ -53,7 +53,7 @@ function useMenu(core: MenuCore): MenuView | null {
 
 /** Up, Down, Home and End move between rows, wrapping round. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
-  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]")];
   if (rows.length === 0) return false;
   const at = rows.findIndex((row) => row === document.activeElement);
   const last = rows.length - 1;
@@ -103,7 +103,7 @@ export function Menu({ core }: MenuProps) {
       return;
     }
     focused.current = menu.seq;
-    const first = element.querySelector<HTMLButtonElement>("[role=menuitem]");
+    const first = element.querySelector<HTMLElement>("[role=menuitem]");
     if (menu.keyboard && first) first.focus({ focusVisible: true });
     else element.focus({ preventScroll: true });
   }, [menu]);
@@ -293,28 +293,23 @@ function AppRow({ app, name, choose }: AppRowProps) {
 
 /**
  * A widget without room in the dock: its icon, its name and what its tile
- * says. A right-click or the menu key opens the widget's own menu.
+ * says. A right-click or the menu key opens the widget's own menu. One
+ * whose tile only shows is no button: the pointer lights no row there.
  */
 function WidgetRow({ widget, name, choose }: { widget: MenuWidget; name: string; choose: (id: number | null) => void }) {
   // In the row's ink, but for a logo that has colours of its own.
   const inked = widget.icon.includes("currentColor");
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className="menu-row"
-      aria-label={widget.value ? `${name}, ${widget.value}` : name}
-      onClick={() => {
-        choose(widget.id);
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        choose(widget.menu);
-      }}
-      onPointerMove={(event) => {
-        if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
-      }}
-    >
+  const common = {
+    role: "menuitem",
+    className: "menu-row",
+    "aria-label": widget.value ? `${name}, ${widget.value}` : name,
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault();
+      choose(widget.menu);
+    },
+  };
+  const children = (
+    <>
       {inked ? (
         <span className="menu-icon menu-mask" style={{ maskImage: `url("${widget.icon}")` }} aria-hidden="true" />
       ) : (
@@ -322,6 +317,34 @@ function WidgetRow({ widget, name, choose }: { widget: MenuWidget; name: string;
       )}
       <span className="menu-label menu-name">{name}</span>
       <span className="menu-label menu-value">{widget.value}</span>
+    </>
+  );
+  if (!widget.opens) {
+    return (
+      <div
+        {...common}
+        aria-disabled="true"
+        tabIndex={-1}
+        onPointerMove={({ currentTarget }) => {
+          if (document.activeElement !== currentTarget) currentTarget.closest<HTMLElement>("[role=menu]")?.focus({ preventScroll: true });
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      {...common}
+      onClick={() => {
+        choose(widget.id);
+      }}
+      onPointerMove={(event) => {
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
+      }}
+    >
+      {children}
     </button>
   );
 }

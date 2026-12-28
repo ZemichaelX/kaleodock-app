@@ -381,12 +381,14 @@ describe("the widgets without room (+3)", () => {
         items: [
           { id: 3, label: "Weather", icon: "none", hint: null },
           { id: 5, label: "Quick launcher", icon: "none", hint: null },
+          { id: 7, label: "Uptime", icon: "none", hint: null },
         ],
       },
     ],
     widgets: [
-      { id: 3, icon: ink, value: "18°", menu: 1003 },
-      { id: 5, icon: "data:image/svg+xml,%3Csvg fill%3D%22%2305BDBA%22%2F%3E", value: "", menu: 1005 },
+      { id: 3, icon: ink, value: "18°", menu: 1003, opens: true },
+      { id: 5, icon: "data:image/svg+xml,%3Csvg fill%3D%22%2305BDBA%22%2F%3E", value: "", menu: 1005, opens: true },
+      { id: 7, icon: ink, value: "3 days", menu: 1007, opens: false },
     ],
   };
 
@@ -411,5 +413,35 @@ describe("the widgets without room (+3)", () => {
       [9, 3],
       [9, 1003],
     ]);
+  });
+
+  // KD-639: Uptime's tile only shows, so its row does too.
+  it("has no press on a row that opens nothing, but keeps its menu", async () => {
+    const { core } = await mounted(list);
+    const [weather, , uptime] = screen.getAllByRole("menuitem");
+    if (!weather || !uptime) throw new Error("no row");
+    expect(weather.tagName).toBe("BUTTON");
+    expect(weather.getAttribute("aria-disabled")).toBeNull();
+    expect(uptime.tagName).not.toBe("BUTTON");
+    expect(uptime.getAttribute("aria-disabled")).toBe("true");
+    expect(uptime.getAttribute("aria-label")).toBe("Uptime, 3 days");
+    // The pointer lights no row there, and leaves none lit behind it.
+    fireEvent.pointerMove(weather);
+    expect(document.activeElement).toBe(weather);
+    fireEvent.pointerMove(uptime);
+    expect(document.activeElement).toBe(screen.getByRole("menu"));
+    fireEvent.click(uptime);
+    fireEvent.keyDown(uptime, { key: "Enter" });
+    expect(core.choose).not.toHaveBeenCalled();
+    fireEvent.contextMenu(uptime);
+    expect(core.choose.mock.calls).toEqual([[9, 1007]]);
+  });
+
+  it("reaches it with the arrows", async () => {
+    await mounted(list);
+    const [, launcher, uptime] = screen.getAllByRole("menuitem");
+    launcher?.focus();
+    fireEvent.keyDown(launcher ?? document.body, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(uptime);
   });
 });
