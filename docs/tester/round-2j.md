@@ -3714,3 +3714,10 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - **KD-633's rest:** 10 of 10 failing starts lost the room; it came back by itself after 10.5 s once, once it was still gone after 14 s. Of the ways tried only setting the work area directly helped, and that would have to be put back at every exit. For the first update; no more runs.
 - The new build's room check: head 43ed3245, windows10_parts=room, with a change of resolution. A second screen: NOT JUDGED, the scripts have no means. The six tries of KD-633 are expected red.
 - Island pointer on 2a0f534a (161494207748): read, green, 0 failed; its NOT JUDGED cases stand on the real-PC list.
+
+**08:29: KD-638's mend read, my go for the last build given to the Lead.** lane-4/kd-638 e21cab562699329c68fc1ec425ab76183e4e8ab5, one commit on 2a0f534a, three Rust files, no page.
+- In the look at the room that is there already, half a second after Windows settles, it reads where the dock's window stands and puts it back, three times in a row and ten a minute at most.
+- Below build 22000 only: the reading, the move, the count and the log all stand behind the gate; from 22000 on one kept answer is asked and it returns. Its unit test covers 22000 to 26200 and 19041 to 21999. A build number that can't be read counts as Windows 11.
+- It leaves a dock alone that is on its way to a new gap, keeps its place among the windows in full screen, and gives the window its clip again. What it could make worse, Windows 10 only: a program that keeps moving the dock is answered three times, then left.
+- Right by reading only; Windows shows it in the room check (43ed3245).
+- **The matrix's 36 behind the stop on 2a0f534a (52225629674): all 20 of 20,** alt-tab-bare 10 of 10, no crash, no dump.
