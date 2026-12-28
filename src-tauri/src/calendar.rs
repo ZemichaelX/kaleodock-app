@@ -48,7 +48,12 @@ const AHEAD_MS: i64 = 8 * 24 * 3_600_000;
 /// latest to two weeks past its last.
 const MONTH_BACK_MS: i64 = 32 * 24 * 3_600_000;
 const MONTH_AHEAD_MS: i64 = 46 * 24 * 3_600_000;
-/// The pages get no more than this many.
+/// The most events kept of the week, and of the month's eleven weeks: 25 a
+/// day there. The Month widget counts to the second one too (`MOST` in
+/// src/widgets/local/month.ts).
+const WEEK_MOST: usize = 500;
+const MONTH_MOST: usize = 2000;
+/// The pages get no more of the week than this many.
 const SENT: usize = 200;
 
 /// What can show the calendar.
@@ -68,8 +73,8 @@ struct State {
     needs: u8,
     name: Option<String>,
     events: Vec<ical::Event>,
-    /// The weeks around now, for the Month widget.
-    month: Vec<ical::Event>,
+    /// The weeks around now, for the Month widget: names and times only.
+    month: Vec<AgendaEvent>,
     updated_ms: i64,
     /// When it is read next, and how the last read went.
     table: Timetable,
@@ -144,7 +149,7 @@ pub fn normalise(text: &str) -> Option<String> {
 struct Read {
     name: Option<String>,
     week: Vec<ical::Event>,
-    month: Vec<ical::Event>,
+    month: Vec<AgendaEvent>,
 }
 
 /// How asking for the calendar ended. The link is all there is to a sign-in
@@ -189,9 +194,14 @@ fn ask(link: &str) -> Result<Answer, (Outcome, Option<u16>)> {
 fn events_in(response: &Answer) -> Result<Read, Outcome> {
     let now = now_ms();
     let zones = WindowsZones::default();
-    let within = |back, ahead| ical::parse(&response.body, &zones, now - back, now + ahead);
-    let read = within(BACK_MS, AHEAD_MS)
-        .and_then(|week| Ok((week, within(MONTH_BACK_MS, MONTH_AHEAD_MS)?.events)));
+    let within = |back, ahead, most| {
+        let room = ical::Room { most, now_ms: now };
+        ical::parse(&response.body, &zones, now - back, now + ahead, room)
+    };
+    let read = within(BACK_MS, AHEAD_MS, WEEK_MOST).and_then(|week| {
+        let month = within(MONTH_BACK_MS, MONTH_AHEAD_MS, MONTH_MOST)?.events;
+        Ok((week, month.into_iter().map(name_and_times).collect()))
+    });
     match read {
         Ok((week, month)) => {
             info!(events = week.events.len(), "calendar: read");
@@ -205,6 +215,24 @@ fn events_in(response: &Answer) -> Result<Read, Outcome> {
             warn!(%err, "calendar: the answer didn't read");
             Err(Outcome::Refused)
         }
+    }
+}
+
+/// All the Month widget needs of an event.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "times well inside f64's whole numbers"
+)]
+fn name_and_times(event: ical::Event) -> AgendaEvent {
+    AgendaEvent {
+        title: event.title,
+        start_ms: event.start_ms as f64,
+        end_ms: event.end_ms as f64,
+        all_day: event.all_day,
+        location: None,
+        notes: None,
+        link: None,
+        guests: Vec::new(),
     }
 }
 
@@ -479,20 +507,7 @@ pub fn month() -> AgendaView {
         health: Some(state.table.health().into()),
         next_ms: Some(state.table.next_ms() as f64),
         clock_wrong: Some(crate::online::clock_wrong()),
-        events: state
-            .month
-            .iter()
-            .map(|event| AgendaEvent {
-                title: event.title.clone(),
-                start_ms: event.start_ms as f64,
-                end_ms: event.end_ms as f64,
-                all_day: event.all_day,
-                location: None,
-                notes: None,
-                link: None,
-                guests: Vec::new(),
-            })
-            .collect(),
+        events: state.month.clone(),
     }
 }
 

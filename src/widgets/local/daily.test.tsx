@@ -306,6 +306,19 @@ describe("Month", () => {
     expect(text()).toContain("Quarterly planning");
   });
 
+  // KD-627: the reading holds so many, so a count of a full one is a least.
+  it("says that a very full month may have more events than it counted", async () => {
+    const each = (_: unknown, n: number) => ({ ...PLAN, title: `Shift ${String(n)}`, startMs: at(5, 13) + n * 60_000, endMs: at(5, 13) + n * 60_000 });
+    const full = Array.from({ length: 2000 }, each);
+    const { month, change } = link(view(full.slice(1)));
+    show(month);
+    await pass();
+    expect(text()).toContain("1999 events");
+    change(view(full));
+    await pass();
+    expect(text()).toContain("2000+ events");
+  });
+
   it("says when the calendar can't be reached yet, rather than that it is empty", async () => {
     show(link(view([], { updatedMs: 0, failed: true })).month);
     await pass();

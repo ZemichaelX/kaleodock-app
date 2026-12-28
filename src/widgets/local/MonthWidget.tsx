@@ -3,7 +3,7 @@ import type { AgendaView, CalendarView, WidgetSize } from "../../ipc/bindings";
 import { asDate, monthGrid, sameDay, today } from "../calendar";
 import type { LocalCore } from "./core";
 import { AddMonth, MonthLink } from "./MonthLink";
-import { busyDays, comingEvents, countText, dayLine, eventsIn, monthStart, useMonth, whenText } from "./month";
+import { MOST, busyDays, comingEvents, countText, dayLine, eventsIn, monthStart, useMonth, whenText } from "./month";
 import type { MonthEvent } from "./month";
 import { Chip } from "./parts";
 import { useTick } from "./ticker";
@@ -140,7 +140,7 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
     <div className="kl kl-month-l" data-size="L">
       <span className="kl-head">
         {title("kd-w-display-s")}
-        {month?.waits === null ? <Chip icon="calendar">{countText(inMonth.length)}</Chip> : null}
+        {month?.waits === null ? <Chip icon="calendar">{countText(inMonth.length, events.length >= MOST)}</Chip> : null}
       </span>
       <Grid size="L" calendar={calendar} now={now} busy={busyDays(events)} />
       <span className="kl-stack kl-most">

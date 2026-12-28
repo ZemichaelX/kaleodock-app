@@ -13,8 +13,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::outside;
 
-/// The most occurrences [`parse`] returns.
-const MAX_EVENTS: usize = 500;
 /// The most people kept of one event.
 const MAX_GUESTS: usize = 20;
 /// Steps one recurring event may take, so a hostile feed can't hang us.
@@ -96,6 +94,16 @@ pub struct Calendar {
     pub events: Vec<Event>,
 }
 
+/// How much of a feed [`parse`] keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// The most occurrences.
+    pub most: usize,
+    /// Now, in ms since 1970 UTC. Where there are more than `most`, those
+    /// that are over by now go first, the oldest before the others.
+    pub now_ms: i64,
+}
+
 /// Why a feed could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -103,8 +111,15 @@ pub enum Error {
     NotCalendar,
 }
 
-/// Occurrences that overlap [`from_ms`, `to_ms`), sorted by start then title, at most 500.
-pub fn parse(text: &str, zones: &dyn Zones, from_ms: i64, to_ms: i64) -> Result<Calendar, Error> {
+/// Occurrences that overlap [`from_ms`, `to_ms`), sorted by start then
+/// title, as many as `room` has.
+pub fn parse(
+    text: &str,
+    zones: &dyn Zones,
+    from_ms: i64,
+    to_ms: i64,
+    room: Room,
+) -> Result<Calendar, Error> {
     let feed = read(text)?;
     let res = Resolver {
         zones,
@@ -133,7 +148,13 @@ pub fn parse(text: &str, zones: &dyn Zones, from_ms: i64, to_ms: i64) -> Result<
             .cmp(&b.start_ms)
             .then_with(|| a.title.cmp(&b.title))
     });
-    events.truncate(MAX_EVENTS);
+    let mut over = events.len().saturating_sub(room.most);
+    events.retain(|event| {
+        let goes = over > 0 && event.end_ms.max(event.start_ms) <= room.now_ms;
+        over -= usize::from(goes);
+        !goes
+    });
+    events.truncate(room.most);
     Ok(Calendar {
         name: feed.name,
         events,
@@ -1493,8 +1514,14 @@ mod tests {
         text
     }
 
+    /// Nothing is over yet.
+    const ROOM: Room = Room {
+        most: 500,
+        now_ms: 0,
+    };
+
     fn window(lines: &[&str], from: i64, to: i64) -> Result<Calendar, Error> {
-        parse(&feed(lines), &TestZones, from, to)
+        parse(&feed(lines), &TestZones, from, to, ROOM)
     }
 
     fn starts(calendar: &Calendar) -> Vec<i64> {
@@ -1743,6 +1770,7 @@ mod tests {
             &TestZones,
             utc(2026, 12, 22, 0, 0),
             utc(2026, 12, 23, 0, 0),
+            ROOM,
         )?;
         assert_eq!(calendar.name.as_deref(), Some("Work, home"));
         assert_eq!(
@@ -2329,11 +2357,62 @@ mod tests {
             utc(2020, 1, 1, 0, 0),
             utc(2027, 1, 1, 0, 0),
         )?;
-        assert_eq!(calendar.events.len(), MAX_EVENTS);
+        assert_eq!(calendar.events.len(), ROOM.most);
         assert_eq!(
             calendar.events.last().map(|e| e.start_ms),
             Some(utc(2020, 1, 1, 9, 0) + 499 * DAY_SECS * 1000)
         );
+        Ok(())
+    }
+
+    /// KD-627: a calendar with many events a day lost the ones still to come,
+    /// and Month said that there was nothing else this month.
+    #[test]
+    fn a_full_calendar_loses_what_is_over_first() -> TestResult {
+        let (from, to) = (utc(2026, 12, 1, 0, 0), utc(2026, 12, 31, 0, 0));
+        // One that takes the whole month, and one an hour, 720 in all.
+        let mut lines = vec![
+            "BEGIN:VEVENT".to_owned(),
+            "UID:trip".to_owned(),
+            "DTSTART:20261201T000000Z".to_owned(),
+            "DTEND:20261231T000000Z".to_owned(),
+            "END:VEVENT".to_owned(),
+        ];
+        for hour in 0..24 {
+            lines.extend([
+                "BEGIN:VEVENT".to_owned(),
+                format!("UID:shift-{hour}"),
+                format!("DTSTART:20261201T{hour:02}0000Z"),
+                format!("DTEND:20261201T{hour:02}5900Z"),
+                "RRULE:FREQ=DAILY".to_owned(),
+                "END:VEVENT".to_owned(),
+            ]);
+        }
+        let text = feed(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+        let kept = |most, now_ms| {
+            parse(&text, &TestZones, from, to, Room { most, now_ms })
+                .map(|calendar| (calendar.events.len(), starts(&calendar)))
+        };
+        // The 21st at noon: 228 shifts to come, the one that starts now
+        // among them. The trip isn't over, though it began first of all.
+        let now = utc(2026, 12, 21, 12, 0);
+        let hour = DAY_SECS * 1000 / 24;
+        let (count, times) = kept(300, now)?;
+        assert_eq!(count, 300);
+        assert_eq!(times.first(), Some(&from), "the trip");
+        assert_eq!(
+            times.get(1),
+            Some(&(now - 71 * hour)),
+            "the latest past ones"
+        );
+        assert_eq!(times.last(), Some(&(to - hour)), "the month's last one");
+        // Not even room for what is to come: the nearest stay.
+        let (count, times) = kept(100, now)?;
+        assert_eq!(count, 100);
+        assert_eq!(times.get(1), Some(&now));
+        assert_eq!(times.last(), Some(&(now + 98 * hour)));
+        // Enough room: all of it.
+        assert_eq!(kept(721, now)?.0, 721);
         Ok(())
     }
 
@@ -2342,7 +2421,7 @@ mod tests {
         let window = (utc(2026, 1, 1, 0, 0), utc(2027, 1, 1, 0, 0));
         for text in ["", "<html>Not found</html>", "BEGIN:VEVENT\r\nEND:VEVENT"] {
             assert!(matches!(
-                parse(text, &TestZones, window.0, window.1),
+                parse(text, &TestZones, window.0, window.1, ROOM),
                 Err(Error::NotCalendar)
             ));
         }
