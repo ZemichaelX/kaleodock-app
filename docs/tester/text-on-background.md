@@ -44,7 +44,8 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 | **Widgets, wallpapers that are light, dark, or half and half** | 4.3 | test Windows | Seven words at 4.3 to 4.45, KD-582, named exceptions |
 | **Widgets, middle greys, and wallpapers with such parts** | 3.3 | **red** | KD-510. Kaleo's own and Windows' own wallpapers have such parts, so it holds the launch. The ink is in the test build; size L is measured on no build |
 | **Widgets over icons** | reads, on nearly solid panels | test Windows | KD-462: first thing of the first update |
-| **Menus of the dock and of apps** | 4.6 | test Windows in Clear, **gap** P F S | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
+| **Menu of an app** | 4.6 | test Windows in Clear, **gap** P F S | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
+| **Menu of the dock itself** | not measured on its own | **gap**, all four glasses | Drawn as the app's menu is. In lane 3's round of the three glasses; Clear after it |
 | **Tooltips** | 5.0 | test Windows in Clear, **gap** P F S | |
 | **Messages** | 6.8 at rest | test Windows in Clear, **gap** P F S | KD-569: for up to 0.4 s on a new wallpaper in the old ink, 4.1, after launch |
 | **Control Center** | 6.7 | test Windows in Clear, **gap** P F S | |
