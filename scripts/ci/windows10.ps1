@@ -9,7 +9,7 @@
 # reason to stop looking. The part fails if any of its scripts did.
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design')]
+    [ValidateSet('smoke', 'safety', 'safety-translucenttb', 'first-start', 'apps', 'tray', 'corners', 'island-pointer', 'quiet', 'design', 'room')]
     [string]$Part,
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -65,6 +65,9 @@ $steps = switch ($Part) {
     }
     'quiet' {
         @{ Name = 'Do not disturb and Warm screen: switch them, then end the dock every way'; Script = 'quiet.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir) }
+    }
+    'room' {
+        @{ Name = "The dock's room stays when the wallpaper changes"; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir) }
     }
     'design' {
         @{ Name = 'Shoot every dock part at 100% and 150%'; Script = 'design.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir, '-Zoom', '150') + $glass }
