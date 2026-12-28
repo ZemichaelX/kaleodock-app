@@ -2870,10 +2870,13 @@ button.kl-swatch:focus-visible {
 
 .kl-month > .kl-month-day {
   color: var(--kd-ink-primary);
+  font-weight: 700;
 }
 
+/* In the full ink their colour is the same: the weight tells the months apart (KD-510). */
 .kl-month > .kl-month-day[data-outside] {
   color: var(--kd-ink-secondary);
+  font-weight: 500;
 }
 
 .kl-month-day > span {

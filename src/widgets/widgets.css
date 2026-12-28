@@ -339,10 +339,13 @@
 
 .kd-date-cell {
   color: var(--kd-ink-primary);
+  font-weight: 700;
 }
 
+/* In the full ink their colour is the same: the weight tells the months apart (KD-510). */
 .kd-date-cell[data-outside] {
   color: var(--kd-ink-secondary);
+  font-weight: 500;
 }
 
 .kd-date-cell[data-today] > span {
