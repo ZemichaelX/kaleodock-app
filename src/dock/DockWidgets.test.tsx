@@ -12,7 +12,7 @@ import type { DockWidgetsCore } from "../ipc/core";
 import { load as loadFocus, save as saveFocus } from "../widgets/focus";
 import { load as loadWatch } from "../widgets/stopwatch";
 import { DockWidgets, dockClock, dockCountdown, pinned } from "./DockWidgets";
-import { valueOf } from "./MoreWidgets";
+import { iconOf, valueOf } from "./MoreWidgets";
 import { minutesSeconds } from "../widgets/focus";
 import { quietOnlineCore } from "../widgets/online/quiet";
 
@@ -479,6 +479,44 @@ describe("the widgets without room (+3)", () => {
     });
     await say("40");
     expect(core.reportMoreWidgets).toHaveBeenCalledTimes(calls);
+  });
+
+  // KD-639: in the list a sign is a picture of its own, which knows none of
+  // the page's variables and classes: Claude Code's was black.
+  describe("a sign that is no icon of ours", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const drawn = (inner: string, ink: string) => {
+      document.body.innerHTML = `<style>.sign { color: ${ink}; } .by-class { fill: rgb(1, 2, 3); stroke: rgb(4, 5, 6); } .by-ink { fill: currentColor; } .by-variable { --mark: rgb(217, 119, 87); }</style><div class="by-variable"><svg class="kd-icon sign">${inner}</svg></div>`;
+      return decodeURIComponent(iconOf(document.querySelector("div"), "claudeCode"));
+    };
+
+    it.each(["rgb(27, 25, 22)", "rgb(250, 249, 246)"])("keeps its colours, on a card with the ink %s", (ink) => {
+      // jsdom leaves a paint from an attribute out; a browser says it with the variable filled in.
+      const read = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((one) => {
+        const style = read(one);
+        if (one.getAttribute("fill") === "var(--mark)") Object.defineProperty(style, "fill", { value: style.getPropertyValue("--mark").trim() });
+        return style;
+      });
+      const variable = drawn('<path fill="var(--mark)" d="M0 0h1"/>', ink);
+      expect(variable).toContain('fill="rgb(217, 119, 87)"');
+      expect(variable).not.toContain("var(");
+      expect(variable).not.toContain("currentColor");
+      const byClass = drawn('<path class="by-class" d="M0 0h1"/>', ink);
+      expect(byClass).toContain('fill="rgb(1, 2, 3)"');
+      expect(byClass).toContain('stroke="rgb(4, 5, 6)"');
+    });
+
+    it.each(["rgb(27, 25, 22)", "rgb(250, 249, 246)"])("leaves the ink to the row, which follows the card's tone (%s)", (ink) => {
+      for (const inner of ['<path fill="currentColor" d="M0 0h1"/>', '<g fill="currentColor"><path d="M0 0h1"/></g>', '<path class="by-ink" d="M0 0h1"/>']) {
+        const sign = drawn(inner, ink);
+        expect(sign).toContain('fill="currentColor"');
+        expect(sign).not.toContain(ink);
+      }
+    });
   });
 
   it.each([

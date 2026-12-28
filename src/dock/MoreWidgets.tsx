@@ -32,7 +32,7 @@ const ICONS: Partial<Record<WidgetKind, IconName>> = {
 };
 
 /** The icon of a tile, as an image: its own, or a service's logo. */
-function iconOf(tile: Element | null, kind: WidgetKind): string {
+export function iconOf(tile: Element | null, kind: WidgetKind): string {
   const fixed = ICONS[kind];
   if (fixed) return iconImage(fixed);
   const drawn = [...(tile?.querySelectorAll<SVGElement>(".kd-icon, .kd-on-logo") ?? [])].find((one) => {
@@ -42,7 +42,26 @@ function iconOf(tile: Element | null, kind: WidgetKind): string {
   });
   if (!drawn) return iconImage("more-horizontal");
   const name = drawn.dataset.icon;
-  return name ? iconImage(name as IconName) : `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(drawn))}`;
+  return name ? iconImage(name as IconName) : `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(standingAlone(drawn)))}`;
+}
+
+/**
+ * The sign with its colours written out: as an image it knows none of the
+ * page's variables and classes. What is in the ink stays `currentColor`,
+ * so the row draws it in its own (menu/Menu.tsx).
+ */
+function standingAlone(drawn: SVGElement): Node {
+  const copy = drawn.cloneNode(true) as SVGElement;
+  const copies = [copy, ...copy.querySelectorAll("*")];
+  for (const [at, one] of [drawn, ...drawn.querySelectorAll("*")].entries()) {
+    const style = getComputedStyle(one);
+    for (const part of ["fill", "stroke"] as const) {
+      const paint = style[part];
+      if (!paint || one.getAttribute(part) === "currentColor") continue;
+      copies[at]?.setAttribute(part, paint.toLowerCase() === "currentcolor" || paint === style.color ? "currentColor" : paint);
+    }
+  }
+  return copy;
 }
 
 /** The text without the marks a small tile breaks its lines by (side.ts). */
