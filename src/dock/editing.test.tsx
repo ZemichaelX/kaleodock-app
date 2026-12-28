@@ -339,6 +339,72 @@ describe("The dock while it is edited (KD-417)", () => {
     expect(ids(container)).toEqual(["2", "1"]);
   });
 
+  // It reaches 24 px in from the corner, to the middle of an app's icon: a
+  // press there is as often the start of a drag as it is meant for it.
+  it("moves what a minus is on, when the press on the minus moves", async () => {
+    const set = setUp();
+    const container = await draw(set);
+    const [files, , cpu] = minuses();
+    const tiles = container.querySelector<HTMLElement>(".dock-widgets");
+    const list = container.querySelector<HTMLElement>(".apps");
+    if (!files || !cpu || !tiles || !list) throw new Error("no minus");
+    const at = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 30 });
+
+    // Start and Search first, then slots of 44 from 88: past the middle of the second.
+    fireEvent.pointerDown(files, at(110));
+    fireEvent.pointerMove(list, at(118));
+    fireEvent.pointerMove(list, at(160));
+    fireEvent.pointerUp(list, at(160, 0));
+    expect(set.dock.dragApp).toHaveBeenCalledTimes(1);
+    expect(set.dock.dragApp).toHaveBeenLastCalledWith("a", { kind: "dropped", to: 1 });
+    expect(slots(container).slice(2, 5)).toEqual(["b", "a", "c"]);
+    fireEvent.click(files, { detail: 1 });
+
+    fireEvent.pointerDown(cpu, at(490));
+    fireEvent.pointerMove(tiles, at(500));
+    fireEvent.pointerMove(tiles, at(560));
+    fireEvent.pointerUp(tiles, at(560, 0));
+    expect(set.edit.moveWidget).toHaveBeenLastCalledWith(1, 1);
+    expect(ids(container)).toEqual(["2", "1"]);
+    fireEvent.click(cpu, { detail: 1 });
+    expect(set.edit.takeOut).not.toHaveBeenCalled();
+  });
+
+  // After a captured drag the mouse sends no click: the next one can be Enter's (KD-624).
+  it("takes out with the first Enter on a minus after a drag", async () => {
+    const set = setUp();
+    const container = await draw(set);
+    const tiles = container.querySelector<HTMLElement>(".dock-widgets");
+    const list = container.querySelector<HTMLElement>(".apps");
+    const [files, , cpu] = minuses();
+    if (!files || !cpu || !tiles || !list) throw new Error("no minus");
+    const at = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 30 });
+    for (const [group, minus, x, to] of [[list, files, 110, 160], [tiles, cpu, 490, 560]] as const) {
+      fireEvent.pointerDown(minus, at(x));
+      fireEvent.pointerMove(group, at(to));
+      fireEvent.pointerUp(group, at(to, 0));
+      fireEvent.click(minus, { detail: 0 });
+    }
+    expect(set.edit.takeOut.mock.calls).toEqual([[{ type: "app", key: "a" }], [{ type: "widget", id: 1 }]]);
+  });
+
+  it("takes out what a minus is on, when the press on it stands still or wobbles", async () => {
+    const set = setUp();
+    await draw(set);
+    const [files, , cpu] = minuses();
+    if (!files || !cpu) throw new Error("no minus");
+    const at = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 30 });
+    for (const [minus, x] of [[files, 110], [cpu, 490]] as const) {
+      fireEvent.pointerDown(minus, at(x));
+      fireEvent.pointerMove(minus, at(x + 3));
+      fireEvent.pointerUp(minus, at(x + 3, 0));
+      fireEvent.click(minus, { detail: 1 });
+    }
+    expect(set.edit.takeOut.mock.calls).toEqual([[{ type: "app", key: "a" }], [{ type: "widget", id: 1 }]]);
+    expect(set.edit.moveWidget).not.toHaveBeenCalled();
+    expect(set.dock.dragApp).not.toHaveBeenCalled();
+  });
+
   it("moves the focused widget with Alt+Shift+arrow, along a side dock too, and says where", async () => {
     for (const [edge, ahead, back] of [["bottom", "ArrowRight", "ArrowLeft"], ["left", "ArrowDown", "ArrowUp"]] as const) {
       const set = setUp({ edge });
