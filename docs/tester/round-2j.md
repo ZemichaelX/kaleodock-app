@@ -3556,3 +3556,8 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Said openly:** #564 mends the drag, not the plain click. A still click in the exact middle of an icon takes the app out at S and M, as before (24 px to hit); one Undo brings it back. Lane 2 drafts the smaller hit area, in no build.
 - Edit dock's opening: limit 250 ms, 278 for the very first after a start on the slow machine let through. TranslucentTB and square blur on Windows 10 may stay NOT JUDGED, they don't hold the launch.
 - The list for after launch has the sorting at its head. Site #58: the core chat asks the owner and merges it.
+
+**05:28: Windows 10's design part has ended red (161445476536, morning code), a first look, lane 4 reads it to the end.**
+- **Corners with the blur's layer on:** it comes out black on this machine, so its edge can be seen, and it ends at the round shape on menus, previews, tooltips, clock and Control Center. Nothing square stands out. It is no real blur, so line 130 on a real PC stays.
+- **Unreadable there:** the first card after a start in Light has dark letters on near black (150-light-c-previews, 100-light-tray-h-note-battery); the ones after it are grey and read. KD-498's kind, but in previews and a tooltip too. The test build asks for glass there although no adapter draws it; as sold the app goes solid on the same machine (apps part, all read). Whether a buyer's PC can get there is asked of lane 4: a number and word to the core chat if it can.
+- Lane 2's KD-628 so far: the close came 323 ms after the last widget went, just as the script began to ask the panel; the code also takes "no window in front" for another app. The next run tells the two apart. KD-627's mend is a draft, #567, after launch.
