@@ -17,6 +17,11 @@ foreach ($script in $scripts) {
         $where = $err.Extent.StartScriptPosition
         Write-Host "::error file=$($script.FullName.Substring($root.Length + 1)),line=$($where.LineNumber),col=$($where.ColumnNumber)::$($err.Message)"
     }
+    # Of two functions with one name the later one runs, without a word.
+    foreach ($twice in $tree.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | Group-Object Name | Where-Object Count -gt 1) {
+        $failed++
+        Write-Host "::error file=$($script.FullName.Substring($root.Length + 1)),line=$($twice.Group[-1].Extent.StartLineNumber)::two functions are called $($twice.Name)"
+    }
     foreach ($call in $tree.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Start-Process' }, $true)) {
         if ("$call" -notmatch '\$(\S+\.)?(Installer|Older|Newer|setup)\b' -or "$call" -notmatch "'/S\b") { continue }
         $function = $call

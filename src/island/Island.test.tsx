@@ -25,6 +25,8 @@ const TRACK: NowPlayingView = {
   positionMs: 0,
   durationMs: 0,
   sampledMs: 0,
+  song: 1,
+  changing: false,
 };
 
 function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {

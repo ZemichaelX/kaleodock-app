@@ -505,7 +505,20 @@ pub struct Ground {
     fine: Option<Arc<Grid>>,
     monitor: Rect,
     scale: f64,
+    /// Read off the screen ([`Ground::seen`]), not the wallpaper: no
+    /// surface draws a blurred picture of it.
+    seen: bool,
 }
+
+/// How far a look has to stand out from what is around it (the 16 DIP
+/// square it is in) to be part of something that can be read: a word, an
+/// icon's name. Words read from about here; a soft picture has none.
+const WORD_CONTRAST: f64 = 2.0;
+/// How many such looks make something to read: a short word has about as
+/// many. Fewer is a speck.
+const WORDS: usize = 6;
+/// The looks along a side of the square a look is held against: 16 DIP.
+const AROUND: u32 = 8;
 
 impl Ground {
     /// From the small picture the tone is picked from, and a finer one
@@ -524,7 +537,99 @@ impl Ground {
             fine: fine.map(|fine| Arc::new(looks(fine, placement, background, step))),
             monitor: placement.monitor,
             scale,
+            seen: false,
         }
+    }
+
+    /// What the screen shows in `covers` (physical pixels), from its
+    /// `pixels`: what a dock that lies over windows is read on, in the
+    /// wallpaper's place (KD-404). It is looked at as finely as a wallpaper.
+    #[must_use]
+    pub fn seen(pixels: Small<'_>, covers: Rect, scale: f64) -> Self {
+        let placement = Placement {
+            width: pixels.width,
+            height: pixels.height,
+            fit: Fit::Stretch,
+            monitor: covers,
+            desktop: covers,
+        };
+        Self {
+            seen: true,
+            ..Self::new(Some(pixels), Some(pixels), &placement, [0; 3], scale)
+        }
+    }
+
+    /// The colour it has in `area`, taken together: what a tone is picked
+    /// over, as over the wallpaper behind the dock.
+    fn colour_in(&self, area: Rect) -> Linear {
+        let cells: Vec<_> = self.grid.under(self.monitor, area).collect();
+        let count = f64::from(u32::try_from(cells.len()).unwrap_or(u32::MAX).max(1));
+        let sum = cells.iter().fold([0.0; 3], |sum, cell| {
+            let Linear(cell) = Linear::from_rgb(*cell);
+            [0, 1, 2].map(|at| sum[at] + cell[at] / count)
+        });
+        Linear(sum)
+    }
+
+    /// How many of its looks in `area` stand out from what is around them
+    /// ([`WORD_CONTRAST`]): what words, an icon's name or any other fine,
+    /// strong detail are made of. A flat place has none, and a soft picture
+    /// few. 0 where it could only be read small.
+    fn stands_out(&self, area: Rect) -> usize {
+        let Some(fine) = &self.fine else {
+            return 0;
+        };
+        let monitor = self.monitor;
+        let across = looks_in(
+            area.left,
+            area.right,
+            monitor.left,
+            monitor.right,
+            fine.width,
+        );
+        let down = looks_in(
+            area.top,
+            area.bottom,
+            monitor.top,
+            monitor.bottom,
+            fine.height,
+        );
+        let at = |x: u32, y: u32| {
+            let at = usize::try_from(y * fine.width + x).ok()?;
+            fine.rgb.get(at).copied()
+        };
+        let squares = |looks: Range<u32>| {
+            let end = looks.end;
+            looks
+                .step_by(AROUND as usize)
+                .map(move |from| from..(from + AROUND).min(end))
+        };
+        squares(down)
+            .flat_map(|rows| squares(across.clone()).map(move |columns| (rows.clone(), columns)))
+            .map(|(rows, columns)| {
+                let looks: Vec<_> = rows
+                    .flat_map(|y| columns.clone().filter_map(move |x| at(x, y)))
+                    .collect();
+                let count = f64::from(u32::try_from(looks.len()).unwrap_or(u32::MAX).max(1));
+                let sum = looks.iter().fold([0.0; 3], |sum, look| {
+                    [0, 1, 2].map(|at| sum[at] + f64::from(look[at]))
+                });
+                let around = luminance(sum.map(|sum| sum / count));
+                looks
+                    .iter()
+                    .filter(|look| {
+                        let look = luminance(look.map(f64::from));
+                        (look.max(around) + 0.05) / (look.min(around) + 0.05) >= WORD_CONTRAST
+                    })
+                    .count()
+            })
+            .sum()
+    }
+
+    /// The part of the screen it is of.
+    #[must_use]
+    pub fn covers(&self) -> Rect {
+        self.monitor
     }
 
     /// What `line` stands on at each of [`SPOTS`], `blurred` in cells.
@@ -670,6 +775,60 @@ pub struct Desk {
     pub scene: &'static str,
 }
 
+/// A window under a place on the screen: its handle and its frame. Two
+/// that are equal are taken for the same picture behind the place.
+pub type Under = (isize, Rect);
+
+/// What a dock that can lie over windows is read on (Hide on Always or In
+/// the way, KD-404). A dock that windows keep clear of is always on the
+/// wallpaper.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Behind {
+    /// The wallpaper.
+    Wallpaper,
+    /// The screen at the dock's place, read while the dock's glass was away,
+    /// and the window that was under the place then.
+    Seen(Ground, Option<Under>),
+    /// Another window has come under the dock since, and nothing can be read
+    /// through the dock: it could be anything.
+    Unread(Under),
+}
+
+impl Behind {
+    /// What the dock is read on once Windows says something changed behind
+    /// it while it shows, with `now` under its place. The same window in the
+    /// same place: nothing new, what was read still holds. Another window:
+    /// unread, until the dock is away again and the screen can be read. No
+    /// window any more: the wallpaper, where one was read; what was read
+    /// with none there holds (the desktop's icons are in it).
+    #[must_use]
+    pub fn after_change(self, now: Option<Under>) -> Self {
+        match (self, now) {
+            (Self::Seen(ground, was), now) if was == now => Self::Seen(ground, was),
+            (Self::Unread(was), Some(now)) if was == now => Self::Unread(was),
+            (_, Some(now)) => Self::Unread(now),
+            (_, None) => Self::Wallpaper,
+        }
+    }
+
+    /// What the dock, whose glass is at `glass`, is read on once the
+    /// wallpaper has changed while it shows: what was read of the bare
+    /// desktop is of the old one, so the new wallpaper; a window that
+    /// covers all of the glass still does, and what was read holds; one
+    /// that covers a part of it leaves the rest to the new wallpaper, which
+    /// can't be read through the dock.
+    #[must_use]
+    pub fn after_wallpaper(self, glass: Rect) -> Self {
+        match self {
+            Self::Seen(_, None) => Self::Wallpaper,
+            Self::Seen(_, Some(under)) if under.1.intersection(&glass) != Some(glass) => {
+                Self::Unread(under)
+            }
+            held => held,
+        }
+    }
+}
+
 /// A line's texts, and what they stand on at each of [`SPOTS`].
 struct Line {
     texts: Vec<Text>,
@@ -694,6 +853,104 @@ impl Desk {
             Shows::Widget(..) => tones(self.glass, self.tone),
         };
         self.with_reads(surface, |reads| look_that_reads(self.glass, &tones, reads))
+    }
+
+    /// Whether what is behind a surface shows through its glass. Not where
+    /// everything is solid, and not through Frost with its picture
+    /// (`pictured`): that one draws the still, blurred wallpaper, whatever
+    /// lies behind it.
+    fn shows_through(&self, pictured: bool) -> bool {
+        let frosted = self.glass.style == GlassStyle::Frost && pictured;
+        !self.solid && self.glass.style != GlassStyle::Solid && !frosted
+    }
+
+    /// This desk as the dock at `area` is read on it, with `behind` it;
+    /// `pictured`: Frost has its picture of the wallpaper. What was read for
+    /// another place tells nothing of this one: the wallpaper. And a dock
+    /// nothing shows through stays on the wallpaper it draws.
+    #[must_use]
+    pub fn behind_dock(&self, behind: &Behind, area: Rect, pictured: bool) -> Self {
+        if !self.shows_through(pictured) {
+            return self.clone();
+        }
+        let ground = match behind {
+            Behind::Seen(ground, _) if ground.covers() == area => ground,
+            Behind::Wallpaper | Behind::Seen(..) => return self.clone(),
+            Behind::Unread(_) => {
+                return Self {
+                    ground: None,
+                    ..self.clone()
+                };
+            }
+        };
+        // The tone to start from is the one for what is there, picked as
+        // the desk's is over the wallpaper behind the dock: over a dark
+        // window with light words in it neither ink reads as it is, and the
+        // dock would keep a light wallpaper's tone and stand there as a
+        // light bar. One the user asked for stays.
+        let tone = if self.glass.tone == ToneChoice::Auto {
+            super::desk_look(self.glass, Some(ground.colour_in(area)), false).tone
+        } else {
+            self.tone
+        };
+        Self {
+            ground: Some(ground.clone()),
+            tone,
+            ..self.clone()
+        }
+    }
+
+    /// The look of the dock `surface` with `behind` it (KD-404): its own
+    /// rule on what is there, so that its texts read. And where what was
+    /// read there has something to read in it, a window's words or the
+    /// names of the desktop's icons, at least the glass it has over what it
+    /// can't read at all, as the Island has over windows: its texts read
+    /// and the words behind it don't (KD-411). A flat place gets none for
+    /// that.
+    #[must_use]
+    pub fn dock_look(&self, behind: &Behind, surface: &Surface, pictured: bool) -> TextLook {
+        let on = self.behind_dock(behind, surface.area, pictured);
+        let look = on.look(surface);
+        if !self.words_behind(behind, surface.area, pictured) {
+            return look;
+        }
+        let hides = on.over_anything(surface, look.tone);
+        TextLook {
+            tone: look.tone,
+            guard: Some(look.guard.map_or(hides, |guard| guard.max(hides))),
+        }
+    }
+
+    /// Whether what was read behind the dock at `area` has something to
+    /// read in it that shows through its glass. On the bare desktop the
+    /// wallpaper's own detail is not it: only what stands there beside it.
+    fn words_behind(&self, behind: &Behind, area: Rect, pictured: bool) -> bool {
+        let Behind::Seen(seen, under) = behind else {
+            return false;
+        };
+        if seen.covers() != area || !self.shows_through(pictured) {
+            return false;
+        }
+        let own = match (under, &self.ground) {
+            (None, Some(wallpaper)) => wallpaper.stands_out(area),
+            _ => 0,
+        };
+        seen.stands_out(area) >= WORDS + 2 * own
+    }
+
+    /// The glass `surface` has in `tone` over what can't be read at all, in
+    /// percent of glass/guard.
+    fn over_anything(&self, surface: &Surface, tone: Tone) -> u8 {
+        let unread = Self {
+            ground: None,
+            ..self.clone()
+        };
+        let look = unread.with_reads(surface, |reads| {
+            first_that_reads(self.glass, &[tone], |fill, tone| {
+                reads(fill, tone, What::All)
+            })
+        });
+        look.guard.unwrap_or_else(|| least_guard(tone))
     }
 
     /// The tone of a dock at `area`: the desk's, and the other one only where
@@ -755,7 +1012,9 @@ impl Desk {
                     .all(|cell| read_on(fill, tone, *cell, &texts, what))
             });
         };
-        let blurred = self.glass.style == GlassStyle::Frost;
+        // Frost blurs the wallpaper's picture; what was read off the screen
+        // shows as it is.
+        let blurred = self.glass.style == GlassStyle::Frost && !ground.seen;
         let lines: Vec<_> = surface
             .lines(ground.scale)
             .into_iter()

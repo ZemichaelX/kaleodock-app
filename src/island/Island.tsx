@@ -89,6 +89,8 @@ import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 import { lengthText } from "./length";
+import { isChanging, songOf, type Way } from "./aside";
+import { useAside, type AsideCore } from "./useAside";
 
 export { timerCaption } from "./timer";
 
@@ -123,6 +125,8 @@ const VOLUME_ROW_MS = 1500;
 const VOLUME_STEP = 2;
 /** Once the surface rests: how long the core has to say the pointer is on it. */
 const REST_WAIT_MS = 100;
+/** How long the Island takes to fade as it steps aside for a window (KD-419). */
+const ASIDE_MS = 200;
 /** A tap's hover level closes this long after the last touch: a finger has no "leave". */
 const TAP_HOLD_MS = 4000;
 
@@ -205,7 +209,7 @@ export interface IslandControls {
   timers?: FocusTimers;
 }
 
-export interface IslandCore extends IslandSourcesCore {
+export interface IslandCore extends IslandSourcesCore, AsideCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen">;
   /** Something live is drawn (`true`) or the Island has closed: the window shows or hides. */
   live: (live: boolean) => Promise<void>;
@@ -782,6 +786,11 @@ interface Engine {
   panelHeight: number;
   /** How far the surface sits from the centre: left of it while split. */
   shift: Track;
+  /**
+   * How far the whole Island is up out of the way, in its own heights: 1
+   * once it has stepped aside for a window (KD-419), 0 where it rests.
+   */
+  lift: Track;
   /** The second capsule (Level=Split): its width, its centre from the window's, itself and its content. */
   secondWidth: Track;
   secondX: Track;
@@ -816,6 +825,7 @@ function newEngine(): Engine {
     panel: still(0, OPACITY),
     panelHeight: 0,
     shift: still(0),
+    lift: still(0),
     secondWidth: still(MIN),
     secondX: still(0),
     second: still(0, OPACITY),
@@ -842,6 +852,7 @@ function everyTrack(state: Engine): Track[] {
     state.ghost,
     state.panel,
     state.shift,
+    state.lift,
     state.secondWidth,
     state.secondX,
     state.second,
@@ -874,8 +885,11 @@ export function Island({
   core,
   fixedNow,
   fixedMusic,
+  fixedWay,
 }: {
   core: IslandCore;
+  /** Tests: what the app says of the Island's place (KD-419), instead of the core's. */
+  fixedWay?: Way | undefined;
   /** Tests: a fixed time, and no ticking. */
   fixedNow?: number | undefined;
   /** Tests: what plays, instead of the core's. */
@@ -906,23 +920,60 @@ export function Island({
   useSceneTimer(core, controls?.timers);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
-  const kind = chooseKind({
-    charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
-    launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
-    timer: timer.running !== null || (hold === "timer" && timer.last !== null),
-    done: timer.done !== null,
-    music: music.live || (hold === "music" && music.named),
-    quiet: sources.quiet,
-    event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
-  });
+  // With a window under it the Island steps aside (KD-419, aside.ts): its
+  // lasting states show only for the few seconds one of them calls it, or
+  // while the user holds it: the pointer or the keyboard on it, its hover
+  // level or its panel open.
+  const [keysIn, setKeysIn] = useState(false);
+  const ticking = timer.running?.running ? timer.running : null;
+  const aside = useAside(
+    core,
+    {
+      song: music.live ? songOf(music.view) : null,
+      timer: ticking ? `${ticking.kind}:${ticking.key}` : null,
+      quiet: sources.quiet,
+      timerEndsAt: ticking?.endsAt ?? null,
+      eventStartsAt: next.event?.startMs ?? null,
+    },
+    intent !== "idle" || panel || keysIn,
+    readAgain,
+    fixedNow,
+    fixedWay,
+  );
+  // "Island" is off in Settings: nothing shows. A timer that ends still
+  // has its toast, which is the core's.
+  const off = aside.mode === "off";
+  const kind = off
+    ? null
+    : chooseKind({
+        charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
+        launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
+        timer: (timer.running !== null && aside.shows.timer) || (hold === "timer" && timer.last !== null),
+        done: timer.done !== null,
+        music: (music.live && aside.shows.music) || (hold === "music" && music.named),
+        quiet: sources.quiet && aside.shows.quiet,
+        event:
+          next.event && aside.shows.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
+      });
   // What stays live, in the order it became live.
   const lasting = LASTING.filter(
     (each) =>
-      (each === "music" && music.live) ||
-      (each === "timer" && timer.running !== null) ||
-      (each === "event" && next.event !== null) ||
-      (each === "quiet" && sources.quiet),
+      !off &&
+      ((each === "music" && music.live && aside.shows.music) ||
+        (each === "timer" && timer.running !== null && aside.shows.timer) ||
+        (each === "event" && next.event !== null && aside.shows.event) ||
+        (each === "quiet" && sources.quiet && aside.shows.quiet)),
   );
+  // Something lasting is live, shown or not: only then does the app watch
+  // for windows under the Island.
+  const waiting = music.live || timer.running !== null || next.event !== null || sources.quiet;
+  const tellWaits = core.waits;
+  useEffect(() => {
+    void tellWaits?.(waiting).catch(() => undefined);
+  }, [tellWaits, waiting]);
+  // It has nothing to show while something lasting is live: it stepped
+  // aside, and goes up out of the way instead of closing to a circle.
+  const stepsAside = waiting && !off;
   const [order, setOrder] = useState<Kind[]>([]);
   const ordered = liveOrder(order, lasting);
   if (ordered.length !== order.length || ordered.some((each, at) => each !== order[at]))
@@ -1112,6 +1163,10 @@ export function Island({
     // whole screen pixels, that seam stays on a pixel and never shows.
     const whole = (value: number) => Math.round(value * ratio) / ratio;
     draw("shift", at.shift, "transform", `translateX(${String(whole(state.shift.spring.value))}px)`);
+    // Stepped aside: the whole Island up by its own height. Its window
+    // begins at its top, so that is out of sight.
+    const lift = Math.max(0, state.lift.spring.value);
+    draw("lift", root.current, "transform", lift === 0 ? "none" : `translateY(${String(-whole(lift * shape.height))}px)`);
     const second = state.second.spring.value;
     draw("second", at.second, "opacity", String(second));
     if (second > 0) {
@@ -1207,6 +1262,7 @@ export function Island({
       state.ghost = move(state.ghost);
       state.panel = move(state.panel);
       state.shift = move(state.shift);
+      state.lift = move(state.lift);
       state.secondWidth = move(state.secondWidth);
       state.secondX = move(state.secondX);
       state.second = move(state.second);
@@ -1261,6 +1317,7 @@ export function Island({
       nextLevel: Level,
       shape: Shape,
       second: { kind: Kind; width: number } | null = null,
+      aside = false,
     ) => {
       const state = engine.current;
       if (!state) return;
@@ -1301,14 +1358,22 @@ export function Island({
         state.target = null;
         state.targetShift = 0;
         hide();
-        if (wasSplit) merge(MIN, reduced ? 0 : delays.shapeAfterContentOut);
-        state.shift = reduced ? still(0) : aim(state.shift, 0, springs.close, now, 0);
-        const after = reduced ? 0 : delays.shapeAfterContentOut;
-        state.surface = aim(state.surface, 0, fadeOut, now, after);
-        if (!reduced) {
-          state.width = aim(state.width, MIN, springs.close, now, after);
-          state.height = aim(state.height, COMPACT.height, springs.close, now, after);
-          state.radius = aim(state.radius, COMPACT.radius, springs.close, now, after);
+        if (wasSplit) merge(MIN, reduced || aside ? 0 : delays.shapeAfterContentOut);
+        if (aside && !reduced) {
+          // It steps aside for a window (KD-419): up out of the way by its
+          // own height and fading, in 200 ms, at the size it has. Under
+          // reduced motion it only fades, as any close does.
+          state.lift = aim(state.lift, 1, springs.close, now, 0);
+          state.surface = aim(state.surface, 0, { fade: ASIDE_MS }, now, 0);
+        } else {
+          state.shift = reduced ? still(0) : aim(state.shift, 0, springs.close, now, 0);
+          const after = reduced ? 0 : delays.shapeAfterContentOut;
+          state.surface = aim(state.surface, 0, fadeOut, now, after);
+          if (!reduced) {
+            state.width = aim(state.width, MIN, springs.close, now, after);
+            state.height = aim(state.height, COMPACT.height, springs.close, now, after);
+            state.radius = aim(state.radius, COMPACT.radius, springs.close, now, after);
+          }
         }
       } else {
         const opening = !state.open && state.surface.spring.value === 0;
@@ -1334,11 +1399,20 @@ export function Island({
           }
         }
         if (opening) {
-          // From a circle, or under reduced motion at its size at once.
-          state.width = still(reduced ? shape.width : MIN);
-          state.height = still(reduced ? shape.height : COMPACT.height);
-          state.radius = still(reduced ? shape.radius : COMPACT.radius);
+          // It had stepped aside: it comes back down as it went, at its
+          // size. Else from a circle, or under reduced motion at its size
+          // at once.
+          const lifted = !reduced && state.lift.spring.value > 0;
+          state.width = still(reduced || lifted ? shape.width : MIN);
+          state.height = still(reduced || lifted ? shape.height : COMPACT.height);
+          state.radius = still(reduced || lifted ? shape.radius : COMPACT.radius);
+          state.lift = lifted ? aim(state.lift, 0, springs.open, now, 0) : still(0);
           void core.live(true).catch(() => undefined);
+        } else if (state.lift.spring.target !== 0) {
+          // Called again while it was still on its way out of the way: it
+          // comes back down from where it is. Its lift was aimed only when
+          // it opened anew, and it stood there cut off by the screen's edge.
+          state.lift = reduced ? still(0) : aim(state.lift, 0, springs.open, now, 0);
         }
         const moves =
           state.width.spring.target !== shape.width ||
@@ -1461,7 +1535,7 @@ export function Island({
     const state = engine.current;
     if (!first || !layer) {
       if (state && (state.kind !== null || state.open))
-        retarget(null, "compact", { width: MIN, ...COMPACT });
+        retarget(null, "compact", { width: MIN, ...COMPACT }, null, stepsAside);
       return undefined;
     }
     // The panel is 400 wide and as tall as what is live; a state's own
@@ -1490,7 +1564,7 @@ export function Island({
     return () => {
       observer.disconnect();
     };
-  }, [kind, level, older, newer, retarget]);
+  }, [kind, level, older, newer, retarget, stepsAside]);
 
   // Hover intent: the pointer on the surface, steady for 150 ms, opens
   // the hover level; 250 ms after it leaves, it closes.
@@ -2053,6 +2127,13 @@ export function Island({
       data-kind={kind ?? "none"}
       data-level={level}
       data-live={several}
+      data-changing={isChanging(view) || undefined}
+      onFocus={() => {
+        setKeysIn(true);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeysIn(false);
+      }}
       ref={root}
       tabIndex={-1}
       onKeyDown={onKeyDown}

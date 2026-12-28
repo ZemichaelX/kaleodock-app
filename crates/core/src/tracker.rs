@@ -291,6 +291,22 @@ impl Tracker {
             .is_some_and(|window| std::mem::take(&mut window.attention))
     }
 
+    /// How often a window came to the front so far: [`Self::last_used`] is
+    /// as it was while this stays the same.
+    #[must_use]
+    pub fn uses(&self) -> u64 {
+        self.clock
+    }
+
+    /// The windows that have been in front since the dock started, the one
+    /// used last first.
+    #[must_use]
+    pub fn last_used(&self) -> Vec<u64> {
+        let mut used: Vec<&Tracked> = self.windows.iter().filter(|w| w.used > 0).collect();
+        used.sort_by_key(|window| std::cmp::Reverse(window.used));
+        used.into_iter().map(|window| window.id).collect()
+    }
+
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
@@ -747,6 +763,26 @@ mod tests {
         tracker.upsert(seen(3));
         assert_eq!(tracker.shown_front(), Some(3));
         assert!(tracker.windows()[0].used > 0);
+    }
+
+    #[test]
+    fn the_window_used_last_is_first() {
+        let mut tracker = Tracker::default();
+        for id in 1..=4 {
+            tracker.upsert(seen(id));
+        }
+        assert!(tracker.last_used().is_empty());
+        for id in [1, 2, 3, 1] {
+            tracker.set_front(Front::Window(id));
+        }
+        // The dock having the keyboard is no use of a window.
+        let uses = tracker.uses();
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.uses(), uses);
+        // Never in front: 4 isn't in it.
+        assert_eq!(tracker.last_used(), [1, 3, 2]);
+        tracker.remove(3);
+        assert_eq!(tracker.last_used(), [1, 2]);
     }
 
     #[test]

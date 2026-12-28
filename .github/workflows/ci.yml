@@ -71,6 +71,18 @@ on:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
         default: false
+      songs:
+        description: "With build_only: also the check of the song the Island, the tile and the widget show (songs.ps1), and no other Windows job"
+        type: boolean
+        default: false
+      look_round:
+        description: "Only this: the look round, pictures of every Scene in Light and Dark after each event, with a finished run's installer. That run's id"
+        type: string
+        default: ""
+      look_round_only:
+        description: "With look_round: \"start\" for the start check alone (one machine), \"pictures\" for the pictures without it, \"edit\" for Edit dock opened twelve times (one machine), \"scene-tones\" for the dock's tone after 32 Scene changes (one machine), \"patch-starts\" for the bar's colours after ten starts and their films (one machine), \"patch-starts-2\" for ten more beside it, \"one-state\" for Chill in Dark (one machine), \"name-jumps\" for KD-517 (one machine), \"patch-colours\" for KD-520 (one machine), \"moving-hand\" for a window that comes while the hand moves (one machine), \"never-hides\" for KD-524 (one machine), \"scene-walls\" for every Scene on its own wallpaper (one machine), \"first-start\" for the very first start and Edit dock (one machine), \"panel-texts\" for the texts of the panels, menus and Island (one machine), \"side-texts\" for the dock on the sides and over half and half (one machine), \"stays-minimised\" for a minimised window that a closing panel leaves alone (one machine), \"widget-sizes\" for the widgets in S, M and L with films (one machine), \"more-texts\" for half and half wallpapers and the other glasses (one machine), \"rest-texts\" for tooltip, toast, Alt+Tab, Settings, license, and the other glasses over windows (one machine), \"glass-frost\", \"glass-prism\" and \"glass-solid\" for menus, panels, Alt+Tab, toast, tooltip and side docks in that glass (one machine each), \"glass-mild\" for the same over the greys where Frost, Clear and Prism just read (one machine), \"glass-tips\" for two-line tooltips and a window count in the four glasses (KD-626, one machine), \"scene-blue\" for picked words in every Scene (one machine), \"start-label\" for KD-538 (one machine), \"ten-starts\" for five starts over a dark and five over a light window (one machine), \"panel-times\" for the seven panels' times on four starts (one machine), \"name-closes\" for an icon's name when a window comes behind the dock (one machine), \"bell-presses\" for KD-551 (one machine), \"mixed-window\" for the Island over a light and dark window (one machine), \"setup-texts\" for the installer's pages (one machine), \"auto-clear\" for the glass on Auto against the figures of 27 December (one machine), \"bar-change\" for how Windows' bar and the dock change places at a start (one machine), \"widget-cases\" for typed words, a song, a drag and a picked tone over icons (one machine), \"widget-cpu\" for a song and a timer over icons, twenty minutes (one machine), \"word-places\" for the same words a quarter of a pixel apart (KD-582, one machine), \"name-room\" for how Windows measures an icon's name (KD-576, one machine), \"typed-words\" for words typed over an icon's name alone (#548, one machine), \"dark-small\" for 32 small widgets over the dark wallpaper, three starts watched (KD-600, one machine), \"name-dock\" for icon names right behind the hiding dock's texts (KD-591, one machine), \"page-draws\" for whether the widgets' page goes on drawing after its window was hidden once (KD-608, one machine), \"name-grid\" for the words over icon names on Windows' own grid, medium and large (KD-591, one machine), \"frost-words\" for Frost with Light picked over a dark and a grey wallpaper (KD-582, one machine), \"grey-words\" for the widgets' small words on Auto over three plain greys (KD-510, one machine), \"own-words\" for the same over Kaleo's own pictures (KD-510, one machine), \"edge-words\" for the same at the edge of a half and half wallpaper (one machine), \"late-icons\" for the Island that starts before the desktop's icons (one machine), \"lone-dialog\" for Alt+Tab with a dialog whose owner is hidden (one machine), \"island-shape\" for the Island over a desk full of icons (one machine), \"widget-icons\" for every widget over them (one machine), \"widget-beside\" for every widget with an icon beside it (one machine), \"mended\" for five mends in the state that had the fault (one machine), \"late-island\" for an Island whose page listens late (one machine). Empty: the start check, then the pictures if the build stays up"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -78,8 +90,8 @@ concurrency:
   # So has a run on Windows 10's kind of shell, and its facts-only run
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
-  # the installer from, and each of the other two that run alone.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}
+  # the installer from, and each of the others that run alone.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}${{ inputs.design_only && '-design' || '' }}${{ inputs.songs && '-songs' || '' }}${{ inputs.look_round && format('-look-round-{0}-{1}', inputs.look_round, inputs.look_round_only) || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -109,7 +121,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -171,7 +183,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs scripts/ci/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -212,6 +224,9 @@ jobs:
           # The license job's stand-in for the site: a test key, never the owner's.
           cargo build --release -p kaleo-core --example license_server --features signing
           Copy-Item target/release/examples/license_server.exe bench-build/license-server.exe
+          # A player that publishes songs as songs.ps1 tells it.
+          cargo build --release -p kaleo-core --example song_player --features player
+          Copy-Item target/release/examples/song_player.exe bench-build/song-player.exe
           New-Item -ItemType Directory -Force symbols/bench | Out-Null
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
@@ -280,7 +295,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -321,6 +336,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -395,6 +415,11 @@ jobs:
         alongside: ["", "TranslucentTB"]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -445,6 +470,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -491,6 +521,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -532,6 +567,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -569,6 +609,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -596,6 +641,57 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  songs:
+    # What the Island, the dock's tile and the desktop widget show is the
+    # song that plays, within 1 s and never an older one, whatever Windows'
+    # word about it does: late, missing, the session replaced, a second
+    # player (songs.ps1, KD-420). A player of our own publishes the songs;
+    # no sound. Only when asked for (`songs`), never by a push to `next`.
+    name: Songs (the one that plays is the one that is shown)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.songs && !inputs.design_only }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Publish songs, and read what the dock shows
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/songs.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/songs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: songs
+          path: |
+            ${{ runner.temp }}/songs/
+            !${{ runner.temp }}/songs/*.exe
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 300 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   clipboard:
     # Copied texts stay in memory: a marker is copied with the widget out,
     # then looked for in every file of the data folder (clipboard.ps1).
@@ -605,6 +701,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -635,6 +736,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-bench
@@ -664,6 +770,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -713,6 +824,11 @@ jobs:
         stall: [start, quit, uninstall, switch, away]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -751,6 +867,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -830,9 +951,14 @@ jobs:
     needs: windows
     if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
-    timeout-minutes: 85
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -860,7 +986,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/matrix-asked-stalls.txt"
 
   in-the-way:
     name: The dock hides when a window is in the way (each case 20 times)
@@ -870,6 +996,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -881,11 +1012,70 @@ jobs:
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
+      # KD-404's check first: it is the one the owner's next build waits on,
+      # and it leaves the settings as it found them for the 20-times cases.
+      - name: The dock over a dark and a light window (Hide on Always and When a window is in the way)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
       - name: Windows over the dock, off it, maximised and minimised
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  edit-dock:
+    # The film of docs/edit-dock-and-alt-tab.md: every step of Edit dock with
+    # the real mouse and keys, every frame judged, and its pictures in Dark
+    # and Light at 125% (edit-dock.ps1).
+    name: Edit dock (filmed, every frame judged)
+    needs: windows
+    if: ${{ !inputs.build_only && !inputs.design_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Open, add, drag, take out, undo, Done, restart
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/edit-dock.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-dock"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edit-dock
+          path: ${{ runner.temp }}/edit-dock/
       - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
@@ -910,6 +1100,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -960,6 +1155,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -984,6 +1184,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock that never looks whether it is on top (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build keeps its place on top of the plain windows (KD-405)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1010,6 +1224,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1071,6 +1290,11 @@ jobs:
           - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
     steps: &memory_steps
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1156,6 +1380,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1201,6 +1430,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1259,6 +1493,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1344,6 +1583,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1397,6 +1641,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1435,6 +1684,11 @@ jobs:
       KALEO_UPDATE_URL: https://localhost:8443/latest.json
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v4
@@ -1499,7 +1753,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only && !inputs.look_round }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1548,6 +1802,11 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1577,6 +1836,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100 -AskedStalls "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
+      - name: The Island steps aside for a window and comes when called (KD-419)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-aside.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/aside"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1615,6 +1880,11 @@ jobs:
         cue: [lock, hidden, real-lock]
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1691,6 +1961,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1748,6 +2023,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
@@ -1796,6 +2076,23 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      # The same script's steps, with Enter for the owner's hands.
+      - name: The owner's memory check, step by step (memory.ps1 -Steps, shortened)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $out = "`n`n`n`n" | powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -Steps -StartAfter 20 -AloneFor 10 -SweptFor 5 2>&1 | Out-String
+          Write-Host $out
+          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY-STEPS v1 |*' } | Select-Object -First 1
+          if (-not $line) { throw 'memory.ps1 -Steps printed no KALEO-MEMORY-STEPS line' }
+          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory step by step, as the owner used it (KD-406)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-steps.ps1 -Installer $installer
       - name: Memory with widgets waiting for room
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1837,6 +2134,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -1875,6 +2177,11 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -1895,6 +2202,127 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
+  # Start the workflow by hand with look_round = the id of a finished run:
+  # that very installer on a desk like a real one, a picture of the whole
+  # screen after each event in every Scene, in Light and Dark, and once
+  # beside Windows' own (scripts/ci/look-round.ps1). It judges nothing: KD
+  # Tester looks at the pictures. Red: a picture could not be taken.
+  #
+  # First of all the start check (KD-475), which does judge: five starts,
+  # each asked for 60 seconds whether Kaleo still answers. A build that hangs
+  # there isn't worth the seven machines behind it.
+  look-start:
+    name: Look round (start check)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.look_round != '' && inputs.look_round_only != 'pictures' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the player, from the run named in look_round.
+      actions: read
+    outputs:
+      answers: ${{ steps.starts.outputs.answers }}
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: Five starts, 60 seconds each
+        id: starts
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+          ONLY: ${{ inputs.look_round_only }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/look-round.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build).Path -OutDir "$env:RUNNER_TEMP/look-round" -Starts:($env:ONLY -notin 'edit', 'scene-tones', 'patch-starts', 'patch-starts-2', 'one-state', 'name-jumps', 'patch-colours', 'moving-hand', 'never-hides', 'scene-walls', 'first-start', 'panel-texts', 'side-texts', 'stays-minimised', 'widget-sizes', 'more-texts', 'rest-texts', 'glass-frost', 'glass-prism', 'glass-solid', 'glass-mild', 'glass-tips', 'scene-blue', 'start-label', 'ten-starts', 'panel-times', 'name-closes', 'lone-dialog', 'island-shape', 'widget-icons', 'mended', 'widget-beside', 'late-island', 'bell-presses', 'mixed-window', 'setup-texts', 'auto-clear', 'bar-change', 'late-icons', 'word-places', 'frost-words', 'grey-words', 'own-words', 'edge-words', 'name-room', 'name-grid', 'name-dock', 'page-draws', 'typed-words', 'dark-small', 'widget-cases', 'widget-cpu') -EditDock:($env:ONLY -eq 'edit') -SceneTones:($env:ONLY -eq 'scene-tones') -PatchStarts:($env:ONLY -like 'patch-starts*') -OneState:($env:ONLY -eq 'one-state') -NameJumps:($env:ONLY -eq 'name-jumps') -PatchColours:($env:ONLY -eq 'patch-colours') -MovingHand:($env:ONLY -eq 'moving-hand') -NeverHides:($env:ONLY -eq 'never-hides') -SceneWalls:($env:ONLY -eq 'scene-walls') -PanelTexts:($env:ONLY -eq 'panel-texts') -SideTexts:($env:ONLY -eq 'side-texts') -StaysMinimised:($env:ONLY -eq 'stays-minimised') -WidgetSizes:($env:ONLY -eq 'widget-sizes') -MoreTexts:($env:ONLY -eq 'more-texts') -RestTexts:($env:ONLY -eq 'rest-texts') -Glass ($env:ONLY -match '^glass-(.+)$' ? $Matches[1] : '') -SceneBlue:($env:ONLY -eq 'scene-blue') -StartLabel:($env:ONLY -eq 'start-label') -TenStarts:($env:ONLY -eq 'ten-starts') -PanelTimes:($env:ONLY -eq 'panel-times') -NameCloses:($env:ONLY -eq 'name-closes') -LoneDialog:($env:ONLY -eq 'lone-dialog') -IslandShape:($env:ONLY -eq 'island-shape') -WidgetIcons:($env:ONLY -eq 'widget-icons') -WidgetBeside:($env:ONLY -eq 'widget-beside') -Mended:($env:ONLY -eq 'mended') -LateIsland:($env:ONLY -eq 'late-island') -BellPresses:($env:ONLY -eq 'bell-presses') -MixedWindow:($env:ONLY -eq 'mixed-window') -SetupTexts:($env:ONLY -eq 'setup-texts') -AutoClear:($env:ONLY -eq 'auto-clear') -BarChange:($env:ONLY -eq 'bar-change') -LateIcons:($env:ONLY -eq 'late-icons') -WordPlaces:($env:ONLY -eq 'word-places') -FrostWords:($env:ONLY -eq 'frost-words') -GreyWords:($env:ONLY -eq 'grey-words') -OwnWords:($env:ONLY -eq 'own-words') -EdgeWords:($env:ONLY -eq 'edge-words') -NameRoom:($env:ONLY -eq 'name-room') -NameGrid:($env:ONLY -eq 'name-grid') -WidgetCases:($env:ONLY -eq 'widget-cases') -NameDock:($env:ONLY -eq 'name-dock') -PageDraws:($env:ONLY -eq 'page-draws') -TypedWords:($env:ONLY -eq 'typed-words') -DarkSmall:($env:ONLY -eq 'dark-small') -WidgetCpu:($env:ONLY -eq 'widget-cpu') -FirstStart:($env:ONLY -eq 'first-start')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-round-start
+          path: ${{ runner.temp }}/look-round/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+
+  look-round:
+    name: Look round (${{ matrix.name }})
+    needs: look-start
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.look_round != '' && (inputs.look_round_only == 'pictures' || (inputs.look_round_only == '' && needs.look-start.outputs.answers == 'yes')) }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The installer and the player, from the run named in look_round.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "light 1", tone: light, scenes: "desktop,focus,game,stream" }
+          - { name: "light 2", tone: light, scenes: "chill,night,code,create" }
+          - { name: "dark 1", tone: dark, scenes: "desktop,focus,game,stream" }
+          - { name: "dark 2", tone: dark, scenes: "chill,night,code,create" }
+          - { name: "Auto, and the four glasses", tone: auto, scenes: "desktop,focus,game,stream,chill,night,code,create" }
+          - { name: "beside Windows", tone: light, scenes: beside }
+          - { name: "all of it over icons", tone: icons, scenes: "desktop,focus,chill,night,code" }
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.look_round }}
+          github-token: ${{ github.token }}
+      - name: Take the pictures
+        shell: pwsh
+        env:
+          FROM_RUN: ${{ inputs.look_round }}
+          TONE: ${{ matrix.tone }}
+          SCENES: ${{ matrix.scenes }}
+        run: |
+          Write-Host "The installer of run $env:FROM_RUN"
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          $round = @{ Installer = $installer; BenchDir = (Resolve-Path bench-build).Path; OutDir = "$env:RUNNER_TEMP/look-round" }
+          if ($env:SCENES -eq 'beside') { $round.Beside = $true } elseif ($env:TONE -eq 'icons') { $round.OverIcons = $true; $round.Scenes = $env:SCENES } else { $round.Tone = $env:TONE; $round.Scenes = $env:SCENES }
+          ./scripts/ci/look-round.ps1 @round
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-round-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/look-round/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+
   # Start the workflow by hand with windows10 = the id of a finished run:
   # its installer is tried there, by the same scripts as a landing's jobs
   # (scripts/ci/windows10.ps1). A red here is to be read and sorted: the
@@ -1909,6 +2337,11 @@ jobs:
       parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - name: Which parts run
         id: parts
         shell: pwsh
@@ -2025,6 +2458,11 @@ jobs:
         include: ${{ fromJSON(needs.windows10-image.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-symbols
