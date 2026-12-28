@@ -69,7 +69,7 @@ $steps = switch ($Part) {
     # The second one is the counter-check: the same script on windows-2025,
     # Windows 11's kind of shell.
     { $_ -in 'room', 'room-on-11' } {
-        @{ Name = "The dock's room stays when the wallpaper changes"; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir) }
+        @{ Name = "The dock's room stays when the wallpaper changes"; Script = 'room-after-wallpaper.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir) + $(if ($Part -eq 'room') { @('-DesignWay', $BenchDir) } else { @() }) }
     }
     'design' {
         @{ Name = 'Shoot every dock part at 100% and 150%'; Script = 'design.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir, '-Zoom', '150') + $glass }

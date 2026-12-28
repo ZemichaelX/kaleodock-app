@@ -20,6 +20,9 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
+    # Only the steps of the design job's parts whose pictures have the fault
+    # (Test-DesignWay), with its test build from this folder.
+    [string]$DesignWay = '',
     [int]$SettleSeconds = 10
 )
 . "$PSScriptRoot\Kaleo.ps1"
@@ -169,8 +172,8 @@ function Close-Apps {
 
 # One case: a new dock, its room, $Do, and the room after it, then Quit (or
 # with -Kill what End task does), after which the room is Windows' own again.
-# $Before runs right before the dock starts, $Soon a second after it.
-function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [scriptblock]$Soon, [switch]$Kill) {
+# $Before runs right before the dock starts.
+function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [switch]$Kill) {
     Write-Host "== $Name"
     $result = 'pass'; $why = ''
     $script:nothing = ''
@@ -180,13 +183,12 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [scrip
         if ($Before) { & $Before }
         $script:run = Start-Dock $dock
         # The dock takes its room once the taskbar is hidden.
-        if ($Soon) { Start-Sleep -Seconds 1; & $Soon }
         $start = Watch-Room 6
         $dockRoom = Get-DockRoom
         $room = Get-Room
         Write-Host "  start: $($start -join ', '); the glass begins $dockRoom px from the screen's edge"
         $after = @()
-        if (-not $Before -and -not $Soon -and ($dockRoom -le 0 -or $room -lt $dockRoom - 1)) {
+        if (-not $Before -and ($dockRoom -le 0 -or $room -lt $dockRoom - 1)) {
             $result = 'NOT JUDGED'; $why = "the room was $room px before the change, the dock's is $dockRoom px"
         } else {
             $early = Open-Maximised
@@ -237,6 +239,86 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [scrip
     Write-Host "$(if ($result -eq 'pass') { 'PASS' } else { "::error::$result" }) $Name$(if ($why) { ": $why" })"
 }
 
+# The design job's own way, step by step: no pause between one dock's end and
+# the next one's start, its screen size, its test build, its backdrop for a
+# window. The room after every step; the first one without it is named.
+function Test-Steps([string]$Name, [object[]]$Steps) {
+    Write-Host "== $Name"
+    $lost = @(); $why = ''; $offset = Get-LogLength
+    $script:holds = $false; $script:backdrop = $null
+    try {
+        foreach ($step in $Steps) {
+            & $step.Do
+            $seen = Watch-Room 3
+            $line = "  $(Get-Date -Format 'HH:mm:ss.fff') $($step.Name): $($seen -join ', ')"
+            if ($step.Name -match 'window') {
+                $hwnd = if ($script:backdrop) { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop') } else { $script:apps[0].MainWindowHandle }
+                $line += "; the window ends at $((Get-FrameBounds $hwnd).Bottom), the dock's glass begins at $($screen - (Get-DockRoom))"
+            }
+            Write-Host $line
+            if ($script:holds) {
+                $need = Get-DockRoom
+                if ($need -le 0) { $script:nothing = "no glass found at '$($step.Name)'" }
+                elseif ((Get-Room) -lt $need - 1) { $lost += "$($step.Name) ($(Get-Room) of $need px)" }
+            }
+        }
+        if ($lost.Count) {
+            $why = "without the dock's room: $($lost -join '; ')"
+            (Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'dock band|dock: |dock placed|registered|watchdog|taskbar|work area|quit requested|starting version' } | Select-Object -First 120 | ForEach-Object { Write-Host "    $($_.Trim())" }
+            Get-Back (Get-DockRoom)
+        }
+    } catch { $lost += 'error'; $why = "$_" }
+    finally {
+        if ($script:backdrop) { Stop-Process -Id $script:backdrop.Id -Force -ErrorAction SilentlyContinue }
+        Close-Apps
+        try { if ($script:run) { Stop-Dock $script:exe $script:run.Process } } catch { $lost += 'quit'; $why = "$why; $_" }
+        $script:run = $null
+    }
+    $result = if ($lost.Count) { 'FAIL' } elseif ($script:nothing) { $why = $script:nothing; 'NOT JUDGED' } else { 'pass' }
+    $script:nothing = ''
+    $rows.Add([pscustomobject]@{ Case = $Name; Result = $result; Why = $why })
+    Write-Host "$(if ($result -eq 'pass') { 'PASS' } else { "::error::$result" }) $Name$(if ($why) { ": $why" })"
+}
+
+function Test-DesignWay {
+    [void](Set-DisplayResolution 1920 1080)
+    $script:screen = [KaleoCi.Native]::GetSystemMetrics(1)
+    Start-Sleep -Seconds 2
+    $script:exe = Join-Path $DesignWay 'kaleo-dock-bench.exe'
+    Write-Host "Screen $screen px high, the test build with glass anyway"
+    $start = { $script:run = Start-Dock $script:exe 'renderer-limit,glass-anyway'; $script:holds = $true }
+    $quit = { $script:holds = $false; Stop-Dock $script:exe $script:run.Process; $script:run = $null }
+    $window = { $script:backdrop = Start-Backdrop '#FFFFFF' }
+    $close = { Stop-Process -Id $script:backdrop.Id -Force; [void]$script:backdrop.WaitForExit(5000); $script:backdrop = $null }
+    $look = { param([bool]$Light, [string]$Picture) Set-LightApps $Light; Send-SettingChange 'ImmersiveColorSet'; Set-ByOldCall $Picture }
+
+    Set-ByOldCall $one
+    Start-Sleep -Seconds 3
+    Test-Steps 'a new start with no pause, nothing else' @(
+        @{ Name = 'a first dock'; Do = $start }, @{ Name = 'Quit, and at once a second dock'; Do = { & $quit; & $start } }, @{ Name = 'a window over it'; Do = $window })
+    # What Test-PopupTone does, after a part that ended with a Quit.
+    $env:KALEO_BLUR = 'off'
+    Test-Steps "the popup part's way" @(
+        @{ Name = 'a first dock'; Do = $start }
+        @{ Name = 'Quit, the scale to 125 and 100, and at once a second dock'; Do = { & $quit; Set-DisplayScale 125; Set-DisplayScale 100; & $start } }
+        @{ Name = 'another picture'; Do = { Set-ByOldCall $two } }
+        @{ Name = 'a window over it'; Do = $window }, @{ Name = 'closed'; Do = $close }
+        @{ Name = 'the first picture'; Do = { Set-ByOldCall $one } }, @{ Name = 'a second window'; Do = $window })
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    # What Test-BlackBlurSwitcher does.
+    Test-Steps "the switcher part's way" @(
+        @{ Name = 'a first dock'; Do = $start }
+        @{ Name = 'Quit, light, a picture, and at once a dock'; Do = { & $quit; & $look $true $two; & $start } }, @{ Name = 'a window over it'; Do = $window }
+        @{ Name = 'Quit under that window, dark, a picture, and at once a dock'; Do = { & $quit; & $look $false $one; & $start } }, @{ Name = 'the same window'; Do = { } })
+    Set-LightApps $true
+    Test-Steps 'the scale changed while the dock runs' @(
+        @{ Name = 'a dock'; Do = $start }, @{ Name = 'a maximised window'; Do = { [void](Open-Maximised) } }
+        @{ Name = '125 percent, the window'; Do = { Set-DisplayScale 125; Start-Sleep -Seconds 4 } }, @{ Name = '100 percent, the window'; Do = { Set-DisplayScale 100; Start-Sleep -Seconds 4 } })
+    Test-Steps 'End task, and at once a new start' @(
+        @{ Name = 'a first dock'; Do = $start }
+        @{ Name = 'ended, and at once a second dock'; Do = { $script:holds = $false; Stop-Process -Id $script:run.Process.Id -Force; & $start } }, @{ Name = 'a window over it'; Do = $window })
+}
+
 $env:KALEO_LOG = 'debug'
 try {
     powercfg /change monitor-timeout-ac 0
@@ -250,35 +332,7 @@ try {
     Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); before the dock's first start the room was $free px, after its Quit $(Get-Room) px"
     if ($settings.dock.hide -ne 'never') { Write-Host "::error::NOT JUDGED: the dock's hide is $($settings.dock.hide), not never"; exit 1 }
 
-    # As the parts of the design job whose pictures have the fault: a dock
-    # started again with no pause after the last one's end, on their screen
-    # size. The other cases wait 3 s and never had it (run 52212788283).
-    $sizeWas = Get-DisplayResolution
-    [void](Set-DisplayResolution 1920 1080)
-    $screen = [KaleoCi.Native]::GetSystemMetrics(1)
-    Start-Sleep -Seconds 2
-    Write-Host "Screen $screen px high from here"
-    $again = {
-        param([scriptblock]$Between, [switch]$Killed)
-        $earlier = Start-Dock $dock
-        Start-Sleep -Seconds 4
-        if ($Killed) { Stop-Process -Id $earlier.Process.Id -Force; Wait-Until -What 'the dock gone' -Condition { $earlier.Process.HasExited } | Out-Null }
-        else { Stop-Dock $dock $earlier.Process }
-        if ($Between) { & $Between }
-    }
-    $newDesk = { Set-LightApps $false; Send-SettingChange 'ImmersiveColorSet'; Set-ByOldCall $two }
-    Test-Room 'started again right after Quit' { } -Before { & $again }
-    Test-Room 'started again a second after Quit' { } -Before { & $again { Start-Sleep -Seconds 1 } }
-    Test-Room 'started again right after End task' { } -Before { & $again -Killed }
-    Test-Room 'Quit, a new look and picture, started again' { } -Before { & $again $newDesk }
-    Set-LightApps $true
-    Test-Room 'a new look and picture right before the start' { } -Before $newDesk
-    Set-LightApps $true
-    Test-Room 'a picture a second after the start' { } -Soon { Set-ByOldCall $two }
-    [void](Set-DisplayResolution $sizeWas.Width $sizeWas.Height)
-    $screen = [KaleoCi.Native]::GetSystemMetrics(1)
-    Start-Sleep -Seconds 2
-
+    if (-not $DesignWay) {
     Test-Room 'nothing changes' { }
     Test-Room 'only the broadcast' { Send-SettingChange 'ImmersiveColorSet' }
     Test-Room 'light to dark apps' { Set-LightApps $false; Send-SettingChange 'ImmersiveColorSet' }
@@ -313,6 +367,7 @@ try {
             if ($changed -ne $scene.Changes) { $script:nothing = "the Scene changed the wallpaper: $changed" }
         }
     }
+    } else { Test-DesignWay }
 } finally {
     Close-Apps
     if ($run) { try { Stop-Dock $dock $run.Process } catch { Write-Host "  quit at the end: $_" } }
@@ -329,6 +384,7 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-if ($rows.Count -lt 17) { Write-Host "::error::only $($rows.Count) of 17 cases ran"; exit 1 }
+$wanted = if ($DesignWay) { 5 } else { 11 }
+if ($rows.Count -lt $wanted) { Write-Host "::error::only $($rows.Count) of $wanted cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
