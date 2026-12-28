@@ -3393,3 +3393,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **03:37: the dock behaviour matrix is read to its end on the build to sell** (161387023360 in 52189935522, artifact 18003093087): the 36 scenarios that never ran in the full set, 20 of 20 each, 720 runs, no stall, the dock never gone. The job is red by one line of its own: after the 20 right runs of drag-unpinned-between-pins-top the clean-up read settings.json while Kaleo was putting a new one in its place. Lane 3 has mended the check (#490), not run on Windows. With the 18 of the full set that makes 54 right; named and left: KD-492 and KD-493.
 
 **03:49: small words over three middle greys on the build to sell: as before, KD-510** (grey-words, 52196213608, read by lane 3; S and M, Auto, Clear). 399 places under 4.5, 401 on the second build. Lowest real words 3.3 and 3.4: Time zones M 'Here', Date S ', week', Next event S 'Paste your secret iCal link'. A launch cell by the core chat's rule, mended by the ink in the test build and not in this one. L over these greys NOT JUDGED, two groups of Month S's days too. Two that aren't faint: Timer S's number touches its ring, as drawn in Figma (proposal, after launch), and a switched-off button.
+
+**03:50: the test build's first Windows checks, three of four read** (52188259592, artifact 18010746129).
+- **Taskbar safety: green, 38 of 38** (161406422764), **and beside TranslucentTB, 40 of 40** (161406422708). No stall, no crash.
+- **Start check (161406568404 in 52196023589): five of five starts sound,** 60 s each with a Scene change and two hovers, longest answer 6 ms. Panels 43 to 71 ms, Edit dock 194 (limits 200 and 250). Red by one line, known by name: KD-511, a low dark window beside the dock, texts 7.5 or more.
+- **The 101 pictures looked at by me, on sheets, the widgets enlarged:** nothing new against yesterday's build. On these wallpapers the widgets' words have the same colours as before. No battery and no blur on this machine, NOT JUDGED.
+- Full screen, with KD-463's cases, still runs.
+
+**Morning code, wider set:** Do Not Disturb and Warm screen green, 23 of 23 (161375776098); Do Not Disturb while Windows stalls, start, green (161409416772); Drag magnify, 200 runs, green, no stall (161401453722).
