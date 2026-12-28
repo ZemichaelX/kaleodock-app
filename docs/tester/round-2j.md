@@ -3803,3 +3803,5 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - Green: Checks; taskbar safety on Windows 11 (38) and beside TranslucentTB (40, second run); Full screen; Windows 10's smoke, safety (38), change of scale and of resolution.
 - Red with a name: KD-384, KD-633's rest, KD-511, KD-643 (once).
 - NOT JUDGED: a second screen, a battery, the two odd windows of Full screen.
+
+**11:24: the core chat's word.** KD-643 is let through, first update, with the cause; if a process stays over again in the closing build's safety jobs, it goes to the core chat. **463830832 is the base of the closing build and, until that one is read, the one to sell** (installer 18028255833, sha256 c382b650...); 2a0f534a is no longer needed. KD-642 first update. KD-641 right as read. The closing build: 463830832 + ca7c27d2 + f027204f + 2a1a4e03 + what the owner still finds, on the core chat's word at about 18:00. Nothing to do until then.
