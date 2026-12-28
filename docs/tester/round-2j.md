@@ -3708,3 +3708,9 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 **08:11: the core chat's word of 08:14.** One more build, the last whatever is found: 2a0f534a plus KD-638's mend alone, every changed line only below Windows build 22000, shown by the diff and a unit test, read by me before the start; not so by 10:00, then no build and 2a0f534a is sold with KD-638 as a named exception. Red on the new build means the same.
 - KD-633's rest: named exception, first update; 52229044467 is its last run. KD-482 (8 ms once) and Edit dock's 297 ms once are let through, KD-625 stays a watch.
 - On the new build only: both taskbar safety jobs, one start check and Full screen on Windows 11's shell; first start, smoke, safety and the room check with pictures on Windows 10's. All else carries over from 2a0f534a and is read to its end there.
+
+**08:16: lane 4's probe on Windows 10's shell (52229044467), as read by lane 4.**
+- **KD-638** measured: right 40 ms after the change of scale, about 60 ms later 67 px too high, and there for the whole 60 s. A new window or closing it doesn't end it, Quit and start does. Put back once from outside, Windows leaves it (10 of 10 over 10 s). With the mend the dock will stand wrong for about half a second.
+- **KD-633's rest:** 10 of 10 failing starts lost the room; it came back by itself after 10.5 s once, once it was still gone after 14 s. Of the ways tried only setting the work area directly helped, and that would have to be put back at every exit. For the first update; no more runs.
+- The new build's room check: head 43ed3245, windows10_parts=room, with a change of resolution. A second screen: NOT JUDGED, the scripts have no means. The six tries of KD-633 are expected red.
+- Island pointer on 2a0f534a (161494207748): read, green, 0 failed; its NOT JUDGED cases stand on the real-PC list.
