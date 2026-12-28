@@ -5895,6 +5895,8 @@ function Write-SameTone([string]$Name, $Faces) {
 $MildGreys = @{
     'frost-light' = @{ Menus = 125, 104; Panels = , 154; Islands = , 192 }
     'frost-dark' = @{ Menus = 137, 117; Panels = , 80; Islands = , 22 }
+    'clear-light' = @{ Menus = 164, 150; Panels = , 184; Islands = , 210 }
+    'clear-dark' = @{ Menus = 106, 91; Panels = , 64; Islands = , 21 }
     'prism-light' = @{ Menus = 146, 128; Panels = , 170; Islands = , 202 }
     'prism-dark' = @{ Menus = 111, 95; Panels = , 67; Islands = , 21 }
 }
@@ -6024,7 +6026,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
             Write-Host '::endgroup::'
         }
     }
-    if ($Style -ne 'clear' -or $Kinds) {
+    if ($Style -ne 'clear' -or $Kinds -or $Mild) {
         try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
         Write-Host "PANEL TEXTS in ${Style}: $cells of $of cells were looked at."
         return
@@ -9060,7 +9062,7 @@ try {
     } elseif ($PanelTexts) {
         Test-PanelTexts
     } elseif ($Glass -eq 'mild') {
-        foreach ($style in 'frost', 'prism') {
+        foreach ($style in 'frost', 'clear', 'prism') {
             Test-PanelTexts 'light,dark' $style -Mild
             Test-RestTexts 'light,dark' $style -Mild
         }
