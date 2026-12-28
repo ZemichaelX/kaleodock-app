@@ -292,44 +292,20 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
-/// What is in front once Edit dock's panel or the dock has lost the
-/// keyboard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditFront {
-    /// The panel, or the dock it edits: the keyboard went between the two.
-    Edited,
-    /// No window at all: Windows says so while the front goes from one
-    /// window to the next.
-    Nothing,
-    /// Another window.
-    Another,
-}
-
-/// What Edit dock's panel does then.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditGoes {
-    Stays,
-    /// Looks again after [`EDIT_LOOK_GAP`].
-    LooksAgain,
-    Closes,
-}
-
-/// How long the panel waits for a window to come to the front, and how
-/// often it looks meanwhile.
-pub const EDIT_LOOK_GAP: Duration = Duration::from_millis(25);
-pub const EDIT_LOOKS: u32 = 20;
-
-/// Whether the panel stays with `front` in front, at the look after `looks`
-/// others that found nothing there. Nothing in front isn't another app
-/// (KD-628): it closed for one that never came. Nothing for half a second
-/// is the lock screen's or an administrator's question, and it closes.
+/// Whether Edit dock's panel stays open with `front` in front: the panel
+/// itself, or the dock it edits. `top` gives the top-level window that a
+/// window lies in. A program that reads the screen and presses something in
+/// the panel brings the page's own child window to the front for a few
+/// milliseconds, and the panel took that for another app (KD-628).
 #[must_use]
-pub const fn edit_goes(front: EditFront, looks: u32) -> EditGoes {
-    match front {
-        EditFront::Edited => EditGoes::Stays,
-        EditFront::Nothing if looks < EDIT_LOOKS => EditGoes::LooksAgain,
-        EditFront::Nothing | EditFront::Another => EditGoes::Closes,
-    }
+pub fn edit_stays<W: PartialEq>(
+    front: W,
+    top: impl FnOnce(W) -> W,
+    panel: &W,
+    dock: Option<&W>,
+) -> bool {
+    let front = top(front);
+    front == *panel || Some(&front) == dock
 }
 
 /// What a panel that is drawn but still hidden waits for: the screen behind
@@ -940,19 +916,22 @@ mod tests {
         ));
     }
 
-    /// KD-628: the panel closed for "another app" while Windows only had
-    /// nothing in front for a moment.
+    /// KD-628: the panel closed for "another app" when a screen reader had
+    /// pressed something in it.
     #[test]
-    fn edit_dock_goes_for_another_window_and_not_for_none() {
-        for looks in [0, 1, EDIT_LOOKS - 1] {
-            assert_eq!(edit_goes(EditFront::Nothing, looks), EditGoes::LooksAgain);
-        }
-        // Back in the panel or the dock at the next look: nothing happened.
-        assert_eq!(edit_goes(EditFront::Edited, 1), EditGoes::Stays);
-        // Another window closes it at once, and also after a gap.
-        assert_eq!(edit_goes(EditFront::Another, 0), EditGoes::Closes);
-        assert_eq!(edit_goes(EditFront::Another, 3), EditGoes::Closes);
-        // The PC was locked: nothing comes.
-        assert_eq!(edit_goes(EditFront::Nothing, EDIT_LOOKS), EditGoes::Closes);
+    fn edit_dock_stays_while_its_page_or_the_docks_is_in_front() {
+        const PANEL: u32 = 1;
+        const DOCK: u32 = 2;
+        const NOTEPAD: u32 = 3;
+        // A page's own window lies in the window that shows it.
+        let top = |window: u32| window % 10;
+        let stays = |front| edit_stays(front, top, &PANEL, Some(&DOCK));
+        assert!(stays(PANEL) && stays(DOCK));
+        assert!(stays(11), "the panel's page");
+        assert!(stays(22), "the dock's page");
+        assert!(!stays(NOTEPAD) && !stays(33), "another app, or its page");
+        // Nothing in front, and no dock.
+        assert!(!stays(0));
+        assert!(!edit_stays(NOTEPAD, top, &PANEL, None));
     }
 }
