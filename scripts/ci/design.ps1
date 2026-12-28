@@ -1495,8 +1495,6 @@ function Test-BlackBlurSwitcher {
     $found = Join-Path $script:DataDir 'blur.json'
     $doubt = Join-Path $script:DataDir 'blur-doubt'
     $solidNow = 'popups: blur is black behind Alt\+Tab so it turns solid'
-    $backdrop = $null
-    $run = $null
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     try {
         $settings = $was | ConvertFrom-Json
@@ -1504,70 +1502,81 @@ function Test-BlackBlurSwitcher {
         Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
         foreach ($tone in 'light', 'dark') {
             $script:prefix = "100-$tone-black-blur-switcher"
-            Remove-Item $found, $doubt -ErrorAction SilentlyContinue
-            Set-Tone $tone
-            Set-KaleoTone $(if ($tone -eq 'dark') { 'dark' } else { 'auto' })
-            $at = Get-LogLength
-            $run = Start-Dock $bench 'renderer-limit,glass-anyway'
-            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
-            $backdrop = Start-Backdrop '#FFFFFF'
-            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-            Move-Pointer 0 0
-            Start-Sleep -Milliseconds 300
-            try {
-                Open-Switcher 'the first popup'
-                $clock = [Diagnostics.Stopwatch]::StartNew()
-                if ($real) {
-                    Start-Sleep -Milliseconds 1500
-                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix a real blur is not taken for a black one"
-                    Assert (-not (Test-Path $doubt)) "$script:prefix and nothing is written down"
-                } else {
-                    Wait-Until -TimeoutMs 3000 -What 'Alt+Tab finding its blur black' -Condition { (Read-LogSince $at) -match $solidNow } | Out-Null
-                    Write-Host "  found $($clock.ElapsedMilliseconds) ms after it showed"
-                    Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix it was found by Alt+Tab alone"
-                    Start-Sleep -Milliseconds 400
-                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, still open"
-                }
-                Save-Popup (Get-SwitcherHwnd) 'a-first'
-            } finally { Close-Switcher }
-            Stop-Dock $bench $run.Process
+            $backdrop = $null
             $run = $null
-            if (-not $real) {
-                # The next start, and nothing opened before it either.
-                Assert (Test-Path $doubt) "$script:prefix the doubt is written down"
-                Assert (-not (Test-Path $found)) "$script:prefix but not that the blur stays black: no new glass was tried"
+            $at = Get-LogLength
+            # Each tone for itself: a red in Light left Dark untried (KD-498).
+            try {
+                Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+                Set-Tone $tone
+                Set-KaleoTone $(if ($tone -eq 'dark') { 'dark' } else { 'auto' })
                 $at = Get-LogLength
                 $run = Start-Dock $bench 'renderer-limit,glass-anyway'
                 Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                $backdrop = Start-Backdrop '#FFFFFF'
                 Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-                try {
-                    Open-Switcher 'the first popup of the next start'
-                    Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, as it shows,"
-                    Start-Sleep -Milliseconds 400
-                    Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix it was solid from the start"
-                    Save-Popup (Get-SwitcherHwnd) 'b-next-start'
-                } finally { Close-Switcher }
-
-                # A menu still looks: here a new glass doesn't help.
-                $empty = Get-DockEmptyPoint
-                [void](Open-ContextMenu $empty.X $empty.Y)
-                Wait-Until -TimeoutMs 10000 -What 'a menu judging the blur' -Condition { (Read-LogSince $at) -match 'popups: blur stays black so popups are solid' } | Out-Null
-                Assert $true "$script:prefix a menu is still glass and finds out whether a new glass helps"
-                Send-Keys ([byte[]](0x1B))
                 Move-Pointer 0 0
+                Start-Sleep -Milliseconds 300
+                try {
+                    Open-Switcher 'the first popup'
+                    $clock = [Diagnostics.Stopwatch]::StartNew()
+                    if ($real) {
+                        Start-Sleep -Milliseconds 1500
+                        Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix a real blur is not taken for a black one"
+                        Assert (-not (Test-Path $doubt)) "$script:prefix and nothing is written down"
+                    } else {
+                        Wait-Until -TimeoutMs 3000 -What 'Alt+Tab finding its blur black' -Condition { (Read-LogSince $at) -match $solidNow } | Out-Null
+                        Write-Host "  found $($clock.ElapsedMilliseconds) ms after it showed"
+                        Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix it was found by Alt+Tab alone"
+                        Start-Sleep -Milliseconds 400
+                        Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, still open"
+                    }
+                    Save-Popup (Get-SwitcherHwnd) 'a-first'
+                } finally { Close-Switcher }
                 Stop-Dock $bench $run.Process
                 $run = $null
+                if (-not $real) {
+                    # The next start, and nothing opened before it either.
+                    Assert (Test-Path $doubt) "$script:prefix the doubt is written down"
+                    Assert (-not (Test-Path $found)) "$script:prefix but not that the blur stays black: no new glass was tried"
+                    $at = Get-LogLength
+                    $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+                    Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                    Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                    try {
+                        Open-Switcher 'the first popup of the next start'
+                        Assert-CardReads (Get-WindowRect (Get-SwitcherHwnd)) $tone "Kaleo's Alt+Tab, as it shows,"
+                        Start-Sleep -Milliseconds 400
+                        Assert ((Read-LogSince $at) -notmatch $solidNow) "$script:prefix it was solid from the start"
+                        Save-Popup (Get-SwitcherHwnd) 'b-next-start'
+                    } finally { Close-Switcher }
+
+                    # A menu still looks: here a new glass doesn't help.
+                    $empty = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $empty.X $empty.Y)
+                    Wait-Until -TimeoutMs 10000 -What 'a menu judging the blur' -Condition { (Read-LogSince $at) -match 'popups: blur stays black so popups are solid' } | Out-Null
+                    Assert $true "$script:prefix a menu is still glass and finds out whether a new glass helps"
+                    Send-Keys ([byte[]](0x1B))
+                    Move-Pointer 0 0
+                    Stop-Dock $bench $run.Process
+                    $run = $null
+                }
+                Stop-Backdrop $backdrop
+                $backdrop = $null
+            } catch {
+                Assert $false "$script:prefix`: $($_.Exception.Message)"
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|Alt\+Tab|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            } finally {
+                if ($backdrop) { Stop-Backdrop $backdrop }
+                $backdrop = $null
+                Move-Pointer 0 0
+                if ($run) { Stop-Dock $bench $run.Process }
+                $run = $null
             }
-            Stop-Backdrop $backdrop
-            $backdrop = $null
         }
     } catch {
-        Assert $false "$script:prefix`: $($_.Exception.Message)"
-        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|Alt\+Tab|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert $false "100-black-blur-switcher: $($_.Exception.Message)"
     } finally {
-        if ($backdrop) { Stop-Backdrop $backdrop }
-        Move-Pointer 0 0
-        if ($run) { Stop-Dock $bench $run.Process }
         Remove-Item $found, $doubt -ErrorAction SilentlyContinue
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
