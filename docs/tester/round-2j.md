@@ -3612,3 +3612,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - NOT JUDGED: an app takes the whole screen, 6 blank frames, the camera's (line 90).
 
 **05:47: KD-635's mended check read: [#569](https://github.com/ZemichaelX/kaleodock-app/pull/569), 0a1a3a79, scripts only, no fault found.** Idle CPU by exact cycles, the machine's rate measured in the job, a known load of 1.5 and 0.5 % read first (else NOT JUDGED and red), every verdict given before the step ends, one line per widget row with the old build's cycles beside it. Not run on Windows yet. One run on the new build's installer, last on its list, by 20:00. I take its proof as good only if the two known loads read within about a tenth.
+
+**05:51: KD-633's first check (52211596730, 7a8fe227, 1b5a19dc's installer): Windows 11's shell green, Windows 10's NOT JUDGED.**
+- Windows 11's kind (161457611787): 9 of 9, the room is 70 px through every change of wallpaper, colour and Scene, a window maximised before and one after end at the dock's edge. 14 pictures looked at.
+- Windows 10's kind (161457611748): 8 of 9 cases judged nothing, so no wallpaper was changed while the dock ran. The check asks for the dock's glass 6 s after the start and gets nothing there, though the dock was on screen after 0.7 s; the check's own. The one judged case, a new picture right before the start, is right: 70 px, both windows at the dock's edge.
+- So the guess is neither shown nor refuted. The next run waits for the glass, goes the design part's own way too (scale set right before the start, blur off), and changes the scale while the dock runs.
+
+**Also read on 1b5a19dc, green, every step:** Do Not Disturb and Warm screen 23 of 23 (161416719561), Do Not Disturb while Windows stalls (start) 161449698952, Installer pages with a second account and without WebView2 (161449672861), Drag magnify 161443053777, License 161445127628.
