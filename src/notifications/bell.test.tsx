@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { badgeText, BellIcon, bellLabel } from "./BellIcon";
 import { BellPanel, FIRST_HEIGHT, WITHOUT_WINDOWS_MS, useBell, type BellCore, type NotificationsListCore } from "./BellPanel";
 import { forgetLastSizes, keepLastSize } from "./lastSize";
+import { COMING_MS } from "./NotificationList";
 import type { Bell, Listed, ListView } from "./types";
 
 const VIEW: ListView = {
@@ -318,9 +320,76 @@ describe("the bell's list, when Windows is read", () => {
     expect(screen.getByRole("dialog", { name: "Notifications" })).toBe(list);
     expect(list.style.height).toBe("");
     expect(list.hasAttribute("aria-busy")).toBe(false);
-    expect(container.querySelector(".note-waiting")).toBeNull();
     expect(screen.getByText("Maya in #launch")).toBeTruthy();
     expect(core.read.mock.calls).toEqual([[true]]);
+  });
+
+  it.each([
+    ["the notifications", VIEW, ".note-groups"],
+    ["All caught up", { access: "allowed", quiet: false, groups: [] } satisfies ListView, ".note-empty"],
+    ["the line on access", { access: "denied", quiet: false, groups: [] } satisfies ListView, ".note-access"],
+  ])("the quiet rows stay under what comes until it is on the screen: %s (KD-640)", async (_, view, what) => {
+    vi.useFakeTimers();
+    keepLastSize("notifications", { height: 612, count: 9 });
+    const { core } = listCore();
+    let windowsAnswers: ((view: Listed) => void) | undefined;
+    core.read.mockImplementationOnce(() => new Promise<Listed>((done) => (windowsAnswers = done)));
+    const { container } = render(<BellPanel core={core} />);
+    const list = screen.getByRole("dialog", { name: "Notifications" });
+    const rows = container.querySelector(".note-waiting");
+    expect(rows).not.toBeNull();
+    expect(list.getAttribute("data-coming")).toBeNull();
+    await act(async () => {
+      windowsAnswers?.({ ...view, made: 1 });
+      await Promise.resolve();
+    });
+    // The answer is there and laid out: nothing on the screen may go for it yet.
+    expect(container.querySelector(what)).not.toBeNull();
+    expect(container.querySelector(".note-waiting")).toBe(rows);
+    expect(list.getAttribute("data-coming")).toBe("under");
+    // By the answer, not by the picture: the panel's size, busy and Clear all.
+    expect(list.style.height).toBe("");
+    expect(list.hasAttribute("aria-busy")).toBe(false);
+    expect(screen.queryByRole<HTMLButtonElement>("button", { name: "Clear all" })?.disabled ?? false).toBe(false);
+    // Painted: both change in the same step.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60);
+    });
+    expect(list.getAttribute("data-coming")).toBe("over");
+    expect(container.querySelector(".note-waiting")).toBe(rows);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(COMING_MS);
+    });
+    expect(list.getAttribute("data-coming")).toBeNull();
+    expect(container.querySelector(".note-waiting")).toBeNull();
+    expect(container.querySelector(what)).not.toBeNull();
+  });
+
+  it("what comes and the quiet rows change over in one step, so together they are never faint (KD-640)", () => {
+    const css = readFileSync("src/notifications/notifications.css", "utf8");
+    const rule = (selector: string) =>
+      css.split(`${selector} {`).slice(1).map((rest) => rest.split("}")[0]?.replace(/\s+/g, " ").trim());
+    const [come] = rule(".note-list[data-coming] > :is(.note-groups, .note-empty, .note-access)");
+    const [go] = rule(".note-list[data-coming] > .note-waiting");
+    // Same length, same curve: as much as one has gone the other has come.
+    const how = / animation: note-come (.+) both;$/.exec(come ?? "")?.[1];
+    expect(how).toBeTruthy();
+    // Named one by one: as few as `*` would lose to the two rules above.
+    const every = ":is(.note-waiting, .note-groups, .note-empty, .note-access)";
+    expect(go).toContain(` animation: note-go ${how ?? ""} both;`);
+    expect(COMING_MS).toBeGreaterThanOrEqual(180);
+    // Until it is painted both hold still at the start: the rows whole, and
+    // over them the answer all but clear and yet drawn. At 0 a web view draws
+    // it only once it is wanted, and nothing is there till then.
+    expect(rule(`.note-list[data-coming="under"] > ${every}`)).toEqual(["animation-play-state: paused;"]);
+    expect(css.replace(/\s+/g, " ")).toContain(
+      "@keyframes note-come { from { opacity: 0.01; } } @keyframes note-go { from { opacity: 1; } }",
+    );
+    // Without the animation both are as they end: with reduced motion a
+    // plain swap, in one step too.
+    expect(come).not.toContain(" opacity: 0");
+    expect(go).toContain(" opacity: 0;");
+    expect(rule(`.note-list[data-coming="over"] > ${every}`)).toEqual(["animation: none;"]);
   });
 
   it("opens at a sensible height the first time, and without a foot where there was nothing last", () => {
