@@ -3470,3 +3470,9 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **04:33: Solid is read on the morning build and clean** (52202150084, 88 pictures, 10 opened by me): 24 of 24 panels, 6 of 6 of tooltip, message and Alt+Tab, 14 side docks, over a light and a dark window with the opposite tone picked. Lowest: 'Undo' switched off 4.5 (limit 3), the picked name in Alt+Tab 4.7, search's picked app 4.8, both on the accent; everything else 5.5 and up. Not over wallpapers and not on Auto, as nothing shows through Solid. **With that all four glasses are read on all that opens, over hard grounds.**
 
 **"In the way" on the test build** (161416719517): 11 red, all with a name (KD-566 twice, 535 twice, 509 three times, 580 twice, 534 twice), one fewer than on the morning build, nothing new. The second step ran this time: ten cases, 20 of 20 each; the dock starts to leave after 163 ms in the middle and comes back after 838.
+
+**04:38: KD-623's mend (#564, 100ab586), read and run in a real browser, right there, not yet on Windows, in no build.** With it all five places of the icon move the app at S, M and L at the bottom and M on the left; a still click and a slip of 2 px take it out, 8 px drags; widgets the same. A press on the dock leaves Edit dock open.
+- **KD-624 (S4), new, found beside it:** after a drag the first Enter on a minus does nothing, the second works. For apps on every build so far (control without a drag: right at once); the mend brings it to widgets, so the cure goes into the same pull request.
+- **KD-625, watch:** memory after Edit dock, 47.4 to 69.7 MB, 17.4 of it in the app's own process; not explained.
+- Lane 2 on the rest of that job: 'Take Memory out', 'nothing lost' and the two picture reds are the check's own, mended (94e8636f); 220 ms is within the agreed 250.
+- **NOT SEEN yet:** Edit dock on the top and right edge, at S and L, in Solid, and all of light. Asked of the Lead on the test build's installer.
