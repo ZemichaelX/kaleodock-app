@@ -3423,6 +3423,8 @@ export type HiddenWidget = {
 	icon: string,
 	/**  What its tile says; empty when it says nothing. */
 	value: string,
+	/**  A press on its tile does something. */
+	opens: boolean,
 };
 
 /**  What was chosen in that list. */
@@ -4557,6 +4559,8 @@ export type MenuWidget = {
 	id: number,
 	icon: string,
 	value: string,
+	/**  A press on the row does something, as on its tile. */
+	opens: boolean,
 	/**  What a right-click on the row chooses: the widget's own menu. */
 	menu: number,
 };
