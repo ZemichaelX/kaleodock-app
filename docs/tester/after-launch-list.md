@@ -2,6 +2,13 @@
 
 Bugs and wishes the orchestrator or the owner has put off until after launch. None of them holds the launch up. Started on 25 December 2026.
 
+**Decided by the core chat, 28 December, 05:27. This goes before what a row below says.**
+- **Exceptions the owner is told by name, mended in the first update:** KD-498, KD-617 (if it isn't in the last build), KD-510's rest (14 words at 100 percent), KD-582's rest, KD-590, KD-591.
+- **First update:** widgets over icons (KD-462 with #548, #553, #561), KD-613 (a drawing first), KD-489, 476, 477, 469, 474, 450, 454, 243, 458, 464, 614, 616, 622, 630, 631, and the calendar days by weight (the core chat picks after launch). KD-628 too, unless its cause and a small mend are there before the last build starts.
+- **After launch:** KD-619, 621, 627, 629.
+- **Watched:** KD-625.
+- **In the last build:** KD-623 and KD-624 (#564), KD-626 (#565). If 1b5a19dc is sold instead, these three go to the first update.
+
 | What | Severity | Where it shows | Decided |
 | --- | --- | --- | --- |
 | KD-379: in the dock's first second an app's name tooltip is lost, until the pointer moves to another app | S4 | Right after a start | 25 December |

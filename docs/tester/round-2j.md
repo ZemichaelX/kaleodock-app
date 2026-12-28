@@ -3547,3 +3547,12 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - TranslucentTB's third try runs lane 4's 916dda4c, not e530ea79: read, no fault found.
 
 **05:21: corrected: Windows 10's corners (161444554144) are right for solid cards only.** The machine draws no blur, so the rounds named Light and Dark were solid too. Whether the blur of a real Windows 10 PC stands out square at the corners is NOT JUDGED, red until seen: lane 4 looks for it in the design part (52207797510), then line 130 on a real PC. One stall of 637 ms before the dock's first show, in WebView2's own start, 1 of 12 starts; none after. TranslucentTB's last try is e530ea79 after all; both versions are read, neither has a fault.
+
+**05:27: the core chat's answers of 05:27, passed on to all lanes.**
+- **One last build:** 1b5a19dc plus #564 (0cac7003: KD-623, KD-624) plus #565 (7e08879d: KD-626). I merged the three here: clean; four product files, all in the page (`editing.tsx`, `useDrag.ts`, `useWidgetDrag.ts`, `Flyout.css`), no Rust, no Cargo.lock; 383 page tests pass. So everything else may carry over from 1b5a19dc.
+- **To read on it:** Edit dock in parts, start check, both taskbar safety jobs, on Windows 10's shell those two with first start and smoke, Full screen (KD-463), Win+D, the whole behaviour matrix with the 36, two-line tooltips in all four glasses.
+- **If it isn't clean by 22:00, 1b5a19dc is sold** (run 52188259592, installer 18010746129, sha256 86cb0685…), so that run is read to its end. The morning build 56523ccd is no longer for sale. A red without a known number stops either build.
+- KD-617 doesn't ride: its green half needs an installer with the mend, which can't exist before the start. KD-628 only if cause and mend are shown before the start.
+- **Said openly:** #564 mends the drag, not the plain click. A still click in the exact middle of an icon takes the app out at S and M, as before (24 px to hit); one Undo brings it back. Lane 2 drafts the smaller hit area, in no build.
+- Edit dock's opening: limit 250 ms, 278 for the very first after a start on the slow machine let through. TranslucentTB and square blur on Windows 10 may stay NOT JUDGED, they don't hold the launch.
+- The list for after launch has the sorting at its head. Site #58: the core chat asks the owner and merges it.
