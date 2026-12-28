@@ -10,6 +10,13 @@ const SUBJECT: &str = "Kaleo Dock feedback";
 /// The first build of Windows 11.
 const ELEVEN: u32 = 22_000;
 
+/// Whether this build is Windows 11. Below it is Windows 10, or a Server with
+/// its shell (Server 2022 is 20348).
+#[must_use]
+pub const fn is_eleven(build: u32) -> bool {
+    build >= ELEVEN
+}
+
 /// The link that opens the email. Its text starts with room to write and
 /// ends with the versions. `windows` is what [`windows_name`] says.
 #[must_use]
@@ -35,7 +42,7 @@ pub fn windows_name(build: Option<u32>, revision: Option<u32>, release: Option<&
     let Some(build) = build else {
         return "Windows".into();
     };
-    let mut name = String::from(if build >= ELEVEN {
+    let mut name = String::from(if is_eleven(build) {
         "Windows 11"
     } else {
         "Windows 10"
@@ -68,6 +75,19 @@ fn encoded(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_11_starts_at_its_first_build() {
+        for (build, eleven) in [
+            (19_045, false),
+            (20_348, false),
+            (21_999, false),
+            (22_000, true),
+            (26_100, true),
+        ] {
+            assert_eq!(is_eleven(build), eleven, "{build}");
+        }
+    }
 
     #[test]
     fn the_email_has_room_to_write_and_the_versions() {

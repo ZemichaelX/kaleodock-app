@@ -7,13 +7,28 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::feedback::windows_name;
+use crate::feedback::{is_eleven, windows_name};
+
+/// Whether this Windows has the glass `DWMWA_USE_HOSTBACKDROPBRUSH` asks for:
+/// Windows 11 (build 22000) on. Its own answer isn't enough: Server 2022
+/// (build 20348) says yes and hands over a black picture (KD-634). A build
+/// that can't be read counts as new, and Windows' answer decides.
+#[must_use]
+pub fn has_host_backdrop() -> bool {
+    use std::sync::OnceLock;
+    static HAS: OnceLock<bool> = OnceLock::new();
+    *HAS.get_or_init(|| build().is_none_or(is_eleven))
+}
+
+fn build() -> Option<u32> {
+    text(w!("CurrentBuildNumber")).and_then(|build| build.parse().ok())
+}
 
 /// For a person to read: "Windows 11 24H2 (build 26100.4652)".
 #[must_use]
 pub fn name() -> String {
     windows_name(
-        text(w!("CurrentBuildNumber")).and_then(|build| build.parse().ok()),
+        build(),
         number(w!("UBR")),
         text(w!("DisplayVersion")).as_deref(),
     )

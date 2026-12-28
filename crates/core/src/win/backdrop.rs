@@ -10,9 +10,10 @@
 //! the window, as acrylic uses) and clipped by a rounded rectangle, so the
 //! glass ends exactly where the card does.
 //!
-//! Needs `DWMWA_USE_HOSTBACKDROPBRUSH` (Windows 11). Where Windows refuses
-//! it, [`on`] returns `false` and the caller keeps the accent blur. Main
-//! thread only: the visuals belong to the thread that owns the windows.
+//! Needs `DWMWA_USE_HOSTBACKDROPBRUSH` (Windows 11). Before Windows 11, and
+//! where Windows refuses it, [`on`] returns `false` and the caller keeps the
+//! accent blur. Main thread only: the visuals belong to the thread that owns
+//! the windows.
 //!
 //! Windows can also hand the brush a black picture and say nothing (KD-343):
 //! the caller reads the screen to tell, and asks for a new glass with
@@ -40,6 +41,7 @@ use windows::Win32::System::WinRT::{
 use windows::core::{BOOL, Interface};
 use windows_numerics::Vector2;
 
+use super::version;
 use crate::appbar::Rect;
 
 /// One window's glass.
@@ -69,6 +71,8 @@ thread_local! {
     static CARDS: RefCell<HashMap<isize, Card>> = RefCell::new(HashMap::new());
     /// Set by [`release`]: no glass is made after it.
     static RELEASED: Cell<bool> = const { Cell::new(false) };
+    /// Said once: this Windows has no such glass.
+    static TOLD: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Lets go of every window's glass, then the compositor, then its queue,
@@ -100,6 +104,12 @@ pub fn on(hwnd: HWND) -> bool {
         return shown;
     }
     if RELEASED.get() {
+        return false;
+    }
+    if !version::has_host_backdrop() {
+        if !TOLD.replace(true) {
+            info!("backdrop: before Windows 11, so Windows' older blur");
+        }
         return false;
     }
     match make(hwnd) {
