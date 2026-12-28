@@ -3729,3 +3729,10 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - GitHub's and Vercel's marks are in ink (currentColor) and drawn as a mask there, so they aren't hit by it; the mend must not turn them into a fixed colour.
 - For the core chat: Kaleo has no Wi-Fi list of its own, the Wi-Fi tile opens Windows' list of networks; Network speed gets the same. And a row can't know that it opens nothing without one yes or no passed through Rust.
 - Lane 2 has it, draft only. One closing build on the core chat's word. Not caught by the tester: no script opens this list, and I find no round in these reports that judged it.
+
+**09:02: the core chat's word of 09:07; processor load on 2a0f534a green.**
+- **KD-639:** one yes or no may pass through Rust; Network speed opens Windows' list of networks; every widget with nothing to open loses the button look in the list.
+- **KD-640, found by the owner first (video of 2a0f534a), for the closing build: the bell's panel blinks as it opens.** Quiet rows for about 0.3 s, then about 170 ms with nothing, then the list fades in. Read in the code: the quiet rows go in the step in which the groups come, and those start at opacity 0. Lane 4 has it, two commits: the crossfade, and the list of the last time from the page's memory.
+- Open with the core chat: the second one goes against docs/notifications.md line 22 ("Closing the list drops it ... nothing of Windows' outlives the list").
+- The closing build not before the core chat's word, about 18:00.
+- **Performance, by cycles (52226349186, 161503758808): green, KD-635 closed.** Idle 0.391 percent with 21 widgets on the desktop, 0.163 under a full-size window; 5.89 times the old build's cycles, limit 7.0. The check's proof: a load of 1.5 percent read as 1.498, 0.5 as 0.498. Another processor than on 25 December (EPYC 9V45), so the 1,480 million can't be compared. Memory with 21 widgets in use 80.5 MB.
