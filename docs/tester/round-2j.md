@@ -3416,3 +3416,10 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - Beside it: steps aside for every full-screen window that could be made, keeps its place on top 15 of 15, comes out at the edge 84 of 84, slowest 171 ms. No stall. Each check red first with its fault put back.
 - **NOT JUDGED:** a second screen, a window that always lies under the desktop, an always-on-top window under the desktop (Windows would not leave them there). No real game tried.
 - In two pictures a faint box beside the Island: the browser's own "To exit full screen, press Esc", fading out. No fault of ours.
+
+**04:00: four more jobs of the morning code read** (52181846179).
+- **Performance (161375776069): green.** The dock is drawn 540 to 604 ms after its start, Windows' taskbar goes only 14 to 18 ms after that. At rest 20 to 21 MB and 0.12 to 0.14 % by Windows' own count, with 21 widgets on the desktop 53 MB and 0.13 %. Every memory reading while it is used is under the 150 MB. The first hover after 15 s of rest shows after 9 ms. The two stalls of 350 and 800 ms are the check's own.
+- **Smoke (161409318744): green.** Install, quit, Settings, a file that can't be saved, four time zones. No stall.
+- **First start (161414859518): green.** Windows' taskbar was never down without the dock in its place, 7 of 7 starts; the check caught the old gap 3 of 3.
+- **Edit dock (161412319604): red by the check, KD-486,** the same lines as on 26 December: it presses beside the menu, wants 100 ms where 200 is agreed (this time 169 to 209), and runs on a screen so narrow that the widgets are behind "+2". Its five pictures look right. **But 25 cases are NOT JUDGED on the build to sell:** adding, dragging in, moving, the minus, Undo, Done, by keyboard, Hide on Always, unpinning. Judged and right: what a widget keeps when it is taken out, put back, after a restart and after End task; Windows' taskbar back when the dock is ended with the panel open.
+- Lane 2's mended check has never run on Windows. It makes a run of it now, against the installer to sell.
