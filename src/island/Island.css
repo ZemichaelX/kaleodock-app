@@ -179,13 +179,13 @@
   pointer-events: none;
 }
 
-/* On a whole pixel. Words are seldom an even number of pixels wide, and a
-   layer that stands on a part of one is drawn between two: at 100% the
-   letters stay soft from the first change of their width on (the next
-   song), as the browser keeps the drawing it made for the old place. */
+/* On a whole screen pixel (--island-step, set by the page for the display's
+   scale). Words are seldom an even number of pixels wide, and a layer that
+   stands on a part of one can be drawn between two: the browser keeps the
+   drawing it made for an earlier width, and the letters stay soft. */
 @supports (translate: round(-50%, 1px) 0) {
   .island-content {
-    translate: round(-50%, 1px) 0;
+    translate: round(-50%, var(--island-step, 1px)) 0;
   }
 }
 

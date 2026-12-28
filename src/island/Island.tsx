@@ -1102,6 +1102,8 @@ export function Island({
     if (state.ratio !== ratio) {
       state.ratio = ratio;
       surface.current?.style.setProperty("--island-nudge", `${String(0.25 / ratio)}px`);
+      // One screen pixel, for the words' layers (Island.css).
+      root.current?.style.setProperty("--island-step", `${String(1 / ratio)}px`);
     }
     const at = pieces.current;
     // The bands' clips never change: they meet on the split's own top
@@ -1308,17 +1310,19 @@ export function Island({
   );
 
   // The window came back, or the screen's scale changed: the core has
-  // forgotten the surface, so it is said again.
+  // forgotten the surface, so it is said again. At rest nothing else draws
+  // it for the new scale.
   useEffect(() => {
     report(true);
     const again = () => {
+      paint();
       report(true);
     };
     window.addEventListener("resize", again);
     return () => {
       window.removeEventListener("resize", again);
     };
-  }, [told, report]);
+  }, [told, paint, report]);
 
   /**
    * Moves everything toward `kind` at `level`, shaped `shape` (null:

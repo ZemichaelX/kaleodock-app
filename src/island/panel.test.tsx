@@ -280,12 +280,25 @@ describe("Island panel", () => {
     expect(rules.some(([, , body]) => body?.includes("color: var(--kd-ink-tertiary)"))).toBe(true);
   });
 
-  it("a layer of words stands on a whole pixel, whatever its width", () => {
-    // On a part of one, the letters came out soft at 100% once the song
-    // changed. The plain half stays for a browser that can't round.
+  it("a layer of words moves by whole screen pixels, at every scale and when the scale changes", async () => {
+    // On a part of one, the letters came out soft at 100% and 125%. The
+    // plain half stays for a browser that can't round.
     const css = readFileSync("src/island/Island.css", "utf8");
     const moves = [...css.matchAll(/\.island-content \{([^}]*)\}/g)].flatMap(([, body]) => body?.match(/translate: [^;]+/g) ?? []);
-    expect(moves).toEqual(["translate: -50% 0", "translate: round(-50%, 1px) 0"]);
+    expect(moves).toEqual(["translate: -50% 0", "translate: round(-50%, var(--island-step, 1px)) 0"]);
+
+    vi.stubGlobal("devicePixelRatio", 1.25);
+    const { island } = core();
+    await opened(island);
+    // On the root: the panel, the second capsule and every other layer take it from there.
+    const step = () => document.querySelector<HTMLElement>(".island")?.style.getPropertyValue("--island-step");
+    expect(step()).toBe("0.8px");
+    vi.stubGlobal("devicePixelRatio", 2);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(step()).toBe("0.5px");
+    vi.unstubAllGlobals();
   });
 
   it("the Timer tile offers 5, 10 or 25 minutes and starts the one picked", async () => {
