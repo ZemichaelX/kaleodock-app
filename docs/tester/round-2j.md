@@ -3820,8 +3820,8 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - KD-641's words "No recent use" can't show there: nobody uses Claude Code on that machine, so its row says "Not used yet". Right in the unit test, NOT JUDGED on Windows.
 - Behind the list a terminal's words stand sharp, as the test machines draw no blur. Not new, nothing in this build touches it.
 
-**19:23: the closing build's safety jobs and start check read.**
+**19:17: the closing build's safety jobs and start check read.**
 - GREEN: taskbar safety on Windows 11's shell 161844538150 (38 of 38) and beside TranslucentTB 161844538174 (40 of 40). No process stayed over after Quit, so KD-643 didn't come again.
-- Start check 161845692608: five of five starts sound, seven panels in 47 to 87 ms, Edit dock 191, typing right. Red: KD-511 as ever, and two lines the check files under KD-478. By the films neither is a wrong ink: "Nothing playing" stood for 188 ms before the song came (limit 150), and Memory stood without its number for 348 ms. A stall of 308 ms after the first show, KD-642's kind, now seen on two builds.
+- Start check 161845692608: five of five starts sound, six panels in 47 to 87 ms, Edit dock 191, the note's field takes its words. Red: KD-511 as ever, and two lines the check files under KD-478. By the films neither is a wrong ink: "Nothing playing" stood for 188 ms before the song came (limit 150), and Memory stood without its number for 348 ms. A stall of 308 ms after the first show, KD-642's kind, now seen on two builds.
 - That machine was very slow: the widgets' page took 1,246 ms to build, 77 in this morning's right run; the dock's 1,044 against 323. The diff doesn't touch the song, Memory or the start. The same check runs once more, as this morning.
-- Pictures looked at: seven panels, five starts, the widgets, the note's field. No fault.
+- Pictures looked at, nine of 102: the bell's panel, Edit dock, Control Center, starts 1, 3 and 4, the low dark window (KD-511), the widgets over a light window, the note's field. No fault but KD-511.
