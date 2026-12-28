@@ -3753,3 +3753,16 @@ A (379eb760: ea25279d, #568, KD-634) and B (f3ee8df3: A and KD-633) checked: rig
 - KD-639 on 2a0f534a (52238038007, pictures opened): red in Dark and in Light in all three points, the sign black (0 percent of its own colour), Uptime lit under the pointer, the list closed by a click on it. Its own menu by right-click comes. Network speed's click NOT JUDGED, the machine has no Wi-Fi. The check holds for the closing build.
 
 **09:44: first start on Windows 10's shell on the last build (161550532295): red in the check, KD-384 in the picture.** In 1 of 7 starts, the first after the install, Windows' own taskbar, empty, lies over the lower half of the dock in one look of 95 (62 ms between two looks), then it is gone for good. The dock is whole under it, a bar is there all the time. The same picture as on ea25279d (161470269280, 2 of 7), which has no KD-638 mend; 0 of 7 on 1b5a19dc and 2a0f534a. Within the 105 ms accepted for KD-384, S4. A red with a known name.
+
+**09:51: the last build (463830832), four more jobs read; the start check runs a second time.**
+- Green: taskbar safety on Windows 11's shell (161547743029, 38 of 38, no stall), Windows 10's smoke (161550532316) and safety (161550532397, 38 of 38, no stall).
+- **Start check (161548421253) red, five of five starts sound, pictures of the starts opened, nothing new to see.** A machine about a quarter slower than the one for 2a0f534a (dock after 1.5 s and more, there 1.2). Four lines:
+  - **KD-641, new, seen once: as the Island opened in start 4 the app's main thread didn't answer for 266 ms, limit 250.** The Island came to rest 0.24 s later, the picture is right. No such stall in 2a0f534a's run.
+  - Edit dock 316 ms, limit 250 (KD-565); the other six 51 to 130. 210 on 2a0f534a.
+  - The typing case judged nothing: the check asked for the note's field before Windows told of it, got none and clicked the screen's corner (all desktop icons are selected in its pictures). The check's own. Right after it 42 was typed into five fields and stands in all five. Typing after a full-size window: NOT JUDGED in this run.
+  - KD-511 with its NOT JUDGED, as ever.
+- The build changes three Rust files that run below Windows build 22000 only, so none of this can come from KD-638's mend. Asked of the Lead: the same check once more on a fresh machine.
+- **Windows 11's Design shots on 2a0f534a (161525695269): only the known red lines,** the same as on 1b5a19dc's round: black-blur-switcher (KD-498), the Island over the Stopwatch twice, five looks of the check's own wallpaper, the 1.01 of the check's own, KD-618's five, and nine looks NOT JUDGED (KD-443). With that 2a0f534a is read to its end.
+
+**09:51: KD-640's mend read, no fault found:** 2a1a4e035dd69e388d1ad09b3c3ea93b3dbd349d (lane-4/kd-640-mend, one commit on 463830832, page only, three files). The quiet rows stay until the list has been painted, then both change in one step of 200 ms; reduced motion is a plain swap. Not run on Windows. The film needs one judgement more in glitches.ps1; lane 4 writes it, red first on 2a0f534a.
+- The same gap elsewhere, lane 4 by reading: nowhere. Near it: Hidden icons shows an empty grid of the last height until its icons are read. No mend.
