@@ -101,7 +101,7 @@ param(
     [switch]$RestTexts,
     # The panels, menus, previews, Alt+Tab, a toast, the tooltip and the dock on
     # the sides in this glass.
-    [ValidateSet('', 'frost', 'prism', 'solid')][string]$Glass = '',
+    [ValidateSet('', 'frost', 'prism', 'solid', 'mild')][string]$Glass = '',
     # KD-548: the picked blue in Settings and Alt+Tab in every Scene, and
     # Settings' Wallpapers page of the installed app.
     [switch]$SceneBlue,
@@ -5889,6 +5889,31 @@ function Write-SameTone([string]$Name, $Faces) {
         if ($texts[0].Name -eq $dock) { Write-Host "  $line" } else { Write-Wrong "$line (KD-448)" }
     } catch { Write-NotJudged "SAME TONE ${Name}: $_ (KD-448)" }
 }
+# Where a menu just reads on the glass's own fill, with nothing helping it: plain
+# greys worked out by the app's own reckoning (popup_look_drawn). A shade less
+# and it has its protective fill instead.
+$MildGreys = @{
+    'frost-light' = @{ Menus = 125, 104; Panels = , 154; Islands = , 192 }
+    'frost-dark' = @{ Menus = 137, 117; Panels = , 80; Islands = , 22 }
+    'prism-light' = @{ Menus = 146, 128; Panels = , 170; Islands = , 202 }
+    'prism-dark' = @{ Menus = 111, 95; Panels = , 67; Islands = , 21 }
+}
+function Get-MildGrounds([string]$Style, [string]$Tone) {
+    $kinds = @{
+        Menus = 'app-menu', 'dock-menu', 'previews', 'tooltip', 'alt-tab'
+        Panels = 'control', 'clock', 'search', 'notifications', 'language', 'hidden-icons', 'edit-dock'
+        Islands = 'island-hovered', 'island-open', 'toast'
+    }
+    $of = $MildGreys["$Style-$Tone"]
+    foreach ($group in 'Menus', 'Panels', 'Islands') {
+        foreach ($grey in $of[$group]) {
+            $colour = '#{0:X2}{0:X2}{0:X2}' -f $grey
+            Set-FlatPaper "grey-$grey" $colour $colour 1
+            $script:own["grey-$grey"] = Join-Path $desk "grey-$grey.png"
+            @{ Name = "grey-$grey"; Paper = "grey-$grey"; Kinds = $kinds[$group] }
+        }
+    }
+}
 # `$Style`: another glass than Clear, on the grounds where it is hardest: a picked
 # tone over its opposite, Auto over both windows. Solid lets nothing through,
 # so one ground each.
@@ -5897,7 +5922,7 @@ function Get-GlassGrounds([string]$Style, [string]$Tone) {
     if ($Style -eq 'solid') { @($over)[0] } else { $over }
 }
 # `$Kinds`: only these of them.
-function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear', [string]$Kinds = '') {
+function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear', [string]$Kinds = '', [switch]$Mild) {
     $app = '^Notepad, ', '^File Explorer, ', '^Task Manager, '
     $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
     $opens = @(
@@ -5932,8 +5957,8 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
     $of = 0
     foreach ($tone in $Tones -split ',') {
         $script:state = "panel-texts-$(if ($Style -ne 'clear') { "$Style-" })$tone"
-        $these = @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) })
-        $of += $these.Count * $opens.Count
+        $these = if ($Mild) { @(Get-MildGrounds $Style $tone) } else { @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) }) }
+        foreach ($ground in $these) { $of += @($opens | Where-Object { -not $ground.Kinds -or $_.Kind -in $ground.Kinds }).Count }
         $script:step = 0
         Write-Host "::group::$script:state"
         try {
@@ -5954,6 +5979,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
                     Start-Sleep -Seconds 4
                 } catch { Write-NotJudged "$script:state over the $($ground.Name): $_"; continue }
                 foreach ($one in $opens) {
+                    if ($ground.Kinds -and $one.Kind -notin $ground.Kinds) { continue }
                     $name = "$script:state-$($ground.Name)-$($one.Kind)"
                     try {
                         # Nothing but the ground behind it: a window may have
@@ -7658,7 +7684,7 @@ function Test-SettingsAgain($Settings, $Gone) {
 }
 # What the panels' round leaves out: the tooltip, a toast, Alt+Tab, Settings and
 # the license window, against the same place without them.
-function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear') {
+function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear', [switch]$Mild) {
     $its = $script:Dock
     $cued = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $menu = {
@@ -7692,8 +7718,9 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'cl
     $settled = 0
     foreach ($tone in $Tones -split ',') {
         $script:state = "rest-texts-$(if ($Style -ne 'clear') { "$Style-" })$tone"
-        $these = @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) })
-        $of += @($these | Where-Object { -not $_.Only }).Count * $opens.Count + [int]($tone -eq 'auto' -and $Style -eq 'clear')
+        $these = if ($Mild) { @(Get-MildGrounds $Style $tone) } else { @($grounds | Where-Object { $Style -eq 'clear' -or $_.Name -in (Get-GlassGrounds $Style $tone) }) }
+        foreach ($ground in $these) { if (-not $ground.Only) { $of += @($opens | Where-Object { -not $ground.Kinds -or $_.Kind -in $ground.Kinds }).Count } }
+        $of += [int]($tone -eq 'auto' -and $Style -eq 'clear')
         Write-Host "::group::$script:state"
         try {
             Set-StartSettings $tone $Style
@@ -7717,6 +7744,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'cl
                     Start-Sleep -Seconds 4
                 } catch { Write-NotJudged "$script:state over the $($ground.Name): $_"; continue }
                 foreach ($one in $opens) {
+                    if ($ground.Kinds -and $one.Kind -notin $ground.Kinds) { continue }
                     if ($ground.Only -and $one.Kind -ne $ground.Only) { continue }
                     $name = "$script:state-$($ground.Name)-$($one.Kind)"
                     try {
@@ -9031,6 +9059,11 @@ try {
         Test-SceneWalls
     } elseif ($PanelTexts) {
         Test-PanelTexts
+    } elseif ($Glass -eq 'mild') {
+        foreach ($style in 'frost', 'prism') {
+            Test-PanelTexts 'light,dark' $style -Mild
+            Test-RestTexts 'light,dark' $style -Mild
+        }
     } elseif ($Glass) {
         $tones = if ($Glass -eq 'solid') { 'light,dark' } else { 'light,dark,auto' }
         Test-PanelTexts $tones $Glass
