@@ -280,6 +280,14 @@ describe("Island panel", () => {
     expect(rules.some(([, , body]) => body?.includes("color: var(--kd-ink-tertiary)"))).toBe(true);
   });
 
+  it("a layer of words stands on a whole pixel, whatever its width", () => {
+    // On a part of one, the letters came out soft at 100% once the song
+    // changed. The plain half stays for a browser that can't round.
+    const css = readFileSync("src/island/Island.css", "utf8");
+    const moves = [...css.matchAll(/\.island-content \{([^}]*)\}/g)].flatMap(([, body]) => body?.match(/translate: [^;]+/g) ?? []);
+    expect(moves).toEqual(["translate: -50% 0", "translate: round(-50%, 1px) 0"]);
+  });
+
   it("the Timer tile offers 5, 10 or 25 minutes and starts the one picked", async () => {
     const { island } = core();
     await opened(island);

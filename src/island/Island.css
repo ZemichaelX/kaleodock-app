@@ -179,6 +179,16 @@
   pointer-events: none;
 }
 
+/* On a whole pixel. Words are seldom an even number of pixels wide, and a
+   layer that stands on a part of one is drawn between two: at 100% the
+   letters stay soft from the first change of their width on (the next
+   song), as the browser keeps the drawing it made for the old place. */
+@supports (translate: round(-50%, 1px) 0) {
+  .island-content {
+    translate: round(-50%, 1px) 0;
+  }
+}
+
 .island-art,
 .island-badge {
   flex: none;
