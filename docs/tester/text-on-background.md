@@ -29,7 +29,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The figures are for Clear.** In Prism, Frost and Solid only the dock and the closed Island over windows, both over plain wallpapers, and the widgets there have been read, in the Desktop Scene. For everything that opens, **Frost was read on 28 December** (run 52198227104, 90 cells, a tone picked against the ground and Auto): lowest 4.6, nothing red; **Prism the same morning** (52199811553, 90 cells): lowest 4.6, nothing red, in the Desktop Scene; its glow in Stream's lime and Night's yellow is measured with the mild greys. **Solid the same morning** (52202150084, over a light and a dark window, 30 cells and 14 side docks): lowest 4.7, nothing red. No glass is a gap any more over hard grounds; mild greys still are. Mild greys behind a menu or panel are worked out only (5.1), measured after them. Settings and the license window have one glass of their own.
+Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The figures are for Clear.** In Prism, Frost and Solid only the dock and the closed Island over windows, both over plain wallpapers, and the widgets there have been read, in the Desktop Scene. For everything that opens, **Frost was read on 28 December** (run 52198227104, 90 cells, a tone picked against the ground and Auto): lowest 4.6, nothing red; **Prism the same morning** (52199811553, 90 cells): lowest 4.6, nothing red, in the Desktop Scene; its glow in Stream's lime and Night's yellow is measured with the mild greys. **Solid the same morning** (52202150084, over a light and a dark window, 30 cells and 14 side docks): lowest 4.7, nothing red. The mild greys came last and are clean too, lowest 4.5. Mild greys behind a menu or panel are worked out only (5.1), measured after them. Settings and the license window have one glass of their own.
 
 | Surface | Lowest measured | Word | What is open |
 |---|---|---|---|
@@ -46,7 +46,8 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 | **Widgets over icons** | reads, on nearly solid panels | test Windows | KD-462: first thing of the first update |
 | **Menu of an app** | 4.6 | test Windows in Clear, the other three glasses too | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
 | **Menu of the dock itself** | 5.1 | test Windows in all four glasses | In lane 3's round |
-| **Tooltips** | 5.0 | test Windows in Clear, the other three glasses too | |
+| **Tooltips, one line** | 5.0 | test Windows in Clear, the other three glasses too | |
+| **Tooltips, second line** (sound, battery, two windows) | 4.7 by drawing | **gap**; in Prism **4.0 to 4.2 by drawing** | KD-626. Light letters over light ground, Prism only. Measured on Windows next; half the glow in the tooltip mends it |
 | **Messages** | 6.8 at rest | test Windows in Clear, the other three glasses too | KD-569: for up to 0.4 s on a new wallpaper in the old ink, 4.1, after launch |
 | **Control Center** | 6.7 | test Windows in Clear, the other three glasses too | |
 | **Clock and calendar** | 5.3 | test Windows in Clear, the other three glasses too | |
@@ -79,7 +80,7 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 ## What stands between this table and a launch
 
 1. **KD-463**, mended in the test build only. **KD-510**, better in the test build, not green: 14 words at 100 % need an exception or stay red.
-2. **Mild greys under what opens, and Prism in Stream and Night:** running next. All four glasses are read and clean over light, dark and busy grounds. A buyer who picks one of them sees it in the first ten minutes. Lane 3 is writing the round; it runs first on the morning build, as both builds draw these the same.
+2. **KD-626, the second line of a tooltip in Prism,** and the small hovered Island in Prism in Stream and Night with a song alone: next, lane 3. Mild greys under all that opens are read (52203037175, 134 cells, Frost, Clear, Prism): lowest 4.5, nothing red. So all four glasses are clean over light, dark, busy and grey grounds but for this.
 3. The other four gaps: lane 3 runs them on the test build after its first wave; if that build falls, on the morning build.
 4. The core chat's word on KD-498 and KD-617.
 5. The owner's PC: KD-601's eight pictures, line 128.
