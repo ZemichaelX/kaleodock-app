@@ -3383,3 +3383,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - The red of the proof step is KD-490, known: the old build doesn't know the switch for the Alt+Tab case.
 - One frame of "panel pop": the battery panel closing, 0.97 to 0.12 shown, 0.85 where the limit is 0.85. The same panel's first closing shows 0.97, 0.62 and 0.12, so I take it for one picture missing from a film of 19 a second; the job keeps no time per picture that would prove it. A real pop goes from 1.00 to 0.00 (the old build, 82 frames). 1 of 13 closings.
 - Kaleo's Alt+Tab never on the screen in 6 of 6 is what that case asks for: it is held up on purpose and Windows has the keys by then.
+
+**03:25: Memory beside the recycle, morning code (161385591411): read, no fault.** A report only, no limit in it. Memory of the app's own, all seven processes: 72 MB ten seconds after the start, 29 after 15 minutes of use and at rest, 23 hidden, 41 a minute after it is shown again, 30 after the page was started afresh. That took 399 ms, with the screen dark, and nothing of it was seen. Measured with solid surfaces, not glass (KD-611), so the owner's PC still has to say it (KD-603).
