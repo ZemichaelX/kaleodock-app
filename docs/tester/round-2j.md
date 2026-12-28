@@ -3518,3 +3518,12 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - **Apps, 161441437786: right,** all 105. **Quiet, 161441437804: right,** 23 of 23, Do not disturb and Warm screen are put back after Quit, End task, a crash and the uninstall.
 - **TranslucentTB beside it: not judged,** runs again now in wave 2 (52207566551, with corners and Island pointer); design follows alone.
 - Known and no finding: all is solid there, as the machine has no graphics card for the blur; the empty picture of the Control Center is KD-427; two "Access is denied" lines stand in the second in which the test restarts Explorer.
+
+**05:14: two red jobs on the test build read.**
+- **Glitch watcher, 161435539535: nothing new in the app.** Four frames against one on the morning code, three of them "panel late" at 160 to 163 ms. Over all 15 openings the two builds are the same: 128 and 129 ms on the screen at the middle, 61 and 62 ms by the app's own log. The camera takes 19 pictures a second, so one missed picture is 50 ms. The fourth is a closing panel with one picture less. On the build with the old faults it misses one kind, as on the morning code.
+- **Edit dock, 161440829530, red.** All reds on the order of apps are KD-623: a drag from an icon's middle does nothing, from its lower left it works. One "ok" there says nothing, as the order was already that before the drag (the check's).
+- **KD-628 (S3), new, seen once:** taking the last widget out in Edit dock closed the panel by itself (02:11:05, "another app came forward"). The same step went well before it and in the two older runs, about a dozen times in all. Which window came forward isn't in the log. Lane 2 looks for the cause.
+- **NOT JUDGED again:** Edit dock on the top and right edge, at S and L, in Solid and in Light, as the script ended there. Lane 2 lets each part stand alone, then one more run, to be read by 10:00.
+- Openings: 163 to 278 ms, two over 250 (the first after a start 278, one after a restart 253); on the morning code 147 to 220. The limit for the launch was 250, with 253 on a slow machine let through on 27 December; 278 is said openly to the core chat.
+- Memory a minute after Edit dock: 5.2 MB over, limit 10. So KD-625's 22 MB didn't come again.
+- Right: undo, Ctrl+Z, find and move by keyboard, a Scene change with the panel open, Hide on Always, the taskbar back after the dock was ended with the panel open, the four widgets keep what was in them.
