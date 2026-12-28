@@ -3588,3 +3588,11 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 - 1,510 million cycles are about 0.5 % of the machine at the processor's nominal rate; the rate isn't printed in the job, so that is reckoned and not measured.
 - The other verdicts of that step were never given, as it stops at the first red; by hand from its tables: memory in use 80.4 MB, 21 widgets 53.4 MB, under a maximised window 0.286 %, kept at Normal 94.8 MB (allowed 96.2), first hover after idle 17.1 ms at most, start 850 to 1,081 ms. Two UI stalls of 350 and 800 ms are the check's own.
 - Lane 2 mends the check (cycles, a known load red first, every verdict given); one run on the last build before 22:00.
+
+**05:45: the core chat's word of 05:47.**
+- KD-635 accepted as the check's own; the mended check runs once on the last build before 22:00, more than 10 % over 1,480 million cycles on the same processor goes to the core chat.
+- One new build, after KD-633's result: ea25279d + #568 + KD-633's mend if its check is red without it + KD-634's mend if it is a few lines and touches nothing on Windows 11. By 08:00 at the latest. KD-633 shown and not mended is a launch cell.
+- 52209877371 goes on and is read; clean, it is the one to sell before 1b5a19dc.
+- Run again on the new build: start check, Edit dock, both taskbar safety jobs on both shells, first start and smoke on Windows 10's shell, Full screen, Win+D, the matrix, Windows 10's design part; added by me because the mends reach them: Windows 11's Design shots, Island pointer, the two-line tooltips, KD-633's check on both shells, Performance.
+- KD-633's check gets more: the room after a restart of Explorer, after Quit and End task, Hide on Never as a condition. The run of 7a8fe227 goes to its end first.
+- Site #58 is merged: main 31b3dd45, the same files as the 52c18c66 I passed, Vercel success. The Site Builder looks at the live page; KD-585, 597 and 598 stay open until I have read that.
