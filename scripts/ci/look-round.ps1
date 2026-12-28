@@ -5915,6 +5915,13 @@ function Get-MildGrounds([string]$Style, [string]$Tone) {
             @{ Name = "grey-$grey"; Paper = "grey-$grey"; Kinds = $kinds[$group] }
         }
     }
+    # Prism's glow is in the Scene's colour, and behind light letters it costs
+    # them some: 5.1 came to 4.6 in the Desktop Scene. Here the brightest ones.
+    if ($Style -eq 'prism' -and $Tone -eq 'dark') {
+        foreach ($scene in 'stream', 'night') {
+            @{ Name = "$scene-light-wallpaper"; Paper = 'light'; Scene = $scene; Kinds = 'island-hovered', 'tooltip', 'search', 'language', 'hidden-icons', 'dock-menu', 'app-menu' }
+        }
+    }
 }
 # `$Style`: another glass than Clear, on the grounds where it is hardest: a picked
 # tone over its opposite, Auto over both windows. Solid lets nothing through,
@@ -5975,6 +5982,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
             Wait-Until -TimeoutMs 30000 -What 'the network sign' -Condition { try { [bool](Get-DockPoint '^(Ethernet|Wi-Fi|Internet)') } catch { $false } } | Out-Null
             foreach ($ground in $these) {
                 try {
+                    if ($ground.Scene) { Switch-Scene $ground.Scene }
                     [KaleoCi.Walls]::Set($script:own[$ground.Paper], 4)
                     if ($ground.Page) { Open-Plain $ground.Page }
                     Send-PointerAside
@@ -7740,6 +7748,7 @@ function Test-RestTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'cl
             foreach ($ground in $these) {
                 try {
                     if ($ground.Only -and $tone -ne 'auto') { continue }
+                    if ($ground.Scene) { Switch-Scene $ground.Scene }
                     [KaleoCi.Walls]::Set($script:own[$(if ($ground.Own) { $ground.Own } else { $ground.Paper })], 4)
                     if ($ground.Page) { Open-Plain $ground.Page }
                     Send-PointerAside
