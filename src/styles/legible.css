@@ -39,6 +39,14 @@
   --kd-accent-link: var(--kd-ink-primary);
 }
 
+/* The same on a display at 100 %, where a thin letter loses more: only the plain
+   faint words, and what is in the accent keeps its colour (KD-510,
+   Desk::quiet_in_full_ink). */
+[data-quiet-inked][data-quiet-inked] {
+  --kd-ink-secondary: var(--kd-ink-primary);
+  --kd-ink-tertiary: var(--kd-ink-primary);
+}
+
 /* The accent a step nearer to the ink. A well is the glass's own colour: a
    tint of the ink under letters in that ink takes from what they need. It is
    never less than can be seen as a well. The dock's page has no `data-tone`

@@ -7331,6 +7331,11 @@ export type WidgetLook = {
 	 *  (`kaleo_core::glass::Desk::in_full_ink`).
 	 */
 	inked?: boolean,
+	/**
+	 *  Only its plain faint words are: what is in the accent keeps its colour
+	 *  (`kaleo_core::glass::Desk::quiet_in_full_ink`).
+	 */
+	quietInked?: boolean,
 };
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */

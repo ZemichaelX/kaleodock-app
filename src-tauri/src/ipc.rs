@@ -2389,6 +2389,10 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::Desk::in_full_ink`).
     #[specta(optional)]
     pub inked: bool,
+    /// Only its plain faint words are: what is in the accent keeps its colour
+    /// (`kaleo_core::glass::Desk::quiet_in_full_ink`).
+    #[specta(optional)]
+    pub quiet_inked: bool,
 }
 
 /// How the user's regional format counts the calendar.

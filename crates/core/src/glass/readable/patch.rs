@@ -68,6 +68,23 @@ pub(super) fn fainter(drawn: f64) -> f64 {
     FAINTER * thinner(drawn)
 }
 
+/// How much more a widget's faint words are asked for by their colour on a
+/// display at 100 %, on Auto. The fourteen widget words lowest there on test
+/// Windows came out with between a half and seven eighths of what their
+/// colour has, and this keeps all but the thinnest single letters at 4.5
+/// (KD-510).
+pub(super) const QUIET_AT_100: f64 = 1.6;
+
+/// [`QUIET_AT_100`] on a display `drawn` at 100 %, and [`FAINTER`] on a finer one,
+/// where a stroke has more than one pixel.
+pub(super) fn fainter_quiet(drawn: f64) -> f64 {
+    if drawn < THIN_BELOW {
+        QUIET_AT_100
+    } else {
+        FAINTER
+    }
+}
+
 /// What a stroke loses to having few pixels.
 fn thinner(drawn: f64) -> f64 {
     1.0 + (THIN_BELOW - drawn).max(0.0) * THINNER

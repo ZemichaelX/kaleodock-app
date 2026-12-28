@@ -97,3 +97,65 @@ fn a_tone_picked_by_hand_and_a_solid_widget_keep_their_inks() {
         }
     }
 }
+
+/// `ground` on a display at `scale`.
+fn at(scale: f64, grey: u8) -> Desk {
+    let mut ground = wallpaper(|_, _| [grey; 3]);
+    ground.scale = scale;
+    desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop")
+}
+
+/// The least the plain faint words of `on` have there by their colour, in
+/// their own ink.
+fn quiet_least(grey: u8, on: &Surface, look: TextLook) -> f64 {
+    let glass = over(
+        patch::fill_in(GlassStyle::Clear, look),
+        [f64::from(grey); 3],
+    );
+    let texts = on.shows.texts("desktop").into_iter();
+    texts
+        .filter(|text| text.is_quiet(look.tone))
+        .map(|text| contrast(text.in_tone(look.tone), glass))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// What the lowest word of two letters or more had left at 100 % of the
+/// contrast of its colour ('30' in Date L: 3.8 of 6.1).
+const LEFT_AT_100: f64 = 0.62;
+
+#[test]
+fn at_100_percent_a_quiet_word_has_what_a_thin_letter_loses() {
+    let mut faint = Vec::new();
+    let mut mended = 0;
+    for grey in (0..=255).step_by(5) {
+        let desk = at(1.0, grey);
+        for on in each_widget() {
+            let look = desk.look(&on);
+            let drawn = quiet_least(grey, &on, look) * LEFT_AT_100;
+            let inked = desk.in_full_ink(&on, look);
+            if look.help > 0 || inked || drawn >= 4.45 {
+                continue;
+            }
+            if desk.quiet_in_full_ink(&on, look) {
+                mended += 1;
+            } else {
+                faint.push(format!("{grey} {:?}: {drawn:.2}", on.shows));
+            }
+        }
+    }
+    let some = &faint[..faint.len().min(12)];
+    assert!(faint.is_empty(), "{} of them: {some:#?}", faint.len());
+    assert!(mended > 100, "{mended}");
+}
+
+#[test]
+fn from_125_percent_on_no_more_words_are_inked_than_before() {
+    for grey in (0..=255).step_by(5) {
+        let desk = at(1.25, grey);
+        for on in each_widget() {
+            let look = desk.look(&on);
+            let more = desk.quiet_in_full_ink(&on, look) && !desk.in_full_ink(&on, look);
+            assert!(!more, "{grey} {:?}", on.shows);
+        }
+    }
+}

@@ -231,6 +231,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-guarded={item.look?.guard ? "" : undefined}
             data-help={item.look?.help || item.look?.backed ? "" : undefined}
             data-inked={item.look?.inked ? "" : undefined}
+            data-quiet-inked={item.look?.quietInked ? "" : undefined}
             data-backed={item.look?.backed ? "" : undefined}
             data-patched={item.look?.help && !item.look.backed ? "" : undefined}
             data-panels={asked && item.look?.help && !item.look.backed ? "" : undefined}

@@ -201,6 +201,12 @@ describe("Desktop widgets", () => {
       fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 17 } }] });
     });
     expect(widget().dataset).not.toHaveProperty("inked");
+    act(() => {
+      fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 17, quietInked: true } }] });
+    });
+    expect(widget().dataset).toMatchObject({ quietInked: "" });
+    expect(widget().dataset).not.toHaveProperty("inked");
+    expect(document.querySelectorAll(".kd-patches, .kd-covers")).toHaveLength(0);
   });
 
   it("puts crisp panels behind a widget's blocks of texts where a tone picked by hand needs them, and nothing where it doesn't (KD-484)", async () => {

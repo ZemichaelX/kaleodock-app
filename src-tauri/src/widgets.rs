@@ -310,6 +310,7 @@ fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<Widget
             over: on.over.iter().map(own).collect(),
             alone: on.alone.iter().map(own).collect(),
             inked: on.inked,
+            quiet_inked: on.quiet_inked,
         }
     };
     looks

@@ -339,6 +339,9 @@ mod win {
         pub alone: Vec<Rect>,
         /// Its faint words are in the full ink (`Desk::in_full_ink`).
         pub inked: bool,
+        /// Its plain faint words are, and nothing in the accent
+        /// (`Desk::quiet_in_full_ink`).
+        pub quiet_inked: bool,
     }
 
     struct Blurred {
@@ -1178,7 +1181,10 @@ mod win {
                 })
                 .collect();
             let inked: Vec<_> = (placed.iter().zip(&looks))
-                .map(|(widget, look)| desk.in_full_ink(widget, *look))
+                .map(|(widget, look)| {
+                    let quiet = desk.quiet_in_full_ink(widget, *look);
+                    (desk.in_full_ink(widget, *look), quiet)
+                })
                 .collect();
             let thicker: Vec<_> = (placed.into_iter().zip(looks.iter().copied()))
                 .filter(|(_, look)| look.guard.is_some())
@@ -1199,13 +1205,15 @@ mod win {
                 .zip(over)
                 .zip(alone)
                 .zip(inked)
-                .map(|(((look, over), alone), inked)| {
-                    (look != plain || over.is_some() || inked).then_some(WidgetOn {
+                .map(|(((look, over), alone), (inked, quiet_inked))| {
+                    let in_ink = inked || quiet_inked;
+                    (look != plain || over.is_some() || in_ink).then_some(WidgetOn {
                         look,
                         backed: over.is_some(),
                         over: over.unwrap_or_default(),
                         alone,
                         inked,
+                        quiet_inked,
                     })
                 })
                 .collect()

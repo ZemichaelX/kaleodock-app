@@ -124,6 +124,13 @@ impl Text {
         self.in_colour(Tone::Light) && !LINKS_ON_LIGHT.iter().any(accent)
     }
 
+    /// A word in one of the plain inks that isn't the full one, on the glass.
+    fn is_quiet(&self, tone: Tone) -> bool {
+        let pair = self.in_tone(tone);
+        let full = pair.in_full_ink(tone).ink == pair.ink;
+        !self.mark && !full && !pair.has_ground() && !self.in_colour(tone)
+    }
+
     fn in_tone(&self, tone: Tone) -> Pair {
         match tone {
             Tone::Light => self.light,
@@ -688,6 +695,10 @@ enum What {
     /// the screen, in any tone, but for a state's, whose colour stays. It asks
     /// for no glass ([`Desk::in_full_ink`]).
     Thin,
+    /// The words in one of the plain faint inks alone, with what they lose on
+    /// a display at 100 % ([`patch::QUIET_AT_100`]). It asks for no glass
+    /// either ([`Desk::quiet_in_full_ink`]).
+    Quiet,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
     All,
@@ -701,6 +712,7 @@ impl What {
     fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
         match self {
             Self::Thin => patch::FAINTER,
+            Self::Quiet => patch::fainter_quiet(drawn),
             Self::InFullInk | Self::AsDrawn | Self::InFrost if picked => {
                 patch::fainter_picked(tone, drawn)
             }
@@ -869,7 +881,13 @@ fn reads_drawn(
             asked = asked.min(patch::fainter_on_wells(tone));
         }
         let needs = one.needs(text * asked);
-        has >= needs || (one.mark && what != What::All) || (what == What::Thin && one.is_state())
+        let left_out = match what {
+            What::All => false,
+            What::Thin => one.mark || one.is_state(),
+            What::Quiet => !one.is_quiet(tone),
+            _ => one.mark,
+        };
+        has >= needs || left_out
     })
 }
 
@@ -1630,6 +1648,21 @@ impl Desk {
         }
         let fill = patch::fill_in(self.glass.style, look);
         self.with_reads(surface, |reads| !reads(fill, look.tone, What::Thin))
+    }
+
+    /// Whether the plain faint words of the widget `surface` on Auto are drawn
+    /// in the tone's full ink, and only they: what is in the accent keeps its
+    /// colour. On a display at 100 % a thin letter loses far more than
+    /// [`Self::in_full_ink`] asks for, which is right from 125 % on (KD-510:
+    /// on Chill's wallpaper '44 more' had 6.0 by its colour and 4.2 as drawn).
+    /// No glass here either.
+    #[must_use]
+    pub fn quiet_in_full_ink(&self, surface: &Surface, look: TextLook) -> bool {
+        if self.picked(surface) || look.help > 0 || self.glass.style == GlassStyle::Solid {
+            return false;
+        }
+        let fill = patch::fill_in(self.glass.style, look);
+        self.with_reads(surface, |reads| !reads(fill, look.tone, What::Quiet))
     }
 
     /// Whether `surface` has a tone the user picked. The dock has its own rule
