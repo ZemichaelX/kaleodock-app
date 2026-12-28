@@ -29,7 +29,7 @@ use super::monitor::{from_win, to_win};
 use super::on_top;
 use super::shell_calls;
 use super::shell_window::{self, ShellEvent};
-use crate::appbar::{Edge, Rect, fit_band, proposed_band};
+use crate::appbar::{BandSend, Edge, Rect, fit_band, proposed_band};
 use crate::on_top::Standing;
 
 #[derive(Debug, thiserror::Error)]
@@ -69,7 +69,7 @@ fn millis(since: Instant) -> u64 {
 /// On the Explorer thread: asks for the newest band requested and, if the
 /// answer changes where the dock goes, tells the dock window. Every
 /// `ABM_SETPOS` makes the shell tell AppBars their position changed, so an
-/// unchanged band isn't sent again: that would answer our own echo forever.
+/// unchanged band isn't sent again ([`BandSend`]), but where its room was lost.
 fn ask_explorer(shared: &Shared, window: Window) {
     let Some(request) = shared
         .request
@@ -80,6 +80,7 @@ fn ask_explorer(shared: &Shared, window: Window) {
         return;
     };
     let last = shared.granted.lock().ok().and_then(|granted| *granted);
+    let room_lost = shared.lost.swap(false, Ordering::SeqCst);
     let started = Instant::now();
     let mut msg = data(window.hwnd());
     msg.uEdge = request.code;
@@ -87,22 +88,27 @@ fn ask_explorer(shared: &Shared, window: Window) {
     // SAFETY: `msg` is valid; QUERYPOS adjusts `msg.rc` in place.
     unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut msg) };
     let wanted = fit_band(from_win(msg.rc), request.edge, request.thickness_px);
-    let answer = match last {
-        Some(last) if last.code == request.code && last.sent == wanted => Granted {
+    let same = last.filter(|last| last.code == request.code && last.sent == wanted);
+    let send = BandSend::of(same.is_some(), room_lost);
+    let answer = if let (Some(last), BandSend::Nothing) = (same, send) {
+        Granted {
             asked: request.asked,
             ..last
-        },
-        _ => {
-            msg.rc = to_win(wanted);
-            // SAFETY: as above; SETPOS reserves the (possibly adjusted)
-            // `msg.rc`.
+        }
+    } else {
+        if send == BandSend::NoneThenBand {
+            msg.rc = to_win(fit_band(wanted, request.edge, 0));
+            // SAFETY: as above; a band with no depth takes no room.
             unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
-            Granted {
-                code: request.code,
-                asked: request.asked,
-                sent: wanted,
-                band: from_win(msg.rc),
-            }
+        }
+        msg.rc = to_win(wanted);
+        // SAFETY: as above; SETPOS reserves the (possibly adjusted) `msg.rc`.
+        unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
+        Granted {
+            code: request.code,
+            asked: request.asked,
+            sent: wanted,
+            band: from_win(msg.rc),
         }
     };
     let explorer_ms = millis(started);
@@ -110,7 +116,11 @@ fn ask_explorer(shared: &Shared, window: Window) {
         *granted = Some(answer);
     }
     if Some(answer) == last {
-        debug!(explorer_ms, "dock band: Explorer answered, unchanged");
+        debug!(
+            explorer_ms,
+            ?send,
+            "dock band: Explorer answered, unchanged"
+        );
         return;
     }
     info!(explorer_ms, granted = ?answer.band, "dock band: Explorer answered");
@@ -180,6 +190,9 @@ struct Shared {
     request: Mutex<Option<Request>>,
     /// A request is queued on the Explorer thread and hasn't started.
     queued: AtomicBool,
+    /// Windows gave the granted band's room away: the next request sends it
+    /// again.
+    lost: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -263,6 +276,24 @@ impl AppBar {
             Some(granted) if granted.code == code && granted.asked == asked => granted.band,
             _ => fit_band(asked, edge, thickness_px),
         }
+    }
+
+    /// The band Explorer granted for this request, or none while it hasn't
+    /// answered it.
+    #[must_use]
+    pub fn answered(&self, edge: Edge, monitor: Rect, thickness_px: i32) -> Option<Rect> {
+        let asked = proposed_band(monitor, edge, thickness_px);
+        let granted = self.shared.granted.lock().ok().and_then(|granted| *granted);
+        granted
+            .filter(|granted| granted.code == edge_code(edge) && granted.asked == asked)
+            .map(|granted| granted.band)
+    }
+
+    /// As [`Self::reserve`], where Windows gave the room of the granted band
+    /// away: it is sent again although it is the same.
+    pub fn reserve_again(&self, edge: Edge, monitor: Rect, thickness_px: i32) {
+        self.shared.lost.store(true, Ordering::SeqCst);
+        self.reserve(edge, monitor, thickness_px);
     }
 
     /// Moves the dock window to `rect`, above other windows.

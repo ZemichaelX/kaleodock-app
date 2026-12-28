@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
+use kaleo_core::appbar::{DockLayout, Edge, Rect, RoomStep, RoomWatch, area_beside, keeps_clear};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, Guard, LookOut};
 use kaleo_core::glass::beside::Shown;
@@ -270,6 +270,8 @@ struct DockController {
     area: Option<Rect>,
     /// Counts the looks at the work area asked for: only the last one runs.
     area_looks: u64,
+    /// The dock's own room in it, which Windows may give away (KD-633).
+    room: RoomWatch,
     /// A gap change being animated: the window spans the old and new
     /// places until the UI says the glass has arrived.
     moving: Option<(u64, Placed)>,
@@ -774,6 +776,7 @@ pub fn start(
         placed: None,
         area: None,
         area_looks: 0,
+        room: RoomWatch::default(),
         moving: None,
         move_count: 0,
         arrival: Arrival::Hidden,
@@ -1893,9 +1896,44 @@ impl DockController {
         let Some(area) = monitor::work_area(placed.monitor) else {
             return;
         };
+        if self.room_lost(area, &placed) {
+            return;
+        }
         if self.area != Some(area) {
             info!(?area, "dock: the work area changed");
             self.tell_area(area, &placed);
+        }
+    }
+
+    /// Whether Windows gave the dock's room away and it was asked for again.
+    /// Nobody is told of such an area: it is looked at again after that.
+    fn room_lost(&mut self, area: Rect, placed: &Placed) -> bool {
+        let reserved = placed.layout.reserved();
+        if reserved <= 0 {
+            return false;
+        }
+        let Some(appbar) = &self.appbar else {
+            return false;
+        };
+        let Some(band) = appbar.answered(self.edge, placed.monitor, reserved) else {
+            return false;
+        };
+        match self.room.look(keeps_clear(area, band), Instant::now()) {
+            RoomStep::Clear | RoomStep::Rest => false,
+            RoomStep::GiveUp => {
+                info!(?area, ?band, "dock: Windows doesn't give its room back");
+                false
+            }
+            RoomStep::Ask => {
+                info!(
+                    ?area,
+                    ?band,
+                    "dock: Windows gave its room away; asked again"
+                );
+                appbar.reserve_again(self.edge, placed.monitor, reserved);
+                self.look_at_area();
+                true
+            }
         }
     }
 
