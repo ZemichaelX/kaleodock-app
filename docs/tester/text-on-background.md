@@ -29,7 +29,7 @@ A cell stands for many cases: the tones Auto, Light and Dark, and the glasses Cl
 
 ## The table
 
-Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The figures are for Clear.** In Prism, Frost and Solid only the dock and the closed Island over windows, both over plain wallpapers, and the widgets there have been read, in the Desktop Scene. For everything that opens, **Frost was read on 28 December at 04:10** (run 52198227104, 90 cells, a tone picked against the ground and Auto): lowest 4.6, nothing red. **P S** below: Prism and Solid are still a **gap**, running. Mild greys behind a menu or panel are worked out only (5.1), measured after them. Settings and the license window have one glass of their own.
+Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The figures are for Clear.** In Prism, Frost and Solid only the dock and the closed Island over windows, both over plain wallpapers, and the widgets there have been read, in the Desktop Scene. For everything that opens, **Frost was read on 28 December** (run 52198227104, 90 cells, a tone picked against the ground and Auto): lowest 4.6, nothing red. **P S** below: Prism and Solid are still a **gap**, running. Mild greys behind a menu or panel are worked out only (5.1), measured after them. Settings and the license window have one glass of their own.
 
 | Surface | Lowest measured | Word | What is open |
 |---|---|---|---|
