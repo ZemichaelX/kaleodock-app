@@ -188,6 +188,44 @@ describe("Desktop widgets", () => {
     expect(back.dataset).not.toHaveProperty("tone");
   });
 
+  it("puts crisp panels behind a widget's blocks of texts where a tone picked by hand needs them, and nothing where it doesn't (KD-484)", async () => {
+    document.documentElement.setAttribute("data-asked", "");
+    const [date] = base.items;
+    if (!date) throw new Error("no widget");
+    const fake = await mounted({ ...base, items: [{ ...date, look: { dark: false, guard: 30, help: 26, alone: [[16, 16, 90, 40]] } }] });
+    const widget = () => screen.getByRole("group", { name: "Date widget" });
+    expect(widget().dataset).toMatchObject({ help: "", patched: "", panels: "" });
+    expect(widget().querySelectorAll(":scope > .kd-patches.kd-panels")).toHaveLength(1);
+    // On Auto it is the soft patch, as it was, and at once.
+    await act(async () => {
+      document.documentElement.removeAttribute("data-asked");
+      await Promise.resolve();
+    });
+    expect(widget().dataset).toMatchObject({ help: "", patched: "" });
+    expect(widget().dataset).not.toHaveProperty("panels");
+    expect(widget().querySelectorAll(":scope > .kd-patches")).toHaveLength(1);
+    expect(document.querySelectorAll(".kd-panels")).toHaveLength(0);
+    await act(async () => {
+      document.documentElement.setAttribute("data-asked", "");
+      await Promise.resolve();
+    });
+    expect(widget().querySelectorAll(":scope > .kd-panels")).toHaveLength(1);
+    // Over a desktop icon's name the covers do both.
+    act(() => {
+      fake.publish({ ...base, items: [{ ...date, look: { dark: false, guard: 30, help: 26, backed: true } }] });
+    });
+    expect(widget().dataset).not.toHaveProperty("patched");
+    expect(document.querySelectorAll(".kd-patches")).toHaveLength(0);
+    expect(document.querySelectorAll(".kd-covers")).toHaveLength(1);
+    // Its glass is enough.
+    act(() => {
+      fake.publish({ ...base, items: [{ ...date, look: { dark: true, guard: 20 } }] });
+    });
+    expect(widget().dataset).not.toHaveProperty("patched");
+    expect(document.querySelectorAll(".kd-patches, .kd-covers")).toHaveLength(0);
+    document.documentElement.removeAttribute("data-asked");
+  });
+
   it("a press that hardly moves is not a drag", async () => {
     const { core } = await mounted();
     const widget = screen.getByRole("group", { name: "Date widget" });

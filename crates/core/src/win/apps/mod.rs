@@ -56,14 +56,21 @@ pub use self::windows::is_minimized;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::background::{Background, Waited};
 use crate::edit::AppsBefore;
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
+use crate::search::in_parts;
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
-use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide, gives_way};
+use crate::tracker::{
+    Decision, Front, Probe, Seen, Tracker, came_forward, can_have_it_back, decide, gives_way,
+};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long icons that are read wait for the next ones: where Windows takes
+/// long for each, they come as they are ready (KD-550).
+const ICONS_EVERY: Duration = Duration::from_millis(60);
 const PUBLISH_TIMER: usize = 1;
 /// Fires when the app started longest ago stops counting as starting.
 const STARTING_TIMER: usize = 2;
@@ -151,6 +158,9 @@ pub struct Listener {
     pub apps: Box<dyn Fn(Vec<AppView>) + Send>,
     /// Icons for apps seen for the first time, as PNG files.
     pub icons: IconSink,
+    /// The dock's own apps are listed, and every icon they have was sent.
+    /// Said once: the dock comes with them (KD-550).
+    pub filled: Box<dyn Fn() + Send>,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(SavePins) + Send>,
     /// The user is about to change the pinned apps of a Scene (`None`: the
@@ -390,13 +400,9 @@ fn run(
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    // The first pass (finding apps, their names and icons) runs while
-    // WebView2 starts. In background mode it gets only CPU and disk time
-    // nothing else wants, so it never slows the dock onto the screen.
-    set_background(true);
     let Some(hwnd) = create_window() else {
         warn!("apps: could not create the service window; the dock shows no apps");
-        set_background(false);
+        (listener.filled)();
         return;
     };
     // SAFETY: registers our hidden window for shell notifications.
@@ -435,6 +441,15 @@ fn run(
         reconcile(state);
         publish(state);
         super::startup::mark("apps_listed");
+        (state.listener.filled)();
+        // The rest runs while WebView2 starts. In background mode it gets
+        // only CPU and disk time nothing else wants, so it never slows the
+        // dock onto the screen. The dock's own few apps and icons above are
+        // no such thing: it waits for them, and on a busy PC they took 2.2
+        // to 3.5 s in the background (KD-550). Once the page is there and
+        // asks, the rest isn't either ([`hurry`]).
+        set_background(true);
+        hurry();
         // Names and icons from Start for apps that aren't pinned. Built after
         // the first list so the dock fills in at once.
         let started = std::time::Instant::now();
@@ -483,9 +498,32 @@ fn import_pins(state: &mut State) {
     (state.listener.pins)(state.pins.changed());
 }
 
+/// The dock's page waits for the apps and their icons (KD-550).
+static WAITED: Waited = Waited::new();
+
+thread_local! {
+    static QUIET: Background = const { Background::new() };
+}
+
+/// The dock's page is there and has asked for the icons: what is left of
+/// the first pass is no background work any more. Any thread.
+pub fn waited_for() {
+    WAITED.wait();
+}
+
+/// Between two apps or windows of the first pass. Costs nothing later.
+fn hurry() {
+    QUIET.with(|quiet| quiet.look(&WAITED, background_mode));
+}
+
+/// Into background mode, or out of it, unless [`hurry`] was first.
+fn set_background(on: bool) {
+    QUIET.with(|quiet| quiet.go(on, background_mode));
+}
+
 /// Background mode lowers this thread's CPU, disk and memory priority
 /// below every normal thread on the PC, the dock's start-up included.
-fn set_background(on: bool) {
+fn background_mode(on: bool) {
     let mode = if on {
         THREAD_MODE_BACKGROUND_BEGIN
     } else {
@@ -715,7 +753,8 @@ pub(crate) fn drop_work_window(hwnd: HWND) {
     }
 }
 
-fn is_work_window(hwnd: HWND) -> bool {
+/// Whether `hwnd` is one of those ([`add_work_window`]).
+pub(crate) fn is_work_window(hwnd: HWND) -> bool {
     WORK_WINDOWS
         .lock()
         .is_ok_and(|windows| windows.contains(&(hwnd.0 as isize)))
@@ -760,6 +799,34 @@ pub(crate) fn wholly_clear(hwnd: HWND) -> bool {
 /// `windows::is_shell_pane_window`).
 pub(crate) fn is_shell_pane_window(hwnd: HWND) -> bool {
     windows::is_shell_pane_window(hwnd)
+}
+
+/// Whether `hwnd` is a top-level window that is open (see
+/// `windows::is_open`).
+pub(crate) fn is_open(hwnd: HWND) -> bool {
+    windows::is_open(hwnd)
+}
+
+/// The class of `hwnd`; empty for a window that is gone.
+pub(crate) fn class_name(hwnd: HWND) -> String {
+    windows::class_name(hwnd)
+}
+
+/// Whether `hwnd` is on another virtual desktop, or kept from the screen.
+pub(crate) fn is_cloaked(hwnd: HWND) -> bool {
+    windows::is_cloaked(hwnd)
+}
+
+/// Whether a window of `class` is the shell's (see
+/// `windows::is_the_shells`).
+pub(crate) fn is_the_shells(class: &str) -> bool {
+    windows::is_the_shells(class)
+}
+
+/// Whether `hwnd` has an alpha of its own for each pixel (see
+/// `windows::blends_by_pixel`).
+pub(crate) fn blends_by_pixel(hwnd: HWND) -> bool {
+    windows::blends_by_pixel(hwnd)
 }
 
 /// Whether `hwnd` is a window the taskbar shows, and not minimised.
@@ -819,6 +886,9 @@ unsafe extern "system" fn on_event(
     // again (KD-346). One read of the window's styles for any other.
     if event == EVENT_OBJECT_SHOW && crate::win::cover::is_overlay_over_a_screen(hwnd) {
         super::shell_window::tell(super::shell_window::ShellEvent::FullscreenAsk);
+    }
+    if event == EVENT_OBJECT_SHOW {
+        super::behind::came(hwnd);
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
@@ -1204,22 +1274,32 @@ fn view(state: &State, app: &DockApp) -> AppView {
 }
 
 fn send_icons(state: &mut State) {
-    let mut icons = Vec::new();
-    for app in &state.apps {
-        if state.icons_sent.contains(&app.key) {
-            continue;
-        }
-        state.icons_sent.insert(app.key.clone());
+    let sent = &mut state.icons_sent;
+    let new = state.apps.iter().filter(|app| sent.insert(app.key.clone()));
+    let new: Vec<&DockApp> = new.collect();
+    if new.is_empty() {
+        return;
+    }
+    let (started, asked) = (Instant::now(), new.len());
+    let background = QUIET.with(Background::on);
+    let read = |app: &DockApp| {
+        hurry();
         let sources = shell::icon_sources(&app.identity, app.launch.as_ref(), &state.index);
-        if let Some(png) = shell::icon_png(&sources, state.icon_px) {
-            icons.push((app.key.clone(), png));
-        } else {
+        let png = shell::icon_png(&sources, state.icon_px);
+        if png.is_none() {
             debug!(app = %app.name, "apps: no icon");
         }
-    }
-    if !icons.is_empty() {
+        Some((app.key.clone(), png?))
+    };
+    in_parts(new, ICONS_EVERY, read, |icons| {
         (state.listener.icons)(icons);
-    }
+    });
+    debug!(
+        asked,
+        ms = started.elapsed().as_millis(),
+        background,
+        "apps: icons read"
+    );
 }
 
 fn handle(state: &mut State, command: Command) {
@@ -1313,14 +1393,8 @@ fn give_keyboard_back(state: &mut State) {
     let front = front_now(state.own_pid);
     let to = state.tracker.returns_to(|window| {
         let hwnd = hwnd_of(window);
-        let minimised = windows::probe(hwnd);
-        if is_work_window(hwnd) {
-            // Nothing restores ours on the way: minimised, it would have
-            // the keyboard where nobody sees it.
-            minimised == Some(false) && windows::is_shown(hwnd)
-        } else {
-            minimised.is_some()
-        }
+        let hidden = is_work_window(hwnd) && !windows::is_shown(hwnd);
+        can_have_it_back(windows::probe(hwnd), hidden)
     });
     let Some(window) = to.filter(|_| front == Front::Dock) else {
         debug!(?front, "apps: the dock has no keyboard to give back");

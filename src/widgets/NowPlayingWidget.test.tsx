@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, SoundView } from "../ipc/bindings";
 import { NowPlayingWidget } from "./NowPlayingWidget";
@@ -222,6 +223,18 @@ describe("a song on its way", () => {
     const art = container.querySelector(".kd-np-art img");
     expect(art?.getAttribute("src")).toBe("data:image/png;base64,AA");
     expect(widget({ art: null, appIcon: null }).querySelector(".kd-np-art img")).toBeNull();
+  });
+
+  it.each(["S", "M", "L"] as const)("the old song's words on %s stay readable while the new one comes (KD-502)", (size) => {
+    // In its frame and with its kind, as on the desktop: so the check of
+    // what text is drawn in (scripts/readable.mjs) reads this state too.
+    const Placed = ({ children }: { kind: "nowPlaying"; children: ReactNode }) => <div className="kd-widget" data-size={size}>{children}</div>;
+    const { container } = render(
+      <Placed kind="nowPlaying">
+        <NowPlayingWidget size={size} core={fakeCore()} playing={{ ...track, changing: true }} now={now} />
+      </Placed>,
+    );
+    expect(container.querySelector("[data-changing] .kd-np-title")?.textContent).toBe("Low Tide Study");
   });
 
   it("shows at once that Next was taken", () => {

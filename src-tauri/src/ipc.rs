@@ -271,6 +271,10 @@ fn get_apps() -> Vec<DockAppInfo> {
 #[tauri::command]
 #[specta::specta]
 fn get_app_icons() -> Vec<AppIcon> {
+    #[cfg(windows)]
+    kaleo_core::win::apps::waited_for();
+    #[cfg(all(windows, feature = "bench"))]
+    crate::bench::icons_asked();
     ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
 }
 
@@ -393,24 +397,40 @@ pub struct IslandWay {
 /// (other programs' windows, not the wallpaper the dock reads), and
 /// whether that patch is mixed enough to need the guard fill. The page
 /// draws it and answers `island_look_drawn`; a show waits for that.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandLook(pub IslandGlass);
 
-/// As [`GlassLook`], and where the Island's texts cover the name of a
-/// desktop icon behind them (`kaleo_core::island::look::Names`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+/// As [`GlassLook`], and what runs behind the Island's words on the bare
+/// desktop (`kaleo_core::glass::Named`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandGlass {
     pub dark: bool,
     pub guard: u8,
     #[specta(optional)]
     pub help: u8,
-    /// Behind the closed pill.
+    /// The icons' names, the widgets' texts, and the pictures the Island's
+    /// texts wouldn't read on. A line has a patch where one of them runs
+    /// behind it, and nowhere else.
     #[specta(optional)]
-    pub backed: bool,
-    /// Behind the place it opens to.
-    #[specta(optional)]
-    pub backed_open: bool,
+    pub names: Vec<IslandName>,
+}
+
+/// One piece of that, in the Island's window's own px, whole ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandName {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    /// What the glass shows there without it: red, green and blue.
+    pub colour: [u8; 3],
+    /// How much of that covers it, in percent.
+    pub strength: u8,
+    /// For an icon's picture the darkest and the brightest the glass shows
+    /// there without it: what reads on both needs nothing.
+    pub seen: Option<[[u8; 3]; 2]>,
 }
 
 /// The Island lost the keyboard while its panel was open (a click
@@ -2325,7 +2345,7 @@ impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
 }
 
 /// One widget on the desktop, at DIP from the work area's top-left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetView {
     pub id: u32,
@@ -2340,7 +2360,7 @@ pub struct WidgetView {
 
 /// How a widget is drawn where the wallpaper behind it calls for more than
 /// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetLook {
     pub dark: bool,
@@ -2355,6 +2375,16 @@ pub struct WidgetLook {
     /// (`kaleo_core::glass::names`).
     #[specta(optional)]
     pub backed: bool,
+    /// The icons' pictures and names behind it, as `alone`: a block of its
+    /// texts none of these lies behind has no cover (KD-576). Empty with
+    /// `backed`: not known, so each has one.
+    #[specta(optional)]
+    pub over: Vec<[i32; 4]>,
+    /// Its lines that read without that patch and get none: left, top, right
+    /// and bottom of each in the widget's own DIP. A line that isn't here,
+    /// or isn't known, has the patch.
+    #[specta(optional)]
+    pub alone: Vec<[i32; 4]>,
 }
 
 /// How the user's regional format counts the calendar.
@@ -2561,6 +2591,20 @@ fn island_live(live: bool) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct ToastLook(pub GlassLook);
 
+/// The look the toast's page was last told, for the page once it listens:
+/// one told before that never reached it, and the same one isn't told twice
+/// (KD-571). `None`: none yet, the first is still to come.
+#[tauri::command]
+#[specta::specta]
+fn toast_look() -> Option<GlassLook> {
+    #[cfg(windows)]
+    {
+        crate::notifications::look()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// The toast's page has drawn with the look it was last told
 /// (`ToastLook`): its window may show.
 #[tauri::command]
@@ -2616,6 +2660,32 @@ fn island_wake_at(at_ms: Option<f64>) {
     crate::island_aside::wake_at(at_ms);
     #[cfg(not(windows))]
     let _ = at_ms;
+}
+
+/// The look the Island's page was last told, for the page once it listens
+/// ([`toast_look`]).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value, clippy::unused_async)] // Tauri passes command arguments by value.
+async fn island_look<R: Runtime>(app: AppHandle<R>) -> Option<IslandGlass> {
+    #[cfg(windows)]
+    {
+        #[cfg(feature = "bench")]
+        if !crate::bench::island_hears_again().await {
+            return None;
+        }
+        let (answer, look) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = answer.send(crate::island::look());
+        })
+        .ok()?;
+        look.await.ok().flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 /// The Island's page has drawn with the look it was last told
@@ -8257,6 +8327,24 @@ fn report_tray(app: AppHandle, px: i32) {
     let _ = (app, px);
 }
 
+/// Where the dock's texts are; what stands right behind each of them comes
+/// back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+/// start and when a text comes, goes or moves (KD-479).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_dock_texts(texts: glass::DockTexts) -> glass::DockPatches {
+    #[cfg(windows)]
+    return crate::glass::dock_texts(texts);
+    #[cfg(not(windows))]
+    glass::DockPatches {
+        nth: texts.nth,
+        tone: glass::ToneName::Auto,
+        turn: 0,
+        patches: vec![None; texts.boxes.len()],
+    }
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -8440,6 +8528,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         report_motion,
         report_page_fit,
         report_tray,
+        report_dock_texts,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,
@@ -8478,7 +8567,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_way,
         island_waits,
         island_wake_at,
+        island_look::<tauri::Wry>,
         island_look_drawn,
+        toast_look,
         toast_look_drawn,
         island_hit,
         island_panel,
@@ -8784,6 +8875,7 @@ fn events() -> tauri_specta::Events {
         SearchIndexChanged,
         SolidChanged,
         glass::GlassChanged,
+        glass::DockPatchesChanged,
         SwitcherChanged,
         TrayChanged,
         WaveChanged,

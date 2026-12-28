@@ -169,7 +169,7 @@
 }
 
 .kl-plain:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 .kl-plain:focus-visible,
@@ -935,15 +935,11 @@ input.kl-amount[class*="kd-w-display"] {
   white-space: nowrap;
 }
 
+/* Its sign and its calendar are Chromium's own: drawn for the `color-scheme` of
+   the widget it is in, so none is said here (KD-609). */
 .kl-field[type="date"],
 .kl-field[type="time"] {
   padding-inline-end: 4px;
-  color-scheme: light;
-}
-
-[data-tone="dark"] .kl-field[type="date"],
-[data-tone="dark"] .kl-field[type="time"] {
-  color-scheme: dark;
 }
 
 /* Clock (Figma 61:353). */
@@ -3002,7 +2998,7 @@ button.kl-swatch:focus-visible {
 
 .kl-chip-button:is(:disabled, [aria-disabled="true"]) {
   filter: none;
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 /* Mini player */
@@ -3840,7 +3836,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-tick:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 /* Search (Figma 213:2677). */
@@ -4432,7 +4428,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-clip-do:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-signs);
 }
 
 .kl-clip-do[data-asks] {

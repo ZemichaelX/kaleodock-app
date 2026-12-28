@@ -67,6 +67,13 @@ pub struct Scenario {
     /// No mirrored tray icons, so CI can measure what the UI Automation
     /// client costs.
     pub no_tray_icons: bool,
+    /// Nothing behind the dock's texts, and no look at whether the window
+    /// there scrolled, so CI can measure what these cost.
+    pub no_patches: bool,
+    /// Half a second after each change of what stands behind the dock's
+    /// texts its page hears the one before again, as when an answer comes
+    /// late: the page has to drop it (KD-514).
+    pub older_answer: bool,
     /// The dock window never clipped to its glass, so CI can measure what
     /// taking the clip off at hover costs.
     pub no_clip: bool,
@@ -172,6 +179,13 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `slow-wallpaper=MS`: a start with no kept ink reads the wallpaper's
+    /// picture this much later: the very first one on a PC took 2.7 s
+    /// (KD-561).
+    pub slow_wallpaper: std::time::Duration,
+    /// `slow-icons=MS`: the first icons of the dock's apps come this long
+    /// after its page asked for them, as on a busy PC (KD-550).
+    pub slow_icons: std::time::Duration,
     /// `slow-notes=MS`: Windows' notifications are a long list made here and
     /// answer this much later, as on the owner's PC (486 to 640 ms every
     /// time, KD-416): the runners have none, and answer at once.
@@ -197,6 +211,20 @@ pub struct Scenario {
     /// written down is dropped, so CI can check that the dock sees it all
     /// the same as it comes in (scripts/ci/wallpaper.ps1, KD-460).
     pub wallpaper_unseen: bool,
+    /// `edge-unheard`: the page's word that the pointer has come to the
+    /// hidden dock is dropped, as if the page had missed it, so CI can
+    /// check that the dock comes out all the same
+    /// (scripts/ci/edge-rest.ps1, KD-473).
+    pub edge_unheard: bool,
+    /// `island-deaf=MS`: for so long after it begins to load, the Island's
+    /// page hears no look, as on a busy PC where its listening comes late, and
+    /// its question for it is answered only then (KD-571).
+    pub island_deaf: Option<std::time::Duration>,
+    /// `island-unasked`, the fault put back: that question has no answer.
+    pub island_unasked: bool,
+    /// `edge-page-only`, the fault put back: Windows isn't asked where the
+    /// pointer is, so CI can see that check go red.
+    pub edge_page_only: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -263,8 +291,17 @@ pub fn parse(spec: &str) -> Scenario {
             Some(("start-slow", ms)) => {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
+            Some(("slow-wallpaper", ms)) => {
+                scenario.slow_wallpaper = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
+            Some(("slow-icons", ms)) => {
+                scenario.slow_icons = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
             Some(("slow-notes", ms)) => {
                 scenario.slow_notes = ms.parse().ok().map(std::time::Duration::from_millis);
+            }
+            Some(("island-deaf", ms)) => {
+                scenario.island_deaf = ms.parse().ok().map(std::time::Duration::from_millis);
             }
             Some(("alt-tab-late", ms)) => {
                 scenario.alt_tab_late = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
@@ -284,6 +321,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-apps" => scenario.no_apps = true,
             None if part == "no-flyout" => scenario.no_flyout = true,
             None if part == "no-tray-icons" => scenario.no_tray_icons = true,
+            None if part == "no-patches" => scenario.no_patches = true,
+            None if part == "older-answer" => scenario.older_answer = true,
             None if part == "no-clip" => scenario.no_clip = true,
             None if part == "freeze" => scenario.freeze = true,
             None if part == "processes" => scenario.processes = true,
@@ -312,6 +351,9 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "song-word-missing" => scenario.song_word_missing = true,
             None if part == "wallpaper-unseen" => scenario.wallpaper_unseen = true,
+            None if part == "island-unasked" => scenario.island_unasked = true,
+            None if part == "edge-unheard" => scenario.edge_unheard = true,
+            None if part == "edge-page-only" => scenario.edge_page_only = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -393,6 +435,42 @@ pub fn wallpaper_unseen() -> bool {
     scenario().wallpaper_unseen
 }
 
+/// With `edge-unheard`: the page misses a pointer that comes to the edge.
+pub fn edge_unheard() -> bool {
+    scenario().edge_unheard
+}
+
+/// With `edge-page-only`: only the page says that it is there.
+pub fn edge_page_only() -> bool {
+    scenario().edge_page_only
+}
+
+/// When the Island's page last began to load.
+static ISLAND_LOADS: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub fn island_loads() {
+    if let Ok(mut loads) = ISLAND_LOADS.lock() {
+        *loads = Some(std::time::Instant::now());
+    }
+}
+
+/// With `island-deaf`: how much longer the Island's page hears no look.
+pub fn island_deaf() -> Option<std::time::Duration> {
+    let since = (*ISLAND_LOADS.lock().ok()?)?.elapsed();
+    scenario()
+        .island_deaf?
+        .checked_sub(since)
+        .filter(|left| !left.is_zero())
+}
+
+/// Waits until it does; `false` with `island-unasked`.
+pub async fn island_hears_again() -> bool {
+    if let Some(left) = island_deaf() {
+        tokio::time::sleep(left).await;
+    }
+    !scenario().island_unasked
+}
+
 /// With `song-word-missing`: Windows' word about the song never comes.
 pub fn song_word_missing() -> bool {
     scenario().song_word_missing
@@ -401,6 +479,36 @@ pub fn song_word_missing() -> bool {
 /// With `start-slow`: how much later the dock's web view is built.
 pub fn start_slow() -> std::time::Duration {
     scenario().start_slow
+}
+
+/// With `slow-wallpaper`: how much later the first picture is read.
+pub fn slow_wallpaper() -> std::time::Duration {
+    scenario().slow_wallpaper
+}
+
+static ICONS_ASKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// A page asked for the icons.
+pub fn icons_asked() {
+    let _ = ICONS_ASKED.set(std::time::Instant::now());
+}
+
+/// With `slow-icons`: holds the first icons back, on the thread that reads
+/// them.
+pub fn hold_icons() {
+    let wait = scenario().slow_icons;
+    if wait.is_zero() {
+        return;
+    }
+    for _ in 0..1000 {
+        if ICONS_ASKED
+            .get()
+            .is_some_and(|asked| asked.elapsed() >= wait)
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 /// With `alt-tab-late`: holds the UI thread up, the switcher laid out.
@@ -464,6 +572,14 @@ pub fn no_apps() -> bool {
 
 pub fn no_tray_icons() -> bool {
     scenario().no_tray_icons
+}
+
+pub fn no_patches() -> bool {
+    scenario().no_patches
+}
+
+pub fn older_answer() -> bool {
+    scenario().older_answer
 }
 
 pub fn no_clip() -> bool {
@@ -1400,9 +1516,11 @@ mod tests {
     #[test]
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
+        assert!(parse("renderer-limit,no-patches").no_patches);
+        assert!(parse("renderer-limit,older-answer").older_answer);
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-notes=600,alt-tab-late=300,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,slow-wallpaper=2600,slow-icons=1200,slow-notes=600,alt-tab-late=300,island-deaf=1500,island-unasked,windows-tray,no-tray-found,song-word-missing,wallpaper-unseen,edge-unheard,edge-page-only,fullscreen-ignored,on-top-once,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1417,6 +1535,9 @@ mod tests {
                 no_apps: true,
                 no_flyout: true,
                 no_tray_icons: true,
+                // On its own below: this line grows with every branch.
+                no_patches: false,
+                older_answer: false,
                 no_clip: true,
                 freeze: true,
                 processes: true,
@@ -1441,12 +1562,18 @@ mod tests {
                 shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
+                slow_wallpaper: std::time::Duration::from_millis(2600),
+                slow_icons: std::time::Duration::from_millis(1200),
                 slow_notes: Some(std::time::Duration::from_millis(600)),
                 alt_tab_late: std::time::Duration::from_millis(300),
                 windows_tray: true,
                 no_tray_found: true,
                 song_word_missing: true,
                 wallpaper_unseen: true,
+                edge_unheard: true,
+                island_deaf: Some(std::time::Duration::from_millis(1500)),
+                island_unasked: true,
+                edge_page_only: true,
             }
         );
         assert_eq!(

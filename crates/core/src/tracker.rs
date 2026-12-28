@@ -67,6 +67,16 @@ pub fn came_forward(front: Front, window: u64, minimised: bool) -> bool {
     front == Front::Window(window) && !minimised
 }
 
+/// Whether a window can have the keyboard back once a panel, a menu or the
+/// dock is done with it. `minimised` is as Windows says now, `None` when the
+/// window is gone. One the user put away stays away: the way back would
+/// bring it up again, for no more than a look at the clock. `hidden` is a
+/// window of ours that is closed and kept.
+#[must_use]
+pub fn can_have_it_back(minimised: Option<bool>, hidden: bool) -> bool {
+    minimised == Some(false) && !hidden
+}
+
 /// Whether the keyboard, on its way back to `window`, stays where it is now:
 /// another program's window came forward meanwhile, or Settings or the
 /// license window did (`work_window`), and `window` would cover it.
@@ -499,6 +509,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_window_that_was_minimised_is_not_brought_up_by_a_closing_panel() {
+        let mut tracker = Tracker::default();
+        tracker.set_front(Front::Window(7));
+        tracker.set_front(Front::Dock);
+        let back = |minimised| tracker.returns_to(|_| can_have_it_back(minimised, false));
+        assert_eq!(back(Some(false)), Some(7));
+        // Put away by the user, then a look at the clock.
+        assert_eq!(back(Some(true)), None);
+        assert_eq!(back(None), None);
+        // Settings, closed: its window is kept, and hidden.
+        assert!(!can_have_it_back(Some(false), true));
+    }
 
     #[test]
     fn the_keyboard_on_its_way_back_covers_no_window_that_came_forward() {

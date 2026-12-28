@@ -848,7 +848,7 @@ unsafe extern "system" fn glide_step(hwnd: HWND, _msg: u32, id: usize, _time: u3
 /// revealed, which waits for this.
 fn read_behind(seq: u32, rect: Rect, scale: f64) {
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let seen = crate::tone::read_behind(rect, scale, "panel");
+        let seen = crate::tone::read_behind(rect, scale, "panel", crate::tone::OpensFrom::Dock);
         on_main(move |panels| panels.toned(seq, rect, seen));
     }));
 }
@@ -1028,7 +1028,7 @@ impl Panels {
         if covered {
             popup::settle();
         }
-        let solid = crate::tone::solid_look();
+        let solid = crate::tone::solid_look(crate::tone::OpensFrom::Dock);
         let unseen = solid.map_or_else(|| Unseen::guessed(self.guess()), Unseen::known);
         self.seq = self.seq.wrapping_add(1);
         if kind == PanelKind::Control {
@@ -1080,13 +1080,13 @@ impl Panels {
     }
 
     /// The look the page draws a panel in before the screen behind it has
-    /// been read: the last panel's, most often the same.
+    /// been read: the last panel's, most often the same, unless the dock has
+    /// the other tone by now.
     fn guess(&self) -> GlassLook {
-        self.last_look.unwrap_or_else(|| GlassLook {
-            dark: crate::tone::current().is_dark(),
-            guard: 0,
-            help: 0,
-        })
+        let bare = crate::tone::OpensFrom::Dock.bare();
+        self.last_look
+            .filter(|last| last.dark == bare.dark)
+            .unwrap_or(bare)
     }
 
     /// The screen behind panel `seq`, at `rect`, was read. In another look
@@ -1100,8 +1100,8 @@ impl Panels {
             return;
         };
         // Solid since: nothing behind it counts any more.
-        let look =
-            crate::tone::solid_look().unwrap_or_else(|| crate::tone::take(rect, "panel", seen));
+        let look = crate::tone::solid_look(crate::tone::OpensFrom::Dock)
+            .unwrap_or_else(|| crate::tone::take(rect, "panel", seen));
         self.last_look = Some(look);
         if open.unseen.was_read(open.opened.elapsed(), look) {
             debug!(seq, ?look, "panels: another look than the last one");
@@ -1111,7 +1111,7 @@ impl Panels {
     }
 
     /// The panel shows now, and what is behind it is still being read:
-    /// guard, in Windows' own tone, reads on anything.
+    /// guard, in the dock's tone, reads on anything.
     fn give_up_reading(&mut self) {
         let Some((seq, rect, scale)) = self
             .open
@@ -1122,7 +1122,11 @@ impl Panels {
             return;
         };
         warn!(seq, "panels: the screen behind it was not read in time");
-        self.toned(seq, rect, crate::tone::unread(scale, "panel"));
+        self.toned(
+            seq,
+            rect,
+            crate::tone::unread(scale, "panel", crate::tone::OpensFrom::Dock),
+        );
     }
 
     /// The page drew panel `seq` in `look`.

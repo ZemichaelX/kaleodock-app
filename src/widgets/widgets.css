@@ -1491,7 +1491,8 @@
   cursor: default;
 }
 
-/* Hover lifts 12%, pressed darkens 12%, disabled 40% (Figma 59:44). */
+/* Hover lifts 12%, pressed darkens 12%, switched off
+   it still reads (legible.css, KD-546) (Figma 59:44). */
 .kd-ibtn:hover:not(:disabled, [aria-disabled="true"]),
 .kd-wbtn:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.12);
@@ -1502,9 +1503,12 @@
   filter: brightness(0.88);
 }
 
-.kd-ibtn:is(:disabled, [aria-disabled="true"]),
+.kd-ibtn:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--kd-off-signs);
+}
+
 .kd-wbtn:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
 }
 
 .kd-ibtn:focus-visible,
@@ -2014,14 +2018,13 @@
   height: 16px;
 }
 
-/* Nothing playing: the words step back, the buttons are disabled. */
-.kd-np[data-quiet] .kd-np-title {
+/* Nothing playing, or Next was pressed and the song that still stands there
+   is on its way out: the words step back to the quieter ink. Never by
+   opacity: at half strength they couldn't be read (KD-502). */
+.kd-np:is([data-quiet], [data-changing]) .kd-np-title {
   color: var(--kd-ink-secondary);
 }
 
-/* Next was pressed: the song that still stands there is on its way out. */
-.kd-np[data-changing] .kd-np-title,
-.kd-np[data-changing] .kd-w-label,
 .kd-np[data-changing] .kd-np-art {
   opacity: 0.5;
 }

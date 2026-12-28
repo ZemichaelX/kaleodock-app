@@ -109,6 +109,8 @@ function setUp({ edge = "bottom", kinds = ["cpu", "memory"], start = open }: Opt
     reportHoverFrame: quiet,
     reportMotion: quiet,
     reportTray: quiet,
+    reportTexts: ({ nth }) => Promise.resolve({ nth, patches: [] }),
+    onPatches: () => Promise.resolve(() => undefined),
     onPulse: never,
     onFocusApps: never,
     onKeysToDock: never,

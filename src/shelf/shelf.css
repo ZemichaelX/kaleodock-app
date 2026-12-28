@@ -283,7 +283,7 @@
 }
 
 .shelf-button:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-words);
   filter: none;
 }
 

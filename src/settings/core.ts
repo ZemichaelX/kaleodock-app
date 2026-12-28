@@ -20,7 +20,7 @@ export type ToneChoice = "auto" | "light" | "dark" | "windows";
 
 /** Every setting the window shows, as it is saved. */
 export interface SettingsView {
-  /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
+  /** The tone the user asked for, or on Auto the wallpaper's, also as that changes. */
   dark: boolean;
   hide: HideChoice;
   /** "Island". */

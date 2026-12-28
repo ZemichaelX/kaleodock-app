@@ -20,10 +20,20 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::made::Made;
+use super::names::Placed;
+mod named;
+mod patch;
+mod pill;
+pub use named::{Named, Written};
+pub use patch::{
+    Asks, Kind as PatchKind, OVER_PICTURE, Patch, STEPS, Under as PatchUnder, right_behind,
+};
+pub use pill::pill_look;
+
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT};
+use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT, LINKS_ON_LIGHT};
 use crate::tone::{Fit, Linear, Placement, TEXT_CONTRAST, Tone, pick_patch_on, shown_at};
 use crate::widgets::{WidgetKind, WidgetSize};
 
@@ -35,11 +45,22 @@ pub struct Pair {
 }
 
 impl Pair {
+    /// Whether it stands on a colour of its own, whatever the glass is.
+    fn has_ground(self) -> bool {
+        self.ground[3] >= 128
+    }
+
+    /// Whether its ink on Light is fainter than ink/secondary: ink/tertiary,
+    /// a link, a state.
+    fn is_faint_on_light(self) -> bool {
+        luminance(over(self.ink, [0.0; 3])) > 0.03
+    }
+
     /// With the tone's full ink, on wells in the glass's own colour
     /// (src/styles/legible.css). A text on a colour of its own (a chip in
     /// the accent) keeps both.
     fn in_full_ink(self, tone: Tone) -> Self {
-        if self.ground[3] >= 128 {
+        if self.has_ground() {
             return self;
         }
         let ink = match tone {
@@ -67,7 +88,40 @@ pub struct Text {
 impl Text {
     /// In the full ink, with nothing between it and the glass.
     fn is_plain(&self) -> bool {
-        self.light.ink == INK_LIGHT && self.light.ground[3] == 0 && !self.mark
+        let in_ink = self.light.ink == INK_LIGHT && self.dark.ink == INK_DARK;
+        in_ink && self.light.ground[3] == 0 && !self.mark
+    }
+
+    /// A link of a panel (accent/link) in accent/text, which it is drawn
+    /// stronger than in the light tone.
+    fn as_accent_text(mut self) -> Option<Self> {
+        let of = |(link, text): &([u8; 4], [u8; 4])| (*link == self.light.ink).then_some(*text);
+        self.light.ink = LINKS_ON_LIGHT.iter().find_map(of)?;
+        Some(self)
+    }
+
+    /// How much more than its ink's contrast this text is asked for where a
+    /// letter comes out `fainter` than its ink ([`What::fainter`]). Not on a
+    /// ground of its own: no glass changes what it has there.
+    fn as_drawn(&self, tone: Tone, fainter: f64) -> f64 {
+        if self.in_tone(tone).has_ground() {
+            1.0
+        } else {
+            fainter
+        }
+    }
+
+    /// Not in one of the plain inks: the accent, a warning, a fault.
+    fn in_colour(&self, tone: Tone) -> bool {
+        let [red, green, blue, _] = self.in_tone(tone).ink;
+        red.max(green).max(blue) - red.min(green).min(blue) > 24
+    }
+
+    fn in_tone(&self, tone: Tone) -> Pair {
+        match tone {
+            Tone::Light => self.light,
+            Tone::Dark => self.dark,
+        }
     }
 
     /// The contrast it needs where a text needs `text`: a mark needs
@@ -105,7 +159,8 @@ pub struct TextLook {
     /// The help its texts need right behind them where the glass may not
     /// have as much as they take (KD-443), in percent of glass/guard's
     /// colour over what the glass already has; 0 is none, and then its faint
-    /// ink stays faint too (src/styles/legible.css).
+    /// ink stays faint too (src/styles/legible.css). As much has to be there
+    /// beside the letters, as the screen shows it (KD-484, scripts/help.mjs).
     pub help: u8,
 }
 
@@ -158,6 +213,21 @@ fn in_scene(scene: &str, nths: &[usize]) -> Vec<Text> {
     TEXTS[scenes]
         .iter()
         .flat_map(|texts| nths.iter().map(|nth| texts[*nth]))
+        .collect()
+}
+
+/// The texts of the popup `name`, and beside them one in the tone's plain
+/// ink. A text drawn stronger than that, as a preview's title is, then reads
+/// better on the same glass; without it the glass got thinner by as much, and
+/// nothing was won (KD-539). A link, drawn stronger than accent/text, has
+/// that beside it too.
+fn popup_texts(scene: &str, name: &str) -> Vec<Text> {
+    let plain = TEXTS[0].iter().copied().filter(Text::is_plain);
+    in_scene(scene, of_popup(name))
+        .into_iter()
+        .flat_map(|text| [Some(text), text.as_accent_text()])
+        .flatten()
+        .chain(plain)
         .collect()
 }
 
@@ -227,7 +297,8 @@ impl Surface {
 
     /// Where its texts are on the screen: each line of a widget, and the
     /// whole glass of the dock.
-    fn text_boxes(&self) -> Vec<Rect> {
+    #[must_use]
+    pub fn text_boxes(&self) -> Vec<Rect> {
         match &self.shows {
             Shows::Dock(..) => vec![self.area],
             Shows::Widget(_, size) => {
@@ -332,19 +403,53 @@ impl On {
 
     /// `look` with no more glass than there may be here, and the rest of
     /// what its texts take right behind them. They have the full ink there,
-    /// so that is less than the glass alone would have to be.
-    fn within(self, look: TextLook, reads: impl Fn([u8; 4], Tone, What) -> bool) -> TextLook {
+    /// so that is less than the glass alone would have to be. Where the user
+    /// `picked` the tone, also what a letter loses on the screen where the
+    /// glass is enough by its ink: right behind it, or in Frost, which isn't
+    /// clear, by more glass.
+    fn within(
+        self,
+        glass: GlassSettings,
+        look: TextLook,
+        picked: bool,
+        reads: impl Fn([u8; 4], Tone, What) -> bool,
+    ) -> TextLook {
+        let as_drawn = match glass.style {
+            GlassStyle::Frost if picked => What::InFrost,
+            _ => What::AsDrawn,
+        };
         let most = self.most();
-        if look.guard.is_none_or(|guard| guard <= most) {
+        let own = fill_of(glass.style.fills(), look.tone);
+        let more = look.guard.is_some_and(|guard| guard > most);
+        let has = look.guard.map_or(own, |guard| guard_at(look.tone, guard));
+        if !more && (!picked || glass.style == GlassStyle::Solid || reads(has, look.tone, as_drawn))
+        {
             return look;
         }
-        let needs = (most..100)
-            .find(|percent| reads(guard_at(look.tone, *percent), look.tone, What::InFullInk))
-            .unwrap_or(100);
-        let left = u16::from(100 - most);
-        let help = (u16::from(needs - most) * 100).div_ceil(left);
+        let guard = if more { Some(most) } else { look.guard };
+        let from = guard.unwrap_or_else(|| above(own));
+        let first = |what| {
+            (from..100)
+                .find(|percent| reads(guard_at(look.tone, *percent), look.tone, what))
+                .unwrap_or(100)
+        };
+        if self == Self::Anything {
+            return TextLook {
+                guard: Some(first(as_drawn)),
+                ..look
+            };
+        }
+        let needs = if !more && reads(has, look.tone, What::InFullInk) {
+            from
+        } else {
+            first(What::InFullInk)
+        };
+        // The help lies on the glass there is: bare, that is a little less.
+        let under = guard.unwrap_or_else(|| from.saturating_sub(1));
+        let left = u16::from(100 - under);
+        let help = (u16::from(needs - under) * 100).div_ceil(left);
         TextLook {
-            guard: Some(most),
+            guard,
             help: u8::try_from(help).unwrap_or(100).max(1),
             ..look
         }
@@ -363,7 +468,7 @@ impl On {
 /// desk in `desk`'s tone. In a tone the user picked it is always that one.
 #[must_use]
 pub fn text_look(glass: GlassSettings, desk: Tone, cells: &[[u8; 3]], texts: &[Text]) -> TextLook {
-    text_look_on(On::Anything, glass, desk, cells, texts)
+    text_look_on(On::Anything, glass, desk, cells, texts, false)
 }
 
 fn text_look_on(
@@ -372,13 +477,20 @@ fn text_look_on(
     desk: Tone,
     cells: &[[u8; 3]],
     texts: &[Text],
+    picked: bool,
 ) -> TextLook {
     let cells = if cells.is_empty() { &UNREAD } else { cells };
-    look_that_reads(on, glass, &tones(glass, desk), |fill, tone, what| {
-        cells
-            .iter()
-            .all(|cell| read_on(fill, tone, *cell, texts, what))
-    })
+    look_that_reads(
+        on,
+        glass,
+        &tones(glass, desk),
+        picked,
+        |fill, tone, what| {
+            cells
+                .iter()
+                .all(|cell| read_on(fill, tone, *cell, texts, what, picked))
+        },
+    )
 }
 
 /// A popup's look, and the least contrast a text of it has there.
@@ -401,7 +513,86 @@ pub fn popup_look(
     name: &str,
     scene: &str,
 ) -> PopupLook {
-    popup_look_on(On::Anything, glass, cells, apps_dark, name, scene)
+    popup_look_on(On::Anything, glass, cells, apps_dark, name, scene, false)
+}
+
+/// 5.4 to 1 worked out instead of 5.2.
+const FAINT_ON_LIGHT: f64 = 1.045;
+
+/// [`popup_look`] for a popup whose DIPs are `drawn` in so many pixels each:
+/// a thin letter comes out fainter on the screen than its ink is, so its
+/// texts have as much more as it takes (on test Windows "Recent" in an app's
+/// menu had 4 to 1 where 4.5 was worked out). A faint or coloured one in Light
+/// has [`FAINT_ON_LIGHT`] times that ("Language settings" had 4.3), which its
+/// stronger ink gives without more glass. The tone is the one it has without
+/// that, and there is only more glass, as little as does it.
+#[must_use]
+pub fn popup_look_drawn(
+    glass: GlassSettings,
+    cells: &[Linear],
+    apps_dark: bool,
+    name: &str,
+    scene: &str,
+    drawn: f64,
+) -> PopupLook {
+    let picked = popup_look(glass, cells, apps_dark, name, scene);
+    if glass.style == GlassStyle::Solid {
+        return picked;
+    }
+    let tone = picked.look.tone;
+    let cells = if cells.is_empty() {
+        UNREAD.to_vec()
+    } else {
+        once(cells.iter().map(Linear::to_rgb))
+    };
+    let texts = popup_texts(scene, name);
+    let needs = |text: &Text| {
+        let faint = tone == Tone::Light && text.light.is_faint_on_light();
+        TEXT_CONTRAST * patch::fainter(drawn) * if faint { FAINT_ON_LIGHT } else { 1.0 }
+    };
+    // One that never has so much, on a ground of its own, has what it had.
+    let gains = |text: &&Text| {
+        let one = std::slice::from_ref(*text);
+        reads_at(
+            [0; 4],
+            tone,
+            patch::full(tone).map(patch::byte),
+            one,
+            What::All,
+            needs(text),
+        )
+    };
+    let gaining: Vec<Text> = texts.iter().filter(gains).copied().collect();
+    let reads = |fill: [u8; 4]| {
+        cells.iter().all(|cell| {
+            gaining.iter().all(|text| {
+                let one = std::slice::from_ref(text);
+                reads_at(fill, tone, *cell, one, What::All, needs(text))
+            })
+        })
+    };
+    let bare = fill_of(glass.style.fills(), tone);
+    let has = picked
+        .look
+        .guard
+        .map_or(bare, |guard| guard_at(tone, guard));
+    if reads(has) {
+        return picked;
+    }
+    let from = picked.look.guard.unwrap_or_else(|| above(bare));
+    let guard = (from..100)
+        .find(|percent| reads(guard_at(tone, *percent)))
+        .unwrap_or(100);
+    let contrasts = cells
+        .iter()
+        .map(|cell| least_contrast(guard_at(tone, guard), tone, *cell, &texts));
+    PopupLook {
+        look: TextLook {
+            guard: Some(guard),
+            ..picked.look
+        },
+        worst: contrasts.fold(f64::INFINITY, f64::min),
+    }
 }
 
 fn popup_look_on(
@@ -411,6 +602,7 @@ fn popup_look_on(
     apps_dark: bool,
     name: &str,
     scene: &str,
+    by_hand: bool,
 ) -> PopupLook {
     let fills = glass.style.fills();
     let picked = pick_patch_on(fills, cells, apps_dark).tone;
@@ -429,8 +621,8 @@ fn popup_look_on(
     } else {
         UNREAD.to_vec()
     };
-    let texts = in_scene(scene, of_popup(name));
-    let look = text_look_on(on, glass, tone, &cells, &texts);
+    let texts = popup_texts(scene, name);
+    let look = text_look_on(on, glass, tone, &cells, &texts, by_hand);
     let fill = look.guard.map_or_else(
         || fill_of(fills, look.tone),
         |percent| guard_at(look.tone, percent),
@@ -445,7 +637,7 @@ fn popup_look_on(
 }
 
 /// The look of the Island (`name`) over the wallpaper's own `cells`, with no
-/// window behind it, closed or `open`.
+/// window behind it, closed or `open`, in a tone the user `picked` or not.
 #[must_use]
 pub fn desktop_look(
     glass: GlassSettings,
@@ -454,12 +646,13 @@ pub fn desktop_look(
     name: &str,
     scene: &str,
     open: bool,
+    picked: bool,
 ) -> PopupLook {
     let on = match On::of(glass, true) {
         On::Desktop if open => On::Opened,
         on => on,
     };
-    popup_look_on(on, glass, cells, apps_dark, name, scene)
+    popup_look_on(on, glass, cells, apps_dark, name, scene, picked)
 }
 
 /// The tones a surface may take, the desk's first.
@@ -476,11 +669,32 @@ fn tones(glass: GlassSettings, desk: Tone) -> Vec<Tone> {
 enum What {
     /// The texts alone: they pick the tone.
     Texts,
-    /// The texts alone, all of them in the tone's full ink.
+    /// The texts alone, all of them in the tone's full ink, as Windows draws
+    /// them.
     InFullInk,
+    /// The texts alone in their own inks, as Windows draws them.
+    AsDrawn,
+    /// The same in Frost in a tone the user picked: no help stands right
+    /// behind them there.
+    InFrost,
     /// The marks in the accent too: they only ever ask for more glass, and
     /// on the desktop not even that.
     All,
+}
+
+impl What {
+    /// How much more contrast a letter has to have for this, `drawn` as it is,
+    /// in a tone the user `picked` or not. What picks the tone and the glass
+    /// is the same either way, and on Auto there is nothing more: Clear is as
+    /// clear as it was (the core chat, 27 December).
+    fn fainter(self, tone: Tone, drawn: f64, picked: bool) -> f64 {
+        match self {
+            Self::InFullInk | Self::AsDrawn | Self::InFrost if picked => {
+                patch::fainter_picked(tone, drawn)
+            }
+            _ => 1.0,
+        }
+    }
 }
 
 /// The look everything reads in, by `reads`. Where only a mark in the accent
@@ -491,6 +705,7 @@ fn look_that_reads(
     on: On,
     glass: GlassSettings,
     tones: &[Tone],
+    picked: bool,
     reads: impl Fn([u8; 4], Tone, What) -> bool,
 ) -> TextLook {
     let by_texts = first_that_reads(on, glass, tones, |fill, tone| {
@@ -502,7 +717,7 @@ fn look_that_reads(
         }),
         _ => by_texts,
     };
-    on.within(look, reads)
+    on.within(glass, look, picked, reads)
 }
 
 /// The first look `reads` says yes to: the style's own fill in the first of
@@ -583,10 +798,22 @@ fn guard_at(tone: Tone, percent: u8) -> [u8; 4] {
 }
 
 /// Whether each of `texts` can be read over `cell` through `fill`: a text
-/// at [`TEXT_CONTRAST`], a mark at [`GLYPH_CONTRAST`].
-fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text], what: What) -> bool {
-    reads_at(fill, tone, cell, texts, what, TEXT_CONTRAST)
+/// at [`TEXT_CONTRAST`] as Windows draws it, a mark at [`GLYPH_CONTRAST`]. In
+/// a tone the user `picked` or not.
+fn read_on(
+    fill: [u8; 4],
+    tone: Tone,
+    cell: [u8; 3],
+    texts: &[Text],
+    what: What,
+    picked: bool,
+) -> bool {
+    let fainter = what.fainter(tone, DRAWN, picked);
+    reads_drawn(fill, tone, cell, texts, what, TEXT_CONTRAST, fainter)
 }
+
+/// How many pixels a DIP has where nobody says: enough for a whole stroke.
+const DRAWN: f64 = 1.25;
 
 /// Whether each of `texts` has what it needs over `cell` through `fill`,
 /// where a text needs `text`.
@@ -598,8 +825,40 @@ fn reads_at(
     what: What,
     text: f64,
 ) -> bool {
-    contrasts(fill, tone, cell, texts, what)
-        .all(|(one, contrast)| contrast >= one.needs(text) || (one.mark && what != What::All))
+    reads_drawn(fill, tone, cell, texts, what, text, 1.0)
+}
+
+/// The same where a letter comes out `fainter` than its ink is
+/// ([`Text::as_drawn`]).
+fn reads_drawn(
+    fill: [u8; 4],
+    tone: Tone,
+    cell: [u8; 3],
+    texts: &[Text],
+    what: What,
+    text: f64,
+    fainter: f64,
+) -> bool {
+    contrasts(fill, tone, cell, texts, what).all(|(one, has)| {
+        // A word in a colour of its own takes far more glass than a plain one:
+        // with more still, the widget that has it would be a solid plate.
+        let mut asked = match what {
+            What::InFrost if !one.in_colour(tone) => {
+                one.as_drawn(tone, fainter * patch::fainter_in_frost(tone))
+            }
+            _ => one.as_drawn(tone, fainter),
+        };
+        // One on wells of its own never has all of that, however much glass
+        // there is, and more of it would only be a solid plate: it has what
+        // a popup's letters have.
+        if matches!(what, What::AsDrawn | What::InFrost)
+            && contrast(one.in_tone(tone), patch::full(tone)) < TEXT_CONTRAST * asked
+        {
+            asked = asked.min(patch::fainter_on_wells(tone));
+        }
+        let needs = one.needs(text * asked);
+        has >= needs || (one.mark && what != What::All)
+    })
 }
 
 /// The least contrast over `cell`, on a text's scale: a mark that has the
@@ -619,13 +878,9 @@ fn contrasts(
 ) -> impl Iterator<Item = (&Text, f64)> {
     let glass = over(fill, cell.map(f64::from));
     texts.iter().map(move |text| {
-        let pair = match tone {
-            Tone::Light => text.light,
-            Tone::Dark => text.dark,
-        };
         let pair = match what {
-            What::InFullInk => pair.in_full_ink(tone),
-            _ => pair,
+            What::InFullInk => text.in_tone(tone).in_full_ink(tone),
+            _ => text.in_tone(tone),
         };
         (text, contrast(pair, glass))
     })
@@ -644,7 +899,7 @@ fn over(top: [u8; 4], under: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|at| f64::from(top[at]) * alpha + under[at] * (1.0 - alpha))
 }
 
-fn luminance(colour: [f64; 3]) -> f64 {
+pub(super) fn luminance(colour: [f64; 3]) -> f64 {
     // Mixed from 8 bits, so within them.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let [red, green, blue] = colour.map(|c| crate::tone::to_linear(c.round() as u8));
@@ -711,17 +966,135 @@ pub struct Ground {
     /// Read off the screen ([`Ground::seen`]), not the wallpaper: no
     /// surface draws a blurred picture of it.
     seen: bool,
+    /// The colour of what the words there stand on, for each pixel along the
+    /// dock, where that is known by itself ([`Ground::on_paper`]).
+    paper: Option<Arc<[[u8; 3]]>>,
+    /// The same without its words, where one colour for each pixel along the
+    /// dock doesn't say it ([`Ground::without_words`]).
+    bare: Option<Arc<Ground>>,
 }
 
 /// How far a look has to stand out from what is around it (the 16 DIP
 /// square it is in) to be part of something that can be read: a word, an
 /// icon's name. Words read from about here; a soft picture has none.
 const WORD_CONTRAST: f64 = 2.0;
+/// How far a cell of the screen may be from the wallpaper's, in each colour
+/// of 255: Windows scales a picture a little differently than Kaleo does.
+/// And more where the picture is busy, a share of how far its looks spread
+/// there: they are points of it, and miss some of what is between.
+const SAME: f64 = 14.0;
+const SPREAD: f64 = 0.5;
+/// So many cells of a hundred may be another colour all the same: the caret
+/// of a screenshot, a speck.
+const OTHER: usize = 2;
 /// How many such looks make something to read: a short word has about as
 /// many. Fewer is a speck.
 const WORDS: usize = 6;
 /// The looks along a side of the square a look is held against: 16 DIP.
 const AROUND: u32 = 8;
+
+/// Colours taken together, as light mixes: each part, of 255, how far
+/// theirs spread, and of how many colours.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mixed {
+    parts: [(f64, f64); 3],
+    of: f64,
+}
+
+/// `None` where there are none.
+pub(super) fn mixed(colours: &[[u8; 3]]) -> Option<Mixed> {
+    let of = f64::from(u32::try_from(colours.len()).ok()?);
+    if colours.is_empty() {
+        return None;
+    }
+    let sum = colours.iter().fold([0.0; 3], |sum, colour| {
+        let Linear(colour) = Linear::from_rgb(*colour);
+        [0, 1, 2].map(|at| sum[at] + colour[at] / of)
+    });
+    let mixed = Linear(sum).to_rgb().map(f64::from);
+    let parts = [0, 1, 2].map(|at| {
+        let off = colours
+            .iter()
+            .map(|colour| (f64::from(colour[at]) - mixed[at]).powi(2));
+        (mixed[at], (off.sum::<f64>() / of).sqrt())
+    });
+    Some(Mixed { parts, of })
+}
+
+/// Whether a stretch of the screen is the wallpaper, cell by cell.
+#[derive(Debug, Default)]
+pub(super) struct Same {
+    judged: usize,
+    other: usize,
+    /// How far the wallpaper's colours spread within its cells, all added
+    /// up, and how far those of the screen do.
+    spread: f64,
+    apart: f64,
+}
+
+impl Same {
+    /// `cell` of the screen shows `seen`. One with an icon in it tells
+    /// nothing. `dim`: how much darker the dock's shadow may make it there.
+    /// Letters leave a cell's colour nearly as it is where they are thin, but
+    /// not how far its parts are from each other.
+    pub(super) fn look(
+        &mut self,
+        wallpaper: &Ground,
+        icons: &[Rect],
+        cell: Rect,
+        seen: Mixed,
+        dim: f64,
+    ) {
+        if icons.iter().any(|icon| icon.intersection(&cell).is_some()) {
+            return;
+        }
+        self.judged += 1;
+        // Thin things may lie between the looks of one cell and be hit in the
+        // next, so how busy it is there comes from around it too.
+        let (more, down) = (cell.width() / 2, cell.height() / 2);
+        let around = Rect {
+            left: cell.left - more,
+            top: cell.top - down,
+            right: cell.right + more,
+            bottom: cell.bottom + down,
+        };
+        let Some((paper, around)) = wallpaper.mixed_in(cell).zip(wallpaper.mixed_in(around)) else {
+            self.other += 1;
+            return;
+        };
+        // Few looks tell its colour less well.
+        let share = SPREAD.max(3.0 / paper.of.sqrt());
+        let near = [0, 1, 2].into_iter().all(|at| {
+            let ((paper, spread), (seen, apart)) = (paper.parts[at], seen.parts[at]);
+            let spread = spread.max(around.parts[at].1);
+            let more = SAME + share * spread;
+            (paper * (1.0 - dim) - more..=paper + more).contains(&seen)
+                && apart <= 2.0 * spread + 2.0 * SAME
+        });
+        for at in 0..3 {
+            self.spread += paper.parts[at].1 / 3.0;
+            self.apart += seen.parts[at].1 / 3.0;
+        }
+        self.other += usize::from(!near);
+    }
+
+    /// Nothing was looked at, or nothing but icons.
+    pub(super) const fn is_empty(&self) -> bool {
+        self.judged == 0
+    }
+
+    /// Nothing looked at is no wallpaper, and neither is a flat place where
+    /// the wallpaper is busy: a window in its middle colour.
+    pub(super) fn is_it(&self) -> bool {
+        self.is_near() && self.apart >= self.spread / 2.0
+    }
+
+    /// Its colours could be the wallpaper's: all a strip can say that is too
+    /// thin to have what makes the wallpaper busy in it.
+    pub(super) const fn is_near(&self) -> bool {
+        self.judged > 0 && self.other * 100 <= self.judged * OTHER
+    }
+}
 
 impl Ground {
     /// From the small picture the tone is picked from, and a finer one
@@ -741,6 +1114,8 @@ impl Ground {
             monitor: placement.monitor,
             scale,
             seen: false,
+            paper: None,
+            bare: None,
         }
     }
 
@@ -762,6 +1137,24 @@ impl Ground {
         }
     }
 
+    /// The same, its words standing on `paper`.
+    #[must_use]
+    pub(super) fn on_paper(self, paper: &[[u8; 3]]) -> Self {
+        Self {
+            paper: Some(paper.into()),
+            ..self
+        }
+    }
+
+    /// The same, and `bare` is what its words stand on.
+    #[must_use]
+    pub(super) fn without_words(self, bare: Self) -> Self {
+        Self {
+            bare: Some(Arc::new(bare)),
+            ..self
+        }
+    }
+
     /// The colour it has in `area`, taken together: what a tone is picked
     /// over, as over the wallpaper behind the dock.
     fn colour_in(&self, area: Rect) -> Linear {
@@ -772,6 +1165,13 @@ impl Ground {
             [0, 1, 2].map(|at| sum[at] + cell[at] / count)
         });
         Linear(sum)
+    }
+
+    /// Its colour in `area` taken together, as finely as it was looked at;
+    /// `None` where `area` is not on it.
+    pub(super) fn average_in(&self, area: Rect) -> Option<[u8; 3]> {
+        let Mixed { parts, .. } = self.mixed_in(area)?;
+        Some(parts.map(|(part, _)| u8::try_from(whole(part)).unwrap_or(u8::MAX)))
     }
 
     /// Its colours in `area`, cell by cell; `None` where `area` is on
@@ -842,6 +1242,46 @@ impl Ground {
                     .count()
             })
             .sum()
+    }
+
+    /// Whether what was read off the screen is the `wallpaper`, cell by cell,
+    /// beside the desktop's `icons`.
+    fn is_of(&self, wallpaper: &Self, icons: &[Rect]) -> bool {
+        let on = self.monitor;
+        let at = |cell: u32, from: i32, to: i32, count: u32| {
+            let along = f64::from(to - from) * f64::from(cell) / f64::from(count.max(1));
+            from + crate::appbar::to_px(along, 1.0)
+        };
+        let mut same = Same::default();
+        let cells = (0..self.grid.height).flat_map(|y| (0..self.grid.width).map(move |x| (x, y)));
+        for (x, y) in cells {
+            let cell = Rect {
+                left: at(x, on.left, on.right, self.grid.width),
+                top: at(y, on.top, on.bottom, self.grid.height),
+                right: at(x + 1, on.left, on.right, self.grid.width),
+                bottom: at(y + 1, on.top, on.bottom, self.grid.height),
+            };
+            if let Some(seen) = self.mixed_in(cell) {
+                same.look(wallpaper, icons, cell, seen, 0.0);
+            }
+        }
+        same.is_it()
+    }
+
+    /// Its colour in `area` taken together, as finely as it was looked at,
+    /// and how far each part of that spreads. `None` where `area` is not on
+    /// it.
+    fn mixed_in(&self, area: Rect) -> Option<Mixed> {
+        let area = area.intersection(&self.monitor)?;
+        let grid = self.fine.as_deref().unwrap_or(&self.grid);
+        let on = self.monitor;
+        let across = looks_in(area.left, area.right, on.left, on.right, grid.width);
+        let down = looks_in(area.top, area.bottom, on.top, on.bottom, grid.height);
+        let looks: Vec<_> = down
+            .flat_map(|y| across.clone().map(move |x| y * grid.width + x))
+            .filter_map(|at| grid.rgb.get(usize::try_from(at).ok()?).copied())
+            .collect();
+        mixed(&looks)
     }
 
     /// The part of the screen it is of.
@@ -993,7 +1433,7 @@ pub struct Desk {
     pub scene: &'static str,
 }
 
-/// A window under a place on the screen: its handle and its frame. Two
+/// A window under a place on the screen: its name (`stands::behind`) and its frame. Two
 /// that are equal are taken for the same picture behind the place.
 pub type Under = (isize, Rect);
 
@@ -1010,6 +1450,10 @@ pub enum Behind {
     /// Another window has come under the dock since, and nothing can be read
     /// through the dock: it could be anything.
     Unread(Under),
+    /// A window is there and nothing of it can be seen at the dock's place,
+    /// only the wallpaper: a gadget or a helper that is clear there (KD-496).
+    /// As good as none.
+    Clear(Under),
 }
 
 impl Behind {
@@ -1019,8 +1463,17 @@ impl Behind {
         match self {
             Self::Wallpaper => None,
             Self::Seen(_, under) => *under,
-            Self::Unread(under) => Some(*under),
+            Self::Unread(under) | Self::Clear(under) => Some(*under),
         }
+    }
+
+    /// Whether it is read again now that `icons` of the dock are magnified
+    /// where `were` before: once they are back, where nothing could be read
+    /// while they covered next to all of a short dock (KD-523). Windows says
+    /// nothing of that.
+    #[must_use]
+    pub const fn once_icons_are_back(&self, were: usize, icons: usize) -> bool {
+        matches!(self, Self::Unread(_)) && were > 0 && icons == 0
     }
 
     /// What the dock is read on once Windows says something changed behind
@@ -1034,6 +1487,7 @@ impl Behind {
         match (self, now) {
             (Self::Seen(ground, was), now) if was == now => Self::Seen(ground, was),
             (Self::Unread(was), Some(now)) if was == now => Self::Unread(was),
+            (Self::Clear(was), Some(now)) if was == now => Self::Clear(was),
             (_, Some(now)) => Self::Unread(now),
             (_, None) => Self::Wallpaper,
         }
@@ -1061,14 +1515,19 @@ impl Behind {
 struct Line {
     texts: Vec<Text>,
     on: [[u8; 3]; SPOTS.len()],
+    /// How many pixels a DIP has there.
+    drawn: f64,
+    /// Whether the user picked the tone.
+    picked: bool,
 }
 
 impl Line {
     fn reads(&self, fill: [u8; 4], tone: Tone, what: What) -> bool {
+        let fainter = what.fainter(tone, self.drawn, self.picked);
         self.on
             .iter()
             .zip(SPOTS)
-            .all(|(on, (_, needs))| reads_at(fill, tone, *on, &self.texts, what, needs))
+            .all(|(on, (_, needs))| reads_drawn(fill, tone, *on, &self.texts, what, needs, fainter))
     }
 }
 
@@ -1084,11 +1543,52 @@ impl Desk {
         self.look_on(On::of(self.glass, true), surface, &tones)
     }
 
-    /// Whether the name of one of the desktop's `icons` lies behind a text of
-    /// `surface` and shows through its glass (KD-462): then what is right
-    /// behind the texts covers it. In the dock any icon behind its glass
-    /// counts, as all its tiles look alike. Not over a window, which covers
-    /// the desktop itself. `icons` in physical pixels; `None` where Windows
+    /// Where the lines of `surface` are that read on the glass of `look`
+    /// alone, in the full ink a surface with help has: they get no patch
+    /// (KD-484). As a thin letter comes out fainter on the screen than its ink
+    /// is, one reads there only with that much more ([`patch::fainter`]). In
+    /// physical pixels on the screen.
+    #[must_use]
+    pub fn read_alone(&self, surface: &Surface, look: TextLook) -> Vec<Rect> {
+        let (Some(ground), Some(guard)) = (&self.ground, look.guard) else {
+            return Vec::new();
+        };
+        let fill = guard_at(look.tone, guard);
+        let fainter = if self.picked(surface) {
+            What::InFullInk.fainter(look.tone, ground.scale, true)
+        } else {
+            patch::fainter(ground.scale)
+        };
+        let reads = |(nths, at): (Vec<usize>, Rect)| {
+            let texts = in_scene(self.scene, &nths);
+            let on = ground.behind_line(at, false);
+            let reads = on.iter().zip(SPOTS).all(|(on, (_, needs))| {
+                let what = What::InFullInk;
+                reads_drawn(fill, look.tone, *on, &texts, what, needs, fainter)
+            });
+            (at, reads)
+        };
+        let (alone, helped): (Vec<_>, Vec<_>) = surface
+            .lines(ground.scale)
+            .into_iter()
+            .map(reads)
+            .partition(|(_, reads)| *reads);
+        // Where two lines share a place, one that needs help decides for it.
+        let shared = |at: &Rect| {
+            helped
+                .iter()
+                .any(|(other, _)| at.intersection(other).is_some())
+        };
+        let mut alone: Vec<_> = alone.into_iter().map(|(at, _)| at).collect();
+        alone.retain(|at| !shared(at));
+        alone.dedup();
+        alone
+    }
+
+    /// Whether the name or the picture of one of the desktop's `icons` lies
+    /// behind a text of `surface` and shows through its glass (KD-462): then what is right
+    /// behind the texts covers it. The dock has its own rule, text by text
+    /// ([`Desk::dock_patches`]). `icons` in physical pixels; `None` where Windows
     /// didn't say.
     #[must_use]
     pub fn over_names(
@@ -1096,15 +1596,24 @@ impl Desk {
         behind: &Behind,
         surface: &Surface,
         pictured: bool,
-        icons: Option<&[Rect]>,
+        icons: Option<&[Placed]>,
     ) -> bool {
-        let bare = matches!(behind, Behind::Wallpaper | Behind::Seen(_, None));
+        let bare = matches!(
+            behind,
+            Behind::Wallpaper | Behind::Seen(_, None) | Behind::Clear(_)
+        );
         bare && self.shows_through(pictured) && super::names::behind(icons, &surface.text_boxes())
+    }
+
+    /// Whether `surface` has a tone the user picked. The dock has its own rule
+    /// for that, text by text.
+    fn picked(&self, surface: &Surface) -> bool {
+        self.glass.tone != ToneChoice::Auto && matches!(surface.shows, Shows::Widget(..))
     }
 
     fn look_on(&self, on: On, surface: &Surface, tones: &[Tone]) -> TextLook {
         self.with_reads(surface, |reads| {
-            look_that_reads(on, self.glass, tones, reads)
+            look_that_reads(on, self.glass, tones, self.picked(surface), reads)
         })
     }
 
@@ -1115,6 +1624,24 @@ impl Desk {
     fn shows_through(&self, pictured: bool) -> bool {
         let frosted = self.glass.style == GlassStyle::Frost && pictured;
         !self.solid && self.glass.style != GlassStyle::Solid && !frosted
+    }
+
+    /// `behind` as it counts: where the screen showed the wallpaper and the
+    /// desktop's `icons` at the dock's place, the window there is clear and
+    /// nobody sees it. Only Windows' word for where the icons are leaves them
+    /// out; without it, or without the wallpaper, a window is a window.
+    /// What the window draws is missed only on a wallpaper that is as busy:
+    /// the dock has the glass for that one already.
+    #[must_use]
+    pub fn seen_through(&self, behind: Behind, icons: Option<&[Rect]>) -> Behind {
+        match (behind, &self.ground, icons) {
+            (Behind::Seen(seen, Some(under)), Some(wallpaper), Some(icons))
+                if seen.is_of(wallpaper, icons) =>
+            {
+                Behind::Clear(under)
+            }
+            (behind, ..) => behind,
+        }
     }
 
     /// This desk as the dock at `area` is read on it, with `behind` it;
@@ -1130,7 +1657,7 @@ impl Desk {
         }
         let ground = match behind {
             Behind::Seen(ground, Some(_)) if ground.covers() == area => ground,
-            Behind::Wallpaper | Behind::Seen(..) => return self.clone(),
+            Behind::Wallpaper | Behind::Seen(..) | Behind::Clear(_) => return self.clone(),
             Behind::Unread(_) => {
                 return Self {
                     ground: None,
@@ -1155,6 +1682,28 @@ impl Desk {
         }
     }
 
+    /// The look of the dock `surface` before the wallpaper was read, in
+    /// Windows' tone or the one the user picked: with the glass that reads
+    /// over anything, as a PC's first read of a picture takes seconds
+    /// (KD-525).
+    #[must_use]
+    pub fn before_a_look(
+        glass: GlassSettings,
+        tone: Tone,
+        solid: bool,
+        scene: &'static str,
+        surface: &Surface,
+    ) -> TextLook {
+        let desk = Self {
+            glass,
+            tone,
+            solid,
+            ground: None,
+            scene,
+        };
+        desk.dock_look(&Behind::Unread((0, surface.area)), surface, false)
+    }
+
     /// The look of the dock `surface` with `behind` it (KD-404). With no
     /// window there it is the desktop's: the wallpaper alone, and Clear
     /// stays clear (KD-443). Over a window its own rule on what is there, so
@@ -1164,12 +1713,7 @@ impl Desk {
     /// A flat place gets none for that.
     #[must_use]
     pub fn dock_look(&self, behind: &Behind, surface: &Surface, pictured: bool) -> TextLook {
-        let window = match behind {
-            Behind::Wallpaper | Behind::Seen(_, None) => false,
-            Behind::Seen(ground, Some(_)) => ground.covers() == surface.area,
-            Behind::Unread(_) => true,
-        };
-        if !window || !self.shows_through(pictured) {
+        if !behind.is_window(surface.area) || !self.shows_through(pictured) {
             return self.look(surface);
         }
         let over = self.behind_dock(behind, surface.area, pictured);
@@ -1253,7 +1797,7 @@ impl Desk {
                     };
                     InTone {
                         texts: look(What::Texts).guard,
-                        look: on.within(look(on.asks()), reads),
+                        look: on.within(self.glass, look(on.asks()), self.picked(surface), reads),
                     }
                 })
                 .collect()
@@ -1279,13 +1823,12 @@ impl Desk {
                     let line = Line {
                         texts: vec![*text],
                         on,
+                        drawn: ground.scale,
+                        picked: false,
                     };
                     !line.reads(fill, look.tone, What::Texts)
                 })?;
-                let pair = match look.tone {
-                    Tone::Light => text.light,
-                    Tone::Dark => text.dark,
-                };
+                let pair = text.in_tone(look.tone);
                 Some(Asker {
                     ink: pair.ink,
                     left: at.left - surface.area.left,
@@ -1305,12 +1848,14 @@ impl Desk {
             return work(&|_, _, _| true);
         }
         let Some(ground) = &self.ground else {
-            let texts = surface.shows.texts(self.scene);
-            return work(&|fill, tone, what| {
-                UNREAD
-                    .iter()
-                    .all(|cell| read_on(fill, tone, *cell, &texts, what))
-            });
+            let line = |on| Line {
+                texts: surface.shows.texts(self.scene),
+                on: [on; SPOTS.len()],
+                drawn: DRAWN,
+                picked: self.picked(surface),
+            };
+            let lines = UNREAD.map(line);
+            return work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)));
         };
         // Frost blurs the wallpaper's picture; what was read off the screen
         // shows as it is.
@@ -1321,6 +1866,8 @@ impl Desk {
             .map(|(nths, line)| Line {
                 texts: in_scene(self.scene, &nths),
                 on: ground.behind_line(line, blurred),
+                drawn: ground.scale,
+                picked: self.picked(surface),
             })
             .collect();
         work(&|fill, tone, what| lines.iter().all(|line| line.reads(fill, tone, what)))

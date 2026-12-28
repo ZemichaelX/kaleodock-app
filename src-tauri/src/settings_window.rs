@@ -19,7 +19,8 @@ use crate::ipc::{DockEdge, DockSizeName, IslandChoice};
 mod win;
 #[cfg(windows)]
 pub use win::{
-    LABEL, open, open_about, open_library, open_scenes, tell, text_size_changed, windows_changed,
+    LABEL, open, open_about, open_library, open_scenes, tell, text_size_changed, tone_changed,
+    windows_changed,
 };
 
 /// When the dock hides itself, as the page names it.
@@ -64,8 +65,8 @@ fn dock_size(size: DockSizeName) -> DockSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
-    /// The tone the user asked for, or the one picked from what was behind
-    /// the window as it opened.
+    /// The tone the user asked for, or on Auto the wallpaper's, also as that
+    /// changes while the window is open.
     pub dark: bool,
     pub hide: HideChoice,
     /// "Island": whether it lies over windows (KD-419).

@@ -62,7 +62,9 @@ import type {
   SearchWindowHit,
   SettingsTile,
   DockAppInfo,
+  DockPatches,
   DockPlacement,
+  DockTexts,
   FlyoutView,
   SwitcherBox,
   SwitcherView,
@@ -199,6 +201,10 @@ export interface DockCore extends IconSource {
   reportPageFit?: (fit: PageFit) => Promise<void>;
   /** How far from the dock's end the tray begins, in physical px. */
   reportTray: (px: number) => Promise<void>;
+  /** Where the dock's texts are; what stands right behind each of them comes back (KD-479). */
+  reportTexts: (texts: DockTexts) => Promise<DockPatches>;
+  /** That changed. */
+  onPatches: (listener: (patches: DockPatches) => void) => Promise<() => void>;
   /** The dock was launched again while running. */
   onPulse: (listener: () => void) => Promise<() => void>;
   /** The dock shortcut was pressed: focus goes to the apps. */
@@ -467,6 +473,11 @@ export const tauriCore: DockCore = {
   reportMotion: (reduced) => commands.reportMotion(reduced),
   reportPageFit: (fit) => commands.reportPageFit(fit),
   reportTray: (px) => commands.reportTray(px),
+  reportTexts: (texts) => commands.reportDockTexts(texts),
+  onPatches: (listener) =>
+    events.dockPatchesChanged.listen((event) => {
+      listener(event.payload);
+    }),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
       listener();
@@ -1433,6 +1444,7 @@ export const tauriToastCore: ToastCore = {
     events.toastLook.listen((event) => {
       listener(event.payload);
     }),
+  getLook: () => commands.toastLook(),
   lookDrawn: () => commands.toastLookDrawn(),
   onInput: (listener) =>
     events.toastInput.listen((event) => {
@@ -1543,6 +1555,7 @@ export const tauriIslandCore: IslandCore = {
     events.islandLook.listen((event) => {
       listener(event.payload);
     }),
+  getLook: () => commands.islandLook(),
   lookDrawn: () => commands.islandLookDrawn(),
   controls: {
     surface: (parts, resting) =>

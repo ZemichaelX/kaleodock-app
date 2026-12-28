@@ -94,7 +94,7 @@
 }
 
 .kl-tile-play:disabled {
-  opacity: 0.4;
+  opacity: var(--kd-off-signs);
 }
 
 .kl-tile-device {

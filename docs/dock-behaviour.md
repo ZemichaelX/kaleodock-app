@@ -75,6 +75,11 @@ recorder's say, the hidden dock keeps its edge on top of it, so it still
 comes in there; a dock that is shown stays where it is, so a screenshot
 being picked isn't disturbed.
 
+A pointer that is thrown to the edge and then lies still brings the hidden
+dock out as well as one that moves along it: Windows says where the pointer
+is, and so does the dock's page, and either word is enough (KD-473). Not
+while a mouse button is held, as when a window is dragged past the edge.
+
 Another program can take the dock's place on top away, so the dock looks
 after each ask whether it has it, and asks again. The log says each time
 that it had to, with no window's name in it. `scripts/ci/on-top.ps1` takes
@@ -405,7 +410,9 @@ Notes, row by row:
   End go to the first and last. Enter or Space clicks the app (so a
   running app comes to the front and the keyboard goes with it). Shift+Enter
   starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
-  gives the keyboard back to the window that was in front.
+  gives the keyboard back to the window that was in front. One that was
+  minimised meanwhile stays minimised, here and when a panel or a menu
+  closes.
 - Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
   focused app one place, as a drag would, and keep the focus on it.
   Narrator says its new place ("Notepad, moved to position 3 of 7").
@@ -837,18 +844,22 @@ menus, tooltip, the dragged tile and its label) uses one style,
   popup's window; the "Let go to cancel" label draws it in CSS.
 - Legibility: with this tint, ink keeps 4.5:1 over windows of the glass's
   own tone as far as mid-grey (Light glass down to `#737373`, Dark glass up
-  to `#777777`), not over a window of the opposite tone. So each popup (a
-  menu, the previews, the tooltip, the dragged tile and its label) picks
-  its own tone from what is behind it, the way the dock does from the
-  wallpaper: just before it shows, the screen where it goes is read in
-  16 px cells (Windows' blur mixes about that much into one), and the tone
-  that keeps every text of that popup at 4.5:1 over every cell wins, the
-  dock's rule first. Where neither does (light and dark both behind it, or
-  mid grey under small text), the fill is glass/guard (`--kd-glass-guard`,
-  the site's and Figma's): the Clear base from 62% Light or 55% Dark up, as
-  much as the faintest text needs. The pixels are averaged and
-  dropped at once; nothing is kept. Previews and the dragged tile keep the
-  look read when they first show (read again while on screen, they would
+  to `#777777`), not over a window of the opposite tone. One desk, one tone
+  (KD-448): in Auto each popup that opens from the dock (a menu, the
+  previews, the tooltip, the dragged tile and its label, a panel) has the
+  dock's tone as it opens, and a desktop widget's menu the desk's. Just
+  before it shows, the screen where it goes is read in 16 px cells (Windows'
+  blur mixes about that much into one). Where a text of that popup would
+  have less than 4.5:1 over a cell, the fill is glass/guard
+  (`--kd-glass-guard`, the site's and Figma's): the Clear base from 62%
+  Light or 55% Dark up, as much as the faintest text needs, and never the
+  other tone. At 125% a menu of a Dark dock over a white window has 70%, a
+  panel 89%; of a Light dock over a black one 70% and 84%. An open popup
+  keeps its look if the dock turns meanwhile. Alt+Tab and a toast
+  have the desk's tone too, as the Island and the widgets have it (KD-568,
+  KD-569: a dark picture's bright spots turned them Light alone). The pixels are
+  averaged and dropped at once; nothing is kept. Previews and the dragged
+  tile keep the look read when they first show (read again while on screen, they would
   read themselves). "Let go to cancel" travels with the pointer over
   whatever is there, so its label is solid (page/raised in the tone that was
   picked), whatever the glass style. Differs: Figma 682:56984 draws it in

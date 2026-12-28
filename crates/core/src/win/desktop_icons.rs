@@ -2,15 +2,16 @@
 //! (KD-462, `kaleo_core::glass::names`).
 //!
 //! Asked of Windows' shell through its documented folder view
-//! (`IShellWindows`, `IFolderView`): the places alone, never a name, and
-//! nothing is put into Explorer. The question is answered by Explorer, which
-//! may hang, so it is asked on a thread of its own and waited for
+//! (`IShellWindows`, `IFolderView`): the places alone, and nothing is put
+//! into Explorer. How much room a name takes is measured here ([`labels`]);
+//! the name itself is let go at once. The question is answered by Explorer,
+//! which may hang, so it is asked on a thread of its own and waited for
 //! [`LIMIT`] at most. No answer is `None`: an icon may be anywhere.
 //!
 //! Nothing polls. It is asked again when the app says so ([`Icons::ask`])
 //! and, by a window event hook on the one thread that draws the icons, a
-//! moment after an icon came, went or was moved, or the icons were shown or
-//! hidden. Without an answer it asks again a few times, then waits for the
+//! moment after an icon came, went, was moved or renamed, or the icons were
+//! shown or hidden. Without an answer it asks again a few times, then waits for the
 //! next event.
 
 use std::cell::RefCell;
@@ -28,20 +29,24 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Shell::{
-    CSIDL_DESKTOP, FOLDERVIEWMODE, FWF_NOICONS, IFolderView2, ILFree, IShellBrowser, IShellWindows,
-    SID_STopLevelBrowser, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
+    CSIDL_DESKTOP, FOLDERVIEWMODE, FVM_ICON, FWF_NOICONS, IFolderView2, ILFree, IShellBrowser,
+    IShellWindows, SID_STopLevelBrowser, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+    ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER,
-    EVENT_SYSTEM_CAPTUREEND, FindWindowExW, GetMessageW, GetWindowThreadProcessId, IsWindowVisible,
-    KillTimer, MSG, OBJID_CARET, OBJID_CURSOR, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
+    DispatchMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE,
+    EVENT_OBJECT_REORDER, EVENT_SYSTEM_CAPTUREEND, FindWindowExW, GetMessageW,
+    GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG, OBJID_CARET, OBJID_CURSOR,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER,
 };
 use windows::core::{Error, HRESULT, Interface, PCWSTR, w};
 
 use super::monitor;
-use crate::appbar::Rect;
-use crate::glass::names::Cells;
+use crate::glass::names::{Cells, Placed};
+use labels::Labels;
+
+mod labels;
 
 /// How long an answer is waited for, on this thread alone. Until the first
 /// one, or this, nothing is covered.
@@ -58,7 +63,7 @@ const ASK: u32 = WM_APP + 0x46;
 /// What Windows said. `icons` is `None` where it said nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
-    pub icons: Option<Vec<Rect>>,
+    pub icons: Option<Vec<Placed>>,
     pub took: Duration,
 }
 
@@ -67,7 +72,7 @@ pub type Heard = Box<dyn Fn(Said) + Send>;
 
 /// The icons' places, and the thread that drew them.
 struct Answer {
-    icons: Vec<Rect>,
+    icons: Vec<Placed>,
     /// The window that holds the icons.
     window: isize,
 }
@@ -353,7 +358,8 @@ fn icons() -> Asked {
     let mut origin = POINT::default();
     // SAFETY: `origin` is a valid in and out pointer.
     let _ = unsafe { ClientToScreen(list, &raw mut origin) };
-    let cells = cells(&view, list)?;
+    let (cells, under) = cells(&view, list)?;
+    let labels = under.then(|| Labels::new(list, &cells)).flatten();
     // SAFETY: plain call on a live interface.
     let count = unsafe { view.ItemCount(SVGIO_ALLVIEW) }.map_err(refused("ItemCount"))?;
     let mut icons = Vec::new();
@@ -365,16 +371,19 @@ fn icons() -> Asked {
         };
         // SAFETY: `item` is the list the call above handed out.
         let at = unsafe { view.GetItemPosition(item) };
+        let label = labels.as_ref().and_then(|labels| labels.of(item));
         // SAFETY: ours to free, once.
         unsafe { ILFree(Some(item)) };
         if let Ok(at) = at {
-            icons.push(cells.place(origin.x + at.x, origin.y + at.y));
+            icons.push(cells.placed(origin.x + at.x, origin.y + at.y, label));
         }
     }
     Ok(Answer { icons, ..none })
 }
 
-fn cells(view: &IFolderView2, list: HWND) -> Result<Cells, Refused> {
+/// The grid, and whether the names are under the pictures: some programs set
+/// the desktop to a list.
+fn cells(view: &IFolderView2, list: HWND) -> Result<(Cells, bool), Refused> {
     let mut spacing = POINT::default();
     // SAFETY: `spacing` is a valid out-pointer.
     unsafe { view.GetSpacing(&raw mut spacing) }.map_err(refused("GetSpacing"))?;
@@ -383,11 +392,12 @@ fn cells(view: &IFolderView2, list: HWND) -> Result<Cells, Refused> {
     unsafe { view.GetViewModeAndIconSize(&raw mut mode, &raw mut icon) }
         .map_err(refused("GetViewModeAndIconSize"))?;
     let scale = monitor::scale_for(list);
-    Ok(Cells {
+    let cells = Cells {
         spacing: (spacing.x, spacing.y),
         icon: (icon, crate::appbar::to_px(f64::from(icon), scale)),
         line: crate::appbar::to_px(LINE_DIP, scale),
-    })
+    };
+    Ok((cells, mode == FVM_ICON))
 }
 
 /// Hears of the icons from the thread that draws them.
@@ -408,7 +418,8 @@ fn follow(state: &mut State, window: isize) {
     state.hooks = [
         // Made, gone, shown, hidden, in another order.
         (EVENT_OBJECT_CREATE, EVENT_OBJECT_REORDER),
-        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        // Moved, renamed: another name takes another room.
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE),
         // The end of a drag.
         (EVENT_SYSTEM_CAPTUREEND, EVENT_SYSTEM_CAPTUREEND),
     ]

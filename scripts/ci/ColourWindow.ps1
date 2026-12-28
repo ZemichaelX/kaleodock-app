@@ -5,14 +5,25 @@
 # the dock over a dark or a light window (dock-over-windows.ps1) and the
 # Island over one (island-aside.ps1). With -Box 'x,y,w,h' it is not in full
 # size but at that place, in screen pixels. With -NoMinimize it has no
-# minimise button, as a dialog hasn't. Runs in its own process so it keeps
-# painting; stopped by the caller.
+# minimise button, as a dialog hasn't. With -NoButton the taskbar doesn't
+# show it, as it doesn't a dialog, and with -Behind it comes without being in
+# front. With -Tool it is a floating panel, with the small title bar of one.
+# With -Turns its colours change places at Page Down, as a page does
+# that is scrolled from a light part to a dark one: Windows tells nobody of
+# that. With -Typed its lowest part is a field with the caret at its end, so
+# what is typed there moves the lines, as in a chat or a terminal. Runs in
+# its own process so it keeps painting; stopped by the caller.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [string]$Ink = '',
     [string]$Title = 'Kaleo CI window',
     [string]$Box = '',
-    [switch]$NoMinimize
+    [switch]$NoMinimize,
+    [switch]$NoButton,
+    [switch]$Behind,
+    [switch]$Tool,
+    [switch]$Turns,
+    [switch]$Typed
 )
 # Physical pixels at every display scale, as backdrop.ps1.
 Add-Type -Namespace KaleoCi -Name ColourDpi -MemberDefinition @'
@@ -25,8 +36,9 @@ Add-Type -AssemblyName System.Drawing
 $form = New-Object Windows.Forms.Form
 $form.Text = $Title
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
-$form.ShowInTaskbar = $true
+$form.ShowInTaskbar = -not $NoButton
 $form.MinimizeBox = -not $NoMinimize
+if ($Tool) { $form.FormBorderStyle = 'SizableToolWindow' }
 $form.StartPosition = 'Manual'
 if ($Box) {
     $at = $Box -split ',' | ForEach-Object { [int]$_ }
@@ -62,8 +74,39 @@ if ($Ink) {
     }
     $form.Controls.Add($columns)
 }
+if ($Typed -and $Ink) {
+    $form.Controls.Remove($columns)
+    $field = New-Object Windows.Forms.TextBox
+    $field.Multiline = $true
+    $field.Dock = 'Bottom'
+    $field.Height = 220
+    $field.BorderStyle = 'None'
+    $field.ForeColor = [Drawing.ColorTranslator]::FromHtml($Ink)
+    $field.BackColor = $form.BackColor
+    $field.Font = $font
+    $field.Text = ($line + "`r`n") * 40
+    $form.Controls.Add($field)
+    $form.add_Shown({
+        [void]$field.Focus()
+        $field.SelectionStart = $field.TextLength
+        $field.ScrollToCaret()
+    })
+}
+if ($Turns -and $Ink) {
+    $form.KeyPreview = $true
+    $form.add_KeyDown({
+        param($from, $key)
+        if ($key.KeyCode -ne [Windows.Forms.Keys]::PageDown) { return }
+        $paper = $form.BackColor
+        $letters = $columns.Controls[0].ForeColor
+        foreach ($part in @($form, $columns) + @($columns.Controls)) { $part.BackColor = $letters }
+        foreach ($part in $columns.Controls) { $part.ForeColor = $paper }
+    })
+}
 # The caller starts this process hidden, for its console's sake, and Windows
 # gives that word to the first window it shows: one with -Box stayed hidden
 # (job 160662463750, section 8). Shown again, it is there.
-if ($Box) { $form.add_Shown({ [void][KaleoCi.ColourDpi]::ShowWindow($form.Handle, 5) }) }
+# 8 shows it as it is, 5 brings it to the front.
+$how = if ($Behind) { 8 } else { 5 }
+if ($Box) { $form.add_Shown({ [void][KaleoCi.ColourDpi]::ShowWindow($form.Handle, $how) }) }
 [Windows.Forms.Application]::Run($form)

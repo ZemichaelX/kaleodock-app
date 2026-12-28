@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { DockEditCore } from "../edit/core";
 import type { PanelView } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
 import "./editing.css";
 
 /** Edit dock's side of the core while the dock is edited (KD-417); null: it isn't. */
@@ -52,28 +53,7 @@ export function useEditing(): Editing {
 export function useDockEdited(core: DockEditCore | undefined): { editing: Editing; said: string } {
   const [panel, setPanel] = useState<PanelView | null>(null);
   const [said, say] = useState("");
-  useEffect(() => {
-    if (!core) return undefined;
-    let live = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onPanel((next) => {
-        heard = true;
-        if (live) setPanel(next);
-      })
-      .then((unlisten) => {
-        if (live) stop = unlisten;
-        else unlisten();
-      });
-    void core.getPanel().then((now) => {
-      if (live && !heard) setPanel(now);
-    });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => core && followLatest(core.onPanel, core.getPanel, setPanel), [core]);
   const open = panel?.kind === "edit" && panel.stage !== "leave";
   const editing = useMemo(() => (open && core ? { ...core, say } : null), [open, core]);
   return { editing, said };

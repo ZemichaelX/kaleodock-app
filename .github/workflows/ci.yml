@@ -79,6 +79,10 @@ on:
         description: "With build_only: also the jobs that judge Win+D, and no other Windows job: the widgets on the desktop, the dock in the way, the Island"
         type: boolean
         default: false
+      behind_cost:
+        description: "With build_only: also what the dock over a window costs, untouched and while typing (dock-behind-cost.ps1, 40 minutes, with widget-patch-cost.ps1), and no other Windows job"
+        type: boolean
+        default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -1005,6 +1009,11 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      # A slow start and the memory recycle, for the dock over windows.
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
@@ -1015,7 +1024,7 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/dock-over-windows.ps1 -Installer $installer
+          ./scripts/ci/dock-over-windows.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
       - name: Windows over the dock, off it, maximised and minimised
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1034,6 +1043,59 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  dock-behind-cost:
+    # What the soft patches behind the dock's texts cost with a window there
+    # (KD-479): ten minutes nobody touches the PC and a minute of typing,
+    # each with and without them. Then the widgets' (KD-484): five minutes in
+    # Light over a dark wallpaper and five on Auto. By hand only, with
+    # behind_cost: it holds a machine for 40 minutes.
+    name: What the dock over a window costs (untouched, and while typing)
+    needs: windows
+    if: ${{ inputs.behind_cost }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # Windows' own messages on the desk (a temporary paging file, ...)
+      # lie over what the job looks at: closed before it starts.
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Ten minutes untouched and a minute of typing, with and without the patches
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-behind-cost.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: Five minutes of widgets that change, in Light against the wallpaper and on Auto
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/widget-patch-cost.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
 
   edit-dock:
     # The film of docs/edit-dock-and-alt-tab.md: every step of Edit dock with
@@ -1194,9 +1256,10 @@ jobs:
     # check is seen to go red.
     name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
     needs: windows
-    # Not in a build_only or Windows 10 run: those build, or test the old
-    # shell, and nothing else (run 51607390706 ran it beside a build alone).
-    if: ${{ !inputs.build_only && !inputs.design_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    # Not in a Windows 10 run, which tests the old shell and nothing else,
+    # nor in a build_only one (run 51607390706 ran it beside a build alone)
+    # unless on_desktop asks for the desktop's checks.
+    if: ${{ !inputs.design_only && !inputs.windows10 && (inputs.on_desktop || (!inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'))) }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -1244,6 +1307,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           pwsh -NoProfile -File ./scripts/ci/on-top.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
+          exit $LASTEXITCODE
+      - name: The check sees the dock whose page misses a pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect caught
+          exit $LASTEXITCODE
+      - name: This build comes out for every pointer at the edge (KD-473)
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/edge-rest.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Expect clean
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()

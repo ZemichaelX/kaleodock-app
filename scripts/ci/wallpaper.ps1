@@ -20,10 +20,13 @@ param(
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\FullWindow.ps1"
 . "$PSScriptRoot\Toast.ps1"
+. "$PSScriptRoot\Memory.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name WallKeys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 '@
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -65,12 +68,15 @@ function Skip-Case([string]$Why) {
     Write-Host "  NOT JUDGED: $Why"
     $script:unjudged = $Why
 }
+$script:InkWrong = [System.Collections.Generic.List[string]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
     $script:unjudged = $null
+    $script:InkWrong.Clear()
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        & $Body
+        try { & $Body } catch { $script:InkWrong.Add("$_") }
+        if ($script:InkWrong.Count) { throw "$($script:InkWrong.Count) wrong: $($script:InkWrong -join '; ')" }
         $result = if ($script:unjudged) { 'NOT JUDGED' } else { 'pass' }
         $results.Add([pscustomobject]@{ Test = $Name; Result = $result; Detail = "$script:unjudged" })
         Write-Host "$($result.ToUpperInvariant()) $Name ($([int]$clock.Elapsed.TotalSeconds) s)"
@@ -479,55 +485,115 @@ function Get-OverPatch {
     return "$class"
 }
 
+# What is wrong with a film of the picture's patch and the dock's ink, if
+# anything, and how the two came. Each look reads the ink first and the patch
+# after it: a look with the new ink whose patch is still the old one has the
+# ink before the picture, however long a look takes. The other way round, a
+# picture that came up between the two reads made the ink look early (27 Dec).
+# How late the ink is counts from the last look before the picture was seen to
+# the first one from which the new ink stays: the longest it can have been.
+function Get-InkFaults([object[]]$Film, [string]$New, [string]$What) {
+    $at = 0
+    while ($at -lt $Film.Count -and -not $Film[$at].Up) { $at++ }
+    $early = @(for ($i = 0; $i -lt $at; $i++) { if ($Film[$i].Ink -eq $New -and $Film[$i].Old) { $Film[$i] } })
+    $from = [math]::Max(0, $at - 1)
+    $stays = $from
+    for ($i = $from; $i -lt $Film.Count; $i++) { if ($Film[$i].Ink -ne $New) { $stays = $i + 1 } }
+    $inked = if ($stays -lt $Film.Count) { $Film[$stays].Ms } else { $Film[-1].PatchMs }
+    $late = $inked - $Film[$from].Ms
+    $faults = @()
+    if ($early.Count) { $faults += "$What`: the ink should not change before the picture is up (new ink at $($early[0].Ms) ms with the old picture still there at $($early[0].PatchMs) ms, in $($early.Count) looks; picture at $($Film[$at].PatchMs) ms)" }
+    if ($late -gt 300) { $faults += "$What`: the dock's text should take the new picture's ink within 300 ms of it, took up to $late ms" }
+    [pscustomobject]@{ Late = $late; Between = @($Film | Select-Object -First $at | Where-Object { -not $_.Old }).Count; Faults = $faults }
+}
+
 # Films the picture's patch and the dock's ink from $Act on, for 6 s, and
 # judges: the picture comes up; the ink stays the old one until it is up;
-# and it is the new one, to stay, within 0.3 s of that.
+# and it is the new one, to stay, within 0.3 s of that. Both times go to
+# $script:Films. What is wrong goes to $script:InkWrong and the case goes on:
+# Record names all of it at the case's end.
+$script:Films = [System.Collections.Generic.List[object]]::new()
 function Assert-InkWithPicture([string]$Tone, [scriptblock]$Act, [string]$What) {
     $wanted = [Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone])
     $before = Get-SettledInk
+    $old = Get-ScreenPixel $PatchAt.X $PatchAt.Y
     $at = Get-LogLength
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Act
     $film = [System.Collections.Generic.List[object]]::new()
     while ($clock.ElapsedMilliseconds -lt 6000) {
+        $ink = Get-DockInk
+        $ms = $clock.ElapsedMilliseconds
         $patch = Get-ScreenPixel $PatchAt.X $PatchAt.Y
-        $film.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Up = (Get-ColourDistance $patch $wanted) -le 24; Ink = Get-DockInk })
+        $film.Add([pscustomobject]@{ Ms = $ms; Ink = $ink; PatchMs = $clock.ElapsedMilliseconds
+                Up = (Get-ColourDistance $patch $wanted) -le 24; Old = (Get-ColourDistance $patch $old) -le 24 })
     }
     $after = Get-SettledInk
     @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers: Windows was asked|wallpapers: a change, step by step|tone: a new wallpaper|tone: the windows were told|picture was read|tone: picked' }) |
         ForEach-Object { Write-Host "  log | $($_.Trim())" }
     $up = $film | Where-Object { $_.Up } | Select-Object -First 1
-    Assert ($null -ne $up) "$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')"
-    $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })" }) -join ' '
-    Write-Host "  $What`: picture up after $($up.Ms) ms; ink $before before, $after after; film (ms:ink) $inks"
+    if ($null -eq $up) {
+        $script:InkWrong.Add("$What`: the picture should be up within 6 s (the patch at $($PatchAt.X),$($PatchAt.Y) never was $($BigPatch[$Tone]), the window there is a '$(Get-OverPatch)')")
+        return
+    }
+    $inks = ($film | ForEach-Object { "$($_.Ms):$(if ($_.Ink) { $_.Ink[0] } else { '-' })$(if ($_.Up) { '+' })" }) -join ' '
+    Write-Host "  $What`: picture up after $($up.PatchMs) ms; ink $before before, $after after; film (ms:ink, + with the new picture) $inks"
     if (-not (Test-BehindDock $Tone $What)) { return }
     $should = if ($Tone -eq 'light') { 'dark' } else { 'light' }
-    Assert ($after -eq $should) "$What`: the dock's text over a $Tone picture should be $should, is $after"
+    if ($after -ne $should) {
+        $script:InkWrong.Add("$What`: the dock's text over a $Tone picture should be $should, is $after")
+        return
+    }
     if ($null -eq $before -or $before -eq $after) {
         Skip-Case "$What`: the ink was $before before, so a change of ink can't be seen"
         return
     }
-    $early = @($film | Where-Object { $_.Ms -lt $up.Ms - 40 -and $_.Ink -eq $after })
-    Assert ($early.Count -eq 0) "$What`: the ink should not change before the picture is up (new ink at $($early[0].Ms) ms, picture at $($up.Ms) ms)"
-    $off = @($film | Where-Object { $_.Ms -ge $up.Ms -and $_.Ink -ne $after })
-    $inked = if ($off.Count) { $off[$off.Count - 1].Ms } else { $up.Ms }
-    $late = $inked - $up.Ms
-    Write-Host "  $What`: the new ink to stay $late ms after the picture ($($film.Count) looks)"
-    Assert ($late -le 300) "$What`: the dock's text should take the new picture's ink within 300 ms of it, took $late ms"
+    $judged = Get-InkFaults $film $after $What
+    Write-Host "  $What`: the new ink to stay at most $($judged.Late) ms after the picture ($($film.Count) looks, $($judged.Between) with neither picture)"
+    $script:Films.Add([pscustomobject]@{ What = $What; Picture = $up.PatchMs; Ink = $judged.Late })
+    foreach ($fault in $judged.Faults) {
+        Write-Host "  WRONG $fault"
+        $script:InkWrong.Add($fault)
+    }
+}
+
+# A small window over the patch, in the colour that is there: it goes 1.2 s
+# after $It.Go, so on the screen the picture is that late and the ink early.
+function Start-PatchCover([hashtable]$It) {
+    Start-ThreadJob -ArgumentList $It -ScriptBlock {
+        param($It)
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = [Windows.Forms.Form]::new()
+        $form.FormBorderStyle = 'None'
+        $form.StartPosition = 'Manual'
+        $form.ShowInTaskbar = $false
+        $form.TopMost = $true
+        $form.BackColor = $It.Colour
+        $form.Bounds = [Drawing.Rectangle]::new($It.X - 8, $It.Y - 8, 17, 17)
+        try {
+            $form.Show()
+            $clock = [Diagnostics.Stopwatch]::new()
+            while (-not $It.Stop -and $clock.ElapsedMilliseconds -lt 1200) {
+                [Windows.Forms.Application]::DoEvents()
+                if ($It.Go -and -not $clock.IsRunning) { $clock.Start() }
+                Start-Sleep -Milliseconds 10
+            }
+        } finally { $form.Close(); $form.Dispose() }
+    }
 }
 
 # The test library's Chill (light) and Code (dark), and the Desktop's two,
 # as the big pictures in every shape, with the list saying so: the dock
 # checks each file it sets.
-function Use-BigInLibrary {
+function Use-BigInLibrary([string]$Light = $BigLight) {
     $list = Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json -Depth 30
     $hash = @{}
-    foreach ($from in $BigLight, $BigDark) {
+    foreach ($from in $Light, $BigDark) {
         $hash[$from] = @{ Bytes = (Get-Item $from).Length; Sha = (Get-FileHash $from -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
-    foreach ($one in @(@{ Id = 'chill/test-1'; From = $BigLight }, @{ Id = 'chill/test-2'; From = $BigLight },
+    foreach ($one in @(@{ Id = 'chill/test-1'; From = $Light }, @{ Id = 'chill/test-2'; From = $Light },
             @{ Id = 'code/test-1'; From = $BigDark }, @{ Id = 'code/test-2'; From = $BigDark },
-            @{ Id = 'desktop/test-1'; From = $BigLight }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
+            @{ Id = 'desktop/test-1'; From = $Light }, @{ Id = 'desktop/test-2'; From = $BigDark })) {
         $entry = $list.wallpapers | Where-Object { $_.id -eq $one.Id }
         Assert ($null -ne $entry) "the test library should have $($one.Id)"
         foreach ($shape in $entry.variants.PSObject.Properties) {
@@ -591,6 +657,226 @@ Record 'KD-422 by Settings: a 5120 x 2880 picture for the desktop, the ink with 
     }
 }
 
+# KD-449: "Light on a bright wallpaper, dark on a dark one", says Settings'
+# own Glass page of Auto. Settings took its tone from whatever window lay
+# behind it as it opened, and kept it through a change of Scene.
+#
+# The window behind is white where the wallpaper is dark and black where it
+# is bright, so a tone taken from it is the wrong one. What counts is what
+# is on the screen: the middle one of the window's own pixels. Its Light over
+# black is brighter than its Dark over white by far (over 150 against under
+# 100 of 255). Glass without Windows' blur, which the runner draws black.
+$AppsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$BrightFrom = 125
+function Get-SettingsWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings') }
+function Get-SettingsBrightness {
+    $r = Get-WindowRect (Get-SettingsWindow)
+    $bitmap = Get-ScreenBitmap $r.Left $r.Top ($r.Right - $r.Left) ($r.Bottom - $r.Top)
+    try {
+        $all = foreach ($x in 1..24) {
+            foreach ($y in 1..16) {
+                $c = $bitmap.GetPixel([int]($bitmap.Width * $x / 25), [int]($bitmap.Height * $y / 17))
+                [int](($c.R + $c.G + $c.B) / 3)
+            }
+        }
+    } finally { $bitmap.Dispose() }
+    return @($all | Sort-Object)[[int](@($all).Count / 2)]
+}
+# Into $OutDir, and at half its size into the log (KALEO_SHOT), for those who
+# read the run without its files.
+function Save-Settings([string]$Name) {
+    $r = Get-WindowRect (Get-SettingsWindow)
+    $bitmap = Get-ScreenBitmap ($r.Left - 40) ($r.Top - 40) ($r.Right - $r.Left + 80) ($r.Bottom - $r.Top + 80)
+    try {
+        $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $half = [Drawing.Bitmap]::new([int]($bitmap.Width / 2), [int]($bitmap.Height / 2))
+        $drawing = [Drawing.Graphics]::FromImage($half)
+        $stream = [IO.MemoryStream]::new()
+        try {
+            $drawing.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $drawing.DrawImage($bitmap, 0, 0, $half.Width, $half.Height)
+            $half.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $data = [Convert]::ToBase64String($stream.ToArray())
+        } finally { $stream.Dispose(); $drawing.Dispose(); $half.Dispose() }
+    } finally { $bitmap.Dispose() }
+    $count = [Math]::Ceiling($data.Length / 12000)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+    }
+}
+# What is wrong, if anything: the others of the case are looked at as well.
+function Test-SettingsTone([string]$Tone, [string]$When, [string]$Shot) {
+    $bright = 0
+    try {
+        Wait-Until -TimeoutMs 4000 -What "Settings in $Tone" -Condition {
+            $script:settingsBright = Get-SettingsBrightness
+            ($script:settingsBright -ge $BrightFrom) -eq ($Tone -eq 'Light')
+        } | Out-Null
+        $right = $true
+    } catch { $right = $false }
+    # It has to stay so.
+    Start-Sleep -Milliseconds 700
+    $bright = Get-SettingsBrightness
+    $right = $right -and (($bright -ge $BrightFrom) -eq ($Tone -eq 'Light'))
+    Write-Host "  $(if ($right) { 'ok  ' } else { 'WRONG' }) $When`: $(if ($bright -ge $BrightFrom) { 'Light' } else { 'Dark' }) (brightness $bright), should be $Tone"
+    Save-Settings $Shot
+    if (-not $right) { "$When it is not $Tone (brightness $bright)" }
+}
+# The window's parts as it turns: the sidebar, the page, the strip along its
+# top edge, and its shadow just under it. The middle brightness of each.
+function Get-SettingsParts {
+    $r = Get-WindowRect (Get-SettingsWindow)
+    $wide = $r.Right - $r.Left; $high = $r.Bottom - $r.Top
+    $bitmap = Get-ScreenBitmap $r.Left $r.Top $wide ($high + 12)
+    try {
+        $one = @{}
+        foreach ($part in @(
+                @('sidebar', 0.02, 0.2, 0.15, 0.95), @('page', 0.28, 0.97, 0.15, 0.95),
+                @('top', 0.04, 0.8, 0.008, 0.012), @('shadow', 0.3, 0.7, -1, -1))) {
+            $name, $x1, $x2, $y1, $y2 = $part
+            $all = foreach ($x in 0..7) {
+                foreach ($y in 0..5) {
+                    $down = if ($y1 -lt 0) { $high + 3 + $y } else { [int]($high * ($y1 + ($y2 - $y1) * $y / 5)) }
+                    $c = $bitmap.GetPixel([int]($wide * ($x1 + ($x2 - $x1) * $x / 7)), $down)
+                    [int](($c.R + $c.G + $c.B) / 3)
+                }
+            }
+            $one[$name] = @($all | Sort-Object)[24]
+        }
+    } finally { $bitmap.Dispose() }
+    return $one
+}
+# Films the open window from the key for a Scene on. All of it turns in one
+# picture: none has one part Light and another Dark. Its shadow, a window of
+# its own, is there within 0.15 s; over black it can't be seen.
+function Watch-SettingsTurn([string]$Scene, [bool]$OverWhite) {
+    $before = Get-SettingsParts
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Send-SceneKey $Numbers[$Scene]
+    $film = @(while ($clock.ElapsedMilliseconds -lt 2500) {
+            $one = Get-SettingsParts
+            $one.Ms = $clock.ElapsedMilliseconds
+            $one
+        })
+    $half = @($film | Where-Object { @(@($_.sidebar, $_.page, $_.top) | ForEach-Object { $_ -ge $BrightFrom } | Select-Object -Unique).Count -gt 1 })
+    $was = $before.page -ge $BrightFrom
+    $turned = @($film | Where-Object { ($_.page -ge $BrightFrom) -ne $was })[0]
+    $last = $film[-1]
+    $changes = [math]::Abs($last.shadow - $before.shadow) -ge 4
+    $shaded = @($film | Where-Object { [math]::Abs($_.shadow - $last.shadow) -le 1 })[0]
+    Write-Host "  to $Scene`: $($film.Count) pictures, the page turned $(if ($turned) { "after $($turned.Ms) ms" } else { 'not at all' }), $($half.Count) with half of it turned, shadow $($before.shadow) to $($last.shadow)$(if ($changes) { " after $($shaded.Ms) ms" })"
+    foreach ($one in $half | Select-Object -First 3) { Write-Host "    at $($one.Ms) ms: sidebar $($one.sidebar), page $($one.page), top $($one.top)" }
+    if ($half.Count) { "changed to $Scene it was half turned in $($half.Count) pictures" }
+    if ($turned -and $OverWhite -and $changes -and [math]::Abs($shaded.Ms - $turned.Ms) -gt 150) { "changed to $Scene its shadow turned $($shaded.Ms - $turned.Ms) ms after the page" }
+}
+
+# Settings, open over a window of the colour $Behind, with the Scene $Scene
+# on and the choice $Choice in "Light or dark": $Do says what is wrong.
+function Invoke-WithSettings([string]$Apps, [string]$Choice, [string]$Scene, [string]$Behind, [scriptblock]$Do) {
+    $was = (Get-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    $blurWas = $env:KALEO_BLUR
+    $backdrop = $null
+    $settings = Read-Settings
+    $style = if ($settings.glass.style) { $settings.glass.style } else { 'clear' }
+    $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $style; tone = $Choice }) -Force
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    try {
+        Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value ([int]($Apps -eq 'light')) -Type DWord
+        $env:KALEO_BLUR = 'off'
+        $at = Get-LogLength
+        $run = Start-InScene $Scene
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $desk = if ($Choice -eq 'auto') { if ($Scene -eq 'chill') { 'Light' } else { 'Dark' } } else { $Choice }
+        Wait-Until -TimeoutMs 5000 -What "the tone $desk" -Condition {
+            @((Read-LogSince $at) -split "`n" -match '(?<!popup )tone: picked tone=')[-1] -match "tone=$desk\b"
+        } | Out-Null
+        $backdrop = Start-Backdrop $Behind
+        $window = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+        [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+        [void][KaleoCi.WallKeys]::SetForegroundWindow($window)
+        Wait-Until -TimeoutMs 3000 -What 'set up: the window behind in front of the others' -Condition { [KaleoCi.WallKeys]::GetForegroundWindow() -eq $window } | Out-Null
+        Start-Sleep -Milliseconds 300
+        $seen = Format-Colour (Get-ScreenPixel 960 500)
+        Assert ($seen -eq $Behind) "set up: behind Settings it should be $Behind, it is $seen"
+        $dock = Get-DockEmptyPoint
+        [void](Open-ContextMenu $dock.X $dock.Y)
+        Invoke-MenuItem 'Settings'
+        Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition {
+            $hwnd = Get-SettingsWindow
+            $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+        } | Out-Null
+        Move-Pointer 0 0
+        $wrong = @(& $Do | Where-Object { $_ })
+        Stop-Dock $script:Dock $run.Process
+        Assert ($wrong.Count -eq 0) "$($wrong.Count) wrong: $($wrong -join '; ')"
+    } finally {
+        if ($backdrop) {
+            $backdrop | Stop-Process -Force -ErrorAction SilentlyContinue
+            [void]$backdrop.WaitForExit(5000)
+        }
+        $env:KALEO_BLUR = $blurWas
+        if ($null -eq $was) { Remove-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty -Path $AppsKey -Name AppsUseLightTheme -Value $was -Type DWord }
+        # The cases after this one start from Auto, as those before it did.
+        $settings = Read-Settings
+        $settings.glass.tone = 'auto'
+        Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    }
+}
+
+foreach ($apps in 'dark', 'light') {
+    foreach ($first in @{ Scene = 'code'; Tone = 'Dark'; Behind = '#FFFFFF' }, @{ Scene = 'chill'; Tone = 'Light'; Behind = '#000000' }) {
+        Record "Settings on Auto is $($first.Tone) over a $(if ($first.Tone -eq 'Dark') { 'dark' } else { 'bright' }) wallpaper and follows the Scene while open, Windows' apps $apps" {
+            Invoke-WithSettings $apps 'auto' $first.Scene $first.Behind {
+                $shot = "settings-apps-$apps-over-$($first.Scene)"
+                Test-SettingsTone $first.Tone "opened in $($first.Scene)" "$shot-1-opened"
+                # There and back, so that a tone that stays is wrong once,
+                # whichever it is; then the user's own, a dark one.
+                $other = if ($first.Scene -eq 'code') { 'chill' } else { 'code' }
+                $step = 1
+                foreach ($scene in $other, $first.Scene) {
+                    $step++
+                    Watch-SettingsTurn $scene ($first.Behind -eq '#FFFFFF')
+                    Wait-Up $scene | Out-Null
+                    Test-SettingsTone $(if ($scene -eq 'chill') { 'Light' } else { 'Dark' }) "open, changed to $scene" "$shot-$step-$scene"
+                }
+                Send-SceneKey 0
+                [void](Assert-Mine)
+                Test-SettingsTone 'Dark' 'open, back to the Desktop' "$shot-4-desktop"
+            }
+        }
+    }
+}
+
+# A tone picked by hand is the user's: neither the wallpaper nor the window
+# behind changes it.
+foreach ($asked in @{ Tone = 'Dark'; Behind = '#FFFFFF' }, @{ Tone = 'Light'; Behind = '#000000' }) {
+    Record "Settings on $($asked.Tone) stays $($asked.Tone) through a change of Scene while open" {
+        Invoke-WithSettings 'light' $asked.Tone.ToLower() 'code' $asked.Behind {
+            Test-SettingsTone $asked.Tone 'opened in code' "settings-asked-$($asked.Tone)-1"
+            foreach ($scene in 'chill', 'code') {
+                Send-SceneKey $Numbers[$scene]
+                Wait-Up $scene | Out-Null
+                Test-SettingsTone $asked.Tone "open, changed to $scene" "settings-asked-$($asked.Tone)-$scene"
+            }
+        }
+    }
+}
+
+# To be looked at, before and after: four pages on Auto over a dark and a
+# bright wallpaper, with a white window behind. Glass without Windows' blur.
+foreach ($scene in 'code', 'chill') {
+    Record "Four pages of Settings on Auto over a $(if ($scene -eq 'code') { 'dark' } else { 'bright' }) wallpaper, a white window behind" {
+        Invoke-WithSettings 'light' 'auto' $scene '#FFFFFF' {
+            foreach ($page in 'Glass', 'General', 'Scenes', 'License') {
+                [void](Invoke-InSettings $page)
+                Start-Sleep -Milliseconds 800
+                Test-SettingsTone $(if ($scene -eq 'chill') { 'Light' } else { 'Dark' }) "$page in $scene" "settings-page-$($page.ToLower())-over-$scene"
+            }
+        }
+    }
+}
+
 Record 'KD-422 by Alt+number: a Scene''s 5120 x 2880 picture, the ink with it within 0.3 s' {
     try {
         Hide-Windows
@@ -620,6 +906,359 @@ Record 'KD-422 set in Windows: a 5120 x 2880 picture, the ink with it within 0.3
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     Stop-Dock $script:Dock $run.Process
+}
+
+# The check itself, on the screen: the picture comes up 1.2 s after its ink,
+# made so with a small window in the old colour over the patch.
+Record 'An ink that comes before its picture is seen, and named' {
+    Hide-Windows
+    Set-SceneOn $null
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 2
+    [KaleoCi.Walls]::Set($BigDark, $Fill)
+    Start-Sleep -Seconds 4
+    $it = [hashtable]::Synchronized(@{ X = $PatchAt.X; Y = $PatchAt.Y; Colour = Get-ScreenPixel $PatchAt.X $PatchAt.Y; Go = $false; Stop = $false })
+    $job = Start-PatchCover $it
+    try {
+        $bare = Get-OverPatch
+        Wait-Until -TimeoutMs 10000 -What 'the window over the patch' -Condition { (Get-OverPatch) -match 'WindowsForms' } | Out-Null
+        Assert-InkWithPicture 'light' { $it.Go = $true; [KaleoCi.Walls]::Set($BigLight, $Fill) } 'light, with the picture held back'
+        $said = @($script:InkWrong)
+        $script:InkWrong.Clear()
+        Write-Host "  over the patch it was '$bare' before; the check says: $($said -join '; ')"
+        if (-not $script:unjudged) {
+            Assert ($said.Count -eq 1 -and $said[0] -match 'the ink should not change before the picture is up') "the check should name the early ink and nothing else, it said $($said.Count): $($said -join '; ')"
+        }
+    } finally {
+        $it.Stop = $true
+        $job | Wait-Job -Timeout 5 | Out-Null
+        $job | Receive-Job -ErrorAction Continue
+        $job | Remove-Job -Force
+        [KaleoCi.Walls]::Set($Own, $Fit)
+    }
+    Wait-Up $Own | Out-Null
+    Stop-Dock $script:Dock $run.Process
+}
+
+# KD-444: a wallpaper comes up at once. Each picture of the library has a
+# copy in the size of the screen by now, and Windows gets that one. Ten
+# Scenes by key and ten picks in Settings, light and dark in turn; the worst
+# of each counts, and goes in the summary. The goal, 0.3 s, is for the
+# owner's PC: this one is slower, so here it is said and not judged.
+$Sized = Join-Path $script:DataDir 'wallpapers\sized'
+$Ready = 'wallpapers: each has its copy in the size of the screens'
+function Get-UpFile { [KaleoCi.Walls]::File() }
+function Assert-Copy([string]$What) {
+    $file = Get-UpFile
+    $width = [KaleoCi.Native]::GetSystemMetrics(0); $height = [KaleoCi.Native]::GetSystemMetrics(1)
+    $image = [Drawing.Image]::FromFile($file)
+    try { $size = $image.Width, $image.Height } finally { $image.Dispose() }
+    Write-Host "  $What`: Windows has $($size -join ' x ') for a screen of $width x $height"
+    Assert ($size[0] -lt $BigWide) "$What`: Windows should have the copy, it has $($size -join ' x ')"
+    Assert ($size[0] -ge $width -and $size[1] -ge $height) "$What`: the copy should cover the screen, it is $($size -join ' x ')"
+}
+function Write-Worst([string]$What) {
+    $picture = ($script:Films | Measure-Object Picture -Maximum).Maximum
+    $ink = ($script:Films | Measure-Object Ink -Maximum).Maximum
+    $line = "KD-444 $What, $($script:Films.Count) changes: the picture after $(($script:Films | ForEach-Object Picture) -join ', ') ms (worst $picture), the ink at most $(($script:Films | ForEach-Object Ink) -join ', ') ms after it (worst $ink)"
+    Write-Host "  $line"
+    if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+}
+
+# What the minute costs in which they are made, once after a start: the
+# app's own memory and CPU each 100 ms, beside what all its processes hold
+# before. Said, not judged: the promise is about a dock that rests.
+function Watch-Copies([long]$At) {
+    $app = Get-Process kaleo-dock | Select-Object -First 1
+    $all = (Get-MemorySample 'before' $app.Id 0).PrivateWsMB
+    $app.Refresh()
+    $before = $app.WorkingSet64; $peak = $before; $busy = $app.TotalProcessorTime
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ((Read-LogSince $At) -notmatch $Ready) {
+        Assert ($clock.ElapsedMilliseconds -lt 90000) 'the copies should be there within 90 s'
+        for ($i = 0; $i -lt 5; $i++) {
+            Start-Sleep -Milliseconds 100
+            $app.Refresh()
+            if ($app.WorkingSet64 -gt $peak) { $peak = $app.WorkingSet64 }
+        }
+    }
+    $took = $clock.Elapsed.TotalSeconds
+    $app.Refresh()
+    $cpu = ($app.TotalProcessorTime - $busy).TotalSeconds
+    Start-Sleep -Seconds 12
+    $app.Refresh()
+    (Read-LogSince $At) -split "`n" | Where-Object { $_ -match $Ready } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $line = 'KD-444 while the copies are made, {0:N1} s: the app has {1:N0} MB before, {2:N0} MB at most, {3:N0} MB 12 s after; all processes hold {4:N0} MB before, so about {5:N0} MB at most; {6:N1} s of CPU, {7:N1} % of this machine' -f `
+        $took, ($before / 1MB), ($peak / 1MB), ($app.WorkingSet64 / 1MB), $all, ($all + ($peak - $before) / 1MB), $cpu, (100 * $cpu / $took / [Environment]::ProcessorCount)
+    Write-Host "  $line"
+    if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+}
+# A progressive JPEG is held whole while it is read, whatever size is wanted
+# of it; a baseline one comes in strips.
+function Test-Progressive([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    for ($at = 2; $at + 4 -lt $bytes.Length -and $bytes[$at] -eq 0xFF; $at += 2 + 256 * $bytes[$at + 2] + $bytes[$at + 3]) {
+        if ($bytes[$at + 1] -eq 0xC2) { return $true }
+        if ($bytes[$at + 1] -in 0xC0, 0xC1, 0xDA) { return $false }
+    }
+    return $false
+}
+
+Record 'KD-444 ten Scenes by key: Windows gets the copy in the size of the screen' {
+    try {
+        Hide-Windows
+        Use-BigInLibrary
+        $script:Films.Clear()
+        # The cases before had time to make them.
+        Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-InScene 'chill'
+        Watch-Copies $at
+        for ($i = 1; $i -le 5; $i++) {
+            Assert-InkWithPicture 'dark' { Send-SceneKey $Numbers.code } "Code, dark, $i of 5"
+            if ($i -eq 1) {
+                Assert-Copy 'Code'
+                Assert ((Split-Path (Get-UpFile)) -eq $Sized) "a Scene's should come from Kaleo's own folder"
+            }
+            Assert-InkWithPicture 'light' { Send-SceneKey $Numbers.chill } "Chill, light, $i of 5"
+        }
+        Write-Worst 'Scenes by key'
+        Send-SceneKey 0
+        Assert-Mine
+        Stop-Dock $script:Dock $run.Process
+        # The next start knows them, and makes none again.
+        $made = @(Get-ChildItem $Sized -Filter '*.jpg' | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" })
+        Assert ($made.Count -gt 0) 'there should be copies'
+        $at = Get-LogLength
+        $run = Start-SceneDock
+        Start-Sleep -Seconds 12
+        Assert ((Read-LogSince $at) -notmatch $Ready) 'nothing should be made again'
+        $now = @(Get-ChildItem $Sized -Filter '*.jpg' | ForEach-Object { "$($_.Name) $($_.LastWriteTimeUtc.Ticks)" })
+        Assert (($made -join '|') -eq ($now -join '|')) "the copies should be the same, were $($made -join ', '), are $($now -join ', ')"
+        Stop-Dock $script:Dock $run.Process
+    } finally { Use-TestLibrary }
+}
+
+Record 'KD-444 ten picks in Settings, and two quick ones: the last one stays' {
+    try {
+        Hide-Windows
+        Use-BigInLibrary
+        $script:Films.Clear()
+        Set-SceneOn $null
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Wait-Up $Own | Out-Null
+        $run = Start-SceneDock
+        # They are there from the case before, or are made by then.
+        Start-Sleep -Seconds 14
+        Select-FromDockMenu 'Settings'
+        Invoke-InSettings 'Wallpapers'
+        Invoke-InSettings 'Desktop test 2'
+        Start-Sleep -Seconds 4
+        for ($i = 1; $i -le 5; $i++) {
+            Assert-InkWithPicture 'light' { Invoke-InSettings 'Desktop test 1' } "Desktop test 1, light, $i of 5"
+            if ($i -eq 1) {
+                Assert-Copy 'the desktop''s'
+                Assert ((Split-Path (Get-UpFile)) -ne $Sized) 'the desktop''s should lie with the user''s pictures: it stays when Kaleo is removed'
+            }
+            Assert-InkWithPicture 'dark' { Invoke-InSettings 'Desktop test 2' } "Desktop test 2, dark, $i of 5"
+        }
+        Write-Worst 'picks in Settings'
+        # KD-445: a pick that came while Windows took the one before was lost.
+        function Assert-Patch([string]$Tone, [string]$When) {
+            $off = Get-ColourDistance (Get-ScreenPixel $PatchAt.X $PatchAt.Y) ([Drawing.ColorTranslator]::FromHtml($BigPatch[$Tone]))
+            Write-Host "  $When`: the $Tone one is up if this is 24 or less: $off"
+            if ($off -gt 24) { $script:lost.Add("$When`: the $Tone one should be up, the patch is $off off it") }
+        }
+        $script:lost = [System.Collections.Generic.List[string]]::new()
+        foreach ($pause in 0, 60, 150, 300) {
+            foreach ($last in 'light', 'dark') {
+                $first, $second = if ($last -eq 'light') { 'Desktop test 2', 'Desktop test 1' } else { 'Desktop test 1', 'Desktop test 2' }
+                Invoke-InSettings $first
+                Start-Sleep -Milliseconds $pause
+                Invoke-InSettings $second
+                Start-Sleep -Seconds 4
+                Assert-Patch $last "two picks, $pause ms apart"
+            }
+            # The same with a Scene in between: it shows its own, and the
+            # last pick is there after it.
+            Invoke-InSettings 'Desktop test 2'
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey $Numbers.chill
+            Start-Sleep -Seconds 4
+            Assert-Patch 'light' "a pick, and Chill $pause ms after it"
+            Send-SceneKey 0
+            Start-Sleep -Seconds 4
+            Assert-Patch 'dark' "a pick, Chill $pause ms after it, then the desktop"
+            Invoke-InSettings 'Desktop test 1'
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey $Numbers.code
+            Start-Sleep -Milliseconds $pause
+            Send-SceneKey 0
+            Start-Sleep -Seconds 4
+            Assert-Patch 'light' "a pick, Code and the desktop, $pause ms apart"
+        }
+        Assert ($script:lost.Count -eq 0) ($script:lost -join '; ')
+        Stop-Dock $script:Dock $run.Process
+    } finally {
+        Use-TestLibrary
+        $s = Read-Settings
+        if ($s -and $s.wallpapers.picks.PSObject.Properties['desktop']) {
+            $s.wallpapers.picks.PSObject.Properties.Remove('desktop')
+            Set-Content -Path $SettingsFile -Value ($s | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+        }
+    }
+}
+
+# The copy is as sharp as the file: the same fine picture given to Windows
+# as the file and as its copy, on a screen of 1920 x 1200 like the owner's,
+# or of 1920 x 1080 where the machine refuses that, one part of the desktop
+# 1:1 in the log for each. Judged by how much its neighbours differ, on a
+# made-up picture of thin lines and small words: a smooth one differs as
+# little when its copy is too small. A copy made too small on purpose has to
+# fail the same check. The installer's own Chill, where there is one, is
+# there too, to be looked at by a person.
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+    public static class Fine {
+        // The mean step in brightness from a pixel to the next one across.
+        public static double Steps(Bitmap picture) {
+            var all = new Rectangle(0, 0, picture.Width, picture.Height);
+            BitmapData data = picture.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                var bytes = new byte[data.Stride * picture.Height];
+                Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                double sum = 0;
+                for (int y = 0; y < picture.Height; y++) for (int x = 1; x < picture.Width; x++) {
+                    int i = y * data.Stride + x * 4;
+                    sum += Math.Abs(Light(bytes, i) - Light(bytes, i - 4));
+                }
+                return sum / ((picture.Width - 1) * picture.Height);
+            } finally { picture.UnlockBits(data); }
+        }
+        static double Light(byte[] b, int i) { return b[i] * 0.114 + b[i + 1] * 0.587 + b[i + 2] * 0.299; }
+    }
+}
+'@
+function New-FinePicture([string]$Path) {
+    $bitmap = [Drawing.Bitmap]::new($BigWide, $BigHigh)
+    $drawing = [Drawing.Graphics]::FromImage($bitmap)
+    $drawing.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $drawing.Clear([Drawing.ColorTranslator]::FromHtml('#E4D9C6'))
+    $random = [Random]::new(7)
+    $ink = [Drawing.ColorTranslator]::FromHtml('#243B2F')
+    for ($i = 0; $i -lt 5000; $i++) {
+        $pen = [Drawing.Pen]::new($ink, [float](1 + 5 * $random.NextDouble()))
+        $x = $random.Next(0, $BigWide); $y = $random.Next(0, $BigHigh)
+        $drawing.DrawLine($pen, $x, $y, $x + $random.Next(-160, 160), $y + $random.Next(-220, 220))
+        $pen.Dispose()
+    }
+    $brush = [Drawing.SolidBrush]::new($ink)
+    foreach ($size in 24, 32, 44, 60) {
+        $font = [Drawing.Font]::new('Segoe UI', $size, [Drawing.GraphicsUnit]::Pixel)
+        for ($i = 0; $i -lt 80; $i++) { $drawing.DrawString('Morning light in the pines', $font, $brush, $random.Next(0, 4400), $random.Next(0, 2800)) }
+        $font.Dispose()
+    }
+    $brush.Dispose()
+    $drawing.Dispose()
+    $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+}
+function Save-Part([string]$File, [string]$Name) {
+    [KaleoCi.Walls]::Set($File, 4)
+    Wait-Until -TimeoutMs 15000 -What $Name -Condition { [KaleoCi.Walls]::File() -eq $File } | Out-Null
+    Start-Sleep -Seconds 3
+    # Inside the screen that is really there: nothing beyond it is drawn.
+    $screen = Get-DisplayResolution
+    $part = Get-ScreenBitmap ([Math]::Min(1100, $screen.Width - 480)) ([Math]::Min(300, $screen.Height - 300)) 480 300
+    try {
+        $path = Join-Path $OutDir "$Name.png"
+        $part.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $count = [Math]::Ceiling($data.Length / 12000)
+        for ($i = 0; $i -lt $count; $i++) {
+            Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($data.Substring($i * 12000, [Math]::Min(12000, $data.Length - $i * 12000)))"
+        }
+        return [KaleoCi.Fine]::Steps($part)
+    } finally { $part.Dispose() }
+}
+# $From at two thirds of its width and height.
+function New-TooSmall([string]$From, [string]$To) {
+    $picture = [Drawing.Image]::FromFile($From)
+    try {
+        $small = [Drawing.Bitmap]::new([int]($picture.Width * 2 / 3), [int]($picture.Height * 2 / 3))
+        $drawing = [Drawing.Graphics]::FromImage($small)
+        try {
+            $drawing.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $drawing.DrawImage($picture, 0, 0, $small.Width, $small.Height)
+            $small.Save($To, [Drawing.Imaging.ImageFormat]::Jpeg)
+        } finally { $drawing.Dispose(); $small.Dispose() }
+    } finally { $picture.Dispose() }
+}
+# Whether a copy whose neighbours differ by $Copy is as sharp as the file.
+function Test-Sharp([double]$File, [double]$Copy) { $Copy -ge 0.9 * $File }
+Record 'KD-444 the copy is as sharp as the file' {
+    $screen = Get-DisplayResolution
+    try {
+        foreach ($high in 1200, 1080) {
+            $answer = Set-DisplayResolution 1920 $high
+            $now = Get-DisplayResolution
+            Write-Host "  asked for 1920 x $high, Windows answered $answer`: the screen is $($now.Width) x $($now.Height), was $($screen.Width) x $($screen.Height)"
+            $given = $now.Width -eq 1920 -and $now.Height -eq $high
+            if ($given) { break }
+        }
+        $fine = Join-Path $Mine 'fine.jpg'
+        New-FinePicture $fine
+        if ($real) {
+            foreach ($one in Get-ChildItem $library -Filter '*-5120x2880.jpg') { Write-Host "  $($one.Name): progressive $(Test-Progressive $one.FullName)" }
+            # Code's place in the test library, for this case alone.
+            $BigDark = Join-Path $Mine 'real.jpg'
+            Copy-Item $real[0].FullName $BigDark -Force
+        }
+        Use-BigInLibrary $fine
+        Remove-Item $Sized -Recurse -Force -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-InScene 'chill'
+        Watch-Copies $at
+        Send-SceneKey 0
+        Assert-Mine
+        $copy = @(Get-ChildItem $Sized -Filter 'chill-01-test-1-*.jpg')
+        Assert ($copy.Count -eq 1) "Chill should have one copy, there are $($copy.Name -join ', ')"
+        # Windows keeps what is set in a file of its own: both are given to
+        # it from the same folder, with no dock and no window in the way.
+        $small = Join-Path $Mine 'fine-copy.jpg'
+        Copy-Item $copy[0].FullName $small -Force
+        Stop-Dock $script:Dock $run.Process
+        if (-not $given) { Skip-Case "this machine gives neither 1920 x 1200 nor 1920 x 1080, the screen is $($now.Width) x $($now.Height)"; return }
+        Hide-Windows
+        $one = Save-Part $fine 'wallpaper-the-file'
+        $other = Save-Part $small 'wallpaper-its-copy'
+        $wrong = Join-Path $Mine 'fine-too-small.jpg'
+        New-TooSmall $small $wrong
+        $less = Save-Part $wrong 'wallpaper-too-small'
+        Write-Host ('  on a screen of {0} x {1}, {2}: the mean step between neighbours is {3:N2} with the file, {4:N2} with the copy, {5:N2} with a copy made too small on purpose' -f $now.Width, $now.Height, $copy[0].Name, $one, $other, $less)
+        if ($real) {
+            $theirs = @(Get-ChildItem $Sized -Filter 'code-01-test-1-*.jpg')
+            Assert ($theirs.Count -eq 1) "the installer's own should have one copy, there are $($theirs.Name -join ', ')"
+            $realSmall = Join-Path $Mine 'real-copy.jpg'
+            Copy-Item $theirs[0].FullName $realSmall -Force
+            $realFile = Save-Part $BigDark 'wallpaper-the-real-file'
+            $realCopy = Save-Part $realSmall 'wallpaper-the-real-copy'
+            Write-Host ('  {0}, to be looked at: {1:N2} with the file, {2:N2} with the copy' -f $real[0].Name, $realFile, $realCopy)
+        }
+        Assert ($one -gt 2) 'the part should show the picture, it has hardly any detail'
+        Assert (-not (Test-Sharp $one $less)) 'this check should see a copy that is too small, and does not'
+        Assert (Test-Sharp $one $other) 'the copy should be as sharp as the file'
+    } finally {
+        [void](Set-DisplayResolution $screen.Width $screen.Height)
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Use-TestLibrary
+    }
 }
 
 # KD-460: a wallpaper that isn't Kaleo's doing. Windows broadcasts nothing
@@ -1161,7 +1800,13 @@ Record 'A Scene that comes under a full-screen app does not use the question up'
         Wait-Until -TimeoutMs 30000 -What 'the question to wait' -Condition { (Read-LogSince $at) -match 'wallpapers: a full-screen app is in front; the question waits' } | Out-Null
         Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the screen'
         Assert ((Get-Questions $at) -eq 0) 'nothing should be asked behind it'
+        Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys given back to the full-screen app' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1 .*hold=false' } | Out-Null
+        $closes = Get-LogLength
     } finally { Stop-FullWindow $full }
+    # Kaleo has its keys back only once it knows that the app is gone. One
+    # pressed before that isn't Kaleo's (red once in two, run 51997978748).
+    Wait-Until -TimeoutMs 15000 -What 'the Scenes'' keys held again' -Condition { (Read-LogSince $closes) -match 'scenes: Alt\+1 .*hold=true' } | Out-Null
+    [regex]::Matches([string](Read-LogSince $at), '(?m)^.*(?:a full-screen app opened or closed|scenes: Alt\+1 ).*$') | ForEach-Object { Write-Host "  $($_.Value.Trim())" }
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
     # That was its second time: it only waits in Settings now.
