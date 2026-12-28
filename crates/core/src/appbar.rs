@@ -6,6 +6,8 @@
 //! windows end exactly at the dock's top and nothing of theirs is hidden.
 //! With it off, the dock floats 20 px from the edge and reserves nothing.
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 use crate::tokens::{
@@ -283,6 +285,101 @@ pub fn fit_band(adjusted: Rect, edge: Edge, thickness_px: i32) -> Rect {
         Edge::Right => band.left = adjusted.right - thickness_px,
     }
     band
+}
+
+/// Whether windows keep clear of the dock: Windows' work area `area` has none
+/// of the dock's `band` in it. Room that others took (another program's bar,
+/// a taskbar deeper than the dock) doesn't matter here.
+#[must_use]
+pub fn keeps_clear(area: Rect, band: Rect) -> bool {
+    area.intersection(&band).is_none()
+}
+
+/// What to send Explorer for a band, by the one it was sent last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BandSend {
+    /// It has this band. Every band sent makes the shell tell all bars that
+    /// their place changed, so sending it again would answer our own echo
+    /// forever.
+    Nothing,
+    /// A new band.
+    Band,
+    /// The same band, whose room Windows gave away: first a pixel deeper,
+    /// then the band. The same one alone may be no change to Explorer, and
+    /// with none in between every maximised window would grow down first.
+    DeeperThenBand,
+}
+
+impl BandSend {
+    /// `same`: the band is the one sent last. `lost`: windows don't keep
+    /// clear of it any more ([`keeps_clear`]).
+    #[must_use]
+    pub const fn of(same: bool, lost: bool) -> Self {
+        match (same, lost) {
+            (true, true) => Self::DeeperThenBand,
+            (true, false) => Self::Nothing,
+            (false, _) => Self::Band,
+        }
+    }
+}
+
+/// What a look at the work area asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomStep {
+    /// Windows keep clear of the dock.
+    Clear,
+    /// They don't: ask Explorer for the band again.
+    Ask,
+    /// Asking didn't help, or something takes the room away over and over.
+    /// Said once.
+    GiveUp,
+    /// Still so, and said before.
+    Rest,
+}
+
+/// The room Windows gives away while the dock runs, as seen in pictures of
+/// Windows 10's kind of shell (KD-633). The dock asks for it again, a few times at
+/// most, and never keeps up a fight over the edge with another program.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoomWatch {
+    /// Asked since windows were last clear of the dock.
+    asked: u8,
+    /// Asked in the minute that began then.
+    minute: Option<(Instant, u8)>,
+    said: bool,
+}
+
+impl RoomWatch {
+    /// This often in a row, if asking doesn't help.
+    pub const IN_A_ROW: u8 = 3;
+    /// This often in a minute, if it does and the room goes again.
+    pub const IN_A_MINUTE: u8 = 10;
+    const MINUTE: Duration = Duration::from_mins(1);
+
+    pub fn look(&mut self, clear: bool, now: Instant) -> RoomStep {
+        if clear {
+            self.asked = 0;
+            return RoomStep::Clear;
+        }
+        let (began, count) = match self.minute {
+            Some((began, count)) if now.duration_since(began) < Self::MINUTE => (began, count),
+            _ => {
+                self.asked = 0;
+                self.said = false;
+                (now, 0)
+            }
+        };
+        if self.asked < Self::IN_A_ROW && count < Self::IN_A_MINUTE {
+            self.asked += 1;
+            self.minute = Some((began, count + 1));
+            return RoomStep::Ask;
+        }
+        if std::mem::replace(&mut self.said, true) {
+            RoomStep::Rest
+        } else {
+            RoomStep::GiveUp
+        }
+    }
 }
 
 /// The parts of the dock window that show and take the pointer, in the
@@ -704,5 +801,65 @@ mod tests {
         );
         assert!(a.contains(0, 9));
         assert!(!a.contains(10, 5));
+    }
+
+    #[test]
+    fn a_window_under_the_dock_is_a_lost_room() {
+        // Windows 10's taskbar's 40 px, not the dock's 70 (KD-633).
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let band = proposed_band(SCREEN, edge, 70);
+            assert!(keeps_clear(area_beside(SCREEN, edge, 70), band));
+            assert!(!keeps_clear(area_beside(SCREEN, edge, 40), band));
+            assert!(!keeps_clear(SCREEN, band));
+            // More room than the dock's own hides nothing.
+            assert!(keeps_clear(area_beside(SCREEN, edge, 90), band));
+        }
+    }
+
+    #[test]
+    fn the_same_band_is_sent_again_only_where_its_room_was_lost() {
+        assert_eq!(BandSend::of(true, false), BandSend::Nothing);
+        assert_eq!(BandSend::of(true, true), BandSend::DeeperThenBand);
+        assert_eq!(BandSend::of(false, false), BandSend::Band);
+        assert_eq!(BandSend::of(false, true), BandSend::Band);
+    }
+
+    #[test]
+    fn a_lost_room_is_asked_for_a_few_times_at_most() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let mut room = RoomWatch::default();
+        assert_eq!(room.look(true, at(0)), RoomStep::Clear);
+        for ms in [500, 1000, 1500] {
+            assert_eq!(room.look(false, at(ms)), RoomStep::Ask);
+        }
+        // It didn't help: said once, then nothing for the rest of the minute.
+        assert_eq!(room.look(false, at(2000)), RoomStep::GiveUp);
+        assert_eq!(room.look(false, at(2500)), RoomStep::Rest);
+        // The next one that comes after it is asked about again.
+        assert_eq!(room.look(false, at(61_000)), RoomStep::Ask);
+    }
+
+    #[test]
+    fn every_new_wallpaper_is_mended_but_no_fight_is_kept_up() {
+        let began = Instant::now();
+        let mut room = RoomWatch::default();
+        // Scene after Scene, each asked about once and given back.
+        for n in 0..u64::from(RoomWatch::IN_A_MINUTE) {
+            let now = began + Duration::from_secs(n * 4);
+            assert_eq!(room.look(false, now), RoomStep::Ask);
+            assert_eq!(room.look(true, now), RoomStep::Clear);
+        }
+        // Another program that takes the edge again and again gets it.
+        let now = began + Duration::from_secs(41);
+        assert_eq!(room.look(false, now), RoomStep::GiveUp);
+        assert_eq!(room.look(true, now), RoomStep::Clear);
+        assert_eq!(room.look(false, now), RoomStep::Rest);
+        // A slideshow that changes once a minute never runs out.
+        for n in 2..200 {
+            let now = began + Duration::from_mins(n);
+            assert_eq!(room.look(false, now), RoomStep::Ask);
+            assert_eq!(room.look(true, now), RoomStep::Clear);
+        }
     }
 }
