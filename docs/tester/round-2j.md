@@ -3350,3 +3350,12 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 
 **03:13: KD-617 has a likely cause and is S3 now, not S4** (lane 4). The Island's words are centred by half their own width and so stand on a part of a pixel. In Chromium at 100 percent every change of song left the letters soft, as long as that song played (over 90 changes); at 125, 150 and 175 percent never. So a buyer at 100 percent may see it with every second song or more. Not shown on Windows yet: lane 4 writes the check (one change of song, 100 and 125 percent), red on the candidate's installer first.
 - The mend is one line in the Island's style, c8a36580 on lane-4/soft-letters, read by me, no more glass; its picture before and after seen. It moves nothing tonight; it rides only if a build has to be made again anyway, else first update.
+
+**03:14: Design shots on the morning code are red, one group of it open** (161375776116, 2,429 right, 27 red; read by lane 5 and by me, pictures of the red ones opened).
+- **KD-618, new, open (S2 if a buyer can see it, not known yet): the Island on Auto in Light picked its look with too little help seven times,** 3.99 and 4.01 with 30 % glass, 4.42 with none, by the app's own reckoning, just after the dock went to the top edge over the test's busy light wallpaper. Everywhere else in the run it helps its letters when the glass isn't enough. Not measured on the screen. Lane 4 looks first: why, whether it's ever on the screen, whether only with the dock at the top.
+- The check's own: five looks where the hard edge of the test wallpaper's own shapes counts as "stands out" (1.3 is for names and words), and Alt+Tab's black blur, red in every whole set.
+- No fault: two Islands over the Stopwatch widget; the widget's word is covered, its sign shows, the Island's letters read at 6.1 (version A).
+- NOT JUDGED: seven Island looks never read (KD-443); the Next event widget and the Island's next event, as GitHub's file server answered 503 to the test's calendar.
+- **The message's tone right for the first time in this job** (KD-569, 36 of 36).
+
+**KD-617, taken back in part:** I called lane 4's mend right too early. It rounds to a page pixel, which at 125 percent is 1.25 on the screen, so it can still land between two (lane 3). And lane 3's 13 soft starts were at 125 percent with no change of song, lane 4's at 100 percent after one. Two ways to the same fault, or two faults. No mend is ready; first update.
