@@ -199,6 +199,28 @@ pub fn is_front(hwnd: HWND) -> bool {
     unsafe { GetForegroundWindow() == hwnd }
 }
 
+/// The window in front. `None` while Windows has none there: as the front
+/// goes from one window to the next, and with the PC locked.
+#[must_use]
+pub fn front() -> Option<HWND> {
+    // SAFETY: no arguments; it only asks.
+    let front = unsafe { GetForegroundWindow() };
+    (!front.is_invalid()).then_some(front)
+}
+
+/// What a window in front is, for the log: never whose or its title.
+#[must_use]
+pub fn kind_for_the_log(front: Option<HWND>) -> &'static str {
+    match front {
+        None => "nothing",
+        Some(hwnd) if super::apps::is_desktop(hwnd) => "the desktop",
+        Some(hwnd) if super::apps::window_pid(hwnd) == std::process::id() => {
+            "a window of Kaleo's own"
+        }
+        Some(_) => "another app's window",
+    }
+}
+
 /// One try of [`take_foreground`], without the wait: the empty input event,
 /// then the ask.
 pub(super) fn ask_foreground(hwnd: HWND) -> bool {

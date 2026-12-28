@@ -48,8 +48,8 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::edit;
 use kaleo_core::flyout::{
-    PanelFrame, Unseen, across, around, early_click, early_click_stands, glide, place, room,
-    start_aligned,
+    EDIT_LOOK_GAP, EditFront, EditGoes, PanelFrame, Unseen, across, around, early_click,
+    early_click_stands, edit_goes, glide, place, room, start_aligned,
 };
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -260,6 +260,9 @@ struct Panels {
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
+    /// How often Edit dock has looked for the window in front since it lost
+    /// the keyboard, and found none ([`edit_goes`]).
+    front_looks: u32,
     painted: bool,
     /// The look the last panel had: the next one is drawn in it while the
     /// screen behind it is read.
@@ -319,6 +322,7 @@ pub fn init(hwnd: HWND) {
                     edit::HEIGHT_DIP,
                 ],
                 lost_keyboard: None,
+                front_looks: 0,
                 painted: false,
                 last_look: None,
                 shadow: SurfaceShadow::default(),
@@ -754,15 +758,38 @@ unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u3
             .map(|open| open.tile)
         {
             if tile == Opener::Edit {
-                // SAFETY: no arguments; it only reads which window is in
-                // front.
-                let front =
-                    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-                if front == panels.hwnd || crate::dock::hwnd() == Some(front) {
-                    return;
+                let front = popup::front();
+                let looks = panels.front_looks;
+                let is = match front {
+                    None => EditFront::Nothing,
+                    Some(front) if front == panels.hwnd || crate::dock::hwnd() == Some(front) => {
+                        EditFront::Edited
+                    }
+                    Some(_) => EditFront::Another,
+                };
+                let goes = edit_goes(is, looks);
+                panels.front_looks = match goes {
+                    EditGoes::LooksAgain => looks + 1,
+                    EditGoes::Stays | EditGoes::Closes => 0,
+                };
+                match goes {
+                    EditGoes::Stays => {
+                        if looks > 0 {
+                            info!(looks, "panels: Edit dock stays, the front was empty");
+                        }
+                    }
+                    EditGoes::LooksAgain => {
+                        popup::run_after(panels.hwnd, CLOSE_TIMER, EDIT_LOOK_GAP, Some(close_soon));
+                    }
+                    EditGoes::Closes => {
+                        let front = popup::kind_for_the_log(front);
+                        info!(
+                            looks,
+                            front, "panels: Edit dock closed, it is not in front any more"
+                        );
+                        panels.close_quietly();
+                    }
                 }
-                info!("panels: Edit dock closed, another app came forward");
-                panels.close_quietly();
                 return;
             }
             debug!("panels: lost the keyboard");

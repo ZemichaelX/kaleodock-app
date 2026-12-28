@@ -292,6 +292,46 @@ pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
     still_there && age <= EARLY_CLICK_KEPT
 }
 
+/// What is in front once Edit dock's panel or the dock has lost the
+/// keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditFront {
+    /// The panel, or the dock it edits: the keyboard went between the two.
+    Edited,
+    /// No window at all: Windows says so while the front goes from one
+    /// window to the next.
+    Nothing,
+    /// Another window.
+    Another,
+}
+
+/// What Edit dock's panel does then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditGoes {
+    Stays,
+    /// Looks again after [`EDIT_LOOK_GAP`].
+    LooksAgain,
+    Closes,
+}
+
+/// How long the panel waits for a window to come to the front, and how
+/// often it looks meanwhile.
+pub const EDIT_LOOK_GAP: Duration = Duration::from_millis(25);
+pub const EDIT_LOOKS: u32 = 20;
+
+/// Whether the panel stays with `front` in front, at the look after `looks`
+/// others that found nothing there. Nothing in front isn't another app
+/// (KD-628): it closed for one that never came. Nothing for half a second
+/// is the lock screen's or an administrator's question, and it closes.
+#[must_use]
+pub const fn edit_goes(front: EditFront, looks: u32) -> EditGoes {
+    match front {
+        EditFront::Edited => EditGoes::Stays,
+        EditFront::Nothing if looks < EDIT_LOOKS => EditGoes::LooksAgain,
+        EditFront::Nothing | EditFront::Another => EditGoes::Closes,
+    }
+}
+
 /// What a panel that is drawn but still hidden waits for: the screen behind
 /// it is read while its page draws it in a guessed look, and it shows once
 /// both are done and the page has drawn it in the look that was read
@@ -898,5 +938,21 @@ mod tests {
             EARLY_CLICK_KEPT + Duration::from_millis(1),
             true
         ));
+    }
+
+    /// KD-628: the panel closed for "another app" while Windows only had
+    /// nothing in front for a moment.
+    #[test]
+    fn edit_dock_goes_for_another_window_and_not_for_none() {
+        for looks in [0, 1, EDIT_LOOKS - 1] {
+            assert_eq!(edit_goes(EditFront::Nothing, looks), EditGoes::LooksAgain);
+        }
+        // Back in the panel or the dock at the next look: nothing happened.
+        assert_eq!(edit_goes(EditFront::Edited, 1), EditGoes::Stays);
+        // Another window closes it at once, and also after a gap.
+        assert_eq!(edit_goes(EditFront::Another, 0), EditGoes::Closes);
+        assert_eq!(edit_goes(EditFront::Another, 3), EditGoes::Closes);
+        // The PC was locked: nothing comes.
+        assert_eq!(edit_goes(EditFront::Nothing, EDIT_LOOKS), EditGoes::Closes);
     }
 }
