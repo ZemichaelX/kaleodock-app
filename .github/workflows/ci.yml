@@ -14,9 +14,9 @@ on:
         type: string
         required: true
       scales:
-        description: "The display scales, one machine each, about 25 minutes"
+        description: "The display scales, one machine each, about 10 minutes"
         type: string
-        default: "[100, 125, 150]"
+        default: "[125, 150]"
       at_once:
         description: "Machines at the same time"
         type: string
