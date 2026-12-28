@@ -122,14 +122,39 @@
   width: 70%;
 }
 
-/* What comes after a wait comes in where it stands. */
-.note-list[data-waited] > :is(.note-groups, .note-empty, .note-access) {
+/* What comes after a wait comes in where it stands, over the quiet rows,
+   which stay until it is painted (useComing, KD-640). These rules are how it
+   ends; the animations hold the start until then, and change both in one
+   step: as much as one goes the other comes. The start is not at 0: what
+   can't be seen at all is painted only when it is wanted. */
+.note-list[data-coming] > :is(.note-groups, .note-empty, .note-access) {
+  z-index: 1;
+  will-change: opacity;
   animation: note-come var(--kd-dur-toast-out) var(--kd-ease-standard) both;
+}
+
+.note-list[data-coming] > .note-waiting {
+  position: absolute;
+  right: 16px;
+  left: 16px;
+  pointer-events: none;
+  opacity: 0;
+  animation: note-go var(--kd-dur-toast-out) var(--kd-ease-standard) both;
+}
+
+.note-list[data-coming="under"] > :is(.note-waiting, .note-groups, .note-empty, .note-access) {
+  animation-play-state: paused;
 }
 
 @keyframes note-come {
   from {
-    opacity: 0;
+    opacity: 0.01;
+  }
+}
+
+@keyframes note-go {
+  from {
+    opacity: 1;
   }
 }
 
@@ -505,7 +530,7 @@
     animation-timing-function: steps(6, end);
   }
 
-  .note-list[data-waited] > :is(.note-groups, .note-empty, .note-access) {
+  .note-list[data-coming="over"] > :is(.note-waiting, .note-groups, .note-empty, .note-access) {
     animation: none;
   }
 }
