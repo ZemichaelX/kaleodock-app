@@ -169,8 +169,8 @@ function Close-Apps {
 
 # One case: a new dock, its room, $Do, and the room after it, then Quit (or
 # with -Kill what End task does), after which the room is Windows' own again.
-# $Before runs right before the dock starts.
-function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [switch]$Kill) {
+# $Before runs right before the dock starts, $Soon a second after it.
+function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [scriptblock]$Soon, [switch]$Kill) {
     Write-Host "== $Name"
     $result = 'pass'; $why = ''
     $script:nothing = ''
@@ -180,12 +180,13 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [switc
         if ($Before) { & $Before }
         $script:run = Start-Dock $dock
         # The dock takes its room once the taskbar is hidden.
+        if ($Soon) { Start-Sleep -Seconds 1; & $Soon }
         $start = Watch-Room 6
         $dockRoom = Get-DockRoom
         $room = Get-Room
         Write-Host "  start: $($start -join ', '); the glass begins $dockRoom px from the screen's edge"
         $after = @()
-        if (-not $Before -and ($dockRoom -le 0 -or $room -lt $dockRoom - 1)) {
+        if (-not $Before -and -not $Soon -and ($dockRoom -le 0 -or $room -lt $dockRoom - 1)) {
             $result = 'NOT JUDGED'; $why = "the room was $room px before the change, the dock's is $dockRoom px"
         } else {
             $early = Open-Maximised
@@ -249,6 +250,35 @@ try {
     Write-Host "Screen $screen px high, dock size $($settings.dock.size), hide $($settings.dock.hide); before the dock's first start the room was $free px, after its Quit $(Get-Room) px"
     if ($settings.dock.hide -ne 'never') { Write-Host "::error::NOT JUDGED: the dock's hide is $($settings.dock.hide), not never"; exit 1 }
 
+    # As the parts of the design job whose pictures have the fault: a dock
+    # started again with no pause after the last one's end, on their screen
+    # size. The other cases wait 3 s and never had it (run 52212788283).
+    $sizeWas = Get-DisplayResolution
+    [void](Set-DisplayResolution 1920 1080)
+    $screen = [KaleoCi.Native]::GetSystemMetrics(1)
+    Start-Sleep -Seconds 2
+    Write-Host "Screen $screen px high from here"
+    $again = {
+        param([scriptblock]$Between, [switch]$Killed)
+        $earlier = Start-Dock $dock
+        Start-Sleep -Seconds 4
+        if ($Killed) { Stop-Process -Id $earlier.Process.Id -Force; Wait-Until -What 'the dock gone' -Condition { $earlier.Process.HasExited } | Out-Null }
+        else { Stop-Dock $dock $earlier.Process }
+        if ($Between) { & $Between }
+    }
+    $newDesk = { Set-LightApps $false; Send-SettingChange 'ImmersiveColorSet'; Set-ByOldCall $two }
+    Test-Room 'started again right after Quit' { } -Before { & $again }
+    Test-Room 'started again a second after Quit' { } -Before { & $again { Start-Sleep -Seconds 1 } }
+    Test-Room 'started again right after End task' { } -Before { & $again -Killed }
+    Test-Room 'Quit, a new look and picture, started again' { } -Before { & $again $newDesk }
+    Set-LightApps $true
+    Test-Room 'a new look and picture right before the start' { } -Before $newDesk
+    Set-LightApps $true
+    Test-Room 'a picture a second after the start' { } -Soon { Set-ByOldCall $two }
+    [void](Set-DisplayResolution $sizeWas.Width $sizeWas.Height)
+    $screen = [KaleoCi.Native]::GetSystemMetrics(1)
+    Start-Sleep -Seconds 2
+
     Test-Room 'nothing changes' { }
     Test-Room 'only the broadcast' { Send-SettingChange 'ImmersiveColorSet' }
     Test-Room 'light to dark apps' { Set-LightApps $false; Send-SettingChange 'ImmersiveColorSet' }
@@ -299,6 +329,6 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-if ($rows.Count -lt 11) { Write-Host "::error::only $($rows.Count) of 11 cases ran"; exit 1 }
+if ($rows.Count -lt 17) { Write-Host "::error::only $($rows.Count) of 17 cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
