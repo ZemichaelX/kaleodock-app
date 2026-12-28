@@ -5896,7 +5896,8 @@ function Get-GlassGrounds([string]$Style, [string]$Tone) {
     $over = switch ($Tone) { 'light' { 'dark-window', 'dark-wallpaper' } 'dark' { 'light-window', 'light-wallpaper' } default { 'light-window', 'dark-window' } }
     if ($Style -eq 'solid') { @($over)[0] } else { $over }
 }
-function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear') {
+# `$Kinds`: only these of them.
+function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'clear', [string]$Kinds = '') {
     $app = '^Notepad, ', '^File Explorer, ', '^Task Manager, '
     $press = { param($Tile, $Right) $at = Get-DockPoint $Tile; Send-Click $at[0] $at[1] $Right }
     $opens = @(
@@ -5925,6 +5926,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
         @{ Name = 'light-window'; Paper = 'dark'; Page = $Pages[0].Colour }
         @{ Name = 'dark-window'; Paper = 'light'; Page = $Pages[1].Colour }
     )
+    if ($Kinds) { $opens = @($opens | Where-Object Kind -in ($Kinds -split ',')) }
     $script:own.busy = Copy-Wallpaper 'chill' 'own-busy'
     $cells = 0
     $of = 0
@@ -5996,7 +5998,7 @@ function Test-PanelTexts([string]$Tones = 'auto,dark,light', [string]$Style = 'c
             Write-Host '::endgroup::'
         }
     }
-    if ($Style -ne 'clear') {
+    if ($Style -ne 'clear' -or $Kinds) {
         try { Switch-DeskIcons $true } catch { Write-Host "  the desktop's icons: $_" }
         Write-Host "PANEL TEXTS in ${Style}: $cells of $of cells were looked at."
         return
@@ -9038,6 +9040,8 @@ try {
             $script:paper = $one
             Test-Sides $one $Glass
         }
+        # Never read by itself before (KD Tester, 2026-12-28).
+        if ($Glass -eq 'prism') { Test-PanelTexts 'light,dark,auto' 'clear' 'dock-menu' }
     } elseif ($SideTexts) {
         foreach ($one in 'light', 'dark') {
             Set-StartSettings $one
