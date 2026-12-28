@@ -242,6 +242,12 @@ function Test-Room([string]$Name, [scriptblock]$Do, [scriptblock]$Before, [switc
 # The design job's own way, step by step: no pause between one dock's end and
 # the next one's start, its screen size, its test build, its backdrop for a
 # window. The room after every step; the first one without it is named.
+# The dock's depth by its own last word: UI Automation's rectangle of the glass
+# is wrong for seconds after a change of scale (run 52214821075).
+function Get-Reserved([int]$Since) {
+    $all = [regex]::Matches((Read-LogSince $Since), 'dock placed .*reserved=(\d+)')
+    if ($all.Count) { [int]$all[$all.Count - 1].Groups[1].Value } else { 0 }
+}
 function Test-Steps([string]$Name, [object[]]$Steps) {
     Write-Host "== $Name"
     $lost = @(); $why = ''; $offset = Get-LogLength
@@ -253,20 +259,23 @@ function Test-Steps([string]$Name, [object[]]$Steps) {
             $line = "  $(Get-Date -Format 'HH:mm:ss.fff') $($step.Name): $($seen -join ', ')"
             if ($step.Name -match 'window') {
                 $hwnd = if ($script:backdrop) { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop') } else { $script:apps[0].MainWindowHandle }
-                $line += "; the window ends at $((Get-FrameBounds $hwnd).Bottom), the dock's glass begins at $($screen - (Get-DockRoom))"
+                $line += "; the window ends at $((Get-FrameBounds $hwnd).Bottom), the dock begins at $($screen - (Get-Reserved $offset))"
             }
             Write-Host $line
             if ($script:holds) {
-                $need = Get-DockRoom
-                if ($need -le 0) { $script:nothing = "no glass found at '$($step.Name)'" }
+                $need = Get-Reserved $offset
+                if ($need -le 0) { $script:nothing = "the log has no place of the dock at '$($step.Name)'" }
                 elseif ((Get-Room) -lt $need - 1) { $lost += "$($step.Name) ($(Get-Room) of $need px)" }
             }
         }
         if ($lost.Count) {
             $why = "without the dock's room: $($lost -join '; ')"
             (Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'dock band|dock: |dock placed|registered|watchdog|taskbar|work area|quit requested|starting version' } | Select-Object -First 120 | ForEach-Object { Write-Host "    $($_.Trim())" }
-            Get-Back (Get-DockRoom)
+            Get-Back (Get-Reserved $offset)
         }
+        $asked = [regex]::Matches((Read-LogSince $offset), 'gave its room away; asked again').Count
+        $gone = [regex]::Matches((Read-LogSince $offset), "doesn't give its room back").Count
+        Write-Host "  the app asked for its room again $asked time(s), gave up $gone time(s)"
     } catch { $lost += 'error'; $why = "$_" }
     finally {
         if ($script:backdrop) { Stop-Process -Id $script:backdrop.Id -Force -ErrorAction SilentlyContinue }
@@ -298,12 +307,15 @@ function Test-DesignWay {
         @{ Name = 'a first dock'; Do = $start }, @{ Name = 'Quit, and at once a second dock'; Do = { & $quit; & $start } }, @{ Name = 'a window over it'; Do = $window })
     # What Test-PopupTone does, after a part that ended with a Quit.
     $env:KALEO_BLUR = 'off'
-    Test-Steps "the popup part's way" @(
-        @{ Name = 'a first dock'; Do = $start }
-        @{ Name = 'Quit, the scale to 125 and 100, and at once a second dock'; Do = { & $quit; Set-DisplayScale 125; Set-DisplayScale 100; & $start } }
-        @{ Name = 'another picture'; Do = { Set-ByOldCall $two } }
-        @{ Name = 'a window over it'; Do = $window }, @{ Name = 'closed'; Do = $close }
-        @{ Name = 'the first picture'; Do = { Set-ByOldCall $one } }, @{ Name = 'a second window'; Do = $window })
+    # It lost the room in one of a few tries (run 52214821075), so six times.
+    foreach ($n in 1..6) {
+        Test-Steps "the popup part's way, try $n" @(
+            @{ Name = 'a first dock'; Do = $start }
+            @{ Name = 'Quit, the scale to 125 and 100, and at once a second dock'; Do = { & $quit; Set-DisplayScale 125; Set-DisplayScale 100; & $start } }
+            @{ Name = 'another picture'; Do = { Set-ByOldCall $two } }
+            @{ Name = 'a window over it'; Do = $window }, @{ Name = 'closed'; Do = $close }
+            @{ Name = 'the first picture'; Do = { Set-ByOldCall $one } }, @{ Name = 'a second window'; Do = $window })
+    }
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     # What Test-BlackBlurSwitcher does.
     Test-Steps "the switcher part's way" @(
@@ -384,7 +396,7 @@ Write-Host $table
 $bad = @($rows | Where-Object Result -eq 'FAIL')
 $unjudged = @($rows | Where-Object Result -eq 'NOT JUDGED')
 Write-Host "Room after a wallpaper: $($rows.Count - $bad.Count - $unjudged.Count) passed, $($bad.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { " ($(($unjudged.Case) -join ', '))" })"
-$wanted = if ($DesignWay) { 5 } else { 11 }
+$wanted = if ($DesignWay) { 10 } else { 11 }
 if ($rows.Count -lt $wanted) { Write-Host "::error::only $($rows.Count) of $wanted cases ran"; exit 1 }
 if ($bad.Count -or $unjudged.Count) { exit 1 }
 exit 0
