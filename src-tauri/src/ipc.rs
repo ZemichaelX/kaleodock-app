@@ -2360,6 +2360,7 @@ pub struct WidgetView {
 
 /// How a widget is drawn where the wallpaper behind it calls for more than
 /// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+#[allow(clippy::struct_excessive_bools)] // Independent marks the page sets on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetLook {
