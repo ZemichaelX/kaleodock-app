@@ -42,7 +42,7 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 | **Island, hovered** | 5.1 | test Windows in Clear, Frost and Prism too, **gap** S | KD-590 and KD-591 over icons, named exceptions |
 | **Island, open** | 4.9 | test Windows in Clear, Frost and Prism too, **gap** S | |
 | **Widgets, wallpapers that are light, dark, or half and half** | 4.3 | test Windows | Seven words at 4.3 to 4.45, KD-582, named exceptions |
-| **Widgets, middle greys, and wallpapers with such parts** | 3.3 | **red** | KD-510. Kaleo's own and Windows' own wallpapers have such parts, so it holds the launch. The ink is in the test build; size L is measured on no build |
+| **Widgets, middle greys, and wallpapers with such parts** | 3.3 | **red** | KD-510. Kaleo's own and Windows' own wallpapers have such parts, so it holds the launch. **With the ink of the test build still red at 100 %** (161415970352, 22 widgets in M, L and S): 14 real words at 3.15 to 4.2 on Focus' and Chill's first pictures, all of them read to the eye. The 7 on Focus are in the darkest ink already. 125 and 150 % are running |
 | **Widgets over icons** | reads, on nearly solid panels | test Windows | KD-462: first thing of the first update |
 | **Menu of an app** | 4.6 | test Windows in Clear, Frost and Prism too, **gap** S | KD-601: one first menu on the owner's PC was sharp behind, eight pictures in the morning |
 | **Menu of the dock itself** | 5.1 | test Windows in Clear, Frost and Prism, **gap** in Solid | In lane 3's round |
@@ -78,7 +78,7 @@ Limits: 4.5 for text, 3 for signs, large text and switched-off buttons. **The fi
 
 ## What stands between this table and a launch
 
-1. **KD-510 and KD-463**, both mended in the test build only.
+1. **KD-463**, mended in the test build only. **KD-510**, better in the test build, not green: 14 words at 100 % need an exception or stay red.
 2. **Solid for all that opens** (S above); Frost and Prism are read and clean, Prism in Stream and Night still to come. A buyer who picks one of them sees it in the first ten minutes. Lane 3 is writing the round; it runs first on the morning build, as both builds draw these the same.
 3. The other four gaps: lane 3 runs them on the test build after its first wave; if that build falls, on the morning build.
 4. The core chat's word on KD-498 and KD-617.
