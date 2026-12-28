@@ -52,9 +52,9 @@ on:
         type: string
         default: ""
       installs_times:
-        description: "With installs: how many times"
+        description: "With installs, here: which parts of Edit dock's check: all, keeps, screen-reader, or keeps+screen-reader"
         type: string
-        default: "60"
+        default: "all"
       without_webview2:
         description: "Only this: try a finished run's installer on a PC without WebView2, offline and online. That run's id"
         type: string
@@ -2333,11 +2333,16 @@ jobs:
         shell: pwsh
         env:
           FROM_RUN: ${{ inputs.installs }}
+          PARTS: ${{ inputs.installs_times }}
         run: |
-          Write-Host "The installer of run $env:FROM_RUN"
+          Write-Host "The installer of run $env:FROM_RUN, parts: $env:PARTS"
+          $names = @{ 'keeps' = 'taken out of the dock keeps'; 'screen-reader' = 'Pressed by a screen reader' }
+          $only = if ($env:PARTS -in '', 'all') { '' } else {
+              ($env:PARTS -split '\+' | ForEach-Object { if (-not $names.ContainsKey($_)) { throw "no part '$_'" }; $names[$_] }) -join '|'
+          }
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           Write-Host "sha256 $((Get-FileHash $installer -Algorithm SHA256).Hash)"
-          ./scripts/ci/edit-dock.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-dock"
+          ./scripts/ci/edit-dock.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/edit-dock" -Only $only
       - uses: actions/upload-artifact@v4
         if: always()
         with:
