@@ -2489,6 +2489,16 @@ jobs:
           path: bench-build
           run-id: ${{ inputs.windows10 }}
           github-token: ${{ github.token }}
+      # KD-622: Windows 10's WebView2 may be older than the CSS the widgets
+      # use. Its version, as EdgeUpdate keeps it; prints only, never fails.
+      - name: WebView2's version on this machine
+        shell: pwsh
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          foreach ($key in @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id")) {
+            $pv = (Get-ItemProperty -Path $key -Name pv -ErrorAction SilentlyContinue).pv
+            Write-Host "WebView2 at ${key}: $(if ($pv) { $pv } else { 'none' })"
+          }
       - name: The part, by the scripts of a landing's job
         shell: pwsh
         run: |
