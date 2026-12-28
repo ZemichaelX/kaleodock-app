@@ -312,6 +312,40 @@ function Start-TileDock {
     return $run
 }
 
+# The window in front: its class and the process it is of.
+function Get-Front {
+    $hwnd = [KaleoCi.Native]::GetForegroundWindow()
+    if ($hwnd -eq [IntPtr]::Zero) { return [pscustomobject]@{ Class = 'no window'; Process = '' } }
+    $class = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Layers]::GetClassNameW($hwnd, $class, 128)
+    [uint32]$id = 0
+    [void][KaleoCi.Layers]::GetWindowThreadProcessId($hwnd, [ref]$id)
+    $name = if ($id -ne 0) { (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
+    return [pscustomobject]@{ Class = "$class"; Process = "$name" }
+}
+function Test-StartInFront { 'StartMenuExperienceHost', 'SearchHost', 'SearchApp' -contains (Get-Front).Process }
+
+# What each keyboard case begins with, before its dock is up. In run
+# 52181846179 all four judged nothing, the keyboard was in a 'Search box'
+# after Win+T, and nothing closed it between the cases (KD-620). Start or
+# search in front is closed with Esc, and said; so an open one costs one
+# case at most, and the case it is found in tells which one left it.
+function Clear-Front {
+    $front = Get-Front
+    if (-not (Test-StartInFront)) {
+        Write-Host "  in front as the case begins: $($front.Class) ($($front.Process))"
+        return
+    }
+    Write-Host "  Start or search was open as the case began: $($front.Class) ($($front.Process)); Esc is pressed"
+    [KaleoCi.TileInput]::Key(0x1B)
+    try {
+        Wait-Until -TimeoutMs 3000 -What 'Start closed' -Condition { -not (Test-StartInFront) } | Out-Null
+    } catch {
+        $front = Get-Front
+        Write-Host "  it stayed open after Esc: $($front.Class) ($($front.Process))"
+    }
+}
+
 # The keyboard on the tile, as a person gets it there: Win+T gives the dock
 # the keyboard (its page, not only its window), and from there the tile is
 # a Tab stop like every other. The check moves on to it in one step. False
@@ -319,6 +353,8 @@ function Start-TileDock {
 function Set-KeyboardOnTile {
     $focused = { try { [Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
     $way = [System.Collections.Generic.List[string]]::new()
+    $before = Get-Front
+    $since = Get-LogLength
     [KaleoCi.TileInput]::Keys(@(0x5B, 0x54)) # Win+T
     try {
         Wait-Until -TimeoutMs 5000 -What 'the dock with the keyboard after Win+T' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
@@ -338,6 +374,14 @@ function Set-KeyboardOnTile {
         }
         if ((& $focused) -notlike "$TileName*") { throw 'Tab never reached the tile' }
     } catch {
+        # Who had the keyboard before the press and who has it now, and
+        # whether the dock heard the press: Start that was open already is
+        # the machine's, one that Win+T opened would be the dock's.
+        $after = Get-Front
+        Write-Host "  in front before Win+T: $($before.Class) ($($before.Process)); now: $($after.Class) ($($after.Process))"
+        $heard = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'shortcuts: |WARN|ERROR' })
+        if ($heard.Count -eq 0) { Write-Host '  the dock logged no shortcut since the press' }
+        $heard | Select-Object -Last 8 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
         Skip-Case "the check could not put the keyboard on the tile ($($_.Exception.Message); focus is on '$(& $focused)'; the way: $(($way | Select-Object -Last 12) -join ' > '))"
         return $false
     }
@@ -470,6 +514,7 @@ Record 'A tap on the tile brings the taskbar up' {
 }
 
 Record 'Enter on the tile brings the taskbar up and hands it the keyboard' {
+    Clear-Front
     $at = Get-LogLength
     $run = Start-TileDock
     try {
@@ -506,6 +551,7 @@ Record 'Enter on the tile brings the taskbar up and hands it the keyboard' {
 }
 
 Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard where it was' {
+    Clear-Front
     $at = Get-LogLength
     $run = Start-TileDock
     $quit = $false
@@ -539,6 +585,7 @@ Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard
 # The keyboard's hold goes when the keyboard leaves the taskbar, whatever
 # the mouse does.
 Record 'Enter with the mouse resting on the tile: the taskbar goes once the keyboard has left it' {
+    Clear-Front
     $at = Get-LogLength
     $run = Start-TileDock
     try {
@@ -577,6 +624,7 @@ Record 'Enter with the mouse resting on the tile: the taskbar goes once the keyb
 # menu first, as everywhere in Windows; only the next Esc leaves the
 # taskbar.
 Record 'Esc with a menu of the taskbar open closes the menu first, the next Esc leaves the taskbar' {
+    Clear-Front
     $at = Get-LogLength
     $run = Start-TileDock
     try {
