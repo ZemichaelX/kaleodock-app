@@ -3445,3 +3445,5 @@ The pictures of the job "The widgets stay on the desktop" show Solid, as the run
 **04:17: the test build's taskbar safety on Windows 10's kind of shell is green, 38 of 38** (161416766806, installer 18010746129), no stall, the one crash is the test's own. With first-start and smoke that is round 52198882908 complete. The morning build has the same three.
 
 **KD-481 is closed:** on test Windows, morning code (161419351707), the song given 2 s after its word is right on all three surfaces, so is the replaced session, and a player closed and opened again in 18 of 18. Lane 5 mends the check's own count once the sale runs are over.
+
+**04:17: page process recycle on lock, morning code, green** (161421270361): 10 in a row, the dock drawn in every picture after the unlock, menu, settings and app order as before, no stall. The Windows 10 waves of the morning build go on f2ef664d: f1cb1d90 and one step that prints WebView2's version (KD-622), read by me, nothing else touched.
