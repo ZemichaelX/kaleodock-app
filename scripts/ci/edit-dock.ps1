@@ -1087,6 +1087,68 @@ try {
     if ($judged -lt 10) { Write-NotJudged "the last widget: only $judged rounds" }
     } catch { Stop-Part $_ }
 
+    # What a program that reads the screen does with a panel: it presses or
+    # focuses something by UI Automation, and the page's own window comes to
+    # the front for 2 to 5 ms (run 52210602359). Edit dock took that for
+    # another app whenever it looked just then, about one press in eight, so
+    # it takes forty.
+    try {
+    Start-Part 'Pressed by a screen reader, forty times (KD-628)'
+    $within = ", in '$([regex]::Escape($Title))'"
+    Open-Edit 'for a screen reader'
+    [void]$script:front.Cut()
+    $gone = @(); $met = 0
+    foreach ($press in 1..40) {
+        if (-not (Test-PanelOpen)) { Open-Edit "again after press $($press - 1)"; [void]$script:front.Cut() }
+        $since = Get-LogLength
+        $shelf = Wait-Part $Title $Kinds::RadioButton "^$(if ($press % 2) { 'Widgets' } else { 'Apps' })$"
+        $shelf.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 400
+        $changes = @($script:front.Cut())
+        if (@($changes | Where-Object { $_ -match $within }).Count) { $met++ }
+        if (-not (Test-PanelOpen)) {
+            $gone += $press
+            $changes | Select-Object -Last 6 | ForEach-Object { Write-Host "  front | $_" }
+            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+    }
+    Write-Host "SCREEN READER 40 presses, the page's own window came to the front in $met, the panel went in $($gone.Count)"
+    if ($met -lt 25) { Write-NotJudged "pressed by a screen reader: the page's own window came to the front in $met of 40 presses" }
+    Assert ($gone.Count -eq 0) "the panel stays when a screen reader presses something in it (gone after press $($gone -join ', '))"
+    Close-Edit
+    # The same in Control Center, which closes as it loses the keyboard. Only
+    # focused: a press there would change a setting of Windows'.
+    $control = 'Kaleo Dock Control Center'
+    $open = { [KaleoCi.Film]::Of($control).Seen }
+    $gone = @(); $met = 0; $tries = 0
+    foreach ($round in 1..10) {
+        if (-not (& $open)) {
+            $tile = Wait-Part $DockTitle $Kinds::Button '^(Ethernet|Wi-Fi|Internet)'
+            Click-At (Get-Centre $tile)
+            Wait-Until -TimeoutMs 4000 -What 'Control Center' -Condition $open | Out-Null
+            Start-Sleep -Milliseconds 800
+        }
+        $buttons = @(Get-Parts $control $Kinds::Button | Where-Object { $_.Current.IsKeyboardFocusable })
+        if (-not $buttons.Count) { continue }
+        [void]$script:front.Cut()
+        $since = Get-LogLength
+        $tries++
+        $buttons[$round % $buttons.Count].SetFocus()
+        Start-Sleep -Milliseconds 700
+        $changes = @($script:front.Cut())
+        if (@($changes | Where-Object { $_ -match ", in '$([regex]::Escape($control))'" }).Count) { $met++ }
+        if (-not (& $open)) {
+            $gone += $round
+            $changes | Select-Object -Last 6 | ForEach-Object { Write-Host "  front | $_" }
+            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+    }
+    Write-Host "SCREEN READER Control Center: $tries times focused, the page's own window came to the front in $met, the panel went in $($gone.Count)"
+    if ($tries -lt 10) { Write-NotJudged "Control Center focused by a screen reader: only $tries of 10 rounds" }
+    Assert ($gone.Count -eq 0) "Control Center stays when a screen reader focuses something in it (gone in round $($gone -join ', '))"
+    if (& $open) { Send-Keys $Esc; Start-Sleep -Milliseconds 400 }
+    } catch { Stop-Part $_ }
+
     # The other way out: the menu of a tile that is only in the dock.
     try {
     Start-Part 'Unpin from dock'
