@@ -146,15 +146,17 @@ describe("the mouse on the switcher", () => {
     return found;
   };
 
-  it("says which window the pointer is on until that one is chosen by it", () => {
+  // KD-650: a nudge of the mouse while Alt was held took the choice from the keys.
+  it("leaves the choice with the keys: once it has moved every card can show its close button, none is chosen", () => {
     const { onPoint } = pointer({ selected: 1, pointed: true });
-    fireEvent.pointerMove(card(1));
-    expect(onPoint).not.toHaveBeenCalled();
     fireEvent.pointerMove(card(2));
-    expect(onPoint).toHaveBeenLastCalledWith("3", false);
+    expect(onPoint).not.toHaveBeenCalled();
+    expect(card(2).dataset.pointed).toBe("");
+    expect(card(2).getAttribute("aria-selected")).toBe("false");
+    expect(card(1).getAttribute("aria-selected")).toBe("true");
   });
 
-  it("says so of the window the keys chose, too: only then has it a close button", () => {
+  it("says that it moves on a card: only then has one a close button", () => {
     const { onPoint } = pointer({ selected: 1 });
     expect(card(1).dataset.pointed).toBeUndefined();
     fireEvent.pointerMove(card(1));

@@ -1214,7 +1214,14 @@ function Get-InSwitcher([string]$Name, [string]$Type = 'ListItem') {
     if ($null -eq $found) { return $null }
     $r = $found.Current.BoundingRectangle
     if ($r.IsEmpty -or $r.Width -lt 1) { return $null }
-    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2); Right = [int]($r.X + $r.Width); Top = [int]$r.Y }
+}
+
+# Where a card's close button is, by its card: 20 px in the title's line, 8
+# from the edges. UI Automation doesn't list it, as a card's children count
+# for nothing there (KD-495), so it can't be asked for by name.
+function Get-CloseOn($Card) {
+    return [pscustomobject]@{ X = $Card.Right - 18; Y = $Card.Top + 18 }
 }
 
 function Wait-InSwitcher([string]$Name, [string]$Type = 'ListItem') {
@@ -1253,16 +1260,24 @@ $scenarios['alt-tab-mouse'] = @{
         } finally { Press-Key 0x1B; Key-Up 0x12 }
         Wait-Stable { -not (Test-SwitcherShown) } 'Esc closes the switcher' 2000 100
 
-        # At rest under the card it chooses nothing; moved, it does.
+        # At rest or moved it chooses nothing (KD-650).
         Move-Pointer $onB.X $onB.Y
         $since = Get-LogLength
         try {
             Open-Switcher $since
             Start-Sleep -Milliseconds 300
             Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a pointer at rest chose a card: $(Get-SwitcherChoice)"
-            Expect ($null -eq (Get-InSwitcher 'Close ProbeB 1' 'Button')) 'a pointer at rest has a close button'
             Send-PointerTo ($onB.X + 12) ($onB.Y + 9)
-            Wait-Until -TimeoutMs 2000 -What 'the moved pointer choosing ProbeB' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
+            Start-Sleep -Milliseconds 400
+            Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a moved pointer chose a card: $(Get-SwitcherChoice)"
+        } finally { Key-Up 0x12 }
+        Wait-Stable { (Test-InFront $a) -and -not (Test-SwitcherShown) } 'Alt let go with the moved pointer on ProbeB goes to ProbeA, the choice of the keys' 3000 300
+        Move-Pointer 0 0
+        Set-Front $a
+        Set-Front $b
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
 
             # A click, Alt still held.
             Click-At (Wait-InSwitcher 'ProbeA 1')
@@ -1280,7 +1295,9 @@ $scenarios['alt-tab-mouse'] = @{
             Open-Switcher $since
             $onA = Wait-InSwitcher 'ProbeA 1'
             Move-Pointer $onA.X $onA.Y
-            Click-At (Wait-InSwitcher 'Close ProbeA 1' 'Button')
+            Send-PointerTo ($onA.X + 12) ($onA.Y + 9)
+            Start-Sleep -Milliseconds 300
+            Click-At (Get-CloseOn $onA)
             Wait-Stable { -not [KaleoCi.Matrix]::IsWindow($a) } 'the close button closes ProbeA' 3000 100
             Wait-Until -TimeoutMs 2000 -What "ProbeA's card gone" -Condition { $null -eq (Get-InSwitcher 'ProbeA 1') } | Out-Null
             Expect (Test-SwitcherShown) 'the switcher closed with the window'

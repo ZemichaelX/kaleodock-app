@@ -38,7 +38,7 @@ export interface SwitcherProps {
   count: number;
   /** Where the selection is among them. */
   selected: number;
-  /** The pointer chose it: its card has the close button. */
+  /** The pointer has moved: the card under it has the close button. It chooses only by a press. */
   pointed?: boolean;
   /** What was typed while Alt is held; empty when not filtering. */
   filter: string;
@@ -49,7 +49,7 @@ export interface SwitcherProps {
   /** The pictures' height: one that is lower stands in the middle of it. */
   picture: number;
   look: GlassLook;
-  /** The pointer moved on a window that it hasn't chosen yet, or pressed it (`down`). */
+  /** The pointer moves on a window and isn't known to yet, or pressed it (`down`). */
   onPoint?: (id: string, down: boolean) => void;
   /** A window was pressed: it comes forward. */
   onChoose?: (id: string) => void;
@@ -125,13 +125,13 @@ export function Switcher({
                     id={optionId(at)}
                     className="switcher-card"
                     role="option"
-                    data-pointed={chosen && pointed ? "" : undefined}
+                    data-pointed={pointed ? "" : undefined}
                     aria-selected={chosen}
                     aria-posinset={at + 1}
                     aria-setsize={count}
                     aria-label={window.title === window.app ? window.title : `${window.title}, ${window.app}`}
                     onPointerMove={() => {
-                      if (!(chosen && pointed)) onPoint?.(window.id, false);
+                      if (!pointed) onPoint?.(window.id, false);
                     }}
                     onPointerDown={(event) => {
                       if (event.button === 0) onPoint?.(window.id, true);
