@@ -372,7 +372,8 @@ mod dock {
         }
 
         fn wanted(&self) -> bool {
-            crate::widgets::has(WidgetKind::NetlifyDeploys)
+            APP.get()
+                .is_none_or(|app| parts::any_out(app, &[WidgetKind::NetlifyDeploys]))
         }
 
         fn spawn(&self, work: Box<dyn FnOnce() + Send>) {

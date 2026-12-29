@@ -2,12 +2,14 @@
 //! Manager, the clock, the browser and a thread.
 
 use std::hash::{BuildHasher as _, Hasher as _, RandomState};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use kaleo_core::online::account::Clock;
+use kaleo_core::widgets::WidgetKind;
 use kaleo_core::win::apps::shell;
-use tracing::warn;
+use tauri::AppHandle;
+use tracing::{info, warn};
 use windows::Foundation::Uri;
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Com::{
@@ -16,6 +18,26 @@ use windows::Win32::System::Com::{
 use windows::core::HSTRING;
 
 pub use kaleo_core::online::USER_AGENT;
+
+/// How long a sign-in waits for the UI thread to say which widgets are out.
+const UI_WITHIN: Duration = Duration::from_secs(2);
+
+/// Whether a widget of one of `kinds` can still be seen, for a sign-in that
+/// waits for the user in the browser, on a thread of its own. Only the UI
+/// thread knows the widgets: asked from any other, `widgets::has` says no to
+/// everything, and each sign-in ended 5 s after its code was shown (KD-655).
+/// A UI thread that is busy for a moment ends none.
+pub fn any_out(app: &AppHandle, kinds: &'static [WidgetKind]) -> bool {
+    let (tell, told) = mpsc::sync_channel(1);
+    let asked = app.run_on_main_thread(move || {
+        let _ = tell.send(kinds.iter().any(|&kind| crate::widgets::has(kind)));
+    });
+    let out = asked.is_ok() && told.recv_timeout(UI_WITHIN).unwrap_or(true);
+    if !out {
+        info!("online: a sign-in stops, its last widget is gone");
+    }
+    out
+}
 
 pub struct Now;
 

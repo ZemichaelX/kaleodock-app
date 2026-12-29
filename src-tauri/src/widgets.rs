@@ -341,7 +341,8 @@ pub fn desk_changed() {
     publish();
 }
 
-/// Whether a widget of `kind` can be seen, on the desktop or in the dock.
+/// Whether a widget of `kind` can be seen, on the desktop or in the dock. On
+/// the UI thread only: any other hears no (`online::parts::any_out` asks).
 pub fn has(kind: WidgetKind) -> bool {
     with(|state| state.layout.has(kind)).unwrap_or(false)
 }
