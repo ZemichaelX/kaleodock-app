@@ -491,8 +491,8 @@ mod tests {
             (r#"{"id":"t","authorized":null}"#, None),
             (r#"{"id":"t"}"#, None),
         ] {
-            let ticket: Ticket = serde_json::from_str(body).unwrap_or_else(|_| panic!("{body}"));
-            assert_eq!(ticket.authorized, yes, "{body}");
+            let read = serde_json::from_str::<Ticket>(body).map(|ticket| ticket.authorized);
+            assert_eq!(read.ok(), Some(yes), "{body}");
         }
     }
 
