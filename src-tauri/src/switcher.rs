@@ -66,8 +66,8 @@ const REVEAL_TIMER: usize = 0x4B44_5357;
 /// switcher standing.
 const LET_GO_TIMER: usize = 0x4B44_534C;
 const LOOK_AT_ALT: Duration = Duration::from_millis(500);
-/// How far, in DIP, the pointer goes from where it rested before it chooses:
-/// a nudge of the desk moves it by less.
+/// How far, in DIP, the pointer goes from where it rested before it counts
+/// as moved: a nudge of the desk moves it by less.
 const SLOP: f64 = 4.0;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -147,8 +147,10 @@ struct Open {
     rows: Rows,
     first: usize,
     width: f64,
-    /// Where the pointer rested, and whether it has moved from there and so
-    /// made the choice. A key takes the choice back.
+    /// Where the pointer rested, and whether it has moved from there: then
+    /// the card under it has its close button. It chooses only by a press, as
+    /// in Windows' own: a nudge of the mouse while Alt was held sent the user
+    /// to another window (KD-650).
     rested: (i32, i32),
     pointed: bool,
     /// When Tab went down, by the hook: what is slow counts from there, as
@@ -635,12 +637,16 @@ impl Switcher {
             let slop = to_px(SLOP, scale);
             (now.0 - from.0).abs().max((now.1 - from.1).abs()) >= slop
         };
+        if !moved {
+            return;
+        }
         let was = (open.list.selected_at(), open.pointed);
-        if moved && open.list.point(id) {
-            open.pointed = true;
-            if (open.list.selected_at(), true) != was {
-                self.publish();
-            }
+        if down && !open.list.point(id) {
+            return;
+        }
+        open.pointed = true;
+        if (open.list.selected_at(), true) != was {
+            self.publish();
         }
     }
 

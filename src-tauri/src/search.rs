@@ -28,7 +28,7 @@ use kaleo_core::appbar::to_px;
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::calc::{self, Marks};
 use kaleo_core::edit::Listed;
-use kaleo_core::search::{Named, ask_ahead, best, fold, in_parts, rank};
+use kaleo_core::search::{Named, ask_ahead, best, fold, in_parts, program_name, rank};
 use kaleo_core::taskband::is_packaged_aumid;
 use kaleo_core::win::apps::{ClickInput, PutIn, shell};
 use kaleo_core::win::monitor::primary_monitor;
@@ -91,6 +91,7 @@ struct Candidate {
     id: String,
     name: String,
     folded: String,
+    program: Option<String>,
     icon: String,
     pinned: bool,
     windows: Vec<crate::ipc::DockWindowInfo>,
@@ -101,6 +102,10 @@ struct Candidate {
 impl Named for Candidate {
     fn folded(&self) -> &str {
         &self.folded
+    }
+
+    fn program(&self) -> Option<&str> {
+        self.program.as_deref()
     }
 }
 
@@ -420,6 +425,7 @@ fn candidates(index: Option<&Index>, dock: &[DockAppInfo]) -> Vec<Candidate> {
             id: format!("{DOCK_ID}{}", app.key),
             name: app.name.clone(),
             folded: fold(&app.name),
+            program: program_of(exe.as_ref(), &app.key),
             icon: app.key.clone(),
             pinned: app.pinned,
             windows: app.windows.clone(),
@@ -441,6 +447,7 @@ fn candidates(index: Option<&Index>, dock: &[DockAppInfo]) -> Vec<Candidate> {
                 id,
                 name: entry.name.clone(),
                 folded: entry.folded.clone(),
+                program: program_of(entry.exe.as_ref(), &entry.app_id),
                 pinned: false,
                 windows: Vec::new(),
                 packaged: is_packaged_aumid(&entry.app_id),
@@ -449,6 +456,13 @@ fn candidates(index: Option<&Index>, dock: &[DockAppInfo]) -> Vec<Candidate> {
         }
     }
     all
+}
+
+/// The program's own name: by its file, or by the Start menu's id, which for
+/// Windows' own tools ends in it.
+fn program_of(exe: Option<&PathBuf>, id: &str) -> Option<String> {
+    exe.and_then(|exe| program_name(&exe.to_string_lossy()))
+        .or_else(|| program_name(id))
 }
 
 fn shown(candidate: &Candidate) -> SearchApp {

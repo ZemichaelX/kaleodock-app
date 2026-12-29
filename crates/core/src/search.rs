@@ -6,10 +6,11 @@
 //!
 //! 1. the whole name ([`Rank::Exact`]);
 //! 2. the name starts with it ([`Rank::Prefix`]);
-//! 3. a word of the name starts with it (`code` in "Visual Studio Code");
-//! 4. each word of the query starts a word of the name (`vis co`);
-//! 5. its words' first letters start with it (`vsc`);
-//! 6. it is anywhere in the name (`tudi`).
+//! 3. it is the whole name of the program (`cmd` for "Command Prompt");
+//! 4. a word of the name starts with it (`code` in "Visual Studio Code");
+//! 5. each word of the query starts a word of the name (`vis co`);
+//! 6. its words' first letters start with it (`vsc`);
+//! 7. it is anywhere in the name (`tudi`).
 //!
 //! Ties go to the shorter name, then to the name in alphabetical order.
 
@@ -23,6 +24,7 @@ use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed}
 pub enum Rank {
     Exact,
     Prefix,
+    Program,
     WordPrefix,
     AllWords,
     Initials,
@@ -152,6 +154,30 @@ pub fn rank(name: &str, query: &str) -> Option<Rank> {
 pub trait Named {
     /// The folded name ([`fold`]).
     fn folded(&self) -> &str;
+
+    /// The program's own name, folded ([`program_name`]): what people type
+    /// for Windows' tools (`cmd`, `regedit`). Only the whole of it counts:
+    /// every web app a browser installs shares one that starts like the
+    /// browser's.
+    fn program(&self) -> Option<&str> {
+        None
+    }
+}
+
+/// `C:\Windows\System32\cmd.exe`, or a Start menu id that ends like that:
+/// "cmd", folded. `None` for anything else.
+#[must_use]
+pub fn program_name(path: &str) -> Option<String> {
+    let file = fold(path.rsplit(['\\', '/']).next()?);
+    let name = file.strip_suffix(".exe")?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// How `item` matches `query` (folded): by its name, or by its program's.
+fn rank_of<T: Named>(item: &T, query: &str) -> Option<Rank> {
+    let by_name = rank(item.folded(), query);
+    let by_program = (item.program() == Some(query.trim())).then_some(Rank::Program);
+    by_name.into_iter().chain(by_program).min()
 }
 
 /// The indexes of `items` that match `query` (not folded yet), best first,
@@ -161,7 +187,7 @@ pub fn best<T: Named>(items: &[T], query: &str, limit: usize) -> Vec<usize> {
     let mut found: Vec<(Rank, usize)> = items
         .iter()
         .enumerate()
-        .filter_map(|(at, item)| rank(item.folded(), &query).map(|rank| (rank, at)))
+        .filter_map(|(at, item)| rank_of(item, &query).map(|rank| (rank, at)))
         .collect();
     found.sort_by(|(rank_a, a), (rank_b, b)| {
         rank_a
@@ -403,6 +429,64 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let items = apps(&names);
         assert_eq!(best(&items, "app", 8).len(), 8);
+    }
+
+    struct Tool(String, Option<String>);
+
+    impl Named for Tool {
+        fn folded(&self) -> &str {
+            &self.0
+        }
+        fn program(&self) -> Option<&str> {
+            self.1.as_deref()
+        }
+    }
+
+    /// KD-649: "cmd" found only "Git CMD", as Command Prompt's name hasn't it.
+    #[test]
+    fn a_program_is_found_by_its_own_name() {
+        let system = r"C:\Windows\System32";
+        let tools = [
+            ("Git CMD", r"C:\Program Files\Git\git-cmd.exe".to_owned()),
+            ("Node.js command prompt", format!(r"{system}\cmd.exe")),
+            ("Command Prompt", format!(r"{system}\CMD.EXE")),
+            ("Registry Editor", r"C:\Windows\regedit.exe".to_owned()),
+            ("Google Chrome", r"C:\Chrome\chrome.exe".to_owned()),
+            ("TradingView", r"C:\Chrome\chrome_proxy.exe".to_owned()),
+        ];
+        let items = tools
+            .iter()
+            .map(|(name, exe)| Tool(fold(name), program_name(exe)))
+            .collect::<Vec<_>>();
+        let found = |query: &str| -> Vec<&str> {
+            let at = best(&items, query, 10);
+            at.into_iter().map(|at| tools[at].0).collect()
+        };
+        assert_eq!(
+            found("cmd"),
+            ["Command Prompt", "Node.js command prompt", "Git CMD"]
+        );
+        assert_eq!(found(" CMD "), found("cmd"));
+        assert_eq!(found("regedit"), ["Registry Editor"]);
+        assert_eq!(found("chrome"), ["Google Chrome"]);
+        assert_eq!(found("chrome_proxy"), ["TradingView"]);
+        assert!(found("regedi").is_empty());
+    }
+
+    #[test]
+    fn a_program_name_is_the_file_without_its_ending() {
+        let id = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe";
+        assert_eq!(program_name(id).as_deref(), Some("cmd"));
+        assert_eq!(program_name("cmd.exe").as_deref(), Some("cmd"));
+        for none in [
+            "",
+            ".exe",
+            r"C:\Tools\",
+            "Microsoft.Paint_8wekyb!App",
+            r"C:\a\b.lnk",
+        ] {
+            assert_eq!(program_name(none), None, "{none}");
+        }
     }
 
     #[test]
