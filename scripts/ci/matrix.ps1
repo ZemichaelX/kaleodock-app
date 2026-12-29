@@ -1253,7 +1253,8 @@ $scenarios['alt-tab-mouse'] = @{
         } finally { Press-Key 0x1B; Key-Up 0x12 }
         Wait-Stable { -not (Test-SwitcherShown) } 'Esc closes the switcher' 2000 100
 
-        # At rest under the card it chooses nothing; moved, it does.
+        # At rest or moved it chooses nothing (KD-650); moved, the card under
+        # it has its close button.
         Move-Pointer $onB.X $onB.Y
         $since = Get-LogLength
         try {
@@ -1262,7 +1263,8 @@ $scenarios['alt-tab-mouse'] = @{
             Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a pointer at rest chose a card: $(Get-SwitcherChoice)"
             Expect ($null -eq (Get-InSwitcher 'Close ProbeB 1' 'Button')) 'a pointer at rest has a close button'
             Send-PointerTo ($onB.X + 12) ($onB.Y + 9)
-            Wait-Until -TimeoutMs 2000 -What 'the moved pointer choosing ProbeB' -Condition { "$(Get-SwitcherChoice)" -match '^ProbeB 1\b' } | Out-Null
+            Wait-InSwitcher 'Close ProbeB 1' 'Button' | Out-Null
+            Expect ("$(Get-SwitcherChoice)" -match '^ProbeA 1\b') "a moved pointer chose a card: $(Get-SwitcherChoice)"
 
             # A click, Alt still held.
             Click-At (Wait-InSwitcher 'ProbeA 1')

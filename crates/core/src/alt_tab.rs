@@ -598,7 +598,7 @@ impl SwitchList {
         };
     }
 
-    /// The pointer is on window `id`: it is chosen. `false`: it is not shown
+    /// The pointer pressed window `id`: it is chosen. `false`: it is not shown
     /// (any more).
     pub fn point(&mut self, id: &str) -> bool {
         let Some(at) = self.shown().iter().position(|window| window.id == id) else {
