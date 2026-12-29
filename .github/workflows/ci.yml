@@ -2334,7 +2334,7 @@ jobs:
         run: |
           Write-Host "The installer of run $env:FROM_RUN"
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installs.ps1 -Installer $installer -Times ([int]$env:TIMES)
+          ./scripts/ci/matrix.ps1 -Installer $installer -Only alt-tab-mouse,alt-tab-on,alt-tab-minimised,alt-tab-always-on-top -Runs ([int]$env:TIMES)
       - name: Logs
         if: failure()
         shell: pwsh
