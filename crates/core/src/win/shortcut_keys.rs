@@ -411,9 +411,10 @@ fn windows_switcher() {
 /// Asks this thread's own loop for a reinstall.
 fn rearm_here(why: Rearm) {
     FRONT_SINCE.set(Some(Instant::now()));
-    // SAFETY: this thread's own queue.
-    let posted =
-        unsafe { PostThreadMessageW(GetCurrentThreadId(), REARM, WPARAM(why.code()), LPARAM(0)) };
+    // SAFETY: plain call.
+    let thread = unsafe { GetCurrentThreadId() };
+    // SAFETY: posting to this thread's own queue.
+    let posted = unsafe { PostThreadMessageW(thread, REARM, WPARAM(why.code()), LPARAM(0)) };
     if let Err(err) = posted {
         warn!(%err, why = why.as_str(), "shortcuts: the hook was not put back in front");
     }
