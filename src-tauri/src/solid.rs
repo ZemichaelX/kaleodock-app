@@ -29,6 +29,8 @@ use kaleo_core::win::theme;
 use tauri::AppHandle;
 use tracing::{info, warn};
 
+use crate::ipc::GlassLook;
+
 /// What the pages were last told.
 static SOLID: AtomicBool = AtomicBool::new(false);
 /// No graphics adapter here draws the blur: solid whatever the setting.
@@ -145,16 +147,27 @@ pub fn settings_changed(app: &AppHandle) {
     crate::ipc::solid_changed(app, now());
     crate::desktop_names::ask(app);
     crate::popups::effects_changed();
+    // What is open turns solid in place and takes the dock's tone, as
+    // anything opened from now on does (`tone::look_behind`).
+    let look = crate::tone::OpensFrom::Dock.bare();
+    let switcher = crate::switcher::FROM.bare();
     if solid {
-        // What is open turns solid in place and takes the dock's tone, as
-        // anything opened from now on does (`tone::look_behind`). Back on,
-        // it keeps that look until it closes: read again, the screen
-        // behind it would be itself.
-        let look = crate::tone::OpensFrom::Dock.bare();
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
-        crate::switcher::retone(crate::switcher::FROM.bare());
+        crate::switcher::retone(switcher);
+    } else {
+        // Back to glass it stays solid until it closes, by its guard: its
+        // look was picked for a solid surface, so over a dark window a Light
+        // card would be dark text on dark glass (KD-660), and read again,
+        // the screen behind it would be itself. A panel too: Control
+        // Center's own Battery saver tile gets here.
+        let whole = |look: GlassLook| GlassLook { guard: 100, ..look };
+        crate::menu::retone(whole(look));
+        crate::panel::retone(whole(look));
+        crate::preview::retone(whole(look));
+        crate::flyout::retone(whole(look));
+        crate::switcher::retone(whole(switcher));
     }
 }
 

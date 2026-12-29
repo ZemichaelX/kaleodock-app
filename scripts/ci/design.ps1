@@ -2115,13 +2115,21 @@ function Test-EnergySaver {
         [void](Open-ContextMenu $mail.X $mail.Y)
         Start-Sleep -Milliseconds 300
         Assert-Solid 'menu' $dockTone 'opened while energy saver is on'
-        Send-Keys ([byte[]](0x1B))
-        Move-Pointer 0 0
-        Start-Sleep -Milliseconds 400
 
+        # Off with that menu open: its look was picked for a solid surface, so
+        # it stays one until it closes (KD-660), in glass/guard's full colour.
         $since = Get-LogLength
         Send-SaverCue 'KaleoBench.Saver.Off'
         Wait-Until -TimeoutMs 5000 -What 'energy saver off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on, surfaces glass' } | Out-Null
+        Start-Sleep -Milliseconds 400
+        Assert ([KaleoCi.Native]::IsWindowVisible((Get-MenuWindow))) "$script:prefix the menu stays open as energy saver goes off"
+        $p = Get-FillPoint 'menu'
+        $kept = Get-ScreenColour $p.X $p.Y
+        $diff = Get-ColourDistance $kept $script:fullGuard[$dockTone]
+        Assert ($diff -le 4) "$script:prefix energy saver off with a menu open: it stays solid $dockTone glass/guard $(Format-Colour $script:fullGuard[$dockTone]) (drawn $(Format-Colour $kept), off by $diff)"
+        Save-Popup (Get-MenuWindow) 'b-menu-energy-saver-off'
+        Send-Keys ([byte[]](0x1B))
+        Move-Pointer 0 0
         Start-Sleep -Milliseconds 400
         $p = Get-FillPoint 'dock'
         $again = Get-ScreenColour $p.X $p.Y
