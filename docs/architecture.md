@@ -1016,6 +1016,19 @@ windows is read on what the screen shows at its place
   takes at least the glass it has over what it can't read at all, about three
   quarters of glass/guard, as the Island has over windows. Its text reads and
   the words behind it are left at about 2:1. A flat place gets none for that.
+- **With Windows' blur behind the glass** (KD-661,
+  `kaleo_core::glass::readable::blurred`). Those three quarters look like a
+  solid bar. So over a window, in Clear and Prism, the popups' blur
+  (`win::backdrop`) lies under the dock's page in the glass's shape: it takes
+  the words away by itself, and the glass keeps 24 to 48% of glass/guard's
+  colour in Light and 20 to 44% in Dark, as much as the clock and the signs
+  need where they stand. On Auto they pick the tone; what is behind the icons
+  doesn't count. A text that needs more has a tile, as on the bare desktop, and
+  there are no patches. The blur can't slide in step with the page, so it
+  comes as the glass is all but in and goes as that leaves. It is held against
+  what was read before once it is there; a black one (KD-343) goes for the run.
+  Without that blur (Windows 10, a black one, `KALEO_BLUR=off`) the rule above
+  holds, with its patches.
 - **On the desktop, Clear is clear** (KD-443,
   `docs/clear-glass-and-wallpaper.md`). With no window behind it the dock is
   read on the wallpaper alone: the names of the desktop's icons pick no tone

@@ -27,6 +27,9 @@ use crate::tone::Tone;
 /// from the near, and next to nothing from past the far.
 const NEAR: f64 = 12.0;
 const FAR: f64 = 32.0;
+/// A text gets its tile only where so much more glass wouldn't do, in percent
+/// (none comes and goes as a window is scrolled for next to nothing).
+const SLACK: u8 = 8;
 /// The steps the glass is tried in, in percent.
 const STEP: usize = 2;
 
@@ -139,7 +142,16 @@ impl Desk {
         let seen = Self::seen_behind(now.unwrap_or(ground), surface, (side, scale), texts);
         let tiles: Vec<_> = seen
             .iter()
-            .map(|seen| self.tile_on(surface, look, seen.kind, &seen.colours))
+            .map(|seen| {
+                let denser = TextLook {
+                    guard: look.guard.map(|guard| guard.saturating_add(SLACK)),
+                    ..look
+                };
+                if seen.kind != PatchKind::Widget && self.reads_blurred(surface, denser, seen) {
+                    return None;
+                }
+                self.tile_on(surface, look, seen.kind, &seen.colours)
+            })
             .collect();
         let most = tiles.iter().flatten().max().copied();
         tiles
