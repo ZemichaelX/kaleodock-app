@@ -332,9 +332,9 @@ struct DockController {
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
-    /// The glass that slides in is all but there: the blur behind it may
-    /// come (KD-661).
-    all_but_in: bool,
+    /// The slide in, by token, whose glass is all but there: the blur
+    /// behind it may come (KD-661).
+    all_but_in: Option<u64>,
     /// A change of screen edge under way.
     edge_change: Option<EdgeChange>,
     /// What held the dock on screen at the last hide check, so each hold
@@ -827,7 +827,7 @@ pub fn start(
         slide: Slide::Still,
         edge_change: None,
         slide_count: 0,
-        all_but_in: false,
+        all_but_in: None,
         holding: None,
     }));
     hear_shell(app, hwnd)?;
@@ -2343,8 +2343,11 @@ impl DockController {
         let Some(placed) = self.placed else {
             return;
         };
-        let there =
-            self.slide == Slide::Still || (matches!(self.slide, Slide::In(_)) && self.all_but_in);
+        let there = match self.slide {
+            Slide::Still => true,
+            Slide::In(token) => self.all_but_in == Some(token),
+            Slide::Out(_) => false,
+        };
         let shows = crate::glass::dock_blurs()
             && !crate::solid::is_solid()
             && matches!(self.arrival, Arrival::Shown { .. } | Arrival::TookOver)
@@ -2368,7 +2371,9 @@ impl DockController {
         } else {
             0
         };
-        backdrop::on_softly(self.hwnd, ms);
+        if backdrop::on_softly(self.hwnd, ms) {
+            crate::dock_behind::blur_came(&self.app);
+        }
     }
 
     /// How round the glass is, in DIP (src/dock/Dock.css).
@@ -2609,7 +2614,6 @@ impl DockController {
         crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
         self.slide_count += 1;
         let token = self.slide_count;
-        self.all_but_in = false;
         self.slide = if hidden {
             self.holding = None;
             Slide::Out(token)
@@ -2643,7 +2647,7 @@ impl DockController {
                 let _ = app.run_on_main_thread(move || {
                     with_dock(|dock| {
                         if dock.slide == Slide::In(token) {
-                            dock.all_but_in = true;
+                            dock.all_but_in = Some(token);
                             dock.show_blur();
                         }
                     });

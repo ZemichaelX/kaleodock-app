@@ -221,3 +221,24 @@ fn without_a_window_or_a_glass_to_see_through_it_says_nothing() {
         assert_eq!(looked(&owners(), style, ToneChoice::Auto), None);
     }
 }
+
+#[test]
+fn a_black_blur_is_told_from_a_dark_window() {
+    let ground = |behind: Behind| match behind {
+        Behind::Seen(ground, _) => ground,
+        _ => wallpaper(|_, _| [0; 3]),
+    };
+    let nothing = ground(window(|_, _| [2; 3]));
+    let black = |was: Behind| crate::glass::blur::black_behind(&ground(was), &nothing, DOCK);
+    assert!(black(page([255; 3], [20; 3])));
+    assert!(black(owners()));
+    // A dark window looks like that with a real blur too.
+    assert!(!black(page([18; 3], [120; 3])));
+    // What was light still shows, or something else has come there.
+    let real = ground(owners());
+    assert!(!crate::glass::blur::black_behind(
+        &ground(owners()),
+        &real,
+        DOCK
+    ));
+}

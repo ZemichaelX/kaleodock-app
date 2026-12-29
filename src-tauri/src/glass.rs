@@ -28,11 +28,11 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, behind_words, choose_style,
-    choose_tone, dock_behind, dock_blurs, dock_filled, dock_made, dock_now, dock_on_wallpaper,
-    dock_read, dock_starts, dock_texts, dock_tone, dock_under, dock_well, icons_are, looked,
-    may_be_written, once_icons_are_back, only_wallpaper, only_wallpaper_at_island, scene, scene_on,
-    settings, settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks,
-    window_behind, written_on,
+    choose_tone, dock_behind, dock_blur_is_black, dock_blurs, dock_filled, dock_made, dock_now,
+    dock_on_wallpaper, dock_read, dock_starts, dock_texts, dock_tone, dock_under, dock_well,
+    icons_are, looked, may_be_written, once_icons_are_back, only_wallpaper,
+    only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names, start,
+    tray_begins, wallpaper_in, widget_looks, window_behind, written_on,
 };
 
 /// A glass style, as the pages name it.
@@ -291,6 +291,7 @@ mod win {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::beside::{self, Shot};
+    use kaleo_core::glass::blur;
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::pill::Pill;
@@ -849,8 +850,8 @@ mod win {
                 // Frost with its picture draws the wallpaper, whatever
                 // lies behind the dock.
                 let pictured = state.picture.is_some();
-                // With a real blur behind the glass it stays thin there.
-                let blurred = crate::popup_blur::known_real()
+                // With Windows' blur behind the glass it stays thin there.
+                let blurred = crate::popup_blur::for_the_dock()
                     .then(|| {
                         let place = (state.texts.side, state.texts.scale);
                         desk.dock_look_blurred(&state.behind, &dock, place, &state.text_places())
@@ -1053,6 +1054,17 @@ mod win {
     /// The tone the dock has for itself, once it was looked at.
     pub fn dock_tone() -> Option<Tone> {
         with(|state| state.dock_look.map(|look| look.tone))
+    }
+
+    /// Whether the blur behind the dock is black: `now` read through its glass
+    /// and held against the window as the screen showed it before.
+    pub fn dock_blur_is_black(now: &Ground) -> bool {
+        with(|state| match &state.behind {
+            Behind::Seen(was, Some(_)) if state.dock_blurs => {
+                blur::black_behind(was, now, state.dock_area)
+            }
+            _ => false,
+        })
     }
 
     /// Whether the dock's look is one for Windows' blur behind its glass.
