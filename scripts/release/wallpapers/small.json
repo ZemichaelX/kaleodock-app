@@ -1,8 +1,8 @@
 {
  "zip": {
-  "file": "wallpapers-small.zip",
-  "bytes": 1038375,
-  "sha256": "a56de0ee71182d5e01337685ab5f5916781060cefb696770dc1e8df1aa918c61"
+  "file": "wallpapers-small-4.zip",
+  "bytes": 1066320,
+  "sha256": "46011cf998ac979270fe814802fabf4f7b2a0a9d0654d96c8c34b6fe1353e78b"
  },
  "width": 480,
  "height": 270,
@@ -18,14 +18,14 @@
    "sha256": "6ba4633d80e31f7267fbd574a00f4d2155c72e88c0ed3b3479f6a6c68cb81804"
   },
   {
-   "file": "desktop-glass-sunrise.jpg",
-   "bytes": 10345,
-   "sha256": "56e7c14048bdcfda904cb45f7aac7f4910ac1d3b77f99f00520ae185f0bd5d53"
+   "file": "desktop-glass-sunrise-2.jpg",
+   "bytes": 18325,
+   "sha256": "420dfa9d85aed1ced149e5d7b19805a940554dbdce57ae73bf9223ea61bc0098"
   },
   {
-   "file": "desktop-mountains.jpg",
-   "bytes": 8400,
-   "sha256": "8b67abd42465e69dfe6f593fa9e355f4da4ce181e827eb2c5019241463e3e93c"
+   "file": "desktop-mountains-2.jpg",
+   "bytes": 16868,
+   "sha256": "14e529b75f579446a040a3064638f37f7abc4720ee25c2d027c9adb8da4a355e"
   },
   {
    "file": "abstract-01.jpg",
@@ -53,9 +53,9 @@
    "sha256": "d3f61b0ca5985820a56cd0c3d0cd1b753aadec29f443b36b7e259048f94444dc"
   },
   {
-   "file": "abstract-06.jpg",
-   "bytes": 31345,
-   "sha256": "678d99adb3271f171cf3df367e12fbdf2fc317c3eda3da6b9509e8e6b5b1152a"
+   "file": "abstract-06-2.jpg",
+   "bytes": 42830,
+   "sha256": "a3fcebb241be9d68499b7fb099b582c30c8aeff9ab4be9684acb92e308bdab79"
   },
   {
    "file": "glass-01.jpg",

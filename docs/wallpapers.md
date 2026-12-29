@@ -147,6 +147,11 @@ Shallow water, Clearing and Morning table came in. Out went the seven waves,
 Dusk skyline, Fog towers, Alpine dawn and Pine mist. The signatures, each
 Scene's 01, are the same files as before.
 
+Revision 4 (29 Dec 2026, 74 wallpapers): Glass sunrise, Mountains and
+Contours are made anew, at their full size. They have ids and file names of
+their own (`...-2`), so the old files stay in the release as they are, and
+the small pictures are `wallpapers-small-4.zip`.
+
 ## Where a build gets them
 
 This repository is public, so it has none: its list is empty, and its tests
