@@ -15,21 +15,23 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
     KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, ToUnicodeEx, VIRTUAL_KEY,
     VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
+    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_SWITCHSTART,
+    GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION, HHOOK,
+    KBDLLHOOKSTRUCT, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
+    WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
 };
 
 use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, Answer, CHOOSE_WITHIN, SwitchKey};
@@ -87,6 +89,13 @@ pub enum Rearm {
     Unlocked,
     /// The displays changed, or the display came back on.
     DisplayChanged,
+    /// Windows' own Alt+Tab came up while Kaleo's is on and never had the
+    /// keys (KD-652): the hook was gone, or behind another program's.
+    WindowsSwitcher,
+    /// Another window came to the front and no key was heard for a while:
+    /// the user has the mouse in hand, or the hook is deaf. Nobody can tell
+    /// which until a key is lost.
+    LongUnheard,
 }
 
 impl Rearm {
@@ -96,6 +105,8 @@ impl Rearm {
             Self::Resumed => 2,
             Self::Unlocked => 3,
             Self::DisplayChanged => 4,
+            Self::WindowsSwitcher => 5,
+            Self::LongUnheard => 6,
         }
     }
 
@@ -107,6 +118,8 @@ impl Rearm {
             Self::Resumed => "resume",
             Self::Unlocked => "unlock",
             Self::DisplayChanged => "display change",
+            Self::WindowsSwitcher => "Windows' own Alt+Tab came",
+            Self::LongUnheard => "no key heard for a while",
         }
     }
 
@@ -116,6 +129,8 @@ impl Rearm {
             2 => Some(Self::Resumed),
             3 => Some(Self::Unlocked),
             4 => Some(Self::DisplayChanged),
+            5 => Some(Self::WindowsSwitcher),
+            6 => Some(Self::LongUnheard),
             _ => None,
         }
     }
@@ -165,6 +180,9 @@ thread_local! {
     /// The timer that hands Alt+Tab to Windows if the switcher isn't
     /// shown in time.
     static ANSWER_TIMER: Cell<usize> = const { Cell::new(0) };
+    /// When the hook heard a key last, and when it was put in front last.
+    static HEARD: Cell<Option<Instant>> = const { Cell::new(None) };
+    static FRONT_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
     /// Where a shortcut goes, set once on the hook thread.
     static ON_PRESS: OnceCell<OnPress> = const { OnceCell::new() };
 }
@@ -281,6 +299,8 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
     // SAFETY: plain call.
     let thread_id = unsafe { GetCurrentThreadId() };
     HOOK.store(hook.0 as isize, Ordering::SeqCst);
+    FRONT_SINCE.set(Some(Instant::now()));
+    let events = hear_windows();
     let _ = tell.send(Some(thread_id));
     // SAFETY: `msg` is a valid out-pointer; this thread's own queue.
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
@@ -293,11 +313,109 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
         unsafe { DispatchMessageW(&raw const msg) };
     }
     hook_out(HOOK.swap(0, Ordering::SeqCst));
+    for event in events {
+        // SAFETY: each came from SetWinEventHook on this thread and is
+        // removed once.
+        let _ = unsafe { UnhookWinEvent(event) };
+    }
     // Removed while a Windows key or Alt is still down after a shortcut or
     // the switcher: its release would open Start or the window's menu bar,
     // so it is masked now.
     if KEYS.with(Cell::get).needs_mask() || ALT.with(Cell::get).needs_mask() {
         mask();
+    }
+}
+
+/// No key heard for this long as another window comes to the front, and the
+/// hook not put in front for this long: it is, in case it is deaf.
+const UNHEARD: Duration = Duration::from_secs(10);
+const IN_FRONT_FOR: Duration = Duration::from_secs(30);
+/// The windows Windows' own switcher is drawn in, on Windows 11 and 10.
+const SWITCHERS: [&str; 2] = ["XamlExplorerHostIslandWindow", "MultitaskingViewFrame"];
+
+/// Hears on this thread that Windows' switcher opens and that another window
+/// comes to the front.
+fn hear_windows() -> Vec<HWINEVENTHOOK> {
+    [EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_SWITCHSTART]
+        .into_iter()
+        .filter_map(|event| {
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            // SAFETY: `on_event` matches WINEVENTPROC and lives for the
+            // program; out-of-context hooks need no DLL and call back on
+            // this thread, from inside GetMessageW.
+            let hook = unsafe { SetWinEventHook(event, event, None, Some(on_event), 0, 0, flags) };
+            if hook.is_invalid() {
+                warn!(
+                    event,
+                    "shortcuts: Windows won't say when its switcher opens"
+                );
+                return None;
+            }
+            Some(hook)
+        })
+        .collect()
+}
+
+unsafe extern "system" fn on_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let switcher = event == EVENT_SYSTEM_SWITCHSTART || (held().alt && is_switcher(hwnd));
+    if switcher && ALT_TAB.load(Ordering::SeqCst) {
+        windows_switcher();
+        return;
+    }
+    let long_ago = |at: Option<Instant>, ago| at.is_none_or(|at| at.elapsed() >= ago);
+    // Never between a key's press and its release.
+    if long_ago(HEARD.get(), UNHEARD) && long_ago(FRONT_SINCE.get(), IN_FRONT_FOR) {
+        rearm_here(Rearm::LongUnheard);
+    }
+}
+
+fn is_switcher(hwnd: HWND) -> bool {
+    let mut name = [0; 64];
+    // SAFETY: an array to fill; a window that is gone has no name.
+    let length = unsafe { GetClassNameW(hwnd, &mut name) };
+    let name = usize::try_from(length).ok().and_then(|to| name.get(..to));
+    name.is_some_and(|name| SWITCHERS.contains(&String::from_utf16_lossy(name).as_str()))
+}
+
+/// Windows' own Alt+Tab is there while Kaleo's is on. Said with what the hook
+/// knows, never which keys; and it is put in front again, so that the next
+/// Alt+Tab is Kaleo's.
+fn windows_switcher() {
+    let alt = ALT.with(Cell::get);
+    let held = held();
+    // Given to Windows by the hook itself, or Ctrl+Alt+Tab, which is
+    // Windows' own and stays open.
+    if alt.is_handed_on() || held.ctrl {
+        return;
+    }
+    let ms = |at: Option<Instant>| at.map(|at| at.elapsed().as_millis());
+    warn!(
+        heard_ms_ago = ms(HEARD.get()),
+        in_front_ms = ms(FRONT_SINCE.get()),
+        alt_heard = alt.is_alt_down(),
+        open = alt.is_open(),
+        win = held.win,
+        "shortcuts: Windows' own Alt+Tab came though Kaleo's is on"
+    );
+    rearm_here(Rearm::WindowsSwitcher);
+}
+
+/// Asks this thread's own loop for a reinstall.
+fn rearm_here(why: Rearm) {
+    FRONT_SINCE.set(Some(Instant::now()));
+    // SAFETY: this thread's own queue.
+    let posted =
+        unsafe { PostThreadMessageW(GetCurrentThreadId(), REARM, WPARAM(why.code()), LPARAM(0)) };
+    if let Err(err) = posted {
+        warn!(%err, why = why.as_str(), "shortcuts: the hook was not put back in front");
     }
 }
 
@@ -331,6 +449,11 @@ fn rearm(module: Option<HINSTANCE>, why: Option<Rearm>) {
             0 => hook_out(HOOK.swap(0, Ordering::SeqCst)),
             old => {
                 hook_out(old);
+                FRONT_SINCE.set(Some(Instant::now()));
+                if why == Some(Rearm::LongUnheard) {
+                    debug!("shortcuts: the keyboard hook is reinstalled, in case it was deaf");
+                    return;
+                }
                 let why = why.map_or("unknown", Rearm::as_str);
                 info!(why, "shortcuts: the keyboard hook is reinstalled, in front");
             }
@@ -358,6 +481,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             });
         }
         if !ours {
+            HEARD.set(Some(Instant::now()));
             // Said without the key: only that Windows asked late, and how
             // late, so a key that reached Windows unanswered can be told
             // from one the hook let by.

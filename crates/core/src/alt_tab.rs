@@ -327,6 +327,18 @@ impl AltKeys {
         matches!(self.phase, Phase::Open { .. })
     }
 
+    /// Whether Windows was given Alt+Tab until Alt goes up.
+    #[must_use]
+    pub fn is_handed_on(self) -> bool {
+        self.phase == Phase::HandedOn
+    }
+
+    /// Whether Alt was heard to go down and not up again.
+    #[must_use]
+    pub const fn is_alt_down(self) -> bool {
+        self.left || self.right
+    }
+
     /// Whether keys were swallowed since Alt went down, so its release
     /// must be masked. For the hook's own removal while Alt is still down.
     #[must_use]
