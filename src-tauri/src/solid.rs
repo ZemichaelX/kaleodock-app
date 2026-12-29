@@ -147,6 +147,7 @@ pub fn settings_changed(app: &AppHandle) {
     crate::ipc::solid_changed(app, now());
     crate::desktop_names::ask(app);
     crate::popups::effects_changed();
+    crate::dock::blur_changed(app);
     // What is open turns solid in place and takes the dock's tone, as
     // anything opened from now on does (`tone::look_behind`).
     let look = crate::tone::OpensFrom::Dock.bare();

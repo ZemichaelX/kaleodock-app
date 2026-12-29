@@ -28,7 +28,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
+use windows::Foundation::TimeSpan;
 use windows::System::{DispatcherQueue, DispatcherQueueController};
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, SpriteVisual};
@@ -38,7 +39,7 @@ use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
-use windows::core::{BOOL, Interface};
+use windows::core::{BOOL, Interface, h};
 use windows_numerics::Vector2;
 
 use super::version;
@@ -125,6 +126,44 @@ pub fn on(hwnd: HWND) -> bool {
             false
         }
     }
+}
+
+/// As [`on`], for a window whose glass is there already: the blur comes in
+/// over `ms`, or at once with 0. One that shows stays as it is.
+pub fn on_softly(hwnd: HWND, ms: u32) -> bool {
+    let shows = GLASS.with_borrow(|all| {
+        all.get(&key(hwnd))
+            .is_some_and(|glass| glass.visual.IsVisible().unwrap_or(false))
+    });
+    if shows {
+        return true;
+    }
+    if !on(hwnd) {
+        return false;
+    }
+    GLASS.with_borrow(|all| {
+        if let Some(glass) = all.get(&key(hwnd))
+            && let Err(err) = come_in(&glass.visual, ms)
+        {
+            debug!(%err, "backdrop: it comes at once");
+            let _ = glass.visual.SetOpacity(1.0);
+        }
+    });
+    true
+}
+
+fn come_in(visual: &SpriteVisual, ms: u32) -> windows::core::Result<()> {
+    if ms == 0 {
+        return visual.SetOpacity(1.0);
+    }
+    let fade = visual.Compositor()?.CreateScalarKeyFrameAnimation()?;
+    fade.InsertKeyFrame(0.0, 0.0)?;
+    fade.InsertKeyFrame(1.0, 1.0)?;
+    // In steps of 100 ns.
+    fade.SetDuration(TimeSpan {
+        Duration: i64::from(ms) * 10_000,
+    })?;
+    visual.StartAnimation(h!("Opacity"), &fade)
 }
 
 /// Hides the glass behind `hwnd`, if it has any.

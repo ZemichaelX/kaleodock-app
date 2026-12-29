@@ -22,6 +22,8 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "blur.json";
 /// There and empty while there is a doubt.
 const DOUBT: &str = "blur-doubt";
+/// The blur was seen to be real here, with what it was seen with (KD-661).
+const REAL: &str = "blur-real.json";
 
 /// What a finding holds for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +72,32 @@ pub fn kept(dir: &Path, here: impl FnOnce() -> Here) -> Kept {
 pub fn keep(dir: &Path, here: &Here) -> io::Result<()> {
     let text = serde_json::to_vec_pretty(here)?;
     taskbar_guard::atomic::write(&file(dir), &text)
+}
+
+/// Whether the blur was seen to be real with this app, Windows and driver.
+/// `here` is only asked for where there is such a finding.
+#[must_use]
+pub fn seen_real(dir: &Path, here: impl FnOnce() -> Here) -> bool {
+    std::fs::read(dir.join(REAL))
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Here>(&text).ok())
+        .is_some_and(|then| then == here())
+}
+
+/// Writes down that the blur is real with what is `here` (`Some`), or that
+/// nobody knows any more (`None`).
+///
+/// # Errors
+/// The file can't be written or deleted: the next start finds out again.
+pub fn keep_real(dir: &Path, here: Option<&Here>) -> io::Result<()> {
+    let file = dir.join(REAL);
+    match here {
+        Some(here) => taskbar_guard::atomic::write(&file, &serde_json::to_vec_pretty(here)?),
+        None => match std::fs::remove_file(file) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        },
+    }
 }
 
 /// The finding no longer holds.
@@ -124,6 +152,22 @@ mod tests {
                 "1414:8c 10.0.26100.1".into(),
             ],
         }
+    }
+
+    #[test]
+    fn a_real_blur_is_known_until_something_changes() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(!seen_real(dir.path(), here));
+        keep_real(dir.path(), Some(&here()))?;
+        assert!(seen_real(dir.path(), here));
+        let driver = || Here {
+            graphics: vec!["10de:2684 32.0.15.7000".into()],
+            ..here()
+        };
+        assert!(!seen_real(dir.path(), driver));
+        keep_real(dir.path(), None)?;
+        assert!(!seen_real(dir.path(), here));
+        keep_real(dir.path(), None)
     }
 
     #[test]

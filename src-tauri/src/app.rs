@@ -882,7 +882,7 @@ fn build_and_run(
             events.mount_events(app);
             crate::page_scale::start(app.handle());
             // Before the license window too, which asks what is solid.
-            crate::popup_blur::start();
+            crate::popup_blur::start(app.handle());
             let start = crate::license::start(app.handle());
             if start != crate::license::Start::Dock {
                 without_a_dock(app.handle(), start, signals);

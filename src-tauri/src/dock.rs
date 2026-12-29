@@ -30,7 +30,8 @@ use std::sync::{Arc, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{
-    DockLayout, Edge, Rect, RoomStep, RoomWatch, area_beside, below_eleven, keeps_clear, moved_away,
+    DockLayout, DockSize, Edge, Rect, RoomStep, RoomWatch, area_beside, below_eleven, keeps_clear,
+    moved_away, to_px,
 };
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, Guard, LookOut};
@@ -43,6 +44,7 @@ use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
+use kaleo_core::win::backdrop;
 use kaleo_core::win::cover::{self, Fullscreen};
 use kaleo_core::win::edge_pointer::EdgePointer;
 use kaleo_core::win::in_the_way::InTheWay;
@@ -86,6 +88,11 @@ const AREA_SETTLE: Duration = Duration::from_millis(500);
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
 const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
+/// From the start of a slide in until the glass is within a pixel or two of
+/// its place: it takes 240 ms and most of the way at once.
+const ALL_BUT_IN: Duration = Duration::from_millis(170);
+/// The blur behind the glass comes in over so long.
+const BLUR_IN_MS: u32 = 140;
 
 /// Why the dock takes its place as it slides in: the user asked for it, so
 /// it does even while it rests ([`OnTop`]).
@@ -325,6 +332,9 @@ struct DockController {
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
+    /// The glass that slides in is all but there: the blur behind it may
+    /// come (KD-661).
+    all_but_in: bool,
     /// A change of screen edge under way.
     edge_change: Option<EdgeChange>,
     /// What held the dock on screen at the last hide check, so each hold
@@ -652,6 +662,16 @@ pub fn tone_changed() {
     with_dock(DockController::redraw_shadow);
 }
 
+/// What the blur behind the glass goes by has changed: whether a window is
+/// behind the dock, or whether everything is solid. On the main thread, and
+/// not within the dock's own work.
+pub fn blur_changed(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = app.run_on_main_thread(|| with_dock(|dock| dock.show_blur()));
+    });
+}
+
 /// The page drew something beyond the glass: magnified `icons` (in the
 /// window's physical pixels), or a lifted drag.
 pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>) {
@@ -807,6 +827,7 @@ pub fn start(
         slide: Slide::Still,
         edge_change: None,
         slide_count: 0,
+        all_but_in: false,
         holding: None,
     }));
     hear_shell(app, hwnd)?;
@@ -2292,6 +2313,7 @@ impl DockController {
     /// apps, in high contrast, while the glass is moving, while it is
     /// hidden or sliding and while the page loads again after a recycle.
     fn show_shadow(&self) {
+        self.show_blur();
         let Some(shadow) = &self.shadow else {
             return;
         };
@@ -2309,6 +2331,53 @@ impl DockController {
             shadow.show_below(self.hwnd);
         } else {
             shadow.hide();
+        }
+    }
+
+    /// Windows' blur behind the glass while a window is behind the dock and
+    /// the dock's look is one for that (`crate::glass::dock_blurs`, KD-661):
+    /// a visual of its own under the page, in the glass's shape. It can't
+    /// slide in step with the page, so it goes as the glass leaves and comes
+    /// as that is all but there.
+    fn show_blur(&self) {
+        let Some(placed) = self.placed else {
+            return;
+        };
+        let there =
+            self.slide == Slide::Still || (matches!(self.slide, Slide::In(_)) && self.all_but_in);
+        let shows = crate::glass::dock_blurs()
+            && !crate::solid::is_solid()
+            && matches!(self.arrival, Arrival::Shown { .. } | Arrival::TookOver)
+            && !self.fullscreen
+            && !self.reloading
+            && self.moving.is_none()
+            && !self.autohide.hidden()
+            && there
+            && self.edge_change.is_none()
+            && !theme::high_contrast();
+        if !shows {
+            backdrop::off(self.hwnd);
+            return;
+        }
+        let window = self.window_for(&placed);
+        let glass = placed.glass.offset(-window.left, -window.top);
+        let radius = to_px(self.corners(), placed.scale);
+        backdrop::shape(self.hwnd, Some((glass, radius)));
+        let ms = if theme::animations_on() {
+            BLUR_IN_MS
+        } else {
+            0
+        };
+        backdrop::on_softly(self.hwnd, ms);
+    }
+
+    /// How round the glass is, in DIP (src/dock/Dock.css).
+    fn corners(&self) -> f64 {
+        match (self.edge, self.settings.size) {
+            (Edge::Bottom | Edge::Top, _) => kaleo_core::tokens::DOCK_RADIUS,
+            (Edge::Left | Edge::Right, DockSize::S) => 23.0,
+            (Edge::Left | Edge::Right, DockSize::M) => 30.0,
+            (Edge::Left | Edge::Right, DockSize::L) => 37.0,
         }
     }
 }
@@ -2540,6 +2609,7 @@ impl DockController {
         crate::island_aside::dock_came(!hidden && self.edge == Edge::Top);
         self.slide_count += 1;
         let token = self.slide_count;
+        self.all_but_in = false;
         self.slide = if hidden {
             self.holding = None;
             Slide::Out(token)
@@ -2568,6 +2638,17 @@ impl DockController {
         }
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
+            if !hidden {
+                tokio::time::sleep(ALL_BUT_IN).await;
+                let _ = app.run_on_main_thread(move || {
+                    with_dock(|dock| {
+                        if dock.slide == Slide::In(token) {
+                            dock.all_but_in = true;
+                            dock.show_blur();
+                        }
+                    });
+                });
+            }
             tokio::time::sleep(SLIDE_TIMEOUT).await;
             let _ = app.run_on_main_thread(move || {
                 with_dock(|dock| dock.end_slide(hidden, Some(token)));
