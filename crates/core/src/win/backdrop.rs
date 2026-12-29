@@ -129,14 +129,15 @@ pub fn on(hwnd: HWND) -> bool {
 }
 
 /// As [`on`], for a window whose glass is there already: the blur comes in
-/// over `ms`, or at once with 0. One that shows stays as it is.
+/// over `ms`, or at once with 0. One that shows stays as it is. Returns
+/// whether it came just now.
 pub fn on_softly(hwnd: HWND, ms: u32) -> bool {
     let shows = GLASS.with_borrow(|all| {
         all.get(&key(hwnd))
             .is_some_and(|glass| glass.visual.IsVisible().unwrap_or(false))
     });
     if shows {
-        return true;
+        return false;
     }
     if !on(hwnd) {
         return false;

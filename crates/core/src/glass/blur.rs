@@ -7,7 +7,7 @@
 //! near-black. The only one who can tell is the screen, so a popup at rest is
 //! read once more and held against what was behind it before it showed.
 
-use super::{Fills, GlassStyle, whole};
+use super::{Fills, GlassStyle, Ground, whole};
 use crate::appbar::Rect;
 use crate::tokens::{GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, GLASS_GUARD_DARK, GLASS_GUARD_LIGHT};
 use crate::tone::Linear;
@@ -91,6 +91,41 @@ pub fn dark_around(fill: [u8; 4], around: &[Linear]) -> bool {
     let near =
         |cell: &&Linear| furthest(over(fill, cell.to_rgb().map(f64::from)), on_black) <= apart;
     around.iter().filter(near).count() * 2 >= around.len()
+}
+
+/// Whether the blur behind the dock at `area` is black: nothing at all shows
+/// through its glass `now`, where the window that `was` there has light
+/// places. In so many pieces along the dock; the black Windows hands over is
+/// all black, which hardly any window is.
+#[must_use]
+pub fn black_behind(was: &Ground, now: &Ground, area: Rect) -> bool {
+    const PIECES: i32 = 8;
+    const LIT: u8 = 90;
+    const NOTHING: u8 = 8;
+    let side = area.height() > area.width();
+    let piece = |at: i32| {
+        let along = |from: i32, to: i32, at: i32| from + (to - from) * at / PIECES;
+        if side {
+            Rect {
+                top: along(area.top, area.bottom, at),
+                bottom: along(area.top, area.bottom, at + 1),
+                ..area
+            }
+        } else {
+            Rect {
+                left: along(area.left, area.right, at),
+                right: along(area.left, area.right, at + 1),
+                ..area
+            }
+        }
+    };
+    let brightest = |ground: &Ground, at: i32| {
+        let mixed = ground.mixed_as_drawn(piece(at));
+        mixed.and_then(|mixed| mixed.into_iter().max())
+    };
+    let lit = (0..PIECES).any(|at| brightest(was, at).is_some_and(|most| most >= LIT));
+    let nothing = (0..PIECES).all(|at| brightest(now, at).is_some_and(|most| most <= NOTHING));
+    lit && nothing
 }
 
 /// The strips above, below, left and right of `card`, `wide` across, as far

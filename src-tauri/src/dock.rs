@@ -2371,7 +2371,9 @@ impl DockController {
         } else {
             0
         };
-        backdrop::on_softly(self.hwnd, ms);
+        if backdrop::on_softly(self.hwnd, ms) {
+            crate::dock_behind::blur_came(&self.app);
+        }
     }
 
     /// How round the glass is, in DIP (src/dock/Dock.css).

@@ -13,8 +13,9 @@
 //!   or a window that is half light and half dark right there) stands on a
 //!   tile, as one does on the bare desktop ([`super::right_behind`]).
 //!
-//! Only where the blur is known to be real: a black one would leave dark ink
-//! on black. Everywhere else [`Desk::dock_look`] holds.
+//! Only where Windows has that blur and nothing has shown it to be black
+//! (`crate::glass::blur`): a black one would leave dark ink on black.
+//! Everywhere else [`Desk::dock_look`] holds.
 
 use super::patch::{M_DEEP, right_behind, steps};
 use super::{Behind, Desk, Ground, Patch, PatchKind, Surface, TextLook};
@@ -61,7 +62,7 @@ struct Seen {
 impl Ground {
     /// Its colour in `area` as a blur leaves it: the plain middle of what is
     /// there, as the screen's values are mixed and not their light.
-    fn mixed_as_drawn(&self, area: Rect) -> Option<[u8; 3]> {
+    pub(in crate::glass) fn mixed_as_drawn(&self, area: Rect) -> Option<[u8; 3]> {
         let looks = self.all_in(area);
         let count = u32::try_from(looks.len()).ok().filter(|count| *count > 0)?;
         let sum = looks.iter().fold([0_u32; 3], |sum, look| {
