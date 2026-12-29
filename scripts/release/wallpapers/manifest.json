@@ -1,6 +1,6 @@
 {
  "version": 1,
- "revision": 3,
+ "revision": 4,
  "count": 74,
  "defaults": {
   "desktop": {
@@ -23,8 +23,8 @@
    "ids": [
     "desktop/four-petals",
     "desktop/four-petals-night",
-    "desktop/glass-sunrise",
-    "desktop/mountains"
+    "desktop/glass-sunrise-2",
+    "desktop/mountains-2"
    ]
   },
   {
@@ -37,7 +37,7 @@
     "abstract/03",
     "abstract/04",
     "abstract/05",
-    "abstract/06"
+    "abstract/06-2"
    ]
   },
   {
@@ -296,79 +296,79 @@
    }
   },
   {
-   "id": "desktop/glass-sunrise",
+   "id": "desktop/glass-sunrise-2",
    "name": "Glass sunrise",
    "set": "desktop",
    "setName": "Desktop",
    "number": "03",
    "scene": "desktop",
    "tone": "light",
-   "upscaled": true,
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.51,
-      0.8
+      0.64,
+      0.62
      ],
      "avif": {
-      "file": "desktop-03-glass-sunrise-5120x2880.avif",
-      "bytes": 90427,
-      "sha256": "4373ed5cec2fad32fa3b5e8b2c4597ad3f65d9c96acdc194f60d5d0fcc0537f1"
+      "file": "desktop-03-glass-sunrise-2-5120x2880.avif",
+      "bytes": 293840,
+      "sha256": "9b4e40a3ddb5fbe80dd0740ce6da83194784297d36108a1f276a66ab134f899f"
      },
      "jpg": {
-      "file": "desktop-03-glass-sunrise-5120x2880.jpg",
-      "bytes": 1358496,
-      "sha256": "c00967f38d0a810a6800696c92eee978ac4d258c52807f600ddd1531981cc0b9"
+      "file": "desktop-03-glass-sunrise-2-5120x2880.jpg",
+      "bytes": 1471473,
+      "sha256": "3a5725e61f09e3f5c06cdb7bd1543608a5260cc34d3d37322dbbc29ec11aaec8"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.5,
-      0.8
+      0.64,
+      0.62
      ],
      "avif": {
-      "file": "desktop-03-glass-sunrise-5120x2194.avif",
-      "bytes": 79944,
-      "sha256": "96e194ff9c8194fd1fcd7a6ad78067598120b0020012f094d925d6720e15aed2"
+      "file": "desktop-03-glass-sunrise-2-5120x2194.avif",
+      "bytes": 184690,
+      "sha256": "c0aa54eee08709be0fb05ad32b053806363654909d15c86fac4477ecb1943366"
      },
      "jpg": {
-      "file": "desktop-03-glass-sunrise-5120x2194.jpg",
-      "bytes": 1088478,
-      "sha256": "8c2ddb6cb88f60a5f154297eafdf28377af7e2949c9efc7502fe6111df86adc7"
+      "file": "desktop-03-glass-sunrise-2-5120x2194.jpg",
+      "bytes": 922974,
+      "sha256": "f808157ea4c2c2c338266df7923da0cdc5873f2e88d0eba9042aa39001d6732c"
      }
     }
    }
   },
   {
-   "id": "desktop/mountains",
+   "id": "desktop/mountains-2",
    "name": "Mountains",
    "set": "desktop",
    "setName": "Desktop",
    "number": "04",
    "scene": "desktop",
    "tone": "light",
-   "upscaled": true,
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.5,
-      0.69
+      0.55,
+      0.38
      ],
      "avif": {
-      "file": "desktop-04-mountains-5120x2880.avif",
-      "bytes": 32468,
-      "sha256": "b6c0a9d748c19cd47c2edfa7b9c8f2c35805ed9c8e444168419ab957d97ceb45"
+      "file": "desktop-04-mountains-2-5120x2880.avif",
+      "bytes": 292485,
+      "sha256": "b296604880e6c1ebb81031431bdb145ec7e82cf6c1f59641189ee9e628c48a83"
      },
      "jpg": {
-      "file": "desktop-04-mountains-5120x2880.jpg",
-      "bytes": 1034733,
-      "sha256": "e167b411a91fbea58d0224c7da9f6e39062c2fb982f9c81468f5ba9c5cc92c0a"
+      "file": "desktop-04-mountains-2-5120x2880.jpg",
+      "bytes": 1207782,
+      "sha256": "a9183822f71f0be62b611a3f746b05d4eb7c1be4eadf5e63bbf50b6fc5c0a993"
      }
     },
     "21:9": {
@@ -376,17 +376,17 @@
      "height": 2194,
      "focal": [
       0.55,
-      0.42
+      0.38
      ],
      "avif": {
-      "file": "desktop-04-mountains-5120x2194.avif",
-      "bytes": 25045,
-      "sha256": "f64c28f4b093e96ba2df3df55f87ee633aeb23d4dd674414635f19b094c1ac34"
+      "file": "desktop-04-mountains-2-5120x2194.avif",
+      "bytes": 212653,
+      "sha256": "07af13b238a81350e3c11fe92f8cf6380aa0743d0d5e1e581f39b98dca66c37e"
      },
      "jpg": {
-      "file": "desktop-04-mountains-5120x2194.jpg",
-      "bytes": 802379,
-      "sha256": "722d9607775364e9da3311aa15db7e4aea6e7915f6c1c371d562e2e4899ef2d9"
+      "file": "desktop-04-mountains-2-5120x2194.jpg",
+      "bytes": 866695,
+      "sha256": "e5b7ea3639690141e94fbca3af5247a296892fa476998baec19ad2dce589a3ef"
      }
     }
    }
@@ -627,48 +627,48 @@
    }
   },
   {
-   "id": "abstract/06",
+   "id": "abstract/06-2",
    "name": "Contours",
    "set": "abstract",
    "setName": "Abstract",
    "number": "06",
    "tone": "dark",
-   "upscaled": true,
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.46,
-      0.57
+      0.52,
+      0.45
      ],
      "avif": {
-      "file": "abstract-06-contours-5120x2880.avif",
-      "bytes": 645990,
-      "sha256": "c8061359ffc7a1f3a51b6506a31a4f3aa327709deecb14490e408d1fb17e84f4"
+      "file": "abstract-06-contours-2-5120x2880.avif",
+      "bytes": 486841,
+      "sha256": "b1c10a9b2eaaa7c7045502bece3104ef87b0734456448cae93bb79f945025d0c"
      },
      "jpg": {
-      "file": "abstract-06-contours-5120x2880.jpg",
-      "bytes": 2991413,
-      "sha256": "901da594ca897f35e8fbf8df9efc6412fd2539c825f318276103510faf42073e"
+      "file": "abstract-06-contours-2-5120x2880.jpg",
+      "bytes": 2158895,
+      "sha256": "c8ff27f41f477d093cb9ea7bcc32b44a6d0f5d5b66ef405ca1654a51d2cbcaf0"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.48,
-      0.5
+      0.52,
+      0.45
      ],
      "avif": {
-      "file": "abstract-06-contours-5120x2194.avif",
-      "bytes": 508915,
-      "sha256": "baf866c8b86bc6828df5851ebfd0b74829c0967972fb358d87bb0ec59e8e27bc"
+      "file": "abstract-06-contours-2-5120x2194.avif",
+      "bytes": 376434,
+      "sha256": "7860e674cd0a30d0ae2154c0fec87c79df99532ccf386021110676cda0e92d49"
      },
      "jpg": {
-      "file": "abstract-06-contours-5120x2194.jpg",
-      "bytes": 2322452,
-      "sha256": "a31bd29224b6cf32f5e712256f3c38a69446ab75e4c45159967cc1ae5d60522b"
+      "file": "abstract-06-contours-2-5120x2194.jpg",
+      "bytes": 1667518,
+      "sha256": "841c4f66cef1f105a698f743a5b650f7bdbaa18711ed92cbb137c1f184099ff1"
      }
     }
    }

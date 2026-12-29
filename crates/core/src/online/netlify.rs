@@ -9,6 +9,7 @@
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use tracing::warn;
 
 use super::answer::{Answer, Body, Outcome, Request, encode, sort, unread};
 use super::deploys::{
@@ -49,8 +50,9 @@ fn read<T: DeserializeOwned>(answer: &Answer) -> Result<T, Outcome> {
 #[derive(Deserialize)]
 struct Ticket {
     id: String,
-    #[serde(default)]
-    authorized: bool,
+    /// `null` until the user has answered: Netlify's description says a
+    /// boolean, its answer to a new ticket doesn't.
+    authorized: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -72,8 +74,25 @@ fn ask(parts: &Parts, path: &str, body: Body) -> Result<Answer, Why> {
     match (sort(answer.as_ref(), parts.clock.now_ms()), answer) {
         (Outcome::Fresh, Some(answer)) => Ok(answer),
         (Outcome::Offline, _) => Err(Why::Offline),
-        _ => Err(Why::Refused),
+        (_, answer) => {
+            refused(path, answer.map(|answer| answer.status));
+            Err(Why::Refused)
+        }
     }
+}
+
+/// The log's word on a sign-in that Netlify, or the reading of its answer,
+/// ended: the step and the answer's number. Never the ticket.
+fn refused(path: &str, status: Option<u16>) -> Why {
+    let step = if path.ends_with("/exchange") {
+        "trade the ticket for a token"
+    } else if path.contains('?') {
+        "ask for a ticket"
+    } else {
+        "look at the ticket"
+    };
+    warn!(step, status, "online: Netlify did not finish a sign-in");
+    Why::Refused
 }
 
 /// From a ticket to the token. `None` as an error is a try nobody waits
@@ -86,7 +105,7 @@ fn sign_in(
 ) -> Result<String, Option<Why>> {
     let path = format!("/oauth/tickets?client_id={}", encode(client));
     let answer = ask(parts, &path, Body::Json("{}".to_owned()))?;
-    let ticket: Ticket = read(&answer).map_err(|_| Why::Refused)?;
+    let ticket: Ticket = read(&answer).map_err(|_| refused(&path, Some(answer.status)))?;
     if !good_id(&ticket.id) {
         return Err(Some(Why::Refused));
     }
@@ -110,7 +129,9 @@ fn sign_in(
         }
         // Not reached for a moment is not the end of it.
         let said_yes = match ask(parts, &look, Body::None) {
-            Ok(answer) => read::<Ticket>(&answer).is_ok_and(|ticket| ticket.authorized),
+            Ok(answer) => {
+                read::<Ticket>(&answer).is_ok_and(|ticket| ticket.authorized == Some(true))
+            }
             Err(Why::Offline) => false,
             Err(why) => return Err(Some(why)),
         };
@@ -118,12 +139,9 @@ fn sign_in(
             break;
         }
     }
-    let answer = ask(
-        parts,
-        &format!("{look}/exchange"),
-        Body::Json("{}".to_owned()),
-    )?;
-    let token: Token = read(&answer).map_err(|_| Why::Refused)?;
+    let trade = format!("{look}/exchange");
+    let answer = ask(parts, &trade, Body::Json("{}".to_owned()))?;
+    let token: Token = read(&answer).map_err(|_| refused(&trade, Some(answer.status)))?;
     let token = clean(&token.access_token).ok_or(Why::Refused)?;
     Ok(token.to_owned())
 }
@@ -353,7 +371,7 @@ mod tests {
         let (status, body) = match url {
             "/oauth/tickets?client_id=app" => (
                 201,
-                r#"{"id":"t1c-k3t","client_id":"app","authorized":false,"created_at":"2026-12-21T21:39:00.000Z"}"#,
+                r#"{"id":"t1c-k3t","client_id":"app","authorized":null,"created_at":"2026-12-21T21:39:00.000Z"}"#,
             ),
             "/oauth/tickets?client_id=stranger" => (
                 401,
@@ -446,7 +464,8 @@ mod tests {
     #[test]
     fn a_ticket_nobody_says_yes_to_runs_out() {
         let waiting = |request: &Request| {
-            let id = r#"{"id":"t1c-k3t","authorized":false}"#;
+            // As Netlify sends a ticket nobody has answered.
+            let id = r#"{"id":"t1c-k3t","authorized":null}"#;
             request
                 .url
                 .contains("/oauth/tickets")
@@ -462,6 +481,19 @@ mod tests {
         // Every three seconds for ten minutes, and no more.
         assert_eq!(bench.net.sent().len(), 200);
         assert_eq!(bench.clock.0.load(Ordering::SeqCst), NOW + WAIT_MS);
+    }
+
+    #[test]
+    fn a_ticket_reads_with_any_word_on_the_yes() {
+        for (body, yes) in [
+            (r#"{"id":"t","authorized":true}"#, Some(true)),
+            (r#"{"id":"t","authorized":false}"#, Some(false)),
+            (r#"{"id":"t","authorized":null}"#, None),
+            (r#"{"id":"t"}"#, None),
+        ] {
+            let read = serde_json::from_str::<Ticket>(body).map(|ticket| ticket.authorized);
+            assert_eq!(read.ok(), Some(yes), "{body}");
+        }
     }
 
     #[test]
