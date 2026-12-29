@@ -536,15 +536,14 @@ mod dock {
 
         fn wanted(&self) -> bool {
             use kaleo_core::widgets::WidgetKind as Kind;
-            [
+            const KINDS: &[Kind] = &[
                 Kind::GithubStreak,
                 Kind::GithubPulls,
                 Kind::GithubChecks,
                 Kind::GithubStars,
                 Kind::BuildStatus,
-            ]
-            .into_iter()
-            .any(crate::widgets::has)
+            ];
+            APP.get().is_none_or(|app| parts::any_out(app, KINDS))
         }
 
         fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
