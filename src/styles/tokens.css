@@ -280,18 +280,21 @@
   --kd-accent-on: #f4f1ea;
   --kd-accent-soft: #2d62c92e;
   --kd-accent-glow: #b4ccff8c;
-  --kd-accent-text-on-light: #1d4ba8;
+  --kd-accent-text-on-light: #183e8c;
   --kd-accent-text-on-dark: #b4ccff;
   --kd-accent-chip: #2a5bba;
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #2857b2;
+  --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #14377d;
 }
 
 :root {
   --kd-ink-primary: #16181b;
   --kd-ink-secondary: #2a2e33;
-  --kd-ink-tertiary: #4a4f56;
+  --kd-ink-tertiary: #3d4147;
   --kd-fill-well: #fbfaf76b;
   --kd-fill-well-strong: #16181b1a;
   --kd-fill-track: #16181b1f;
@@ -306,25 +309,25 @@
   --kd-shadow-drop: #16181b1f;
   --kd-control-knob: #fbfaf7;
   --kd-control-selected: #fbfaf7c7;
-  --kd-state-up: #0f6340;
-  --kd-state-down: #9a2b18;
+  --kd-state-up: #0d5336;
+  --kd-state-down: #812414;
   --kd-accent-text: var(--kd-accent-text-on-light);
-  --kd-accent-mark: var(--kd-accent-base);
+  --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
   --kd-github-level-1: #9be9a8;
   --kd-github-level-2: #40c463;
   --kd-github-level-3: #30a14e;
   --kd-github-level-4: #216e39;
-  --kd-state-warn: #6a4208;
+  --kd-state-warn: #563607;
   --kd-chip-base: #fbfaf7b8;
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
   --kd-page-line: #16181b1a;
-  --kd-accent-on-mark: var(--kd-accent-on);
+  --kd-accent-on-mark: #f4f1ea;
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;
-  --kd-accent-tile: var(--kd-accent-chip);
+  --kd-accent-tile: var(--kd-accent-tile-on-light);
   --kd-nav-active: #f8f6f199;
   --kd-nav-active-rim: #16181b99;
   --kd-rim-top: #fbfaf78c;
@@ -335,13 +338,18 @@
   --kd-badge-fill: #9a2b18;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-state-up-plain: #0d5336;
+  --kd-state-down-plain: #812414;
+  --kd-state-warn-plain: #563607;
+  --kd-accent-link: var(--kd-accent-link-on-light);
+  --kd-ink-strong: var(--kd-ink-primary);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --kd-ink-primary: #f4f1ea;
     --kd-ink-secondary: #e2ded6;
-    --kd-ink-tertiary: #b5b1a9;
+    --kd-ink-tertiary: #c2beb8;
     --kd-fill-well: #f4f1ea14;
     --kd-fill-well-strong: #f4f1ea24;
     --kd-fill-track: #f4f1ea2e;
@@ -385,6 +393,11 @@
     --kd-badge-fill: #ffb3a3;
     --kd-badge-text: var(--kd-page-raised);
     --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+    --kd-state-up-plain: #8be8b8;
+    --kd-state-down-plain: #ffad9e;
+    --kd-state-warn-plain: #ffd38a;
+    --kd-accent-link: var(--kd-accent-text);
+    --kd-ink-strong: #fbfaf7;
   }
 }
 
@@ -410,6 +423,9 @@
   --kd-rim-prism-side: #7fd8c64d;
   --kd-rim-prism-bottom: #7fd8c60f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #1a665a;
+  --kd-accent-tile-on-light: #1a665a;
+  --kd-accent-link-on-light: #0c4139;
 }
 
 [data-scene="game"] {
@@ -418,12 +434,15 @@
   --kd-accent-on: #1c1210;
   --kd-accent-soft: #ff5a3633;
   --kd-accent-glow: #ff9b828c;
-  --kd-accent-text-on-light: #9e2e15;
-  --kd-accent-text-on-dark: #ff9b82;
+  --kd-accent-text-on-light: #852712;
+  --kd-accent-text-on-dark: #ffa993;
   --kd-accent-chip: #c0381a;
   --kd-rim-prism-side: #ff9b824d;
   --kd-rim-prism-bottom: #ff9b820f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #b51322;
+  --kd-accent-tile-on-light: #a83015;
+  --kd-accent-link-on-light: #78220f;
 }
 
 [data-scene="stream"] {
@@ -432,12 +451,15 @@
   --kd-accent-on: #16200a;
   --kd-accent-soft: #9cc72f33;
   --kd-accent-glow: #c6f24e8c;
-  --kd-accent-text-on-light: #3f5610;
+  --kd-accent-text-on-light: #34470d;
   --kd-accent-text-on-dark: #c6f24e;
   --kd-accent-chip: #4f6d0e;
   --kd-rim-prism-side: #c6f24e4d;
   --kd-rim-prism-bottom: #c6f24e0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #48630c;
+  --kd-accent-tile-on-light: #48630c;
+  --kd-accent-link-on-light: #2d3e0a;
 }
 
 [data-scene="chill"] {
@@ -452,6 +474,9 @@
   --kd-rim-prism-side: #f5b39a4d;
   --kd-rim-prism-bottom: #f5b39a0f;
   --kd-accent-on-chip: #1c1210;
+  --kd-accent-mark-on-light: #96421a;
+  --kd-accent-tile-on-light: #de6e4f;
+  --kd-accent-link-on-light: #67210d;
 }
 
 [data-scene="night"] {
@@ -460,12 +485,15 @@
   --kd-accent-on: #1e1608;
   --kd-accent-soft: #f2b45a33;
   --kd-accent-glow: #ffd99a8c;
-  --kd-accent-text-on-light: #6e470c;
+  --kd-accent-text-on-light: #5a3a0a;
   --kd-accent-text-on-dark: #ffd99a;
   --kd-accent-chip: #8a5a10;
   --kd-rim-prism-side: #ffd99a4d;
   --kd-rim-prism-bottom: #ffd99a0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #805109;
+  --kd-accent-tile-on-light: #7e520e;
+  --kd-accent-link-on-light: #4f3308;
 }
 
 [data-scene="code"] {
@@ -474,12 +502,15 @@
   --kd-accent-on: #14102e;
   --kd-accent-soft: #8b7cf633;
   --kd-accent-glow: #cfc8ff8c;
-  --kd-accent-text-on-light: #4a39b8;
+  --kd-accent-text-on-light: #3e2f99;
   --kd-accent-text-on-dark: #cfc8ff;
   --kd-accent-chip: #8d7ef6;
   --kd-rim-prism-side: #cfc8ff4d;
   --kd-rim-prism-bottom: #cfc8ff0f;
   --kd-accent-on-chip: #14102e;
+  --kd-accent-mark-on-light: #5845c8;
+  --kd-accent-tile-on-light: #8d7ef6;
+  --kd-accent-link-on-light: #372989;
 }
 
 [data-scene="create"] {
@@ -494,6 +525,9 @@
   --kd-rim-prism-side: #ffc2d84d;
   --kd-rim-prism-bottom: #ffc2d80f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #a52a5d;
+  --kd-accent-tile-on-light: #a42c5e;
+  --kd-accent-link-on-light: #6d1937;
 }
 
 [data-scene="desktop"] {
@@ -502,18 +536,21 @@
   --kd-accent-on: #f4f1ea;
   --kd-accent-soft: #2d62c92e;
   --kd-accent-glow: #b4ccff8c;
-  --kd-accent-text-on-light: #1d4ba8;
+  --kd-accent-text-on-light: #183e8c;
   --kd-accent-text-on-dark: #b4ccff;
   --kd-accent-chip: #2a5bba;
   --kd-rim-prism-side: #b4ccff4d;
   --kd-rim-prism-bottom: #b4ccff0f;
   --kd-accent-on-chip: #f4f1ea;
+  --kd-accent-mark-on-light: #2857b2;
+  --kd-accent-tile-on-light: #2857b2;
+  --kd-accent-link-on-light: #14377d;
 }
 
 [data-tone="light"] {
   --kd-ink-primary: #16181b;
   --kd-ink-secondary: #2a2e33;
-  --kd-ink-tertiary: #4a4f56;
+  --kd-ink-tertiary: #3d4147;
   --kd-fill-well: #fbfaf76b;
   --kd-fill-well-strong: #16181b1a;
   --kd-fill-track: #16181b1f;
@@ -528,25 +565,25 @@
   --kd-shadow-drop: #16181b1f;
   --kd-control-knob: #fbfaf7;
   --kd-control-selected: #fbfaf7c7;
-  --kd-state-up: #0f6340;
-  --kd-state-down: #9a2b18;
+  --kd-state-up: #0d5336;
+  --kd-state-down: #812414;
   --kd-accent-text: var(--kd-accent-text-on-light);
-  --kd-accent-mark: var(--kd-accent-base);
+  --kd-accent-mark: var(--kd-accent-mark-on-light);
   --kd-github-level-0: #16181b14;
   --kd-github-level-1: #9be9a8;
   --kd-github-level-2: #40c463;
   --kd-github-level-3: #30a14e;
   --kd-github-level-4: #216e39;
-  --kd-state-warn: #6a4208;
+  --kd-state-warn: #563607;
   --kd-chip-base: #fbfaf7b8;
   --kd-page-base: #f2f0eb;
   --kd-page-raised: #f8f6f1;
   --kd-page-line: #16181b1a;
-  --kd-accent-on-mark: var(--kd-accent-on);
+  --kd-accent-on-mark: #f4f1ea;
   --level-charge: var(--kd-accent-mark);
   --level-low: #e29624;
   --level-critical: #ce412b;
-  --kd-accent-tile: var(--kd-accent-chip);
+  --kd-accent-tile: var(--kd-accent-tile-on-light);
   --kd-nav-active: #f8f6f199;
   --kd-nav-active-rim: #16181b99;
   --kd-rim-top: #fbfaf78c;
@@ -557,12 +594,17 @@
   --kd-badge-fill: #9a2b18;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-state-up-plain: #0d5336;
+  --kd-state-down-plain: #812414;
+  --kd-state-warn-plain: #563607;
+  --kd-accent-link: var(--kd-accent-link-on-light);
+  --kd-ink-strong: var(--kd-ink-primary);
 }
 
 [data-tone="dark"] {
   --kd-ink-primary: #f4f1ea;
   --kd-ink-secondary: #e2ded6;
-  --kd-ink-tertiary: #b5b1a9;
+  --kd-ink-tertiary: #c2beb8;
   --kd-fill-well: #f4f1ea14;
   --kd-fill-well-strong: #f4f1ea24;
   --kd-fill-track: #f4f1ea2e;
@@ -606,6 +648,11 @@
   --kd-badge-fill: #ffb3a3;
   --kd-badge-text: var(--kd-page-raised);
   --kd-shadow-clear: 0px 12px 32px var(--kd-shadow-drop);
+  --kd-state-up-plain: #8be8b8;
+  --kd-state-down-plain: #ffad9e;
+  --kd-state-warn-plain: #ffd38a;
+  --kd-accent-link: var(--kd-accent-text);
+  --kd-ink-strong: #fbfaf7;
 }
 
 [data-surface="glass"], [data-surface="glass"] [data-tone] {

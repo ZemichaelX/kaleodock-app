@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { dockFilled } from "../glass/follow";
 import type { AppIcon, DockAppInfo, DockCore, IconSource } from "../ipc/core";
+import { followLatest, whenListening } from "../ipc/latest";
 import { reorder } from "./drag";
 
 export interface Apps {
@@ -20,45 +22,26 @@ function toList(icons: ReadonlyMap<string, string>): AppIcon[] {
   return [...icons].map(([key, url]) => ({ key, url }));
 }
 
-/**
- * Subscribes for as long as the component lives: `listen` first, then
- * `ask`, so nothing sent in between is missed. Returns the cleanup.
- */
-function follow(listens: Promise<() => void>[], ask: () => void): () => void {
-  let active = true;
-  const stops: (() => void)[] = [];
-  for (const listen of listens) {
-    void listen.then((stop) => {
-      if (active) stops.push(stop);
-      else stop();
-    });
-  }
-  ask();
-  return () => {
-    active = false;
-    for (const stop of stops) stop();
-  };
-}
-
 /** App icons by key, kept in sync with the core. */
 export function useIcons(core: IconSource): ReadonlyMap<string, string> {
   const [icons, setIcons] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     let active = true;
-    const stop = follow(
+    // Icons only ever arrive, so merge: what came by event wins.
+    const ask = () => {
+      void core.getAppIcons().then((current) => {
+        if (active) setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
+      });
+    };
+    const stop = whenListening(
       [
         core.onAppIcons((added) => {
           if (active) setIcons((current) => withIcons(current, added));
         }),
       ],
-      () => {
-        void core.getAppIcons().then((current) => {
-          // Icons only ever arrive, so merge: what came by event wins.
-          if (active)
-            setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
-        });
-      },
+      ask,
     );
+    ask();
     return () => {
       active = false;
       stop();
@@ -67,32 +50,29 @@ export function useIcons(core: IconSource): ReadonlyMap<string, string> {
   return icons;
 }
 
+/** A picture that can't be drawn doesn't hold the others up. */
+async function ready(picture: HTMLImageElement): Promise<void> {
+  try {
+    await picture.decode();
+  } catch {
+    // Nothing to wait for.
+  }
+}
+
 /** The dock's apps and their icons, kept in sync with the core. */
 export function useApps(core: DockCore): Apps {
   const [apps, setApps] = useState<DockAppInfo[]>([]);
   const icons = useIcons(core);
-  useEffect(() => {
-    let active = true;
-    // An event is newer than any answer still on its way.
-    let heard = false;
-    const stop = follow(
-      [
-        core.onApps((next) => {
-          heard = true;
-          if (active) setApps(next);
-        }),
-      ],
-      () => {
-        void core.getApps().then((current) => {
-          if (active && !heard) setApps(current);
-        });
-      },
-    );
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onApps, core.getApps, setApps, { early: true }), [core]);
+  // The dock comes with them (glass/follow.ts), drawn and not only named: a
+  // picture is read by the page itself before it shows.
+  useLayoutEffect(() => {
+    if (!apps.length) return;
+    const pictures = document.querySelectorAll<HTMLImageElement>("img.app-icon");
+    void Promise.all(Array.from(pictures, ready)).then(() => {
+      dockFilled(icons.size);
+    });
+  }, [apps, icons]);
   const move = useCallback((key: string, to: number) => {
     setApps((current) => reorder(current, key, to));
   }, []);

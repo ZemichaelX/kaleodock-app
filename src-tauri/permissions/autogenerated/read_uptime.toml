@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-uptime"
+description = "Enables the read_uptime command without any pre-configured scope."
+commands.allow = ["read_uptime"]
+
+[[permission]]
+identifier = "deny-read-uptime"
+description = "Denies the read_uptime command without any pre-configured scope."
+commands.deny = ["read_uptime"]

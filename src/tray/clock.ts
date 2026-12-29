@@ -1,4 +1,5 @@
 import type { TrayView } from "../ipc/core";
+import { dates } from "../zone/dates";
 
 type ClockView = TrayView["clock"];
 
@@ -14,6 +15,15 @@ export interface ClockText {
   tail: string;
   /** "Sat 5 Dec", in the user's regional format. */
   day: string;
+  /** The day line on its own: "Sat". */
+  weekday: string;
+  /** The date line on its own: "5 Dec" ("Dec 5" in en-US). */
+  date: string;
+  /** The weekday and the day of the month, for a dock on a side: "Sat 5",
+   * then ever shorter ones for a language it is too wide in: without what
+   * stands with the number ("周四 24"), the weekday in a letter or two
+   * ("پ ۲۴"), the number alone. */
+  short: readonly string[];
 }
 
 /** The locale as Intl takes it, or none when Windows gave a name it can't parse. */
@@ -33,13 +43,17 @@ export function localesOf(locale: string): string[] {
 /** Formats the clock reads with: made once per format, not per tick. */
 export function clockFormatter(view: ClockView): (date: Date) => ClockText {
   const locales = localesOf(view.locale);
-  const time = new Intl.DateTimeFormat(locales, {
+  const time = dates(locales, {
     hour: view.hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
     second: view.seconds ? "2-digit" : undefined,
     hour12: view.hour12,
   });
-  const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
+  const day = dates(locales, { weekday: "short", day: "numeric", month: "short" });
+  const weekday = dates(locales, { weekday: "short" });
+  const dayMonth = dates(locales, { day: "numeric", month: "short" });
+  const narrow = dates(locales, { weekday: "narrow" });
+  const dayNumber = dates(locales, { day: "numeric" });
   return (date) => {
     const parts = time.formatToParts(date);
     const at = parts.findIndex((part) => part.type === "second");
@@ -50,12 +64,22 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
         .join("");
     const cut = at > 0 ? at - 1 : parts.length;
     const end = at > 0 ? at + 1 : parts.length;
+    const bare = dayNumber.formatToParts(date).find((part) => part.type === "day")?.value ?? "";
+    const short = [
+      `${weekday.format(date)} ${dayNumber.format(date)}`,
+      `${weekday.format(date)} ${bare}`,
+      `${narrow.format(date)} ${bare}`,
+      bare,
+    ];
     return {
       time: join(0),
       head: join(0, cut),
       seconds: join(cut, end),
       tail: join(end),
       day: day.format(date),
+      weekday: weekday.format(date),
+      date: dayMonth.format(date),
+      short,
     };
   };
 }
@@ -71,4 +95,14 @@ export function untilNextTick(now: Date, seconds: boolean): number {
   if (seconds) return 1000 - msIntoSecond + late;
   const msIntoMinute = now.getSeconds() * 1000 + msIntoSecond;
   return 60_000 - msIntoMinute + late;
+}
+
+/** A time of day without seconds in the user's format ("21:40", "9:40 PM"), for the next event. */
+export function shortTimeFormatter(view: ClockView): (date: Date) => string {
+  const format = dates(localesOf(view.locale), {
+    hour: view.hour12 ? "numeric" : "2-digit",
+    minute: "2-digit",
+    hour12: view.hour12,
+  });
+  return (date) => format.format(date);
 }

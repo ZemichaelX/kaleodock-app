@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-tray-pointer"
+description = "Enables the windows_tray_pointer command without any pre-configured scope."
+commands.allow = ["windows_tray_pointer"]
+
+[[permission]]
+identifier = "deny-windows-tray-pointer"
+description = "Denies the windows_tray_pointer command without any pre-configured scope."
+commands.deny = ["windows_tray_pointer"]

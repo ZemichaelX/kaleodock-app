@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-history-day"
+description = "Enables the history_day command without any pre-configured scope."
+commands.allow = ["history_day"]
+
+[[permission]]
+identifier = "deny-history-day"
+description = "Denies the history_day command without any pre-configured scope."
+commands.deny = ["history_day"]

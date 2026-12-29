@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copy-support-address"
+description = "Enables the copy_support_address command without any pre-configured scope."
+commands.allow = ["copy_support_address"]
+
+[[permission]]
+identifier = "deny-copy-support-address"
+description = "Denies the copy_support_address command without any pre-configured scope."
+commands.deny = ["copy_support_address"]

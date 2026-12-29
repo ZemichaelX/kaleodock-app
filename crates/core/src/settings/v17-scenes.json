@@ -1,0 +1,795 @@
+{
+  "version": 17,
+  "taskbar": {
+    "mode": "full"
+  },
+  "dock": {
+    "edge": "bottom",
+    "size": "l",
+    "reserveSpace": false,
+    "clockSeconds": true,
+    "trayOrder": [
+      "clock",
+      "sound",
+      "wifi",
+      "battery"
+    ],
+    "hide": "inTheWay",
+    "lastHide": "inTheWay"
+  },
+  "apps": {
+    "pinned": [
+      {
+        "name": "File Explorer",
+        "identity": {
+          "aumid": "Microsoft.Windows.Explorer"
+        },
+        "launch": {
+          "kind": "appsFolder",
+          "aumid": "Microsoft.Windows.Explorer"
+        }
+      },
+      {
+        "name": "Notepad",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\notepad.exe"
+        },
+        "launch": {
+          "kind": "exe",
+          "path": "C:\\Windows\\System32\\notepad.exe"
+        }
+      },
+      {
+        "name": "Paint",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\mspaint.exe"
+        },
+        "launch": {
+          "kind": "shortcut",
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+        }
+      }
+    ],
+    "importedTaskbarPins": true
+  },
+  "trayIcons": {
+    "shown": [],
+    "hidden": []
+  },
+  "widgets": {
+    "items": [
+      {
+        "id": 1,
+        "kind": "date",
+        "size": "M",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": 2,
+        "kind": "analogClock",
+        "size": "S",
+        "x": 40,
+        "y": 260
+      },
+      {
+        "id": 21,
+        "kind": "quickNote",
+        "size": "M",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 22,
+        "kind": "todos",
+        "size": "S",
+        "x": 1348,
+        "y": 204
+      },
+      {
+        "id": 23,
+        "kind": "weather",
+        "size": "L",
+        "x": 988,
+        "y": 204
+      },
+      {
+        "id": 24,
+        "kind": "weather",
+        "size": "L",
+        "x": 628,
+        "y": 24
+      },
+      {
+        "id": 25,
+        "kind": "weather",
+        "size": "L",
+        "x": 628,
+        "y": 384
+      },
+      {
+        "id": 26,
+        "kind": "weather",
+        "size": "L",
+        "x": 268,
+        "y": 220
+      },
+      {
+        "id": 27,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 28,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 29,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 30,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 66,
+        "kind": "quickNote",
+        "size": "M",
+        "x": 1168,
+        "y": 564
+      },
+      {
+        "id": 67,
+        "kind": "todos",
+        "size": "S",
+        "x": 1348,
+        "y": 384
+      },
+      {
+        "id": 68,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 69,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 70,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 71,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 72,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 73,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 74,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      },
+      {
+        "id": 75,
+        "kind": "weather",
+        "size": "L",
+        "x": 1168,
+        "y": 24
+      }
+    ],
+    "dock": [
+      2,
+      21,
+      22,
+      66,
+      67
+    ],
+    "waiting": [
+      27,
+      28,
+      29,
+      30,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75
+    ],
+    "above": 65
+  },
+  "keepAwake": {
+    "minutes": 120,
+    "screenOn": false,
+    "pluggedOnly": true,
+    "stopOnLock": false
+  },
+  "shortcuts": {
+    "altTab": true
+  },
+  "updates": {
+    "check": false
+  },
+  "glass": {
+    "style": "frost",
+    "tone": "dark"
+  },
+  "scenes": {
+    "on": null,
+    "keys": true,
+    "games": false,
+    "back": {
+      "to": "focus"
+    },
+    "scenes": {
+      "focus": {
+        "set": {
+          "pinned": [
+            {
+              "name": "File Explorer",
+              "identity": {
+                "aumid": "Microsoft.Windows.Explorer"
+              },
+              "launch": {
+                "kind": "appsFolder",
+                "aumid": "Microsoft.Windows.Explorer"
+              }
+            }
+          ],
+          "widgets": {
+            "items": [
+              {
+                "id": 3,
+                "kind": "focus",
+                "size": "M",
+                "x": 1552,
+                "y": 24
+              },
+              {
+                "id": 4,
+                "kind": "nextEvent",
+                "size": "M",
+                "x": 1552,
+                "y": 204
+              },
+              {
+                "id": 44,
+                "kind": "quickNote",
+                "size": "M",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 45,
+                "kind": "todos",
+                "size": "S",
+                "x": 1348,
+                "y": 204
+              },
+              {
+                "id": 46,
+                "kind": "weather",
+                "size": "L",
+                "x": 988,
+                "y": 204
+              },
+              {
+                "id": 47,
+                "kind": "weather",
+                "size": "L",
+                "x": 628,
+                "y": 24
+              },
+              {
+                "id": 48,
+                "kind": "weather",
+                "size": "L",
+                "x": 628,
+                "y": 384
+              },
+              {
+                "id": 49,
+                "kind": "weather",
+                "size": "L",
+                "x": 268,
+                "y": 24
+              },
+              {
+                "id": 50,
+                "kind": "weather",
+                "size": "L",
+                "x": 268,
+                "y": 384
+              },
+              {
+                "id": 51,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 52,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 53,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              }
+            ],
+            "dock": [
+              3,
+              44,
+              45
+            ],
+            "waiting": [
+              51,
+              52,
+              53
+            ],
+            "above": 43
+          }
+        },
+        "quiet": true,
+        "when": {
+          "kind": "time",
+          "from": 540,
+          "to": 1020
+        }
+      },
+      "stream": {
+        "set": {
+          "pinned": [
+            {
+              "name": "File Explorer",
+              "identity": {
+                "aumid": "Microsoft.Windows.Explorer"
+              },
+              "launch": {
+                "kind": "appsFolder",
+                "aumid": "Microsoft.Windows.Explorer"
+              }
+            },
+            {
+              "name": "Notepad",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\notepad.exe"
+              },
+              "launch": {
+                "kind": "exe",
+                "path": "C:\\Windows\\System32\\notepad.exe"
+              }
+            },
+            {
+              "name": "Paint",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\mspaint.exe"
+              },
+              "launch": {
+                "kind": "shortcut",
+                "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+              }
+            }
+          ],
+          "widgets": {
+            "items": [
+              {
+                "id": 5,
+                "kind": "cpu",
+                "size": "M",
+                "x": 1552,
+                "y": 24
+              },
+              {
+                "id": 6,
+                "kind": "clock",
+                "size": "M",
+                "x": 1552,
+                "y": 204
+              }
+            ],
+            "dock": [
+              5,
+              6
+            ],
+            "above": 4
+          }
+        },
+        "quiet": true
+      },
+      "night": {
+        "set": {
+          "pinned": [
+            {
+              "name": "File Explorer",
+              "identity": {
+                "aumid": "Microsoft.Windows.Explorer"
+              },
+              "launch": {
+                "kind": "appsFolder",
+                "aumid": "Microsoft.Windows.Explorer"
+              }
+            },
+            {
+              "name": "Notepad",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\notepad.exe"
+              },
+              "launch": {
+                "kind": "exe",
+                "path": "C:\\Windows\\System32\\notepad.exe"
+              }
+            },
+            {
+              "name": "Paint",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\mspaint.exe"
+              },
+              "launch": {
+                "kind": "shortcut",
+                "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+              }
+            }
+          ],
+          "widgets": {
+            "items": [
+              {
+                "id": 54,
+                "kind": "clock",
+                "size": "M",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 55,
+                "kind": "weather",
+                "size": "M",
+                "x": 1168,
+                "y": 204
+              },
+              {
+                "id": 56,
+                "kind": "quickNote",
+                "size": "M",
+                "x": 1168,
+                "y": 384
+              },
+              {
+                "id": 57,
+                "kind": "todos",
+                "size": "S",
+                "x": 988,
+                "y": 24
+              },
+              {
+                "id": 58,
+                "kind": "weather",
+                "size": "L",
+                "x": 808,
+                "y": 204
+              },
+              {
+                "id": 59,
+                "kind": "weather",
+                "size": "L",
+                "x": 448,
+                "y": 24
+              },
+              {
+                "id": 60,
+                "kind": "weather",
+                "size": "L",
+                "x": 448,
+                "y": 384
+              },
+              {
+                "id": 61,
+                "kind": "weather",
+                "size": "L",
+                "x": 88,
+                "y": 24
+              },
+              {
+                "id": 62,
+                "kind": "weather",
+                "size": "L",
+                "x": 88,
+                "y": 384
+              },
+              {
+                "id": 63,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 64,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 65,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              }
+            ],
+            "dock": [
+              54,
+              55,
+              56
+            ],
+            "waiting": [
+              63,
+              64,
+              65
+            ],
+            "above": 53
+          }
+        },
+        "given": [
+          {
+            "name": "File Explorer",
+            "identity": {
+              "aumid": "Microsoft.Windows.Explorer"
+            },
+            "launch": {
+              "kind": "appsFolder",
+              "aumid": "Microsoft.Windows.Explorer"
+            }
+          },
+          {
+            "name": "Notepad",
+            "identity": {
+              "exe": "C:\\Windows\\System32\\notepad.exe"
+            },
+            "launch": {
+              "kind": "exe",
+              "path": "C:\\Windows\\System32\\notepad.exe"
+            }
+          },
+          {
+            "name": "Paint",
+            "identity": {
+              "exe": "C:\\Windows\\System32\\mspaint.exe"
+            },
+            "launch": {
+              "kind": "shortcut",
+              "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+            }
+          }
+        ],
+        "quiet": true
+      },
+      "create": {
+        "set": {
+          "pinned": [
+            {
+              "name": "File Explorer",
+              "identity": {
+                "aumid": "Microsoft.Windows.Explorer"
+              },
+              "launch": {
+                "kind": "appsFolder",
+                "aumid": "Microsoft.Windows.Explorer"
+              }
+            },
+            {
+              "name": "Notepad",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\notepad.exe"
+              },
+              "launch": {
+                "kind": "exe",
+                "path": "C:\\Windows\\System32\\notepad.exe"
+              }
+            },
+            {
+              "name": "Paint",
+              "identity": {
+                "exe": "C:\\Windows\\System32\\mspaint.exe"
+              },
+              "launch": {
+                "kind": "shortcut",
+                "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+              }
+            }
+          ],
+          "widgets": {
+            "items": [
+              {
+                "id": 31,
+                "kind": "nowPlaying",
+                "size": "M",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 32,
+                "kind": "focus",
+                "size": "M",
+                "x": 1168,
+                "y": 204
+              },
+              {
+                "id": 33,
+                "kind": "colourPicker",
+                "size": "S",
+                "x": 1348,
+                "y": 384
+              },
+              {
+                "id": 34,
+                "kind": "quickNote",
+                "size": "M",
+                "x": 808,
+                "y": 24
+              },
+              {
+                "id": 35,
+                "kind": "todos",
+                "size": "S",
+                "x": 1168,
+                "y": 384
+              },
+              {
+                "id": 36,
+                "kind": "weather",
+                "size": "L",
+                "x": 808,
+                "y": 204
+              },
+              {
+                "id": 37,
+                "kind": "weather",
+                "size": "L",
+                "x": 448,
+                "y": 24
+              },
+              {
+                "id": 38,
+                "kind": "weather",
+                "size": "L",
+                "x": 448,
+                "y": 384
+              },
+              {
+                "id": 39,
+                "kind": "weather",
+                "size": "L",
+                "x": 88,
+                "y": 24
+              },
+              {
+                "id": 40,
+                "kind": "weather",
+                "size": "L",
+                "x": 88,
+                "y": 384
+              },
+              {
+                "id": 41,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 42,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              },
+              {
+                "id": 43,
+                "kind": "weather",
+                "size": "L",
+                "x": 1168,
+                "y": 24
+              }
+            ],
+            "dock": [
+              31,
+              32,
+              34
+            ],
+            "waiting": [
+              41,
+              42,
+              43
+            ],
+            "above": 30
+          }
+        },
+        "given": [
+          {
+            "name": "File Explorer",
+            "identity": {
+              "aumid": "Microsoft.Windows.Explorer"
+            },
+            "launch": {
+              "kind": "appsFolder",
+              "aumid": "Microsoft.Windows.Explorer"
+            }
+          },
+          {
+            "name": "Notepad",
+            "identity": {
+              "exe": "C:\\Windows\\System32\\notepad.exe"
+            },
+            "launch": {
+              "kind": "exe",
+              "path": "C:\\Windows\\System32\\notepad.exe"
+            }
+          },
+          {
+            "name": "Paint",
+            "identity": {
+              "exe": "C:\\Windows\\System32\\mspaint.exe"
+            },
+            "launch": {
+              "kind": "shortcut",
+              "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+            }
+          }
+        ],
+        "quiet": false
+      }
+    }
+  },
+  "wallpapers": {
+    "picks": {},
+    "folder": null,
+    "every": "day",
+    "shuffle": false
+  }
+}

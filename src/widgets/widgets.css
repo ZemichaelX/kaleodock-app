@@ -1,0 +1,2903 @@
+/* Desktop widgets (step 7). The tile is the shared Clear glass with its
+   drop shadow (glass.css); sizes and spacing are the widget sheet's
+   (docs/widget-layout-rules.md): S 164 x 164, M 344 x 164, L 344 x 344,
+   16 inset, radius widget/s (24) at S and widget (28) at M and L.
+   Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L).
+   Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L).
+   Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L).
+   Memory: Figma 210:691 (S), 210:706 (M), 210:731 (L).
+   CPU: Figma 64:681 (S), 64:692 (M), 64:721 (L).
+   Battery: Figma 64:1415 (S), 64:1427 (M), 64:1442 (L); toggle 59:11. */
+
+.kd-desktop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.kd-widget {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  color: var(--kd-ink-primary);
+  /* No word alone on a last line (KD-245). */
+  text-wrap: pretty;
+  border-radius: var(--kd-radius-widget);
+  touch-action: none;
+  user-select: none;
+}
+
+.kd-widget[data-size="S"] {
+  width: 164px;
+  height: 164px;
+  text-wrap: balance;
+  border-radius: var(--kd-radius-widget-s);
+}
+
+/* What is typed breaks where it is typed. */
+.kd-widget textarea {
+  text-wrap: wrap;
+}
+
+.kd-widget[data-size="M"] {
+  width: 344px;
+  height: 164px;
+}
+
+.kd-widget[data-size="L"] {
+  width: 344px;
+  height: 344px;
+}
+
+/* Picked up: drawn from where the pointer took it, on top, with no
+   animation of its own (transform only). */
+.kd-widget[data-dragging] {
+  z-index: 1;
+  cursor: grabbing;
+}
+
+/* A Scene's widgets come in (Figma Motion spec 392:21289): up 8 px and out
+   of nothing, each a moment after the one before. With less motion they are
+   just there. */
+@media (prefers-reduced-motion: no-preference) {
+  .kd-widget[data-arriving] {
+    animation: kd-widget-arrive var(--kd-dur-scene-widget-in) var(--kd-ease-standard) backwards;
+  }
+}
+
+@keyframes kd-widget-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* One header for every widget: its title's line is 3 px under the inset, as
+   beside a chip, whether there is one or not. A chip (22) starts at the inset,
+   a button (28) or tabs reach over the line and move nothing (KD-227). */
+:where(.kd-widget) .kl-head,
+:where(.kd-widget) .kd-on-head,
+:where(.kd-widget) .kd-mem-head,
+:where(.kd-widget) .kd-cpu-head,
+:where(.kd-widget) .kd-batt-head,
+:where(.kd-widget) .kd-awake-head,
+:where(.kd-widget) .kd-watch-head,
+:where(.kd-widget) .kd-agenda-head,
+:where(.kd-widget) .kd-weather-head,
+:where(.kd-widget) .kd-week-head,
+:where(.kd-widget) .kd-date-head {
+  height: 16px;
+  margin-top: 3px;
+}
+
+/* A header that is only its title, or a line that stands in its place. */
+.kd-mem > .kd-mem-title:first-child,
+.kd-bin > .kd-mem-title:first-child,
+.kd-focus > .kd-mem-title:first-child,
+.kd-date-s > .kd-w-label:first-child,
+.kd-date-today > .kd-w-label:first-child,
+.kl > .kl-title:first-child,
+.kl > .kd-w-label:first-child {
+  margin-top: 3px;
+}
+
+/* These have a room of 2 around them to press. */
+.kd-agenda > .kd-agenda-change,
+.kd-weather > .kd-weather-place,
+.kd-weather-now > .kd-weather-place {
+  height: auto;
+  margin-top: 1px;
+}
+
+/* The title inside a header that is more. */
+.kl-head > .kl-head,
+.kl-head > .kl-plain > .kl-head {
+  margin-top: 0;
+}
+
+/* As on the dock's tiles. [data-keys]: F6 was pressed in another page, so
+   this one has seen no key yet (dock/keysTo.ts). */
+.kd-widget:focus-visible,
+.kd-widget[data-keys]:focus {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+/* A widget's own buttons and fields are written in its font and ink, not the
+   browser's Arial on black, and its texts have no space of their own. As weak
+   as can be: any rule of a widget's wins. */
+:where(.kd-widget) :where(button, input, textarea) {
+  font-family: inherit;
+  color: inherit;
+}
+
+:where(.kd-widget) :where(p, h1, h2, h3, dl, dd) {
+  margin: 0;
+}
+
+/* Type styles (tokens.css). */
+.kd-w-label {
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)
+    var(--kd-type-text-label-family);
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.kd-w-caption {
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) / var(--kd-type-text-caption-line)
+    var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-w-title {
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)
+    var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-w-body {
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) / var(--kd-type-text-body-line)
+    var(--kd-type-text-body-family);
+}
+
+.kd-w-hero {
+  font: var(--kd-type-display-hero-weight) var(--kd-type-display-hero-size) / var(--kd-type-display-hero-line)
+    var(--kd-type-display-hero-family);
+  letter-spacing: var(--kd-type-display-hero-tracking);
+  text-box: trim-both cap alphabetic;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-s {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+}
+
+.kd-w-display-xl {
+  font: var(--kd-type-display-xl-weight) var(--kd-type-display-xl-size) / var(--kd-type-display-xl-line)
+    var(--kd-type-display-xl-family);
+  letter-spacing: var(--kd-type-display-xl-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-l {
+  font: var(--kd-type-display-l-weight) var(--kd-type-display-l-size) / var(--kd-type-display-l-line)
+    var(--kd-type-display-l-family);
+  letter-spacing: var(--kd-type-display-l-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-m {
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) / var(--kd-type-display-m-line)
+    var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+/* A chip under a big number keeps 8 off the foot of its line, where a comma
+   reaches to, and not only off the figures. */
+.kd-w-display-l + .kd-chip,
+.kd-w-display-xl + .kd-chip {
+  margin-block-start: 8px;
+}
+
+/* Chip (Figma 59:118): 22 tall glass pill, hairline rim, a 12 px icon and
+   a label. */
+.kd-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: var(--kd-radius-pill);
+  background:
+    linear-gradient(var(--kd-fill-well), var(--kd-fill-well)),
+    var(--kd-chip-base);
+  box-shadow:
+    0 1px 3px var(--kd-shadow-drop),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  color: var(--kd-ink-secondary);
+}
+
+/* Date */
+.kd-date-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-date-s + .kd-w-label {
+  margin-top: 12px;
+}
+
+.kd-date-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-date-today {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 104px;
+}
+
+/* The day under its name keeps the header's gap. */
+.kd-date-today > .kd-w-hero {
+  margin-block-start: 4px;
+}
+
+.kd-date-week {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kd-date-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-date-days {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-date-day {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-date-day[data-today] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-date-day[data-today] .kd-w-caption {
+  color: inherit;
+}
+
+.kd-date-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-date-l + .kd-w-label {
+  margin-top: 16px;
+}
+
+.kd-date-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 39px);
+}
+
+.kd-date-grid > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+}
+
+.kd-date-grid > .kd-date-names {
+  height: 22px;
+}
+
+.kd-date-cell {
+  color: var(--kd-ink-primary);
+}
+
+.kd-date-cell[data-outside] {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-date-cell[data-today] > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+/* Analog clock. The dial's ticks and hands are sized by FACE in AnalogClock.tsx;
+   here only their inks. */
+.kd-clock-face {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+/* The dial and, over it, the second hand. */
+.kd-clock-both {
+  position: relative;
+  flex: none;
+}
+
+/* A layer of its own: each second paints it again, and nothing under it. */
+.kd-clock-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.kd-clock-dial {
+  fill: var(--kd-fill-well);
+}
+
+.kd-clock-cardinal,
+.kd-clock-hand {
+  stroke: var(--kd-ink-primary);
+}
+
+.kd-clock-hour {
+  stroke: var(--kd-ink-secondary);
+}
+
+.kd-clock-minute {
+  stroke: var(--kd-ink-tertiary);
+}
+
+.kd-clock-second {
+  stroke: var(--kd-accent-mark);
+}
+
+.kd-clock-hub {
+  fill: var(--kd-accent-mark);
+}
+
+/* S: the dial over the place, centred (Figma 169:35: gap 4). */
+.kd-clock-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-clock-s .kd-clock-dial-room {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+/* Without a place it stands in the middle of the card. */
+.kd-clock-s .kd-clock-dial-room:only-child {
+  flex: none;
+  margin-block: auto;
+}
+
+/* M: the dial beside the place, the time and the date (169:103). */
+.kd-clock-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-clock-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kd-clock-place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* L: the large dial, then the time and date under it (169:177). */
+.kd-clock-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-clock-l .kd-clock-dial-room {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  min-height: 0;
+}
+
+.kd-clock-under {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The chip's status dot (Figma 59:105): 6 px, tertiary ink. */
+.kd-chip-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+/* Week number. */
+.kd-week-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-week-s,
+.kd-week-m,
+.kd-week-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-week-l {
+  gap: 16px;
+}
+
+.kd-week-l .kd-week-this {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.kd-week-head > .kd-chip {
+  margin-inline-start: auto;
+}
+
+.kd-week-number {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-week-foot,
+.kd-week-this {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A bar per week on the chart baseline: 0.62 of the row tall, this week
+   the whole row (Figma 171:1265: 11.16 of 18; 914:138523: 24.8 of 40). */
+.kd-week-bars {
+  display: flex;
+  align-items: flex-end;
+  height: 18px;
+}
+
+.kd-week-m .kd-week-bars {
+  height: 40px;
+}
+
+.kd-week-bar {
+  flex: 1 0 0;
+  min-width: 0;
+  height: 62%;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-week-bar[data-state="gone"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-week-bar[data-state="now"] {
+  height: 100%;
+  background: var(--kd-ink-primary);
+}
+
+.kd-week-row {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-week-s,
+.kd-week-m {
+  gap: 12px;
+}
+
+.kd-week-m .kd-week-this {
+  flex: none;
+  width: 112px;
+}
+
+.kd-week-year {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-week-year-head,
+.kd-week-ends {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-week-ends {
+  white-space: nowrap;
+}
+
+.kd-week-top {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* Every week of the year (171:1398): 9 to a row, 31 x 28, 4 apart. */
+.kd-week-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 31px);
+  grid-auto-rows: 28px;
+  gap: 4px;
+}
+
+.kd-week-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-week-cell[data-state="gone"] {
+  background: var(--kd-accent-soft);
+  color: var(--kd-ink-primary);
+}
+
+.kd-week-cell[data-state="now"] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+/* Memory. */
+.kd-mem {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.kd-mem-s {
+  gap: 12px;
+}
+
+.kd-mem-m {
+  gap: 12px;
+}
+
+.kd-mem-l {
+  gap: 16px;
+}
+
+.kd-mem-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-mem-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Beside a chip the title takes the rest of the row. In a column it would
+   take the height, and push the buttons out of the widget. */
+.kd-mem-head > .kd-mem-title,
+.kd-cpu-head > .kd-mem-title,
+.kd-batt-head > .kd-mem-title,
+.kd-awake-head > .kd-mem-title,
+.kd-watch-head > .kd-mem-title {
+  flex: 1 0 0;
+}
+
+.kd-mem-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-mem-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.kd-mem-s .kd-mem-figure {
+  flex: 1 0 0;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-mem-m .kd-mem-figure {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-mem-figure .kd-w-title {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-mem-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-mem-s .kd-mem-foot {
+  gap: 4px;
+}
+
+/* In use, cached, free. Each part's width is its share of the bar less
+   the two 4 px gaps; free takes what is left. */
+.kd-mem-bar {
+  display: flex;
+  gap: 4px;
+  height: 8px;
+}
+
+.kd-mem-s .kd-mem-bar {
+  height: 6px;
+}
+
+.kd-mem-l .kd-mem-bar {
+  height: 10px;
+}
+
+.kd-mem-bar > span {
+  flex: none;
+  width: calc((100% - 8px) * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+}
+
+.kd-mem-bar > [data-part="free"] {
+  flex: 1 0 0;
+  min-width: 0;
+  width: auto;
+}
+
+.kd-mem [data-part="use"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-mem [data-part="cache"] {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-mem [data-part="free"] {
+  background: var(--kd-fill-track);
+}
+
+.kd-mem-legend {
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.kd-mem-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-mem-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.kd-mem-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+}
+
+.kd-mem-apps,
+.kd-mem-apps > [role="list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-mem-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-mem-app-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 104px;
+  height: 20px;
+}
+
+.kd-mem-app-name img {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+/* An app without an icon has its letter, as in the launcher. */
+.kd-mem-app-name .kd-mem-app-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.kd-mem-app-name .kd-w-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--kd-ink-primary);
+}
+
+.kd-mem-app-track {
+  position: relative;
+  flex: 1 0 0;
+  min-width: 0;
+  height: 4px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-mem-app-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-mem-app-amount {
+  flex: none;
+  width: 52px;
+  text-align: right;
+}
+
+/* Chip states (Figma 59:118): the label and dot take the state's ink. */
+.kd-chip[data-state="ok"] {
+  color: var(--kd-state-up);
+}
+
+.kd-chip[data-state="warn"] {
+  color: var(--kd-state-warn);
+}
+
+.kd-chip[data-state="low"] {
+  color: var(--kd-state-down);
+}
+
+.kd-chip[data-state] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Until the first reading the layout stands, with nothing in it. */
+.kd-mem[data-waiting] .kd-mem-bar > span:not([data-part="free"]) {
+  width: 0;
+}
+
+/* CPU. */
+.kd-cpu {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-cpu-l {
+  gap: 16px;
+}
+
+.kd-cpu-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-cpu-figure {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.kd-spark {
+  display: block;
+  flex: none;
+  width: 100%;
+  overflow: visible;
+}
+
+.kd-spark-line {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.kd-spark-area {
+  fill: var(--kd-accent-mark);
+  opacity: 0.2;
+}
+
+.kd-cpu-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-cpu-m-load {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  width: 136px;
+  height: 100%;
+}
+
+.kd-cpu-meters {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-cpu-meter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-cpu-meter-text {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.kd-cpu-meter-value {
+  display: flex;
+  gap: 0.25em;
+  min-width: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-cpu-meter-value > :not(:last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-cpu-meter-track {
+  position: relative;
+  height: 4px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-cpu-meter-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-cpu-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+}
+
+.kd-cpu-l-load {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+/* A long app name is shortened, its load never. */
+.kd-cpu-top {
+  flex: 0 1 auto;
+  gap: 0.25em;
+  min-width: 0;
+}
+
+.kd-cpu-top > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-cpu-per-core {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-cpu-per-core-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.kd-cpu-cores {
+  display: flex;
+  justify-content: space-between;
+}
+
+.kd-cpu-core {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-cpu-core-track {
+  position: relative;
+  width: 10px;
+  height: 36px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-cpu-core-track > span {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-cpu-core[data-peak] .kd-w-caption {
+  color: var(--kd-ink-primary);
+}
+
+/* Battery. */
+.kd-batt {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-batt-m {
+  gap: 12px;
+}
+
+.kd-batt-l {
+  gap: 12px;
+}
+
+.kd-batt-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-batt-primary {
+  color: var(--kd-ink-primary);
+}
+
+.kd-batt-s {
+  gap: 12px;
+}
+
+.kd-batt-s-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-batt-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-batt-figures > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-batt-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-batt-m-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The gauge: a well, and liquid in the dock's level colours at half
+   strength with its light from the top. Charging: the surface drifts one
+   wave length every 5 s (a transform). */
+.kd-batt-gauge {
+  display: block;
+  flex: none;
+  --battery-colour: var(--level-charge);
+}
+
+.kd-batt-gauge[data-level="low"] {
+  --battery-colour: var(--level-low);
+}
+
+.kd-batt-gauge[data-level="critical"] {
+  --battery-colour: var(--level-critical);
+}
+
+.kd-batt-well {
+  fill: var(--kd-fill-track);
+}
+
+.kd-batt-wave {
+  opacity: 0.5;
+}
+
+.kd-batt-liquid {
+  fill: var(--battery-colour);
+}
+
+.kd-batt-light {
+  stop-color: #fbfaf7;
+}
+
+.kd-batt-gauge[data-moving] .kd-batt-wave {
+  animation: kd-batt-drift 5s linear infinite;
+}
+
+@keyframes kd-batt-drift {
+  to {
+    transform: translateX(-28.3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-batt-gauge[data-moving] .kd-batt-wave {
+    animation: none;
+  }
+}
+
+.kd-batt-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-batt-l-top {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.kd-batt-l-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-bottom: 8px;
+}
+
+.kd-batt-chart {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-batt-chart-line {
+  stroke-width: 2px;
+}
+
+.kd-batt-marks {
+  position: relative;
+  height: 14px;
+  white-space: nowrap;
+}
+
+.kd-batt-marks > span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.kd-batt-marks > .kd-batt-now {
+  right: 0;
+  transform: none;
+}
+
+.kd-batt-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--kd-fill-well);
+}
+
+.kd-batt-saver,
+.kd-batt-health {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.kd-batt-none {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-batt-none .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+/* Keep awake (Figma 101:1220). S 101:792, M 101:804, L 101:825. */
+.kd-awake {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-awake-m {
+  gap: 12px;
+}
+
+.kd-awake-l {
+  gap: 16px;
+}
+
+.kd-awake-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-awake-primary {
+  color: var(--kd-ink-primary);
+}
+
+.kd-awake-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.kd-awake-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-awake-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+/* Segmented tabs (Figma 59:103): a 2 px well, 24 px segments; the one
+   picked is the accent tile. */
+.kd-awake-tabs {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-awake-tab {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--kd-radius-inner-s);
+  background-color: transparent;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.kd-awake-tab[aria-checked="true"] {
+  border-color: var(--kd-accent-mark);
+  background-color: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-awake-tab:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-awake-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.kd-awake-l-now {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-awake-dial {
+  position: relative;
+  flex: none;
+  width: 120px;
+  height: 120px;
+}
+
+.kd-awake-ring {
+  display: block;
+}
+
+.kd-awake-ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.kd-awake-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-awake-ring-left {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kd-awake-dial-figures {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-awake-l-words {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-awake-l-words > .kd-w-label,
+.kd-batt-none > .kd-w-label {
+  white-space: normal;
+}
+
+.kd-awake-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-awake-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+/* Icon button (Figma 59:81): round, 32 with a 16 icon, 40 with a 20 icon
+   for the main action; accent in the Scene colour, else a glass well. */
+.kd-ibtn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-well);
+  box-shadow: inset 0 1px 0 #fbf9f433;
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+.kd-ibtn[data-big] {
+  width: 40px;
+  height: 40px;
+}
+
+.kd-ibtn[data-accent] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+/* Text button, secondary (Figma 59:44): 32 tall in a strong well. Stretched,
+   its icon and words stay together in the middle, on one line (KD-228). */
+.kd-wbtn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well-strong);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f42e;
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* Hover lifts 12%, pressed darkens 12%, switched off
+   it still reads (legible.css, KD-546) (Figma 59:44). */
+.kd-ibtn:hover:not(:disabled, [aria-disabled="true"]),
+.kd-wbtn:hover:not(:disabled, [aria-disabled="true"]) {
+  filter: brightness(1.12);
+}
+
+.kd-ibtn:active:not(:disabled, [aria-disabled="true"]),
+.kd-wbtn:active:not(:disabled, [aria-disabled="true"]) {
+  filter: brightness(0.88);
+}
+
+.kd-ibtn:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--kd-off-signs);
+}
+
+.kd-wbtn:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--kd-off-words);
+}
+
+.kd-ibtn:focus-visible,
+.kd-wbtn:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* A face that couldn't be drawn (Desktop.tsx): its name, what happened, and
+   another try. */
+.kd-fault {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kd-fault > .kd-w-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-fault-words {
+  flex: 1 0 0;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+/* Something in the widget isn't on the disk yet (NotSaved.tsx): one line
+   over its foot, closed by hand or gone once it is saved. */
+.kd-unsaved {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 3px 3px 3px 11px;
+  border: 1px solid var(--kd-fill-track);
+  border-radius: 12px;
+  background: var(--kd-glass-solid);
+  color: var(--kd-ink-primary);
+}
+
+.kd-unsaved > .kd-w-caption {
+  flex: 1 0 0;
+  min-width: 0;
+  color: inherit;
+  white-space: normal;
+}
+
+.kd-unsaved > .kd-ibtn {
+  width: 24px;
+  height: 24px;
+}
+
+/* S has a line for what is wrong; Narrator hears the rest too. */
+.kd-widget[data-size="S"] > .kd-unsaved [data-rest] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* What has a text or a list that gives way makes room for it: nothing of the
+   widget's own is under it (KD-240). */
+.kd-widget:has(> .kd-unsaved) > .kl:has(textarea, .kl-scroll) {
+  padding-block-end: 40px;
+}
+
+/* The accent chip (Figma 59:118, Accent): the Scene's tile under the glass. */
+.kd-chip[data-accent] {
+  background:
+    linear-gradient(var(--kd-accent-tile), var(--kd-accent-tile)),
+    var(--kd-chip-base);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-chip[data-accent] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Stopwatch (Figma 101:2352). S 101:1859, M 101:1878, L 101:1901. */
+.kd-watch {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-watch-m {
+  gap: 12px;
+}
+
+.kd-watch-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-watch-primary {
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+}
+
+/* Tabular figures, so the time doesn't shift as it counts. */
+.kd-watch-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kd-watch-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.kd-watch-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-watch-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-watch-lap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-watch-l {
+  gap: 16px;
+}
+
+.kd-watch-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.kd-watch-laps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-watch-laps .kd-watch-lap {
+  padding: 4px 0;
+}
+
+.kd-watch-lap-name {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.kd-watch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.kd-watch-gap {
+  flex: 1 0 0;
+}
+
+/* Recycle Bin (Figma 211:2412). S: heading, size, count. M: oldest in the
+   heading, size and count on one baseline, Open and Empty bin. L: a count
+   chip, the latest items in wells, the same two buttons. */
+.kd-bin {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-s {
+  gap: 12px;
+}
+
+.kd-bin-m {
+  gap: 12px;
+}
+
+.kd-bin-l {
+  gap: 16px;
+}
+
+.kd-bin-figure {
+  color: var(--kd-ink-primary);
+}
+
+.kd-bin-s .kd-bin-figure {
+  flex: 1 0 0;
+  gap: 4px;
+}
+
+.kd-bin-grow {
+  flex: 1 0 0;
+  gap: 8px;
+}
+
+.kd-bin-count {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+}
+
+.kd-bin-body .kd-bin-figure {
+  gap: 8px;
+}
+
+.kd-bin-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-bin-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-bin-file > .kd-icon {
+  flex: none;
+}
+
+.kd-bin-file-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-bin-file-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-bin-file-text > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-bin-note {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-bin-actions > .kd-wbtn {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+/* Delete for good: the one way to lose files here, marked in the state
+   colour for Down rather than the Scene accent. */
+.kd-wbtn[data-danger] {
+  color: var(--kd-state-down);
+}
+
+/* Now playing (Figma 62:1548). S: cover and play or pause, then the track,
+   the app and artist, and a thin bar. M: cover beside the track, bar,
+   times and transport. L: large cover, track, bar, times, then the
+   speaker, transport and a balancing gap. */
+.kd-np {
+  display: flex;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-s {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-np-m {
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-np-l {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kd-np-top {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-np-art {
+  flex: none;
+  border-radius: var(--kd-radius-inner);
+  object-fit: cover;
+}
+
+.kd-np-s .kd-np-art {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kd-np-art-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-text,
+.kd-np-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-np-names {
+  flex: 1 0 0;
+  gap: 4px;
+}
+
+.kd-np [dir="auto"] {
+  text-align: left;
+}
+
+/* The button that opens a player, while nothing plays. */
+.kd-np-open {
+  display: flex;
+  align-items: center;
+}
+
+/* Clipped at its sides only: the display styles' box ends at the baseline,
+   and the tails of g, p and y hang below it. */
+.kd-np-title {
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-np-by {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 16px;
+  min-width: 0;
+}
+
+.kd-np-by > .kd-w-label,
+.kd-np-names > .kd-w-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-np-app {
+  flex: none;
+  object-fit: contain;
+}
+
+.kd-np-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-np-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-np-l .kd-np-heading {
+  align-items: center;
+}
+
+.kd-np-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-np-s .kd-np-progress {
+  margin-block-start: 8px;
+}
+
+.kd-np-m .kd-np-progress {
+  gap: 8px;
+}
+
+.kd-np-track {
+  position: relative;
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-np-track > span {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  transform-origin: left center;
+}
+
+.kd-np-times {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-np-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kd-np-l .kd-np-transport {
+  gap: 12px;
+}
+
+.kd-np-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-np-speaker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-speaker:hover:not(:disabled) {
+  background: var(--kd-fill-well);
+}
+
+.kd-np-speaker:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-np-balance {
+  width: 16px;
+  height: 16px;
+}
+
+/* Nothing playing, or Next was pressed and the song that still stands there
+   is on its way out: the words step back to the quieter ink. Never by
+   opacity: at half strength they couldn't be read (KD-502). */
+.kd-np:is([data-quiet], [data-changing]) .kd-np-title {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np[data-changing] .kd-np-art {
+  opacity: 0.5;
+}
+
+/* Focus timer (Figma 63:948). S 63:445: the dial. M 63:459: the dial
+   beside the round, rounds and buttons. L 63:486: tabs and rounds, the
+   dial, then today's time and buttons. */
+.kd-focus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-focus-l {
+  gap: 16px;
+}
+
+.kd-focus-centre {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.kd-focus-body {
+  display: flex;
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-focus-m .kd-focus-body {
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-focus-l .kd-focus-body {
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.kd-focus-dial {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.kd-focus-ring {
+  display: block;
+}
+
+.kd-focus-ring circle {
+  fill: none;
+}
+
+.kd-focus-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-focus-ring-gone {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kd-focus-figures {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-focus-left {
+  color: var(--kd-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-focus-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-focus-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-focus-words > .kd-w-display-s {
+  color: var(--kd-ink-primary);
+}
+
+.kd-focus-rounds {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-focus-rounds > span {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-focus-rounds > span[data-at="done"],
+.kd-focus-rounds > span[data-at="now"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-focus-rounds > span[data-at="now"] {
+  width: 20px;
+}
+
+.kd-focus-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+}
+
+.kd-focus-today {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.kd-focus-today > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+/* Segmented tabs (Figma 59:103) in a well; the chosen one in the Scene's tile. */
+.kd-focus-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-focus-tab {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-focus-tab[aria-selected="true"] {
+  border-color: var(--kd-accent-mark);
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-focus-tab:hover:not([aria-selected="true"]) {
+  background: var(--kd-fill-well);
+}
+
+.kd-focus-tab:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+/* Text button, primary (Figma 59:44): filled with the Scene accent. */
+.kd-wbtn[data-primary] {
+  background: var(--kd-action-fill);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f440;
+  color: var(--kd-action-on);
+}
+
+/* Weather (Figma 62:897). S 62:66: the city, then the temperature, sky
+   and today's high and low. M 62:75: the temperature beside the next four
+   hours in a well. L 62:105: the temperature with feels-like, high and low
+   and rain chance; now and five hours; three days; the next rain; MET's
+   credit. */
+.kd-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-weather[data-size="L"] {
+  gap: 12px;
+}
+
+.kd-weather-place {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  /* Its margins take 8 px of its width. */
+  max-width: calc(100% + 8px);
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+/* Header to body, over the 4 between the figure and its words. */
+.kd-weather[data-size="L"] .kd-weather-place {
+  margin-bottom: 10px;
+}
+
+.kd-weather-place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-weather-place:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-weather-place:focus-visible,
+.kd-weather-city:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-weather-wait {
+  white-space: normal;
+  color: var(--kd-ink-secondary);
+  white-space: normal;
+}
+
+.kd-weather-now {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-weather[data-size="S"] .kd-weather-now {
+  flex: 1 0 0;
+}
+
+.kd-weather-hl {
+  color: var(--kd-ink-secondary);
+  white-space: pre;
+}
+
+.kd-weather-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-weather[data-size="M"] .kd-weather-now {
+  align-self: stretch;
+}
+
+.kd-weather-hours {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-weather[data-size="M"] .kd-weather-hours {
+  flex: 1 0 0;
+  align-self: stretch;
+  border-radius: 11px;
+}
+
+.kd-weather-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-weather[data-size="M"] .kd-weather-hour {
+  gap: 8px;
+}
+
+.kd-weather-hour > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-hour > .kd-w-caption[data-now] {
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather-top {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-weather-facts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 2px;
+  white-space: pre;
+}
+
+.kd-weather-facts > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The names' column is 36 px, and wider where a language has longer ones. */
+.kd-weather-days {
+  display: grid;
+  grid-template-columns: minmax(36px, max-content) 20px 28px 1fr 28px;
+  gap: 4px 8px;
+}
+
+.kd-weather-day {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.kd-weather-day-low,
+.kd-weather-day-high {
+  width: 28px;
+  white-space: nowrap;
+}
+
+.kd-weather-day-low {
+  color: var(--kd-ink-secondary);
+  text-align: right;
+}
+
+.kd-weather-day-bar {
+  position: relative;
+  flex: 1 0 0;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-weather-day-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-weather-rain {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-rain > svg {
+  flex: none;
+}
+
+.kd-weather-credit {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.kd-weather-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.kd-weather-words,
+.kd-weather-facts,
+.kd-weather-day-high {
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather-facts > span > svg {
+  color: var(--kd-ink-secondary);
+}
+
+/* How old the forecast is, once it is. */
+.kd-weather-old {
+  flex: none;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+/* The city search. */
+.kd-weather-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.kd-weather-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-search:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-weather-search > input {
+  flex: 1 0 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kd-ink-primary);
+  outline: none;
+}
+
+.kd-weather-search > input::placeholder {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-found {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kd-weather-city {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: left;
+  cursor: default;
+}
+
+.kd-weather-found > .kd-weather-city:focus-visible {
+  outline-offset: -2px;
+}
+
+.kd-weather-city:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-weather-city-name,
+.kd-weather-city-country {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-weather-city-name {
+  flex: none;
+  max-width: 60%;
+}
+
+.kd-weather-city-country {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-cancel {
+  align-self: flex-end;
+}
+
+/* "Set city", at the foot like the other first steps. */
+.kd-weather-set {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+/* Next event (Figma 196:426). S 196:39, M 196:47, L 196:62, Add calendar
+   1066:60406, 60435, 60471; the link form follows Calendar connect
+   478:30087. */
+.kd-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-agenda[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-agenda[data-size="L"] {
+  gap: 16px;
+}
+
+.kd-agenda-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--kd-ink-secondary);
+}
+
+
+.kd-agenda-head > .kd-w-label:not(.kd-chip) {
+  flex: 1 0 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.kd-agenda-head > .kd-agenda-change {
+  flex: 1 0 0;
+}
+
+.kd-agenda-head > .kd-chip {
+  margin-left: 4px;
+}
+
+.kd-agenda-change {
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  font: inherit;
+  cursor: default;
+}
+
+/* Header to body is 12 at M, though the rest stands 8 apart
+   (docs/widget-layout-rules.md). */
+.kd-agenda[data-size="M"] > .kd-agenda-head {
+  margin-bottom: 4px;
+}
+
+.kd-agenda[data-size="M"] > .kd-agenda-change {
+  margin-bottom: 2px;
+}
+
+.kd-agenda-change:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-agenda-change:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-agenda-main {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  container-type: size;
+}
+
+.kd-agenda-title {
+  flex: none;
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* A display line is only as high as its capitals, and these hide what is
+   outside them: room for the tail of a "g" and an accent, at the same place.
+   Less for the title of three lines, or its fourth would show. */
+.kd-agenda-clamp[class*="kd-w-display"] {
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
+.kd-agenda-title {
+  margin-block: -5px -4px;
+  padding-block: 5px 4px;
+}
+
+/* Whole lines, or the third one's tops show under the second: the margins
+   take what the trim took, so the title stands at the same place. */
+.kd-agenda-title[data-lines="2"] {
+  margin-block: -5px;
+  padding-block: 0;
+  text-box: normal;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.kd-agenda-title.kd-w-display-m {
+  margin-block: -6.5px -6px;
+}
+
+/* A title in Arabic or Hebrew runs, and is cut, its own way, but stays at
+   its dot; one of more lines keeps to its own side, or its last line loses
+   its "...". */
+.kd-agenda [dir="auto"] {
+  text-align: left;
+}
+
+.kd-agenda .kd-agenda-title {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: start;
+}
+
+/* Where the line at the bottom takes two rows, a third line of the title has
+   no room: it ends in an ellipsis on the second. */
+@container (height < 76px) {
+  .kd-agenda-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+.kd-agenda-grow {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-agenda-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kd-agenda-later .kd-agenda-row {
+  align-items: center;
+  gap: 8px;
+}
+
+/* The event's dot: 8 px in the accent, centred on the title's first line. */
+.kd-agenda-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-agenda-dot[data-big] {
+  margin-top: 11px;
+}
+
+.kd-agenda-dot[data-small] {
+  margin-top: 0;
+}
+
+.kd-agenda-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-agenda-later .kd-agenda-text {
+  gap: 0;
+}
+
+.kd-agenda-clamp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-agenda-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.kd-agenda-big {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-agenda-notes {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.kd-agenda-later {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-agenda-wrap {
+  white-space: normal;
+}
+
+.kd-agenda-quiet {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-agenda-empty {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-agenda[data-size="S"] .kd-agenda-empty,
+.kd-agenda[data-size="M"] .kd-agenda-empty {
+  justify-content: flex-start;
+}
+
+.kd-agenda-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-agenda-paste {
+  align-self: flex-start;
+}
+
+.kd-agenda-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* At S a reason takes two lines between the field and the buttons. */
+.kd-agenda-form[data-size="S"] {
+  gap: 4px;
+}
+
+/* At M the reason a link failed needs two lines under the field. */
+.kd-agenda[data-size="M"] .kd-agenda-form > .kd-w-label {
+  margin-bottom: -4px;
+}
+
+.kd-agenda-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-agenda-field:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-agenda-field[data-failed] {
+  outline: 1px solid var(--kd-state-down);
+}
+
+.kd-agenda-field[data-failed]:focus-within {
+  outline-width: 2px;
+}
+
+.kd-agenda-field > input {
+  flex: 1 0 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kd-ink-primary);
+  outline: none;
+}
+
+.kd-agenda-field > input::placeholder {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-agenda-note {
+  flex: 1 0 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 5px;
+}
+
+.kd-agenda-note[data-failed] {
+  color: var(--kd-state-down);
+}
+
+.kd-agenda-buttons {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kd-agenda-buttons > [data-danger] {
+  margin-right: auto;
+}
+
+.kd-agenda[data-size="S"] .kd-agenda-buttons > .kd-wbtn {
+  padding: 0 8px;
+}

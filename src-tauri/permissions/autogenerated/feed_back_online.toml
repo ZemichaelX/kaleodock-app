@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-feed-back-online"
+description = "Enables the feed_back_online command without any pre-configured scope."
+commands.allow = ["feed_back_online"]
+
+[[permission]]
+identifier = "deny-feed-back-online"
+description = "Denies the feed_back_online command without any pre-configured scope."
+commands.deny = ["feed_back_online"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-island-next-event"
+description = "Enables the set_island_next_event command without any pre-configured scope."
+commands.allow = ["set_island_next_event"]
+
+[[permission]]
+identifier = "deny-set-island-next-event"
+description = "Denies the set_island_next_event command without any pre-configured scope."
+commands.deny = ["set_island_next_event"]

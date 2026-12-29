@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-fault"
+description = "Enables the page_fault command without any pre-configured scope."
+commands.allow = ["page_fault"]
+
+[[permission]]
+identifier = "deny-page-fault"
+description = "Denies the page_fault command without any pre-configured scope."
+commands.deny = ["page_fault"]

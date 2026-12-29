@@ -127,7 +127,6 @@ pub enum OutputSwitch {
 pub enum SettingsPage {
     AirplaneMode,
     DoNotDisturb,
-    NightLight,
     BatterySaver,
     Sound,
     Bluetooth,
@@ -137,10 +136,22 @@ pub enum SettingsPage {
     Home,
     /// The wired connection's page: the Control Center's Ethernet tile.
     Ethernet,
+    /// Network & internet: the tile of a connection that is neither Wi-Fi
+    /// nor wired.
+    Network,
     /// Windows' own list of Wi-Fi networks (its network flyout), behind
     /// the Wi-Fi tile's chevron. Windows asks for any permission it needs,
     /// not Kaleo.
     Networks,
+    /// Windows' Night light, linked from the Warm screen widget.
+    NightLight,
+    /// Windows Update: the Uptime widget's "Restart pending".
+    WindowsUpdate,
+    /// What fills the drives, and what may be cleaned up.
+    Storage,
+    /// Location access, which Windows asks for before it tells an app the
+    /// Wi-Fi networks nearby.
+    Location,
 }
 
 impl SettingsPage {
@@ -150,7 +161,6 @@ impl SettingsPage {
         match self {
             Self::AirplaneMode => "ms-settings:network-airplanemode",
             Self::DoNotDisturb => "ms-settings:notifications",
-            Self::NightLight => "ms-settings:nightlight",
             Self::BatterySaver => "ms-settings:batterysaver",
             Self::Sound => "ms-settings:sound",
             Self::Bluetooth => "ms-settings:bluetooth",
@@ -158,7 +168,12 @@ impl SettingsPage {
             Self::Display => "ms-settings:display",
             Self::Home => "ms-settings:",
             Self::Ethernet => "ms-settings:network-ethernet",
+            Self::Network => "ms-settings:network-status",
             Self::Networks => "ms-availablenetworks:",
+            Self::NightLight => "ms-settings:nightlight",
+            Self::WindowsUpdate => "ms-settings:windowsupdate",
+            Self::Storage => "ms-settings:storagesense",
+            Self::Location => "ms-settings:privacy-location",
         }
     }
 }
@@ -203,13 +218,12 @@ mod tests {
     #[test]
     fn every_page_is_a_settings_uri_but_the_network_flyout() {
         use SettingsPage::{
-            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home, Networks,
-            NightLight, Sound, Wifi,
+            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home, Network,
+            Networks, Sound, Wifi,
         };
         for page in [
             AirplaneMode,
             DoNotDisturb,
-            NightLight,
             BatterySaver,
             Sound,
             Bluetooth,
@@ -217,6 +231,7 @@ mod tests {
             Display,
             Home,
             Ethernet,
+            Network,
         ] {
             assert!(page.uri().starts_with("ms-settings:"), "{page:?}");
         }

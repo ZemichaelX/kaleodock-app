@@ -1,0 +1,94 @@
+{
+  "version": 13,
+  "taskbar": {
+    "mode": "full"
+  },
+  "dock": {
+    "size": "l",
+    "reserveSpace": false,
+    "clockSeconds": true,
+    "trayOrder": [
+      "clock",
+      "sound",
+      "wifi",
+      "battery"
+    ],
+    "hide": "always"
+  },
+  "apps": {
+    "pinned": [
+      {
+        "name": "File Explorer",
+        "identity": {
+          "aumid": "Microsoft.Windows.Explorer"
+        },
+        "launch": {
+          "kind": "appsFolder",
+          "aumid": "Microsoft.Windows.Explorer"
+        }
+      },
+      {
+        "name": "Notepad",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\notepad.exe"
+        },
+        "launch": {
+          "kind": "exe",
+          "path": "C:\\Windows\\System32\\notepad.exe"
+        }
+      },
+      {
+        "name": "Paint",
+        "identity": {
+          "exe": "C:\\Windows\\System32\\mspaint.exe"
+        },
+        "launch": {
+          "kind": "shortcut",
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Paint.lnk"
+        }
+      }
+    ],
+    "importedTaskbarPins": true
+  },
+  "trayIcons": {
+    "shown": [],
+    "hidden": []
+  },
+  "widgets": {
+    "items": [
+      {
+        "id": 1,
+        "kind": "date",
+        "size": "M",
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": 2,
+        "kind": "analogClock",
+        "size": "S",
+        "x": 40,
+        "y": 260
+      }
+    ],
+    "dock": [
+      2
+    ]
+  },
+  "keepAwake": {
+    "minutes": 120,
+    "screenOn": false,
+    "pluggedOnly": true,
+    "stopOnLock": false
+  },
+  "shortcuts": {
+    "altTab": true
+  },
+  "updates": {
+    "check": false
+  },
+  "glass": {
+    "style": "frost",
+    "tone": "dark"
+  }
+}

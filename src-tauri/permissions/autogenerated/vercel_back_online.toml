@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vercel-back-online"
+description = "Enables the vercel_back_online command without any pre-configured scope."
+commands.allow = ["vercel_back_online"]
+
+[[permission]]
+identifier = "deny-vercel-back-online"
+description = "Denies the vercel_back_online command without any pre-configured scope."
+commands.deny = ["vercel_back_online"]

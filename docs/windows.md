@@ -38,10 +38,32 @@ for its whole life:
 | `WM_STYLECHANGING` | the new style is corrected before it lands | The window library rewrites styles when one of its flags changes; it can't bring the frame back |
 | DWM | non-client rendering off, `ALLOW_NCPAINT` 0, transitions off, corners not rounded, no border colour | The compositor draws no frame, border or show animation either; the content draws its own corners |
 
-Keyboard: a menu or a panel that needs typing asks for it
-(`popup::take_foreground`: an empty input event, then
-`SetForegroundWindow`). The dock's shortcut does the same. A click never
-gives it.
+The license window alone is more like an app's (`frameless::adopt_as`,
+KD-350): it doesn't stand above the others, so it can be covered, by the
+browser that "Buy a license" opens too. A click on what shows of it brings it
+forward (no `WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` left to Windows). While no
+dock runs it is also `WS_EX_APPWINDOW` and no tool window: it has a button on
+Windows' taskbar and stands in Alt+Tab. In every state a second start of Kaleo
+Dock brings it to the front.
+
+Keyboard: a menu or a panel that needs typing asks for it (an empty
+input event, then `SetForegroundWindow`). The dock's shortcut does the
+same. A click never gives it.
+
+- A menu or a panel (`handoff::take`) asks once its page answers. The
+  page's own window belongs to the browser's thread and shares its input
+  queue with ours, so a browser still drawing the panel would hold the
+  dock's thread for as long as it takes (KD-334: up to 843 ms). The page is
+  sent an empty message, without waiting; its answer, usually a millisecond
+  or two later, starts the handover. If Windows says no, a timer tries
+  again, up to five times, 15 ms apart. A panel closed meanwhile takes
+  nothing. The log says how it went: `panels: keyboard … waited=… held=…`,
+  where `held` is how long the dock's thread stood still, and each step at
+  debug (`handoff:`).
+- Every web view window gives its focus straight to its page
+  (`page_focus.rs`). The window library is left out: on every focus it
+  asked Windows for all 256 keys one by one, for key events no page of
+  ours uses.
 
 ## Inventory
 
@@ -80,8 +102,10 @@ Read back from run 49759396857, job `window-probe`.
 | Dock "Kaleo Dock" | `Tauri Window` | `0x94000000` POPUP VISIBLE CLIPSIBLINGS | `0x08000098` TOPMOST ACCEPTFILES TOOLWINDOW NOACTIVATE | region (glass, and magnified icons while hovered); non-client rendering off; corners not rounded (1); no backdrop; dark 1 | `frameless`: any frame code becomes `HTCLIENT`; read back `HTCLIENT` everywhere | 0 | default with `-1`: nothing painted. The window library's direct `set_theme` calls reach `DefWindowProc`, which has no caption to paint | subclass notes it | Not by a click (`MA_NOACTIVATE`); the dock's shortcut | none | topmost; its shadow right below it |
 | Popup, one window for every popup | `Tauri Window` | `0x94000000`, same | `0x08000098`, same | rounded region when shown; as the dock | as the dock | 0 | as the dock | inactive: closes a menu or panel | Not by a click; menus and panels take the keyboard on purpose | none | topmost; its shadow right below it |
 | Dock shadow, popup shadow | `KaleoDockShadow`, `KaleoGlassShadow` | `0x94000000` POPUP VISIBLE CLIPSIBLINGS | `0x080800A8` TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE | corners not rounded (1); otherwise as before | `frameless`, and transparent to the pointer | 0 | `-1` | none | Never | none | topmost, right below their window |
+| Starting card (not yet read back by `window-probe`) | `KaleoDockStarting` | as the shadows | as the shadows | as the shadows | `frameless`, and transparent to the pointer | 0 | `-1` | none | Never | none | topmost; only in a slow start by hand, gone before the taskbar is hidden |
 | Apps listener | `KaleoDockApps` | `0x84000000` POPUP CLIPSIBLINGS, never shown | `0x08000080` TOOLWINDOW NOACTIVATE | corners not rounded (1) | `frameless` | 0 | `-1` | none | Never shown | none | none (hidden) |
 | Event target | `Tao Thread Event Target` | unchanged: the window library's own message window, already a pop-up with no frame | unchanged | none | default | default | default | none | Never | none | normal, fully transparent |
+| Island "Kaleo Dock Island" (step 8, not yet read back by `window-probe`) | `Tauri Window` | as the popup (made by `surfaces.rs`) | as the popup, plus TRANSPARENT LAYERED: the pointer passes through it (`set_ignore_cursor_events`); the compact level has nothing to press | as the dock, no region: the page draws the pill and its shadow | as the dock | 0 | `-1` | none | Never | none | topmost; shown only while something is live, hidden behind full-screen apps |
 | Warm-up (installer only) | `Tauri Window` | as the dock (made by `surfaces.rs`) | as the dock | as the dock | as the dock | 0 | `-1` | none | Never shown | none | never shown |
 
 Read back from run 49767635073, job `window-probe` (11c311b): at rest,
@@ -89,6 +113,23 @@ hovering File Explorer and with the battery's panel open. Every window of
 ours now reads `WS_POPUP` with no frame style, and `TOOLWINDOW` +
 `NOACTIVATE` with no edge. The WebView2 windows and the watchdog are as
 before.
+
+### Peek (step 13, not yet read back by `window-probe`)
+
+Two windows of `kaleo_core::win::peek`, made when Peek starts (the pointer
+rested 500 ms on a preview) and destroyed when it ends, so none exists at
+idle. Neither is ever activated, and every other window, the peeked one
+included, is only read: nothing is set on another app's window.
+
+| Window | Class | Style | Ex style | DWM | `WM_NCHITTEST` | Activation | Owner | Z band | Lifetime |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Peek surface "Kaleo Dock peek" | `KaleoPeek` | POPUP (made by `frameless`) | TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE; layered alpha 0 to 255, only to fade | corners not rounded (`frameless`); from the back, a `DwmRegisterThumbnail` of the desktop's window (`Progman`, or the `WorkerW` behind the icons) at opacity 255, or, if DWM won't take it, the wallpaper painted from Windows' settings (`IDesktopWallpaper`, read only); then a thumbnail of every other shown window on the monitor (not cloaked, not a tool window, not ours; at most 32) at its visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), opacity 38 (15%), in z-order | `HTTRANSPARENT`: clicks go to the window below | Never | none | topmost, right below the lens | covers the peeked window's monitor while Peek is on, hidden if neither wallpaper path works; fades out over 120 ms (at once with animation effects off) and destroys itself; every thumbnail is unregistered as it goes (`WM_NCDESTROY`), and a window that closes during Peek has its thumbnail unregistered at once |
+| Peek lens "Kaleo Dock peek window" | `KaleoPeekWindow` | as the surface | as the surface; colour key, so only the thumbnail shows | as the surface; a `DwmRegisterThumbnail` of the peeked window at its own place and size (`fSourceClientAreaOnly` false, opacity 255) | `HTTRANSPARENT` | Never | none | topmost, right below the dock (the previews raised above it) | the peeked window's rect cut to its monitor (a minimised window's restored rect); destroyed with its thumbnail the moment Peek ends or moves on |
+
+Peek ends on leaving the tiles, a click, Esc, a menu, the previews
+closing, the window closing, and first thing in the dock's exit (no
+fade there). A crash or kill ends the process, and Windows destroys the
+windows with it.
 
 ## The four glitches
 
@@ -211,6 +252,26 @@ A window made any other way fails review: `surfaces.rs` is the only
 place a web view window is built, and every `CreateWindowExW` of ours is
 followed by `frameless::adopt`.
 
+### 5. A pale bar along the dock's top edge, past the rounded corners (KD-007)
+
+Seen in CI pictures and on the owner's PC (Windows 11, 125%, 5b3b640): 6 to 7 px high, square, wider than the glass's rounded corners, gone after an app icon is dragged. It adds a fixed colour to whatever is behind it: (7,25,116) became (198,230,255) at the left end, more to the right. That is Windows' classic inactive caption gradient, 191,205,219 to 215,228,242, drawn by GDI with alpha 0, which the compositor adds instead of blending.
+
+Why it was there: tao creates every top-level window with `WS_CAPTION`, and the frame only comes off in `frameless::adopt`, after WebView2 has been made. The window library's `set_theme` (the builder's `.theme(...)`) calls `DefWindowProc(WM_NCACTIVATE)` directly, past every subclass (the inventory above). With the caption still there, that paints an inactive caption into the window's own surface. About 22 px of caption from the window's top, less the 16 DIP room the clip cuts off, leaves the 6 to 7 px seen. Tauri clears a transparent window's own surface on each `WM_PAINT`, but the dock's clip is set without a redraw, so nothing painted over it until a drag took the clip off and the window was repainted.
+
+Fix: every web view window is made with no redirection surface (`no_redirection_bitmap(true)` in `surfaces::builder`, WS_EX_NOREDIRECTIONBITMAP). WebView2 draws through DirectComposition and doesn't need one, so the window has nothing of its own for Windows to paint a caption into, and nothing to clear. A diagnostic split on CI (kd007.rs, never landed) showed it: filling the dock's surface with magenta turned the bar magenta, so the bar was that surface; clearing it 1 s after the show took it away for good, so the clear inside WM_WINDOWPOSCHANGED came too early; and the dock made with no surface showed no bar at all. Every surface was then shot with and without one, light and dark (dock, menu, panel, tooltip, toast, Island, Settings, license window): the same to the pixel but for the bar, the pointer and the dock behind a toast or Settings.
+
+The glitch job fails when any pixel at the glass's two top corners, outside the rounded edge, is brighter than the backdrop by more than 24, judged right after each of six starts with the pointer away. The same check runs on 8fb183a, the last build with a surface, and must see the bar there (`-Expect corners`). It then looks at the 3x3 px at each top corner of a menu's, a toast's and the Island's windows (every surface is rounded by at least 8 px, so those pixels show the backdrop), and again at the dock and a menu after a theme change (apps and Windows dark) and a live scale change to 125%. The toast comes from the measurement build's `toast-cue`, the Island from its Do Not Disturb cue.
+
+## Windows' text size (KD-144)
+
+Settings, Accessibility, Text size (100% to 225%) comes on top of every monitor's scale. WebView2 left to itself multiplies each page by it (`RasterizationScale`), while our windows are sized by the app: at 150% the license window lost its buttons and at 200% every tile of the dock was cut. So the app says how large each page is drawn (`src-tauri/src/page_scale.rs`, the rule itself in `kaleo_core::page_scale`):
+
+- By default a window's page has the monitor's scale. That is the dock, the Island, the desktop widgets, menus, previews and every other popup, and any window added later.
+- `license`, `settings`, `toast` (Kaleo's questions) and the card of a slow start have the monitor's scale times the text size, and their windows are sized with the same number. They stop growing where the page would no longer fit the screen: the license window needs 464 x 344 CSS pixels, Settings 664 x 344.
+- `surfaces::build` sets it before the page loads. It is set again when a window comes to a screen of another scale and when the text size changes (Windows' own event, and with it on `WM_SETTINGCHANGE`; nothing polls). At 100% WebView2 is left alone.
+
+A window that grows sizes itself with `page_scale::on` or `page_scale::at`, never with the monitor's scale. Design shots checks it at 150% and 200%, at a start and changed while the dock, Settings and the license window are open, and at 200% on 1280 x 720.
+
 ## Panels
 
 All panels and popups share one web view (`popups.rs`); the Control
@@ -247,6 +308,70 @@ Now (`panel.rs`, `ControlCenter.tsx`):
    Island's old-content time (120 ms, `--kd-ease-exit`) and says when it
    is done (`panel_left`); only then is the window hidden. A panel opened
    meanwhile waits for that.
+
+**The window of an open panel never moves (KD-416).** It used to be exactly
+as big as the card, so a card that changed size moved the window's top
+left, and Windows moved what was already drawn with it: for a frame the old
+card stood at the top of the new place over an empty foot. Now the window
+takes all the room beside the dock as the panel opens
+(`flyout::PanelFrame`), and the card is a rounded part of it: the window's
+region, the glass (`popup::round_at`) and the shadow are put round the card.
+The page draws the card at the same place (`PanelFrame.tsx`, told by
+`PanelView.frame`): at the window's foot for a dock at the bottom, at its
+top for a dock at the top, and beside a side dock with its bottom edge
+where it opened, as long as there is room above.
+
+- **A card that changes size while it shows glides**, 240 ms on
+  `--kd-ease-standard`, from its edge at the dock. The page holds it at the
+  old size before anything of the new one is painted
+  (`src/control/panelSize.ts`), says the new size with `panel_drawn(…,
+  glide)`, and starts once the core has answered: the region holds both
+  sizes by then. The core moves the glass and the shadow on the same curve
+  (`flyout::glide`), 32 ms later where the card grows, so bare glass never
+  shows past the card. With animations off in Windows it takes one step.
+- **On Windows 10** the blur follows the region, not a shape of its own, so
+  it is off during a glide and on again at its end.
+- **A first size waits for the window.** The page has the last panel's
+  window until WebView2 hears of the new one; it reports nothing before its
+  own height fits (150 ms at most). A menu's page waits for its window the
+  same way (`Menu.tsx`): in the shorter window of the menu before, its rows
+  stood elsewhere (KD-438).
+- Scripts that ask where a panel is get its card, not its window
+  (`Get-WindowRect` in `scripts/ci/Win32.ps1`).
+
+**The screen is read while the page draws (KD-428).** A panel's tone comes
+from what is behind it, and reading that took 20 to 56 ms on the runner,
+before the page was told anything. Now a thread reads it while the page
+draws the panel in the last panel's look. The panel shows once both are done
+and the page has drawn it in the look that was read (`flyout::Unseen`): after
+a wrong guess the page is told the right look, changes to it without a
+transition while it is still invisible, and says so (`panel_drawn(…, look)`).
+If the reading takes longer than the page may (400 ms), the panel shows with
+guard in Windows' tone. The log has the parts: `panels: shown … ms=` from the
+click, `queued=` until the panel was opened, and from there `read=` and
+`page=` side by side; `relooked=true` is a wrong guess.
+
+The glitch job opens the notifications panel six times with Windows' answer
+held back 600 ms and 24 notifications long (`slow-notes=600` in the
+measurement build), then the Control Center, the clock and Hidden icons. It
+films each opening for a second and a half and fails when the card is on the
+screen later than 100 ms after the press (a frame more on the film, which is
+50 ms coarse; exactly 100 ms from the click by the app's log), fades in
+through another tone than its own, has a second size, moves its
+bottom edge, or has its head, foot or shadow drawn anywhere but where the
+card is. The first opening is over a blue backdrop, where the card's edge can
+be told from what is behind it as it grows (KD-429). What it can't tell it calls NOT JUDGED, which is red too.
+
+Start search (`search.rs`, `src/search/Search.tsx`) is a panel too: the
+same popups window, renamed "Kaleo Dock search" while it holds search, with
+the same stages, clip, shadow and blur. It differs in three ways: it is
+placed from the Start button's left edge (top edge on a side dock) rather
+than centred on what opened it; its height is the Figma 560 px or the room
+between the dock and the screen's far edge, whichever is less, fixed while
+it is open so typing never resizes the window; and choosing a result closes
+it without taking the keyboard back, so what was chosen keeps the front.
+`windows.ps1` records the inventory with search open, and `memory-soak.ps1`
+reads memory with it open beside the Control Center.
 
 Windows' blur behind a window cannot fade: it is on or off. It is turned
 on when the fade-in completes and off when leaving starts, so the glass

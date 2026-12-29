@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -10,6 +10,8 @@ const tray: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  week: { firstDay: 0, firstWeek: 2 },
+  quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -25,6 +27,7 @@ const control: ControlView = {
     { id: "speakers", name: "Realtek Speakers", headphones: false, default: true },
     { id: "headset", name: "WH-1000XM5", headphones: true, default: false },
   ],
+  warmScreen: false,
 };
 
 /** The Wi-Fi tile itself, not its networks button. */
@@ -35,7 +38,8 @@ const panel: PanelView = {
   kind: "control",
   tile: "wifi",
   keyboard: false,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
+  edge: "bottom",
   stage: "show",
 };
 
@@ -56,6 +60,8 @@ function fakeCore(start: { panel?: PanelView | null; control?: ControlView | nul
     setVolume: vi.fn<ControlCore["setVolume"]>(resolved),
     setMuted: vi.fn<ControlCore["setMuted"]>(resolved),
     setMicMuted: vi.fn<ControlCore["setMicMuted"]>(resolved),
+    setQuiet: vi.fn<ControlCore["setQuiet"]>(resolved),
+    setWarmScreen: vi.fn<ControlCore["setWarmScreen"]>(resolved),
     setBrightness: vi.fn<ControlCore["setBrightness"]>(resolved),
     setOutput: vi.fn<ControlCore["setOutput"]>(resolved),
     openSettings: vi.fn<ControlCore["openSettings"]>(resolved),
@@ -75,13 +81,13 @@ describe("ControlCenter", () => {
     expect(screen.getByRole("button", { name: WIFI }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Home")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Bluetooth/ }).getAttribute("aria-pressed")).toBe("false");
-    for (const name of ["Battery saver", "Airplane mode", "Do not disturb", "Night light"]) {
+    for (const name of ["Battery saver", "Airplane mode", "Do not disturb", "Warm screen"]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
     expect(screen.getByRole("slider", { name: "Volume" }).getAttribute("aria-valuenow")).toBe("64");
     expect(screen.getByRole("slider", { name: "Brightness" }).getAttribute("aria-valuenow")).toBe("70");
     expect(screen.getByText("82%")).toBeTruthy();
-    expect(screen.getByText("About 5 h 10 min left")).toBeTruthy();
+    expect(screen.getByText("About 5h 10m left")).toBeTruthy();
   });
 
   it("switches the radios and opens Settings for what apps can't switch", () => {
@@ -93,39 +99,99 @@ describe("ControlCenter", () => {
       ["bluetooth", true],
     ]);
     fireEvent.click(screen.getByText("Airplane mode"));
-    fireEvent.click(screen.getByText("Do not disturb"));
-    fireEvent.click(screen.getByText("Night light"));
     fireEvent.click(screen.getByText("Battery saver"));
     fireEvent.click(screen.getByRole("button", { name: "Wi-Fi networks" }));
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(core.openSettings.mock.calls.flat()).toEqual([
-      "airplaneMode",
-      "doNotDisturb",
-      "nightLight",
-      "batterySaver",
-      "wifi",
-      "settings",
-    ]);
+    expect(core.openSettings.mock.calls.flat()).toEqual(["airplaneMode", "batterySaver", "wifi", "settings"]);
   });
 
-  it("draws the system glyphs in their live states", () => {
+  it("switches Do Not Disturb and Warm screen in place", () => {
+    const core = shown();
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    const warm = screen.getByRole("button", { name: /Warm screen/ });
+    expect(dnd.getAttribute("aria-pressed")).toBe("false");
+    expect(warm.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(dnd);
+    fireEvent.click(warm);
+    expect(core.setQuiet).toHaveBeenCalledWith(true);
+    expect(core.setWarmScreen).toHaveBeenCalledWith(true);
+    expect(core.openSettings).not.toHaveBeenCalled();
+    // Neither opens Windows: no Open glyph on either.
+    expect(dnd.querySelector('[data-icon="external-link"]')).toBeNull();
+    expect(warm.querySelector('[data-icon="external-link"]')).toBeNull();
+  });
+
+  it("shows both on and switches them off", () => {
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } }, control: { ...control, warmScreen: true } });
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    const warm = screen.getByRole("button", { name: /Warm screen/ });
+    expect(dnd.getAttribute("aria-pressed")).toBe("true");
+    expect(warm.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(dnd);
+    fireEvent.click(warm);
+    expect(core.setQuiet).toHaveBeenCalledWith(false);
+    expect(core.setWarmScreen).toHaveBeenCalledWith(false);
+  });
+
+  it("waits for Windows without claiming a state, and takes no clicks meanwhile", () => {
+    // At start-up and after a switch, until Windows answers: last known on.
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: false, pending: true } } });
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    expect(dnd.getAttribute("aria-busy")).toBe("true");
+    expect(dnd.getAttribute("aria-disabled")).toBe("true");
+    expect(dnd.getAttribute("aria-pressed")).toBeNull();
+    expect(dnd.hasAttribute("data-on")).toBe(false);
+    expect(dnd.textContent).toContain("Waiting for Windows");
+    expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
+    expect(screen.queryByText("Kaleo quiet")).toBeNull();
+    fireEvent.click(dnd);
+    expect(core.setQuiet).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
+    const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
+    expect(screen.queryByText("Do not disturb")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
+    expect(core.setQuiet).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
+    expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
+  });
+
+  it("never says Night light", () => {
+    shown();
+    expect(document.body.textContent).not.toMatch(/night light/i);
+    expect(document.body.innerHTML).not.toMatch(/night light/i);
+  });
+
+  it("crosses the bell out only while Do not disturb is on (KD-278)", () => {
+    const glyph = () =>
+      screen.getAllByRole("button", { name: /Do not disturb/ })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    shown({ tray: { ...tray, quiet: { on: false, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell");
+    cleanup();
+    shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell-off");
+  });
+
+  it("draws the Kitset icons in their live states", () => {
     shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
     const glyph = (name: string | RegExp) =>
-      screen.getAllByRole("button", { name })[0]?.querySelector("[data-glyph]")?.getAttribute("data-glyph");
-    expect(glyph(WIFI)).toBe("wi-fi-2");
+      screen.getAllByRole("button", { name })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    expect(glyph(WIFI)).toBe("wifi-2");
     expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
-    expect(glyph(/Do not disturb/)).toBe("bell-off");
-    expect(glyph(/Airplane mode/)).toBe("airplane-mode-default");
-    expect(glyph(/Night light/)).toBe("night-light-default");
-    expect(glyph("Mute")).toBe("speaker-2");
-    expect(glyph("Mute the microphone")).toBe("mic-on");
-    expect(document.querySelector(".cc-footer [data-glyph]")?.getAttribute("data-glyph")).toBe("battery-80");
+    // A bell while off, crossed out while on, as the Island (KD-278).
+    expect(glyph(/Do not disturb/)).toBe(tray.quiet.on ? "bell-off" : "bell");
+    expect(glyph(/Airplane mode/)).toBe("plane");
+    expect(glyph(/Warm screen/)).toBe("sunset");
+    expect(glyph("Mute")).toBe("volume-medium");
+    expect(glyph("Mute the microphone")).toBe("microphone");
+    expect(document.querySelector(".cc-footer [data-icon]")?.getAttribute("data-icon")).toBe("battery-high");
   });
 
   it("draws Wi-Fi off when its radio is off", () => {
     shown({ tray: { ...tray, wifi: { state: "off" } }, control: { ...control, wifi: "off" } });
-    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe(
-      "wi-fi-off",
+    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-icon]")?.getAttribute("data-icon")).toBe(
+      "wifi-off",
     );
   });
 
@@ -134,6 +200,16 @@ describe("ControlCenter", () => {
     expect(screen.queryByText("Wi-Fi")).toBeNull();
     fireEvent.click(screen.getByText("Ethernet"));
     expect(core.openSettings).toHaveBeenCalledWith("ethernet");
+  });
+
+  it("shows a phone network in place of Wi-Fi on a PC without it", () => {
+    const core = shown({
+      tray: { ...tray, wifi: { state: "online", cellular: true } },
+      control: { ...control, wifi: null },
+    });
+    expect(screen.queryByText("Wi-Fi")).toBeNull();
+    fireEvent.click(screen.getByText("Cellular"));
+    expect(core.openSettings).toHaveBeenCalledWith("network");
   });
 
   it("mutes, picks the playback device and mutes the microphone", () => {
@@ -205,11 +281,11 @@ describe("Panel", () => {
   });
 
   it("is a dialog in the tone the core picked, and Esc closes it", async () => {
-    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: true } } });
+    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: 68 } } });
     await mounted(core);
     const dialog = screen.getByRole("dialog", { name: "Control Center" });
     expect(dialog.dataset.tone).toBe("dark");
-    expect(dialog.dataset.guard).toBe("true");
+    expect(dialog.style.getPropertyValue("--kd-guard")).toBe("68%");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(core.closePanel).toHaveBeenCalledWith(7);
   });
@@ -220,6 +296,162 @@ describe("Panel", () => {
     expect(screen.getByRole("dialog", { name: "Control Center" }).contains(document.activeElement)).toBe(false);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
+  it("shows the notifications list when the bell opened it, reads Windows once, and tells the core when it goes", async () => {
+    const list = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          made: 1,
+          access: "allowed" as const,
+          quiet: false,
+          groups: [
+            {
+              app: "Timer",
+              source: "timer" as const,
+              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
+            },
+          ],
+        }),
+      ),
+      dismiss: vi.fn(),
+      clearAll: vi.fn(),
+      closed: vi.fn(),
+      openSettings: vi.fn(),
+      openAccess: vi.fn(),
+    };
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "notifications", tile: null } }),
+      notifications: list,
+    };
+    const { unmount } = render(<Panel core={core} />);
+    // The list's code is loaded when the bell first opens it.
+    await screen.findByText("Timer done");
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    // One dialog: inside the panel the list is a group.
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog.classList.contains("kd-glass")).toBe(false);
+    expect(dialog.querySelector(".note-list.kd-glass")?.getAttribute("role")).toBe("group");
+    expect(list.read.mock.calls).toEqual([[true]]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+    unmount();
+    expect(list.closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a panel the room beside the dock, for a list to scroll inside (KD-081)", async () => {
+    await mounted(fakeCore({ panel: { ...panel, room: 628 } }));
+    expect(screen.getByRole("dialog", { name: "Control Center" }).style.getPropertyValue("--panel-room")).toBe("628px");
+  });
+
+  it("opened from the keyboard, the notifications list takes the focus once it is there (KD-086)", async () => {
+    // Windows answers after the panel is on screen: the panel's own look
+    // for a control has come and gone by then.
+    let windowsAnswers: ((listed: object) => void) | undefined;
+    const list = {
+      read: vi.fn(() => new Promise<never>((done) => (windowsAnswers = done as (listed: object) => void))),
+      dismiss: vi.fn(),
+      clearAll: vi.fn(),
+      closed: vi.fn(),
+      setQuiet: vi.fn(),
+      openSettings: vi.fn(),
+      openAccess: vi.fn(),
+    };
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "notifications", tile: null, keyboard: true } }),
+      notifications: list,
+    };
+    render(<Panel core={core} />);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    // The switch is there from the first frame and takes it (KD-416).
+    const first = document.activeElement;
+    expect(dialog.contains(first)).toBe(true);
+    expect(first?.getAttribute("role")).toBe("switch");
+    await act(async () => {
+      windowsAnswers?.({
+        made: 1,
+        access: "allowed",
+        quiet: false,
+        groups: [
+          {
+            app: "Timer",
+            source: "timer",
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await screen.findByText("Timer done");
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+
+  it("shows the File shelf's flyout when its dock tile opened it, as a group in the one dialog", async () => {
+    const shelf = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            {
+              path: "C:\\Downloads\\Pitch deck v3.pdf",
+              name: "Pitch deck v3.pdf",
+              size: "4.8 MB",
+              detail: "PDF, 4.8 MB, Downloads",
+              glyph: "text" as const,
+              missing: false,
+            },
+          ],
+          count: "1 file",
+          total: "4.8 MB in 1 file",
+          summary: "1 file here",
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      remove: vi.fn(),
+      clearAll: vi.fn(),
+    };
+    const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null } }), shelf };
+    render(<Panel core={core} />);
+    await screen.findByText("Pitch deck v3.pdf");
+    const dialog = screen.getByRole("dialog", { name: "File shelf" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog.querySelector(".shelf-flyout.kd-glass")?.getAttribute("role")).toBe("group");
+    fireEvent.click(screen.getByRole("button", { name: /Clear all/ }));
+    expect(shelf.clearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("opened from the keyboard, the File shelf's flyout takes the focus once it is loaded", async () => {
+    const shelf = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            {
+              path: "C:\\Downloads\\Pitch deck v3.pdf",
+              name: "Pitch deck v3.pdf",
+              size: "4.8 MB",
+              detail: "PDF, 4.8 MB, Downloads",
+              glyph: "text" as const,
+              missing: false,
+            },
+          ],
+          count: "1 file",
+          total: "4.8 MB in 1 file",
+          summary: "1 file here",
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      remove: vi.fn(),
+      clearAll: vi.fn(),
+    };
+    const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
+    render(<Panel core={core} />);
+    await screen.findByText("Pitch deck v3.pdf");
+    // The focus follows the row in an effect of its own, just after it is drawn.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    });
   });
 
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
@@ -246,8 +478,87 @@ describe("Panel", () => {
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     await mounted(core);
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
+  });
+
+  it("echoes the whole look it drew in, help too, so the core can show it", async () => {
+    const helped = { ...panel, look: { dark: true, guard: 55, help: 30 } };
+    const core = fakeCore({ panel: helped });
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: true, guard: 55, help: 30 }]]);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("says once more that it is drawn when the core gives it another look before it shows (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, { dark: false, guard: 0 }]]);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      // Drawn in it by the time the core hears of it.
+      expect(screen.getByRole("dialog", { name: "Control Center" }).dataset.tone).toBe("dark");
+      expect(core.panelDrawn.mock.calls.slice(1)).toEqual([[7, 360, 412, 0, dark]]);
+      // The same look once more, as it shows, is nothing new.
+      act(() => {
+        send({ ...opening, look: { ...dark }, stage: "show" });
+      });
+      await frames(2);
+      expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("draws in the look it was given before it was measured, and says so once (KD-428)", async () => {
+    let send: (next: PanelView | null) => void = () => undefined;
+    const opening = { ...panel, stage: "prepare" as const, look: { dark: false, guard: 0 } };
+    const core = {
+      ...fakeCore({ panel: opening }),
+      onPanel: vi.fn((listener: (next: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    try {
+      await mounted(core);
+      const dark = { dark: true, guard: 55 };
+      act(() => {
+        send({ ...opening, look: dark });
+      });
+      await frames(3);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, dark]]);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("reports its laid-out size, not the smaller box it opens from", async () => {
@@ -274,10 +585,87 @@ describe("Panel", () => {
     try {
       await mounted(core);
       await frames(2);
-      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     } finally {
       vi.unstubAllGlobals();
       style.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("a panel that changes size while it shows is held at the old one until the core has made room, then glides (KD-416)", async () => {
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    let resized: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(heard: () => void) {
+          resized = heard;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const moving = { onfinish: null as (() => void) | null, pause: vi.fn(), play: vi.fn(), cancel: vi.fn() };
+    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => moving as unknown as Animation);
+    try {
+      const core = fakeCore();
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
+      let made: () => void = () => undefined;
+      core.panelDrawn.mockImplementationOnce(() => new Promise<void>((done) => (made = done)));
+      size.height = 700;
+      resized();
+      const dialog = screen.getByRole("dialog", { name: "Control Center" });
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ height: "412px" }, { height: "700px" }]);
+      expect(moving.pause).toHaveBeenCalledTimes(1);
+      expect(dialog.hasAttribute("data-gliding")).toBe(true);
+      expect(core.panelDrawn.mock.calls[1]?.slice(0, 3)).toEqual([7, 360, 700]);
+      expect(core.panelDrawn.mock.calls[1]?.[3]).toBeGreaterThan(0);
+      expect(moving.play).not.toHaveBeenCalled();
+      made();
+      await frames(1);
+      expect(moving.play).toHaveBeenCalledTimes(1);
+      // Its own steps are no new sizes; what came meanwhile is told at the end.
+      size.height = 500;
+      resized();
+      expect(core.panelDrawn).toHaveBeenCalledTimes(2);
+      moving.onfinish?.();
+      expect(core.panelDrawn.mock.calls[2]?.slice(0, 3)).toEqual([7, 360, 500]);
+      moving.onfinish?.();
+      expect(dialog.hasAttribute("data-gliding")).toBe(false);
+      expect(core.panelDrawn).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+      animate.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("says nothing of its size until the page has the window it is drawn in, and stands at its foot (KD-416)", async () => {
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    const was = window.innerHeight;
+    try {
+      const core = fakeCore({ panel: { ...panel, stage: "prepare", frame: { height: was + 100, foot: 24 } } });
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn).not.toHaveBeenCalled();
+      const frame = screen.getByRole("dialog", { name: "Control Center" }).parentElement;
+      expect(frame?.style.height).toBe(`${String(was + 100)}px`);
+      expect(frame?.style.getPropertyValue("--panel-foot")).toBe("24px");
+      window.innerHeight = was + 100;
+      fireEvent(window, new Event("resize"));
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
+    } finally {
+      window.innerHeight = was;
       rect.mockRestore();
     }
   });
@@ -306,7 +694,7 @@ describe("Panel", () => {
     expect(dialog.dataset.stage).toBe("prepare");
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
     await frames(2);
-    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412, 0, panel.look]]);
     rect.mockRestore();
   });
 

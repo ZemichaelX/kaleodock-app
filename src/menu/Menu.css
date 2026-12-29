@@ -1,13 +1,16 @@
 /* A menu of the dock (Figma "App menu" 464:27614): a card of the shared
-   glass (styles/glass.css), 256 px wide, 8 px padding, radius 16. Rows
-   are 32 px tall with a 16 px icon, the label and an optional hint; the
-   heading sits over the first part; a 1 px divider with 4 px either side
-   splits the parts. Sizes match crates/core/src/menu.rs, which sizes the
-   window to the card. The core blurs what is behind the window, rounds it
-   to the card and puts the shared drop shadow under it. */
+   glass (styles/glass.css), 256 px wide (an app's menu, with its jump
+   list, 280: Figma 826:35045), 8 px padding, radius 16. Rows are 32 px
+   tall with a 16 px icon, the label and an optional hint; a part's heading
+   sits over it; a 1 px divider with 4 px either side splits the parts.
+   Sizes match crates/core/src/menu.rs, which sizes the window to the card.
+   The core blurs what is behind the window, rounds it to the card and puts
+   the shared drop shadow under it. */
 .menu {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
   padding: 8px;
   /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
   overflow: clip;
@@ -22,6 +25,58 @@
   from {
     opacity: 0;
   }
+}
+
+/* The parts. When the core caps the card at its room and the files below
+   can't give way enough, or there are none, this scrolls as a whole. The
+   card's 8 px are measured from its outer edge, over the glass's 1 px
+   rim: without the margin every menu would be 2 px short and scroll. */
+.menu-list {
+  margin: -1px 0;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menu-part {
+  flex: none;
+}
+
+/* An app's file groups (Pinned, Recent, its own) share one area. When the
+   core makes the card shorter than the menu (the room beside the dock less
+   24 px), only this area gives way and scrolls, down to two rows (its
+   min-height, from Menu.tsx); Tasks and the actions stay. */
+.menu-files {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+}
+
+.menu-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Figma: a 3 px bar, radius 2, in the tertiary ink, no track. */
+.menu-list::-webkit-scrollbar,
+.menu-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.menu-list::-webkit-scrollbar-track,
+.menu-scroll::-webkit-scrollbar-track {
+  background: none;
+}
+
+.menu-list::-webkit-scrollbar-thumb,
+.menu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--kd-ink-tertiary);
 }
 
 .menu-divider {
@@ -65,8 +120,13 @@
   background: var(--kd-fill-well);
 }
 
+/* A widget that opens nothing: only the keyboard's ring. */
+.menu-row[aria-disabled]:focus {
+  background: none;
+}
+
 .menu-row:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
   outline-offset: -2px;
 }
 
@@ -74,28 +134,7 @@
   flex: none;
   width: 16px;
   height: 16px;
-  background: var(--kd-ink-primary);
-  mask: var(--menu-icon) center / 16px 16px no-repeat;
-}
-
-.menu-icon[data-icon="none"] {
-  background: none;
-}
-
-.menu-icon[data-icon="document"] {
-  --menu-icon: url("./icon-document-16.svg");
-}
-
-.menu-icon[data-icon="desktop"] {
-  --menu-icon: url("./icon-desktop-16.svg");
-}
-
-.menu-icon[data-icon="pin"] {
-  --menu-icon: url("./icon-pin-16.svg");
-}
-
-.menu-icon[data-icon="dismiss"] {
-  --menu-icon: url("./icon-dismiss-16.svg");
+  color: var(--kd-ink-primary);
 }
 
 .menu-label {
@@ -121,6 +160,57 @@
   letter-spacing: var(--kd-type-text-caption-tracking);
 }
 
+/* An app in "More apps": its icon, and the dock's dot at the row's end. */
+.menu-app {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 -2px;
+}
+
+.menu-app-blank {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--kd-fill-well);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* A widget behind the dock's "+3" tile: its name, and what its tile says. */
+.menu-mask {
+  background: currentcolor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 16px;
+}
+
+.menu-name {
+  flex: none;
+}
+
+.menu-value {
+  flex: 1;
+  color: var(--kd-ink-secondary);
+  text-align: end;
+}
+
+.menu-dot {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--kd-ink-primary);
+}
+
+.menu-dot[data-active] {
+  width: 14px;
+}
+
+.menu-dot[data-attention] {
+  background: var(--kd-accent-mark);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .menu {
     animation: none;
@@ -128,20 +218,5 @@
 
   .menu-row {
     transition: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .menu-icon {
-    background: ButtonText;
-  }
-
-  .menu-row:focus {
-    background: Highlight;
-    color: HighlightText;
-  }
-
-  .menu-row:focus .menu-icon {
-    background: HighlightText;
   }
 }

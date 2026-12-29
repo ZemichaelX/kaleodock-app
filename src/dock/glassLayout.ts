@@ -16,6 +16,11 @@ const innerSide: Record<DockPlacement["edge"], Side> = {
   right: "left",
 };
 
+/** The dock stands on the left or right edge: its groups stack down the screen. */
+export function onSide(edge: DockPlacement["edge"]): boolean {
+  return edge === "left" || edge === "right";
+}
+
 /** The page's size in CSS pixels (`innerWidth`, `innerHeight`). */
 export interface Viewport {
   width: number;
@@ -24,16 +29,24 @@ export interface Viewport {
 
 /**
  * How far the page reaches past the window's far side, in CSS px, given
- * the window's physical size: WebView2 rounds the page up to whole CSS
- * pixels, so at 125% a 108 px window holds an 87 px page (108.75 px),
- * and anything anchored to the page's bottom or right sits that much
- * outside the window. Always 0 to 2 px; anything else means the window
- * has just been resized and its new size isn't known yet, and counts
- * as 0 for that frame.
+ * the window's physical size. At a scale that is no whole number the two
+ * differ: at 125% a window 108 px wide is 86.4 CSS px, and the page
+ * WebView2 lays out in it is a little wider or a little narrower, never
+ * exactly that. Anything anchored to the page's bottom or right sits that
+ * much outside the window (or, negative, inside it).
+ *
+ * `page` has to be the size of the box the glass is placed in, with its
+ * fraction (`useViewport`): `window.innerWidth` is a whole number and
+ * loses up to a pixel, which at 125% put the glass 8 px from the right
+ * edge in place of 10 (KD-265).
+ *
+ * Between -1 and 2 px; anything else means the window has just been
+ * resized and its new size isn't known yet, and counts as 0 for that
+ * frame.
  */
 export function overreach(page: number, windowPx: number, ratio: number): number {
   const extra = page - windowPx / ratio;
-  return extra > 0 && extra < 2 ? extra : 0;
+  return extra > -1 && extra < 2 ? extra : 0;
 }
 
 /**
@@ -64,11 +77,10 @@ export function glassStyle(
     right: overreach(page.width, placement.windowWidthPx, ratio),
     bottom: overreach(page.height, placement.windowHeightPx, ratio),
   };
-  const horizontal = placement.edge === "bottom" || placement.edge === "top";
-  const style: CSSProperties = horizontal
-    ? { left: 0, right: css(beyond.right), height: px(placement.glassPx) }
-    : { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) };
-  if (placement.reserve || holdEdge || placement.grownPx > 0) {
+  const style: CSSProperties = onSide(placement.edge)
+    ? { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) }
+    : { left: 0, right: css(beyond.right), height: px(placement.glassPx) };
+  if (atScreenEdge(placement, holdEdge)) {
     const side = outerSide[placement.edge];
     style[side] = css(placement.gapPx / ratio + beyond[side]);
   } else {
@@ -76,6 +88,11 @@ export function glassStyle(
     style[side] = css(beyond[side]);
   }
   return style;
+}
+
+/** The glass is anchored to the window's screen-edge side (`glassStyle`). */
+export function atScreenEdge(placement: DockPlacement, holdEdge: boolean): boolean {
+  return placement.reserve || holdEdge || placement.grownPx > 0;
 }
 
 /** The transform that puts the glass back where it was before a move. */
@@ -93,4 +110,36 @@ export function moveFrom(placement: DockPlacement, ratio: number): string {
     case "right":
       return `translateX(${String(-distance)}px)`;
   }
+}
+
+/**
+ * Where the hidden glass waits: past the screen edge by its depth and its
+ * gap, so none of it is in the window (bottom slides down, top up, left
+ * left, right right).
+ */
+export function hiddenTransform(placement: DockPlacement, ratio: number): string {
+  const distance = (placement.glassPx + placement.gapPx) / ratio;
+  switch (placement.edge) {
+    case "bottom":
+      return `translateY(${String(distance)}px)`;
+    case "top":
+      return `translateY(${String(-distance)}px)`;
+    case "left":
+      return `translateX(${String(-distance)}px)`;
+    case "right":
+      return `translateX(${String(distance)}px)`;
+  }
+}
+
+/**
+ * The glass while the dock is hidden: past the screen edge, or faded where
+ * it is with reduced motion. Either way the pointer goes through it to the
+ * band, which hears it arrive at the edge (the core clips the window to a
+ * strip there).
+ */
+export function hiddenStyle(placement: DockPlacement, ratio: number, reduced: boolean): CSSProperties {
+  if (!placement.hidden) return {};
+  return reduced
+    ? { opacity: 0, pointerEvents: "none" }
+    : { transform: hiddenTransform(placement, ratio), pointerEvents: "none" };
 }

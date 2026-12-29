@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-netlify-account"
+description = "Enables the netlify_account command without any pre-configured scope."
+commands.allow = ["netlify_account"]
+
+[[permission]]
+identifier = "deny-netlify-account"
+description = "Denies the netlify_account command without any pre-configured scope."
+commands.deny = ["netlify_account"]

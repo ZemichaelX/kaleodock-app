@@ -1,0 +1,21 @@
+{
+  "source": "Figma z9CWaJptH31WsgsGn3m8hi, Island 2.0 motion 730:78015. Springs at mass 1; delays in ms. The site imports this same file.",
+  "springs": {
+    "open": { "stiffness": 380, "damping": 36 },
+    "close": { "stiffness": 640, "damping": 50 },
+    "stateChange": { "stiffness": 380, "damping": 36 },
+    "split": { "stiffness": 340, "damping": 34 },
+    "merge": { "stiffness": 380, "damping": 37 },
+    "panelOpen": { "stiffness": 260, "damping": 30 },
+    "panelClose": { "stiffness": 420, "damping": 40 },
+    "contentIn": { "stiffness": 900, "damping": 60 },
+    "contentOut": { "stiffness": 1600, "damping": 80 }
+  },
+  "delays": {
+    "contentInAfterShape": 80,
+    "contentInAfterClose": 140,
+    "shapeAfterContentOut": 60
+  },
+  "hover": { "openAfter": 150, "closeGrace": 250 },
+  "reducedMotion": { "crossFade": 150, "panelCrossFade": 200 }
+}

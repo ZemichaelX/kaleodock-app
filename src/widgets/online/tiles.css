@@ -1,0 +1,159 @@
+/* What the online widgets' tiles in the dock need (tiles.tsx), and the
+   widgets too: a page can load it before or after ../styles.css, so no rule
+   here sets what one there does. */
+
+.kd-on-logo {
+  display: block;
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+/* Netlify's own mark: its n is dark green on a light ground and light on a
+   dark one, where the green can't be seen. */
+.kd-on-netlify-n {
+  fill: #014847;
+}
+
+[data-tone="dark"] .kd-on-netlify-n {
+  fill: var(--kd-ink-primary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tone]) .kd-on-netlify-n:not([data-tone] *) {
+    fill: var(--kd-ink-primary);
+  }
+}
+
+/* A check's mark. */
+.kd-on-check {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-on-check[data-check="passed"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-check[data-check="failed"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-check-big > svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.kd-on-check-none {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kd-on-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-on-ring {
+  stroke: var(--kd-state-warn);
+}
+
+.kd-on-dock-icon {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-dock-icon.kd-on-dock-accent {
+  color: var(--kd-accent-text);
+}
+
+/* A word where others have a figure: Display/S. */
+.dock-w-figure.kd-on-dock-word {
+  font-size: var(--kd-type-display-s-size);
+  font-weight: var(--kd-type-display-s-weight);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+.dock-w-dot.kd-on-dot-live[data-slow] {
+  background: var(--kd-state-warn);
+}
+
+.dock-w-dot.kd-on-dot-live {
+  background: var(--kd-state-down);
+}
+
+.dock-w-label.kd-on-ink {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-moved {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-moved[data-tone-ink="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-moved[data-tone-ink="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-dock-story {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Next event: the tile is 240 px at most
+   (Figma 196:89), and its time is never cut. */
+.kd-on-dock-event {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-on-dock-two {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.kd-on-dock-two > .dock-w-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The dock's mark is the widget's icon: ink until a build passes or fails. */
+.kd-on-check-ink:not([data-check="passed"], [data-check="failed"]) {
+  color: inherit;
+}
+
+/* A deploy's stage. */
+.kd-on-stage {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-on-stage[data-tone="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-stage[data-tone="down"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-stage[data-tone="warn"] {
+  background: var(--kd-state-warn);
+}

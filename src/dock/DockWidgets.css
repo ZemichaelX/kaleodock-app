@@ -1,0 +1,270 @@
+/* Widgets pinned to the dock (Figma's Size=Dock tiles, e.g. 62:183, and
+   "In the dock at 1440" 429:23293): the middle group, between the apps and
+   the tray, with the free space split either side of it. Each is a tray
+   tile (Tray.css .tile: 40 px pill, 12 px insets, 8 px gaps), at most
+   240 px wide. Values use Display/Dock (17 px, tabular); a unit after a
+   number takes ink 2. Scales with the dock size like the tray. */
+.dock-widgets {
+  zoom: var(--app-k, 1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline: auto;
+  padding-inline-start: var(--kd-dock-group-gap);
+}
+
+/* The free space goes either side of the widgets, not all before the tray. */
+.dock-widgets ~ .tray {
+  margin-inline-start: 0;
+}
+
+/* Behind the "+3" tile when the dock is tight, from the right (Figma 392:21287). */
+.dock-w:is([data-dropped], [hidden]) {
+  display: none;
+}
+
+/* As long as "+3" makes it, before the number is there. */
+.dock-more {
+  justify-content: center;
+  min-width: 73px;
+}
+
+.dock-w {
+  max-width: 240px;
+}
+
+button.dock-w {
+  text-align: start;
+}
+
+/* A tile that does something on a press (Focus timer and Stopwatch start
+   and pause) answers the pointer the way the clock tile does. */
+button.dock-w:hover {
+  background: color-mix(in srgb, var(--kd-fill-well) 42%, transparent);
+}
+
+.dock-w-figure {
+  font-family: var(--kd-type-display-dock-family);
+  font-size: var(--kd-type-display-dock-size);
+  font-weight: var(--kd-type-display-dock-weight);
+  line-height: var(--kd-type-display-dock-line);
+  letter-spacing: var(--kd-type-display-dock-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-w-icon,
+.dock-w-unit,
+.dock-w-label,
+.dock-w-artist {
+  color: var(--kd-ink-secondary);
+}
+
+/* Next was pressed: the song that still stands there is on its way out. Its
+   title takes its artist's ink and its cover stands at half its strength.
+   The words never by opacity: they couldn't be read (KD-502). */
+.dock-w-track[data-changing] .dock-w-title {
+  color: var(--kd-ink-secondary);
+}
+
+.dock-w-art:has(+ .dock-w-track[data-changing]) {
+  opacity: 0.5;
+}
+
+.dock-w-label,
+.dock-w-track {
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-w-spark {
+  flex: none;
+  overflow: visible;
+}
+
+.dock-w-spark path {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dock-w-ring {
+  flex: none;
+  fill: none;
+  stroke-width: 2.5px;
+}
+
+.dock-w-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+/* Where the dock's texts have help a tile is of the glass's own colour, and
+   so was the track (styles/legible.css): an empty ring couldn't be seen
+   (KD-545). It is of the ink here, and stronger than without help, as what is
+   behind is busier. What is filled still has 3 to 1 on it. */
+.dock-w.dock-w[data-help],
+:root[data-help] .dock-w.dock-w {
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 33%);
+}
+
+.dock-w-ring-gone {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+/* Figma 101:1953: an 8 px dot, the accent while it runs. */
+.dock-w-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-fill-track);
+}
+
+.dock-w-dot[data-on] {
+  background: var(--kd-accent-mark);
+}
+
+.dock-w-art {
+  flex: none;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.dock-w-track {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A title in Arabic or Hebrew is cut at its own end, and stays at the cover. */
+.dock-w-track > [dir="auto"] {
+  text-align: left;
+}
+
+.dock-w-title,
+.dock-w-artist {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-w-play {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  cursor: default;
+}
+
+.dock-w-play:hover {
+  background: var(--kd-fill-well);
+}
+
+.dock-w-play:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+/* On a side edge (Figma "Dock vertical" 475:28721) the widgets follow the
+   apps after a 28 by 1 px line, folded to small tiles 44 px wide, 6 px
+   apart: the glyph at 20 over the figure in Text/Label, 48 px tall with
+   14 px corners, taller for a figure on two lines ("9:41 PM"). Words and
+   sparklines are left out; a tile that is words on a wide dock has a short
+   value of its own here (Small.tsx). What else a tile keeps says so with
+   data-side: "glyph" for a mark that isn't an svg or an img, "body" for
+   what stands in the figure's place. A tile's buttons stand in a column. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets {
+  flex-direction: column;
+  gap: 6px;
+  margin-inline: 0;
+  padding-inline-start: 0;
+  padding-block-start: 6px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets::before {
+  content: "";
+  flex: none;
+  width: 28px;
+  height: 1px;
+  background: var(--kd-line-divider);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w {
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  width: 44px;
+  min-width: 0;
+  height: auto;
+  min-height: 48px;
+  padding: 2px 0;
+  border-radius: 14px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"])
+  .dock-w
+  > :not(svg, img, button, .dock-w-figure, [data-side]),
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w > .dock-w-spark {
+  display: none;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-figure {
+  width: max-content;
+  max-width: 42px;
+  overflow: visible;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  text-align: center;
+  white-space: normal;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-unit {
+  color: inherit;
+}
+
+/* A figure that doesn't fit, in one word or two short lines, leaves the
+   glyph alone; it keeps its size, unseen, so the tile sees when it fits
+   again (useTight). */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w[data-tight]:has(> :is(svg, img, [data-side="glyph"])) > .dock-w-figure {
+  position: absolute;
+  visibility: hidden;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-play {
+  margin-inline-end: 0;
+}
+
+/* The Focus timer is its ring alone in a round tile, and so is a tile that
+   has nothing but its glyph. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w:has(> .dock-w-ring) > .dock-w-figure {
+  display: none;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"])
+  .dock-w:is(
+    :has(> .dock-w-ring),
+    [data-tight]:has(> :is(svg, img, [data-side="glyph"])),
+    :not(:has(> :is(.dock-w-figure, button, [data-side="body"])))
+  ) {
+  min-height: 44px;
+  border-radius: 22px;
+}

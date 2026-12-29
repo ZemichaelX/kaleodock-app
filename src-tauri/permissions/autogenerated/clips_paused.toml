@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clips-paused"
+description = "Enables the clips_paused command without any pre-configured scope."
+commands.allow = ["clips_paused"]
+
+[[permission]]
+identifier = "deny-clips-paused"
+description = "Denies the clips_paused command without any pre-configured scope."
+commands.deny = ["clips_paused"]

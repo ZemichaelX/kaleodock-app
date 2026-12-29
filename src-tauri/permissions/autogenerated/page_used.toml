@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-used"
+description = "Enables the page_used command without any pre-configured scope."
+commands.allow = ["page_used"]
+
+[[permission]]
+identifier = "deny-page-used"
+description = "Denies the page_used command without any pre-configured scope."
+commands.deny = ["page_used"]

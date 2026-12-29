@@ -3,8 +3,8 @@
 # For one build (installer and bench build), on GitHub's real desktop:
 #   1. every top-level window of the app's processes: class, styles and
 #      extended styles as set now (read back, not quoted from the code),
-#      class style, owner, region, DWM attributes, at rest, hovering and
-#      with a panel open;
+#      class style, owner, region, DWM attributes, at rest, hovering,
+#      with a panel open and with Start search open;
 #   2. what the dock answers to WM_NCHITTEST along its top edge, and the
 #      window and cursor the pointer gets there;
 #   3. recordings, grabbed as fast as the runner allows, of the pointer
@@ -27,6 +27,7 @@ Add-Type -Namespace KaleoCi -Name Front -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
 [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool repaint);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 '@
 
 $OutDir = Join-Path $OutDir $Name
@@ -65,12 +66,19 @@ function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$File) {
 # started for it.
 function Get-AppProcesses([int]$DockPid) {
     $all = @(Get-CimInstance Win32_Process)
+    # A child starts after its parent; an older process naming a reused id
+    # as its parent isn't the app's (Get-DockProcessTree in Memory.ps1).
+    $started = @{}
+    foreach ($p in $all) { $started[[int]$p.ProcessId] = $p.CreationDate }
     $ids = [Collections.Generic.HashSet[int]]::new()
     [void]$ids.Add($DockPid)
     $grew = $true
     while ($grew) {
         $grew = $false
-        foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $grew = $true } }
+        foreach ($p in $all) {
+            $parent = [int]$p.ParentProcessId
+            if ($ids.Contains($parent) -and $started[$parent] -le $p.CreationDate -and $ids.Add([int]$p.ProcessId)) { $grew = $true }
+        }
     }
     foreach ($p in $all | Where-Object Name -eq 'kaleo-watchdog.exe') { [void]$ids.Add([int]$p.ProcessId) }
     $found = foreach ($p in $all | Where-Object { $ids.Contains([int]$_.ProcessId) }) {
@@ -158,7 +166,7 @@ $backdrop = $null
 $notepads = @()
 try {
     Note "## $Name"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
     $env:KALEO_TRAY_SAMPLE = (@{
@@ -325,6 +333,20 @@ try {
         Send-Click $battery.X $battery.Y
         Start-Sleep -Milliseconds 900
     }
+
+    # Start search: the same popups window, renamed "Kaleo Dock search"
+    # while it holds search, which takes the keyboard on purpose.
+    $search = Get-DockButton '^Search$'
+    Send-Click $search.X $search.Y
+    Wait-Until -TimeoutMs 5000 -What 'search open' -Condition {
+        $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search')
+        $h -ne [IntPtr]::Zero -and (Test-PanelShown $h)
+    } | Out-Null
+    Start-Sleep -Milliseconds 600
+    Write-Inventory 'search open' $dockPid
+    [KaleoCi.Front]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Front]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 600
 } catch {
     Note "probe stopped: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"
 } finally {

@@ -87,6 +87,10 @@
   transform: scale(1.1429); /* 32 / 28 */
 }
 
+.dock-band:is([data-edge="left"], [data-edge="right"]) .apps > li[data-dragging] .app-icon {
+  transform: scale(1.2308); /* 32 / 26 */
+}
+
 /* Off the dock: the icon goes to the pointer (the core's flyout window)
    and its place here stays open, empty. */
 .apps > li[data-away] {
@@ -128,7 +132,7 @@
    first key press inside the page. */
 .app:focus-visible,
 .apps[data-keys] .app:focus {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
   outline-offset: 1px;
 }
 
@@ -190,6 +194,14 @@
   transition: transform 120ms var(--kd-ease-standard);
 }
 
+/* On a side edge the icons are 26 px (Figma 475:28721), as the Start mark. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .app-icon:not(.search-icon) {
+  top: calc(9px * var(--app-unit));
+  left: calc(9px * var(--app-unit));
+  width: calc(26px * var(--app-unit));
+  height: calc(26px * var(--app-unit));
+}
+
 .app:active .app-icon {
   transform: scale(0.92);
 }
@@ -203,14 +215,32 @@
   fill: url("#start-mark");
 }
 
-/* No icon from Windows (yet): the app's first letter on a well. */
+/* The Search mark: Kitset search at 20 px, 12 px in the 44 px slot. */
+.search-icon {
+  top: calc(12px * var(--app-unit));
+  left: calc(12px * var(--app-unit));
+  width: calc(20px * var(--app-unit));
+  height: calc(20px * var(--app-unit));
+  color: var(--kd-ink-primary);
+}
+
+/* No icon from Windows: the app's first letter on a well. A second late, as
+   Windows' answer can come after the dock's first frame, and a row of
+   letters that turn into icons looks broken. */
 .app-icon-blank {
+  animation: app-letter 0s 1s both;
   display: grid;
   place-items: center;
   border-radius: calc(8px * var(--app-unit));
   background: var(--kd-fill-well);
   font-size: calc(13px * var(--app-unit));
   font-weight: 500;
+}
+
+@keyframes app-letter {
+  from {
+    visibility: hidden;
+  }
 }
 
 /* Running: a 4 px dot 3 px outside the slot, on the screen-edge side. */
@@ -307,6 +337,14 @@
   animation: app-starting 1.2s var(--kd-ease-standard) infinite;
 }
 
+/* A letter keeps its own wait: it would start over, and hide, once the
+   app has its window. */
+.app[data-starting] .app-icon-blank {
+  animation:
+    app-letter 0s 1s both,
+    app-starting 1.2s var(--kd-ease-standard) infinite;
+}
+
 @keyframes app-starting {
   50% {
     opacity: 0.45;
@@ -318,19 +356,8 @@
     animation: none;
     opacity: 0.6;
   }
-}
 
-@media (forced-colors: active) {
-  .app-dot {
-    background: CanvasText;
-  }
-
-  .app[data-active] .app-well,
-  .app[data-attention] .app-well {
-    background: Highlight;
-  }
-
-  .start-icon {
-    fill: ButtonText;
+  .app[data-starting] .app-icon-blank {
+    animation: app-letter 0s 1s both;
   }
 }

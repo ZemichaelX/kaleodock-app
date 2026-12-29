@@ -1,0 +1,15 @@
+/* The wells: what a chosen page, a track or a field lies in.
+
+   In light they are nearly the colour of the paper, made to be seen on glass
+   over a wallpaper. On what is paper itself they were gone, 1.01:1 (KD-232):
+   on the windows with a page of their own, and on every surface while it is
+   solid. There they are a tint of the ink, in light as they are in dark. */
+.kd-set[data-tone],
+.kd-lic,
+[data-surface="solid"],
+[data-surface="solid"] [data-tone],
+[data-glass="solid"],
+[data-glass="solid"] [data-tone] {
+  --kd-fill-well: rgb(from var(--kd-ink-primary) r g b / 8%);
+  --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 14%);
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-export-folders"
+description = "Enables the read_export_folders command without any pre-configured scope."
+commands.allow = ["read_export_folders"]
+
+[[permission]]
+identifier = "deny-read-export-folders"
+description = "Denies the read_export_folders command without any pre-configured scope."
+commands.deny = ["read_export_folders"]

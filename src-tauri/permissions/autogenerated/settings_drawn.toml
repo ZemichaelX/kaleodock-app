@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-settings-drawn"
+description = "Enables the settings_drawn command without any pre-configured scope."
+commands.allow = ["settings_drawn"]
+
+[[permission]]
+identifier = "deny-settings-drawn"
+description = "Denies the settings_drawn command without any pre-configured scope."
+commands.deny = ["settings_drawn"]

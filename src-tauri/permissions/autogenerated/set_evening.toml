@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-evening"
+description = "Enables the set_evening command without any pre-configured scope."
+commands.allow = ["set_evening"]
+
+[[permission]]
+identifier = "deny-set-evening"
+description = "Denies the set_evening command without any pre-configured scope."
+commands.deny = ["set_evening"]

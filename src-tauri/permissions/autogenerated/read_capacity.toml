@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-capacity"
+description = "Enables the read_capacity command without any pre-configured scope."
+commands.allow = ["read_capacity"]
+
+[[permission]]
+identifier = "deny-read-capacity"
+description = "Denies the read_capacity command without any pre-configured scope."
+commands.deny = ["read_capacity"]

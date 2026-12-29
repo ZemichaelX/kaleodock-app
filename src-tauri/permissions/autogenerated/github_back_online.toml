@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-back-online"
+description = "Enables the github_back_online command without any pre-configured scope."
+commands.allow = ["github_back_online"]
+
+[[permission]]
+identifier = "deny-github-back-online"
+description = "Denies the github_back_online command without any pre-configured scope."
+commands.deny = ["github_back_online"]

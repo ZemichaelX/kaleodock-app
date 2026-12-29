@@ -206,8 +206,10 @@ fn place(
     }
 }
 
-/// A window of `size` fitted into `space` (never enlarged), centred.
-fn fit((width, height): (i32, i32), space: Rect) -> Rect {
+/// A window of `size` fitted into `space` (never enlarged), centred. For
+/// Kaleo's Alt+Tab too.
+#[must_use]
+pub fn fit((width, height): (i32, i32), space: Rect) -> Rect {
     if width <= 0 || height <= 0 {
         return space;
     }
@@ -228,6 +230,15 @@ fn fit((width, height): (i32, i32), space: Rect) -> Rect {
         right: left + w,
         bottom: top + h,
     }
+}
+
+/// Whether what Windows has of a minimised window, `source` pixels large, is
+/// the window's picture: at least half of its restored size, `own`, each
+/// way. Less is what stands for it, as wide and high as a title bar.
+#[must_use]
+pub fn is_whole(source: (i32, i32), own: (i32, i32)) -> bool {
+    let most = |source: i32, own: i32| own > 0 && i64::from(source) * 2 >= i64::from(own);
+    most(source.0, own.0) && most(source.1, own.1)
 }
 
 /// One notch of a mouse wheel, in Windows' units (`WHEEL_DELTA`).
@@ -282,6 +293,20 @@ mod tests {
             right: left + 44,
             bottom: 1054,
         }
+    }
+
+    /// KD-440: a minimised window shows its picture, if Windows has one.
+    #[test]
+    fn a_title_bar_is_no_picture_of_a_window() {
+        let own = (1200, 800);
+        assert!(is_whole((1200, 800), own));
+        // Without the invisible borders, or maximised before.
+        assert!(is_whole((1186, 793), own));
+        assert!(is_whole((1920, 1040), own));
+        assert!(!is_whole((160, 28), own));
+        assert!(!is_whole((1200, 31), own));
+        assert!(!is_whole((0, 0), own));
+        assert!(!is_whole((160, 28), (0, 0)));
     }
 
     #[test]
@@ -469,6 +494,82 @@ mod tests {
         assert_eq!(right.card.right, 1838);
         Ok(())
     }
+    #[test]
+    fn on_every_edge_previews_open_toward_the_screen_and_stay_in_the_work_area()
+    -> Result<(), &'static str> {
+        let (deep, off) = (62, 8);
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let (mut glass, mut area) = (MONITOR, MONITOR);
+            match edge {
+                Edge::Bottom => {
+                    glass.bottom -= off;
+                    glass.top = glass.bottom - deep;
+                    area.bottom = glass.top;
+                }
+                Edge::Top => {
+                    glass.top += off;
+                    glass.bottom = glass.top + deep;
+                    area.top = glass.bottom;
+                }
+                Edge::Left => {
+                    glass.left += off;
+                    glass.right = glass.left + deep;
+                    area.left = glass.right;
+                }
+                Edge::Right => {
+                    glass.right -= off;
+                    glass.left = glass.right - deep;
+                    area.right = glass.left;
+                }
+            }
+            for count in [1, 2, 9, 30] {
+                // An app at either end of the dock and in the middle.
+                for at in [0.0_f64, 0.5, 1.0] {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let along = |low: i32, high: i32| low + (f64::from(high - low) * at) as i32;
+                    let (left, top) = (
+                        along(glass.left, glass.right - 44),
+                        along(glass.top, glass.bottom - 44),
+                    );
+                    let anchor = Rect {
+                        left,
+                        top,
+                        right: left + 44,
+                        bottom: top + 44,
+                    };
+                    let sources = vec![Some((1600, 900)); count];
+                    let preview =
+                        layout(&sources, anchor, glass, area, edge, 1.0, 0).ok_or("no layout")?;
+                    let card = preview.card;
+                    let gap = match edge {
+                        Edge::Bottom => glass.top - card.bottom,
+                        Edge::Top => card.top - glass.bottom,
+                        Edge::Left => card.left - glass.right,
+                        Edge::Right => glass.left - card.right,
+                    };
+                    assert_eq!(gap, 12, "{edge:?}, {count} windows");
+                    let inside = if edge.is_horizontal() {
+                        card.left >= area.left + 12 && card.right <= area.right - 12
+                    } else {
+                        card.top >= area.top + 12 && card.bottom <= area.bottom - 12
+                    };
+                    assert!(inside, "{edge:?}, {count} windows: {card:?}");
+                    // The ones in view are inside the card.
+                    for tile in preview.tiles.iter().filter(|tile| tile.shown) {
+                        assert!(
+                            tile.frame.left >= 0
+                                && tile.frame.top >= 0
+                                && tile.frame.right <= card.width()
+                                && tile.frame.bottom <= card.height(),
+                            "{edge:?}, {count} windows"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn scales_with_the_display() -> Result<(), &'static str> {
         let preview = layout(

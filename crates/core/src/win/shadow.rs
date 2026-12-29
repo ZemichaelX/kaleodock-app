@@ -67,6 +67,11 @@ impl ShadowWindow {
         Self::create_as(w!("KaleoGlassShadow"), w!("Kaleo Dock popup shadow"))
     }
 
+    #[must_use]
+    pub const fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+
     fn create_as(class_name: PCWSTR, title: PCWSTR) -> windows::core::Result<Self> {
         // SAFETY: no arguments; the module handle of our own exe.
         let instance = unsafe { GetModuleHandleW(None) }?;
@@ -302,14 +307,14 @@ impl Drop for ShadowWindow {
 }
 
 /// A memory DC holding a DIB with the shadow's pixels; freed on drop.
-struct Surface {
-    dc: HDC,
+pub(super) struct Surface {
+    pub(super) dc: HDC,
     bitmap: HBITMAP,
     previous: HGDIOBJ,
 }
 
 impl Surface {
-    fn new(source: &ShadowBitmap) -> windows::core::Result<Self> {
+    pub(super) fn new(source: &ShadowBitmap) -> windows::core::Result<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),

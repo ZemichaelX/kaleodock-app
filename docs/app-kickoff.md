@@ -12,7 +12,7 @@ Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6
 
 ## Non-negotiables
 - Never leave the user without a taskbar: quit, crash, panic, kill, uninstall all restore the Windows taskbar (panic handler + a separate watchdog process). Test this first and keep testing it.
-- Never modify Windows permanently. No registry hacks that survive the app, no Explorer patching.
+- No hidden or undocumented changes to Windows. Settings the user changes on purpose through Kaleo stay as they set them; changes Kaleo makes on its own are put back.
 - No account, no telemetry. Only the license check and widgets the user turns on go online.
 - Idle under 1% CPU and under 150 MB RAM. Event-driven over polling.
 - Copy rules: short, specific, human. No exclamation marks, no em dashes, no "seamless", "unlock", "elevate". Never call a style "Liquid Glass" or "iOS".

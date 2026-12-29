@@ -7,7 +7,7 @@ use windows::Networking::Connectivity::{
     NetworkStatusChangedEventHandler,
 };
 
-use crate::tray::{Wake, Wired};
+use crate::tray::{Internet, Wake, Wired};
 
 /// IANA's interface type for Ethernet.
 const ETHERNET: u32 = 6;
@@ -60,6 +60,40 @@ pub fn wired() -> Option<Wired> {
             preferred: false,
         })
     })
+}
+
+/// What Windows' connection to the internet goes over now, unless that is
+/// a cable ([`wired`]) or there is none.
+pub fn internet() -> Option<Internet> {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok()?;
+    let level = profile.GetNetworkConnectivityLevel().ok()?;
+    if level != NetworkConnectivityLevel::InternetAccess
+        && level != NetworkConnectivityLevel::ConstrainedInternetAccess
+    {
+        return None;
+    }
+    if profile.IsWlanConnectionProfile().unwrap_or(false) {
+        let (name, bars) = wifi_network(&profile);
+        return Some(Internet::Wifi { name, bars });
+    }
+    if profile.IsWwanConnectionProfile().unwrap_or(false) {
+        return Some(Internet::Cellular);
+    }
+    let kind = profile.NetworkAdapter().ok()?.IanaInterfaceType().ok()?;
+    (kind != ETHERNET).then_some(Internet::Other)
+}
+
+/// A Wi-Fi profile's name and signal bars.
+pub(super) fn wifi_network(profile: &ConnectionProfile) -> (String, u8) {
+    let name = profile
+        .ProfileName()
+        .map(|name| name.to_string())
+        .unwrap_or_default();
+    let bars = profile
+        .GetSignalBars()
+        .and_then(|bars| bars.Value())
+        .unwrap_or(3);
+    (name, bars)
 }
 
 /// For a wired profile that is connected: whether it reaches the internet.

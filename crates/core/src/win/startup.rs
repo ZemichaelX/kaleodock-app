@@ -1,6 +1,11 @@
 //! Startup timing, measured from the moment Windows created the process.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+
+/// When the last step was marked, in ms since the process was created.
+static LAST_MARK_MS: AtomicU64 = AtomicU64::new(0);
 
 /// Milliseconds since this process was created, or `None` if unknown.
 #[must_use]
@@ -14,9 +19,12 @@ pub fn process_age_ms() -> Option<u64> {
 }
 
 /// Logs one step of the start-up path with its time since the process was
-/// created. Every step uses this one line shape (`startup mark step=..
-/// at_ms=..`) so the perf job can lay the steps of each start side by side
-/// and name the one a slow start waited for.
+/// created, and how long it took since the step before (KD-122). Every
+/// step uses this one line shape (`startup mark step=.. at_ms=..
+/// took_ms=..`) so the perf job can lay the steps of each start side by
+/// side and name the one a slow start waited for.
 pub fn mark(step: &'static str) {
-    tracing::info!(step, at_ms = process_age_ms(), "startup mark");
+    let at_ms = process_age_ms();
+    let took_ms = at_ms.map(|at| at.saturating_sub(LAST_MARK_MS.swap(at, Ordering::Relaxed)));
+    tracing::info!(step, at_ms, took_ms, "startup mark");
 }

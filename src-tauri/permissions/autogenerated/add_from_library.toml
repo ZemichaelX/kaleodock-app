@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-from-library"
+description = "Enables the add_from_library command without any pre-configured scope."
+commands.allow = ["add_from_library"]
+
+[[permission]]
+identifier = "deny-add-from-library"
+description = "Denies the add_from_library command without any pre-configured scope."
+commands.deny = ["add_from_library"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-memory"
+description = "Enables the read_memory command without any pre-configured scope."
+commands.allow = ["read_memory"]
+
+[[permission]]
+identifier = "deny-read-memory"
+description = "Denies the read_memory command without any pre-configured scope."
+commands.deny = ["read_memory"]

@@ -1,4 +1,5 @@
 {
-  "normalUsedMB": 71.5,
-  "toleranceMB": 8
+  "normalStartMB": 91.2,
+  "normalUsedCommitMB": 127.2,
+  "toleranceMB": 5
 }

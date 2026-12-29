@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-zone"
+description = "Enables the page_zone command without any pre-configured scope."
+commands.allow = ["page_zone"]
+
+[[permission]]
+identifier = "deny-page-zone"
+description = "Denies the page_zone command without any pre-configured scope."
+commands.deny = ["page_zone"]

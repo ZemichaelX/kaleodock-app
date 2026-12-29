@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-sleep-timer"
+description = "Enables the read_sleep_timer command without any pre-configured scope."
+commands.allow = ["read_sleep_timer"]
+
+[[permission]]
+identifier = "deny-read-sleep-timer"
+description = "Denies the read_sleep_timer command without any pre-configured scope."
+commands.deny = ["read_sleep_timer"]

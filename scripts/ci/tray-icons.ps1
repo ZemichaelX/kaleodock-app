@@ -22,8 +22,16 @@ Add-Type -AssemblyName UIAutomationTypes
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:failures = 0
+$script:oks = 0
+$script:unjudged = 0
 function Assert([bool]$Condition, [string]$What) {
-    if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
+    if ($Condition) { Write-Host "  ok   $What"; $script:oks++ } else { Write-Host "  FAIL $What"; $script:failures++ }
+}
+# A check that could not be judged here is no pass: it is counted, and the
+# last line says how many there were.
+function Skip-Check([string]$What) {
+    Write-Host "  NOT JUDGED: $What"
+    $script:unjudged++
 }
 
 $Uia = [Windows.Automation.AutomationElement]
@@ -254,18 +262,24 @@ function Start-TestApp {
 }
 
 $promoted = @{}
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $logStart = Get-LogLength
 $run = $null
 try {
     Start-TestApp
-    Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
-    foreach ($record in Get-TestRecords) {
-        $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
-        Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+    if (Test-Path $settingsKey) {
+        Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
+        foreach ($record in Get-TestRecords) {
+            $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+        Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
+    } else {
+        # Windows 10 keeps no record an icon and has nothing to turn on:
+        # the dock mirrors its tray's toolbars, the overflow's too.
+        Write-Host "  this Windows keeps no record an icon ($settingsKey is not there): nothing to turn on"
     }
-    Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
 
     # Debug lines: each time Windows wakes the tray icons thread.
     $env:KALEO_LOG = 'debug'
@@ -480,6 +494,240 @@ try {
     Assert ($wakes.Count -le 2) "the tray icons thread sleeps while nothing changes ($($wakes.Count) wake(s) in 10 s)"
     (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
+    # The app gives its icon another picture, and the dock shows it. Only
+    # where Windows tells of that: on Windows 10's kind of shell Explorer
+    # itself hands the mirror each picture as it is. On Windows 11 the
+    # mirror keeps the picture Windows took first.
+    $live = -not (Test-Path $settingsKey)
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    if ($live -and $shown) {
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $r = $shown.Current.BoundingRectangle
+        $before = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        Set-Content -Path "$appLog.picture" -Value ''
+        Wait-Until -What 'the test app changed its picture' -Condition { (Get-AppLog) -contains 'repainted' } | Out-Null
+        $script:differ = 0
+        $repainted = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'another picture in the dock' -Condition {
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $script:differ = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $a = $before.GetPixel($x, $y); $b = $now.GetPixel($x, $y)
+                        if ([Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B) -gt 90) { $script:differ++ }
+                    }
+                }
+                $now.Dispose()
+                $script:differ -ge 20
+            } | Out-Null
+        } catch { $repainted = $false }
+        $before.Dispose()
+        Save-TrayEnd 'q-another-picture'
+        Assert $repainted "a new picture of the icon shows in the dock ($script:differ pixel(s) of its tile changed)"
+    } else {
+        Skip-Check "a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+    }
+
+    # A white icon, as apps draw for Windows 10's dark taskbar. On a light
+    # dock it could hardly be seen (CI run 51541323206: Windows' own Safely
+    # Remove Hardware). The dock measures a one-ink picture against its
+    # glass as it is there, and under 3:1 draws a neutral well behind it.
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    $tones = [regex]::Matches((Read-LogSince $logStart), "glass: the dock's look look=Some\(TextLook \{ tone: (\w+)")
+    $dockTone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
+    if ($live -and $shown -and $dockTone -eq 'Light') {
+        Move-Pointer 0 0
+        # Windows' own Safely Remove Hardware may have a well already: the
+        # test icon's is one more.
+        $wellCount = { param($text) $all = [regex]::Matches($text, 'tray icons: [^\n]*wells=(\d+)'); if ($all.Count) { [int]$all[$all.Count - 1].Groups[1].Value } else { 0 } }
+        $wellsBefore = & $wellCount (Read-LogSince $logStart)
+        $wellLog = Get-LogLength
+        Set-Content -Path "$appLog.white" -Value ''
+        Wait-Until -What 'the test app turned its icon white' -Condition { (Get-AppLog) -contains 'whitened' } | Out-Null
+        $welled = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'a well behind the white icon' -Condition {
+                (& $wellCount (Read-LogSince $wellLog)) -gt $wellsBefore
+            } | Out-Null
+        } catch { $welled = $false }
+        Start-Sleep -Milliseconds 800
+        Save-TrayEnd 'q-white-icon'
+        $wellsNow = & $wellCount (Read-LogSince $wellLog)
+        Assert $welled "a white icon on the light dock gets a well behind it (the dock logs $wellsNow well(s), $wellsBefore before)"
+        # Only that one: the icons in several colours beside it are left alone.
+        Assert ($wellsNow -eq $wellsBefore + 1) "only the white icon gets a well: the icons in several colours beside it get none ($wellsNow well(s), $wellsBefore before)"
+        # On screen: the well's dark neutral is where the icon is.
+        $r = $shown.Current.BoundingRectangle
+        $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        $dark = 0
+        $white = 0
+        for ($y = 0; $y -lt $now.Height; $y++) {
+            for ($x = 0; $x -lt $now.Width; $x++) {
+                $p = $now.GetPixel($x, $y)
+                if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                if ($p.R -gt 250 -and $p.G -gt 250 -and $p.B -gt 250) { $white++ }
+            }
+        }
+        $now.Dispose()
+        Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+        # Brighter than the dock's own glass, so only the icon counts.
+        Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
+
+        # And in Hidden icons, where most tray icons live (KD-192): its
+        # tile is almost the panel's tone, so the same icon was as faint
+        # there (1.21:1). Dragged in as before, looked at, dragged out.
+        # Before the scale changes below, not after: in runs 51578048716,
+        # 51579934201 and 51582017615 the icon's place could not be read
+        # once the scale had gone to 125% and back (its box came back
+        # empty), so the press for the drag went nowhere.
+        $name = if (Find-MirrorButton $Renamed) { $Renamed } else { $Tip }
+        $inList = $null
+        # What is judged here is the look of the list, not the drag
+        # (which has its own checks above): the drag waits until the icon
+        # has a place that can be read and stands still, and is tried up
+        # to three times, each miss said.
+        for ($try = 1; $try -le 3 -and -not $inList; $try++) {
+            $script:stoodAt = ''
+            try {
+                Wait-Until -TimeoutMs 8000 -What 'the icon standing still on the dock' -Condition {
+                    $now = Find-MirrorButton $name
+                    if ($null -eq $now) { return $false }
+                    $at = $now.Current.BoundingRectangle
+                    # An element with no place on screen has an empty box.
+                    if ($at.IsEmpty -or $at.Width -le 0) { $script:stoodAt = ''; return $false }
+                    $place = "$($at.X),$($at.Y),$($at.Width)"
+                    $still = $script:stoodAt -eq $place
+                    $script:stoodAt = $place
+                    if (-not $still) { Start-Sleep -Milliseconds 400 }
+                    $still
+                } | Out-Null
+            } catch { Write-Host "  ($($_.Exception.Message))" }
+            $mirror = Find-MirrorButton $name
+            $chevron = Find-Chevron
+            if (-not ($mirror -and $chevron)) { Write-Host "  try $try`: no icon or no chevron on the dock; it shows: $(Get-MirrorNames)"; break }
+            if ($mirror.Current.BoundingRectangle.IsEmpty) {
+                Write-Host "  try $try`: the icon is on the dock by name, but its place can't be read (an empty box); nothing is pressed"
+                Start-Sleep -Milliseconds 1000
+                continue
+            }
+            $dragLog = Get-LogLength
+            $from = Get-Centre $mirror
+            $over = Get-Centre $chevron
+            $into = $null
+            $held = $false
+            try {
+                Send-Press $from
+                $held = $true
+                Send-DragTo $over
+                Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null
+                $h = Get-WindowRect (Get-HiddenHwnd)
+                $into = [pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) }
+                Send-DragTo $into
+                Start-Sleep -Milliseconds 400
+            } catch { Write-Host "  ($($_.Exception.Message))" } finally {
+                if ($held) { Send-Release }
+            }
+            try {
+                Wait-Until -TimeoutMs 5000 -What 'the white icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
+                $inList = Find-HiddenButton $name
+            } catch {
+                Write-Host "  try $try`: the drag into the list dropped nothing there ($($_.Exception.Message)); the dock shows: $(Get-MirrorNames)"
+                # Where the pointer went, and what the dock made of it.
+                $r = $mirror.Current.BoundingRectangle
+                $d = Get-WindowRect (Get-DockHwnd)
+                Write-Host ("    pressed at {0},{1} (the icon's box: {2}; the dock's window {3},{4}-{5},{6}), over the chevron at {7},{8}, let go at {9}" -f $from.X, $from.Y, "$r", $d.Left, $d.Top, $d.Right, $d.Bottom, $over.X, $over.Y, $(if ($into) { "$($into.X),$($into.Y)" } else { 'no place: the list did not open' }))
+                (Read-LogSince $dragLog) -split "`n" | Where-Object { $_ -match 'icon drag|tray icons: moved|scale|dock placed|WARN|ERROR' } | Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+                Start-Sleep -Milliseconds 1000
+            }
+        }
+        if ($inList) {
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 800
+            Save-HiddenShot 'q-white-icon-hidden'
+            $inList = Find-HiddenButton $name
+            $r = $inList.Current.BoundingRectangle
+            $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+            # The tile's own tone, at its edge away from the picture.
+            $edge = $now.GetPixel(3, [int]($now.Height / 2))
+            $dark = 0
+            for ($y = 0; $y -lt $now.Height; $y++) {
+                for ($x = 0; $x -lt $now.Width; $x++) {
+                    $p = $now.GetPixel($x, $y)
+                    if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                }
+            }
+            $now.Dispose()
+            if ($edge.R + $edge.G + $edge.B -gt 450) {
+                Assert ($dark -ge 40) "in Hidden icons the white icon has its dark backing too ($dark dark pixel(s) in its light tile)"
+            } else {
+                Skip-Check "the white icon in Hidden icons. The list is dark here ($($edge.R),$($edge.G),$($edge.B)), where a white icon is seen as it is."
+            }
+            # Out again: the cases after this one want it on the dock. The
+            # list may have closed while its pixels were counted (it was
+            # opened by the drag, and run 51575391689 then pressed where it
+            # had been), so it is opened by its chevron first, as a person
+            # would.
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Start-Sleep -Milliseconds 400
+            $inList = Find-HiddenButton $name
+            if ($null -eq $inList) { Write-Host "  the list shows no '$name' to drag out; the dock shows: $(Get-MirrorNames)" }
+            $chevron = Find-Chevron
+            $c = Get-Centre $chevron
+            $held = $false
+            try {
+                Send-Press (Get-Centre $inList)
+                $held = $true
+                Send-DragTo ([pscustomobject]@{ X = $c.X + [int]($chevron.Current.BoundingRectangle.Width); Y = $c.Y })
+                Start-Sleep -Milliseconds 400
+            } finally {
+                if ($held) { Send-Release }
+            }
+            $out = $true
+            try { Wait-Until -TimeoutMs 5000 -What 'the white icon back on the dock' -Condition { $null -ne (Find-MirrorButton $name) } | Out-Null } catch { $out = $false }
+            Assert $out 'the white icon is dragged back onto the dock'
+            if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+        } else {
+            Skip-Check 'the white icon in Hidden icons. The drag into the list did not put it there.'
+        }
+
+        # The same at 125%: the well and the icon keep their box at a
+        # scale that is no whole number.
+        try {
+            Set-DisplayScale 125
+            Start-Sleep -Seconds 4
+            Move-Pointer 0 0
+            Save-TrayEnd 'q-white-icon-125'
+            $at125 = Find-MirrorButton $Renamed
+            if ($null -eq $at125) { $at125 = Find-MirrorButton $Tip }
+            if ($at125) {
+                $r = $at125.Current.BoundingRectangle
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $dark = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $p = $now.GetPixel($x, $y)
+                        if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                    }
+                }
+                $now.Dispose()
+                Assert ($dark -ge 60) "at 125% the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+            } else {
+                Skip-Check 'the white icon at 125%. The dock does not show it after the scale change.'
+            }
+        } finally {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 4
+        }
+    } else {
+        Skip-Check "a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
+    }
+
     # The app ends: its icon goes.
     $stopLog = Get-LogLength
     Set-Content -Path "$appLog.stop" -Value ''
@@ -495,6 +743,30 @@ try {
         (Read-LogSince $stopLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     }
     Assert $gone 'the icon goes when its app ends'
+
+    # An app that ends without taking its icon away (ended from Task
+    # Manager, or crashed). Windows keeps such an icon until the pointer is
+    # on it, which a hidden taskbar never has. On Windows 10's kind of
+    # shell the mirror hears from Explorer that the app's window is gone
+    # and leaves the icon out.
+    if ($live) {
+        Start-TestApp
+        $again = Wait-DockButton $Tip 'the test icon in the dock again'
+        Assert ($null -ne $again) 'the icon is mirrored again when its app starts again'
+        $endLog = Get-LogLength
+        $script:testApp | Stop-Process -Force
+        $left = $true
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'the ended app''s icon gone' -Condition { $null -eq (Find-MirrorButton $Tip) } | Out-Null
+        } catch { $left = $false }
+        if (-not $left) {
+            Write-Host "  the dock shows: $(Get-MirrorNames)"
+            (Read-LogSince $endLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+        Assert $left 'the icon goes when its app is ended without taking it away'
+    } else {
+        Skip-Check 'an app ended without taking its icon away. On this Windows the mirror has no word of it.'
+    }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
     $script:failures++
@@ -517,5 +789,179 @@ try {
     Write-Shots
 }
 
+# A click on a tray tile in the dock's first second. The popups' window
+# comes about a second after the dock, and a click before then used to do
+# nothing: a tile looked dead. The last such click is kept and opens its
+# panel once the popups' page has loaded, only while the pointer is still
+# on the dock. Each case starts the dock and clicks the network tile as
+# soon as it is there. Whether that click was early is read from the log
+# ("panels: not ready yet"); where the runner was so slow that the panels
+# were ready first, the case says so and judges nothing.
+function Send-EarlyClick([long]$Since, [bool]$Leave) {
+    Wait-Until -TimeoutMs 15000 -What 'the network tile' -Condition {
+        $hwnd = Get-DockHwnd
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $buttons = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants,
+            (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+        $script:networkTile = @($buttons | Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' }) | Select-Object -First 1
+        $null -ne $script:networkTile
+    } | Out-Null
+    Send-Press (Get-Centre $script:networkTile)
+    Send-Release
+    if ($Leave) {
+        # Off the dock at once, to the middle of the screen, before the
+        # popups' page can have loaded.
+        $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+        $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+        Send-PointerTo $x $y
+        Move-Pointer $x $y
+    }
+    # The click reaches the dock a moment after it is sent.
+    Start-Sleep -Milliseconds 300
+    return ((Read-LogSince $Since) -match 'panels: not ready yet')
+}
+
+foreach ($case in @(
+        @{ Name = 'a click on a tile before the panels are ready opens its panel once they are'; Leave = $false }
+        @{ Name = 'a click before the panels are ready opens nothing once the pointer has left the dock'; Leave = $true }
+    )) {
+    Write-Host "##[group]$($case.Name)"
+    $earlyRun = $null
+    try {
+        $since = Get-LogLength
+        $env:KALEO_LOG = 'debug'
+        $earlyRun = Start-Dock $dock
+        $null = $earlyRun.Process.Handle
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        $wasEarly = Send-EarlyClick $since $case.Leave
+        if (-not $wasEarly) {
+            Skip-Check "the panels were ready before the click reached the dock"
+        } elseif ($case.Leave) {
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $since) -match 'panels ready' } | Out-Null
+            Start-Sleep -Seconds 3
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready is dropped') 'the kept click is dropped: the pointer left the dock'
+            Assert (-not (Test-PanelShown)) 'no panel opens behind the pointer''s back'
+            Assert ($log -notmatch 'panels: opened') 'the log has no panel opened'
+        } else {
+            # The pointer stays on the tile, as after a real click.
+            Wait-Until -TimeoutMs 15000 -What 'the Control Center, from the click before the panels were ready' -Condition { Test-PanelShown } | Out-Null
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready opens it') 'the kept click opened the Control Center'
+            Assert ($log -notmatch 'did not draw the panel in time') 'the panel was drawn before it showed'
+            $shot = Get-WindowRect (Get-PanelHwnd)
+            Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-control-center'
+        }
+    } catch {
+        Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"
+        (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $script:failures++
+    } finally {
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        if ($earlyRun) {
+            try { Stop-Dock $dock $earlyRun.Process } catch { Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"; $script:failures++ }
+            Start-Sleep -Seconds 2
+            Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+        }
+        Write-Host '##[endgroup]'
+    }
+}
+
+# The same for a rest of the pointer: put on an app in the dock's first
+# second and left there, it used to open no previews, also once they could
+# open, until the pointer left and came back (KD-376). Whether the rest was
+# early is read from the log; a start in which it came too late judges
+# nothing and is made again, three starts at most.
+function Test-PreviewsShown {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews')
+    $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+}
+$notepad = Start-Process notepad -PassThru
+try { Wait-Until -TimeoutMs 10000 -What 'the Notepad window' -Condition { $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null } catch { Write-Host "  ($($_.Exception.Message))" }
+foreach ($case in @(
+        @{ Name = 'a rest on an app before the previews are ready opens them once they are'; Leave = $false }
+        @{ Name = 'a rest before the previews are ready opens nothing once the pointer has left the dock'; Leave = $true }
+    )) {
+    Write-Host "##[group]$($case.Name)"
+    $judged = $false
+    for ($try = 1; $try -le 3 -and -not $judged; $try++) {
+        $earlyRun = $null
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        $since = Get-LogLength
+        try {
+            $env:KALEO_LOG = 'debug'
+            $earlyRun = Start-Dock $dock
+            $null = $earlyRun.Process.Handle
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            Wait-Until -TimeoutMs 15000 -What 'Notepad in the dock' -Condition {
+                $buttons = $Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants,
+                    (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+                $script:notepadIcon = @($buttons | Where-Object { $_.Current.Name -match '^Notepad, 1 window' }) | Select-Object -First 1
+                $null -ne $script:notepadIcon
+            } | Out-Null
+            $c = Get-Centre $script:notepadIcon
+            Move-Pointer $c.X $c.Y
+            # Kept, or shown at once: the rest came to the dock either way.
+            Wait-Until -TimeoutMs 8000 -What 'the rest on Notepad' -Condition { (Read-LogSince $since) -match "previews: (not ready yet, the pointer's rest is kept|shown)" } | Out-Null
+            if ((Read-LogSince $since) -notmatch "previews: not ready yet, the pointer's rest is kept") {
+                Write-Host "  start ${try}: the previews were ready before the pointer had rested, so it judges nothing"
+                continue
+            }
+            $judged = $true
+            if ($case.Leave) {
+                $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+                $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+                Send-PointerTo $x $y
+                Move-Pointer $x $y
+                # Ready between the rest and the leaving: they opened for a
+                # pointer that was still there, which is right.
+                if ((Read-LogSince $since) -match 'window previews ready') {
+                    Write-Host "  start ${try}: the previews were ready before the pointer had left, so it judges nothing"
+                    $judged = $false
+                    continue
+                }
+                Wait-Until -TimeoutMs 15000 -What 'the previews ready' -Condition { (Read-LogSince $since) -match 'window previews ready' } | Out-Null
+                Start-Sleep -Seconds 3
+                Assert ((Read-LogSince $since) -notmatch 'previews: (shown|asked for before they were ready, they open now)') 'the pointer left the dock: no previews open behind its back'
+                Assert (-not (Test-PreviewsShown)) 'no previews on the screen'
+            } else {
+                # Not moved again: what opens now is the rest that was kept.
+                Wait-Until -TimeoutMs 15000 -What 'the previews, from the rest before they were ready' -Condition { Test-PreviewsShown } | Out-Null
+                Assert ((Read-LogSince $since) -match 'previews: asked for before they were ready, they open now') 'the kept rest opened the previews'
+                Start-Sleep -Milliseconds 1000
+                Assert (Test-PreviewsShown) 'they stay while the pointer rests on the app'
+                $shot = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews'))
+                Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-previews-by-a-rest'
+            }
+        } catch {
+            $judged = $true
+            Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"
+            (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'previews|popups' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            $script:failures++
+        } finally {
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            [void][KaleoCi.Native]::SetCursorPos(0, 0)
+            if ($earlyRun) {
+                try { Stop-Dock $dock $earlyRun.Process } catch { Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"; $script:failures++ }
+                Start-Sleep -Seconds 2
+                Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+            }
+        }
+    }
+    if (-not $judged) { Skip-Check "$($case.Name): the previews were ready too soon in all three starts" }
+    Write-Host '##[endgroup]'
+}
+$notepad | Stop-Process -Force -ErrorAction SilentlyContinue
+
+# The pictures these cases take, into the log as the others are.
+Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+    $size = 12000
+    $count = [Math]::Ceiling($data.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+    }
+}
+
+Write-Host "Tray icons: $script:oks check(s) passed, $script:failures failed, $script:unjudged judged nothing"
 if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }
-Write-Host 'All tray icon checks passed.'

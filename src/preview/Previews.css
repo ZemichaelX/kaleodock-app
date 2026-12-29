@@ -90,7 +90,7 @@
 }
 
 .preview-pick:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
   outline-offset: 1px;
 }
 
@@ -122,6 +122,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--kd-ink-strong);
   font-family: var(--kd-type-text-label-family);
   font-size: var(--kd-type-text-label-size);
   font-weight: var(--kd-type-text-label-weight);
@@ -174,29 +175,16 @@
 }
 
 .preview-close:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
 }
 
-/* Fluent Dismiss 16, in the ink colour of the light or dark tone. */
+/* Kitset close at 16, in the ink colour of the light or dark tone. */
 .preview-close-icon {
-  width: 16px;
-  height: 16px;
-  background: var(--kd-ink-primary);
-  mask: url("./icon-dismiss-16.svg") center / 16px 16px no-repeat;
+  color: var(--kd-ink-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .previews {
     animation: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .preview-close {
-    opacity: 1;
-  }
-
-  .preview-close-icon {
-    background: ButtonText;
   }
 }

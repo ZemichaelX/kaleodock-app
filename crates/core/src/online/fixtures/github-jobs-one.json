@@ -1,0 +1,89 @@
+{
+ "total_count": 1,
+ "jobs": [
+  {
+   "id": 1,
+   "run_id": 9419,
+   "workflow_name": "CI",
+   "head_branch": "main",
+   "run_url": "https://api.github.com/repos/mara-builds/fieldnote-site/x",
+   "run_attempt": 1,
+   "node_id": "CR_x",
+   "head_sha": "0000000000000000000000000000000000000000",
+   "url": "https://api.github.com/repos/mara-builds/fieldnote-site/x",
+   "html_url": "https://api.github.com/repos/mara-builds/fieldnote-site/x",
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-21T20:56:00Z",
+   "started_at": "2026-12-21T20:56:00Z",
+   "completed_at": null,
+   "name": "build",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 1,
+     "started_at": "2026-12-21T20:56:00Z",
+     "completed_at": "2026-12-21T20:56:02Z"
+    },
+    {
+     "name": "Install",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 2,
+     "started_at": "2026-12-21T20:56:02Z",
+     "completed_at": "2026-12-21T20:56:50Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 3,
+     "started_at": "2026-12-21T20:56:50Z",
+     "completed_at": "2026-12-21T20:59:00Z"
+    },
+    {
+     "name": "Deploy preview",
+     "status": "completed",
+     "conclusion": "skipped",
+     "number": 4,
+     "started_at": "2026-12-21T20:59:00Z",
+     "completed_at": "2026-12-21T20:59:00Z"
+    },
+    {
+     "name": "Tests",
+     "status": "in_progress",
+     "conclusion": null,
+     "number": 5,
+     "started_at": "2026-12-21T20:59:00Z",
+     "completed_at": null
+    },
+    {
+     "name": "Lint",
+     "status": "queued",
+     "conclusion": null,
+     "number": 6,
+     "started_at": null,
+     "completed_at": null
+    },
+    {
+     "name": "Post Install",
+     "status": "queued",
+     "conclusion": null,
+     "number": 7,
+     "started_at": null,
+     "completed_at": null
+    }
+   ],
+   "check_run_url": "https://api.github.com/repos/mara-builds/fieldnote-site/x",
+   "labels": [
+    "ubuntu-24.04"
+   ],
+   "runner_id": 0,
+   "runner_name": "",
+   "runner_group_id": 0,
+   "runner_group_name": ""
+  }
+ ]
+}

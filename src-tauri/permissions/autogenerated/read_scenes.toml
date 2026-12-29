@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-scenes"
+description = "Enables the read_scenes command without any pre-configured scope."
+commands.allow = ["read_scenes"]
+
+[[permission]]
+identifier = "deny-read-scenes"
+description = "Denies the read_scenes command without any pre-configured scope."
+commands.deny = ["read_scenes"]

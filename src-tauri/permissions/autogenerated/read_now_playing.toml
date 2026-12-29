@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-now-playing"
+description = "Enables the read_now_playing command without any pre-configured scope."
+commands.allow = ["read_now_playing"]
+
+[[permission]]
+identifier = "deny-read-now-playing"
+description = "Denies the read_now_playing command without any pre-configured scope."
+commands.deny = ["read_now_playing"]

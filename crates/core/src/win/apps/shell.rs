@@ -1,5 +1,5 @@
-//! What the Windows shell knows about apps: names, icons, recent files, and
-//! starting them. Every call here needs COM on the calling thread.
+//! What the Windows shell knows about apps: names, icons, and starting
+//! them. Every call here needs COM on the calling thread.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,21 +14,22 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
-use windows::Win32::UI::Shell::Common::IObjectArray;
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    ADLT_RECENT, ApplicationDocumentLists, BHID_EnumItems, FOLDERID_UserPinned,
-    IApplicationDocumentLists, IEnumShellItems, IShellItem, IShellItem2, IShellItemImageFactory,
-    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
-    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath, SIGDN,
-    SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
-    SIIGBF_ICONONLY, SLGP_RAWPATH, ShellExecuteExW, ShellLink,
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
+    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellDispatch4, IShellItem, IShellItem2,
+    IShellItemImageFactory, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SHCreateItemFromIDList, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
+    SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    SIIGBF_ICONONLY, SLGP_RAWPATH, Shell, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
-use crate::apps::{Identity, Launch, PinnedApp};
+use crate::apps::{Identity, Launch, PinnedApp, opens_folder};
+use crate::outside;
 use crate::taskband::{is_packaged_aumid, packaged_aumids, pinned_id_lists};
 
 /// The apps Windows lists in Start (the `shell:AppsFolder` folder): their
@@ -56,39 +57,15 @@ impl AppIndex {
 
     pub fn build() -> Self {
         let mut index = Self::default();
-        let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
-            return index;
-        };
-        // SAFETY: plain COM call on a valid item.
-        let Ok(items) =
-            (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
-        else {
-            return index;
-        };
-        loop {
-            let mut batch = [None];
-            let mut fetched = 0u32;
-            // SAFETY: `batch` and `fetched` are valid out-buffers.
-            if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() || fetched == 0 {
-                break;
-            }
-            let Some(item) = batch[0].take() else { break };
-            let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
-                continue;
+        for app in start_apps() {
+            let entry = IndexEntry {
+                name: app.name,
+                app_id: app.app_id,
             };
-            let Ok(item2) = item.cast::<IShellItem2>() else {
-                continue;
-            };
-            let app_id = item_string(&item2, &PKEY_AppUserModel_ID)
-                .or_else(|| display_name(&item, SIGDN_PARENTRELATIVEPARSING));
-            let Some(app_id) = app_id else { continue };
-            let entry = IndexEntry { name, app_id };
-            if let Some(target) = item_string(&item2, &PKEY_Link_TargetParsingPath)
-                .filter(|target| target.to_lowercase().ends_with(".exe"))
-            {
+            if let Some(exe) = app.exe {
                 index
                     .by_exe
-                    .entry(target.to_lowercase())
+                    .entry(exe.to_string_lossy().to_lowercase())
                     .or_default()
                     .push(entry.clone());
             }
@@ -116,15 +93,99 @@ impl AppIndex {
     }
 }
 
+/// Shows the desktop, or brings the windows back: what Win+D does, asked
+/// of Explorer itself, so the two stay in step.
+pub fn toggle_desktop() -> windows::core::Result<()> {
+    // SAFETY: COM is set up on this thread; Explorer's own object.
+    let shell: IShellDispatch4 = unsafe { CoCreateInstance(&Shell, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a live interface; takes no arguments.
+    unsafe { shell.ToggleDesktop() }
+}
+
+/// An app the Start menu lists: its name, its ID in `shell:AppsFolder`
+/// and, for a shortcut to a program, the program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartApp {
+    pub name: String,
+    /// Its AUMID, or for a program without one, the ID Windows gives it
+    /// from its path. `shell:AppsFolder\<app_id>` starts it.
+    pub app_id: String,
+    pub exe: Option<PathBuf>,
+}
+
+impl StartApp {
+    /// A pin for it.
+    pub fn pin(self) -> PinnedApp {
+        PinnedApp::listed(self.name, self.app_id, self.exe)
+    }
+}
+
+/// Every app the Start menu lists (`shell:AppsFolder`), in the folder's
+/// order. Needs COM on the calling thread; takes the shell some
+/// milliseconds per hundred apps.
+pub fn start_apps() -> Vec<StartApp> {
+    list_start_apps().0
+}
+
+/// As [`start_apps`], and whether that is all of them: false when Windows
+/// failed before the end.
+pub fn list_start_apps() -> (Vec<StartApp>, bool) {
+    let mut apps = Vec::new();
+    let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
+        return (apps, false);
+    };
+    // SAFETY: plain COM call on a valid item.
+    let Ok(items) = (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
+    else {
+        return (apps, false);
+    };
+    loop {
+        let mut batch = [None];
+        let mut fetched = 0u32;
+        // SAFETY: `batch` and `fetched` are valid out-buffers.
+        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() {
+            return (apps, false);
+        }
+        let Some(item) = batch[0].take().filter(|_| fetched > 0) else {
+            return (apps, true);
+        };
+        let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
+            continue;
+        };
+        let Ok(item2) = item.cast::<IShellItem2>() else {
+            continue;
+        };
+        let app_id = item_string(&item2, &PKEY_AppUserModel_ID)
+            .or_else(|| display_name(&item, SIGDN_PARENTRELATIVEPARSING));
+        let Some(app_id) = app_id else { continue };
+        let exe = item_string(&item2, &PKEY_Link_TargetParsingPath)
+            .filter(|target| target.to_lowercase().ends_with(".exe"))
+            .map(PathBuf::from);
+        apps.push(StartApp { name, app_id, exe });
+    }
+}
+
+/// Shows `path` selected in a File Explorer window ("Open file location").
+pub fn show_in_folder(path: &Path) -> windows::core::Result<()> {
+    let select = format!("/select,\"{}\"", path.to_string_lossy());
+    execute("explorer.exe", Some(&select), None, false)
+}
+
 fn parse_item<T: Interface>(name: &str) -> windows::core::Result<T> {
     // SAFETY: `name` is a valid string for the duration of the call.
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(name), None) }
 }
 
-fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
+pub(super) fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     // SAFETY: plain COM call on a valid item.
     let text = unsafe { item.GetDisplayName(kind) }.ok()?;
-    take_string(text)
+    let text = take_string(text)?;
+    // The others are paths and ids.
+    Some(if kind == SIGDN_NORMALDISPLAY {
+        outside::words(text)
+    } else {
+        text
+    })
 }
 
 fn item_string(
@@ -184,7 +245,37 @@ pub fn icon_png(sources: &[String], px: u32) -> Option<Vec<u8>> {
     })
 }
 
-fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+/// A bitmap's pixels as a PNG. The bitmap stays the caller's to delete.
+pub(crate) fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+    let (bgra, width, height) = bitmap_bgra(bitmap)?;
+    encode_png(&to_rgba(bgra), width, height)
+}
+
+/// An icon's two bitmaps as a PNG: its colours and, for an icon without
+/// an alpha channel of its own, its mask, whose white is see-through. Both
+/// stay the caller's to delete.
+pub(crate) fn icon_bitmaps_png(colour: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
+    let (mut bgra, width, height) = bitmap_bgra(colour)?;
+    if bgra.chunks_exact(4).all(|px| px[3] == 0) {
+        let masked = bitmap_bgra(mask).filter(|(_, w, h)| (*w, *h) == (width, height));
+        match masked {
+            Some((mask, _, _)) => {
+                for (px, cut) in bgra.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+                    px[3] = if cut[0] == 0 { 255 } else { 0 };
+                }
+            }
+            None => bgra.chunks_exact_mut(4).for_each(|px| px[3] = 255),
+        }
+    }
+    encode_png(&to_rgba(bgra), width, height)
+}
+
+/// A bitmap's pixels, 32 bits each in Windows' order, top row first, with
+/// its width and height. The bitmap stays the caller's to delete.
+fn bitmap_bgra(bitmap: HBITMAP) -> Option<(Vec<u8>, u32, u32)> {
+    if bitmap.is_invalid() {
+        return None;
+    }
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).ok()?,
@@ -218,12 +309,11 @@ fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     });
     // SAFETY: `dc` came from GetDC(None) above.
     unsafe { ReleaseDC(None, dc) };
-    let bgra = pixels.flatten()?;
-    encode_png(
-        &to_rgba(bgra),
+    Some((
+        pixels.flatten()?,
         u32::try_from(width).ok()?,
         u32::try_from(height).ok()?,
-    )
+    ))
 }
 
 /// The shell hands icons over as premultiplied BGRA; PNG wants straight
@@ -261,48 +351,23 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A file the app opened recently, from its jump list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentFile {
-    pub name: String,
-    /// What to open: a path, or a shell parsing name.
-    pub target: String,
-}
-
-/// The app's recent files, newest first, where Windows keeps them for it
-/// (apps that use jump lists, and files opened from Explorer).
-pub fn recent_files(app_id: &str, max: u32) -> Vec<RecentFile> {
-    // SAFETY: plain COM creation on a thread with COM.
-    let lists: windows::core::Result<IApplicationDocumentLists> =
-        unsafe { CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER) };
-    let Ok(lists) = lists else { return Vec::new() };
-    // SAFETY: plain COM call with a valid string.
-    if unsafe { lists.SetAppID(&HSTRING::from(app_id)) }.is_err() {
-        return Vec::new();
-    }
-    // SAFETY: plain COM call.
-    let array: windows::core::Result<IObjectArray> = unsafe { lists.GetList(ADLT_RECENT, max) };
-    let Ok(array) = array else { return Vec::new() };
-    // SAFETY: plain COM call.
-    let count = unsafe { array.GetCount() }.unwrap_or(0);
-    (0..count)
-        .filter_map(|at| {
-            // SAFETY: `at` is below the array's count. Links (tasks) are
-            // not shell items and are skipped.
-            let item: IShellItem = unsafe { array.GetAt(at) }.ok()?;
-            Some(RecentFile {
-                name: display_name(&item, SIGDN_NORMALDISPLAY)?,
-                target: display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING)?,
-            })
-        })
-        .collect()
-}
-
 /// Opens a file, a program, a shortcut or a `shell:` name, as a double-click
 /// in Explorer would; `elevated` asks Windows to run it as administrator
 /// (Windows asks the user first). Blocks until the shell has started it.
 pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::core::Result<()> {
+    execute(target, None, directory, elevated)
+}
+
+/// [`open`], with `parameters` for a program (a jump list task's
+/// arguments).
+pub(super) fn execute(
+    target: &str,
+    parameters: Option<&str>,
+    directory: Option<&Path>,
+    elevated: bool,
+) -> windows::core::Result<()> {
     let file = HSTRING::from(target);
+    let parameters = parameters.map(HSTRING::from);
     let directory = directory.map(HSTRING::from);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
@@ -314,6 +379,9 @@ pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::
             PCWSTR::null()
         },
         lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: parameters
+            .as_ref()
+            .map_or(PCWSTR::null(), |text| PCWSTR(text.as_ptr())),
         lpDirectory: directory
             .as_ref()
             .map_or(PCWSTR::null(), |dir| PCWSTR(dir.as_ptr())),
@@ -324,13 +392,38 @@ pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::
     unsafe { ShellExecuteExW(&raw mut info) }
 }
 
+/// Whether an app on this PC opens links that start with `scheme`.
+#[must_use]
+pub fn has_app_for(scheme: &str) -> bool {
+    let scheme = HSTRING::from(scheme);
+    let mut length = 0;
+    // SAFETY: a string that outlives the call; with no buffer, only the
+    // name's length is written.
+    let found = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            &scheme,
+            None,
+            None,
+            &raw mut length,
+        )
+    };
+    found.is_ok() && length > 1
+}
+
 /// Starts an app the way its pin or window says, falling back to what else
-/// is known about it if a shortcut has gone.
+/// is known about it if a shortcut has gone. `another`: it is open and
+/// another window was asked for (New window, Shift or a middle click).
 pub fn launch(
     launch: Option<&Launch>,
     identity: &Identity,
+    another: bool,
     elevated: bool,
 ) -> windows::core::Result<()> {
+    if another && !elevated && open_another_folder(launch, identity) {
+        return Ok(());
+    }
     let mut tries: Vec<(String, Option<PathBuf>)> = Vec::new();
     match launch {
         Some(Launch::Shortcut { path }) if path.exists() => {
@@ -364,6 +457,42 @@ pub fn launch(
         }
     }
     last
+}
+
+/// Opens another window of an app that is really a folder ([`opens_folder`]).
+/// `false`: it isn't one, or that didn't work.
+fn open_another_folder(launch: Option<&Launch>, identity: &Identity) -> bool {
+    let Some(windows) = windows_folder() else {
+        tracing::warn!("apps: Windows did not say where its folder is");
+        return false;
+    };
+    let Some(folder) = opens_folder(launch, identity, &windows, has_arguments) else {
+        return false;
+    };
+    let explorer = windows.join("explorer.exe");
+    match execute(&explorer.to_string_lossy(), folder.with, None, false) {
+        Ok(()) => {
+            tracing::info!(
+                folder = folder.name,
+                "apps: another window, by explorer.exe"
+            );
+            true
+        }
+        Err(err) => {
+            tracing::warn!(folder = folder.name, %err, "apps: explorer.exe opened no other window");
+            false
+        }
+    }
+}
+
+/// Windows' own folder, from Windows and not from the environment.
+fn windows_folder() -> Option<PathBuf> {
+    let mut path = [0u16; 260];
+    // SAFETY: writes at most the slice's length.
+    let length = unsafe { GetSystemWindowsDirectoryW(Some(&mut path)) };
+    let length = usize::try_from(length).ok()?;
+    let path = path.get(..length).filter(|path| !path.is_empty())?;
+    Some(PathBuf::from(String::from_utf16_lossy(path)))
 }
 
 /// The Windows taskbar's pins, in taskbar order: programs (their
@@ -552,14 +681,32 @@ fn pinned_shortcuts() -> Vec<PinnedApp> {
         .collect()
 }
 
-/// A pin for a shortcut: its program and AUMID, named like the shortcut.
-pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+/// A shortcut's file, read only, on a thread with COM.
+fn shortcut(path: &Path) -> Option<IShellLinkW> {
     // SAFETY: plain COM creation on a thread with COM.
     let link: IShellLinkW =
         unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
     let file: IPersistFile = link.cast().ok()?;
     // SAFETY: the path string outlives the call.
     unsafe { file.Load(&HSTRING::from(path), STGM_READ) }.ok()?;
+    Some(link)
+}
+
+/// Whether a shortcut gives its program arguments. One that can't be read
+/// may, so it keeps its own way.
+fn has_arguments(path: &Path) -> bool {
+    let Some(link) = shortcut(path) else {
+        return true;
+    };
+    let mut arguments = [0u16; 1024];
+    // SAFETY: writes at most the slice's length, with the end.
+    let read = unsafe { link.GetArguments(&mut arguments) };
+    read.is_err() || arguments[0] != 0
+}
+
+/// A pin for a shortcut: its program and AUMID, named like the shortcut.
+pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
+    let link = shortcut(path)?;
     let mut target = vec![0u16; 1024];
     // SAFETY: `target` is a valid buffer; no find data is asked for.
     let exe = unsafe { link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32) }
@@ -587,7 +734,7 @@ pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
 }
 
 /// Expands `%SystemRoot%`-style variables in a shortcut's raw path.
-fn expand(path: &str) -> String {
+pub(super) fn expand(path: &str) -> String {
     let mut out = String::new();
     let mut rest = path;
     while let Some(start) = rest.find('%') {

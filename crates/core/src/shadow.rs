@@ -58,8 +58,61 @@ pub struct ShadowBitmap {
     pub pixels: Vec<u8>,
 }
 
+/// The shadow of `spec`. Away from the corners every row and every column of
+/// it is like the next, so only as much is worked out as holds the corners
+/// and the blur's reach, and its middle row and column are repeated: a big
+/// card's shadow costs hardly more than a small one's (KD-358).
 #[must_use]
 pub fn render(spec: &ShadowSpec) -> ShadowBitmap {
+    let least = least_side(spec);
+    let small = ShadowSpec {
+        width: spec.width.min(least),
+        height: spec.height.min(least),
+        ..*spec
+    };
+    let drawn = draw(&small);
+    let (more_cols, more_rows) = (spec.width - small.width, spec.height - small.height);
+    if more_cols == 0 && more_rows == 0 {
+        return drawn;
+    }
+    let row_len = dim(drawn.width) * 4;
+    let middle_col = dim(drawn.glass_x + small.width / 2) * 4;
+    let middle_row = dim(drawn.glass_y + small.height / 2);
+    let mut pixels =
+        Vec::with_capacity(dim(drawn.width + more_cols) * dim(drawn.height + more_rows) * 4);
+    for (at, row) in drawn.pixels.chunks_exact(row_len).enumerate() {
+        let from = pixels.len();
+        let (left, right) = row.split_at(middle_col);
+        pixels.extend_from_slice(left);
+        for _ in 0..more_cols {
+            pixels.extend_from_slice(&right[..4]);
+        }
+        pixels.extend_from_slice(right);
+        if at == middle_row {
+            let to = pixels.len();
+            for _ in 0..more_rows {
+                pixels.extend_from_within(from..to);
+            }
+        }
+    }
+    ShadowBitmap {
+        width: drawn.width + more_cols,
+        height: drawn.height + more_rows,
+        pixels,
+        ..drawn
+    }
+}
+
+/// The least side of a glass whose middle row or column no corner and no
+/// blur from either end reaches, nor the shadow's offset.
+fn least_side(spec: &ShadowSpec) -> i32 {
+    let reach: usize = box_radii(spec.blur / 2.0).iter().sum();
+    let reach = i32::try_from(reach).unwrap_or(i32::MAX / 8);
+    2 * (to_px(spec.radius, 1.0) + reach + spec.offset_y.abs() + 2) + 1
+}
+
+/// The shadow of `spec`, every pixel of it worked out.
+fn draw(spec: &ShadowSpec) -> ShadowBitmap {
     let margin = to_px(spec.blur, 1.0);
     let dy = spec.offset_y;
     let top = (margin - dy).max(0);
@@ -124,19 +177,19 @@ fn byte(value: f32) -> u8 {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct RoundRect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    r: f64,
+pub(crate) struct RoundRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub r: f64,
 }
 
 impl RoundRect {
     /// How much of pixel (`px`, `py`) the shape covers, 0 to 1, from the
     /// signed distance at the pixel centre (one pixel of anti-aliasing).
     #[allow(clippy::cast_precision_loss)] // Pixel indices are far below 2^52.
-    fn coverage(&self, px: usize, py: usize) -> f32 {
+    pub fn coverage(&self, px: usize, py: usize) -> f32 {
         let (cx, cy) = (px as f64 + 0.5, py as f64 + 0.5);
         let qx = (cx - (self.x + self.w / 2.0)).abs() - (self.w / 2.0 - self.r);
         let qy = (cy - (self.y + self.h / 2.0)).abs() - (self.h / 2.0 - self.r);
@@ -315,6 +368,39 @@ mod tests {
                 (variance.sqrt() - sigma).abs() < 1.0,
                 "sigma {sigma}: {variance}"
             );
+        }
+    }
+
+    #[test]
+    fn a_big_cards_shadow_is_the_one_worked_out_whole() {
+        for (width, height, radius, scale) in [
+            (944, 226, 24.0, 1.0),
+            (944, 946, 24.0, 1.0),
+            (1180, 954, 24.0, 1.25),
+            (62, 400, 10.0, 1.25),
+            (1890, 62, 28.0, 1.0),
+            (1416, 879, 24.0, 1.5),
+        ] {
+            let spec = ShadowSpec::glass(width, height, radius, scale, true);
+            let (fast, whole) = (render(&spec), draw(&spec));
+            assert_eq!(
+                (fast.width, fast.height, fast.glass_x, fast.glass_y),
+                (whole.width, whole.height, whole.glass_x, whole.glass_y)
+            );
+            assert_eq!(fast.pixels.len(), whole.pixels.len());
+            // The blur's running sums round a little differently.
+            let off = fast.pixels.iter().zip(&whole.pixels);
+            let most = off.map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(most <= Some(1), "{width} x {height}: {most:?}");
+        }
+    }
+
+    #[test]
+    fn a_big_cards_shadow_works_out_no_more_than_its_corners() {
+        // 300 px, not 1416: what a time limit can't say on a busy machine.
+        for (scale, most) in [(1.0, 200), (1.25, 250), (1.5, 300)] {
+            let spec = ShadowSpec::glass(1416, 954, 24.0, scale, true);
+            assert!(least_side(&spec) <= most, "{}", least_side(&spec));
         }
     }
 

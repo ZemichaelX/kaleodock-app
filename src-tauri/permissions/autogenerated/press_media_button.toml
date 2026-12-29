@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-press-media-button"
+description = "Enables the press_media_button command without any pre-configured scope."
+commands.allow = ["press_media_button"]
+
+[[permission]]
+identifier = "deny-press-media-button"
+description = "Denies the press_media_button command without any pre-configured scope."
+commands.deny = ["press_media_button"]

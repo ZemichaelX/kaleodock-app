@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-pulls"
+description = "Enables the github_pulls command without any pre-configured scope."
+commands.allow = ["github_pulls"]
+
+[[permission]]
+identifier = "deny-github-pulls"
+description = "Denies the github_pulls command without any pre-configured scope."
+commands.deny = ["github_pulls"]

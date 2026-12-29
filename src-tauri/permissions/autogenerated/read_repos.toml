@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-repos"
+description = "Enables the read_repos command without any pre-configured scope."
+commands.allow = ["read_repos"]
+
+[[permission]]
+identifier = "deny-read-repos"
+description = "Denies the read_repos command without any pre-configured scope."
+commands.deny = ["read_repos"]

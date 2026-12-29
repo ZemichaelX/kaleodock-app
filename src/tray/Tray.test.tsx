@@ -1,11 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
-import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import { ClockTile, Tray, batteryLabel, batteryLevel, clockStatus, wifiLabel } from "./Tray";
+import type { ClockStatus } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { fakeIconCore } from "../test/fakeIcons";
+import { bellLabel } from "../notifications/BellIcon";
+import type { Bell } from "../notifications/types";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -13,6 +16,8 @@ const desk: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  week: { firstDay: 0, firstWeek: 2 },
+  quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -99,8 +104,8 @@ describe("Tray", () => {
     const battery = screen.getByLabelText("Battery 21%, charging");
     expect(battery.dataset.level).toBe("low");
     expect(battery.dataset.moving).toBe("");
-    expect(battery.querySelector(".battery-lens [data-glyph=\"bolt-default\"]")).toBeTruthy();
-    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-glyph")).toBe("battery-charging-20");
+    expect(battery.querySelector(".battery-lens [data-icon=\"lightning\"]")).toBeTruthy();
+    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-icon")).toBe("battery-charging");
   });
 
   it("keeps the liquid still when plugged in at 100%", async () => {
@@ -145,7 +150,8 @@ describe("Tray", () => {
         kind: "control",
         tile: "wifi",
         keyboard: false,
-        look: { dark: false, guard: false },
+        look: { dark: false, guard: 0 },
+        edge: "bottom",
         stage: "show",
       });
     });
@@ -153,7 +159,7 @@ describe("Tray", () => {
     expect(wifi.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
     act(() => {
-      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, stage: "leave" });
+      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: 0 }, edge: "bottom", stage: "leave" });
     });
     // Closed as soon as its panel starts to fade out.
     expect(wifi.dataset.panel).toBeUndefined();
@@ -185,6 +191,113 @@ describe("Tray", () => {
     expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("64%, muted");
   });
 
+  // Down to its sign, with no slider: the one tile of the row that did
+  // something else than its neighbours on a click (KD-602).
+  describe.each([
+    ["as icons", "bottom", true],
+    ["on the left edge", "left", false],
+    ["on the right edge", "right", false],
+  ])("the sound's sign alone, %s", (_, edge, icons) => {
+    let sheet: HTMLStyleElement;
+    beforeEach(() => {
+      sheet = document.head.appendChild(document.createElement("style"));
+      sheet.textContent = readFileSync("src/tray/Tray.css", "utf8");
+    });
+    afterEach(() => {
+      sheet.remove();
+    });
+
+    async function alone(sound = desk.sound) {
+      const fake = fakeCore({ ...desk, sound });
+      const view = render(
+        <div className="dock-band" data-edge={edge}>
+          <Tray core={fake.core} side={edge !== "bottom"} />
+        </div>,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const tray = view.container.querySelector<HTMLElement>(".tray");
+      const tile = view.container.querySelector<HTMLElement>(".tile-sound");
+      if (!tray || !tile) throw new Error("no sound tile");
+      if (icons) tray.dataset.layout = "icon";
+      expect(within(tile).queryByRole("slider")).toBeNull();
+      // Exactly one thing to press, and it isn't the mute.
+      return { ...fake, ...view, tile, sign: within(tile).getByRole("button") };
+    }
+
+    it("opens its panel on a click, and mutes nothing", async () => {
+      const { core, sign } = await alone();
+      fireEvent.click(sign, { detail: 1 });
+      expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([["sound", false]]);
+      expect(core.setMuted).not.toHaveBeenCalled();
+    });
+
+    it("opens it on Enter and Space too, with the keyboard", async () => {
+      const { core, sign } = await alone();
+      // What a browser makes of either key on a button.
+      fireEvent.click(sign, { detail: 0 });
+      expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([["sound", true]]);
+      expect(core.setMuted).not.toHaveBeenCalled();
+    });
+
+    it("mutes and unmutes on the middle button, and on no other", async () => {
+      const { core, sign, emit } = await alone();
+      const press = (button: number) => fireEvent(sign, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button }));
+      press(2);
+      expect(core.setMuted).not.toHaveBeenCalled();
+      press(1);
+      act(() => {
+        emit({ ...desk, sound: { volume: 64, muted: true, headphones: false } });
+      });
+      press(1);
+      expect(core.setMuted.mock.calls).toEqual([[true], [false]]);
+      expect(core.openTile).not.toHaveBeenCalled();
+      // The page must not begin to scroll under the wheel's press.
+      expect(fireEvent.mouseDown(sign, { button: 1 })).toBe(false);
+    });
+
+    it("is read as what it shows, and as open while its panel is", async () => {
+      const { sign, emit, emitPanel } = await alone();
+      expect(sign.getAttribute("aria-label")).toBe("Speakers, 64%");
+      expect(sign.getAttribute("aria-expanded")).toBe("false");
+      act(() => {
+        emit({ ...desk, sound: { volume: 30, muted: true, headphones: true } });
+        emitPanel({
+          seq: 1,
+          kind: "control",
+          tile: "sound",
+          keyboard: false,
+          look: { dark: false, guard: 0 },
+          edge: "bottom",
+          stage: "show",
+        });
+      });
+      expect(sign.getAttribute("aria-label")).toBe("Headphones, 30%, muted");
+      expect(sign.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("still changes the volume by the wheel", async () => {
+      const { core, sign } = await alone();
+      fireEvent.wheel(sign, { deltaY: -100 });
+      expect(core.setVolume.mock.calls).toEqual([[66]]);
+    });
+  });
+
+  it("keeps the mute and the slider, and nothing else to press, where the slider shows", async () => {
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = readFileSync("src/tray/Tray.css", "utf8");
+    const { core, container } = await mounted();
+    const tile = container.querySelector<HTMLElement>(".tile-sound");
+    if (!tile) throw new Error("no sound tile");
+    const mute = within(tile).getByRole("button");
+    expect(mute.getAttribute("aria-label")).toBe("Mute speakers");
+    expect(within(tile).getByRole("slider")).toBeTruthy();
+    fireEvent(mute, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(core.setMuted).not.toHaveBeenCalled();
+    sheet.remove();
+  });
+
   it("opens the clock's menu on a right-click or the menu key", async () => {
     const { core } = await mounted();
     const clock = document.querySelector(".tile-clock");
@@ -209,7 +322,8 @@ describe("Tray", () => {
         vi.advanceTimersByTime(600);
       });
       expect(time()).toBe("21:27:09");
-      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat");
+      expect(document.querySelector(".clock-line")?.textContent).toBe("5 Dec");
     } finally {
       vi.useRealTimers();
     }
@@ -233,6 +347,8 @@ describe("tile words", () => {
     expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
     expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
     expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+    expect(wifiLabel({ state: "online", cellular: true })).toBe("Cellular, connected");
+    expect(wifiLabel({ state: "online", cellular: false })).toBe("Internet, connected");
   });
 
   it("shows the battery's and the sound's tooltips after a rest, and hides them", async () => {
@@ -272,12 +388,21 @@ describe("tile words", () => {
     }
   });
 
-  it("shows a wired connection with the Ethernet glyph and its reach", async () => {
+  it("shows a wired connection with the router icon and its reach", async () => {
     const { container } = await mounted({ ...desk, wifi: { state: "wired", link: "local" } });
     const tile = container.querySelector(".tile-wifi");
     expect(tile?.getAttribute("data-state")).toBe("wired");
-    expect(tile?.querySelector("[data-glyph=\"ethernet-connected\"]")).not.toBeNull();
+    expect(tile?.querySelector("[data-icon=\"router\"]")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
+  });
+});
+
+describe("The network tile online another way", () => {
+  it("says so with the globe", async () => {
+    const { container } = await mounted({ ...desk, wifi: { state: "online", cellular: true } });
+    const tile = container.querySelector(".tile-wifi");
+    expect(tile?.querySelector("[data-icon=\"globe\"]")).not.toBeNull();
+    expect(tile?.textContent).toBe("Connected");
   });
 });
 
@@ -404,13 +529,13 @@ describe("Tray.css", () => {
   });
 
   it("goes solid with transparency effects off", () => {
-    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background-color: var\(--kd-surface-cover\);/);
   });
 });
 
 describe("Other apps' icons", () => {
-  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false };
-  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false };
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false, behind: false };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false, behind: false };
 
   it("come before the tiles, named by their tooltips", async () => {
     await mounted(desk, [steam, blank]);
@@ -494,7 +619,7 @@ describe("Other apps' icons", () => {
     fireEvent.click(chevron, { detail: 1 });
     expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
     act(() => {
-      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, stage: "show" });
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: 0 }, edge: "bottom", stage: "show" });
     });
     expect(chevron.getAttribute("data-panel")).toBe("open");
     expect(chevron.getAttribute("aria-expanded")).toBe("true");
@@ -517,6 +642,15 @@ describe("Other apps' icons", () => {
     });
     expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Show hidden icons");
+  });
+
+  it("go no further along the dock than there is room for (KD-084)", async () => {
+    const { core } = await mounted(desk, [steam, blank]);
+    // The dock has room for one (src/dock/Apps.tsx).
+    screen.getByRole("button", { name: "Backup" }).dataset.dropped = "";
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(core.placeTrayIcon).not.toHaveBeenCalled();
+    expect(readFileSync("src/tray/Tray.css", "utf8")).toMatch(/\.mirror\[data-dropped\] \{\s+display: none;/);
   });
 
   it("make room for an icon dragged in from Hidden icons and say where", async () => {
@@ -543,5 +677,295 @@ describe("Other apps' icons", () => {
     expect(css).toMatch(/\.mirrors \{[^}]*gap: inherit;/);
     expect(css).toMatch(/\.mirror \{[^}]*width: 40px;[^}]*height: 40px;/);
     expect(css).toMatch(/\.mirror-picture \{[^}]*width: 20px;[^}]*height: 20px;/);
+  });
+});
+
+describe("a tile lifted off the dock", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/^([^@{}]+)\{([^}]*)\}/gm)].flatMap(([, selectors = "", body = ""]) => {
+    const fill = /^ {2}background(?:-color)?: (.+);$/m.exec(body)?.[1];
+    return fill === undefined ? [] : selectors.split(/,\s*(?![^(]*\))/).map((selector) => ({ selector: selector.trim(), fill }));
+  });
+  /** Classes, attributes and pseudo-classes: the sheet has no ids, and `:is` counts what is in it once. */
+  const weight = (selector: string) => selector.replace(/:is\(([^,)]*)[^)]*\)/g, "$1").match(/\.[\w-]+|\[[^\]]+\]|:(?!not)[a-z]/g)?.length ?? 0;
+  /** The background the sheet gives, as a browser picks it (jsdom reads none with a variable). */
+  const fillOf = (element: Element) =>
+    rules
+      .filter(({ selector }) => element.matches(selector))
+      .reduce<{ fill: string; weight: number }>((won, { selector, fill }) => (weight(selector) >= won.weight ? { fill, weight: weight(selector) } : won), { fill: "", weight: 0 }).fill;
+
+  afterEach(() => {
+    delete document.documentElement.dataset.glass;
+    delete document.documentElement.dataset.surface;
+    document.body.replaceChildren();
+  });
+
+  // Text or a bare glyph, on any edge, in the glass every other tile has.
+  it.each([
+    ["clear", "var(--kd-glass-clear)"],
+    ["prism", "var(--kd-glass-prism)"],
+    ["frost", "var(--kd-glass-frost)"],
+    ["solid", "var(--kd-surface-cover)"],
+  ])("keeps the user's glass: %s", (glass, fill) => {
+    if (glass !== "clear") document.documentElement.dataset.glass = glass;
+    if (glass === "solid") document.documentElement.dataset.surface = "solid";
+    for (const layout of ["text", "icon"]) {
+      for (const edge of ["bottom", "left", "right"]) {
+        document.body.innerHTML = `<div class="dock-band" data-edge="${edge}"><div class="tray" data-layout="${layout}" data-dragging><button class="tile" data-dragging></button></div></div>`;
+        const tile = document.querySelector(".tile");
+        if (!tile) throw new Error("no tile");
+        expect(fillOf(tile), `${layout}, ${edge}`).toBe(fill);
+      }
+    }
+  });
+});
+
+describe("clock tile A3b (Figma 425:22900)", () => {
+  const slot = { style: {}, "data-tile": "clock" } as unknown as Parameters<typeof ClockTile>[0]["slot"];
+  const drawn = (status: ClockStatus, open = false, side = false, clock: TrayView["clock"] = desk.clock) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8));
+    try {
+      const view = render(
+        <ClockTile clock={clock} status={status} core={fakeCore().core} slot={slot} open={open} side={side} />,
+      );
+      return view.container.querySelector<HTMLButtonElement>(".tile-clock");
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("draws the time, a hairline, the day over the date", () => {
+    const tile = drawn({ kind: "none" });
+    expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");
+    expect(tile?.querySelector(".clock-divider")).not.toBeNull();
+    expect(tile?.querySelector(".clock-day")?.textContent).toBe("Sat");
+    expect(tile?.querySelector(".clock-line")?.textContent).toBe("5 Dec");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+  });
+
+  it("puts the moon after the date while Do Not Disturb is on", () => {
+    const tile = drawn({ kind: "quiet" });
+    expect(tile?.querySelector(".clock-line .clock-moon")).not.toBeNull();
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec, Do not disturb is on");
+  });
+
+  it("puts a dot after the day for notifications waiting", () => {
+    const tile = drawn({ kind: "notifications" });
+    expect(tile?.querySelector(".clock-day .clock-dot")).not.toBeNull();
+    expect(tile?.querySelector(".clock-moon")).toBeNull();
+  });
+
+  it("gives the next event the second line, the date joining the day", () => {
+    const tile = drawn({ kind: "nextEvent", at: new Date(2026, 11, 5, 21, 40) });
+    expect(tile?.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+    expect(tile?.querySelector(".clock-event")?.textContent).toBe("21:40");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec, next event at 21:40");
+  });
+
+  it("is marked open while its flyout is on screen", () => {
+    expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
+  });
+
+  it("on a side edge writes a date too wide for the tile shorter", () => {
+    const wide = vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+      return new DOMRect(0, 0, this.toString().length * 9, 14);
+    });
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 41, 14));
+    const tile = drawn({ kind: "none" }, false, true);
+    expect(tile?.querySelector(".clock-side")?.textContent).toBe("S 5");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+    wide.mockRestore();
+    box.mockRestore();
+  });
+
+  it("on a side edge stands the time over the weekday and day, and its status under them", () => {
+    const tile = drawn({ kind: "none" }, false, true);
+    expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");
+    expect(tile?.querySelector(".clock-side")?.textContent).toBe("Sat 5");
+    expect(tile?.querySelector(".clock-divider")).toBeNull();
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+    expect(drawn({ kind: "quiet" }, false, true)?.querySelector(".clock-side > .clock-moon")).not.toBeNull();
+    expect(drawn({ kind: "notifications" }, false, true)?.querySelector(".clock-side > .clock-dot")).not.toBeNull();
+    const next = drawn({ kind: "nextEvent", at: new Date(2026, 11, 5, 21, 40) }, false, true);
+    expect(next?.querySelector(".clock-event")?.textContent).toBe("21:40");
+  });
+
+  it("on a side edge lets a 12-hour time break before PM, with the seconds beside it", () => {
+    const clock = { locale: "en-US", hour12: true, seconds: false };
+    expect(drawn({ kind: "none" }, false, true, clock)?.querySelector(".clock-time")?.textContent).toBe("9:27 PM");
+    const ticking = drawn({ kind: "none" }, false, true, { ...clock, seconds: true });
+    expect(ticking?.querySelector(".clock-seconds")?.textContent).toMatch(/^:08\sPM$/);
+  });
+
+  it("takes the moon from Do Not Disturb, Windows' own or Kaleo-only", () => {
+    expect(clockStatus(desk)).toEqual({ kind: "none" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: true, pending: false } })).toEqual({ kind: "quiet" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: false, pending: false } })).toEqual({ kind: "quiet" });
+  });
+});
+
+describe("the bell (Figma 463:27308)", () => {
+  function bellCore(first: Bell) {
+    let hear: ((bell: Bell) => void) | undefined;
+    return {
+      bell: {
+        read: vi.fn(() => Promise.resolve<Bell | null>(first)),
+        listen: vi.fn((heard: (bell: Bell) => void) => {
+          hear = heard;
+          return Promise.resolve(() => undefined);
+        }),
+      },
+      openBell: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+      tell: (bell: Bell) => {
+        act(() => {
+          hear?.(bell);
+        });
+      },
+    };
+  }
+  const settle = () => act(() => Promise.resolve());
+
+  it("is the last tile, after the clock, and says how many are new", async () => {
+    const fake = fakeCore();
+    const { bell, openBell, tell } = bellCore({ unread: 3 });
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications, 3 new" });
+    const tiles = [...document.querySelectorAll(".tray > .tile")];
+    expect(tiles.at(-1)).toBe(tile);
+    expect(tiles.at(-2)?.classList.contains("tile-clock")).toBe(true);
+    expect(tile.querySelector(".bell-badge")?.textContent).toBe("3");
+    tell("doNotDisturb");
+    expect(screen.getByRole("button", { name: bellLabel("doNotDisturb") })).toBe(tile);
+    expect(tile.querySelector(".bell-badge")).toBeNull();
+  });
+
+  it("a click opens its list above it, and it shows open while the list is on screen", async () => {
+    const fake = fakeCore();
+    const { bell, openBell } = bellCore("none");
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications" });
+    expect(tile.getAttribute("data-opener")).toBe("bell");
+    expect(tile.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(tile, { detail: 1 });
+    expect(openBell).toHaveBeenCalledWith(expect.objectContaining({ width: expect.any(Number) as number }), false);
+    // The keyboard's click has no pointer: the list takes the focus.
+    fireEvent.click(tile, { detail: 0 });
+    expect(openBell).toHaveBeenLastCalledWith(expect.anything(), true);
+    const panel: PanelView = {
+      seq: 3,
+      kind: "notifications",
+      tile: null,
+      keyboard: false,
+      look: { dark: false, guard: 0 },
+      edge: "bottom",
+      stage: "show",
+    };
+    act(() => {
+      fake.emitPanel(panel);
+    });
+    expect(tile.getAttribute("data-panel")).toBe("open");
+    expect(tile.getAttribute("aria-expanded")).toBe("true");
+    // Fading out, it is no longer open, and no other tile ever was.
+    act(() => {
+      fake.emitPanel({ ...panel, stage: "leave" });
+    });
+    expect(tile.getAttribute("data-panel")).toBeNull();
+    expect(document.querySelectorAll('.tray > .tile[data-panel="open"]')).toHaveLength(0);
+  });
+
+  it("is not there where the core has no bell", async () => {
+    const fake = fakeCore();
+    render(<Tray core={fake.core} />);
+    await settle();
+    expect(document.querySelector(".tile-bell")).toBeNull();
+  });
+});
+
+describe("an icon that can't be seen on the dock's glass", () => {
+  const picture = "data:image/png;base64,iVBORw0KGgo=";
+  const icon = (id: number, well?: "dark" | "light"): MirroredIcon => ({
+    id,
+    name: `App ${String(id)}`,
+    picture,
+    hidden: false,
+    behind: false,
+    ...(well ? { well } : {}),
+  });
+
+  it("gets the neutral the core names behind its picture, and others get none", async () => {
+    const { container } = await mounted(desk, [icon(1, "dark"), icon(2), icon(3, "light")]);
+    const pictures = [...container.querySelectorAll(".mirror-picture")];
+    expect(pictures.map((img) => img.getAttribute("data-well"))).toEqual(["dark", null, "light"]);
+    // The dark well is the light tone's ink, the light well the dark tone's.
+    expect(pictures.map((img) => img.getAttribute("data-tone"))).toEqual(["light", null, "dark"]);
+  });
+
+  it("the well is the palette's ink in that tone, and keeps the picture's box", () => {
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(
+      /\.mirror-picture\[data-well\] \{[^}]*box-sizing: border-box;[^}]*padding: 2px;[^}]*background: var\(--kd-ink-primary\);/,
+    );
+    const tokens = readFileSync("src/styles/tokens.css", "utf8");
+    expect(tokens).toMatch(/\[data-tone="light"\] \{\s*--kd-ink-primary: #16181b;/);
+    expect(tokens).toMatch(/\[data-tone="dark"\] \{\s*--kd-ink-primary: #f4f1ea;/);
+  });
+});
+
+describe("the Windows taskbar tile, where no tray can be mirrored", () => {
+  const tileName = "Other apps' icons: show the Windows taskbar";
+
+  it("is not there while the core mirrors a tray", async () => {
+    const fake = fakeCore();
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(false), pointer: () => Promise.resolve(), open: () => Promise.resolve() } };
+    render(<Tray core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
+  });
+
+  it("comes when the core gives up finding a tray, and goes when it finds one again", async () => {
+    const fake = fakeCore();
+    let none = false;
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(none), pointer: () => Promise.resolve(), open: () => Promise.resolve() } };
+    render(<Tray core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
+
+    // Half a minute of tries later the core tells of its icons again.
+    none = true;
+    await act(async () => {
+      fake.emitIcons([]);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: tileName })).toBeTruthy();
+
+    // Explorer restarted and its tray is there.
+    none = false;
+    await act(async () => {
+      fake.emitIcons([]);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
+  });
+});
+
+describe("open tiles (Figma Panel = Open)", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8");
+
+  it("are page/raised with a 2 px accent/tile ring and keep their ink", () => {
+    const rule = /\.dock-band \.tray \.tile\[data-panel="open"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("background-color: var(--kd-page-raised)");
+    expect(rule).toContain("border-color: var(--kd-accent-tile)");
+    expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--kd-accent-tile)");
+    expect(rule).toContain("color: var(--kd-ink-primary)");
+    expect(css).not.toContain("accent-on-tile");
   });
 });

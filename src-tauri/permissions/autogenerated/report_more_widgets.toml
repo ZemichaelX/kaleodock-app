@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-more-widgets"
+description = "Enables the report_more_widgets command without any pre-configured scope."
+commands.allow = ["report_more_widgets"]
+
+[[permission]]
+identifier = "deny-report-more-widgets"
+description = "Denies the report_more_widgets command without any pre-configured scope."
+commands.deny = ["report_more_widgets"]

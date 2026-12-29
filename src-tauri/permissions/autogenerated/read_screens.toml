@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-screens"
+description = "Enables the read_screens command without any pre-configured scope."
+commands.allow = ["read_screens"]
+
+[[permission]]
+identifier = "deny-read-screens"
+description = "Denies the read_screens command without any pre-configured scope."
+commands.deny = ["read_screens"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-recycle-bin"
+description = "Enables the read_recycle_bin command without any pre-configured scope."
+commands.allow = ["read_recycle_bin"]
+
+[[permission]]
+identifier = "deny-read-recycle-bin"
+description = "Denies the read_recycle_bin command without any pre-configured scope."
+commands.deny = ["read_recycle_bin"]

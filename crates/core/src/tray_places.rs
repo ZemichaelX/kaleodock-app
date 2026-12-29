@@ -15,7 +15,7 @@ pub const REMEMBERED: usize = 64;
 
 /// The two lists, each in the user's order. A key is in at most one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct TrayPlaces {
     /// In the dock's tray.
     pub shown: Vec<String>,

@@ -1,0 +1,252 @@
+/* What the local widgets' tiles in the dock need (tiles.tsx); the widgets
+   load it before local.css. */
+
+/* A tile's icon: the second ink, as Figma's; the accent where it has it. */
+.kl-tile-icon {
+  color: var(--kd-ink-secondary);
+}
+
+.kl-tile-accent {
+  color: var(--kd-accent-text);
+}
+
+/* A long name ends in "..." at the tile's end; beside words, they give way first. */
+.kl-tile-figure,
+.kl-tile-rest {
+  overflow: hidden;
+  min-width: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.kl-tile-figure:not(:last-child) {
+  flex: none;
+}
+
+/* A name that leads a tile in the dock. */
+.dock-w-label.kl-tile-name {
+  color: var(--kd-ink-primary);
+}
+
+.kl-tile-words,
+.kl-tile-name {
+  overflow: hidden;
+  max-width: 120px;
+  text-overflow: ellipsis;
+}
+
+.kl-tile-code {
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
+}
+
+/* As weak as can be: this sheet is the dock's too, so it can come before or
+   after the widgets' own (../styles.css), whose rules for one swatch win. */
+:where(.kl-swatch) {
+  flex: none;
+  padding: 0;
+  border: none;
+  /* Drawn inside, so a colour near the widget's own still has an edge. */
+  box-shadow: inset 0 0 0 1px var(--kd-line-divider);
+}
+
+.kl-tile-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.kl-tile-strip {
+  display: flex;
+  gap: 3px;
+}
+
+.kl-tile-strip > .kl-swatch {
+  width: 12px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+/* Mini player's three buttons, each a target of its own. */
+.kl-tile-plays {
+  display: flex;
+  margin-inline: -4px;
+}
+
+/* On a side dock they stand in a column, and a palette's strip is as wide
+   as the small tile lets it be. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-plays {
+  flex-direction: column;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-strip {
+  gap: 2px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-strip > .kl-swatch {
+  width: 5px;
+  height: 16px;
+  border-radius: 2px;
+}
+
+.dock-w-play.kl-tile-play {
+  margin-inline-end: 0;
+}
+
+.kl-tile-play:disabled {
+  opacity: var(--kd-off-signs);
+}
+
+.kl-tile-device {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Waveform's bars, here and on the desktop: one line per bar. */
+.kl-wave {
+  display: block;
+  flex: none;
+}
+
+.kl-wave > path {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kl-wave[data-still] > path {
+  opacity: 0.45;
+}
+
+.kl-tile-song {
+  overflow: hidden;
+  max-width: 160px;
+  color: var(--kd-ink-primary);
+  font: 600 14px/18px var(--kd-font-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kl-tile-app {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-tile-game {
+  overflow: hidden;
+  max-width: 120px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An app's icon, or its letter while it has none, here and on the desktop. */
+.kl-app-face {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-app-face.kl-app-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+/* Quick launcher's and Commands' buttons, each a target of its own: 24 wide,
+   their icons 8 apart. */
+.dock-w-play.kl-tile-launch {
+  margin-inline: -2px;
+}
+
+/* The dot of a running server (Figma 80:133). */
+.kl-server-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-state-up);
+}
+
+/* Its port in the code face (Figma 80:133), and how far a branch is ahead
+   in the good state's colour (268:26612). */
+.dock-w-figure.kl-tile-port {
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) / var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+  letter-spacing: var(--kd-type-code-xl-tracking);
+}
+
+.dock-w-label.kl-tile-apart {
+  flex: none;
+}
+
+.dock-w-label.kl-tile-apart[data-ahead] {
+  color: var(--kd-state-up);
+}
+
+/* Claude Code's bar (Figma 65:4012). */
+.kl-tile-bar {
+  overflow: hidden;
+  flex: none;
+  width: 36px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--kd-fill-track);
+}
+
+.kl-tile-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-brand-claude);
+}
+
+/* A copied colour (Clipboard history). */
+.kl-clip-colour {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+/* Docker containers: whether any runs (Figma 80:1664). */
+.kl-tile-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-tile-dot[data-on] {
+  background: var(--kd-state-up);
+}
+
+/* Mic level: eight bars, and a figure that keeps its width, so the dock
+   stands still while someone talks. */
+.kl-tile-gauge {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 14px;
+  background: var(--kd-fill-track);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6.2857' height='14'%3E%3Crect width='4' height='14' rx='1.5'/%3E%3C/svg%3E") 0 0 / 6.2857px 14px repeat-x;
+}
+
+.kl-tile-gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--kd-accent-mark);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.kl-tile-gauge[data-clips] > span {
+  background: var(--kd-state-down);
+}
+
+.dock-w-label.kl-tile-level {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+}

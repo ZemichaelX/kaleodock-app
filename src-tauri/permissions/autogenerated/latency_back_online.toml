@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-latency-back-online"
+description = "Enables the latency_back_online command without any pre-configured scope."
+commands.allow = ["latency_back_online"]
+
+[[permission]]
+identifier = "deny-latency-back-online"
+description = "Denies the latency_back_online command without any pre-configured scope."
+commands.deny = ["latency_back_online"]

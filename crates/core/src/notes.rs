@@ -107,11 +107,12 @@ pub fn sound(sound: Sound, device: &str, interface: &str) -> (String, String) {
     (title.to_owned(), detail)
 }
 
-/// "5h 10m", "45m", "2h".
+/// "5h 10m", "45 min", "2h": the one way the app writes a length of time
+/// (`src/island/length.ts`, KD-277).
 fn duration(minutes: u32) -> String {
     let (hours, minutes) = (minutes / 60, minutes % 60);
     match (hours, minutes) {
-        (0, minutes) => format!("{minutes}m"),
+        (0, minutes) => format!("{minutes} min"),
         (hours, 0) => format!("{hours}h"),
         (hours, minutes) => format!("{hours}h {minutes}m"),
     }
@@ -193,7 +194,7 @@ mod tests {
         };
         assert_eq!(
             battery(at(12, false, false), saver),
-            ("About 45m left".into(), "12%, Battery saver".into())
+            ("About 45 min left".into(), "12%, Battery saver".into())
         );
     }
 

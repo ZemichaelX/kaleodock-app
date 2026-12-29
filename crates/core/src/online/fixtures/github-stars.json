@@ -1,0 +1,60 @@
+{
+ "data": {
+  "viewer": {
+   "repositories": {
+    "nodes": [
+     {
+      "name": "fieldnote-site",
+      "nameWithOwner": "mara-builds/fieldnote-site",
+      "stargazerCount": 2431,
+      "stargazers": {
+       "pageInfo": {
+        "hasPreviousPage": true,
+        "startCursor": "Y3Vyc29yOjE"
+       },
+       "edges": [
+        {
+         "starredAt": "2026-12-11T00:00:00Z"
+        },
+        {
+         "starredAt": "2026-12-18T08:00:00Z"
+        },
+        {
+         "starredAt": "2026-12-20T09:30:00Z"
+        }
+       ]
+      }
+     },
+     {
+      "name": "fieldnote-icons",
+      "nameWithOwner": "mara-builds/fieldnote-icons",
+      "stargazerCount": 612,
+      "stargazers": {
+       "pageInfo": {
+        "hasPreviousPage": false,
+        "startCursor": "Y3Vyc29yOjE"
+       },
+       "edges": [
+        {
+         "starredAt": "2026-12-19T00:00:00Z"
+        }
+       ]
+      }
+     },
+     {
+      "name": "note-scripts",
+      "nameWithOwner": "mara-builds/note-scripts",
+      "stargazerCount": 208,
+      "stargazers": {
+       "pageInfo": {
+        "hasPreviousPage": false,
+        "startCursor": null
+       },
+       "edges": []
+      }
+     }
+    ]
+   }
+  }
+ }
+}

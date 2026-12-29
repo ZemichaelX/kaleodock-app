@@ -1,0 +1,211 @@
+/* The patches behind the dock's texts (dock/patches.ts, KD-479): in the
+   colour the bar shows at that place, so what lies behind the dock is covered
+   and the patch isn't seen. Under all the dock draws, and never past its
+   glass. */
+.dock {
+  isolation: isolate;
+}
+
+.dock-patches {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.dock-patches > i {
+  position: absolute;
+
+  /* It goes along with a magnified sign (Apps.css, .app-art). */
+  transform-origin: 50% 100%;
+
+  /* Over a window the colours follow what is scrolled there: from one to the
+     next, never in a step. A patch itself comes and goes at once. */
+  transition:
+    --kd-patch-1 240ms linear,
+    --kd-patch-2 240ms linear,
+    --kd-patch-3 240ms linear,
+    --kd-patch-4 240ms linear,
+    --kd-patch-5 240ms linear;
+}
+
+.dock-band[data-edge="top"] .dock-patches > i {
+  transform-origin: 50% 0;
+}
+
+.dock-band[data-edge="left"] .dock-patches > i {
+  transform-origin: 0 50%;
+}
+
+.dock-band[data-edge="right"] .dock-patches > i {
+  transform-origin: 100% 50%;
+}
+
+.dock-patches > i::before {
+  content: "";
+  position: absolute;
+  inset: -1px 1px;
+  /* Its rim and its softness go with the dock's size, or at S it is mostly
+     rim (Apps.css). */
+  zoom: var(--app-k, 1);
+  border-radius: 16px;
+  background: linear-gradient(
+    90deg,
+    var(--kd-patch-1) 10%,
+    var(--kd-patch-2) 30%,
+    var(--kd-patch-3) 50%,
+    var(--kd-patch-4) 70%,
+    var(--kd-patch-5) 90%
+  );
+  filter: blur(3px);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-patches > i::before {
+  background: linear-gradient(
+    180deg,
+    var(--kd-patch-1) 10%,
+    var(--kd-patch-2) 30%,
+    var(--kd-patch-3) 50%,
+    var(--kd-patch-4) 70%,
+    var(--kd-patch-5) 90%
+  );
+}
+
+/* A sign alone, in the middle of its slot: as big as its slot, or a word
+   behind it shows at the sign's corners. */
+.dock-patches > i[data-sign]::before {
+  inset: 1px 0;
+  border-radius: 14px;
+}
+
+/* A name goes on above or below it, and is covered as far as the bar goes. */
+.dock-patches > i[data-sign][data-reaches]::before {
+  inset: 0;
+  border-radius: 16px;
+}
+
+/* It goes on into the shade at the bar's edge: that lies over the patches
+   then, or the edge would be paler there. */
+.dock:has(> .dock-patches > i[data-reaches]) {
+  box-shadow: none;
+
+  > .dock-patches::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--kd-glass-edge);
+  }
+}
+
+/* Two beside each other in one tile are one: straight where they meet. */
+.dock-band:is([data-edge="bottom"], [data-edge="top"]) .dock-patches > i[data-before]::before {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.dock-band:is([data-edge="bottom"], [data-edge="top"]) .dock-patches > i[data-after]::before {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-patches > i[data-before]::before {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-patches > i[data-after]::before {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* On bare glass (KD-484): one that can be seen, so it is a tile as the others
+   in the dock are, in the same glass with the same rim (src/tray/Tray.css),
+   and denser by as much as its texts need. */
+.dock-patches > i[data-tile] {
+  box-sizing: border-box;
+  border: 1px solid var(--kd-rim-edge);
+  background: linear-gradient(var(--kd-patch-dense) 0 0) border-box, var(--kd-glass-style) border-box;
+
+  --kd-patch-dense: rgb(from var(--kd-glass-guard) r g b / var(--kd-patch-share));
+}
+
+/* The square of an app's icon without a picture would be a second box in the
+   tray's tile. Its letter reads there as the clock does. */
+.dock:has(> .dock-patches[data-tray]) .mirror-blank {
+  background: none;
+}
+
+/* Over a window it has a patch as wide as the arrow's, and no box in it. */
+.mirror[data-backed] .mirror-blank {
+  background: none;
+}
+
+/* Between tiles of their own it stands on bare glass and keeps its square,
+   made as the tiles are: its own is a tint of the ink in Dark, and takes from
+   the letter (dock/patches.ts). */
+.dock:has(> .dock-patches[data-letters]) .mirror-blank {
+  background: linear-gradient(var(--kd-patch-dense) 0 0), var(--kd-glass-style);
+
+  --kd-patch-dense: rgb(from var(--kd-glass-guard) r g b / var(--kd-patch-share));
+}
+
+/* Its tile is there and lies over this. */
+.dock-patches > i[data-tile="own"] {
+  border: 0;
+  background: var(--kd-patch-dense);
+}
+
+.dock-patches > i[data-tile]::before {
+  content: none;
+}
+
+/* The battery's number stands on a lens of its own, over the level. */
+.tile-battery[data-backed] .battery-lens {
+  background: linear-gradient(rgb(from var(--kd-glass-guard) r g b / 20%) 0 0), var(--kd-glass-frost);
+}
+
+/* A widget's graph on its denser tile, in Light: nearer still to the ink than
+   the shade has it (styles/legible.css), so that it keeps 3:1. The dock's page
+   has no `data-tone` of its own and follows its window's. */
+[data-tone="light"] .dock-w[data-backed] {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-tone]) .dock-w[data-backed] {
+    --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+  }
+}
+
+@property --kd-patch-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --kd-patch-5 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}

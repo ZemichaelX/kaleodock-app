@@ -1,0 +1,121 @@
+{
+ "selected": [
+  {
+   "text": "A thick smog settled over London, and stayed for five days.",
+   "pages": [
+    {
+     "type": "standard",
+     "title": "Great_Smog_of_London",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Great_Smog_of_London"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/Great_Smog_of_London"
+      }
+     },
+     "extract": "..."
+    },
+    {
+     "type": "standard",
+     "title": "London",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/London"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/London"
+      }
+     },
+     "extract": "..."
+    }
+   ],
+   "year": 1952
+  },
+  {
+   "text": "Flight 19 (aircraft pictured), a group of five United States Navy bombers, vanished off the coast of Florida.",
+   "pages": [
+    {
+     "type": "standard",
+     "title": "Flight_19",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Flight_19"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/Flight_19"
+      }
+     },
+     "extract": "..."
+    }
+   ],
+   "year": 1945
+  },
+  {
+   "text": "Prohibition ended in the United States.",
+   "pages": [
+    {
+     "type": "standard",
+     "title": "Prohibition_in_the_United_States",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Prohibition_in_the_United_States"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/Prohibition_in_the_United_States"
+      }
+     },
+     "extract": "..."
+    }
+   ],
+   "year": 1933
+  },
+  {
+   "text": "In a message to the United States Congress, President James K. Polk confirmed that large amounts of gold had been found in California.",
+   "pages": [
+    {
+     "type": "standard",
+     "title": "James_K._Polk",
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/James_K._Polk"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/James_K._Polk"
+      }
+     },
+     "extract": "..."
+    }
+   ],
+   "year": 1848
+  },
+  {
+   "text": "On his first voyage, Christopher Columbus became the first European since the Norse to set foot on the island of Hispaniola, now Haiti and the Dominican Republic.",
+   "pages": [],
+   "year": 1492
+  },
+  {
+   "text": "Cicero gave the last of his orations against Catiline, a senator accused of plotting to overthrow the government of the Roman Republic with the help of a group of aristocrats.",
+   "pages": [
+    {
+     "type": "standard",
+     "title": "https://example.org/x",
+     "content_urls": {
+      "desktop": {
+       "page": "https://example.org/x"
+      },
+      "mobile": {
+       "page": "https://en.m.wikipedia.org/wiki/https://example.org/x"
+      }
+     },
+     "extract": "..."
+    }
+   ],
+   "year": -63
+  },
+  {
+   "text": "A holiday without a year",
+   "pages": []
+  }
+ ]
+}

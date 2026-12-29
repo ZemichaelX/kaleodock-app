@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-feedback"
+description = "Enables the write_feedback command without any pre-configured scope."
+commands.allow = ["write_feedback"]
+
+[[permission]]
+identifier = "deny-write-feedback"
+description = "Denies the write_feedback command without any pre-configured scope."
+commands.deny = ["write_feedback"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-keep-awake"
+description = "Enables the read_keep_awake command without any pre-configured scope."
+commands.allow = ["read_keep_awake"]
+
+[[permission]]
+identifier = "deny-read-keep-awake"
+description = "Denies the read_keep_awake command without any pre-configured scope."
+commands.deny = ["read_keep_awake"]

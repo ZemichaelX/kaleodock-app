@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="html">Small &lt;i&gt;Systems&lt;/i&gt;</title>
+  <link rel="self" href="https://small.example/atom.xml"/>
+  <link href="https://small.example/"/>
+  <updated>2026-12-21T20:00:00Z</updated>
+  <entry>
+    <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Why I <em>still</em> keep notes in plain text</div></title>
+    <link rel="enclosure" type="audio/mpeg" href="https://small.example/plain-text.mp3"/>
+    <link rel="alternate" type="text/html" href="https://small.example/plain-text"></link>
+    <id>tag:small.example,2026:104</id>
+    <published>2026-12-21T14:00:00-05:00</published>
+    <updated>2026-12-21T15:00:00-05:00</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><title>Not this</title><link href="https://small.example/not-this"/></div></content>
+  </entry>
+  <entry>
+    <title>Notes on keeping a field journal</title>
+    <link href="journal"/>
+    <id>tag:small.example,2026:103</id>
+    <updated>2026-12-17T11:20:30.5Z</updated>
+    <source><title>Another feed</title></source>
+  </entry>
+</feed>

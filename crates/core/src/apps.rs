@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::outside;
+
 /// What identifies an app. Comparisons ignore case, as Windows does for
 /// both AUMIDs and paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +62,12 @@ impl Identity {
     }
 }
 
+/// Which of `pins` an app's window belongs to: the first, as in the dock.
+#[must_use]
+pub fn pin_of(window: &Identity, pins: &[PinnedApp]) -> Option<usize> {
+    pins.iter().position(|pin| window.belongs_to(&pin.identity))
+}
+
 /// Whether a window's program is the pinned one: the same file, or the
 /// same file name one folder down from it. Apps that update themselves in
 /// place (Figma, Discord, Slack) pin a launcher at `<app>\Figma.exe` that
@@ -101,6 +109,104 @@ pub fn known_aumid(exe: &Path, windows_dir: &Path) -> Option<&'static str> {
     (exe == explorer).then_some(EXPLORER_AUMID)
 }
 
+/// An app of the Start menu that is really a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Folder {
+    /// For the log.
+    pub name: &'static str,
+    /// What `explorer.exe` takes for another window of it, if anything.
+    pub with: Option<&'static str>,
+}
+
+/// The app `aumid` names, if it is really a folder: opened by its AUMID
+/// again, it only shows the window it has (KD-408), so another window is
+/// asked of `explorer.exe`. File Explorer takes nothing, so it opens where
+/// the user has it open, as Win+E does. Every other app opens another window
+/// itself when its AUMID is started again, or has only one (Settings).
+/// Seen on Windows 11's Explorer (build 26100) for the first two; the third
+/// is the same kind of folder.
+#[must_use]
+pub fn folder_app(aumid: &str) -> Option<Folder> {
+    const FOLDERS: [(&str, Folder); 3] = [
+        (
+            EXPLORER_AUMID,
+            Folder {
+                name: "File Explorer",
+                with: None,
+            },
+        ),
+        (
+            "Microsoft.Windows.ControlPanel",
+            Folder {
+                name: "Control Panel",
+                with: Some("/n,shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}"),
+            },
+        ),
+        (
+            "Microsoft.Windows.AdministrativeTools",
+            Folder {
+                name: "Windows Tools",
+                with: Some("/n,shell:::{D20EA4E1-3957-11D2-A40B-0C5020524153}"),
+            },
+        ),
+    ];
+    FOLDERS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(aumid))
+        .map(|&(_, folder)| folder)
+}
+
+/// The folder ([`folder_app`]) that an app started this way is, for another
+/// window of it. A pinned shortcut that opens something of its own keeps its
+/// way, also where it carries File Explorer's AUMID: one to another program
+/// or folder (Projects), or to `<Windows>\explorer.exe` with arguments
+/// (`has_arguments`, asked only for that one). Without arguments that is
+/// File Explorer itself, as is a shortcut that names no target.
+#[must_use]
+pub fn opens_folder(
+    launch: Option<&Launch>,
+    identity: &Identity,
+    windows_dir: &Path,
+    has_arguments: impl FnOnce(&Path) -> bool,
+) -> Option<Folder> {
+    let by_launch = match (launch, &identity.exe) {
+        (Some(Launch::Shortcut { path }), Some(target))
+            if known_aumid(target, windows_dir).is_none() || has_arguments(path) =>
+        {
+            return None;
+        }
+        (Some(Launch::AppsFolder { aumid }), _) => Some(aumid),
+        _ => None,
+    };
+    folder_app(identity.aumid.as_ref().or(by_launch)?)
+}
+
+/// Whether the dock shows a window that has no title, as the taskbar does:
+/// minimised, it couldn't be reached any other way. Not Windows' own: its
+/// panes over the desktop have none, and a folder always has one. Nor the
+/// empty frame of a Store app that is still starting (`has_app` says
+/// whether an app is in it), which has its title once the app is there.
+#[must_use]
+pub fn shows_untitled(class: &str, exe: Option<&Path>, has_app: bool) -> bool {
+    let program = exe
+        .map(|exe| exe.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let program = program.rsplit(['\\', '/']).next().unwrap_or_default();
+    has_app
+        && !matches!(
+            program,
+            "explorer.exe"
+                | "shellexperiencehost.exe"
+                | "shellhost.exe"
+                | "startmenuexperiencehost.exe"
+                | "searchhost.exe"
+                | "searchapp.exe"
+                | "textinputhost.exe"
+                | "lockapp.exe"
+        )
+        && class != "XamlExplorerHostIslandWindow"
+}
+
 /// How to start an app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -121,6 +227,23 @@ pub struct PinnedApp {
     pub name: String,
     pub identity: Identity,
     pub launch: Launch,
+}
+
+impl PinnedApp {
+    /// A pin for an app of the Start menu's. The ID Windows makes from a
+    /// program's path is no AUMID: its windows are known by the program.
+    #[must_use]
+    pub fn listed(name: String, app_id: String, exe: Option<PathBuf>) -> Self {
+        let own_id = exe.is_none() || !app_id.contains('\\');
+        Self {
+            name,
+            identity: Identity {
+                aumid: own_id.then(|| app_id.clone()),
+                exe,
+            },
+            launch: Launch::AppsFolder { aumid: app_id },
+        }
+    }
 }
 
 /// The apps section of the settings.
@@ -252,6 +375,36 @@ impl Arranger {
         Some((from, to))
     }
 
+    /// Every app in the dock by key, in its order.
+    #[must_use]
+    pub fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    /// Takes the dock back to an order it had (Undo in Edit dock). Apps
+    /// that came since go to the end, as a new one does.
+    pub fn restore(&mut self, order: Vec<String>) {
+        self.order = order;
+    }
+
+    /// `key` goes to place `to`, whether the dock holds it yet or not; with
+    /// none said, behind the last of `pins`.
+    pub fn put(&mut self, key: &str, to: Option<usize>, pins: &[PinnedApp]) {
+        self.order.retain(|known| known != key);
+        let behind = || {
+            let last = pins
+                .iter()
+                .filter_map(|pin| {
+                    let pin = pin.identity.key();
+                    self.order.iter().position(|known| *known == pin)
+                })
+                .max();
+            last.map_or(0, |last| last + 1)
+        };
+        let to = to.unwrap_or_else(behind).min(self.order.len());
+        self.order.insert(to, key.to_owned());
+    }
+
     /// Puts `pins` in dock order, so a pin dragged or newly pinned is saved
     /// where it shows. Pins the dock doesn't hold yet keep their order, at
     /// the end. Returns whether anything moved.
@@ -280,16 +433,14 @@ fn group(pins: &[PinnedApp], windows: &[OpenWindow], foreground: Option<u64>) ->
         .collect();
     let pinned = apps.len();
     for window in windows {
-        let index = apps[..pinned]
-            .iter()
-            .position(|app| window.identity.belongs_to(&app.identity))
-            .or_else(|| {
-                let key = window.identity.key();
-                apps[pinned..]
-                    .iter()
-                    .position(|app| app.key == key)
-                    .map(|found| found + pinned)
-            });
+        // The pins came first, one each.
+        let index = pin_of(&window.identity, pins).or_else(|| {
+            let key = window.identity.key();
+            apps[pinned..]
+                .iter()
+                .position(|app| app.key == key)
+                .map(|found| found + pinned)
+        });
         let index = index.unwrap_or_else(|| {
             apps.push(DockApp {
                 key: window.identity.key(),
@@ -384,7 +535,7 @@ pub fn first_name<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> 
         .flatten()
         .map(str::trim)
         .find(|name| !name.is_empty())
-        .map(str::to_owned)
+        .map(|name| outside::words(name.to_owned()))
 }
 
 /// Where a program's description may be in its version block, in order:
@@ -425,6 +576,74 @@ mod tests {
             aumid: Some(id.into()),
             exe: Some(PathBuf::from(path)),
         }
+    }
+
+    /// KD-171: minimised, such a window couldn't be reached.
+    #[test]
+    fn an_app_put_in_goes_behind_the_last_pinned_one_or_where_it_was_let_go() {
+        let exe_pin = |name: &str| pin(name, exe(&format!(r"C:\{name}.exe")));
+        let x = window(1, exe(r"C:\x.exe"));
+        let mut pins = vec![exe_pin("a"), exe_pin("b")];
+        let mut arranger = Arranger::default();
+        // x runs and isn't pinned; the user has it first.
+        arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        arranger.move_to(r"path:c:\x.exe", 0);
+        let before = arranger.order().to_vec();
+
+        // Out of the panel: behind b, though it runs in front of a.
+        arranger.put(r"path:c:\x.exe", None, &pins);
+        pins.push(exe_pin("x"));
+        arranger.order_pins(&mut pins);
+        let shown = arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        assert_eq!(short(&shown), ["a", "b", "x"]);
+
+        // Let go between a and b.
+        arranger.put(r"path:c:\n.exe", Some(1), &pins);
+        pins.push(exe_pin("n"));
+        assert!(arranger.order_pins(&mut pins));
+        let shown = arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        assert_eq!(short(&shown), ["a", "n", "b", "x"]);
+
+        // Undo, twice at once: as it was at the start.
+        pins.retain(|pin| pin.name == "a" || pin.name == "b");
+        arranger.restore(before);
+        let shown = arranger.arrange(&pins, &[x], None);
+        assert_eq!(short(&shown), ["x", "a", "b"]);
+    }
+
+    #[test]
+    fn a_window_without_a_title_is_shown_unless_windows_own() {
+        let shows = |class: &str, exe: &str| shows_untitled(class, Some(Path::new(exe)), true);
+        assert!(shows("SDL_app", r"C:\Games\Tiny\tiny.exe"));
+        assert!(shows("Notepad", r"C:\Tools\my explorer.exe"));
+        // A program whose path Windows won't say.
+        assert!(shows_untitled("Main", None, true));
+        assert!(!shows("CabinetWClass", r"C:\Windows\explorer.exe"));
+        assert!(!shows(
+            "Xaml",
+            r"C:\Windows\SystemApps\x\ShellExperienceHost.exe"
+        ));
+        assert!(!shows_untitled(
+            "ApplicationFrameWindow",
+            Some(Path::new(r"C:\Windows\System32\ApplicationFrameHost.exe")),
+            false
+        ));
+    }
+
+    #[test]
+    fn a_start_menu_app_is_known_by_its_id_or_else_its_program() {
+        let path = r"C:\Program Files (x86)\Steam\steam.exe";
+        let exe_only = exe(path);
+        let made = r"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Steam\steam.exe";
+        let steam = PinnedApp::listed("Steam".into(), made.into(), Some(path.into()));
+        assert_eq!(steam.identity, exe_only);
+        assert_eq!(steam.launch, Launch::AppsFolder { aumid: made.into() });
+        let own = "com.squirrel.Discord.Discord";
+        let discord = PinnedApp::listed("Discord".into(), own.into(), Some(path.into()));
+        assert_eq!(discord.identity.aumid.as_deref(), Some(own));
+        // Nothing else to know it by.
+        let store = PinnedApp::listed("Odd".into(), made.into(), None);
+        assert_eq!(store.identity.aumid.as_deref(), Some(made));
     }
 
     fn pin(name: &str, identity: Identity) -> PinnedApp {
@@ -637,6 +856,91 @@ mod tests {
         assert!(!exe(r"C:\Users\A\AppData\Local\Figma\a\b\Figma.exe").belongs_to(&figma));
         // A program next to the launcher's folder, not in it.
         assert!(!exe(r"C:\Users\A\AppData\Local\FigmaX\Figma.exe").belongs_to(&figma));
+    }
+
+    #[test]
+    fn only_folders_need_explorer_for_another_window() {
+        // As Win+E: where the user has File Explorer open.
+        let explorer = folder_app(EXPLORER_AUMID);
+        assert_eq!(explorer.map(|folder| folder.with), Some(None));
+        assert_eq!(folder_app("microsoft.windows.explorer"), explorer);
+        for (id, name, place) in [
+            (
+                "ControlPanel",
+                "Control Panel",
+                "26EE0668-A00A-44D7-9371-BEB064C98683",
+            ),
+            (
+                "AdministrativeTools",
+                "Windows Tools",
+                "D20EA4E1-3957-11D2-A40B-0C5020524153",
+            ),
+        ] {
+            let with = format!("/n,shell:::{{{place}}}");
+            let folder = folder_app(&format!("Microsoft.Windows.{id}"));
+            assert_eq!(folder.map(|folder| folder.name), Some(name));
+            assert_eq!(folder.and_then(|folder| folder.with), Some(with.as_str()));
+        }
+        // Tried on Windows too: these open another window by their id
+        // (Settings has only one). This PC wasn't in that PC's list.
+        for app in [
+            "Microsoft.Windows.Computer",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\mspaint.exe",
+            r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\win32calc.exe",
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "MSEdge",
+            "",
+        ] {
+            assert_eq!(folder_app(app), None, "{app}");
+        }
+    }
+
+    #[test]
+    fn a_pinned_folder_of_the_users_own_keeps_its_way() {
+        let shortcut = Launch::Shortcut {
+            path: r"C:\Pins\Any.lnk".into(),
+        };
+        let own = |aumid: Option<&str>, target: Option<&str>| Identity {
+            aumid: aumid.map(str::to_owned),
+            exe: target.map(PathBuf::from),
+        };
+        let folder = |launch: &Launch, identity: &Identity, arguments: bool| {
+            let launch = Some(launch);
+            let windows = Path::new(r"C:\WINDOWS");
+            opens_folder(launch, identity, windows, |_| arguments).map(|folder| folder.name)
+        };
+        // Windows' own pin, the same from the Start menu's list, and its
+        // windows with nothing pinned.
+        let explorer = Some(EXPLORER_AUMID);
+        let listed = Launch::AppsFolder {
+            aumid: EXPLORER_AUMID.into(),
+        };
+        let program = Launch::Exe {
+            path: r"C:\Windows\explorer.exe".into(),
+        };
+        let windows = own(explorer, Some(r"C:\Windows\explorer.exe"));
+        for (launch, identity) in [
+            // Whatever its shortcut names on this version of Windows.
+            (&shortcut, &own(explorer, None)),
+            (&shortcut, &windows),
+            (&listed, &own(explorer, None)),
+            (&listed, &own(None, None)),
+            (&listed, &windows),
+            (&program, &windows),
+        ] {
+            assert_eq!(folder(launch, identity, false), Some("File Explorer"));
+        }
+        // To another folder or program, and to Explorer with a folder.
+        for aumid in [explorer, None] {
+            for target in [r"D:\Projects", r"C:\Tools\explorer.exe"] {
+                let to = own(aumid, Some(target));
+                assert_eq!(folder(&shortcut, &to, false), None, "{target}");
+            }
+            let to = own(aumid, Some(r"C:\Windows\explorer.exe"));
+            assert_eq!(folder(&shortcut, &to, true), None);
+        }
     }
 
     #[test]

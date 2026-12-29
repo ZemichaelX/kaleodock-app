@@ -4,7 +4,7 @@ members = ["crates/taskbar-guard", "crates/watchdog", "crates/core", "src-tauri"
 default-members = ["crates/taskbar-guard", "crates/watchdog", "crates/core", "src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.92"
 license = "LicenseRef-KaleoDock-Proprietary"
@@ -16,6 +16,7 @@ taskbar-guard = { path = "crates/taskbar-guard" }
 kaleo-core = { path = "crates/core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
 thiserror = "2"
 tracing = "0.1"
 tempfile = "3"
@@ -48,7 +49,19 @@ panic = "abort"
 codegen-units = 1
 lto = true
 opt-level = "s"
-strip = true
+# Function names and lines, not stripped: on Windows these go only into the
+# symbol file (.pdb) the linker writes beside the exe, which is not shipped.
+# CI keeps it, so the hang detector's stacks name the dock's own functions.
+debug = "line-tables-only"
+strip = "none"
 
 [profile.dev]
 panic = "abort"
+
+# The license tests check some hundred thousand signatures (whole customer
+# lives); without this the arithmetic takes minutes.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

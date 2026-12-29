@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -16,19 +16,23 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
-use crate::apps::{Identity, known_aumid};
+use crate::apps::{Identity, known_aumid, shows_untitled};
+use crate::outside;
+use crate::win::desktop_layer::windows_over_desktop;
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub hwnd: HWND,
     pub identity: Identity,
+    /// Empty when the window has none.
     pub title: String,
     pub minimized: bool,
 }
@@ -72,6 +76,7 @@ pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
     let mut found = Vec::new();
     let mut pids = Vec::new();
     for hwnd in handles {
+        super::hurry();
         if let Some((pid, window)) = read(hwnd, cache, own_pid) {
             pids.push(pid);
             found.push(window);
@@ -94,6 +99,150 @@ pub fn top_level_windows() -> Vec<HWND> {
     handles
 }
 
+/// Every window of another program a person sees now, top of the z-order
+/// first: shown, not minimised, not cloaked, not a tool window, and not
+/// the desktop or the taskbar. Peek fades these. Skips the windows of
+/// `own_pid`.
+pub fn seen_windows(own_pid: u32) -> Vec<HWND> {
+    top_level_windows()
+        .into_iter()
+        .filter(|hwnd| is_seen(*hwnd, own_pid))
+        .collect()
+}
+
+/// Every window of another program that is on the screen now, top of the
+/// z-order first: as [`seen_windows`], and the tool windows too. Overlays
+/// are tool windows more often than not (NVIDIA's, a recorder's), and
+/// Windows counts them when it says an app has the screen (KD-333).
+pub fn shown_windows(own_pid: u32) -> Vec<HWND> {
+    top_level_windows()
+        .into_iter()
+        .filter(|hwnd| is_on_screen(*hwnd, own_pid))
+        .collect()
+}
+
+fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+    ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
+}
+
+pub fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
+        return false;
+    }
+    let pid = window_pid(hwnd);
+    pid != own_pid
+        && pid != 0
+        && !matches!(
+            class_name(hwnd).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+        )
+}
+
+/// Of [`seen_windows`], those that can be in the dock's way: not the ones
+/// the pointer goes through. NVIDIA's overlay, Discord's and recorders keep
+/// such a window over the whole screen, clear, for as long as they run.
+/// Nor Windows' own panes ([`is_shell_pane`]). Nor any under the desktop, as
+/// Win+D has them (KD-461).
+pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
+    let mut windows = windows_over_desktop();
+    windows.retain(|hwnd| is_seen(*hwnd, own_pid));
+    windows.retain(|hwnd| {
+        // SAFETY: plain query on a window handle; a stale handle reads 0.
+        let ex = unsafe { GetWindowLongPtrW(*hwnd, GWL_EXSTYLE) };
+        u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_TRANSPARENT.0 == 0
+            && !is_shell_pane(&class_name(*hwnd))
+    });
+    windows
+}
+
+/// Whether `hwnd` is a layered window blended at nothing: all of it is
+/// clear, and there is nothing of it to be under (KD-419, the Island's
+/// rule only). One that draws its own alpha per pixel can't be asked, and
+/// counts as something to see.
+pub fn wholly_clear(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    let mut key = COLORREF::default();
+    let mut alpha = u8::MAX;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    // SAFETY: valid out-pointers for the call, which fails for a window
+    // with an alpha of its own per pixel.
+    let read = unsafe {
+        GetLayeredWindowAttributes(
+            hwnd,
+            Some(&raw mut key),
+            Some(&raw mut alpha),
+            Some(&raw mut flags),
+        )
+    };
+    read.is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
+}
+
+/// Whether a top-level window of this class is a pane Windows opens over the
+/// desktop, by the Windows key or a shortcut with it: the key brings the
+/// dock in, so what it opens must not send the dock away.
+/// Whether `hwnd` is one of Windows' own panes (Start, Search, Task view,
+/// quick settings, Widgets) rather than an app.
+pub fn is_shell_pane_window(hwnd: HWND) -> bool {
+    is_shell_pane(class_name(hwnd).as_str())
+}
+
+fn is_shell_pane(class: &str) -> bool {
+    matches!(
+        class,
+        // Start, Search, notifications, the clipboard and emoji. A Store
+        // app's core window is inside its frame, never top level on screen.
+        "Windows.UI.Core.CoreWindow"
+            // Quick settings on Windows 11.
+            | "ControlCenterWindow"
+            // Task view, Alt+Tab and the snap choices, on Windows 11 and 10.
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            // Widgets.
+            | "WindowsDashboard"
+    )
+}
+
+/// Whether a window of this class is the shell's: the desktop, a taskbar, or
+/// one of Windows' own panes.
+pub fn is_the_shells(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+    ) || is_shell_pane(class)
+}
+
+/// Whether `hwnd` is a layered window with an alpha of its own for each
+/// pixel: Windows has no one answer for how clear it is.
+pub fn blends_by_pixel(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    // SAFETY: no answer is asked for; the call fails for a window drawn
+    // with an alpha per pixel.
+    unsafe { GetLayeredWindowAttributes(hwnd, None, None, None) }.is_err()
+}
+
+/// The window that shows the wallpaper: the lowest shown top-level desktop
+/// window (`Progman`, or a `WorkerW` when Windows has put one behind the
+/// desktop icons).
+pub fn desktop_window() -> Option<HWND> {
+    top_level_windows().into_iter().rev().find(|hwnd| {
+        // SAFETY: plain query on a window handle; a stale handle reads false.
+        unsafe { IsWindowVisible(*hwnd) }.as_bool()
+            && matches!(class_name(*hwnd).as_str(), "Progman" | "WorkerW")
+    })
+}
+
 /// One window, if the taskbar would show it, with its process id.
 pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, Found)> {
     if !is_taskbar_window(hwnd) {
@@ -104,16 +253,21 @@ pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, 
         return None;
     }
     let title = window_text(hwnd);
-    if title.is_empty() {
-        return None;
-    }
+    let title = title.trim();
     let identity = identify(hwnd, pid, cache);
+    if title.is_empty() {
+        let class = class_name(hwnd);
+        let has_app = class != "ApplicationFrameWindow" || app_pid(hwnd) != pid;
+        if !shows_untitled(&class, identity.exe.as_deref(), has_app) {
+            return None;
+        }
+    }
     Some((
         pid,
         Found {
             hwnd,
             identity,
-            title,
+            title: title.to_owned(),
             minimized: is_minimized(hwnd),
         },
     ))
@@ -129,6 +283,13 @@ pub fn probe(hwnd: HWND) -> Option<bool> {
     (alive && is_top_level(hwnd)).then(|| is_minimized(hwnd))
 }
 
+/// Whether `hwnd` is a top-level window that is open: shown and not
+/// minimised. It may still be cloaked.
+pub fn is_open(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    unsafe { IsWindowVisible(hwnd) }.as_bool() && probe(hwnd) == Some(false)
+}
+
 /// Whether `hwnd` is a top-level window: only those get a taskbar button.
 /// Windows moves a Store app's core window into the app's frame without a
 /// show or hide event, so this is checked, not assumed.
@@ -138,7 +299,9 @@ fn is_top_level(hwnd: HWND) -> bool {
     root == hwnd
 }
 
-fn is_minimized(hwnd: HWND) -> bool {
+/// Whether the window is minimised now.
+#[must_use]
+pub fn is_minimized(hwnd: HWND) -> bool {
     // SAFETY: plain query on a window handle.
     unsafe { IsIconic(hwnd) }.as_bool()
 }
@@ -227,7 +390,7 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
     )
 }
 
-fn is_cloaked(hwnd: HWND) -> bool {
+pub fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
     // SAFETY: `cloaked` is a valid u32 out-buffer of the size passed.
     let result = unsafe {
@@ -267,7 +430,8 @@ pub fn window_text(hwnd: HWND) -> String {
     let mut buffer = vec![0u16; len + 1];
     // SAFETY: `buffer` holds `len + 1` characters.
     let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
-    String::from_utf16_lossy(&buffer[..usize::try_from(copied).unwrap_or(0).min(len)])
+    let copied = usize::try_from(copied).unwrap_or(0).min(len);
+    outside::words(String::from_utf16_lossy(&buffer[..copied]))
 }
 
 pub fn class_name(hwnd: HWND) -> String {
@@ -311,6 +475,18 @@ fn identify(hwnd: HWND, pid: u32, cache: &mut ProcessCache) -> Identity {
         known_aumid(exe.as_deref()?, std::path::Path::new(&windows_dir)).map(str::to_owned)
     });
     Identity { aumid, exe }
+}
+
+/// The process of the app a window belongs to: the window's own, or for a
+/// Store app's frame, the app inside it. A frame with no app inside gives
+/// the frame's host (`ApplicationFrameHost`).
+pub fn app_pid(hwnd: HWND) -> u32 {
+    let pid = window_pid(hwnd);
+    if class_name(hwnd) == "ApplicationFrameWindow" {
+        core_window_pid(hwnd, pid).unwrap_or(pid)
+    } else {
+        pid
+    }
 }
 
 fn core_window_pid(frame: HWND, frame_pid: u32) -> Option<u32> {

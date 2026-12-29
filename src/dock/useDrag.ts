@@ -52,10 +52,16 @@ export interface Drag {
   announcement: string;
 }
 
-/** The app slots (Start excluded) at rest, along the dock. */
-function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
+/** The slot of an app dragged in from Edit dock's panel (useIncoming.ts). */
+export const INCOMING_SLOT = "incoming";
+
+/** The dock's own slots: no app, so nothing to drag, nor a place to drop one. */
+const OWN = new Set(["start", "search", "more", INCOMING_SLOT]);
+
+/** The app slots at rest, along the dock. */
+export function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
   return [...list.querySelectorAll<HTMLElement>("li[data-slot]")]
-    .filter((slot) => slot.dataset.slot !== "start")
+    .filter((slot) => !OWN.has(slot.dataset.slot ?? ""))
     .map((slot) => ({
       key: slot.dataset.slot ?? "",
       start: vertical ? slot.offsetTop : slot.offsetLeft,
@@ -72,7 +78,7 @@ function overDock(list: HTMLElement, event: { clientX: number; clientY: number }
 }
 
 /** Where each app slot is drawn now (transforms included), along the dock. */
-function drawnAt(list: HTMLElement, vertical: boolean): Map<string, number> {
+export function drawnAt(list: HTMLElement, vertical: boolean): Map<string, number> {
   const box = list.getBoundingClientRect();
   const drawn = new Map<string, number>();
   for (const slot of list.querySelectorAll<HTMLElement>("li[data-slot]")) {
@@ -228,7 +234,7 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     press.current = null;
     if (event.button !== 0 || !(event.target instanceof Element)) return;
     const key = event.target.closest<HTMLElement>("li[data-slot]")?.dataset.slot;
-    if (!key || key === "start") return;
+    if (!key || OWN.has(key)) return;
     press.current = {
       key,
       pointerId: event.pointerId,
@@ -260,9 +266,13 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
       const drag = dragging.current;
       const element = listRef.current;
       if (!drag || !element) return;
+      // The app goes where it was let go: the release's own place counts,
+      // in case the last moves before it were never handled.
+      update(event);
+      if (dragging.current !== drag) return;
       finish(overDock(element, event, vertical) ? { kind: "dropped", to: drag.to } : { kind: "outside" });
     },
-    [finish, listRef, vertical],
+    [finish, listRef, update, vertical],
   );
 
   // A press that leaves the apps before a move inside them passed the
@@ -285,7 +295,8 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
 
   // A press that became a drag is not also a click.
   const onClickCapture = useCallback((event: MouseEvent<HTMLUListElement>) => {
-    if (!suppressClick.current) return;
+    // Enter's or Space's own (no detail) goes through: a drag's click may never come.
+    if (!suppressClick.current || event.detail === 0) return;
     suppressClick.current = false;
     event.preventDefault();
     event.stopPropagation();
@@ -324,7 +335,9 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
       const from = apps.findIndex((app) => app.key === key);
       const app = apps[from];
       if (!key || !app) return true;
-      const to = Math.min(apps.length - 1, Math.max(0, from + (event.key === ahead ? 1 : -1)));
+      // Not behind "More apps", where its focus would be lost.
+      const last = readSlots(element, vertical).length - 1;
+      const to = Math.min(last, Math.max(0, from + (event.key === ahead ? 1 : -1)));
       if (to !== from) {
         pending.current = drawnAt(element, vertical);
         refocus.current = key;

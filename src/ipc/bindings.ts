@@ -14,25 +14,42 @@ export const commands = {
 	 *  button (or Shift+F10 on it).
 	 */
 	clickTrayIcon: (id: number, menu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_tray_icon", { id, menu }, options),
-	/**  Asks one window to close, as its close button would. */
+	/**
+	 *  Asks one window to close, as its close button would (`WM_CLOSE`: the
+	 *  app may ask to save first). Peek ends, so nothing covers what it asks.
+	 */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
 	/**
-	 *  A press on the dock (not a right-click): an open menu closes, and an
+	 *  The pointer rests on the preview of window `id`, or left the previews'
+	 *  tiles (`None`): Peek shows that window after a moment, or ends.
+	 */
+	peekPreview: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("peek_preview", { id }, options),
+	/**
+	 *  A press on the dock (not a right-click): an open menu closes (but not
+	 *  "More apps" for a press on its button, whose click closes it), and an
 	 *  open panel unless the press is on what opened it (`opener`, a tile or
 	 *  the chevron, whose click closes it), or on an app's icon (`on_icon`)
 	 *  while Hidden icons is open.
 	 */
 	dockPressed: (onIcon: boolean, opener: PanelOpener | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon, opener }, options),
 	/**
-	 *  The UI painted its first frame. Once the core has also shown the window,
-	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
+	 *  The UI drew a frame (two animation frames passed since it began). Returns
+	 *  whether the dock now counts as on screen and drawn; `false` asks the UI
+	 *  to draw another frame and report again. Only once it counts is the
+	 *  Windows taskbar hidden (`dock::frame_drawn`), and that moment is the
+	 *  start-up time CI reads.
 	 */
-	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_ready", undefined, options),
+	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("dock_ready", undefined, options),
 	/**
 	 *  The glass finished its move (see `DockPlacement::move_px`) and is now
 	 *  anchored to the side of the window that stays put.
 	 */
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
+	/**
+	 *  The glass finished sliding out past the screen edge (`hidden`) or back
+	 *  in (see `DockPlacement::hidden`).
+	 */
+	dockSlid: (hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_slid", { hidden }, options),
 	/**
 	 *  A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
 	 *  saves the pins' order, or logs why nothing moved.
@@ -65,13 +82,33 @@ export const commands = {
 	/**  The tooltip on screen now, for a UI that (re)loads. */
 	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView_Serialize | null>("get_flyout", undefined, options),
 	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
-	/**  The previews on screen now, for a previews UI that (re)loads. */
-	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
-	 *  Windows' transparency effects are off: every surface is drawn solid.
-	 *  A page asks once, as it starts, then follows `SolidChanged`.
+	 *  The previews on screen now, for a previews UI that (re)loads. When it is
+	 *  the popups' page that asks, it can draw them from now on: a rest or a
+	 *  click on an app from before then opens them (`preview::page_loaded`).
 	 */
-	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview_Serialize | null>("get_preview", undefined, options),
+	/**
+	 *  What is drawn solid. A page asks once, as it starts, then follows
+	 *  `SolidChanged`.
+	 */
+	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<Solid>("get_solid", undefined, options),
+	/**
+	 *  Whether the page's clock is in the zone the PC is in. `seen` is what the
+	 *  page has: moments in minutes since 1970, each with how many minutes
+	 *  ahead of UTC the page's clock is then. With `put_right`, a page that is
+	 *  not is put there, and finds itself there a moment later.
+	 */
+	pageZone: (seen: ([number, number])[], putRight: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_zone", { seen, putRight }, options),
+	/**
+	 *  The glass now. A page asks once, as it starts, then follows
+	 *  [`GlassChanged`].
+	 */
+	readGlass: (options?: InvokeOptions) => __TAURI_INVOKE<GlassView>("read_glass", undefined, options),
+	/**  Frost's picture for the window that asks, or `None` while there is none. */
+	readFrost: (options?: InvokeOptions) => __TAURI_INVOKE<FrostView | null>("read_frost", undefined, options),
+	/**  The switcher on screen now, for a UI that (re)loads. */
+	getSwitcher: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherView_Serialize | null>("get_switcher", undefined, options),
 	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
 	getTray: (options?: InvokeOptions) => __TAURI_INVOKE<TrayView_Serialize | null>("get_tray", undefined, options),
 	/**  Other apps' icons now, for a UI that (re)loads. */
@@ -93,6 +130,29 @@ export const commands = {
 	 */
 	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
 	/**
+	 *  The "More apps" button (or Enter on it): a menu of `keys`, the apps
+	 *  without room in the dock, opens beside `anchor`, its slot in the dock
+	 *  window; or closes if it is open.
+	 */
+	openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_more_apps", { keys, anchor, keyboard }, options),
+	/**
+	 *  The "+3" tile (or Enter on it): a menu of `widgets`, the pinned ones
+	 *  without room in the dock, opens beside `anchor`, the tile in the dock
+	 *  window; or closes if it is open. Answers once it has closed.
+	 */
+	openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<HiddenWidgetChoice | null>("open_more_widgets", { widgets, anchor, keyboard }, options),
+	/**
+	 *  What the dock has no room for, whenever it changes: `apps`, behind "More
+	 *  apps", whose list follows while it is open, and `icons`, other apps'
+	 *  tray icons, behind the arrow that opens Hidden icons.
+	 */
+	reportBehind: (apps: string[], icons: number[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_behind", { apps, icons }, options),
+	/**
+	 *  The widgets without room, or what they say, changed while their list is
+	 *  open: it follows.
+	 */
+	reportMoreWidgets: (widgets: HiddenWidget[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_more_widgets", { widgets }, options),
+	/**
 	 *  A right-click on the clock (or the menu key on it): its menu beside
 	 *  the tile (`anchor`, in the dock window), with "Show seconds".
 	 */
@@ -106,11 +166,118 @@ export const commands = {
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
+	 *  The strip at the dock's far end: every window out of the way, and with
+	 *  a second click back, as Win+D does.
+	 */
+	showDesktop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("show_desktop", undefined, options),
+	/**
+	 *  The dock's Search button (or Enter on it): Start search opens above
+	 *  the dock, lined up with the Start button (`start`, its slot in the dock
+	 *  window), and takes the keyboard; or closes if it is open.
+	 */
+	openSearch: (start: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_search", { start, keyboard }, options),
+	/**
+	 *  What Start search's query finds now. `all`: with an empty query, every
+	 *  app A to Z rather than the pinned ones.
+	 */
+	searchQuery: (query: string, all: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SearchResults_Serialize>("search_query", { query, all }, options),
+	/**  Icons for the results on screen (`SearchIconsAdded`), by icon key. */
+	searchIcons: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("search_icons", { keys }, options),
+	/**  Enter or a click in Start search: search closes and this happens. */
+	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
+	/**
+	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+	 *  boxes for the windows' pictures, `page_ms` after it heard of it.
+	 */
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], pageMs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes, pageMs }, options),
+	/**
+	 *  The pointer moved on the switcher's card of window `id`, or pressed it
+	 *  (`down`). The core chooses it once the pointer has really moved.
+	 */
+	pointSwitcher: (id: string, down: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("point_switcher", { id, down }, options),
+	/**  The switcher's card of window `id` was clicked: it comes forward. */
+	chooseInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_in_switcher", { id }, options),
+	/**
+	 *  The close button on the switcher's card of window `id`. The switcher
+	 *  stays open.
+	 */
+	closeInSwitcher: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_in_switcher", { id }, options),
+	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
 	 *  its flyout; either closes if it is open from that tile.
 	 */
 	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
+	/**
+	 *  A click on the tray's bell (or Enter on it): the notifications list
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 *  The list reads Windows' notifications when it opens, and only then.
+	 */
+	openBell: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_bell", { anchor, keyboard }, options),
+	/**
+	 *  A press on the File shelf's tile in the dock (or Enter on it): its
+	 *  flyout opens above it (`anchor`, in the dock window), or closes if it
+	 *  is open.
+	 */
+	openShelf: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_shelf", { anchor, keyboard }, options),
+	/**
+	 *  The File shelf under a drop takes what was dropped: its links are
+	 *  kept. Nothing passes through the page: the core holds the paths for a
+	 *  moment and the page only says "mine". Gives how many are new.
+	 */
+	shelfTakeDropped: (options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_take_dropped", undefined, options),
+	/**
+	 *  The app whose icon a dragged file is on (`key` and its slot in the
+	 *  dock window), or that it is on none. Sent when that changes, not for
+	 *  every move. A rest of about 600 ms on a running app brings its window
+	 *  forward, or opens its previews when it has several (`drag_hold.rs`).
+	 */
+	dockDragIcon: (key: string | null, anchor: PxRect | null, visit: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor, visit }, options),
+	/**
+	 *  Where on this window's page a dropped file is taken (a File shelf's
+	 *  tile or widget), in physical pixels: all of them, or none. A dragged
+	 *  file is told "copy" there and "no drop" everywhere else on the window
+	 *  (KD-300). The page says so when such a place comes, goes or moves, and
+	 *  when it is asked (`DropPlacesAsked`).
+	 */
+	dropPlaces: (places: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("drop_places", { places }, options),
+	/**  The dots now, for the dock's page when it loads. */
+	privacyView: (options?: InvokeOptions) => __TAURI_INVOKE<PrivacyView>("privacy_view", undefined, options),
+	/**
+	 *  The pointer rested on the dots: "In use now" beside `anchor`, the tile
+	 *  in the dock window. `hide_tooltip` takes it away.
+	 */
+	showPrivacyFlyout: (anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_privacy_flyout", { anchor }, options),
+	/**  A click on the dots: Windows' own privacy settings. */
+	privacyOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("privacy_open_settings", undefined, options),
+	/**
+	 *  Whether the tray has the "Windows taskbar" tile: where the dock can't
+	 *  show other apps' tray icons (Windows 10), the pointer on it holds the
+	 *  Windows taskbar up (`crate::windows_tray`).
+	 */
+	windowsTrayNeeded: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("windows_tray_needed", undefined, options),
+	/**  The pointer came onto the "Windows taskbar" tile (`on`) or left it. */
+	windowsTrayPointer: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_pointer", { on }, options),
+	/**
+	 *  Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+	 *  taskbar comes up for three seconds, or for as long as the pointer or
+	 *  the keyboard is there after that.
+	 */
+	windowsTrayOpen: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_open", { keyboard }, options),
+	/**  The layouts now, for a page that loads. */
+	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
+	/**
+	 *  A layout was picked in the list: the app in front is asked to type in
+	 *  it, as Win + Space does. Only a layout Windows lists is asked for.
+	 */
+	languageSwitch: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("language_switch", { id }, options),
+	/**  "Language settings" in the list: Windows' own page. */
+	languageOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("language_open_settings", undefined, options),
+	/**
+	 *  A click on the language tile (or Enter on it): the list of layouts
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 */
+	openLanguage: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_language", { anchor, keyboard }, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
@@ -121,6 +288,11 @@ export const commands = {
 	 *  before the dock's shortcut.
 	 */
 	returnKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("return_keyboard", undefined, options),
+	/**
+	 *  F6 where the keyboard is (`from`), or Shift+F6 (`back`): it goes on to
+	 *  the next of the dock, the Island and the widgets that can be seen.
+	 */
+	keysOn: (from: KeysPlace, back: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("keys_on", { from, back }, options),
 	/**
 	 *  Scrolls the previews so tile `first` is the first in view (kept in
 	 *  range).
@@ -139,6 +311,20 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**  See [`PageFit`]. Logged locally, never sent anywhere. */
+	reportPageFit: (fit: PageFit, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_page_fit", { fit }, options),
+	/**
+	 *  How far from the dock's end its tray begins, in physical pixels: what the
+	 *  wallpaper is judged under. Sent at start and when the tray's length
+	 *  changes.
+	 */
+	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
+	/**
+	 *  Where the dock's texts are; what stands right behind each of them comes
+	 *  back, and again (`DockPatchesChanged`) whenever that changes. Sent at
+	 *  start and when a text comes, goes or moves (KD-479).
+	 */
+	reportDockTexts: (texts: DockTexts, options?: InvokeOptions) => __TAURI_INVOKE<DockPatches>("report_dock_texts", { texts }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
@@ -161,6 +347,15 @@ export const commands = {
 	setOutput: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_output", { id }, options),
 	/**  The Control Center's microphone button. */
 	setMicMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_mic_muted", { muted }, options),
+	/**
+	 *  The Do Not Disturb tile: Windows' own setting, switched by hand, so every
+	 *  exit leaves it as the user set it; or Kaleo-only quiet where Windows'
+	 *  route is missing. When Windows refuses, its notifications page opens
+	 *  instead.
+	 */
+	setQuiet: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet", { on }, options),
+	/**  The Warm screen tile: Kaleo's own warm tint, never Windows' Night light. */
+	setWarmScreen: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_warm_screen", { on }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
 	/**
@@ -198,13 +393,19 @@ export const commands = {
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
-	/**  The panel open now, for a page that (re)loads. */
+	/**
+	 *  The panel open now, for a page that (re)loads. When it is the popups'
+	 *  page that asks, it can draw a panel from now on: a click on a tile from
+	 *  before then opens its panel (`panel::page_loaded`).
+	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
-	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
-	 *  placed and shown.
+	 *  The UI laid panel `seq` out at `width` x `height` DIP and drew it in
+	 *  `look`: its card is placed, and shown once that is the look it has. One that changed while it shows glides there over
+	 *  `glide` ms (0: at once), and the page starts to draw the glide when this
+	 *  has returned: the window has room for it by then.
 	 */
-	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, glide: number, look: GlassLook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height, glide, look }, options),
 	/**  Panel `seq` faded out (`leave`): its window goes. */
 	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */
@@ -217,6 +418,673 @@ export const commands = {
 	 *  either.
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
+	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView_Serialize | null>("get_widgets", undefined, options),
+	/**
+	 *  The File shelf, with what the disk says now. Off the UI thread: a link
+	 *  to a drive that sleeps or a share that is away can take a moment.
+	 */
+	shelfRead: (options?: InvokeOptions) => __TAURI_INVOKE<ShelfContents_Serialize | null>("shelf_read", undefined, options),
+	/**
+	 *  Files were dropped on the shelf's tile or its widget: their full paths
+	 *  are parked. Only links are kept; the files are not copied or moved.
+	 *  Returns how many are new. Off the UI thread, as the read is.
+	 */
+	shelfAdd: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_add", { paths }, options),
+	/**  Takes one link off the File shelf. The file itself is never touched. */
+	shelfRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_remove", { path }, options),
+	/**  Clear all on the File shelf: every link goes, no file is touched. */
+	shelfClear: (options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_clear", undefined, options),
+	/**
+	 *  A row of the File shelf was dragged: the file is carried to whatever
+	 *  it is dropped on, as a copy or a link, never a move. Only a file that
+	 *  is on the shelf is carried: the path is checked against the shelf, so
+	 *  a page can't make the dock hand out any other file. It returns at
+	 *  once: the drag runs on a thread of its own until the button is let
+	 *  go, so the UI thread goes on answering. One drag at a time.
+	 */
+	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
+	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
+	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
+	/**
+	 *  The user is using this page (`src/used.ts`): a key, a press, the wheel or
+	 *  the pointer moving over it. Memory goes back 10 s after the last use.
+	 */
+	pageUsed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("page_used", undefined, options),
+	/**
+	 *  Keeps a copy of what a widget saved in the page's storage, which can't
+	 *  say when the disk is full. No value takes it away.
+	 */
+	saveWidget: (key: string, value: string | null, at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("save_widget", { key, value, at }, options),
+	/**  The copies, for the dock's page as it starts. */
+	savedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<SavedWidget_Serialize[]>("saved_widgets", undefined, options),
+	unsavedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<UnsavedWidgets>("unsaved_widgets", undefined, options),
+	/**  The widgets' page drew `items`: the window can show. */
+	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
+	/**
+	 *  The Island's page has a live state drawn (`true`) or has finished
+	 *  closing (`false`): its window shows or hides.
+	 */
+	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
+	/**
+	 *  What the app knows of the Island's place now ([`IslandWay`]), for the
+	 *  page as it starts.
+	 */
+	islandWay: (options?: InvokeOptions) => __TAURI_INVOKE<IslandWay_Serialize>("island_way", undefined, options),
+	/**
+	 *  The Island's page has something lasting that is live (a song, a timer,
+	 *  an event, Do Not Disturb), shown or not, or nothing any more. Only
+	 *  while it has is anyone watching for windows under the Island (KD-419).
+	 */
+	islandWaits: (waits: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_waits", { waits }, options),
+	/**
+	 *  The Island's page asks to be told when `at_ms` (ms since 1970) has
+	 *  come, in place of any moment asked for before; `None`: no moment any
+	 *  more. The app keeps the time, not the page: a hidden page's own timers
+	 *  are woken as rarely as once a minute, and a timer's last 10 s would
+	 *  come late or not at all (KD-419).
+	 */
+	islandWakeAt: (atMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_wake_at", { atMs }, options),
+	/**
+	 *  The look the Island's page was last told, for the page once it listens
+	 *  ([`toast_look`]).
+	 */
+	islandLook: (options?: InvokeOptions) => __TAURI_INVOKE<IslandGlass_Serialize | null>("island_look", undefined, options),
+	/**
+	 *  The Island's page has drawn with the look it was last told
+	 *  (`IslandLook`): its window may show.
+	 */
+	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
+	/**
+	 *  The look the toast's page was last told, for the page once it listens:
+	 *  one told before that never reached it, and the same one isn't told twice
+	 *  (KD-571). `None`: none yet, the first is still to come.
+	 */
+	toastLook: (options?: InvokeOptions) => __TAURI_INVOKE<GlassLook_Serialize | null>("toast_look", undefined, options),
+	/**
+	 *  The toast's page has drawn with the look it was last told
+	 *  (`ToastLook`): its window may show.
+	 */
+	toastLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_look_drawn", undefined, options),
+	/**
+	 *  The Island's page says on which parts of its window the pointer may
+	 *  be taken (none while nothing shows): what it draws of its surface now
+	 *  and will still draw once it has settled. The sensor takes the pointer
+	 *  only there; everywhere else a click reaches what is under it.
+	 *  `resting`: the surface is drawn where it rests, not on its way.
+	 */
+	islandHit: (parts: PxRect[], resting: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, resting }, options),
+	/**
+	 *  The Island's full panel opened (`true`) or closed. Open, the Island
+	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+	 *  it); the answer says whether Windows agreed. Closed, the keyboard goes
+	 *  back to the window that had it.
+	 */
+	islandPanel: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_panel", { open }, options),
+	/**
+	 *  The Island's Join: opens a meeting's link in the default browser or
+	 *  app. Only a plain `https://` address is opened.
+	 */
+	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
+	 *  A timer, a Focus round or a break ran out by itself (not stopped,
+	 *  skipped or reset): Kaleo's toast for it. `key` names the timer
+	 *  ("quick", "focus:4") and `ended_at` when it ran out, ms since 1970;
+	 *  together they name one end, so two pages that tell the same end get
+	 *  one toast. The words are written here, not by the page.
+	 */
+	sessionEnded: (kind: SessionKind, key: string, minutes: number, endedAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("session_ended", { kind, key, minutes, endedAt }, options),
+	/**  The toast that shows now, for its page when it loads. */
+	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote_Serialize | null>("toast_now", undefined, options),
+	/**
+	 *  The toast's page says where the toast's box is in its window (none
+	 *  while no toast shows; `resting` with none: nothing is drawn any more).
+	 *  The sensor takes the pointer only there, and the window shows only
+	 *  while there is something drawn.
+	 */
+	toastHit: (parts: PxRect[], resting: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_hit", { parts, resting }, options),
+	/**  One of the toast's buttons was pressed. */
+	toastAction: (id: number, action: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_action", { id, action }, options),
+	/**  The toast's time ran out, or it was closed. */
+	toastDone: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_done", undefined, options),
+	/**  The toast's notification is dismissed (its own Dismiss button). */
+	toastDismiss: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_dismiss", { id }, options),
+	/**
+	 *  Esc on the toast while it has the keyboard: the keyboard goes back to
+	 *  the app that had it.
+	 */
+	toastLeave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_leave", undefined, options),
+	/**
+	 *  The Notifications widget's view. With `read`, Windows is asked now, and
+	 *  only with the user's notification access on: a face came into sight or
+	 *  Clear all was pressed. Without, the view is what the last read found,
+	 *  with Kaleo's own as they are now. Off the UI thread: Windows can take
+	 *  a moment.
+	 */
+	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
+	/**
+	 *  Clear all on the Notifications widget: clears the notifications the
+	 *  widget held when it was pressed, Windows' from Windows' own list too,
+	 *  and nothing that came since. Off the UI thread, as the read is.
+	 */
+	notificationsClear: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear", { keys }, options),
+	/**
+	 *  Windows' own Settings page for notification access. Kaleo never flips
+	 *  the switch.
+	 */
+	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**  The bell's state now, for the tray's tile when its page loads. */
+	notificationsBell: (options?: InvokeOptions) => __TAURI_INVOKE<BellState>("notifications_bell", undefined, options),
+	/**
+	 *  The bell's list. With `read`, Windows is asked now, and only with the
+	 *  user's notification access on: the list was opened, or the user closed
+	 *  a group or pressed Clear all in it. Without, the list is what that
+	 *  read found, with Kaleo's own as they are now. Off the UI thread:
+	 *  Windows can take a moment.
+	 */
+	notificationsList: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsList_Serialize | null>("notifications_list", { read }, options),
+	/**  The bell's list was closed: what Windows held when it opened is dropped. */
+	notificationsListClosed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_list_closed", undefined, options),
+	/**
+	 *  Clear all in the bell's list: Kaleo's own and, with access, Windows'
+	 *  too, as Windows' own notification centre does. Off the UI thread.
+	 */
+	notificationsClearAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear_all", undefined, options),
+	/**  Windows' notification settings. */
+	notificationsOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_settings", undefined, options),
+	/**
+	 *  Minutes until the battery is full at the rate it charges now, for the
+	 *  Island's Charging state; `None` while not charging or unknown (the rate
+	 *  reads 0 for a few seconds after plug-in).
+	 */
+	readMinutesToFull: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("read_minutes_to_full", undefined, options),
+	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
+	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
+	/**
+	 *  Places a widget that waits for room, at the free place nearest to where
+	 *  it was: at its own size, or at a smaller one the user chose.
+	 */
+	placeWaiting: (id: number, size: WidgetSize, options?: InvokeOptions) => __TAURI_INVOKE<PlaceWaiting>("place_waiting", { id, size }, options),
+	/**
+	 *  A widget drag began (`true`) or ended: while it lasts the widget can be
+	 *  drawn anywhere on the desktop.
+	 */
+	dragWidget: (dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_widget", { dragging }, options),
+	/**
+	 *  A right-click on a widget: its menu, at the pointer. From the menu key,
+	 *  on the widget.
+	 */
+	openWidgetMenu: (id: number, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_widget_menu", { id, keyboard }, options),
+	/**
+	 *  The PC's memory now, with the `apps` apps holding the most (0 for
+	 *  none). Read off the main thread, on the widgets' reader.
+	 */
+	readMemory: (apps: number, options?: InvokeOptions) => __TAURI_INVOKE<MemoryView_Serialize | null>("read_memory", { apps }, options),
+	/**
+	 *  The processor now; `apps` asks for the busiest app too. Read off the
+	 *  main thread, on the widgets' reader.
+	 */
+	readCpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CpuView_Serialize | null>("read_cpu", { apps }, options),
+	/**  The battery now, or `None` on a PC without one. */
+	readBattery: (options?: InvokeOptions) => __TAURI_INVOKE<BatteryWidgetView_Serialize | null>("read_battery", undefined, options),
+	/**  Keep awake as it is now. */
+	readKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<KeepAwakeView_Serialize>("read_keep_awake", undefined, options),
+	/**  The Recycle Bin now. Read off the main thread, on the widgets' reader. */
+	readRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<RecycleBinView_Serialize | null>("read_recycle_bin", undefined, options),
+	/**  What is playing now. The first call starts the media thread. */
+	readNowPlaying: (options?: InvokeOptions) => __TAURI_INVOKE<NowPlayingView_Serialize | null>("read_now_playing", undefined, options),
+	pressMediaButton: (button: MediaButton, options?: InvokeOptions) => __TAURI_INVOKE<void>("press_media_button", { button }, options),
+	/**
+	 *  The forecast for a place, from MET Norway. Goes online only for a
+	 *  weather widget, and no more often than MET's answers allow.
+	 */
+	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherReading_Serialize>("read_weather", { latitude, longitude }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	weatherBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("weather_back_online", undefined, options),
+	/**  The calendar as it stands; then it follows `AgendaChanged`. */
+	readAgenda: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_agenda", undefined, options),
+	/**  The events around this month, for the Month widget. */
+	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
+	/**
+	 *  Reads the calendar at `link` and keeps the link if it is one. The events
+	 *  come with `AgendaChanged`.
+	 */
+	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkAnswer>("connect_calendar", { link }, options),
+	/**  The link on the clipboard, if it holds one ("Paste calendar link"). */
+	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
+	/**  Forgets the calendar link and its events. */
+	removeCalendar: (options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_calendar", undefined, options),
+	/**  The trial and the key as they stand; then it follows `LicenseChanged`. */
+	readLicense: (options?: InvokeOptions) => __TAURI_INVOKE<LicenseView_Serialize>("read_license", undefined, options),
+	/**
+	 *  Activates `key` on this PC with the site. Only the key and an
+	 *  anonymous device ID are sent.
+	 */
+	activateLicense: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivateOutcome>("activate_license", { key }, options),
+	/**
+	 *  "Try again": checks the saved key with the site now. Then
+	 *  `LicenseChanged` says how it stands.
+	 */
+	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
+	/**  Frees this PC from the key ("Release this PC"). */
+	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<FreeOutcome>("free_license", undefined, options),
+	/**
+	 *  The license card's height in CSS pixels: the window takes its size and
+	 *  shows.
+	 */
+	licenseSize: (height: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("license_size", { height }, options),
+	/**  The license window's close button. */
+	closeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_license", undefined, options),
+	/**  "Start Kaleo Dock", after a key is activated. */
+	startLicensed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("start_licensed", undefined, options),
+	/**  Opens the site's page to buy a key, or an email to support. */
+	openLicenseLink: (link: LicenseLink, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license_link", { link }, options),
+	/**
+	 *  Cities whose name starts with `query`, from the list in the app: the
+	 *  search never goes online.
+	 */
+	searchCities: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<CityView[]>("search_cities", { query }, options),
+	/**  Where the user's GitHub account stands. Nothing goes online. */
+	githubAccount: (options?: InvokeOptions) => __TAURI_INVOKE<GithubAccount_Serialize>("github_account", undefined, options),
+	/**
+	 *  Signs in: asks GitHub for a code and opens its page in the browser.
+	 *  `GithubAccountChanged` follows each step.
+	 */
+	githubConnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_connect", undefined, options),
+	/**  Stops a sign-in, or signs out: the token is deleted from this PC. */
+	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_disconnect", undefined, options),
+	/**  Opens the page for the code again. */
+	githubOpenCode: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_open_code", undefined, options),
+	/**  Opens a page on github.com in the browser; any other is left alone. */
+	githubOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("github_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	githubBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_back_online", undefined, options),
+	/**  The user's contributions; asked of GitHub at most every 30 minutes. */
+	githubStreak: (options?: InvokeOptions) => __TAURI_INVOKE<GithubStreakReading_Serialize>("github_streak", undefined, options),
+	/**  Open pull requests; at most every 3 minutes. */
+	githubPulls: (options?: InvokeOptions) => __TAURI_INVOKE<GithubPullsReading_Serialize>("github_pulls", undefined, options),
+	/**  The repositories pushed to last; at most every 5 minutes. */
+	githubRepos: (options?: InvokeOptions) => __TAURI_INVOKE<GithubReposReading_Serialize>("github_repos", undefined, options),
+	/**
+	 *  The runs on a branch of `repo` ("owner/name"); at most every 2 minutes,
+	 *  or every 30 seconds while one is going.
+	 */
+	githubChecks: (repo: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubChecksReading_Serialize>("github_checks", { repo, branch }, options),
+	/**  Stars on the user's repositories; at most every 30 minutes. */
+	githubStars: (options?: InvokeOptions) => __TAURI_INVOKE<GithubStarsReading_Serialize>("github_stars", undefined, options),
+	/**  Whether OBS is set up. OBS isn't asked. */
+	obsAccount: (options?: InvokeOptions) => __TAURI_INVOKE<ObsAccount_Serialize>("obs_account", undefined, options),
+	/**
+	 *  Tries the WebSocket server's password on this PC, and keeps it in
+	 *  Windows Credential Manager if OBS takes it. `ObsAccountChanged` follows.
+	 */
+	obsConnect: (port: number, password: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("obs_connect", { port, password }, options),
+	/**  Forgets OBS: its password is deleted from this PC. */
+	obsDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("obs_disconnect", undefined, options),
+	/**
+	 *  The stream and the recording; OBS is asked at most every 2 seconds
+	 *  while one is going, and every 5 while none is.
+	 */
+	obsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ObsReading_Serialize>("obs_status", undefined, options),
+	/**  Presses a button in OBS; whether OBS did it. */
+	obsAct: (action: ObsAction, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("obs_act", { action }, options),
+	/**  The rates; the ECB is asked once a working day, when new ones are due. */
+	currencyRates: (options?: InvokeOptions) => __TAURI_INVOKE<CurrencyReading_Serialize>("currency_rates", undefined, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	currencyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("currency_back_online", undefined, options),
+	/**  The stories of these feeds, each asked at most every half hour. */
+	feedStories: (urls: string[], options?: InvokeOptions) => __TAURI_INVOKE<FeedReading_Serialize>("feed_stories", { urls }, options),
+	/**  The feed at an address the user typed, or the one its page names. */
+	feedFind: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<FeedFound>("feed_find", { address }, options),
+	/**
+	 *  What the page at an address the user typed is called; `None` when it
+	 *  isn't one.
+	 */
+	feedPage: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<FeedPage_Serialize | null>("feed_page", { address }, options),
+	/**  Opens a story in the browser: http and https pages only. */
+	feedOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	feedBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_back_online", undefined, options),
+	/**
+	 *  What happened on this day of any year, which began at `midnight`, in
+	 *  milliseconds since 1970. Wikipedia is asked once a day, each PC at a
+	 *  time of its own.
+	 */
+	historyDay: (month: number, day: number, midnight: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day, midnight }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	historyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("history_back_online", undefined, options),
+	/**  The server's last five minutes, with a new ping when one is due. */
+	latencyTrend: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<LatencyReading_Serialize>("latency_trend", { host }, options),
+	/**  Tries an address the user typed, with one or two pings. */
+	latencyFind: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<LatencyFound>("latency_find", { address }, options),
+	/**  Windows is back on the network: the next ping goes at once. */
+	latencyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("latency_back_online", undefined, options),
+	/**
+	 *  The branches of `repo` that ran lately, the last one first; at most
+	 *  every 5 minutes.
+	 */
+	githubBranches: (repo: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubBranchesReading_Serialize>("github_branches", { repo }, options),
+	/**  Whether there is a Vercel token. Nothing goes online. */
+	vercelAccount: (options?: InvokeOptions) => __TAURI_INVOKE<KeyAccount_Serialize>("vercel_account", undefined, options),
+	/**
+	 *  Tries the token the user pasted, and keeps it in Windows Credential
+	 *  Manager if Vercel knows it. `VercelAccountChanged` follows.
+	 */
+	vercelConnect: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_connect", { token }, options),
+	/**  Forgets the token: it is deleted from this PC. */
+	vercelDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_disconnect", undefined, options),
+	/**  Opens Vercel's page where a token is made. */
+	vercelOpenTokens: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_open_tokens", undefined, options),
+	/**  Opens a deploy's page or its logs in the browser. */
+	vercelOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	vercelBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_back_online", undefined, options),
+	/**  The projects the token can see; at most every 10 minutes. */
+	vercelProjects: (options?: InvokeOptions) => __TAURI_INVOKE<DeploySitesReading_Serialize>("vercel_projects", undefined, options),
+	/**
+	 *  A project's latest deploys; at most every 2 minutes, or every 30
+	 *  seconds while one is going.
+	 */
+	vercelDeploys: (project: string, team: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SiteDeploysReading_Serialize>("vercel_deploys", { project, team }, options),
+	/**  Where the Netlify sign-in stands. Nothing goes online. */
+	netlifyAccount: (options?: InvokeOptions) => __TAURI_INVOKE<KeyAccount_Serialize>("netlify_account", undefined, options),
+	/**
+	 *  Signs in: opens Netlify's page in the browser, where the user says yes.
+	 *  `NetlifyAccountChanged` follows each step.
+	 */
+	netlifyConnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_connect", undefined, options),
+	/**  Stops a sign-in, or signs out: the token is deleted from this PC. */
+	netlifyDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_disconnect", undefined, options),
+	/**  Opens the page to say yes on again. */
+	netlifyOpenSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_open_sign_in", undefined, options),
+	/**  Opens a deploy's page or its logs in the browser. */
+	netlifyOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	netlifyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_back_online", undefined, options),
+	/**  The user's sites; at most every 10 minutes. */
+	netlifySites: (options?: InvokeOptions) => __TAURI_INVOKE<DeploySitesReading_Serialize>("netlify_sites", undefined, options),
+	/**
+	 *  A site's latest deploys; at most every 2 minutes, or every 30 seconds
+	 *  while one is going.
+	 */
+	netlifyDeploys: (site: string, options?: InvokeOptions) => __TAURI_INVOKE<SiteDeploysReading_Serialize>("netlify_deploys", { site }, options),
+	/**
+	 *  A widget's text field wants typing: the widgets window takes the
+	 *  keyboard. On the main thread, with the widgets' state.
+	 */
+	widgetsTakeKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_take_keyboard", undefined, options),
+	/**  Puts a widget's text (a result, a colour) on the clipboard. */
+	copyText: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_text", { text }, options),
+	/**
+	 *  The rings a widget has coming (Alarm, Timer), in place of the ones it
+	 *  had. Rung here because the page sleeps while nobody can see it.
+	 */
+	setRings: (widget: number, rings: RingView_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
+	/**  The alarms that ring now, for a page that loads meanwhile. */
+	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
+	/**  The alarms that were missed and not dismissed yet. */
+	alarmsMissedNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_missed_now", undefined, options),
+	/**  The missed alarms were dismissed, all of them. */
+	alarmsMissedSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("alarms_missed_seen", undefined, options),
+	/**  The last answer to `widget`'s alarm: its page may have been let go then. */
+	alarmAnswer: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<AlarmAnswer_Serialize | null>("alarm_answer", { widget }, options),
+	/**  Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast. */
+	alarmStop: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_stop", { widget }, options),
+	/**  Lets `widget`'s alarm ring again in ten minutes. */
+	alarmSnooze: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_snooze", { widget }, options),
+	/**
+	 *  When the keyboard and mouse were in use in the last day. Kept only while
+	 *  a widget has a nudge.
+	 */
+	readUse: (options?: InvokeOptions) => __TAURI_INVOKE<StretchView[]>("read_use", undefined, options),
+	/**
+	 *  The clipboard's text, for a widget whose Paste was pressed (JSON
+	 *  formatter, Base64). Never read on its own.
+	 */
+	pasteText: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_text", undefined, options),
+	/**  The nudge a widget wants, in place of the one it had, or none. */
+	setNudge: (widget: number, nudge: NudgeView_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_nudge", { widget, nudge }, options),
+	readScreens: (options?: InvokeOptions) => __TAURI_INVOKE<ScreensView_Serialize | null>("read_screens", undefined, options),
+	/**  A screen's brightness, 0 to 100, by its slider in Brightness. */
+	setScreen: (id: number, percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_screen", { id, percent }, options),
+	readWarm: (options?: InvokeOptions) => __TAURI_INVOKE<WarmView_Serialize>("read_warm", undefined, options),
+	/**  How warm the tint is, 0 to 100. */
+	setWarmStrength: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_warm_strength", { percent }, options),
+	/**
+	 *  The hours a Warm screen widget turns the tint on, over the next days, or
+	 *  none.
+	 */
+	setEvening: (widget: number, hours: StretchView[] | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_evening", { widget, hours }, options),
+	readUptime: (history: boolean, options?: InvokeOptions) => __TAURI_INVOKE<UptimeView_Serialize | null>("read_uptime", { history }, options),
+	readNetwork: (since: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LinkView_Serialize[]>("read_network", { since }, options),
+	/**  Asks the PC's own router and nothing beyond it. */
+	readRouter: (options?: InvokeOptions) => __TAURI_INVOKE<RouterView_Serialize>("read_router", undefined, options),
+	/**  Reads them; `set_radio` switches them, as the Control Center does. */
+	readRadios: (options?: InvokeOptions) => __TAURI_INVOKE<RadiosView_Serialize | null>("read_radios", undefined, options),
+	/**  Only for a press on "Show networks": Windows may ask about location. */
+	readNearby: (options?: InvokeOptions) => __TAURI_INVOKE<NearbyView>("read_nearby", undefined, options),
+	/**  Joins a network by the settings Windows saved for it. */
+	joinNetwork: (profile: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("join_network", { profile }, options),
+	readDevices: (options?: InvokeOptions) => __TAURI_INVOKE<DevicesView_Serialize>("read_devices", undefined, options),
+	/**
+	 *  The containers on this PC, the running ones first; none if no engine
+	 *  answers. They are only read.
+	 */
+	readDocker: (options?: InvokeOptions) => __TAURI_INVOKE<ContainerView_Serialize[] | null>("read_docker", undefined, options),
+	readRuler: (options?: InvokeOptions) => __TAURI_INVOKE<MeasureView | null>("read_ruler", undefined, options),
+	/**
+	 *  Lets the user drag over something on the screen; `RulerChanged` says how
+	 *  large it is.
+	 */
+	measure: (options?: InvokeOptions) => __TAURI_INVOKE<void>("measure", undefined, options),
+	/**  Ruler's shortcut on or off. Whether it works now. */
+	armRuler: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("arm_ruler", { on }, options),
+	readReference: (options?: InvokeOptions) => __TAURI_INVOKE<ReferenceView_Serialize | null>("read_reference", undefined, options),
+	/**  A small copy of the picture, its longer side `side`, as a `data:` URL. */
+	readReferencePicture: (side: number, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_reference_picture", { side }, options),
+	/**  Reference image's shortcut on or off. Whether it works now. */
+	armReference: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("arm_reference", { on }, options),
+	/**  Windows' own dialog for one picture. False when it can't be read. */
+	pickReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("pick_reference", undefined, options),
+	/**  Takes the picture just dropped. False when there was none. */
+	dropReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("drop_reference", undefined, options),
+	/**  Changes how the picture is shown. */
+	setReference: (to: ReferenceChange_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_reference", { to }, options),
+	/**
+	 *  Whether another program held the list's file for so long that this run
+	 *  goes without it, and the widget has to say so. Answers once that is
+	 *  known, after three seconds at most.
+	 */
+	listUnread: (list: KeptList, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("list_unread", { list }, options),
+	/**  The files being written, the newest first, and then those done today. */
+	readExports: (options?: InvokeOptions) => __TAURI_INVOKE<ExportView_Serialize[]>("read_exports", undefined, options),
+	/**  The folders Export progress watches. */
+	readExportFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ExportFolder[]>("read_export_folders", undefined, options),
+	/**  Windows' own dialog for one more folder to watch. */
+	addExportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<void>("add_export_folder", undefined, options),
+	/**  Watches this folder no longer; nothing in it changes. */
+	removeExportFolder: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_export_folder", { id }, options),
+	/**  Shows the file in its folder; without one, the first folder. */
+	showExport: (id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_export", { id }, options),
+	/**  The user has seen that this one is done. */
+	dismissExport: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_export", { id }, options),
+	/**  Connects or disconnects headphones or a speaker. */
+	linkDevice: (id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("link_device", { id, on }, options),
+	/**  Reads the counters and the driver; `apps` lists the busiest apps too. */
+	readGpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GpuReading_Serialize>("read_gpu", { apps }, options),
+	readDisks: (options?: InvokeOptions) => __TAURI_INVOKE<DiskView[]>("read_disks", undefined, options),
+	/**  Starts a slow count of the folders when the last one is hours old. */
+	readContents: (options?: InvokeOptions) => __TAURI_INVOKE<ContentsView_Serialize | null>("read_contents", undefined, options),
+	readCapacity: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityReading_Serialize>("read_capacity", undefined, options),
+	/**  The playback devices; `apps` asks for the volume mixer too. */
+	readSounds: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SoundsView_Serialize | null>("read_sounds", { apps }, options),
+	/**  An app's part of the volume, 0 to 100, by its slider in Volume. */
+	setAppVolume: (id: number, percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_app_volume", { id, percent }, options),
+	/**  Moves the track that plays; false when the app doesn't take it. */
+	seekMedia: (ms: number | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("seek_media", { ms }, options),
+	readSleepTimer: (options?: InvokeOptions) => __TAURI_INVOKE<SleepView_Serialize>("read_sleep_timer", undefined, options),
+	/**  Pauses what plays after `minutes`, or at the end of the track. */
+	startSleepTimer: (minutes: number | null, fade: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_sleep_timer", { minutes, fade }, options),
+	stopSleepTimer: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_sleep_timer", undefined, options),
+	/**  Turns the volume down over the timer's last minute, or not. */
+	fadeSleepTimer: (fade: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("fade_sleep_timer", { fade }, options),
+	/**  The last tracks played, for Recently played. */
+	readPlayed: (options?: InvokeOptions) => __TAURI_INVOKE<PlayedView_Serialize>("read_played", undefined, options),
+	/**
+	 *  This window can see a Waveform: it hears `WaveChanged` for the next few
+	 *  seconds.
+	 */
+	watchWave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_wave", undefined, options),
+	/**
+	 *  This window can see a Mic level: it hears `MixChanged` for the next few
+	 *  seconds. Or, with `on` false, it can't any more.
+	 */
+	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
+	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
+	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
+	/**  When Do not disturb began and ends; none when it has no end. */
+	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
+	/**
+	 *  Do not disturb until `to`, ms since 1970; `until` is what the clock shows
+	 *  then, for an end that goes by the clock (`kaleo_core::wall`).
+	 */
+	setQuietUntil: (to: number | null, until: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to, until }, options),
+	/**  The games on this PC and when they were played. */
+	readGames: (options?: InvokeOptions) => __TAURI_INVOKE<GamesView_Serialize>("read_games", undefined, options),
+	/**  The picture of a game `read_games` or `read_downloads` told about. */
+	readGameArt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<GameArtView | null>("read_game_art", { id }, options),
+	/**  Starts a game `read_games` told about, or brings it to the front. */
+	startGame: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_game", { id }, options),
+	/**  Opens a store's own app, on its downloads where it has a link for that. */
+	openGameStore: (store: GameStore, downloads: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_game_store", { store, downloads }, options),
+	/**  The games and updates on their way, what runs first. */
+	readDownloads: (options?: InvokeOptions) => __TAURI_INVOKE<DownloadView_Serialize[]>("read_downloads", undefined, options),
+	/**
+	 *  One of the lists; `count` asks for the size of the whole folder too, and
+	 *  `midnight` is the start of today where the user is.
+	 */
+	readFiles: (list: FileList, count: boolean, midnight: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FilesView_Serialize>("read_files", { list, count, midnight }, options),
+	/**  The picture of a screenshot `read_files` told about. */
+	readShot: (id: string, side: number, options?: InvokeOptions) => __TAURI_INVOKE<ShotView | null>("read_shot", { id, side }, options),
+	/**  Opens a file `read_files` told about in its own app. */
+	openFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_file", { id }, options),
+	/**  Shows a file `read_files` told about in File Explorer. */
+	showFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_file", { id }, options),
+	/**  Puts a file `read_files` told about on the clipboard. */
+	copyFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("copy_file", { id }, options),
+	/**  Opens the folder of a list. */
+	openFilesFolder: (list: FileList, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_files_folder", { list }, options),
+	/**  Windows' own dialog, for files to pin. */
+	pickPins: (options?: InvokeOptions) => __TAURI_INVOKE<void>("pick_pins", undefined, options),
+	/**  Takes a file off the pinned ones. The file itself stays. */
+	unpinFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("unpin_file", { id }, options),
+	/**  Pins the files that were dropped on the widgets last. */
+	pinDropped: (options?: InvokeOptions) => __TAURI_INVOKE<void>("pin_dropped", undefined, options),
+	/**  The apps on this PC, for Quick launcher. */
+	readApps: (options?: InvokeOptions) => __TAURI_INVOKE<ListedAppView[]>("read_apps", undefined, options),
+	/**  The icon of an app `read_apps`, `read_usage` or `find_quick` told about. */
+	readAppIcon: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_app_icon", { id }, options),
+	/**  Brings such an app to the front, or starts it. */
+	launchApp: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("launch_app", { id }, options),
+	/**  The times apps were in front; kept only while a widget needs them. */
+	readUsage: (options?: InvokeOptions) => __TAURI_INVOKE<UsageView>("read_usage", undefined, options),
+	/**  Apps and pages of Windows Settings. */
+	findQuick: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_quick", { query }, options),
+	/**  The user's own files, by their name. */
+	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFilesView_Serialize>("find_files", { query }, options),
+	/**  Opens what a search found. */
+	openFound: (id: string, kind: FoundKind, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_found", { id, kind }, options),
+	/**  Opens the browser with the words. */
+	searchWeb: (query: string, engine: WebSearch, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_web", { query, engine }, options),
+	/**  Runs one of the built-in commands; false when Windows didn't take it. */
+	runOneShot: (act: OneShot, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("run_one_shot", { act }, options),
+	/**  Whether the microphone is off for every app; none without one. */
+	readMic: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("read_mic", undefined, options),
+	/**  Turns the microphone off for every app, or on again. */
+	muteMic: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mute_mic", { muted }, options),
+	/**  Whether Windows' apps are dark; none with a contrast theme on. */
+	readTheme: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("read_theme", undefined, options),
+	/**
+	 *  Makes Windows dark or light, as its own switch does. It stays when the
+	 *  app ends. Whether Windows took it.
+	 */
+	setTheme: (dark: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_theme", { dark }, options),
+	/**  The state of the repositories these folders are in; git isn't run. */
+	readRepos: (folders: string[], options?: InvokeOptions) => __TAURI_INVOKE<(RepoView_Serialize | null)[]>("read_repos", { folders }, options),
+	/**  Lets the user pick a folder in Windows' own dialog. */
+	pickRepo: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_repo", undefined, options),
+	/**  The programs that wait for connections. */
+	readPorts: (options?: InvokeOptions) => __TAURI_INVOKE<PortView_Serialize[]>("read_ports", undefined, options),
+	/**  Opens the page of a port on this PC in the browser. */
+	openPort: (port: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_port", { port }, options),
+	/**  What Claude Code used on this PC, from the logs it keeps itself. */
+	readClaude: (options?: InvokeOptions) => __TAURI_INVOKE<ClaudeView_Serialize>("read_claude", undefined, options),
+	/**
+	 *  What was copied while a Clipboard history widget is out, with all the
+	 *  words of `search` in it.
+	 */
+	readClips: (search: string, options?: InvokeOptions) => __TAURI_INVOKE<ClipsView>("read_clips", { search }, options),
+	/**  Puts one back on the clipboard, whole. Whether Windows took it. */
+	copyClip: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("copy_clip", { id }, options),
+	/**  A pinned one stays when newer ones push the others out. */
+	pinClip: (id: number, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pin_clip", { id, pinned }, options),
+	/**
+	 *  Whether the clipboard history is paused, and nothing of what it holds:
+	 *  the widget library says what a waiting widget goes on doing.
+	 */
+	clipsPaused: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("clips_paused", undefined, options),
+	/**  Keeps nothing that is copied, until it is resumed. */
+	pauseClips: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pause_clips", { paused }, options),
+	/**  Forgets all of them, the pinned ones too. */
+	clearClips: (options?: InvokeOptions) => __TAURI_INVOKE<void>("clear_clips", undefined, options),
+	/**
+	 *  A right-click on a widget's tile in the dock (or the menu key on it):
+	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
+	 */
+	openDockWidgetMenu: (id: number, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_widget_menu", { id, anchor, keyboard }, options),
+	/**  The widget's Open: the Recycle Bin in Explorer. */
+	openRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_recycle_bin", undefined, options),
+	/**  The widget's Empty bin, once the person has said yes in the widget. */
+	emptyRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("empty_recycle_bin", undefined, options),
+	/**
+	 *  Keeps the PC awake for `minutes` (60 or 120) or, with `None`, until
+	 *  stopped. Starting again starts the time again.
+	 */
+	startKeepAwake: (minutes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_keep_awake", { minutes }, options),
+	/**  Lets the PC sleep as usual again. */
+	stopKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_keep_awake", undefined, options),
+	/**  Keep awake's options (Figma 101:825), saved in settings.json. */
+	setKeepAwakeOptions: (switches: KeepAwakeSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_keep_awake_options", { switches }, options),
+	/**  Smart moments as they are set, for the Settings page when it loads. */
+	momentsSwitches: (options?: InvokeOptions) => __TAURI_INVOKE<MomentsView>("moments_switches", undefined, options),
+	/**
+	 *  A switch or the hours changed on the Smart moments page: kept, then
+	 *  applied.
+	 */
+	setMomentsSwitches: (switches: MomentSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_moments_switches", { switches }, options),
+	/**
+	 *  Whether the Island shows the next event of the user's calendar: the
+	 *  switch in Settings, on unless they turned it off.
+	 */
+	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
+	/**
+	 *  When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+	 *  (KD-262). The page asks when Do Not Disturb goes on and hears
+	 *  [`IslandQuietUntil`] when the end changes.
+	 */
+	islandQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("island_quiet_until", undefined, options),
+	/**
+	 *  The Island's page takes the timer a Scene asked for, if one waits:
+	 *  once. It asks when it is told ([`IslandStartTimer`]) and when it
+	 *  loads, so an ask made before the page was there is not lost, and none
+	 *  starts a timer twice.
+	 */
+	islandTakeTimer: (options?: InvokeOptions) => __TAURI_INVOKE<IslandStartTimer_Serialize | null>("island_take_timer", undefined, options),
+	/**
+	 *  "Next event on the Island" was switched: kept, the Island and the
+	 *  Settings page hear it, and the calendar is no longer read for the
+	 *  Island while it is off.
+	 */
+	setIslandNextEvent: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_island_next_event", { on }, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -235,28 +1103,371 @@ export const commands = {
 	 *  keyboard until the icon is dropped.
 	 */
 	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
+	/**
+	 *  What the panel shows; `null` while it is closed. Main thread, where the
+	 *  widgets live, as all of these.
+	 */
+	editView: (options?: InvokeOptions) => __TAURI_INVOKE<EditView_Serialize | null>("edit_view", undefined, options),
+	/**
+	 *  A tile of the panel goes into the dock (`on`) or out of it. `to`: at
+	 *  that place among the dock's apps, or among its widgets; without one an
+	 *  app goes behind the last pinned one and a widget behind the last widget.
+	 */
+	editPut: (tile: EditTile, on: boolean, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_put", { tile, on, to }, options),
+	/**  The minus on an app or a widget in the dock. */
+	editTakeOut: (item: EditItem, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_take_out", { item }, options),
+	/**
+	 *  A drag of a widget's tile in the dock ended: it goes to place `to` among
+	 *  the tiles, or nothing moves.
+	 */
+	editMoveWidget: (id: number, to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_move_widget", { id, to }, options),
+	/**  Undo: the last change to this dock since the panel opened is taken back. */
+	editUndo: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_undo", undefined, options),
+	/**
+	 *  A tile is dragged out of the panel, the pointer at `x`, `y` physical
+	 *  pixels in its window.
+	 */
+	editDrag: (tile: EditTile, x: number, y: number, step: EditDragStep, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_drag", { tile, x, y, step }, options),
+	/**  The keyboard goes on from the panel to the dock, or back. */
+	editKeys: (toDock: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_keys", { toDock }, options),
+	/**  Esc in the dock while it is edited: the panel closes. */
+	editClose: (options?: InvokeOptions) => __TAURI_INVOKE<void>("edit_close", undefined, options),
+	/**
+	 *  The settings as they are saved; then the page follows
+	 *  [`SettingsChanged`]. `None` if the file can't be read now.
+	 */
+	readSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView | null>("read_settings", undefined, options),
+	/**  Applies and saves one setting. */
+	changeSetting: (change: SettingChange, options?: InvokeOptions) => __TAURI_INVOKE<void>("change_setting", { change }, options),
+	/**  The page drew its first frame: the window shows. */
+	settingsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_drawn", undefined, options),
+	/**  The title bar was pressed (`start`), or the pointer moved with it. */
+	dragSettings: (start: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_settings", { start }, options),
+	/**  A press on the window while another one has the keyboard. */
+	settingsPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_pressed", undefined, options),
+	/**
+	 *  The minus button: the window goes, its page stays, and Settings in the
+	 *  dock's menu brings it back as it was.
+	 */
+	minimiseSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("minimise_settings", undefined, options),
+	closeSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_settings", undefined, options),
+	/**  "Copy diagnostics", as in the dock's menu. */
+	copyDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_diagnostics", undefined, options),
+	/**  "Quit Kaleo Dock", as in the dock's menu: the taskbar comes back. */
+	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
+	/**
+	 *  "Send feedback": an email to support in the user's own mail app, with
+	 *  this version and Windows' filled in. Nothing is sent from here. Returns
+	 *  whether a mail app answered; if none did, Settings shows the address.
+	 */
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("write_feedback", undefined, options),
+	/**
+	 *  Copy, under "Write an email" when no mail app answered: puts support's
+	 *  address on the clipboard. The page can't choose the text.
+	 */
+	copySupportAddress: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_support_address", undefined, options),
+	/**  "Enter key": the license window, where a key is typed. */
+	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
+	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */
+	readScenes: (options?: InvokeOptions) => __TAURI_INVOKE<ScenesView_Serialize>("read_scenes", undefined, options),
+	/**  Switches to a Scene, or back to the Desktop for `null`. */
+	switchScene: (scene: SceneName | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("switch_scene", { scene }, options),
+	/**  Whether a Scene turns Do Not Disturb on. */
+	setSceneQuiet: (scene: SceneName, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_quiet", { scene, on }, options),
+	/**  Alt+1 to Alt+7 and Alt+0, on or off. */
+	setSceneKeys: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_keys", { on }, options),
+	/**  When a Scene turns on by itself; `null` for never. */
+	setSceneWhen: (scene: SceneName, when: SceneWhen | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_when", { scene, when }, options),
+	/**  Whether Game turns on by itself with a full-screen game. */
+	setSceneGames: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_games", { on }, options),
+	/**
+	 *  The apps a Scene can turn on with: those in the dock now, by name. One
+	 *  that a Scene has already goes by the key it has there, whatever its pin
+	 *  here says.
+	 */
+	readSceneApps: (options?: InvokeOptions) => __TAURI_INVOKE<SceneApp[]>("read_scene_apps", undefined, options),
+	/**  The Settings window at its Scenes page, for the Island's Scene tile. */
+	openScenes: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_scenes", undefined, options),
+	/**  Runs on the main thread, where the widgets' state lives. */
+	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView_Serialize | null>("read_library", undefined, options),
+	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
+	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
+	/**
+	 *  Removes a widget that waits for space, and stops what it does. Only one
+	 *  that waits: the others are removed where they are seen.
+	 */
+	removeWaiting: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_waiting", { id }, options),
+	/**  Where updates stand; then the page follows [`UpdateChanged`]. */
+	readUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateView_Serialize>("read_update", undefined, options),
+	/**  "Check now". */
+	checkUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_update", undefined, options),
+	/**  "Restart to update". */
+	restartToUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_to_update", undefined, options),
+	/**
+	 *  The wallpapers as they are now; then the page follows
+	 *  [`WallpapersChanged`].
+	 */
+	readWallpapers: (options?: InvokeOptions) => __TAURI_INVOKE<WallpapersView_Serialize | null>("read_wallpapers", undefined, options),
+	changeWallpapers: (change: WallpaperChange, options?: InvokeOptions) => __TAURI_INVOKE<void>("change_wallpapers", { change }, options),
+	/**  Lets the user choose a folder in Windows' own dialog, for one Scene. */
+	chooseWallpaperFolder: (scene: WallpaperScene, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_wallpaper_folder", { scene }, options),
+	/**
+	 *  A small picture of one of the library's, or of the one that is up in the
+	 *  user's folder, as a `data:` URL.
+	 */
+	wallpaperPicture: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("wallpaper_picture", { id }, options),
 };
 
 /** Events */
 export const events = {
+	agendaChanged: makeEvent<AgendaChanged_Serialize, AgendaChanged_Deserialize>("agenda-changed"),
+	alarmAnswered: makeEvent<AlarmAnswered_Serialize, AlarmAnswered_Deserialize>("alarm-answered"),
+	alarmsMissed: makeEvent<AlarmsMissed, AlarmsMissed>("alarms-missed"),
+	alarmsRinging: makeEvent<AlarmsRinging, AlarmsRinging>("alarms-ringing"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
+	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
+	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
+	dockPatchesChanged: makeEvent<DockPatchesChanged, DockPatchesChanged>("dock-patches-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
+	editChanged: makeEvent<EditChanged, EditChanged>("edit-changed"),
+	editDragged: makeEvent<EditDragged_Serialize, EditDragged_Deserialize>("edit-dragged"),
+	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
+	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	gamesChanged: makeEvent<GamesChanged, GamesChanged>("games-changed"),
+	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
+	glassChanged: makeEvent<GlassChanged, GlassChanged>("glass-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandLook: makeEvent<IslandLook_Serialize, IslandLook_Deserialize>("island-look"),
+	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
+	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
+	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
+	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
+	islandTurn: makeEvent<IslandTurn, IslandTurn>("island-turn"),
+	islandWay: makeEvent<IslandWay_Serialize, IslandWay_Deserialize>("island-way"),
+	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
+	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
+	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
+	keysToWidget: makeEvent<KeysToWidget, KeysToWidget>("keys-to-widget"),
+	languageChanged: makeEvent<LanguageChanged_Serialize, LanguageChanged_Deserialize>("language-changed"),
+	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
+	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
+	notificationBell: makeEvent<NotificationBell, NotificationBell>("notification-bell"),
+	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
+	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
+	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
+	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
+	privacyChanged: makeEvent<PrivacyChanged, PrivacyChanged>("privacy-changed"),
+	referenceChanged: makeEvent<ReferenceChanged, ReferenceChanged>("reference-changed"),
+	rulerChanged: makeEvent<RulerChanged, RulerChanged>("ruler-changed"),
+	scenesChanged: makeEvent<ScenesChanged_Serialize, ScenesChanged_Deserialize>("scenes-changed"),
+	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
+	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
+	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
+	shelfChanged: makeEvent<ShelfChanged, ShelfChanged>("shelf-changed"),
+	shelfDropped: makeEvent<ShelfDropped, ShelfDropped>("shelf-dropped"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
+	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
+	timeSet: makeEvent<TimeSet, TimeSet>("time-set"),
+	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
+	toastLook: makeEvent<ToastLook_Serialize, ToastLook_Deserialize>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
+	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
+	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
+	wallpapersChanged: makeEvent<WallpapersChanged_Serialize, WallpapersChanged_Deserialize>("wallpapers-changed"),
+	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
+	widgetsChanged: makeEvent<WidgetsChanged_Serialize, WidgetsChanged_Deserialize>("widgets-changed"),
+	widgetsUnsaved: makeEvent<WidgetsUnsaved, WidgetsUnsaved>("widgets-unsaved"),
 };
 
 /* Types */
+/**  How an activation went (Figma 640:46671's states). */
+export type ActivateOutcome = "done" | "wrongKey" | 
+/**  The key was turned off. */
+"revoked" | 
+/**  The same, and the site says that it was a refund. */
+"refunded" | "deviceLimit" | "offline" | 
+/**
+ *  The site was reached and couldn't say: too many tries, or its own
+ *  trouble.
+ */
+"busy" | 
+/**
+ *  The site doesn't know the key, which is the one saved here: a fault
+ *  on the site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
+/**  Activated and kept, but this PC's clock is wrong. */
+"clockWrong" | 
+/**  Activated, but not saved yet. It is saved again by itself. */
+"notSaved";
+
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged = AgendaChanged_Serialize | AgendaChanged_Deserialize;
+
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged_Deserialize = AgendaView_Deserialize;
+
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged_Serialize = AgendaView_Serialize;
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent = AgendaEvent_Serialize | AgendaEvent_Deserialize;
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent_Deserialize = {
+	title: string,
+	/**  ms since 1970. */
+	startMs: number | null,
+	endMs: number | null,
+	allDay: boolean,
+	location?: string | null,
+	notes?: string | null,
+	/**  The page that joins its video call. */
+	link?: string | null,
+	/**  Who else was asked. */
+	guests?: AgendaGuest[],
+};
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent_Serialize = {
+	title: string,
+	/**  ms since 1970. */
+	startMs: number | null,
+	endMs: number | null,
+	allDay: boolean,
+	location: string | null,
+	notes: string | null,
+	/**  The page that joins its video call. */
+	link: string | null,
+	/**  Who else was asked. */
+	guests: AgendaGuest[],
+};
+
+export type AgendaGuest = {
+	name: string,
+	reply: AgendaReply,
+};
+
+/**  Whether someone said they would come. */
+export type AgendaReply = "yes" | "maybe" | "no" | 
+/**  Not yet. */
+"none";
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView_Deserialize = {
+	connected: boolean,
+	/**  Why there may be a link although none is connected. */
+	linkLeft?: LinkLeft | null,
+	name?: string | null,
+	/**  When it was last read, ms since 1970; 0 before the first read. */
+	updatedMs: number | null,
+	/**  The last read failed; the events are the ones read before. */
+	failed: boolean,
+	/**  How that read went. */
+	health?: OnlineHealth | null,
+	/**  When it is read next, ms since 1970. */
+	nextMs?: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong?: boolean | null,
+	events: AgendaEvent_Deserialize[],
+};
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView_Serialize = {
+	connected: boolean,
+	/**  Why there may be a link although none is connected. */
+	linkLeft: LinkLeft | null,
+	name: string | null,
+	/**  When it was last read, ms since 1970; 0 before the first read. */
+	updatedMs: number | null,
+	/**  The last read failed; the events are the ones read before. */
+	failed: boolean,
+	/**  How that read went. */
+	health: OnlineHealth | null,
+	/**  When it is read next, ms since 1970. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean | null,
+	events: AgendaEvent_Serialize[],
+};
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer = AlarmAnswer_Serialize | AlarmAnswer_Deserialize;
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Deserialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring?: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again?: number | null,
+};
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Serialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again: number | null,
+};
+
+export type AlarmAnswered = AlarmAnswered_Serialize | AlarmAnswered_Deserialize;
+
+export type AlarmAnswered_Deserialize = AlarmAnswer_Deserialize;
+
+export type AlarmAnswered_Serialize = AlarmAnswer_Serialize;
+
+/**
+ *  An alarm was missed (it rang out unanswered, or was due while the PC
+ *  slept or was off), or the missed ones were dismissed: all that are
+ *  missed now, the oldest at the front. They never sound.
+ */
+export type AlarmsMissed = RingingAlarm[];
+
+/**
+ *  An alarm began to ring, was stopped or snoozed, or rang its minute: all
+ *  that ring now, the first to ring at the front.
+ */
+export type AlarmsRinging = RingingAlarm[];
+
 /**
  *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
  *  as it is when the click lands and does what the taskbar would.
@@ -303,6 +1514,12 @@ export type AppIconsAdded = AppIcon[];
 /**  The dock's apps changed: the whole list, in dock order. */
 export type AppsChanged = DockAppInfo[];
 
+/**  A point on the Battery widget's chart. */
+export type BatteryPoint = {
+	minutesAgo: number,
+	percent: number,
+};
+
 /**  The battery tile (Figma "Dock tile/Battery" 424:22780). */
 export type BatteryView = {
 	/**  0 to 100. */
@@ -313,13 +1530,249 @@ export type BatteryView = {
 	plugged: boolean,
 };
 
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView = BatteryWidgetView_Serialize | BatteryWidgetView_Deserialize;
+
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView_Deserialize = {
+	/**  0 to 100. */
+	percent: number,
+	charging: boolean,
+	plugged: boolean,
+	/**  On battery: Windows' estimate, when it has one. */
+	minutesLeft?: number | null,
+	/**  Charging: at the rate it charges now. */
+	minutesToFull?: number | null,
+	mode?: PowerModeView | null,
+	saver: boolean,
+	/**  On battery, when the dock saw the charger come out. */
+	unpluggedMinutesAgo?: number | null,
+	/**  The last 24 hours as the dock saw them, oldest first, ending now. */
+	history: BatteryPoint[],
+	/**  Full charge against the design capacity, 0 to 100. */
+	health?: number | null,
+	cycles?: number | null,
+};
+
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView_Serialize = {
+	/**  0 to 100. */
+	percent: number,
+	charging: boolean,
+	plugged: boolean,
+	/**  On battery: Windows' estimate, when it has one. */
+	minutesLeft: number | null,
+	/**  Charging: at the rate it charges now. */
+	minutesToFull: number | null,
+	mode: PowerModeView | null,
+	saver: boolean,
+	/**  On battery, when the dock saw the charger come out. */
+	unpluggedMinutesAgo: number | null,
+	/**  The last 24 hours as the dock saw them, oldest first, ending now. */
+	history: BatteryPoint[],
+	/**  Full charge against the design capacity, 0 to 100. */
+	health: number | null,
+	cycles: number | null,
+};
+
+/**
+ *  The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ *  new, so many of Kaleo's own since the list was last open, or Do Not
+ *  Disturb on.
+ */
+export type BellState = "none" | { unread: number } | "doNotDisturb";
+
+/**  One item in the Recycle Bin. */
+export type BinFileView = {
+	/**  As Explorer shows it. */
+	name: string,
+	bytes: number | null,
+	/**  When it was deleted, ms since 1970; 0 when Windows didn't say. */
+	deletedMs: number | null,
+	kind: BinKind,
+};
+
+/**  What kind of thing a deleted item is, for its icon. */
+export type BinKind = "file" | "folder" | "image" | "video";
+
+/**  How the user's regional format counts the calendar. */
+export type CalendarView = {
+	/**  The regional format, for `Intl` ("en-GB-u-ca-gregory"). */
+	locale: string,
+	/**  0 is Monday, 6 is Sunday. */
+	firstDay: number,
+	/**
+	 *  Week 1 holds 1 January (0), is the first full week (1) or the first
+	 *  with four days (2).
+	 */
+	firstWeek: number,
+	/**  The regional format writes the time with AM and PM. */
+	hour12: boolean,
+};
+
+/**  None for a PC without a battery. */
+export type CapacityReading = CapacityReading_Serialize | CapacityReading_Deserialize;
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Deserialize = {
+	battery?: CapacityView_Deserialize | null,
+};
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Serialize = {
+	battery: CapacityView_Serialize | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView = CapacityView_Serialize | CapacityView_Deserialize;
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Deserialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles?: number | null,
+	sizes?: SizesView | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Serialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles: number | null,
+	sizes: SizesView | null,
+};
+
+/**  A city from the built-in list. */
+export type CityView = {
+	name: string,
+	country: string,
+	latitude: number | null,
+	longitude: number | null,
+};
+
+/**  The five hours going on. */
+export type ClaudeBlockView = {
+	from: number | null,
+	to: number | null,
+	tokens: number | null,
+	cached: number | null,
+};
+
+/**  The tokens of a quarter of an hour. */
+export type ClaudeQuarterView = {
+	/**  ms since 1970. */
+	at: number | null,
+	tokens: number | null,
+	cached: number | null,
+};
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView = ClaudeView_Serialize | ClaudeView_Deserialize;
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView_Deserialize = {
+	found: boolean,
+	quarters: ClaudeQuarterView[],
+	block?: ClaudeBlockView | null,
+};
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView_Serialize = {
+	found: boolean,
+	quarters: ClaudeQuarterView[],
+	block: ClaudeBlockView | null,
+};
+
+/**  Something the user copied: the start of its text, to show. */
+export type ClipView = {
+	id: number,
+	text: string,
+	/**  There is more than the text here. */
+	cut: boolean,
+	/**  ms since 1970. */
+	at: number | null,
+	pinned: boolean,
+};
+
+/**
+ *  Something was copied, pinned, paused or cleared: `read_clips` again. It
+ *  says nothing of what.
+ */
+export type ClipsChanged = null;
+
+/**  Clipboard history, the last one first. It is only ever in memory. */
+export type ClipsView = {
+	paused: boolean,
+	/**  How many there are, found or not. */
+	kept: number,
+	/**  No more can be pinned. */
+	full: boolean,
+	clips: ClipView[],
+};
+
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
 export type ClockView = {
-	/**  The user's regional format, for `Intl` ("en-GB"). */
+	/**  The user's regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
 	seconds: boolean,
+};
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView = ContainerView_Serialize | ContainerView_Deserialize;
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView_Deserialize = {
+	id: string,
+	name: string,
+	image: string,
+	/**  Docker Compose's project, and what it calls this one in it. */
+	project?: string | null,
+	service?: string | null,
+	running: boolean,
+	/**  The ports of this PC that lead to it. */
+	ports: number[],
+	/**  0 to 100 of all the PC's processors; none until it was read twice. */
+	cpu?: number | null,
+	/**  In bytes. */
+	memory?: number | null,
+};
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView_Serialize = {
+	id: string,
+	name: string,
+	image: string,
+	/**  Docker Compose's project, and what it calls this one in it. */
+	project: string | null,
+	service: string | null,
+	running: boolean,
+	/**  The ports of this PC that lead to it. */
+	ports: number[],
+	/**  0 to 100 of all the PC's processors; none until it was read twice. */
+	cpu: number | null,
+	/**  In bytes. */
+	memory: number | null,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView = ContentsView_Serialize | ContentsView_Deserialize;
+
+/**  What is on Windows' drive. */
+export type ContentsView_Deserialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb?: number | null,
+	/**  None until the folders have been counted once. */
+	counted?: CountedView | null,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView_Serialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb: number | null,
+	/**  None until the folders have been counted once. */
+	counted: CountedView | null,
 };
 
 /**
@@ -363,6 +1816,8 @@ export type ControlView_Deserialize = {
 	/**  The default microphone's mute; `null` with no microphone. */
 	micMuted?: boolean | null,
 	outputs: OutputView[],
+	/**  Kaleo's own warm tint is on. */
+	warmScreen?: boolean,
 };
 
 /**
@@ -382,6 +1837,221 @@ export type ControlView_Serialize = {
 	/**  The default microphone's mute; `null` with no microphone. */
 	micMuted: boolean | null,
 	outputs: OutputView[],
+	/**  Kaleo's own warm tint is on. */
+	warmScreen: boolean,
+};
+
+export type CountedView = {
+	appsMb: number,
+	mediaMb: number,
+};
+
+/**  The app using the most processor time. */
+export type CpuApp = {
+	name: string,
+	/**  Its share of the whole PC's processor time, 0 to 100. */
+	percent: number,
+};
+
+/**  The busiest core. */
+export type CpuPeak = {
+	percent: number,
+	/**  Counted from 1, as the bars are labelled. */
+	core: number,
+};
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView = CpuView_Serialize | CpuView_Deserialize;
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView_Deserialize = {
+	percent: number,
+	/**  One bar per core, or per run of cores on a PC with many. */
+	cores: number[],
+	/**  How many cores each bar stands for. */
+	coresPerBar: number,
+	/**  Logical processors. */
+	coreCount: number,
+	peak?: CpuPeak | null,
+	/**  The speed now, MHz, when Windows says. */
+	mhz?: number | null,
+	/**  The GPU's load, when the PC reports it. */
+	gpu?: number | null,
+	/**  The busiest app, when asked for and known (from the second reading). */
+	top?: CpuApp | null,
+	memoryInUseMb: number,
+	memoryInstalledMb: number,
+	memoryPercent: number,
+	/**  The last minute's loads, oldest first, one every reading. */
+	history: number[],
+};
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView_Serialize = {
+	percent: number,
+	/**  One bar per core, or per run of cores on a PC with many. */
+	cores: number[],
+	/**  How many cores each bar stands for. */
+	coresPerBar: number,
+	/**  Logical processors. */
+	coreCount: number,
+	peak: CpuPeak | null,
+	/**  The speed now, MHz, when Windows says. */
+	mhz: number | null,
+	/**  The GPU's load, when the PC reports it. */
+	gpu: number | null,
+	/**  The busiest app, when asked for and known (from the second reading). */
+	top: CpuApp | null,
+	memoryInUseMb: number,
+	memoryInstalledMb: number,
+	memoryPercent: number,
+	/**  The last minute's loads, oldest first, one every reading. */
+	history: number[],
+};
+
+export type CurrencyRate = {
+	/**  "USD". */
+	code: string,
+	/**  How many of it a euro buys, for each of `days`. */
+	perEuro: (number | null)[],
+};
+
+/**  The rates of the last 31 days. */
+export type CurrencyRates = {
+	/**  "2026-12-21", oldest first: the ECB's working days. */
+	days: string[],
+	/**  Every currency but the euro. */
+	currencies: CurrencyRate[],
+};
+
+export type CurrencyReading = CurrencyReading_Serialize | CurrencyReading_Deserialize;
+
+export type CurrencyReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: CurrencyRates | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type CurrencyReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: CurrencyRates | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite = DeploySite_Serialize | DeploySite_Deserialize;
+
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite_Deserialize = {
+	id: string,
+	name: string,
+	/**  The Vercel team it belongs to. */
+	team?: string | null,
+};
+
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite_Serialize = {
+	id: string,
+	name: string,
+	/**  The Vercel team it belongs to. */
+	team: string | null,
+};
+
+export type DeploySitesReading = DeploySitesReading_Serialize | DeploySitesReading_Deserialize;
+
+export type DeploySitesReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: DeploySite_Deserialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type DeploySitesReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: DeploySite_Serialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  How far a deploy is. */
+export type DeployStage = "waiting" | "building" | "deploying" | "ready" | "failed" | "stopped";
+
+export type DeviceKind = "headphones" | "speaker" | "keyboard" | "mouse" | "controller" | "phone" | "computer" | "other";
+
+/**  A paired Bluetooth device. */
+export type DeviceView = DeviceView_Serialize | DeviceView_Deserialize;
+
+/**  A paired Bluetooth device. */
+export type DeviceView_Deserialize = {
+	id: number,
+	name: string,
+	kind: DeviceKind,
+	connected: boolean,
+	/**  0 to 100, as it last told Windows. */
+	battery?: number | null,
+	/**  Left at the rate it goes down, once that is known. */
+	minutes?: number | null,
+	/**  When it last connected, in milliseconds since 1970. */
+	last?: number | null,
+};
+
+/**  A paired Bluetooth device. */
+export type DeviceView_Serialize = {
+	id: number,
+	name: string,
+	kind: DeviceKind,
+	connected: boolean,
+	/**  0 to 100, as it last told Windows. */
+	battery: number | null,
+	/**  Left at the rate it goes down, once that is known. */
+	minutes: number | null,
+	/**  When it last connected, in milliseconds since 1970. */
+	last: number | null,
+};
+
+export type DevicesView = DevicesView_Serialize | DevicesView_Deserialize;
+
+export type DevicesView_Deserialize = {
+	devices: DeviceView_Deserialize[],
+	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
+	pads: (number | null)[],
+};
+
+export type DevicesView_Serialize = {
+	devices: DeviceView_Serialize[],
+	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
+	pads: (number | null)[],
+};
+
+/**  A drive in the PC, Windows' own first. */
+export type DiskView = {
+	/**  "C:" */
+	letter: string,
+	name: string,
+	freeMb: number,
+	sizeMb: number,
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -403,8 +2073,55 @@ export type DockAppInfo = {
 	windows: DockWindowInfo[],
 };
 
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver = DockDragOver_Serialize | DockDragOver_Deserialize;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Deserialize = DragPlace | null;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Serialize = DragPlace | null;
+
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
+
+/**  What stands right behind each of them. */
+export type DockPatches = {
+	/**  [`DockTexts::nth`]. */
+	nth: number,
+	/**
+	 *  The dock's tone their colours are for. The page is told its tone in a
+	 *  message of its own ([`GlassView::dock_tone`]) and draws them only in
+	 *  this one: of the other tone they would hide the texts (KD-478).
+	 */
+	tone?: ToneName,
+	/**
+	 *  Counts up with each change. The answer to the page's own report and
+	 *  the event of a change go different ways, and the older one can come
+	 *  last: with the colours of the wallpaper there was before, it stayed
+	 *  until the next change (KD-514).
+	 */
+	turn?: number,
+	patches: (PatchView | null)[],
+};
+
+/**  Something came behind one of the dock's texts, or went. */
+export type DockPatchesChanged = DockPatches;
 
 /**
  *  Where the dock sits, how big it is and where the glass is inside the
@@ -440,6 +2157,18 @@ export type DockPlacement = {
 	 */
 	windowWidthPx: number,
 	windowHeightPx: number,
+	/**
+	 *  The dock hides itself and is away now: the UI slides the glass past
+	 *  the screen edge (or fades it), then calls `dockSlid`; it slides it
+	 *  back when this turns false and calls `dockSlid` again.
+	 */
+	hidden: boolean,
+	/**
+	 *  The slide is a change of place, not auto-hide: true from the slide
+	 *  off the old edge until the one in from the new edge has said
+	 *  `dockSlid`.
+	 */
+	changing: boolean,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -455,6 +2184,36 @@ export type DockPulse = null;
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
 
+/**  `kaleo_core::glass::PatchKind` for the page. */
+export type DockTextKind = 
+/**  Start, a picture itself. */
+"start" | 
+/**  A sign alone. */
+"sign" | 
+/**  One of the dock's own texts. */
+"own" | 
+/**  A widget's. */
+"widget";
+
+/**
+ *  Where the dock's texts are, from its page: the search button, the tiles,
+ *  the arrow before other apps' icons (KD-479).
+ */
+export type DockTexts = {
+	/**  Counts the times the page said so: an answer is for one of them. */
+	nth: number,
+	/**  The dock is at the left or the right of the screen. */
+	side: boolean,
+	scale: number | null,
+	/**
+	 *  Left, top, right and bottom from the corner of the dock's glass, in
+	 *  physical pixels.
+	 */
+	boxes: ([number, number, number, number])[],
+	/**  What each of them is. */
+	kinds: DockTextKind[],
+};
+
 /**  One window of an app in the dock. */
 export type DockWindowInfo = {
 	/**  The window's handle, as text (it can be larger than a JS number). */
@@ -463,11 +2222,450 @@ export type DockWindowInfo = {
 	minimized: boolean,
 };
 
+/**  A game or an update that isn't all there yet. */
+export type DownloadView = DownloadView_Serialize | DownloadView_Deserialize;
+
+/**  A game or an update that isn't all there yet. */
+export type DownloadView_Deserialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  Not installed before. */
+	fresh: boolean,
+	runs: boolean,
+	paused: boolean,
+	/**  Bytes; `wanted` is 0 when the store doesn't say. */
+	had: number | null,
+	wanted: number | null,
+	/**  Bytes a second. */
+	speed?: number | null,
+};
+
+/**  A game or an update that isn't all there yet. */
+export type DownloadView_Serialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  Not installed before. */
+	fresh: boolean,
+	runs: boolean,
+	paused: boolean,
+	/**  Bytes; `wanted` is 0 when the store doesn't say. */
+	had: number | null,
+	wanted: number | null,
+	/**  Bytes a second. */
+	speed: number | null,
+};
+
 /**
  *  Esc was pressed during a drag: the UI cancels it (and then reports it
  *  with `dragApp`, as `escape`).
  */
 export type DragEscape = null;
+
+/**
+ *  A place on a window's page, in physical pixels, and which visit of
+ *  the dragged file to the window this is: one more each time the file
+ *  comes over it from outside. The page says the visit back with its
+ *  answer, so an answer about an earlier visit is not taken for one
+ *  about this (KD-313).
+ */
+export type DragPlace = {
+	x: number | null,
+	y: number | null,
+	visit: number,
+};
+
+/**
+ *  A file is being dragged over this window: its page says where a
+ *  dropped file would be taken, with `drop_places`. Only that window is
+ *  told, once as the file comes over it.
+ */
+export type DropPlacesAsked = null;
+
+/**  An app that is in the dock or can be. */
+export type EditApp = {
+	/**  The same whether it is in the dock or not. */
+	id: string,
+	name: string,
+	/**
+	 *  The key of its icon: the dock's own, or one to ask for with
+	 *  `searchIcons`.
+	 */
+	icon: string,
+	/**  In the dock to stay. One that only runs isn't. */
+	pinned: boolean,
+};
+
+/**  What [`edit_view`] says is another now. */
+export type EditChanged = null;
+
+/**  How far a drag of a tile out of the panel is. */
+export type EditDragStep = "moved" | "dropped" | 
+/**  Esc, or Windows took the pointer: nothing changes. */
+"cancelled";
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged = EditDragged_Serialize | EditDragged_Deserialize;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Deserialize = EditOver_Deserialize | null;
+
+/**
+ *  A tile dragged out of the panel came over the dock, moved, or left it
+ *  (`null`).
+ */
+export type EditDragged_Serialize = EditOver_Serialize | null;
+
+/**  Something in the dock with a minus. */
+export type EditItem = { type: "app"; key: string } | { type: "widget"; id: number };
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver = EditOver_Serialize | EditOver_Deserialize;
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Deserialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name?: string | null,
+	icon?: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key?: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**
+ *  A tile dragged out of the panel is over the dock, at `x`, `y` physical
+ *  pixels in its window. The dock's page draws it and a place for it; once
+ *  it is `dropped` there, the page puts it in with `editPut`.
+ */
+export type EditOver_Serialize = {
+	tile: EditTile,
+	/**  An app's, said as it comes over the dock. */
+	name: string | null,
+	icon: string | null,
+	/**  The app's own key, if it stands in the dock already: it moves. */
+	key: string | null,
+	x: number,
+	y: number,
+	dropped: boolean,
+};
+
+/**  A tile of the panel. */
+export type EditTile = { type: "app"; id: string } | { type: "widget"; kind: WidgetKind };
+
+/**  What the panel shows. */
+export type EditView = EditView_Serialize | EditView_Deserialize;
+
+/**  What the panel shows. */
+export type EditView_Deserialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene?: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
+
+/**  What the panel shows. */
+export type EditView_Serialize = {
+	/**  Whose dock it is; `null` for the Desktop's. */
+	scene: SceneName | null,
+	/**
+	 *  In the order they stand in: those pinned as the panel opened, then
+	 *  the rest A to Z.
+	 */
+	apps: EditApp[],
+	/**  The Start menu's list is read: `apps` is all of them. */
+	ready: boolean,
+	/**  Every kind with a dock tile on offer. */
+	widgets: WidgetKind[],
+	/**  Those in the dock as the panel opened, in its order. */
+	first: WidgetKind[],
+	/**  Those in it now, one for each tile. */
+	docked: WidgetKind[],
+	canUndo: boolean,
+};
+
+/**  A folder that Export progress watches. */
+export type ExportFolder = {
+	id: string,
+	name: string,
+	gone: boolean,
+};
+
+/**  How far a file is that an app writes. */
+export type ExportState = "writing" | 
+/**  Not grown for ten seconds, and still open. */
+"paused" | "done";
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView = ExportView_Serialize | ExportView_Deserialize;
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView_Deserialize = {
+	id: number,
+	name: string,
+	bytes: number | null,
+	/**  Bytes a second; none until it can be told. */
+	speed?: number | null,
+	state: ExportState,
+	/**  Milliseconds since 1970; `ended` is 0 until it is done. */
+	started: number | null,
+	ended: number | null,
+	/**  Done, and the user has seen it. */
+	dismissed: boolean,
+};
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView_Serialize = {
+	id: number,
+	name: string,
+	bytes: number | null,
+	/**  Bytes a second; none until it can be told. */
+	speed: number | null,
+	state: ExportState,
+	/**  Milliseconds since 1970; `ended` is 0 until it is done. */
+	started: number | null,
+	ended: number | null,
+	/**  Done, and the user has seen it. */
+	dismissed: boolean,
+};
+
+/**  A file, or a folder that is watched, changed: `read_exports` again. */
+export type ExportsChanged = null;
+
+/**  What an address the user typed led to. */
+export type FeedFound = { result: "feed"; url: string; title: string } | 
+/**  Not an address of a web page. */
+{ result: "noAddress" } | 
+/**  The site wasn't reached, or said no. */
+{ result: "notReached" } | 
+/**  A page, without a feed. */
+{ result: "noFeed" };
+
+export type FeedHealth = {
+	url: string,
+	health: OnlineHealth,
+};
+
+/**  A page to read later. */
+export type FeedPage = FeedPage_Serialize | FeedPage_Deserialize;
+
+/**  A page to read later. */
+export type FeedPage_Deserialize = {
+	url: string,
+	/**  `None` when the page wasn't reached; empty when it has no title. */
+	title?: string | null,
+	/**  Whose page it is. */
+	site?: string | null,
+	/**  How long it takes to read; `None` when there is no article. */
+	minutes?: number | null,
+};
+
+/**  A page to read later. */
+export type FeedPage_Serialize = {
+	url: string,
+	/**  `None` when the page wasn't reached; empty when it has no title. */
+	title: string | null,
+	/**  Whose page it is. */
+	site: string | null,
+	/**  How long it takes to read; `None` when there is no article. */
+	minutes: number | null,
+};
+
+export type FeedReading = FeedReading_Serialize | FeedReading_Deserialize;
+
+export type FeedReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: FeedStories_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type FeedReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: FeedStories_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  The feeds of one widget, together. */
+export type FeedStories = FeedStories_Serialize | FeedStories_Deserialize;
+
+/**  The feeds of one widget, together. */
+export type FeedStories_Deserialize = {
+	/**  How each feed asked about is doing. */
+	feeds: FeedHealth[],
+	/**  Newest first; those without a date come last. */
+	stories: FeedStory_Deserialize[],
+};
+
+/**  The feeds of one widget, together. */
+export type FeedStories_Serialize = {
+	/**  How each feed asked about is doing. */
+	feeds: FeedHealth[],
+	/**  Newest first; those without a date come last. */
+	stories: FeedStory_Serialize[],
+};
+
+export type FeedStory = FeedStory_Serialize | FeedStory_Deserialize;
+
+export type FeedStory_Deserialize = {
+	title: string,
+	link: string,
+	/**  The feed's own name. */
+	source: string,
+	/**  Its place in `feeds`. */
+	feed: number,
+	/**  ms since 1970, when the feed says. */
+	at?: number | null,
+};
+
+export type FeedStory_Serialize = {
+	title: string,
+	link: string,
+	/**  The feed's own name. */
+	source: string,
+	/**  Its place in `feeds`. */
+	feed: number,
+	/**  ms since 1970, when the feed says. */
+	at: number | null,
+};
+
+/**  One of the lists of the user's files. */
+export type FileList = "downloads" | "screenshots" | "pinned" | "recent";
+
+/**  A download a browser is still writing. */
+export type FilePartView = FilePartView_Serialize | FilePartView_Deserialize;
+
+/**  A download a browser is still writing. */
+export type FilePartView_Deserialize = {
+	id: string,
+	name?: string | null,
+	bytes: number | null,
+	/**  Bytes a second. */
+	speed?: number | null,
+};
+
+/**  A download a browser is still writing. */
+export type FilePartView_Serialize = {
+	id: string,
+	name: string | null,
+	bytes: number | null,
+	/**  Bytes a second. */
+	speed: number | null,
+};
+
+/**  A file or folder of the user's. */
+export type FileView = FileView_Serialize | FileView_Deserialize;
+
+/**  A file or folder of the user's. */
+export type FileView_Deserialize = {
+	id: string,
+	name: string,
+	folder: boolean,
+	bytes: number | null,
+	/**  When it came, was opened or was changed, ms since 1970. */
+	at: number | null,
+	/**  The name of the folder it is in. */
+	place?: string | null,
+	/**  The app that opens it; only for a recent file. */
+	app?: string | null,
+	/**  What a pinned folder holds. */
+	items?: number | null,
+	gone: boolean,
+};
+
+/**  A file or folder of the user's. */
+export type FileView_Serialize = {
+	id: string,
+	name: string,
+	folder: boolean,
+	bytes: number | null,
+	/**  When it came, was opened or was changed, ms since 1970. */
+	at: number | null,
+	/**  The name of the folder it is in. */
+	place: string | null,
+	/**  The app that opens it; only for a recent file. */
+	app: string | null,
+	/**  What a pinned folder holds. */
+	items: number | null,
+	gone: boolean,
+};
+
+/**
+ *  Files were dropped on the widgets, at this place on their page in
+ *  physical pixels. A Pinned files widget there takes them.
+ */
+export type FilesDropped = {
+	x: number | null,
+	y: number | null,
+};
+
+export type FilesView = FilesView_Serialize | FilesView_Deserialize;
+
+export type FilesView_Deserialize = {
+	files: FileView_Deserialize[],
+	coming: FilePartView_Deserialize[],
+	today: number,
+	todayBytes: number | null,
+	/**  The folder's size, once it was counted. */
+	folderBytes?: number | null,
+	/**  The folder has more files than are counted. */
+	folderMore: boolean,
+	/**  Windows keeps no recent files, by the user's setting. */
+	off: boolean,
+};
+
+export type FilesView_Serialize = {
+	files: FileView_Serialize[],
+	coming: FilePartView_Serialize[],
+	today: number,
+	todayBytes: number | null,
+	/**  The folder's size, once it was counted. */
+	folderBytes: number | null,
+	/**  The folder has more files than are counted. */
+	folderMore: boolean,
+	/**  Windows keeps no recent files, by the user's setting. */
+	off: boolean,
+};
 
 /**  The flyout changed, or went (`None`). */
 export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
@@ -497,7 +2695,12 @@ export type FlyoutContent_Deserialize =
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
-{ kind: "ghost"; name: string; icon?: string | null };
+{ kind: "ghost"; name: string; icon?: string | null } | 
+/**
+ *  "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+ *  camera, the microphone or location, over the tray's dots.
+ */
+{ kind: "inUse"; rows: PrivacyRow[] };
 
 /**  What the flyout window shows. */
 export type FlyoutContent_Serialize = 
@@ -515,7 +2718,12 @@ export type FlyoutContent_Serialize =
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
-{ kind: "ghost"; name: string; icon: string | null };
+{ kind: "ghost"; name: string; icon: string | null } | 
+/**
+ *  "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+ *  camera, the microphone or location, over the tray's dots.
+ */
+{ kind: "inUse"; rows: PrivacyRow[] };
 
 /**
  *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -530,7 +2738,7 @@ export type FlyoutView = FlyoutView_Serialize | FlyoutView_Deserialize;
 export type FlyoutView_Deserialize = {
 	seq: number,
 	content: FlyoutContent_Deserialize,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
 };
 
 /**
@@ -540,7 +2748,7 @@ export type FlyoutView_Deserialize = {
 export type FlyoutView_Serialize = {
 	seq: number,
 	content: FlyoutContent_Serialize,
-	look: GlassLook,
+	look: GlassLook_Serialize,
 };
 
 /**
@@ -549,14 +2757,729 @@ export type FlyoutView_Serialize = {
  */
 export type FocusApps = null;
 
+/**  How often the folder's next picture comes up. */
+export type FolderEvery = "never" | "halfHour" | "hour" | "day";
+
+/**  How the user's folder is doing. */
+export type FolderState = "reading" | "gone" | { pictures: {
+	count: number,
+	/**  Left out: only in the cloud, and showing one would download it. */
+	online: number,
+} };
+
+/**  What a search found among the user's files. */
+export type FoundFilesView = FoundFilesView_Serialize | FoundFilesView_Deserialize;
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Deserialize = {
+	found: FoundView_Deserialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Serialize = {
+	found: FoundView_Serialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
+
+export type FoundKind = "app" | "file" | "folder" | 
+/**  A page of Windows Settings. */
+"setting";
+
+/**  What a search found. */
+export type FoundView = FoundView_Serialize | FoundView_Deserialize;
+
+/**  What a search found. */
+export type FoundView_Deserialize = {
+	id: string,
+	name: string,
+	/**  The folder a file is in. */
+	place?: string | null,
+	kind: FoundKind,
+};
+
+/**  What a search found. */
+export type FoundView_Serialize = {
+	id: string,
+	name: string,
+	/**  The folder a file is in. */
+	place: string | null,
+	kind: FoundKind,
+};
+
+/**  How "Release this PC" went. After all but `done` the key stays. */
+export type FreeOutcome = "done" | "offline" | "busy" | 
+/**  The site answered, but not that this PC is off the key. */
+"unconfirmed";
+
+/**  Frost's blurred wallpaper, placed for the page that asked. */
+export type FrostView = {
+	/**  A small `data:image/bmp` picture of the whole screen. */
+	url: string,
+	/**
+	 *  Where the screen's top left corner is on the page, and the screen's
+	 *  size, in CSS pixels.
+	 */
+	left: number | null,
+	top: number | null,
+	width: number | null,
+	height: number | null,
+	/**
+	 *  The average colour behind the page's window, as RGB, for a surface
+	 *  that moves within it.
+	 */
+	tint: [number, number, number],
+};
+
+/**  A game's picture, or only its icon. */
+export type GameArtView = {
+	/**  A `data:` URL. */
+	url: string,
+	icon: boolean,
+};
+
+/**  A game played from one time to another, ms since 1970. */
+export type GameSessionView = {
+	id: string,
+	name: string,
+	from: number | null,
+	to: number | null,
+};
+
+/**  Where a game comes from. */
+export type GameStore = "steam" | "epic" | "gog" | "xbox" | "other";
+
+/**  A game on this PC. */
+export type GameView = GameView_Serialize | GameView_Deserialize;
+
+/**  A game on this PC. */
+export type GameView_Deserialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  When it was last played, ms since 1970. */
+	played?: number | null,
+	installing: boolean,
+};
+
+/**  A game on this PC. */
+export type GameView_Serialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  When it was last played, ms since 1970. */
+	played: number | null,
+	installing: boolean,
+};
+
+/**  A game started or ended: Game library and Session timer read again. */
+export type GamesChanged = null;
+
+export type GamesView = GamesView_Serialize | GamesView_Deserialize;
+
+export type GamesView_Deserialize = {
+	/**  The last played first. */
+	games: GameView_Deserialize[],
+	/**  Those of the last eight days, the oldest first. */
+	sessions: GameSessionView[],
+	/**  The game that runs; its session is the last one. */
+	playing?: string | null,
+};
+
+export type GamesView_Serialize = {
+	/**  The last played first. */
+	games: GameView_Serialize[],
+	/**  Those of the last eight days, the oldest first. */
+	sessions: GameSessionView[],
+	/**  The game that runs; its session is the last one. */
+	playing: string | null,
+};
+
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged = GithubAccountChanged_Serialize | GithubAccountChanged_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged_Deserialize = GithubAccount_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged_Serialize = GithubAccount_Serialize;
+
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount_Deserialize = { state: "out"; failure?: GithubFailure | null } | 
+/**  Asking GitHub for a code. */
+{ state: "asking" } | 
+/**  The code to type on `page`, which is open in the browser. */
+{ state: "code"; code: string; page: string; untilMs: number | null } | { state: "in" } | 
+/**  GitHub ended the sign-in. */
+{ state: "ended" };
+
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount_Serialize = { state: "out"; failure: GithubFailure | null } | 
+/**  Asking GitHub for a code. */
+{ state: "asking" } | 
+/**  The code to type on `page`, which is open in the browser. */
+{ state: "code"; code: string; page: string; untilMs: number | null } | { state: "in" } | 
+/**  GitHub ended the sign-in. */
+{ state: "ended" };
+
+export type GithubBranchesReading = GithubBranchesReading_Serialize | GithubBranchesReading_Deserialize;
+
+export type GithubBranchesReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: string[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubBranchesReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: string[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  Where a pull request's or a run's checks stand. */
+export type GithubCheck = "none" | "running" | "passed" | "failed" | "stopped";
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks = GithubChecks_Serialize | GithubChecks_Deserialize;
+
+export type GithubChecksReading = GithubChecksReading_Serialize | GithubChecksReading_Deserialize;
+
+export type GithubChecksReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubChecks_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubChecksReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubChecks_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks_Deserialize = {
+	runs: GithubRun_Deserialize[],
+	steps: GithubStep_Deserialize[],
+};
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks_Serialize = {
+	runs: GithubRun_Serialize[],
+	steps: GithubStep_Serialize[],
+};
+
+export type GithubCurve = {
+	/**  How many days it covers: fewer when older stars weren't read. */
+	days: number,
+	new: number,
+	/**  Evenly spaced, the last one now. */
+	points: number[],
+};
+
+export type GithubDay = {
+	/**  "2026-12-21". */
+	date: string,
+	count: number,
+	/**  0 to 4, GitHub's own shade. */
+	level: number,
+};
+
+/**  Why connecting didn't finish. */
+export type GithubFailure = 
+/**  The user said no in the browser. */
+"denied" | 
+/**  The code wasn't typed in time. */
+"expired" | "offline" | "refused" | 
+/**  This build has no app ID for GitHub. */
+"notSetUp";
+
+export type GithubPull = {
+	number: number,
+	title: string,
+	repo: string,
+	url: string,
+	draft: boolean,
+	comments: number,
+	check: GithubCheck,
+};
+
+/**  Open pull requests: those waiting for the user's review, and their own. */
+export type GithubPulls = {
+	/**  All of them; the lists hold the first few. */
+	reviewCount: number,
+	review: GithubPull[],
+	mineCount: number,
+	mine: GithubPull[],
+	/**  How many of the user's own are drafts. */
+	drafts: number,
+};
+
+export type GithubPullsReading = GithubPullsReading_Serialize | GithubPullsReading_Deserialize;
+
+export type GithubPullsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubPulls | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubPullsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubPulls | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  A repository GitHub CI and Build status can watch, on its main branch. */
+export type GithubRepo = {
+	name: string,
+	/**  "owner/name". */
+	fullName: string,
+	branch: string,
+};
+
+export type GithubReposReading = GithubReposReading_Serialize | GithubReposReading_Deserialize;
+
+export type GithubReposReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubRepo[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubReposReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubRepo[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubRun = GithubRun_Serialize | GithubRun_Deserialize;
+
+export type GithubRun_Deserialize = {
+	number: number,
+	/**  The commit's or pull request's title. */
+	title: string,
+	url: string,
+	check: GithubCheck,
+	startedMs: number | null,
+	/**  How long it took; `None` while it runs. */
+	seconds?: number | null,
+};
+
+export type GithubRun_Serialize = {
+	number: number,
+	/**  The commit's or pull request's title. */
+	title: string,
+	url: string,
+	check: GithubCheck,
+	startedMs: number | null,
+	/**  How long it took; `None` while it runs. */
+	seconds: number | null,
+};
+
+export type GithubStarred = {
+	name: string,
+	fullName: string,
+	count: number,
+	/**  New in the last 7 days. */
+	week: number,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars = GithubStars_Serialize | GithubStars_Deserialize;
+
+export type GithubStarsReading = GithubStarsReading_Serialize | GithubStarsReading_Deserialize;
+
+export type GithubStarsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubStars_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubStarsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubStars_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars_Deserialize = {
+	/**  The most starred first, three at most. */
+	repos: GithubStarred[],
+	/**  The first one's count over 30 days, and over a year. */
+	month?: GithubCurve | null,
+	year?: GithubCurve | null,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars_Serialize = {
+	/**  The most starred first, three at most. */
+	repos: GithubStarred[],
+	/**  The first one's count over 30 days, and over a year. */
+	month: GithubCurve | null,
+	year: GithubCurve | null,
+};
+
+export type GithubStep = GithubStep_Serialize | GithubStep_Deserialize;
+
+export type GithubStep_Deserialize = {
+	name: string,
+	check: GithubCheck,
+	/**  How long it took or has run so far; `None` before it starts. */
+	seconds?: number | null,
+};
+
+export type GithubStep_Serialize = {
+	name: string,
+	check: GithubCheck,
+	/**  How long it took or has run so far; `None` before it starts. */
+	seconds: number | null,
+};
+
+/**  Days in a row with a contribution. */
+export type GithubStreak = {
+	login: string,
+	current: number,
+	/**  The longest in the last year. */
+	best: number,
+	/**  Commits in the last year. */
+	commits: number,
+	/**  The last 24 weeks, oldest first, from a Sunday to today. */
+	days: GithubDay[],
+};
+
+export type GithubStreakReading = GithubStreakReading_Serialize | GithubStreakReading_Deserialize;
+
+export type GithubStreakReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubStreak | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type GithubStreakReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubStreak | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  The glass changed. */
+export type GlassChanged = GlassView;
+
 /**
- *  How a popup draws its glass: the tone picked from what is behind it,
- *  and whether that patch is mixed enough to need the guard fill (the
- *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
  */
-export type GlassLook = {
+export type GlassLook = GlassLook_Serialize | GlassLook_Deserialize;
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
+ */
+export type GlassLook_Deserialize = {
 	dark: boolean,
-	guard: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+	 *  ways: a page that echoes a look without it means none, and is not
+	 *  refused (a refused `panelDrawn` left every panel a second late).
+	 */
+	help?: number,
+};
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
+ */
+export type GlassLook_Serialize = {
+	dark: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none. Optional both
+	 *  ways: a page that echoes a look without it means none, and is not
+	 *  refused (a refused `panelDrawn` left every panel a second late).
+	 */
+	help?: number,
+};
+
+/**  A glass style, as the pages name it. */
+export type GlassName = "clear" | "prism" | "frost" | "solid";
+
+/**  The glass of every surface on a page. */
+export type GlassView = {
+	style: GlassName,
+	/**  The user picked the tone. */
+	asked: boolean,
+	/**
+	 *  The dock's own tone, light or dark: the pages' colour scheme is the
+	 *  desk's for all of them (`crate::tone`). Auto until it has one.
+	 */
+	dockTone?: ToneName,
+	/**
+	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
+	 *  style's own fill. Each widget (`WidgetLook`) and popup, the Island
+	 *  and the toast (`GlassLook`) say for themselves.
+	 */
+	guardDock: number,
+	/**  The help the dock's texts need (`WidgetLook::help`). */
+	helpDock?: number,
+	/**
+	 *  The dock's look isn't known yet: what lies behind it is still being
+	 *  read as Kaleo starts. Its page draws nothing until then, for a second
+	 *  at most, as the first look stood there in the wrong tone (KD-525).
+	 */
+	dockWaits?: boolean,
+	/**
+	 *  Windows' own taskbar is still there, as Kaleo starts: the page waits
+	 *  longer for its look then. The wallpaper's picture has taken 2.7
+	 *  seconds the first time ever (KD-561), and on a slow PC the look came
+	 *  a moment after the first second (KD-572).
+	 */
+	overTaskbar?: boolean,
+	/**
+	 *  How many icons the dock's own apps have, -1 while they are read for
+	 *  the first time: its page draws nothing until it has them, for a
+	 *  second at most (KD-550).
+	 */
+	dockIcons?: number,
+	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
+	frost: number,
+};
+
+export type GpuApp = GpuApp_Serialize | GpuApp_Deserialize;
+
+export type GpuApp_Deserialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon?: string | null,
+	load: number,
+};
+
+export type GpuApp_Serialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon: string | null,
+	load: number,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading = GpuReading_Serialize | GpuReading_Deserialize;
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Deserialize = {
+	card?: GpuView_Deserialize | null,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Serialize = {
+	card: GpuView_Serialize | null,
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView = GpuView_Serialize | GpuView_Deserialize;
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Deserialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz?: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat?: number | null,
+	limit?: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power?: number | null,
+	/**  Turns a minute. */
+	fan?: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Deserialize[],
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Serialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat: number | null,
+	limit: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power: number | null,
+	/**  Turns a minute. */
+	fan: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Serialize[],
+};
+
+/**
+ *  A pinned widget the dock has no room for, as its row in the list behind
+ *  the "+3" tile.
+ */
+export type HiddenWidget = {
+	id: number,
+	name: string,
+	/**  Its tile's icon, by its name in the design. */
+	icon: string,
+	/**  What its tile says; empty when it says nothing. */
+	value: string,
+	/**  A press on its tile does something. */
+	opens: boolean,
+};
+
+/**  What was chosen in that list. */
+export type HiddenWidgetChoice = {
+	id: number,
+	/**  The widget's own menu, not the widget. */
+	menu: boolean,
+};
+
+/**  When the dock hides itself, as the page names it. */
+export type HideChoice = "never" | "always" | "inTheWay";
+
+/**
+ *  A day's events, the shortest first. Not always today's: until Wikipedia
+ *  is asked for the new day, and while it doesn't answer, the day before's.
+ */
+export type HistoryDay = {
+	/**  1 to 12. */
+	month: number,
+	day: number,
+	events: HistoryEvent[],
+};
+
+export type HistoryEvent = {
+	/**  Negative before the year 1. */
+	year: number,
+	text: string,
+	/**  The article it is about. */
+	link: string,
+};
+
+export type HistoryReading = HistoryReading_Serialize | HistoryReading_Deserialize;
+
+export type HistoryReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: HistoryDay | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type HistoryReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: HistoryDay | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**
@@ -598,8 +3521,914 @@ export type IconSlot = {
 	index: number,
 };
 
+/**
+ *  The neutral behind a tray icon that can't be seen on the dock: the
+ *  dark one (ink/800) behind a light glyph, the light one (paper/100)
+ *  behind a dark glyph.
+ */
+export type IconWell = "dark" | "light";
+
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
+
+export type IslandButton = "left" | "right" | "middle";
+
+/**
+ *  Settings, Dock, "Island" (KD-419): `kaleo_core::island::IslandMode`, for
+ *  the pages.
+ */
+export type IslandChoice = "automatic" | "always" | "off";
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass = IslandGlass_Serialize | IslandGlass_Deserialize;
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Deserialize = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName_Deserialize[],
+};
+
+/**
+ *  As [`GlassLook`], and what runs behind the Island's words on the bare
+ *  desktop (`kaleo_core::glass::Named`).
+ */
+export type IslandGlass_Serialize = {
+	dark: boolean,
+	guard: number,
+	help?: number,
+	/**
+	 *  The icons' names, the widgets' texts, and the pictures the Island's
+	 *  texts wouldn't read on. A line has a patch where one of them runs
+	 *  behind it, and nowhere else.
+	 */
+	names?: IslandName_Serialize[],
+};
+
+/**
+ *  What the pointer did on the Island's surface. The Island's window
+ *  never takes the pointer: a sensor shaped like the surface does, and
+ *  the page is told what happened there and acts on it.
+ */
+export type IslandInput = {
+	kind: IslandInputKind,
+	/**
+	 *  Where, in physical pixels from the window's top left (0 for
+	 *  `leave`).
+	 */
+	x: number,
+	y: number,
+	/**  `press` and `release`: which button. */
+	button: IslandButton,
+	/**
+	 *  `wheel`: how far it turned, 120 a notch, positive away from the
+	 *  user or to the right.
+	 */
+	delta: number,
+	/**  `wheel`: the wheel that turns sideways. */
+	horizontal: boolean,
+	/**  A finger or a pen, not a mouse. */
+	touch: boolean,
+};
+
+export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook = IslandLook_Serialize | IslandLook_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Deserialize = IslandGlass_Deserialize;
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook_Serialize = IslandGlass_Serialize;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName = IslandName_Serialize | IslandName_Deserialize;
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Deserialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen?: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**  One piece of that, in the Island's window's own px, whole ones. */
+export type IslandName_Serialize = {
+	left: number,
+	top: number,
+	right: number,
+	bottom: number,
+	/**  What the glass shows there without it: red, green and blue. */
+	colour: [number, number, number],
+	/**  How much of that covers it, in percent. */
+	strength: number,
+	/**
+	 *  For an icon's picture the darkest and the brightest the glass shows
+	 *  there without it: what reads on both needs nothing.
+	 */
+	seen: [([number, number, number]), ([number, number, number])] | null,
+};
+
+/**  "Next event on the Island" was switched in Settings: on or off. */
+export type IslandNextEventChanged = boolean;
+
+/**
+ *  The Island lost the keyboard while its panel was open (a click
+ *  elsewhere): the page closes the panel.
+ */
+export type IslandPanelClosed = null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil = IslandQuietUntil_Serialize | IslandQuietUntil_Deserialize;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Deserialize = number | null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Serialize = number | null;
+
+/**
+ *  The Island's window was shown (`true`) or hidden, for a full-screen
+ *  app or because nothing is live: the page runs no animation while
+ *  hidden.
+ */
+export type IslandShown = boolean;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer = IslandStartTimer_Serialize | IslandStartTimer_Deserialize;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer_Deserialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget?: number | null,
+};
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer_Serialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget: number | null,
+};
+
+/**
+ *  The moment the Island's page asked to be told of has come
+ *  (`island_wake_at`): it looks again which of its states show.
+ */
+export type IslandTurn = null;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay = IslandWay_Serialize | IslandWay_Deserialize;
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Deserialize = {
+	mode: IslandChoice,
+	covered?: boolean | null,
+	called: boolean,
+};
+
+/**
+ *  What the app knows of the Island's place (KD-419,
+ *  docs/island-and-music.md), told to its page each time it changes: the
+ *  choice in Settings; whether a window of another app is under the
+ *  compact Island (`None` while nothing watches, which the page takes for
+ *  one); and whether the user brings it by hand from outside the page (the
+ *  pointer resting at the top edge, a dock on the top edge coming in, F6).
+ */
+export type IslandWay_Serialize = {
+	mode: IslandChoice,
+	covered: boolean | null,
+	called: boolean,
+};
+
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;
+
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged_Deserialize = KeepAwakeView_Deserialize;
+
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged_Serialize = KeepAwakeView_Serialize;
+
+/**  Keep awake's three options (Figma 101:850). */
+export type KeepAwakeSwitches = {
+	screenOn: boolean,
+	pluggedOnly: boolean,
+	stopOnLock: boolean,
+};
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView = KeepAwakeView_Serialize | KeepAwakeView_Deserialize;
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView_Deserialize = {
+	on: boolean,
+	/**  The duration picked: 60 or 120, or `None` for "Until I stop". */
+	minutes?: number | null,
+	startedMs?: number | null,
+	/**  When it ends; `None` while off or until the user stops it. */
+	untilMs?: number | null,
+	switches: KeepAwakeSwitches,
+	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
+	paused: boolean,
+};
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView_Serialize = {
+	on: boolean,
+	/**  The duration picked: 60 or 120, or `None` for "Until I stop". */
+	minutes: number | null,
+	startedMs: number | null,
+	/**  When it ends; `None` while off or until the user stops it. */
+	untilMs: number | null,
+	switches: KeepAwakeSwitches,
+	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
+	paused: boolean,
+};
+
+/**  A list of the user's that a local widget keeps in a file on this PC. */
+export type KeptList = "pins" | "usage" | "games" | "played" | "exports" | "reference";
+
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount = KeyAccount_Serialize | KeyAccount_Deserialize;
+
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount_Deserialize = { state: "out"; failure?: KeyFailure | null } | { state: "asking" } | 
+/**  Waiting for the user to say yes in the browser. */
+{ state: "browser" } | { state: "in" } | 
+/**  The service no longer takes the key. */
+{ state: "ended" };
+
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount_Serialize = { state: "out"; failure: KeyFailure | null } | { state: "asking" } | 
+/**  Waiting for the user to say yes in the browser. */
+{ state: "browser" } | { state: "in" } | 
+/**  The service no longer takes the key. */
+{ state: "ended" };
+
+/**  Why connecting didn't work. */
+export type KeyFailure = 
+/**  The service doesn't know the key. */
+"key" | 
+/**  Nobody said yes in the browser in time. */
+"expired" | "offline" | "refused" | 
+/**  Windows didn't keep the key. */
+"notKept" | 
+/**  This build has no app ID for the service. */
+"notSetUp";
+
+/**  A place on F6's way (`kaleo_core::keys_route`). */
+export type KeysPlace = "dock" | "island" | 
+/**  The desktop widget of this number. */
+{ widget: number };
+
+/**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
+export type KeysTo = 
+/**
+ *  Win+T with another window in front: the first app, as the taskbar's
+ *  does.
+ */
+"firstApp" | 
+/**
+ *  Win+T with the dock still in front from the last one: the app after
+ *  the one the keyboard is on, or the one the last Win+T focused.
+ */
+"nextApp" | 
+/**  Win+B: the tray's Hidden icons chevron, else its first tile. */
+"tray" | 
+/**  Win+Alt+N: this app's menu, opened from the keyboard. */
+{ appMenu: string };
+
+/**
+ *  A taskbar shortcut (Win+T, Win+B, Win+Alt+N) brought the dock to the
+ *  front: the UI puts keyboard focus where it says.
+ */
+export type KeysToDock = KeysTo;
+
+/**  F6 brought the keyboard to the Island. */
+export type KeysToIsland = null;
+
+/**  F6 brought the keyboard to the desktop widgets: this one takes it. */
+export type KeysToWidget = number;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged = LanguageChanged_Serialize | LanguageChanged_Deserialize;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged_Deserialize = LanguageView_Deserialize;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged_Serialize = LanguageView_Serialize;
+
+/**  One installed keyboard layout (`kaleo_core::language::Layout`). */
+export type LanguageLayout = {
+	id: number,
+	/**  "ENG". */
+	short: string,
+	/**  "US", or empty. */
+	region: string,
+	/**  "EN". */
+	badge: string,
+	/**  "English (United States)". */
+	name: string,
+	/**  "US keyboard". */
+	keyboard: string,
+};
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView = LanguageView_Serialize | LanguageView_Deserialize;
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView_Deserialize = {
+	layouts: LanguageLayout[],
+	active?: number | null,
+};
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView_Serialize = {
+	layouts: LanguageLayout[],
+	active: number | null,
+};
+
+/**  Whether an address the user typed can be followed. */
+export type LatencyFound = { result: "host"; host: string } | 
+/**  Not an address of a server. */
+{ result: "noAddress" } | 
+/**  No server has this name. */
+{ result: "notFound" } | 
+/**  It is there, but doesn't answer pings. */
+{ result: "silent" } | { result: "offline" };
+
+export type LatencyReading = LatencyReading_Serialize | LatencyReading_Deserialize;
+
+export type LatencyReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: LatencyTrend_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type LatencyReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: LatencyTrend_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type LatencySample = LatencySample_Serialize | LatencySample_Deserialize;
+
+export type LatencySample_Deserialize = {
+	/**  ms since 1970. */
+	at: number | null,
+	/**  How long the answer took; `None` when none came. */
+	ms?: number | null,
+};
+
+export type LatencySample_Serialize = {
+	/**  ms since 1970. */
+	at: number | null,
+	/**  How long the answer took; `None` when none came. */
+	ms: number | null,
+};
+
+/**  The last five minutes of a server. */
+export type LatencyTrend = LatencyTrend_Serialize | LatencyTrend_Deserialize;
+
+/**  The last five minutes of a server. */
+export type LatencyTrend_Deserialize = {
+	/**  Oldest first. */
+	samples: LatencySample_Deserialize[],
+	/**  The name of the network this PC is on. */
+	network?: string | null,
+};
+
+/**  The last five minutes of a server. */
+export type LatencyTrend_Serialize = {
+	/**  Oldest first. */
+	samples: LatencySample_Serialize[],
+	/**  The name of the network this PC is on. */
+	network: string | null,
+};
+
+/**  What became of an added widget. */
+export type LibraryAdded = 
+/**  It is out, on the desktop or in the dock, as asked. */
+"placed" | 
+/**
+ *  No place on the desktop is free for it: it is in the view's
+ *  `waiting`.
+ */
+"waiting" | "notAdded";
+
+/**  Where a widget goes: the desktop at a size, or the dock. */
+export type LibraryPlace = "s" | "m" | "l" | "dock";
+
+export type LibraryView = LibraryView_Serialize | LibraryView_Deserialize;
+
+export type LibraryView_Deserialize = {
+	/**  Every kind on offer, in the registry's order. */
+	widgets: LibraryWidget[],
+	/**  The widgets that are out now. */
+	out: WidgetsView_Deserialize,
+};
+
+export type LibraryView_Serialize = {
+	/**  Every kind on offer, in the registry's order. */
+	widgets: LibraryWidget[],
+	/**  The widgets that are out now. */
+	out: WidgetsView_Serialize,
+};
+
+export type LibraryWallpaper = {
+	id: string,
+	name: string,
+	/**  The size of its download. */
+	bytes: number,
+	state: WallpaperState,
+};
+
+/**  A kind the app can draw. */
+export type LibraryWidget = {
+	kind: WidgetKind,
+	name: string,
+	/**  It has a dock tile. */
+	docks: boolean,
+};
+
+/**  The license window's view changed. */
+export type LicenseChanged = LicenseChanged_Serialize | LicenseChanged_Deserialize;
+
+/**  The license window's view changed. */
+export type LicenseChanged_Deserialize = LicenseView_Deserialize;
+
+/**  The license window's view changed. */
+export type LicenseChanged_Serialize = LicenseView_Serialize;
+
+/**  "On 2 of 3 PCs". */
+export type LicenseDevices = {
+	used: number,
+	max: number,
+};
+
+/**  The links at the foot of the license window. */
+export type LicenseLink = "buy" | "support";
+
+/**  Where the trial and the key stand. */
+export type LicenseStanding = "trial" | 
+/**  The trial is over and no key is active: the dock didn't start. */
+"ended" | "licensed" | 
+/**
+ *  A saved key whose token ran out is being checked with the site;
+ *  the dock starts by itself once it is confirmed. Never "ended".
+ */
+"check";
+
+/**  What is in the way of a saved key, or why it went. */
+export type LicenseTrouble = 
+/**  The last check didn't reach the site. */
+"offline" | 
+/**  The site's token is good by the site's time, not by this PC's clock. */
+"clockWrong" | 
+/**  Other PCs have every spot of the key. */
+"deviceLimit" | 
+/**
+ *  The license isn't in its file (a full disk, a locked file). It is
+ *  saved again by itself.
+ */
+"notSaved" | 
+/**
+ *  The site doesn't know the key, which worked here: a fault on the
+ *  site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
+/**  The site took this PC off the key, and the key is forgotten here. */
+"takenOff" | 
+/**  The site turned the key off. It is kept, and asked about again. */
+"revoked" | 
+/**  The same, and the site says that it was a refund. */
+"refunded" | 
+/**  The user released this PC, and the key is forgotten here. */
+"released" | 
+/**
+ *  Neither license file can be read (a Windows password reset by an
+ *  administrator does that), so whether there is a key isn't known.
+ */
+"unreadable";
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView_Deserialize = {
+	standing: LicenseStanding,
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
+	day: number,
+	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends?: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
+	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
+	keyHint?: string | null,
+	/**  How many PCs the key covers. */
+	max: number,
+	/**
+	 *  How many PCs the key is on, out of how many, as the site last said
+	 *  (after an activation, a check, freeing this PC or a refusal for 3
+	 *  PCs). Kept, so it shows when the window opens again.
+	 */
+	devices?: LicenseDevices | null,
+	/**
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
+	 */
+	gated: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble?: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
+};
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView_Serialize = {
+	standing: LicenseStanding,
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
+	day: number,
+	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
+	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
+	keyHint: string | null,
+	/**  How many PCs the key covers. */
+	max: number,
+	/**
+	 *  How many PCs the key is on, out of how many, as the site last said
+	 *  (after an activation, a check, freeing this PC or a refusal for 3
+	 *  PCs). Kept, so it shows when the window opens again.
+	 */
+	devices: LicenseDevices | null,
+	/**
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
+	 */
+	gated: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
+};
+
+/**  What came of a pasted calendar link. Only `Connected` changes anything. */
+export type LinkAnswer = "connected" | 
+/**  Not a link, or no calendar there. */
+"notLoaded" | 
+/**  Its server wasn't reached, so nobody can say whether the link is good. */
+"notReached" | 
+/**
+ *  Its server answered that it can't right now: nothing said against the
+ *  link.
+ */
+"busy" | 
+/**  The calendar read fine, but its link couldn't be kept. */
+"notSaved" | 
+/**
+ *  The user removed the calendar, or pasted another link, while this one
+ *  was being read: that stands.
+ */
+"overtaken";
+
+/**  A calendar link that is on the PC and not in use. */
+export type LinkLeft = 
+/**
+ *  Removed, but not deleted. It isn't used again; every start tries to
+ *  delete it.
+ */
+"unused" | 
+/**  Removed, but not deleted, and the next start would use it again. */
+"returns" | 
+/**
+ *  The link's file couldn't be read at the start, so this run can't say
+ *  whether there is a calendar, and changes nothing.
+ */
+"unread";
+
+/**  What a connection goes over, as the Control Center's first tile has it. */
+export type LinkOver = "wifi" | 
+/**  What Windows counts as Ethernet. */
+"cable" | 
+/**  A phone network. */
+"cellular" | 
+/**  None of them. */
+"other";
+
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView = LinkView_Serialize | LinkView_Deserialize;
+
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView_Deserialize = {
+	over: LinkOver,
+	/**  The internet goes over this one. */
+	main: boolean,
+	name: string,
+	/**  None when Windows doesn't say. */
+	secured?: boolean | null,
+	/**  Wi-Fi's or a phone network's signal, 0 to 5. */
+	bars?: number | null,
+	internet: boolean,
+	/**  Bits a second the adapter agreed on; 0 for one that is only software. */
+	most: number | null,
+	/**  The last minute, oldest first. */
+	trace: SpeedView[],
+	/**  Bytes in and out since the time asked for. */
+	used?: number | null,
+};
+
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView_Serialize = {
+	over: LinkOver,
+	/**  The internet goes over this one. */
+	main: boolean,
+	name: string,
+	/**  None when Windows doesn't say. */
+	secured: boolean | null,
+	/**  Wi-Fi's or a phone network's signal, 0 to 5. */
+	bars: number | null,
+	internet: boolean,
+	/**  Bits a second the adapter agreed on; 0 for one that is only software. */
+	most: number | null,
+	/**  The last minute, oldest first. */
+	trace: SpeedView[],
+	/**  Bytes in and out since the time asked for. */
+	used: number | null,
+};
+
+/**  The tone of list a tray icon is faint on. */
+export type ListFaint = "light" | "dark" | "both";
+
+/**  An app on this PC. */
+export type ListedAppView = {
+	id: string,
+	name: string,
+	/**  In the dock, whether it runs or not. */
+	pinned: boolean,
+};
+
+/**  What Ruler measured last, in pixels. */
+export type MeasureView = {
+	width: number,
+	height: number,
+};
+
+/**  A media button in the Now playing widget. */
+export type MediaButton = "previous" | "playPause" | "next";
+
+/**  Which media buttons the playing app takes now. */
+export type MediaButtons = {
+	previous: boolean,
+	next: boolean,
+	/**  Play or pause, whichever applies. */
+	toggle: boolean,
+};
+
+/**  One app among those holding the most memory. */
+export type MemoryApp = MemoryApp_Serialize | MemoryApp_Deserialize;
+
+/**  One app among those holding the most memory. */
+export type MemoryApp_Deserialize = {
+	name: string,
+	/**  Its icon, as a `data:image/png` URL. */
+	icon?: string | null,
+	/**  Memory only it holds (its private working set), MB. */
+	mb: number,
+};
+
+/**  One app among those holding the most memory. */
+export type MemoryApp_Serialize = {
+	name: string,
+	/**  Its icon, as a `data:image/png` URL. */
+	icon: string | null,
+	/**  Memory only it holds (its private working set), MB. */
+	mb: number,
+};
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView = MemoryView_Serialize | MemoryView_Deserialize;
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView_Deserialize = {
+	/**  What is fitted, as the PC's specs give it ("16 GB"). */
+	installedMb: number,
+	/**  What Windows can use, a little under what is fitted. */
+	totalMb: number,
+	inUseMb: number,
+	cachedMb: number,
+	freeMb: number,
+	/**  The share in use, 0 to 100. */
+	percent: number,
+	/**  The apps holding the most, most first, when asked for. */
+	apps: MemoryApp_Deserialize[],
+};
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView_Serialize = {
+	/**  What is fitted, as the PC's specs give it ("16 GB"). */
+	installedMb: number,
+	/**  What Windows can use, a little under what is fitted. */
+	totalMb: number,
+	inUseMb: number,
+	cachedMb: number,
+	freeMb: number,
+	/**  The share in use, 0 to 100. */
+	percent: number,
+	/**  The apps holding the most, most first, when asked for. */
+	apps: MemoryApp_Serialize[],
+};
+
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp = MenuApp_Serialize | MenuApp_Deserialize;
+
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp_Deserialize = {
+	/**  Its row's item. */
+	id: number,
+	/**  Its icon, as a `data:image/png` URL, once Windows gave one. */
+	icon?: string | null,
+	running: boolean,
+	active: boolean,
+	attention: boolean,
+	/**  What a right-click on the row chooses: the app's own menu. */
+	menu: number,
+};
+
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp_Serialize = {
+	/**  Its row's item. */
+	id: number,
+	/**  Its icon, as a `data:image/png` URL, once Windows gave one. */
+	icon: string | null,
+	running: boolean,
+	active: boolean,
+	attention: boolean,
+	/**  What a right-click on the row chooses: the app's own menu. */
+	menu: number,
+};
 
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
@@ -610,8 +4439,13 @@ export type MenuChanged_Deserialize = MenuView_Deserialize | null;
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged_Serialize = MenuView_Serialize | null;
 
-/**  A 16 px icon in a menu row (Figma's Fluent icons). */
-export type MenuIcon = "none" | "document" | "desktop" | "pin" | "dismiss";
+/**
+ *  A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
+ *  setting row that is on. A jump list item gets `Document`, `Folder` or
+ *  `Web` by what it opens; a task gets `Desktop`, or `Private` for one
+ *  that opens a private window; End task gets `EndTask` (Figma 826:35045).
+ */
+export type MenuIcon = "none" | "document" | "folder" | "web" | "private" | "desktop" | "pin" | "pinOff" | "dismiss" | "endTask" | "check";
 
 /**  One row of a menu. */
 export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;
@@ -621,7 +4455,7 @@ export type MenuItem_Deserialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint?: string | null,
 };
 
@@ -630,53 +4464,105 @@ export type MenuItem_Serialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint: string | null,
 };
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection = MenuSection_Serialize | MenuSection_Deserialize;
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection_Deserialize = {
 	heading?: string | null,
 	items: MenuItem_Deserialize[],
+	scrolls: boolean,
 };
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection_Serialize = {
 	heading: string | null,
 	items: MenuItem_Serialize[],
+	scrolls: boolean,
 };
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView = MenuView_Serialize | MenuView_Deserialize;
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Deserialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Deserialize[],
+	/**  The apps of "More apps", by row; empty in every other menu. */
+	apps: MenuApp_Deserialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
 };
 
 /**
  *  The menu on screen. `seq` changes with every menu; the UI answers
- *  `menu_drawn(seq)` once it has painted it.
+ *  `menu_drawn(seq)` once it has painted it in a window of this size.
  */
 export type MenuView_Serialize = {
 	seq: number,
+	/**
+	 *  The window's size, in physical pixels. The page has the window of
+	 *  the popup before until `WebView2` has heard of this one.
+	 */
+	width: number,
+	height: number,
 	sections: MenuSection_Serialize[],
+	/**  The apps of "More apps", by row; empty in every other menu. */
+	apps: MenuApp_Serialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Serialize,
+};
+
+/**
+ *  What a row of the "More widgets" menu shows of its widget, as its tile
+ *  would.
+ */
+export type MenuWidget = {
+	/**  Its row's item. */
+	id: number,
+	icon: string,
+	value: string,
+	/**  A press on the row does something, as on its tile. */
+	opens: boolean,
+	/**  What a right-click on the row chooses: the widget's own menu. */
+	menu: number,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -695,6 +4581,21 @@ export type MirroredIcon_Deserialize = {
 	picture?: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+	/**  In the dock, which has no room for it now: Hidden icons shows it. */
+	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell | null,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint | null,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -710,7 +4611,601 @@ export type MirroredIcon_Serialize = {
 	picture: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+	/**  In the dock, which has no room for it now: Hidden icons shows it. */
+	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint,
 };
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged = MixChanged_Serialize | MixChanged_Deserialize;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Deserialize = MixView_Deserialize | null;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Serialize = MixView_Serialize | null;
+
+/**  One of OBS' sources on Mic level. */
+export type MixSourceView = {
+	/**  Its name in OBS. */
+	name: string,
+	muted: boolean,
+	/**  The loudest of the last half second, -60 to 0. */
+	db: number,
+	/**  How far its meter goes, 0 to 100. */
+	lit: number,
+	/**  It was as loud as OBS goes in the last seconds. */
+	clips: boolean,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView = MixView_Serialize | MixView_Deserialize;
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Deserialize = {
+	mic?: MixSourceView | null,
+	desktop?: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other?: MixSourceView | null,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Serialize = {
+	mic: MixSourceView | null,
+	desktop: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other: MixSourceView | null,
+};
+
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView = MixerAppView_Serialize | MixerAppView_Deserialize;
+
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView_Deserialize = {
+	id: number,
+	name: string,
+	/**  A `data:` URL. */
+	icon?: string | null,
+	/**  0 to 100 of the PC's volume. */
+	percent: number,
+};
+
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView_Serialize = {
+	id: number,
+	name: string,
+	/**  A `data:` URL. */
+	icon: string | null,
+	/**  0 to 100 of the PC's volume. */
+	percent: number,
+};
+
+/**
+ *  Smart moments' switches (Settings > Smart moments), as the core keeps
+ *  them (`kaleo_core::moments::Switches`). All off until the user turns
+ *  one on.
+ */
+export type MomentSwitches = {
+	meetingFocus: boolean,
+	pauseOnCall: boolean,
+	quietHours: boolean,
+	/**  Quiet hours start, in minutes after midnight (22:00 is 1320). */
+	quietFrom: number,
+	/**  Quiet hours end, in minutes after midnight (07:00 is 420). */
+	quietTo: number,
+};
+
+/**
+ *  The Smart moments page: the switches, and whether a calendar is
+ *  connected (without one no meeting can start Focus).
+ */
+export type MomentsView = {
+	switches: MomentSwitches,
+	calendar: boolean,
+	/**
+	 *  The PC's clock is a 12 hour one: the page says quiet hours' times
+	 *  the way the PC does (KD-111).
+	 */
+	hour12: boolean,
+};
+
+export type NearbyNetwork = {
+	name: string,
+	/**  0 to 100. */
+	signal: number,
+	secured: boolean,
+	/**  The settings Windows saved for it, or empty. */
+	profile: string,
+	connected: boolean,
+};
+
+export type NearbyState = "found" | 
+/**  Location access is off for desktop apps. */
+"denied" | "off";
+
+/**  The Wi-Fi networks in reach, or why there are none. */
+export type NearbyView = {
+	state: NearbyState,
+	networks: NearbyNetwork[],
+};
+
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged = NetlifyAccountChanged_Serialize | NetlifyAccountChanged_Deserialize;
+
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
+
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
+
+/**  Whether Windows lets Kaleo read its notifications. */
+export type NotificationAccess = "allowed" | "denied";
+
+/**
+ *  The bell changed: one of Kaleo's own came or went, the list was
+ *  opened, or Do Not Disturb switched. The tray's tile shows it, and an
+ *  open list asks for its view again with `read` false.
+ */
+export type NotificationBell = BellState;
+
+/**
+ *  Which notification a line of the Notifications widget is: one of
+ *  Kaleo's or one of Windows'.
+ */
+export type NotificationKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
+
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
+
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast_Deserialize = ToastNote_Deserialize | null;
+
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast_Serialize = ToastNote_Serialize | null;
+
+/**
+ *  What the Notifications widget shows may have changed without a read
+ *  of the page's own: one of Kaleo's came or went, Do Not Disturb
+ *  switched, or another face read Windows. The page asks for its view
+ *  again with `read` false.
+ */
+export type NotificationsChanged = null;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup = NotificationsGroup_Serialize | NotificationsGroup_Deserialize;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Deserialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Serialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  One line of the bell's list (`kaleo_core::notifications::Item`). */
+export type NotificationsItem = {
+	key: NotificationKey,
+	title: string,
+	body: string,
+	/**  "now", "2 min", "1h", "3d". */
+	age: string,
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList = NotificationsList_Serialize | NotificationsList_Deserialize;
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Deserialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access?: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Deserialize[],
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Serialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Serialize[],
+};
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Deserialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Serialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Deserialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs?: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Deserialize[],
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Serialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Serialize[],
+};
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged_Deserialize = NowPlayingView_Deserialize | null;
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged_Serialize = NowPlayingView_Serialize | null;
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView = NowPlayingView_Serialize | NowPlayingView_Deserialize;
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView_Deserialize = {
+	title: string,
+	artist: string,
+	/**  The app playing it, by name ("Spotify"). */
+	app: string,
+	/**  The app's icon, a `data:` URL, when the shell has one. */
+	appIcon?: string | null,
+	/**  The cover, a `data:` URL, when the app sends one. */
+	art?: string | null,
+	playing: boolean,
+	controls: MediaButtons,
+	/**
+	 *  Where the track was at `sampled_ms` (ms since 1970), and its length;
+	 *  0 when the app doesn't say.
+	 */
+	positionMs: number | null,
+	durationMs: number | null,
+	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
+};
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView_Serialize = {
+	title: string,
+	artist: string,
+	/**  The app playing it, by name ("Spotify"). */
+	app: string,
+	/**  The app's icon, a `data:` URL, when the shell has one. */
+	appIcon: string | null,
+	/**  The cover, a `data:` URL, when the app sends one. */
+	art: string | null,
+	playing: boolean,
+	controls: MediaButtons,
+	/**
+	 *  Where the track was at `sampled_ms` (ms since 1970), and its length;
+	 *  0 when the app doesn't say.
+	 */
+	positionMs: number | null,
+	durationMs: number | null,
+	sampledMs: number | null,
+	/**
+	 *  Goes up with each other song: a new cover or other words for the
+	 *  same song don't change it.
+	 */
+	song: number,
+	/**
+	 *  Next or Previous was pressed in Kaleo and the song hasn't changed
+	 *  yet.
+	 */
+	changing: boolean,
+};
+
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView = NudgeView_Serialize | NudgeView_Deserialize;
+
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView_Deserialize = {
+	/**  Minutes of use. */
+	every: number,
+	/**  Minutes away that start it again. */
+	rest: number,
+	/**  Sounds again after each further `every` without that rest (Stand up). */
+	again: boolean,
+	/**
+	 *  Seconds of the pause it asks for, after which it starts over by
+	 *  itself; 0 waits for the user.
+	 */
+	lasts: number,
+	/**  The last one the user took by hand, in milliseconds since 1970, or 0. */
+	from: number | null,
+	/**  When it was snoozed, and until when. */
+	snoozed?: [number | null, number | null] | null,
+	/**  Or only keep the times, silently. */
+	sound: boolean,
+};
+
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView_Serialize = {
+	/**  Minutes of use. */
+	every: number,
+	/**  Minutes away that start it again. */
+	rest: number,
+	/**  Sounds again after each further `every` without that rest (Stand up). */
+	again: boolean,
+	/**
+	 *  Seconds of the pause it asks for, after which it starts over by
+	 *  itself; 0 waits for the user.
+	 */
+	lasts: number,
+	/**  The last one the user took by hand, in milliseconds since 1970, or 0. */
+	from: number | null,
+	/**  When it was snoozed, and until when. */
+	snoozed: [number | null, number | null] | null,
+	/**  Or only keep the times, silently. */
+	sound: boolean,
+};
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount = ObsAccount_Serialize | ObsAccount_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged = ObsAccountChanged_Serialize | ObsAccountChanged_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged_Deserialize = ObsAccount_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged_Serialize = ObsAccount_Serialize;
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount_Deserialize = { state: "out"; failure?: ObsFailure | null } | { state: "asking" } | { state: "in" } | 
+/**  OBS no longer takes the password. */
+{ state: "ended" };
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount_Serialize = { state: "out"; failure: ObsFailure | null } | { state: "asking" } | { state: "in" } | 
+/**  OBS no longer takes the password. */
+{ state: "ended" };
+
+/**  A button on an OBS widget. */
+export type ObsAction = "endStream" | "pauseRecording" | "resumeRecording" | "stopRecording";
+
+/**  Why setting up didn't work. */
+export type ObsFailure = 
+/**  OBS isn't running, or its WebSocket server is off. */
+"notReached" | "password" | 
+/**  Windows didn't keep the password. */
+"notKept";
+
+export type ObsReading = ObsReading_Serialize | ObsReading_Deserialize;
+
+export type ObsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: ObsStatus_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type ObsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: ObsStatus_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type ObsRecording = ObsRecording_Serialize | ObsRecording_Deserialize;
+
+export type ObsRecording_Deserialize = {
+	/**  The start, had it never paused. */
+	startedMs: number | null,
+	durationMs: number | null,
+	paused: boolean,
+	bytes: number | null,
+	freeBytes?: number | null,
+	/**  The size of the disk it goes to. */
+	diskBytes?: number | null,
+};
+
+export type ObsRecording_Serialize = {
+	/**  The start, had it never paused. */
+	startedMs: number | null,
+	durationMs: number | null,
+	paused: boolean,
+	bytes: number | null,
+	freeBytes: number | null,
+	/**  The size of the disk it goes to. */
+	diskBytes: number | null,
+};
+
+/**  OBS now. */
+export type ObsStatus = ObsStatus_Serialize | ObsStatus_Deserialize;
+
+/**  OBS now. */
+export type ObsStatus_Deserialize = {
+	stream?: ObsStream | null,
+	recording?: ObsRecording_Deserialize | null,
+	/**  The scene that is on. */
+	scene?: string | null,
+	/**  "1080p 60". */
+	video?: string | null,
+	/**  The bitrate it is set to; only in OBS' simple output mode. */
+	targetKbps?: number | null,
+	/**  "NVENC". */
+	encoder?: string | null,
+	/**  "MKV". */
+	format?: string | null,
+	/**  The letter of the disk recordings go to. */
+	disk?: string | null,
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
+	longestMs?: number | null,
+};
+
+/**  OBS now. */
+export type ObsStatus_Serialize = {
+	stream: ObsStream | null,
+	recording: ObsRecording_Serialize | null,
+	/**  The scene that is on. */
+	scene: string | null,
+	/**  "1080p 60". */
+	video: string | null,
+	/**  The bitrate it is set to; only in OBS' simple output mode. */
+	targetKbps: number | null,
+	/**  "NVENC". */
+	encoder: string | null,
+	/**  "MKV". */
+	format: string | null,
+	/**  The letter of the disk recordings go to. */
+	disk: string | null,
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
+	longestMs: number | null,
+};
+
+export type ObsStream = {
+	startedMs: number | null,
+	reconnecting: boolean,
+	kbps: number,
+	/**  Every 10 seconds over the last 10 minutes, as far as was seen. */
+	curve: number[],
+	/**  Frames the network, the encoder and the drawing were too slow for. */
+	network: number,
+	encoder: number,
+	render: number,
+	frames: number,
+	/**  The network's in each of the last 30 minutes, this one last. */
+	drops: number[],
+	/**  The share of the last minute's frames it dropped, 0 to 1. */
+	lately: number | null,
+	fps: number,
+};
+
+/**  The built-in commands nothing else in the app does yet. */
+export type OneShot = "lock" | "sleep" | 
+/**  Empties the clipboard. */
+"forget" | 
+/**  A File Explorer window. */
+"explorer";
+
+/**  How the last try for a reading went. */
+export type OnlineHealth = 
+/**  The first is on its way. */
+"waiting" | "good" | 
+/**  The service wasn't reached. */
+"offline" | 
+/**  It asked for fewer requests. */
+"limited" | 
+/**  It had a problem, or its answer didn't read. */
+"refused" | 
+/**  Its answers have a form this version doesn't know. */
+"changed" | 
+/**  It answers with data that was made long ago; `updated_ms` is when. */
+"old" | 
+/**  It has no such thing, or doesn't let this account see it. */
+"missing" | "signedOut";
+
+/**  How a playback device is connected. */
+export type OutputBy = "bluetooth" | "usb" | 
+/**  A monitor's own cable. */
+"screen" | "builtIn" | 
+/**  The PC's headphone socket. */
+"socket" | "digital" | "virtual";
+
+export type OutputKind = "headphones" | "speakers" | "screen";
 
 /**  A playback device in the Control Center's list. */
 export type OutputView = {
@@ -722,6 +5217,29 @@ export type OutputView = {
 	default: boolean,
 };
 
+/**
+ *  The dock's page in its window: the size of the box the glass is placed
+ *  in as the page lays it out (`box_*`, CSS px with their fraction), what
+ *  the browser's two other measures say (`visual_*`, `inner_*`), the
+ *  scale, and how far that box reaches past the window's right and bottom
+ *  sides (`beyond_*`, CSS px; below 0 where it ends short). Sent when any
+ *  of it changes and logged, so a glass that stands a pixel off its place
+ *  at a scale like 125% can be explained from the log (KD-265).
+ */
+export type PageFit = {
+	boxWidth: number | null,
+	boxHeight: number | null,
+	visualWidth: number | null,
+	visualHeight: number | null,
+	innerWidth: number | null,
+	innerHeight: number | null,
+	ratio: number | null,
+	windowWidthPx: number,
+	windowHeightPx: number,
+	beyondRight: number | null,
+	beyondBottom: number | null,
+};
+
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
 export type PanelChanged = PanelChanged_Serialize | PanelChanged_Deserialize;
 
@@ -731,6 +5249,21 @@ export type PanelChanged_Deserialize = PanelView_Deserialize | null;
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
 export type PanelChanged_Serialize = PanelView_Serialize | null;
 
+/**
+ *  The window an open panel is drawn in, in physical pixels. It takes the
+ *  room beside the dock and stays still while the panel is open: only the
+ *  card in it changes size, from its edge at the dock.
+ */
+export type PanelFrame = {
+	/**  The window's height. */
+	height: number,
+	/**
+	 *  How far the card's bottom edge stays above the window's, less where
+	 *  the card needs that room itself.
+	 */
+	foot: number,
+};
+
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
@@ -738,13 +5271,38 @@ export type PanelKind =
 /**  The clock's flyout (Figma 882:43448). */
 "clock" | 
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
-"hidden";
+"hidden" | 
+/**  Start search (Figma 689:64611), from the dock's Search button. */
+"search" | 
+/**  The notifications list (Figma 463:27308), from the tray's bell. */
+"notifications" | 
+/**  The File shelf's flyout (Figma 932:41930), from its tile in the dock. */
+"shelf" | 
+/**
+ *  The keyboard layouts (Figma "Language flyout" 462:27482), from the
+ *  tray's language tile.
+ */
+"language" | 
+/**  Edit dock (KD-417), from the dock's own menu. */
+"edit";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
  *  other apps' icons.
  */
-export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow";
+export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
+/**  The dock's Search button. */
+"search" | 
+/**  The tray's bell. */
+"bell" | 
+/**  The File shelf's tile in the dock. */
+"shelf" | 
+/**  The tray's language tile. */
+"language" | 
+/**  The "More apps" button, which opens a menu. */
+"moreApps" | 
+/**  The "+3" tile, which opens a menu of the widgets without room. */
+"moreWidgets";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
@@ -775,9 +5333,21 @@ export type PanelView_Deserialize = {
 	tile?: TrayTile | null,
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room?: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across?: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame?: PanelFrame | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -792,28 +5362,159 @@ export type PanelView_Serialize = {
 	tile: TrayTile | null,
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
-	look: GlassLook,
+	look: GlassLook_Serialize,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across: number | null,
+	/**  The window it is drawn in. `None` is for a page drawn without one. */
+	frame: PanelFrame | null,
 };
+
+/**  A moment on a chart. */
+export type PastView = {
+	/**  Milliseconds ago. */
+	ago: number,
+	value: number,
+};
+
+/**  `kaleo_core::glass::Patch` for the page. */
+export type PatchView = {
+	/**  In percent. */
+	strength: number,
+	/**  `#rrggbb`, along the dock. */
+	colours: string[],
+	/**  How far it reaches past the text, in physical pixels. */
+	up: number,
+	down: number,
+	/**
+	 *  Its text stands on a tile, `denser` than the dock's own by so much, in
+	 *  percent.
+	 */
+	tile: boolean,
+	denser: number,
+};
+
+/**  What became of a waiting widget the user asked to place. */
+export type PlaceWaiting = { kind: "placed" } | 
+/**
+ *  Nothing is free at that size. These smaller ones would fit now, the
+ *  largest first; asking again with one of them places it.
+ */
+{ kind: "noRoom"; smaller: WidgetSize[] } | 
+/**
+ *  It isn't waiting any more, this build holds it back, or the size is
+ *  larger than its own.
+ */
+{ kind: "refused" };
+
+/**  A track the user listened to. */
+export type PlayedTrackView = PlayedTrackView_Serialize | PlayedTrackView_Deserialize;
+
+/**  A track the user listened to. */
+export type PlayedTrackView_Deserialize = {
+	title: string,
+	artist: string,
+	app: string,
+	/**  `data:` URLs. */
+	art?: string | null,
+	icon?: string | null,
+	/**  When it was last heard, ms since 1970. */
+	at: number | null,
+};
+
+/**  A track the user listened to. */
+export type PlayedTrackView_Serialize = {
+	title: string,
+	artist: string,
+	app: string,
+	/**  `data:` URLs. */
+	art: string | null,
+	icon: string | null,
+	/**  When it was last heard, ms since 1970. */
+	at: number | null,
+};
+
+export type PlayedView = PlayedView_Serialize | PlayedView_Deserialize;
+
+export type PlayedView_Deserialize = {
+	/**  The last one first, without the one that plays now. */
+	tracks: PlayedTrackView_Deserialize[],
+	/**  When something played over the last two days, the oldest first. */
+	times: TimesView[],
+};
+
+export type PlayedView_Serialize = {
+	/**  The last one first, without the one that plays now. */
+	tracks: PlayedTrackView_Serialize[],
+	/**  When something played over the last two days, the oldest first. */
+	times: TimesView[],
+};
+
+export type PortKind = "web" | "database" | "other";
+
+/**  A program that waits for connections. */
+export type PortView = PortView_Serialize | PortView_Deserialize;
+
+/**  A program that waits for connections. */
+export type PortView_Deserialize = {
+	port: number,
+	pid: number,
+	program: string,
+	runs?: string | null,
+	project?: string | null,
+	/**  When it was started, ms since 1970. */
+	since?: number | null,
+	kind: PortKind,
+	dev: boolean,
+	windows: boolean,
+};
+
+/**  A program that waits for connections. */
+export type PortView_Serialize = {
+	port: number,
+	pid: number,
+	program: string,
+	runs: string | null,
+	project: string | null,
+	/**  When it was started, ms since 1970. */
+	since: number | null,
+	kind: PortKind,
+	dev: boolean,
+	windows: boolean,
+};
+
+/**  Windows' power mode (Settings, Power). */
+export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
 
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
 /**  The previews changed, or closed (`None`). */
-export type PreviewChanged_Deserialize = WindowPreview | null;
+export type PreviewChanged_Deserialize = WindowPreview_Deserialize | null;
 
 /**  The previews changed, or closed (`None`). */
-export type PreviewChanged_Serialize = WindowPreview | null;
+export type PreviewChanged_Serialize = WindowPreview_Serialize | null;
 
 /**
  *  One window in the previews: its tile, and where DWM draws its live
- *  thumbnail (the UI leaves that part clear; for a minimised window it
- *  shows the app's icon there instead).
+ *  thumbnail (the UI leaves that part clear).
  */
 export type PreviewTile = {
 	id: string,
 	title: string,
+	/**
+	 *  It is minimised and Windows has no picture of it: the app's icon is
+	 *  in the thumbnail's place.
+	 */
 	minimized: boolean,
 	frame: PxRect,
 	thumb: PxRect,
@@ -822,6 +5523,26 @@ export type PreviewTile = {
 	 *  peeking in at a side) shows the app's icon in its place.
 	 */
 	shown: boolean,
+};
+
+/**  A sensor came into use, or the last app let go of one 3 s ago. */
+export type PrivacyChanged = PrivacyView;
+
+/**  One sensor in use and the apps that use it ("Google Meet, Zoom"). */
+export type PrivacyRow = {
+	sensor: PrivacySensor,
+	apps: string,
+};
+
+/**  What an app can be using: the tray shows a dot for each. */
+export type PrivacySensor = "camera" | "microphone" | "location";
+
+/**
+ *  The tray's "in use" dots (`kaleo_core::privacy::View`): one per row.
+ *  No rows: the tile is not there.
+ */
+export type PrivacyView = {
+	rows: PrivacyRow[],
 };
 
 /**
@@ -835,6 +5556,23 @@ export type PxRect = {
 	height: number,
 };
 
+/**  Do Not Disturb, for the clock tile's moon and the Control Center tile. */
+export type QuietView = {
+	/**  The last state Windows confirmed (or Kaleo-only quiet's own). */
+	on: boolean,
+	/**
+	 *  Windows' own Do Not Disturb. `false`: Windows' route is missing on
+	 *  this PC, and the tile switches Kaleo-only quiet.
+	 */
+	windows: boolean,
+	/**
+	 *  Waiting for Windows: at start-up until its first answer, and after
+	 *  a switch until Windows confirms it. The tile shows neither on nor
+	 *  off meanwhile and takes no clicks.
+	 */
+	pending: boolean,
+};
+
 /**  A radio in the Control Center. */
 export type RadioTile = "wifi" | "bluetooth";
 
@@ -843,28 +5581,869 @@ export type RadioView = "on" | "off" |
 /**  Off by a hardware switch or airplane mode: the tile can't turn it on. */
 "disabled";
 
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView = RadiosView_Serialize | RadiosView_Deserialize;
+
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView_Deserialize = {
+	wifi?: RadioView | null,
+	bluetooth?: RadioView | null,
+};
+
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView_Serialize = {
+	wifi: RadioView | null,
+	bluetooth: RadioView | null,
+};
+
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView = RecycleBinView_Serialize | RecycleBinView_Deserialize;
+
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView_Deserialize = {
+	/**  Over every drive. */
+	bytes: number | null,
+	items: number | null,
+	/**  When the oldest item was deleted, when known. */
+	oldestMs?: number | null,
+	/**  The latest few, newest first. */
+	latest: BinFileView[],
+};
+
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView_Serialize = {
+	/**  Over every drive. */
+	bytes: number | null,
+	items: number | null,
+	/**  When the oldest item was deleted, when known. */
+	oldestMs: number | null,
+	/**  The latest few, newest first. */
+	latest: BinFileView[],
+};
+
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange = ReferenceChange_Serialize | ReferenceChange_Deserialize;
+
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange_Deserialize = {
+	opacity?: number | null,
+	through?: boolean | null,
+	top?: boolean | null,
+	shown?: boolean | null,
+};
+
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange_Serialize = {
+	opacity: number | null,
+	through: boolean | null,
+	top: boolean | null,
+	shown: boolean | null,
+};
+
+/**  The picture or how it is shown changed: `read_reference` again. */
+export type ReferenceChanged = null;
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView = ReferenceView_Serialize | ReferenceView_Deserialize;
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView_Deserialize = {
+	/**  The file's name without its ending; none until one was picked. */
+	name?: string | null,
+	/**  Another one for another file, for `read_reference_picture`. */
+	key: string,
+	/**  15 to 100. */
+	opacity: number,
+	/**  Clicks go to what is under it. */
+	through: boolean,
+	/**  Above every other window. */
+	top: boolean,
+	/**  On the screen now. */
+	shown: boolean,
+};
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView_Serialize = {
+	/**  The file's name without its ending; none until one was picked. */
+	name: string | null,
+	/**  Another one for another file, for `read_reference_picture`. */
+	key: string,
+	/**  15 to 100. */
+	opacity: number,
+	/**  Clicks go to what is under it. */
+	through: boolean,
+	/**  Above every other window. */
+	top: boolean,
+	/**  On the screen now. */
+	shown: boolean,
+};
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView = RepoChangeView_Serialize | RepoChangeView_Deserialize;
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView_Deserialize = {
+	path: string,
+	added?: number | null,
+	removed?: number | null,
+};
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView_Serialize = {
+	path: string,
+	added: number | null,
+	removed: number | null,
+};
+
+/**  The commit a repository is at. */
+export type RepoCommitView = {
+	title: string,
+	author: string,
+	/**  By the one the repository's settings name. */
+	mine: boolean,
+	/**  ms since 1970. */
+	at: number | null,
+};
+
+/**  A folder git keeps track of. */
+export type RepoView = RepoView_Serialize | RepoView_Deserialize;
+
+/**  A folder git keeps track of. */
+export type RepoView_Deserialize = {
+	name: string,
+	branch: string,
+	/**  Not on any branch. */
+	loose: boolean,
+	/**  What it is compared with. */
+	base?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	/**  None when the folder is too big to look through. */
+	changed?: number | null,
+	files: RepoChangeView_Deserialize[],
+	last?: RepoCommitView | null,
+};
+
+/**  A folder git keeps track of. */
+export type RepoView_Serialize = {
+	name: string,
+	branch: string,
+	/**  Not on any branch. */
+	loose: boolean,
+	/**  What it is compared with. */
+	base: string | null,
+	ahead: number | null,
+	behind: number | null,
+	/**  None when the folder is too big to look through. */
+	changed: number | null,
+	files: RepoChangeView_Serialize[],
+	last: RepoCommitView | null,
+};
+
+/**  A sound a widget has coming. */
+export type RingView = RingView_Serialize | RingView_Deserialize;
+
+/**  A sound a widget has coming. */
+export type RingView_Deserialize = {
+	/**  Milliseconds since 1970. */
+	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
+	/**  Over and over until it is stopped; otherwise once. */
+	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall?: number | null,
+};
+
+/**  A sound a widget has coming. */
+export type RingView_Serialize = {
+	/**  Milliseconds since 1970. */
+	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
+	/**  Over and over until it is stopped; otherwise once. */
+	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall: number | null,
+};
+
+/**  An alarm that rings now, or was missed. */
+export type RingingAlarm = {
+	widget: number,
+	/**  What the user called it; may be empty. For the screen, never the log. */
+	name: string,
+	/**  When it was set for, milliseconds since 1970. */
+	at: number | null,
+};
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView = RouterView_Serialize | RouterView_Deserialize;
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView_Deserialize = {
+	ms?: number | null,
+};
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView_Serialize = {
+	ms: number | null,
+};
+
+/**  The user measured something. */
+export type RulerChanged = MeasureView;
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget = SavedWidget_Serialize | SavedWidget_Deserialize;
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Deserialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value?: string | null,
+	at: number | null,
+};
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Serialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value: string | null,
+	at: number | null,
+};
+
+/**  An app a Scene can turn on with: one in the dock now. */
+export type SceneApp = {
+	key: string,
+	name: string,
+};
+
+export type SceneName = "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
+
+/**  What a Scene shows. */
+export type ScenePick = ScenePick_Serialize | ScenePick_Deserialize;
+
+/**  What a Scene shows. */
+export type ScenePick_Deserialize = {
+	scene: WallpaperScene,
+	/**
+	 *  The library's wallpaper; none for the user's folder, for a desktop
+	 *  with what the user chose in Windows, and in a build that came without
+	 *  wallpapers.
+	 */
+	id?: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
+	/**  The one it came with. */
+	own?: string | null,
+	/**  The one it shows once that has downloaded. */
+	waitsFor?: string | null,
+};
+
+/**  What a Scene shows. */
+export type ScenePick_Serialize = {
+	scene: WallpaperScene,
+	/**
+	 *  The library's wallpaper; none for the user's folder, for a desktop
+	 *  with what the user chose in Windows, and in a build that came without
+	 *  wallpapers.
+	 */
+	id: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
+	/**  The one it came with. */
+	own: string | null,
+	/**  The one it shows once that has downloaded. */
+	waitsFor: string | null,
+};
+
+export type SceneView = SceneView_Serialize | SceneView_Deserialize;
+
+export type SceneView_Deserialize = {
+	id: SceneName,
+	/**  It turns Do Not Disturb on. */
+	quiet: boolean,
+	/**  When it turns on by itself; `null` for never. */
+	when?: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
+};
+
+export type SceneView_Serialize = {
+	id: SceneName,
+	/**  It turns Do Not Disturb on. */
+	quiet: boolean,
+	/**  When it turns on by itself; `null` for never. */
+	when: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
+};
+
+/**  When a Scene turns on by itself. */
+export type SceneWhen = 
+/**  While this app is open. */
+{ kind: "app"; key: string; name: string } | 
+/**  Between two times of day, in minutes since midnight. */
+{ kind: "time"; from: number; to: number };
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged = ScenesChanged_Serialize | ScenesChanged_Deserialize;
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged_Deserialize = ScenesView_Deserialize;
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged_Serialize = ScenesView_Serialize;
+
+export type ScenesView = ScenesView_Serialize | ScenesView_Deserialize;
+
+export type ScenesView_Deserialize = {
+	/**  The Scene that is on; `null` for the Desktop. */
+	on?: SceneName | null,
+	/**  It turned on by itself, and goes again by itself. */
+	byItself: boolean,
+	/**  Game turns on by itself with a full-screen game. */
+	games: boolean,
+	/**  In the order of their keys, Alt+1 to Alt+7. */
+	scenes: SceneView_Deserialize[],
+	/**  Alt+1 to Alt+7 and Alt+0 switch. */
+	keys: boolean,
+	/**  The numbers whose key another app has. */
+	taken: number[],
+	/**
+	 *  The last switch couldn't be saved, so what was on stayed on: why,
+	 *  for the user.
+	 */
+	unsaved?: string | null,
+};
+
+export type ScenesView_Serialize = {
+	/**  The Scene that is on; `null` for the Desktop. */
+	on: SceneName | null,
+	/**  It turned on by itself, and goes again by itself. */
+	byItself: boolean,
+	/**  Game turns on by itself with a full-screen game. */
+	games: boolean,
+	/**  In the order of their keys, Alt+1 to Alt+7. */
+	scenes: SceneView_Serialize[],
+	/**  Alt+1 to Alt+7 and Alt+0 switch. */
+	keys: boolean,
+	/**  The numbers whose key another app has. */
+	taken: number[],
+	/**
+	 *  The last switch couldn't be saved, so what was on stayed on: why,
+	 *  for the user.
+	 */
+	unsaved: string | null,
+};
+
+/**  A screen whose brightness can be set (Brightness). */
+export type ScreenView = {
+	id: number,
+	builtIn: boolean,
+	/**  What the monitor calls itself, or empty. */
+	name: string,
+	/**  "HDMI", or empty. */
+	cable: string,
+	/**  0 to 100. */
+	percent: number,
+};
+
+export type ScreensView = ScreensView_Serialize | ScreensView_Deserialize;
+
+export type ScreensView_Deserialize = {
+	screens: ScreenView[],
+	/**
+	 *  Windows changes the brightness with the light in the room; none on a
+	 *  PC without a light sensor.
+	 */
+	adapts?: boolean | null,
+};
+
+export type ScreensView_Serialize = {
+	screens: ScreenView[],
+	/**
+	 *  Windows changes the brightness with the light in the room; none on a
+	 *  PC without a light sensor.
+	 */
+	adapts: boolean | null,
+};
+
+/**  An app in Start search's results. */
+export type SearchApp = {
+	/**
+	 *  Echo it in `searchChoose`: `dock:` and the dock's key for an app
+	 *  the dock shows, `start:` and its Start ID for any other.
+	 */
+	id: string,
+	name: string,
+	/**
+	 *  Its icon's key: the dock's (in `getAppIcons`) for an app the dock
+	 *  shows, else one `searchIcons` loads.
+	 */
+	icon: string,
+	/**  Its open windows, oldest first. Empty: not running. */
+	windows: DockWindowInfo[],
+	/**
+	 *  A Store or packaged app: it can't run as administrator and has no
+	 *  program to show in File Explorer.
+	 */
+	packaged: boolean,
+	/**  Its program is known: "Open file location" shows it. */
+	located: boolean,
+	/**
+	 *  Pinned to the dock in the Scene that is on: its menu says "Unpin
+	 *  from dock", else "Pin to dock".
+	 */
+	pinned: boolean,
+};
+
+/**  A query that is a calculation (Figma "Quick action - calculation"). */
+export type SearchCalc = {
+	/**  The query written out: `128 × 12`. */
+	expression: string,
+	/**  The result in the user's format: `1,536`. */
+	result: string,
+	/**  What Enter copies: the result without thousands marks. */
+	copy: string,
+};
+
+/**  What Enter (or a click) in Start search does. */
+export type SearchChoice = 
+/**  Open the app: its last used window comes forward, or it starts. */
+{ kind: "open"; id: string } | 
+/**  Start another copy of it. */
+{ kind: "newWindow"; id: string } | 
+/**  Start it as administrator (Windows asks first). */
+{ kind: "elevated"; id: string } | 
+/**  Show its program in File Explorer. */
+{ kind: "location"; id: string } | 
+/**  Bring this window forward. */
+{ kind: "window"; id: string } | 
+/**  Copy a calculation's result. */
+{ kind: "copy"; text: string } | 
+/**  "Pin to dock" in the app's menu. Search stays open. */
+{ kind: "pin"; id: string } | 
+/**  "Unpin from dock" in the app's menu. Search stays open. */
+{ kind: "unpin"; id: string };
+
+/**  Icons `searchIcons` asked for, as they load. */
+export type SearchIconsAdded = AppIcon[];
+
+/**  The Start menu's list was read again: search asks again. */
+export type SearchIndexChanged = null;
+
+/**  What a query finds, best first. */
+export type SearchResults = SearchResults_Serialize | SearchResults_Deserialize;
+
+/**  What a query finds, best first. */
+export type SearchResults_Deserialize = {
+	query: string,
+	calc?: SearchCalc | null,
+	/**
+	 *  Apps whose name matches; with an empty query the dock's pinned
+	 *  apps, or every app A to Z (`all`).
+	 */
+	apps: SearchApp[],
+	windows: SearchWindowHit[],
+	/**
+	 *  The Start menu's list has been read: until then only the dock's
+	 *  apps are searched (`SearchIndexChanged` says when it is).
+	 */
+	ready: boolean,
+	/**
+	 *  How tall search can be, in CSS px, from the dock to the screen's
+	 *  far edge.
+	 */
+	room: number | null,
+};
+
+/**  What a query finds, best first. */
+export type SearchResults_Serialize = {
+	query: string,
+	calc: SearchCalc | null,
+	/**
+	 *  Apps whose name matches; with an empty query the dock's pinned
+	 *  apps, or every app A to Z (`all`).
+	 */
+	apps: SearchApp[],
+	windows: SearchWindowHit[],
+	/**
+	 *  The Start menu's list has been read: until then only the dock's
+	 *  apps are searched (`SearchIndexChanged` says when it is).
+	 */
+	ready: boolean,
+	/**
+	 *  How tall search can be, in CSS px, from the dock to the screen's
+	 *  far edge.
+	 */
+	room: number | null,
+};
+
+/**  A window whose title matches, of an app whose name doesn't. */
+export type SearchWindowHit = {
+	window: DockWindowInfo,
+	/**  Its app's name and icon key. */
+	app: string,
+	icon: string,
+};
+
+/**  What ran out (`kaleo_core::notifications::SessionKind`). */
+export type SessionKind = "timer" | "focus" | "break";
+
+/**  One setting and its new value. */
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ island: IslandChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; island?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+
+/**  A setting was saved, by this window or anywhere else. */
+export type SettingsChanged = SettingsView;
+
 /**
  *  A Control Center tile Windows lets no app switch: it opens Windows' own
  *  page for it.
  */
-export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver" | 
+export type SettingsTile = "airplaneMode" | 
+/**
+ *  Windows' notifications page, where its own Do Not Disturb is: the
+ *  Kaleo-only quiet tile's link.
+ */
+"doNotDisturb" | "batterySaver" | 
 /**  The gear: Windows Settings. */
 "settings" | 
 /**  The wired connection, in place of Wi-Fi while it is in use. */
 "ethernet" | 
 /**
+ *  Everything the PC is online with: a connection that is neither Wi-Fi
+ *  nor wired.
+ */
+"network" | 
+/**
  *  Wi-Fi's networks, behind the tile's chevron: Windows' own network
  *  flyout.
  */
-"wifi";
+"wifi" | 
+/**  The display page, where brightness is. */
+"display" | 
+/**  Windows' own Night light, which no app can switch. */
+"nightLight" | 
+/**  Windows Update, which asks for the restart. */
+"windowsUpdate" | 
+/**  Bluetooth's devices, and where one is added. */
+"bluetooth" | 
+/**  What fills the drives. */
+"storage" | 
+/**  Location access, for the list of Wi-Fi networks nearby. */
+"location";
+
+/**  Every setting the window shows, as it is saved. */
+export type SettingsView = {
+	/**
+	 *  The tone the user asked for, or on Auto the wallpaper's, also as that
+	 *  changes while the window is open.
+	 */
+	dark: boolean,
+	hide: HideChoice,
+	/**  "Island": whether it lies over windows (KD-419). */
+	island: IslandChoice,
+	/**  "Position": the screen edge the dock is on. */
+	edge: DockEdge,
+	size: DockSizeName,
+	/**  "Keep windows clear of the dock". */
+	reserve: boolean,
+	seconds: boolean,
+	/**
+	 *  Windows' regional format, and whether its clock is a 12 hour one: the
+	 *  page writes an example of the clock as the tile does.
+	 */
+	locale: string,
+	hour12: boolean,
+	/**  "Use Kaleo Dock's Alt+Tab". */
+	altTab: boolean,
+	startWithWindows: boolean,
+	checkForUpdates: boolean,
+	glass: GlassName,
+	tone: ToneName,
+	/**  Windows' transparency effects are on. Off, every glass is solid. */
+	transparency: boolean,
+	/**  Energy saver is on, and every glass is solid until it goes off. */
+	energySaver: boolean,
+	version: string,
+	/**  The commit this build is of; empty in a release. */
+	commit: string,
+};
 
 /**
- *  Windows' transparency effects were switched: `true` when they are off
- *  and every surface is drawn solid (surface/cover), `false` back to glass.
- *  Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
- *  changes at once.
+ *  The File shelf changed: a file was parked or taken off, or it was
+ *  cleared. A page that shows it reads it again.
  */
-export type SolidChanged = boolean;
+export type ShelfChanged = null;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents = ShelfContents_Serialize | ShelfContents_Deserialize;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Deserialize = {
+	/**  Newest first. */
+	items: ShelfItem_Deserialize[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
+	/**
+	 *  "The 3 oldest files came off the shelf to make room.", when the
+	 *  last parking went past the 100 the shelf holds; empty otherwise.
+	 */
+	madeRoom: string,
+};
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Serialize = {
+	/**  Newest first. */
+	items: ShelfItem_Serialize[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
+	/**
+	 *  "The 3 oldest files came off the shelf to make room.", when the
+	 *  last parking went past the 100 the shelf holds; empty otherwise.
+	 */
+	madeRoom: string,
+};
+
+/**
+ *  Files were dropped on this window, at this place on its page in
+ *  physical pixels. A File shelf there (its tile in the dock, or its
+ *  widget) takes them with `shelf_take_dropped`. Only that window is told.
+ */
+export type ShelfDropped = {
+	x: number | null,
+	y: number | null,
+};
+
+/**
+ *  Which picture stands for a file on the File shelf where it has no
+ *  thumbnail (`kaleo_core::shelf::Glyph`).
+ */
+export type ShelfGlyph = "file" | "text" | "zip" | "image" | "folder" | "missing";
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem = ShelfItem_Serialize | ShelfItem_Deserialize;
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Deserialize = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb?: string | null,
+};
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Serialize = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb: string | null,
+};
+
+/**  A smaller copy of a screenshot, and the size of the real one. */
+export type ShotView = {
+	/**  A `data:` URL. */
+	url: string,
+	wide: number,
+	high: number,
+};
+
+export type SiteDeploy = SiteDeploy_Serialize | SiteDeploy_Deserialize;
+
+export type SiteDeploy_Deserialize = {
+	id: string,
+	/**  The commit's or pull request's title. */
+	title?: string | null,
+	branch?: string | null,
+	by?: string | null,
+	stage: DeployStage,
+	/**  For the site itself, not a preview. */
+	production: boolean,
+	startedMs: number | null,
+	/**  How long it took. */
+	seconds?: number | null,
+	/**  When it became the live site. */
+	liveMs?: number | null,
+	/**  The page it made. */
+	url?: string | null,
+	/**  Its page at the service. */
+	logs?: string | null,
+};
+
+export type SiteDeploy_Serialize = {
+	id: string,
+	/**  The commit's or pull request's title. */
+	title: string | null,
+	branch: string | null,
+	by: string | null,
+	stage: DeployStage,
+	/**  For the site itself, not a preview. */
+	production: boolean,
+	startedMs: number | null,
+	/**  How long it took. */
+	seconds: number | null,
+	/**  When it became the live site. */
+	liveMs: number | null,
+	/**  The page it made. */
+	url: string | null,
+	/**  Its page at the service. */
+	logs: string | null,
+};
+
+export type SiteDeploysReading = SiteDeploysReading_Serialize | SiteDeploysReading_Deserialize;
+
+export type SiteDeploysReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: SiteDeploy_Deserialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type SiteDeploysReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: SiteDeploy_Serialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  The battery's capacities, in thousandths of a watt-hour. */
+export type SizesView = {
+	full: number,
+	designed: number,
+};
+
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView = SleepView_Serialize | SleepView_Deserialize;
+
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView_Deserialize = {
+	/**  When it began; none while it is off. */
+	from?: number | null,
+	/**  When the music pauses. */
+	to?: number | null,
+	/**  None for the end of the track. */
+	minutes?: number | null,
+	fade: boolean,
+	/**  The app that didn't take the last pause. */
+	keptOn?: string | null,
+};
+
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView_Serialize = {
+	/**  When it began; none while it is off. */
+	from: number | null,
+	/**  When the music pauses. */
+	to: number | null,
+	/**  None for the end of the track. */
+	minutes: number | null,
+	fade: boolean,
+	/**  The app that didn't take the last pause. */
+	keptOn: string | null,
+};
+
+/**  What is drawn solid (surface/cover) in place of glass. */
+export type Solid = {
+	/**  Every surface: Windows' transparency effects are off, for one. */
+	everywhere: boolean,
+	/**
+	 *  Settings and the license window, which have Windows' blur behind
+	 *  them: also where that blur stays black, which would draw them grey.
+	 */
+	windows: boolean,
+};
+
+/**
+ *  What is solid has changed. Each page sets it on its root
+ *  (`data-surface="solid"`), so whatever is on screen changes at once.
+ */
+export type SolidChanged = Solid;
+
+/**  A playback device plugged in now. */
+export type SoundOutputView = {
+	/**  What `set_output` takes. */
+	id: string,
+	name: string,
+	kind: OutputKind,
+	by: OutputBy,
+	/**  Sound goes here now. */
+	main: boolean,
+};
 
 /**  The sound tile (Figma "Dock tile/Sound" 425:22871). */
 export type SoundView = {
@@ -873,6 +6452,320 @@ export type SoundView = {
 	muted: boolean,
 	headphones: boolean,
 };
+
+export type SoundsView = SoundsView_Serialize | SoundsView_Deserialize;
+
+export type SoundsView_Deserialize = {
+	outputs: SoundOutputView[],
+	/**  Empty when they weren't asked for. */
+	apps: MixerAppView_Deserialize[],
+};
+
+export type SoundsView_Serialize = {
+	outputs: SoundOutputView[],
+	/**  Empty when they weren't asked for. */
+	apps: MixerAppView_Serialize[],
+};
+
+/**  Bits a second up to a moment, in milliseconds since 1970. */
+export type SpeedView = {
+	at: number | null,
+	down: number | null,
+	up: number | null,
+};
+
+/**
+ *  The PC in use, or the tint on, from one time to another, in milliseconds
+ *  since 1970.
+ */
+export type StretchView = {
+	from: number | null,
+	to: number | null,
+};
+
+/**
+ *  The box the switcher's UI left for the picture of window `id`, in DIP
+ *  from the card's top left corner.
+ */
+export type SwitcherBox = {
+	id: string,
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged = SwitcherChanged_Serialize | SwitcherChanged_Deserialize;
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged_Deserialize = SwitcherView_Deserialize | null;
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged_Serialize = SwitcherView_Serialize | null;
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem = SwitcherItem_Serialize | SwitcherItem_Deserialize;
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem_Deserialize = {
+	/**  The window's handle, as text. */
+	id: string,
+	title: string,
+	/**  Its app's name. */
+	app: string,
+	/**  Its app's icon, as a data URL; `None` while it loads. */
+	icon?: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
+	 */
+	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem_Serialize = {
+	/**  The window's handle, as text. */
+	id: string,
+	title: string,
+	/**  Its app's name. */
+	app: string,
+	/**  Its app's icon, as a data URL; `None` while it loads. */
+	icon: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised, and Windows has none) the box holds the
+	 *  icon, large.
+	 */
+	picture: boolean,
+	/**  That box, in DIP, in the window's own shape. */
+	width: number,
+	height: number,
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow = SwitcherRow_Serialize | SwitcherRow_Deserialize;
+
+/**  A row of the switcher. */
+export type SwitcherRow_Deserialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Deserialize[],
+};
+
+/**  A row of the switcher. */
+export type SwitcherRow_Serialize = {
+	/**  Where its first window is among those the filter lets through. */
+	from: number,
+	windows: SwitcherItem_Serialize[],
+};
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView_Deserialize = {
+	seq: number,
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Deserialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
+	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
+	/**  What was typed while Alt is held. */
+	filter: string,
+	/**  How many windows are open, filtered or not. */
+	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
+	look: GlassLook_Deserialize,
+};
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView_Serialize = {
+	seq: number,
+	/**
+	 *  The rows in view, of the windows the filter lets through, most recent
+	 *  first (`kaleo_core::switcher_rows`).
+	 */
+	rows: SwitcherRow_Serialize[],
+	/**  How many windows the filter lets through. */
+	count: number,
+	/**  Where the selection is among them. */
+	selected: number,
+	/**  The pointer chose it: it moved, and no key has since. */
+	pointed: boolean,
+	/**  What was typed while Alt is held. */
+	filter: string,
+	/**  How many windows are open, filtered or not. */
+	total: number,
+	/**  The card's width, in DIP. */
+	width: number,
+	/**  The pictures' height: one that is lower stands in the middle of it. */
+	picture: number,
+	look: GlassLook_Serialize,
+};
+
+/**  A widget that was only in the dock and was taken out of it. */
+export type TakenOutWidget = {
+	id: number,
+	kind: WidgetKind,
+};
+
+/**
+ *  The PC's clock or its time zone was set: every page works its times out
+ *  again.
+ */
+export type TimeSet = null;
+
+/**  From one time to another, in milliseconds since 1970. */
+export type TimesView = {
+	from: number | null,
+	to: number | null,
+};
+
+export type ToastAction = {
+	label: string,
+	id: string,
+};
+
+/**
+ *  What the pointer did on the toast. Its window never takes the pointer:
+ *  a sensor cut to the toast does, as for the Island.
+ */
+export type ToastInput = IslandInput;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook = ToastLook_Serialize | ToastLook_Deserialize;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook_Deserialize = GlassLook_Deserialize;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook_Serialize = GlassLook_Serialize;
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote = ToastNote_Serialize | ToastNote_Deserialize;
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote_Deserialize = {
+	id: number,
+	source: ToastSource,
+	title: string,
+	body: string,
+	/**  When it was posted (for an alarm: when it was set for), ms since 1970. */
+	atMs: number | null,
+	actions: ToastAction[],
+	/**
+	 *  Its toast has no time of its own and no close (an alarm that
+	 *  rings, alarms that were missed).
+	 */
+	stays: boolean,
+	/**  Alarms that were missed, for the page to list with their times. */
+	rows: ToastRow[],
+	/**  The user's regional format, for `Intl`, as the clock tile has it. */
+	locale: string,
+	hour12: boolean,
+	/**
+	 *  A second question in the same toast, under a hairline. Left out of
+	 *  every other toast.
+	 */
+	more?: ToastPart | null,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName | null,
+};
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote_Serialize = {
+	id: number,
+	source: ToastSource,
+	title: string,
+	body: string,
+	/**  When it was posted (for an alarm: when it was set for), ms since 1970. */
+	atMs: number | null,
+	actions: ToastAction[],
+	/**
+	 *  Its toast has no time of its own and no close (an alarm that
+	 *  rings, alarms that were missed).
+	 */
+	stays: boolean,
+	/**  Alarms that were missed, for the page to list with their times. */
+	rows: ToastRow[],
+	/**  The user's regional format, for `Intl`, as the clock tile has it. */
+	locale: string,
+	hour12: boolean,
+	/**
+	 *  A second question in the same toast, under a hairline. Left out of
+	 *  every other toast.
+	 */
+	more?: ToastPart,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName,
+};
+
+/**
+ *  The second part of a toast that asks two things: its own title, line
+ *  and buttons.
+ */
+export type ToastPart = {
+	title: string,
+	body: string,
+	actions: ToastAction[],
+};
+
+/**  One alarm in a "missed" toast. */
+export type ToastRow = {
+	/**  What it is called; may be empty. */
+	label: string,
+	/**  When it was set for, ms since 1970. */
+	atMs: number | null,
+};
+
+export type ToastSource = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";
+
+/**  Who decides between light and dark, as the pages name it. */
+export type ToneName = "auto" | "light" | "dark" | "windows";
 
 /**  Something a tile shows changed: the whole tray again. */
 export type TrayChanged = TrayChanged_Serialize | TrayChanged_Deserialize;
@@ -919,6 +6812,9 @@ export type TrayView_Deserialize = {
 	wifi?: WifiView | null,
 	sound?: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week?: WeekView,
+	quiet?: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
 	 *  skipped where it stands.
@@ -935,11 +6831,628 @@ export type TrayView_Serialize = {
 	wifi: WifiView | null,
 	sound: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week: WeekView,
+	quiet: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
 	 *  skipped where it stands.
 	 */
 	order: TrayTile[],
+};
+
+/**
+ *  What widgets keep that is not on the disk yet: it could not be written,
+ *  and is tried again.
+ */
+export type UnsavedWidgets = {
+	keys: string[],
+	/**  Because the disk is full. */
+	full: boolean,
+};
+
+/**  Updates stand differently now. */
+export type UpdateChanged = UpdateChanged_Serialize | UpdateChanged_Deserialize;
+
+/**  Updates stand differently now. */
+export type UpdateChanged_Deserialize = UpdateView_Deserialize;
+
+/**  Updates stand differently now. */
+export type UpdateChanged_Serialize = UpdateView_Serialize;
+
+/**  A version that was tried and isn't there. */
+export type UpdateFailure = {
+	version: string,
+	/**  It installed and didn't start; otherwise it didn't install. */
+	installed: boolean,
+};
+
+/**  Where updates stand. */
+export type UpdatePhase = 
+/**  This build has no updates. */
+"off" | 
+/**  Not looked yet since the start. */
+"waiting" | "looking" | 
+/**  This is the latest version. */
+"latest" | 
+/**  Downloaded and checked: installed when the user restarts. */
+"ready" | 
+/**  The look or the download failed. */
+"unreachable" | 
+/**  The restart was asked for and could not begin. Nothing changed. */
+"refused";
+
+/**  What stood in the way of an update that was asked for. */
+export type UpdateRefusal = { kind: "noRoom"; mb: number } | 
+/**  Another program holds one of the files. */
+{ kind: "held" };
+
+export type UpdateView = UpdateView_Serialize | UpdateView_Deserialize;
+
+export type UpdateView_Deserialize = {
+	phase: UpdatePhase,
+	/**  The version that is ready. */
+	version?: string | null,
+	failed?: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal?: UpdateRefusal | null,
+};
+
+export type UpdateView_Serialize = {
+	phase: UpdatePhase,
+	/**  The version that is ready. */
+	version: string | null,
+	failed: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal: UpdateRefusal | null,
+};
+
+export type UptimeHistory = {
+	/**  Since it started. */
+	sleeps: number,
+	/**  When it was on in the last seven days, oldest first. */
+	on: StretchView[],
+};
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView = UptimeView_Serialize | UptimeView_Deserialize;
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView_Deserialize = {
+	/**  In milliseconds since 1970. */
+	since: number | null,
+	/**  An update waits for a restart. */
+	restart: boolean,
+	/**  Asked for with `history`, and none if Windows' log can't be read. */
+	history?: UptimeHistory | null,
+};
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView_Serialize = {
+	/**  In milliseconds since 1970. */
+	since: number | null,
+	/**  An update waits for a restart. */
+	restart: boolean,
+	/**  Asked for with `history`, and none if Windows' log can't be read. */
+	history: UptimeHistory | null,
+};
+
+/**  Which apps were in front over the last two weeks, for how long. */
+export type UsageView = {
+	apps: UsedAppView[],
+	/**  The oldest first. */
+	slots: UsedQuarterView[],
+};
+
+export type UsedAppView = {
+	id: string,
+	name: string,
+};
+
+/**  The time an app was in front in one quarter of an hour. */
+export type UsedQuarterView = {
+	/**  When the quarter began, ms since 1970. */
+	at: number | null,
+	/**  Its place in `apps`. */
+	app: number,
+	ms: number,
+};
+
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged = VercelAccountChanged_Serialize | VercelAccountChanged_Deserialize;
+
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged_Deserialize = KeyAccount_Deserialize;
+
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged_Serialize = KeyAccount_Serialize;
+
+/**  A widget no place on the desktop is free for. It comes back by itself. */
+export type WaitingWidget = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+};
+
+export type WallpaperChange = 
+/**  One of the library's for one Scene; it downloads if it isn't here. */
+({ pick: {
+	scene: WallpaperScene,
+	id: string,
+} }) & { every?: never; folder?: never; inScenes?: never; shuffle?: never } | 
+/**  The folder that was chosen before, for one Scene. */
+({ folder: WallpaperScene }) & { every?: never; inScenes?: never; pick?: never; shuffle?: never } | ({ every: FolderEvery }) & { folder?: never; inScenes?: never; pick?: never; shuffle?: never } | ({ shuffle: boolean }) & { every?: never; folder?: never; inScenes?: never; pick?: never } | 
+/**
+ *  Whether Scenes change the wallpaper. Yes is also the answer to
+ *  `asks`.
+ */
+({ inScenes: boolean }) & { every?: never; folder?: never; pick?: never; shuffle?: never };
+
+/**  Why a wallpaper didn't download. */
+export type WallpaperFailure = "offline" | "busy" | "wrong" | "disk";
+
+export type WallpaperFolder = WallpaperFolder_Serialize | WallpaperFolder_Deserialize;
+
+export type WallpaperFolder_Deserialize = {
+	path: string,
+	state: FolderState,
+	/**  The file name of the picture that is up. */
+	picture?: string | null,
+};
+
+export type WallpaperFolder_Serialize = {
+	path: string,
+	state: FolderState,
+	/**  The file name of the picture that is up. */
+	picture: string | null,
+};
+
+/**  Whose wallpaper it is: a Scene's, or the desktop's with no Scene on. */
+export type WallpaperScene = "desktop" | "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
+
+/**
+ *  The wallpapers that belong together. A Scene's own set has the Scene's
+ *  name as its id.
+ */
+export type WallpaperSet = {
+	id: string,
+	name: string,
+	wallpapers: LibraryWallpaper[],
+};
+
+/**  Where a wallpaper is. */
+export type WallpaperState = "onPc" | 
+/**  In the release: it downloads when it is picked. */
+"away" | 
+/**  Downloading, 0 to 100. */
+({ coming: number }) & { failed?: never } | 
+/**  The last try. It is tried again when it is picked again. */
+({ failed: WallpaperFailure }) & { coming?: never };
+
+/**  Why the wallpaper a Scene would replace can't be put back as it was. */
+export type WallpaperTrouble = "spotlight" | "fileGone";
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged = WallpapersChanged_Serialize | WallpapersChanged_Deserialize;
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged_Deserialize = WallpapersView_Deserialize;
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged_Serialize = WallpapersView_Serialize;
+
+export type WallpapersView = WallpapersView_Serialize | WallpapersView_Deserialize;
+
+export type WallpapersView_Deserialize = {
+	library: WallpaperSet[],
+	scenes: ScenePick_Deserialize[],
+	/**  The Scene that is on now. */
+	on: WallpaperScene,
+	folder?: WallpaperFolder_Deserialize | null,
+	every: FolderEvery,
+	shuffle: boolean,
+	/**  Scenes change the wallpaper. */
+	inScenes: boolean,
+	/**
+	 *  A Scene waits for the user's word: what is there now can't be put
+	 *  back as it was.
+	 */
+	asks?: WallpaperTrouble | null,
+	/**
+	 *  Windows didn't take the last one, as on a PC whose organisation
+	 *  chooses the wallpaper.
+	 */
+	refused: boolean,
+};
+
+export type WallpapersView_Serialize = {
+	library: WallpaperSet[],
+	scenes: ScenePick_Serialize[],
+	/**  The Scene that is on now. */
+	on: WallpaperScene,
+	folder: WallpaperFolder_Serialize | null,
+	every: FolderEvery,
+	shuffle: boolean,
+	/**  Scenes change the wallpaper. */
+	inScenes: boolean,
+	/**
+	 *  A Scene waits for the user's word: what is there now can't be put
+	 *  back as it was.
+	 */
+	asks: WallpaperTrouble | null,
+	/**
+	 *  Windows didn't take the last one, as on a PC whose organisation
+	 *  chooses the wallpaper.
+	 */
+	refused: boolean,
+};
+
+/**  Kaleo's warm tint now. */
+export type WarmView = WarmView_Serialize | WarmView_Deserialize;
+
+/**  Kaleo's warm tint now. */
+export type WarmView_Deserialize = {
+	on: boolean,
+	/**
+	 *  When its hours turn it off, in milliseconds since 1970; none without
+	 *  hours.
+	 */
+	offAt?: number | null,
+};
+
+/**  Kaleo's warm tint now. */
+export type WarmView_Serialize = {
+	on: boolean,
+	/**
+	 *  When its hours turn it off, in milliseconds since 1970; none without
+	 *  hours.
+	 */
+	offAt: number | null,
+};
+
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged = WaveChanged_Serialize | WaveChanged_Deserialize;
+
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged_Deserialize = WaveView_Deserialize;
+
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged_Serialize = WaveView_Serialize;
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView = WavePartsView_Serialize | WavePartsView_Deserialize;
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView_Deserialize = {
+	bass: number,
+	mid: number,
+	treble: number,
+	/**  Beats a minute, once they are steady. */
+	beat?: number | null,
+};
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView_Serialize = {
+	bass: number,
+	mid: number,
+	treble: number,
+	/**  Beats a minute, once they are steady. */
+	beat: number | null,
+};
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView = WaveView_Serialize | WaveView_Deserialize;
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView_Deserialize = {
+	/**  0 to 100. */
+	level: number,
+	/**  Once a second. */
+	parts?: WavePartsView_Deserialize | null,
+};
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView_Serialize = {
+	/**  0 to 100. */
+	level: number,
+	/**  Once a second. */
+	parts: WavePartsView_Serialize | null,
+};
+
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock = WeatherBlock_Serialize | WeatherBlock_Deserialize;
+
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock_Deserialize = {
+	timeMs: number | null,
+	min: number | null,
+	max: number | null,
+	symbol: string,
+	chance?: number | null,
+};
+
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock_Serialize = {
+	timeMs: number | null,
+	min: number | null,
+	max: number | null,
+	symbol: string,
+	chance: number | null,
+};
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour = WeatherHour_Serialize | WeatherHour_Deserialize;
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour_Deserialize = {
+	/**  Start of the hour, ms since 1970. */
+	timeMs: number | null,
+	temperature: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
+	feels?: number | null,
+	/**  MET's symbol code, like `partlycloudy_night`. */
+	symbol: string,
+	/**  How much falls in the hour, when MET says. */
+	rainMm?: number | null,
+	/**  Chance of rain, 0 to 100, when MET gives one. */
+	chance?: number | null,
+	/**  m/s, the hour's mean. */
+	wind?: number | null,
+	/**  m/s. MET seldom gives gusts outside the Nordic countries. */
+	gust?: number | null,
+	/**  Where the wind comes from: degrees clockwise from north. */
+	windFrom?: number | null,
+	/**  The UV index under a clear sky. */
+	uv?: number | null,
+};
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour_Serialize = {
+	/**  Start of the hour, ms since 1970. */
+	timeMs: number | null,
+	temperature: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
+	feels: number | null,
+	/**  MET's symbol code, like `partlycloudy_night`. */
+	symbol: string,
+	/**  How much falls in the hour, when MET says. */
+	rainMm: number | null,
+	/**  Chance of rain, 0 to 100, when MET gives one. */
+	chance: number | null,
+	/**  m/s, the hour's mean. */
+	wind: number | null,
+	/**  m/s. MET seldom gives gusts outside the Nordic countries. */
+	gust: number | null,
+	/**  Where the wind comes from: degrees clockwise from north. */
+	windFrom: number | null,
+	/**  The UV index under a clear sky. */
+	uv: number | null,
+};
+
+export type WeatherReading = WeatherReading_Serialize | WeatherReading_Deserialize;
+
+export type WeatherReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: WeatherView_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type WeatherReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: WeatherView_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView = WeatherView_Serialize | WeatherView_Deserialize;
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView_Deserialize = {
+	/**  The user's region measures in US units. */
+	fahrenheit: boolean,
+	hours: WeatherHour_Deserialize[],
+	blocks: WeatherBlock_Deserialize[],
+	/**  Wind in miles an hour (the US and the UK), or else in km/h. */
+	mph: boolean,
+};
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView_Serialize = {
+	/**  The user's region measures in US units. */
+	fahrenheit: boolean,
+	hours: WeatherHour_Serialize[],
+	blocks: WeatherBlock_Serialize[],
+	/**  Wind in miles an hour (the US and the UK), or else in km/h. */
+	mph: boolean,
+};
+
+export type WebSearch = "google" | "bing" | "duckDuckGo";
+
+/**
+ *  How Windows' region counts weeks, as in [`CalendarView`]: one rule
+ *  wherever a week has a number.
+ */
+export type WeekView = {
+	/**  0 is Monday, 6 is Sunday. */
+	firstDay: number,
+	/**
+	 *  Week 1 holds 1 January (0), is the first full week (1) or the first
+	 *  with four days (2).
+	 */
+	firstWeek: number,
+};
+
+/**  A widget kind, as the UI sees it. */
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications" | "fileShelf";
+
+/**
+ *  How a widget is drawn where the wallpaper behind it calls for more than
+ *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+ */
+export type WidgetLook = {
+	dark: boolean,
+	/**
+	 *  How much of glass/guard's colour lies over the wallpaper, in percent;
+	 *  0 is the style's own fill.
+	 */
+	guard: number,
+	/**
+	 *  How strong the patch right behind its texts is, in percent
+	 *  (`kaleo_core::glass::TextLook::help`); 0 is none.
+	 */
+	help?: number,
+	/**
+	 *  A desktop icon's name lies behind a text of it, and is covered there
+	 *  (`kaleo_core::glass::names`).
+	 */
+	backed?: boolean,
+	/**
+	 *  The icons' pictures and names behind it, as `alone`: a block of its
+	 *  texts none of these lies behind has no cover (KD-576). Empty with
+	 *  `backed`: not known, so each has one.
+	 */
+	over?: ([number, number, number, number])[],
+	/**
+	 *  Its lines that read without that patch and get none: left, top, right
+	 *  and bottom of each in the widget's own DIP. A line that isn't here,
+	 *  or isn't known, has the patch.
+	 */
+	alone?: ([number, number, number, number])[],
+	/**
+	 *  Its faint words are in the full ink, with no more glass behind them
+	 *  (`kaleo_core::glass::Desk::in_full_ink`).
+	 */
+	inked?: boolean,
+};
+
+/**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
+export type WidgetSize = "S" | "M" | "L";
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView = WidgetView_Serialize | WidgetView_Deserialize;
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Deserialize = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+	x: number,
+	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
+};
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Serialize = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+	x: number,
+	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
+};
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged = WidgetsChanged_Serialize | WidgetsChanged_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Deserialize = WidgetsView_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Serialize = WidgetsView_Serialize;
+
+/**  What isn't on the disk yet changed. For the widgets' page. */
+export type WidgetsUnsaved = UnsavedWidgets;
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView = WidgetsView_Serialize | WidgetsView_Deserialize;
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Deserialize = {
+	items: WidgetView_Deserialize[],
+	calendar: CalendarView,
+	/**  Widgets pinned to the dock, by id, left to right. */
+	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
+	/**
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
+	 */
+	waiting: WaitingWidget[],
+	/**
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
+	 */
+	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
+};
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Serialize = {
+	items: WidgetView_Serialize[],
+	calendar: CalendarView,
+	/**  Widgets pinned to the dock, by id, left to right. */
+	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
+	/**
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
+	 */
+	waiting: WaitingWidget[],
+	/**
+	 *  Widgets put away with the Desktop or another Scene, and those that
+	 *  are only in the dock: what they keep stays, and those that ring or
+	 *  remind still do.
+	 */
+	away: WaitingWidget[],
+	/**
+	 *  Widgets that were only in the dock and were taken out of it. They do
+	 *  nothing, but what they keep stays: the next one of their kind has
+	 *  their number again.
+	 */
+	takenOut: TakenOutWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**
@@ -950,13 +7463,24 @@ export type WifiView = { state: "wired"; link: WiredLink } | { state: "off" } | 
 /**  `name` is empty when Windows gave none. */
 { state: "connected"; name: string; 
 /**  The tray glyph's bars, 1 to 4. */
-bars: number };
+bars: number } | 
+/**
+ *  Online with neither: a phone network, or a connection of a kind of
+ *  its own.
+ */
+{ state: "online"; cellular: boolean };
 
 /**
  *  The previews of one app's windows. `seq` changes with every layout; the
  *  UI answers `preview_drawn(seq)` once it has painted it.
  */
-export type WindowPreview = {
+export type WindowPreview = WindowPreview_Serialize | WindowPreview_Deserialize;
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview_Deserialize = {
 	seq: number,
 	key: string,
 	name: string,
@@ -967,7 +7491,25 @@ export type WindowPreview = {
 	 */
 	first: number,
 	visible: number,
-	look: GlassLook,
+	look: GlassLook_Deserialize,
+};
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview_Serialize = {
+	seq: number,
+	key: string,
+	name: string,
+	tiles: PreviewTile[],
+	/**
+	 *  With more windows than fit: the first tile in view, and how many
+	 *  are. The card scrolls by whole tiles.
+	 */
+	first: number,
+	visible: number,
+	look: GlassLook_Serialize,
 };
 
 /**  How far a wired connection reaches. */

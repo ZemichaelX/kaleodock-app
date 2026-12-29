@@ -4,8 +4,9 @@
 //!
 //! - The tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
 //!   app's name, and its window count with 2 or more, beside its icon, or
-//!   "Start" by the Start button. The dock asks for it after the pointer
-//!   rests for 400 ms and no previews open; it goes as soon as the pointer
+//!   "Start" by the Start button, "Search" by the Search button. The dock
+//!   asks for it after the pointer rests for 400 ms and no previews open;
+//!   it goes as soon as the pointer
 //!   leaves or presses, and is never shown while a menu or previews are
 //!   open. Like the menus it is glass with Windows' blur behind it, clipped
 //!   to its rounded shape, with the shared shadow in a window under it.
@@ -64,6 +65,12 @@ const NOTE_ROOM_DIP: (f64, f64) = (320.0, 52.0);
 const TILE_PREFIX: &str = "tile:";
 /// The key the dock asks the Start button's tooltip for.
 pub const START_KEY: &str = "start";
+/// The key the dock asks the Search button's tooltip for.
+pub const SEARCH_KEY: &str = "search";
+/// The key the dock asks the "More apps" button's tooltip for.
+pub const MORE_KEY: &str = "moreApps";
+/// The key the dock asks the Show desktop strip's tooltip for.
+pub const DESKTOP_KEY: &str = "showDesktop";
 /// Timer id on the window ("KDFT").
 const GIVE_UP_TIMER: usize = 0x4B44_4654;
 
@@ -87,6 +94,8 @@ struct Shown {
     anchor: Anchor,
     /// Its size in physical pixels, once laid out and revealed.
     size: Option<(i32, i32)>,
+    /// Its corners, in DIP: the window is clipped to them.
+    radius_dip: f64,
 }
 
 struct Flyout {
@@ -135,10 +144,7 @@ pub fn init(hwnd: HWND) {
                 seq: 0,
                 shown: None,
                 painted: false,
-                look: GlassLook {
-                    dark: crate::tone::current().is_dark(),
-                    guard: false,
-                },
+                look: crate::tone::OpensFrom::Dock.bare(),
                 shadow: SurfaceShadow::default(),
             });
         }
@@ -192,6 +198,24 @@ pub fn show_note(which: &str, title: String, detail: String, anchor: PxRect) {
             anchor,
             NOTE_ROOM_DIP,
         );
+    });
+}
+
+/// What "In use now" needs at most: 256 wide, its title, three rows and
+/// its last line (Figma 462:27415).
+const IN_USE_ROOM_DIP: (f64, f64) = (256.0, 146.0);
+/// Its corners (Figma 462:27415).
+const IN_USE_RADIUS_DIP: f64 = 16.0;
+
+/// The pointer rested on the tray's "in use" dots: which app uses what,
+/// beside `anchor`, the tile in the dock window. Any thread.
+pub fn show_in_use(rows: Vec<crate::ipc::PrivacyRow>, anchor: PxRect) {
+    if rows.is_empty() {
+        return;
+    }
+    let key = format!("{TILE_PREFIX}in-use");
+    on_main(move |flyout| {
+        flyout.show_label(key, FlyoutContent::InUse { rows }, anchor, IN_USE_ROOM_DIP);
     });
 }
 
@@ -265,7 +289,7 @@ pub fn drawn(seq: u32, width: f64, height: f64) {
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
         if flyout.shown.as_ref().is_some_and(|shown| {
-            shown.key != START_KEY
+            ![START_KEY, SEARCH_KEY, MORE_KEY, DESKTOP_KEY].contains(&shown.key.as_str())
                 && !shown.key.starts_with(TILE_PREFIX)
                 && !keys.contains(&shown.key)
         }) {
@@ -293,6 +317,12 @@ impl Flyout {
     fn show_tooltip(&mut self, key: String, anchor: PxRect) {
         let (name, windows) = if key == START_KEY {
             ("Start".to_owned(), 0)
+        } else if key == SEARCH_KEY {
+            ("Search".to_owned(), 0)
+        } else if key == MORE_KEY {
+            ("More apps".to_owned(), 0)
+        } else if key == DESKTOP_KEY {
+            ("Show desktop".to_owned(), 0)
         } else {
             let app = APPS
                 .lock()
@@ -428,6 +458,10 @@ impl Flyout {
         };
         self.look_behind(anchor, room, scale, covered);
         self.seq = self.seq.wrapping_add(1);
+        let radius_dip = match content {
+            FlyoutContent::InUse { .. } => IN_USE_RADIUS_DIP,
+            _ => TOOLTIP_RADIUS_DIP,
+        };
         set_shown(Some(FlyoutView {
             seq: self.seq,
             content,
@@ -438,14 +472,21 @@ impl Flyout {
             key,
             anchor,
             size: None,
+            radius_dip,
         });
         popup::veil(self.hwnd);
         // Blur behind the tooltip; none behind the dragged tile.
-        popups::blur(anchor != Anchor::Pointer);
+        let blurred = anchor != Anchor::Pointer;
+        if !blurred {
+            popups::blur(false);
+        }
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "flyout: could not place the window");
         }
         popup::show(self.hwnd);
+        if blurred {
+            popups::blur(true);
+        }
         self.wait_for_drawn();
     }
 
@@ -485,15 +526,15 @@ impl Flyout {
         } else {
             "tooltip"
         };
-        self.look = crate::tone::look_behind(room, scale, what);
+        self.look = crate::tone::look_behind(room, scale, what, crate::tone::OpensFrom::Dock);
     }
 
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some(anchor) = self
+        let Some((anchor, radius_dip)) = self
             .shown
             .as_ref()
             .filter(|shown| shown.seq == seq && shown.size.is_none())
-            .map(|shown| shown.anchor)
+            .map(|shown| (shown.anchor, shown.radius_dip))
         else {
             return;
         };
@@ -524,19 +565,9 @@ impl Flyout {
         let (width, height) = (rect.width(), rect.height());
         match anchor {
             Anchor::Beside(center) => {
-                popup::round(
-                    self.hwnd,
-                    width,
-                    height,
-                    to_px(TOOLTIP_RADIUS_DIP, dock.scale),
-                );
-                self.shadow.show(
-                    self.hwnd,
-                    rect,
-                    TOOLTIP_RADIUS_DIP,
-                    dock.scale,
-                    self.look.dark,
-                );
+                popup::round(self.hwnd, width, height, to_px(radius_dip, dock.scale));
+                self.shadow
+                    .show(self.hwnd, rect, radius_dip, dock.scale, self.look.dark);
                 debug!(
                     seq,
                     ?rect,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-privacy-flyout"
+description = "Enables the show_privacy_flyout command without any pre-configured scope."
+commands.allow = ["show_privacy_flyout"]
+
+[[permission]]
+identifier = "deny-show-privacy-flyout"
+description = "Denies the show_privacy_flyout command without any pre-configured scope."
+commands.deny = ["show_privacy_flyout"]

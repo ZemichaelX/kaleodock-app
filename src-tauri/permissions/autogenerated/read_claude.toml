@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-claude"
+description = "Enables the read_claude command without any pre-configured scope."
+commands.allow = ["read_claude"]
+
+[[permission]]
+identifier = "deny-read-claude"
+description = "Denies the read_claude command without any pre-configured scope."
+commands.deny = ["read_claude"]

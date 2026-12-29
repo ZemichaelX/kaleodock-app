@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-free-license"
+description = "Enables the free_license command without any pre-configured scope."
+commands.allow = ["free_license"]
+
+[[permission]]
+identifier = "deny-free-license"
+description = "Denies the free_license command without any pre-configured scope."
+commands.deny = ["free_license"]

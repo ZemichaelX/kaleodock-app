@@ -4,6 +4,72 @@
     "rule": "scripts/gen-tokens.mjs fails if a CSS name made from this file is also made from design/tokens.json, so the two can't hold the same value twice.",
     "from": "Moved unchanged from the hand-read design/tokens.json of 2026-12-08 when the Figma export (design-handoff r31) became the source, minus dock.navWidth.flyoutGap, which Figma now has as dock/flyout-gap."
   },
+  "marksOnLight": {
+    "_note": "What accent/mark and accent/on-mark are in the light tone, per Scene. Figma has accent/base there, which over a light wallpaper is as faint as 1.1:1 (KD-263). Each is close to its Scene's hue, dark enough for 3:1 as a bar on its track; Focus and Desktop are close to their accent/chip. Dark enough, Game and Chill were the same red (KD-275), so Game leans to crimson and Chill to clay: any two Scenes are at least 10 apart (CIEDE2000). Words in the light ink stand on them too, and the screen leaves about 0.76 of their contrast, so each has 6:1 (KD-548). When Figma has them, take the next export and delete this.",
+    "on": "#f4f1ea",
+    "mark": {
+      "focus": "#1a665a",
+      "game": "#b51322",
+      "stream": "#48630c",
+      "chill": "#96421a",
+      "night": "#805109",
+      "code": "#5845c8",
+      "create": "#a52a5d",
+      "desktop": "#2857b2"
+    }
+  },
+  "tilesOnLight": {
+    "_note": "What accent/tile is in the light tone, per Scene: Figma's accent/chip, a shade darker where its words are in the light ink. They had 4.3 to 4.4 on test Windows, where the screen leaves about 0.76 of their contrast, so each has 6:1 (KD-548). Chill and Code have the dark ink, which keeps more: they are the chip itself. When Figma has them, take the next export and delete this.",
+    "tile": {
+      "focus": "#1a665a",
+      "game": "#a83015",
+      "stream": "#48630c",
+      "chill": "#de6e4f",
+      "night": "#7e520e",
+      "code": "#8d7ef6",
+      "create": "#a42c5e",
+      "desktop": "#2857b2"
+    }
+  },
+  "letters": {
+    "_note": "Inks of small words, stronger than Figma's by what Windows takes from a thin letter when it draws it: at 125% about 0.81 of a dark letter's contrast is left and 0.89 of a light one's, read from its screen (KD-533, KD-537, KD-544). What is worked out for a text is what it has on the screen so. When Figma has them, take the next export and delete this.",
+    "light": {
+      "ink-tertiary": "#3d4147",
+      "state-up": "#0d5336",
+      "state-down": "#812414",
+      "state-warn": "#563607"
+    },
+    "dark": {
+      "ink-tertiary": "#c2beb8"
+    },
+    "accentTextOnLight": {
+      "game": "#852712",
+      "stream": "#34470d",
+      "night": "#5a3a0a",
+      "code": "#3e2f99",
+      "desktop": "#183e8c"
+    },
+    "accentTextOnDark": {
+      "game": "#ffa993"
+    }
+  },
+  "linksOnLight": {
+    "_note": "accent/link, per Scene in the light tone: the ink of \"Language settings\" and \"Notification settings\", accent/text with an eighth more contrast. A panel's glass is as thin as its faintest text allows, which is accent/text, so that one made darker only thinned the glass: it had 4.3 to 1 on test Windows before and after (KD-539). When Figma has it, take the next export and delete this.",
+    "link": {
+      "focus": "#0c4139",
+      "game": "#78220f",
+      "stream": "#2d3e0a",
+      "chill": "#67210d",
+      "night": "#4f3308",
+      "code": "#372989",
+      "create": "#6d1937",
+      "desktop": "#14377d"
+    }
+  },
+  "strongInk": {
+    "_note": "ink/strong, a preview's title: ink/primary, and in the dark tone paper/50, the lightest there is. It had 4.4 to 1 on test Windows over a light window (KD-539). When Figma has it, take the next export and delete this.",
+    "dark": "#fbfaf7"
+  },
   "dock": {
     "_note": "Figma has one dock size, with variants by screen width (391:20959). Values from get_design_context on 391:20658 (Screen=1440) and 475:28875 (pill).",
     "sizes": {

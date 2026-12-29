@@ -1,0 +1,4 @@
+kaleo_name,kitset_name,change,note
+fps,fps,added,New icon: frame-rate readout box with 60.
+temperature-celsius,temperature-celsius,added,New icon. 16 px files are a separate drawing on a 16 grid with a 1.25 px stroke; 20 and 24 px use the 24 grid drawing.
+pin-off,pin-off,replaced,Replaces the old site pin-off (off-centre pin). Same name and file name; drop the old file.

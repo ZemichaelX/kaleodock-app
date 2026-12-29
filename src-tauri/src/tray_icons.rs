@@ -24,20 +24,24 @@
 //! hold message counts or account names, nor their programs.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use kaleo_core::glass::{FaintOn, Well};
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::tray_places::{self, List, TrayPlaces};
-use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
+use kaleo_core::win::tray_icons::{
+    TrayIcon, TrayIcons, glyph_ink, names_whole, pictures_live, program_icon, records,
+};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
-use crate::ipc::{MirroredIcon, TrayIconsChanged};
+use crate::ipc::{IconWell, ListFaint, MirroredIcon, TrayIconsChanged};
 
 /// How long the thread waits for the rest of a burst of events.
 const SETTLE: Duration = Duration::from_millis(120);
@@ -96,19 +100,73 @@ static WATCHED: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 /// The icons there are and where the user keeps them.
 static LIVE: Mutex<Live> = Mutex::new(Live {
     icons: Vec::new(),
+    inks: Vec::new(),
     keys: Vec::new(),
     places: TrayPlaces {
         shown: Vec::new(),
         hidden: Vec::new(),
     },
+    behind: Vec::new(),
 });
 static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// The mirror found no tray it can watch on this Windows, after every try
+/// (neither Windows 11's notification area nor Windows 10's toolbars).
+/// Then the dock's "Windows taskbar" tile stands in (`crate::windows_tray`),
+/// so a tray-only app can still be reached.
+static NO_TRAY: AtomicBool = AtomicBool::new(false);
+
+/// Whether the mirror has given up finding a tray to watch.
+pub fn none_found() -> bool {
+    NO_TRAY.load(Ordering::SeqCst)
+}
+
+/// The wells the dock was last told, by icon.
+static TOLD_WELLS: Mutex<Vec<(u32, Option<IconWell>)>> = Mutex::new(Vec::new());
+
+fn wells_of(view: &[MirroredIcon]) -> Vec<(u32, Option<IconWell>)> {
+    view.iter().map(|icon| (icon.id, icon.well)).collect()
+}
+
+/// The dock's glass may look different (a new wallpaper, tone, style or
+/// guard): an icon that could be seen may need a well now, or the other
+/// way round. The dock hears its icons again only if a well changed.
+pub fn look_changed() {
+    let glyphs = LIVE
+        .lock()
+        .is_ok_and(|live| live.inks.iter().any(Option::is_some));
+    if !glyphs {
+        return;
+    }
+    let view = current();
+    let told = TOLD_WELLS.lock().is_ok_and(|told| *told == wells_of(&view));
+    if !told {
+        info!(
+            wells = view.iter().filter(|icon| icon.well.is_some()).count(),
+            "tray icons: the dock's look changed their wells"
+        );
+        tell(&view);
+    }
+}
+
+/// The mirror found a tray, or gave up: when that turns, the dock hears
+/// its icons again and asks whether the tile is needed.
+fn tray_found(found: bool) {
+    if NO_TRAY.swap(!found, Ordering::SeqCst) == found {
+        tell(&current());
+    }
+}
 
 /// The icons in Explorer's order, each with its key, and the saved places.
 struct Live {
     icons: Vec<MirroredIcon>,
+    /// Each icon's one flat ink, where its picture is a glyph: what the
+    /// dock's glass is asked about for its well ([`Live::view`]).
+    inks: Vec<Option<[u8; 3]>>,
     keys: Vec<String>,
     places: TrayPlaces,
+    /// The ones the dock has no room for now, by id: Hidden icons has them.
+    behind: Vec<u32>,
 }
 
 impl Live {
@@ -120,6 +178,19 @@ impl Live {
         let take = |at: &usize, hidden: bool| {
             self.icons.get(*at).map(|icon| MirroredIcon {
                 hidden,
+                behind: !hidden && self.behind.contains(&icon.id),
+                // Asked each time: the dock's glass changes with the
+                // wallpaper, the tone and the style.
+                well: self
+                    .inks
+                    .get(*at)
+                    .copied()
+                    .flatten()
+                    .and_then(crate::glass::dock_well)
+                    .map(|well| match well {
+                        Well::Dark => IconWell::Dark,
+                        Well::Light => IconWell::Light,
+                    }),
                 ..icon.clone()
             })
         };
@@ -205,6 +276,20 @@ pub fn set_places(places: TrayPlaces) {
     tell(&view);
 }
 
+/// The icons the dock has no room for now: Hidden icons shows them.
+pub fn set_behind(ids: Vec<u32>) {
+    let Ok(mut live) = LIVE.lock() else {
+        return;
+    };
+    if live.behind == ids {
+        return;
+    }
+    live.behind = ids;
+    let view = live.view();
+    drop(live);
+    tell(&view);
+}
+
 /// Icon `id` dragged (or moved from the keyboard) to `index` in the dock
 /// or in Hidden icons: shown at once and saved.
 pub fn place(id: u32, list: List, index: usize) {
@@ -248,14 +333,15 @@ pub fn place(id: u32, list: List, index: usize) {
         index, "tray icons: moved"
     );
     tell(&view);
-    std::thread::spawn(move || {
-        if crate::tray::write_settings(|settings| settings.tray_icons = places) {
-            debug!("tray icons: places saved");
-        }
+    crate::settings_write::change("tray icons: places", move |settings| {
+        settings.tray_icons = places;
     });
 }
 
 fn tell(view: &[MirroredIcon]) {
+    if let Ok(mut told) = TOLD_WELLS.lock() {
+        *told = wells_of(view);
+    }
     if let Some(app) = APP.get()
         && let Err(err) = TrayIconsChanged(view.to_vec()).emit(app)
     {
@@ -370,10 +456,22 @@ impl Plan {
     /// next try if it isn't there yet, else the next watch again.
     fn bind(&mut self, client: &mut TrayIcons, bind: Bind, now: Instant) {
         self.bind = None;
+        // The test build, asked to find no tray: given up at once.
+        #[cfg(feature = "bench")]
+        if crate::bench::no_tray_found() {
+            warn!("tray icons: the test build finds no tray, as asked");
+            tray_found(false);
+            return;
+        }
         let fresh = matches!(bind, Bind::Fresh(_));
         match (client.bind(fresh), bind) {
             (Ok(()), Bind::Fresh(attempt)) => {
-                info!(attempt, "tray icons: watching Explorer's notification area");
+                tray_found(true);
+                info!(
+                    attempt,
+                    windows_10_toolbars = client.on_toolbars(),
+                    "tray icons: watching Explorer's notification area"
+                );
                 self.plan(REBIND_AFTER.first(), now, Bind::Again(0));
             }
             (Ok(()), Bind::Again(nth)) => {
@@ -395,6 +493,7 @@ impl Plan {
                 } else {
                     // `TaskbarCreated` brings a rebind.
                     warn!(%err, "tray icons: Explorer's notification area not found");
+                    tray_found(false);
                 }
             }
             // The watch it had is gone too: start over as for a new
@@ -467,11 +566,12 @@ fn refresh(client: &mut TrayIcons, pictures: &mut Pictures, plan: &mut Plan) {
     };
     plan.recheck(Instant::now());
     watch_windows(!icons.is_empty());
-    let (found, keys) = pictures.view(&icons);
+    let (found, keys, inks) = pictures.view(&icons);
     let Ok(mut live) = LIVE.lock() else {
         return;
     };
     live.icons = found;
+    live.inks = inks;
     live.keys = keys;
     let view = live.view();
     drop(live);
@@ -479,6 +579,7 @@ fn refresh(client: &mut TrayIcons, pictures: &mut Pictures, plan: &mut Plan) {
         icons = view.len(),
         hidden = view.iter().filter(|icon| icon.hidden).count(),
         pictures = view.iter().filter(|icon| icon.picture.is_some()).count(),
+        wells = view.iter().filter(|icon| icon.well.is_some()).count(),
         structure = heard.structure,
         names = heard.names,
         "tray icons: changed"
@@ -507,16 +608,37 @@ fn watch_windows(any_icons: bool) {
 /// record Windows keeps for it (looked for again until found).
 #[derive(Default)]
 struct Pictures {
-    by_icon: HashMap<u32, String>,
+    by_icon: HashMap<u32, Picture>,
     first_names: HashMap<u32, String>,
     program_of: HashMap<u32, String>,
     /// Program icons already drawn, by path.
-    programs: HashMap<String, Option<String>>,
+    programs: HashMap<String, Option<Picture>>,
+}
+
+/// A picture as the page takes it (a `data:image/png` URL), and its one
+/// flat ink if it is a glyph.
+#[derive(Clone)]
+struct Picture {
+    url: String,
+    ink: Option<[u8; 3]>,
+}
+
+impl Picture {
+    fn of(png: &[u8]) -> Self {
+        Self {
+            url: data_url(png),
+            ink: glyph_ink(png),
+        }
+    }
 }
 
 impl Pictures {
-    /// The icons in Explorer's order, and each one's key.
-    fn view(&mut self, icons: &[TrayIcon]) -> (Vec<MirroredIcon>, Vec<String>) {
+    /// The icons in Explorer's order, each one's key, and each one's flat
+    /// ink where its picture is a glyph.
+    fn view(
+        &mut self,
+        icons: &[TrayIcon],
+    ) -> (Vec<MirroredIcon>, Vec<String>, Vec<Option<[u8; 3]>>) {
         let there = |id: &u32| icons.iter().any(|icon| icon.id == *id);
         self.by_icon.retain(|id, _| there(id));
         self.first_names.retain(|id, _| there(id));
@@ -526,10 +648,14 @@ impl Pictures {
                 .entry(icon.id)
                 .or_insert_with(|| icon.name.clone());
         }
+        // On Windows 10 Explorer itself tells of every icon as it is now:
+        // a picture can change while its icon stays, so each is read again.
+        let live = pictures_live();
         let missing: Vec<&TrayIcon> = icons
             .iter()
             .filter(|icon| {
-                !self.by_icon.contains_key(&icon.id) || !self.program_of.contains_key(&icon.id)
+                live || !self.by_icon.contains_key(&icon.id)
+                    || !self.program_of.contains_key(&icon.id)
             })
             .collect();
         if !missing.is_empty() {
@@ -544,12 +670,12 @@ impl Pictures {
                         .entry(icon.id)
                         .or_insert_with(|| records[index].executable.clone());
                 }
-                if self.by_icon.contains_key(&icon.id) {
+                if self.by_icon.contains_key(&icon.id) && !live {
                     continue;
                 }
                 let picture = snapshots[index]
                     .as_deref()
-                    .map(data_url)
+                    .map(Picture::of)
                     .or_else(|| self.program(&records[index].executable));
                 if let Some(picture) = picture {
                     self.by_icon.insert(icon.id, picture);
@@ -567,25 +693,54 @@ impl Pictures {
             })
             .collect();
         let keys = tray_places::keys(&named);
+        // Windows 10 names an icon by its tooltip alone: nothing to take off.
+        let whole = names_whole();
         let view = icons
             .iter()
             .map(|icon| MirroredIcon {
                 id: icon.id,
-                name: tooltip(&icon.name, first(icon)).to_owned(),
-                picture: self.by_icon.get(&icon.id).cloned(),
+                name: if whole {
+                    icon.name.clone()
+                } else {
+                    tooltip(&icon.name, first(icon)).to_owned()
+                },
+                picture: self
+                    .by_icon
+                    .get(&icon.id)
+                    .map(|picture| picture.url.clone()),
                 hidden: false,
+                behind: false,
+                well: None,
+                // The list's tone is its panel's, picked as it opens: the
+                // page chooses by it.
+                list_faint: self
+                    .by_icon
+                    .get(&icon.id)
+                    .and_then(|picture| picture.ink)
+                    .and_then(FaintOn::of)
+                    .map(|on| match on {
+                        FaintOn::Light => ListFaint::Light,
+                        FaintOn::Dark => ListFaint::Dark,
+                        FaintOn::Both => ListFaint::Both,
+                    }),
             })
             .collect();
-        (view, keys)
+        let inks = icons
+            .iter()
+            .map(|icon| self.by_icon.get(&icon.id).and_then(|picture| picture.ink))
+            .collect();
+        (view, keys, inks)
     }
 
-    fn program(&mut self, executable: &str) -> Option<String> {
+    fn program(&mut self, executable: &str) -> Option<Picture> {
         if executable.is_empty() {
             return None;
         }
         self.programs
             .entry(executable.to_owned())
-            .or_insert_with(|| program_icon(executable, PROGRAM_ICON_PX).map(|png| data_url(&png)))
+            .or_insert_with(|| {
+                program_icon(executable, PROGRAM_ICON_PX).map(|png| Picture::of(&png))
+            })
             .clone()
     }
 }

@@ -34,6 +34,23 @@ pub const INK_LIGHT: [u8; 4] = [22, 24, 27, 255];
 pub const INK_DARK: [u8; 4] = [244, 241, 234, 255];
 pub const GLASS_CLEAR_LIGHT: [u8; 4] = [251, 250, 247, 26];
 pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];
+/// The fills of Prism and Frost, as RGBA.
+pub const GLASS_PRISM_LIGHT: [u8; 4] = [251, 250, 247, 66];
+pub const GLASS_PRISM_DARK: [u8; 4] = [14, 16, 20, 61];
+pub const GLASS_FROST_LIGHT: [u8; 4] = [251, 250, 247, 97];
+pub const GLASS_FROST_DARK: [u8; 4] = [14, 16, 20, 102];
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
 pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];
+/// accent/link in the light tone and accent/text, which it is drawn stronger
+/// than, in each Scene, as RGBA.
+pub const LINKS_ON_LIGHT: &[([u8; 4], [u8; 4])] = &[
+    ([12, 65, 57, 255], [15, 74, 65, 255]),
+    ([120, 34, 15, 255], [133, 39, 18, 255]),
+    ([45, 62, 10, 255], [52, 71, 13, 255]),
+    ([103, 33, 13, 255], [116, 38, 16, 255]),
+    ([79, 51, 8, 255], [90, 58, 10, 255]),
+    ([55, 41, 137, 255], [62, 47, 153, 255]),
+    ([109, 25, 55, 255], [122, 29, 63, 255]),
+    ([20, 55, 125, 255], [24, 62, 140, 255]),
+];

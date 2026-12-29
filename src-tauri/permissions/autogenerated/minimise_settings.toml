@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-minimise-settings"
+description = "Enables the minimise_settings command without any pre-configured scope."
+commands.allow = ["minimise_settings"]
+
+[[permission]]
+identifier = "deny-minimise-settings"
+description = "Denies the minimise_settings command without any pre-configured scope."
+commands.deny = ["minimise_settings"]

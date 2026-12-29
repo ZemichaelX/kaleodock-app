@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-netlify-back-online"
+description = "Enables the netlify_back_online command without any pre-configured scope."
+commands.allow = ["netlify_back_online"]
+
+[[permission]]
+identifier = "deny-netlify-back-online"
+description = "Denies the netlify_back_online command without any pre-configured scope."
+commands.deny = ["netlify_back_online"]

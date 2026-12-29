@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-month"
+description = "Enables the read_month command without any pre-configured scope."
+commands.allow = ["read_month"]
+
+[[permission]]
+identifier = "deny-read-month"
+description = "Denies the read_month command without any pre-configured scope."
+commands.deny = ["read_month"]

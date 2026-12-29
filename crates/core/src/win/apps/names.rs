@@ -76,7 +76,7 @@ fn indirect(source: &str) -> Option<String> {
 }
 
 /// The program's `FileDescription`, in its own first language.
-fn description(exe: &Path) -> Option<String> {
+pub fn description(exe: &Path) -> Option<String> {
     let path = HSTRING::from(exe);
     // SAFETY: `path` outlives the call; no handle is asked for.
     let size = unsafe { GetFileVersionInfoSizeW(&path, None) };

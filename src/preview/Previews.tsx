@@ -6,6 +6,8 @@ import type {
   PxRect,
   WindowPreview,
 } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
+import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
 import { useIcons } from "../dock/useApps";
 import "./Previews.css";
@@ -23,27 +25,7 @@ function box(rect: PxRect, ratio: number): CSSProperties {
 /** The window previews' layout from the core, and the latest one only. */
 function usePreview(core: PreviewCore): WindowPreview | null {
   const [preview, setPreview] = useState<WindowPreview | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onPreview((next) => {
-        heard = true;
-        if (active) setPreview(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getPreview().then((current) => {
-      if (active && !heard) setPreview(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onPreview, core.getPreview, setPreview), [core]);
   return preview;
 }
 
@@ -61,7 +43,9 @@ interface PreviewsProps {
  * The glass card of window previews. The core sizes the window to the card
  * and DWM draws each live thumbnail into the box left for it; this draws
  * the glass, the titles and the close buttons, and says when it has
- * painted so the window and thumbnails appear together.
+ * painted so the window and thumbnails appear together. It tells the core
+ * which tile the pointer is on, for Peek (the core waits, then shows that
+ * window full size), and when the pointer leaves the tiles.
  */
 export function Previews({ core }: PreviewsProps) {
   const preview = usePreview(core);
@@ -95,7 +79,10 @@ export function Previews({ core }: PreviewsProps) {
     if (to !== first) void core.scrollPreview(to);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") void core.hidePreview();
+    if (event.key === "Escape") {
+      void core.peekPreview(null);
+      void core.hidePreview();
+    }
     else if (event.key === "ArrowRight" || event.key === "ArrowDown")
       scrollTo(first + 1);
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
@@ -110,7 +97,10 @@ export function Previews({ core }: PreviewsProps) {
       data-more-after={more.after || undefined}
       {...lookAttributes(preview.look)}
       onPointerEnter={() => void core.setPreviewHovered(true)}
-      onPointerLeave={() => void core.setPreviewHovered(false)}
+      onPointerLeave={() => {
+        void core.peekPreview(null);
+        void core.setPreviewHovered(false);
+      }}
       onKeyDown={onKeyDown}
     >
       <div className="preview-strip">
@@ -167,6 +157,17 @@ export function Previews({ core }: PreviewsProps) {
               key={tile.id}
               className="preview"
               style={box(tile.frame, ratio)}
+              onPointerEnter={() => void core.peekPreview(tile.id)}
+              onAuxClick={(event) => {
+                // A middle-click closes the window, as on the taskbar.
+                if (event.button === 1) void core.closeWindow(tile.id);
+              }}
+              onKeyDown={(event) => {
+                // Delete closes the window whose tile has the keyboard.
+                if (event.key !== "Delete") return;
+                event.preventDefault();
+                void core.closeWindow(tile.id);
+              }}
             >
               <button
                 type="button"
@@ -210,7 +211,7 @@ export function Previews({ core }: PreviewsProps) {
                   void core.closeWindow(tile.id);
                 }}
               >
-                <span className="preview-close-icon" aria-hidden="true" />
+                <Icon name="close" size={16} className="preview-close-icon" />
               </button>
             </div>
           );

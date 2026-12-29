@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-netlify-disconnect"
+description = "Enables the netlify_disconnect command without any pre-configured scope."
+commands.allow = ["netlify_disconnect"]
+
+[[permission]]
+identifier = "deny-netlify-disconnect"
+description = "Denies the netlify_disconnect command without any pre-configured scope."
+commands.deny = ["netlify_disconnect"]

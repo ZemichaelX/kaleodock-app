@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-tray-open"
+description = "Enables the windows_tray_open command without any pre-configured scope."
+commands.allow = ["windows_tray_open"]
+
+[[permission]]
+identifier = "deny-windows-tray-open"
+description = "Denies the windows_tray_open command without any pre-configured scope."
+commands.deny = ["windows_tray_open"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-switcher"
+description = "Enables the get_switcher command without any pre-configured scope."
+commands.allow = ["get_switcher"]
+
+[[permission]]
+identifier = "deny-get-switcher"
+description = "Denies the get_switcher command without any pre-configured scope."
+commands.deny = ["get_switcher"]

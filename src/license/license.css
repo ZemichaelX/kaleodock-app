@@ -1,0 +1,436 @@
+/* The license window (Figma 640:46671, 687:63742): one glass card, 440 wide,
+   that the window fits, in Settings' cover: it stays open over whatever is
+   behind it too, and reads there also where Windows draws its blur black.
+   The blur is the window's. */
+
+html:has(.kd-lic),
+body:has(.kd-lic) {
+  /* No word alone on a last line. */
+  text-wrap: pretty;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* As much of glass/guard as Settings has (settings.css says why). */
+html:not([data-surface="solid"]) .kd-lic {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 85%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-surface="solid"]) .kd-lic {
+    --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 83%);
+  }
+}
+
+.kd-lic {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 440px;
+  max-width: 100vw;
+  max-height: 100vh;
+  overflow: hidden;
+  border-radius: 24px;
+  background:
+    linear-gradient(var(--kd-surface-cover), var(--kd-surface-cover)),
+    linear-gradient(var(--kd-glass-clear), var(--kd-glass-clear));
+  box-shadow:
+    inset 0 -2px 8px var(--kd-rim-shade),
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 0 0 1px var(--kd-rim-top);
+  color: var(--kd-ink-primary);
+}
+
+/* The middle: it scrolls where the screen is too small for the whole card.
+   The head, what there is to press and the links stay. */
+.kd-lic-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Settings' bar (settings.css): 3 px drawn in 8, no track. In high contrast
+   Windows' own is drawn. */
+@media not (forced-colors: active) {
+  .kd-lic-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-track {
+    margin-block: 4px;
+    background: none;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-thumb {
+    border: solid transparent;
+    border-width: 0 3px 0 2px;
+    border-radius: 5px;
+    background: var(--kd-ink-tertiary);
+    background-clip: padding-box;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--kd-ink-secondary);
+  }
+}
+
+.kd-lic-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* What scrolls is cut at its edge: room for the ring around the field. */
+  padding: 4px 28px;
+}
+
+.kd-lic-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 28px 16px;
+}
+
+.kd-lic-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 28px 24px;
+}
+
+.kd-lic-actions:empty {
+  padding: 20px 0 0;
+}
+
+.kd-lic[data-state="success"] .kd-lic-actions {
+  padding-bottom: 28px;
+}
+
+.kd-lic-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.kd-lic-name {
+  flex: 1;
+  margin: 0;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-lic-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--kd-fill-well);
+  box-shadow: inset 0 1px 0 var(--kd-rim-highlight);
+  color: var(--kd-ink-primary);
+}
+
+.kd-lic-title {
+  margin: 0;
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) /
+    var(--kd-type-display-m-line) var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+}
+
+/* It takes the focus only to be read; there is nothing to press. */
+.kd-lic-title:focus {
+  outline: none;
+}
+
+.kd-lic-body {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+}
+
+.kd-lic-centre {
+  text-align: center;
+}
+
+/* To copy: not every PC has a mail app that "Contact support" opens. */
+.kd-lic-address {
+  color: var(--kd-ink-primary);
+  cursor: text;
+  user-select: text;
+}
+
+.kd-lic-form,
+.kd-lic-meter-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-lic-field-label {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-lic-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-lic-field[data-error="true"] {
+  border: 1.5px solid var(--kd-state-down);
+  padding: 0 13.5px;
+}
+
+.kd-lic-field,
+.kd-lic-note {
+  scroll-margin: 4px;
+}
+
+.kd-lic-field:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-lic-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) /
+    var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+  letter-spacing: var(--kd-type-code-xl-tracking);
+  text-transform: uppercase;
+}
+
+.kd-lic-input::placeholder {
+  color: var(--kd-ink-tertiary);
+  opacity: 1;
+}
+
+.kd-lic-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding-top: 4px;
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+}
+
+.kd-lic-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* "On 2 of 3 PCs", from the site's last answer. */
+.kd-lic-devices {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-lic-action,
+.kd-lic-mark-button,
+.kd-lic-secondary {
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-lic-action {
+  background: var(--kd-action-fill);
+  color: var(--kd-action-on);
+}
+
+.kd-lic-mark-button {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-lic-secondary {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  box-shadow: inset 0 1px 0 var(--kd-rim-highlight);
+  color: var(--kd-ink-primary);
+}
+
+.kd-lic-secondary.kd-lic-tall {
+  height: 44px;
+  border-radius: 12px;
+}
+
+.kd-lic-action:is(:disabled, [aria-disabled="true"]),
+.kd-lic-secondary:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--kd-off-words);
+}
+
+.kd-lic-action:not(:disabled, [aria-disabled="true"]):hover,
+.kd-lic-mark-button:hover,
+.kd-lic-secondary:not(:disabled, [aria-disabled="true"]):hover {
+  filter: brightness(1.12);
+}
+
+.kd-lic-action:not(:disabled, [aria-disabled="true"]):active,
+.kd-lic-mark-button:active,
+.kd-lic-secondary:not(:disabled, [aria-disabled="true"]):active {
+  filter: brightness(0.88);
+}
+
+.kd-lic-pair {
+  display: flex;
+  gap: 10px;
+}
+
+/* "Release this PC?", where its button was. */
+.kd-lic-release {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-lic-answers {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.kd-lic-pair > button {
+  flex: 1;
+}
+
+.kd-lic-meter {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kd-lic-meter > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--kd-accent-mark);
+  transform-origin: left;
+}
+
+.kd-lic-mark {
+  display: block;
+  width: 32px;
+  height: 32px;
+  color: var(--kd-accent-mark);
+}
+
+.kd-lic-mark svg {
+  width: 32px;
+  height: 32px;
+}
+
+.kd-lic-well {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 14px;
+  background: var(--kd-fill-well);
+}
+
+.kd-lic-chip {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--kd-fill-well), var(--kd-fill-well)),
+    linear-gradient(var(--kd-chip-base), var(--kd-chip-base));
+  box-shadow:
+    0 1px 3px var(--kd-shadow-drop),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  color: var(--kd-state-up);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-lic-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kd-lic-key-hint {
+  margin: 0;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-lic-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) /
+    var(--kd-type-text-caption-line) var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.kd-lic-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  border-top: 1px solid var(--kd-line-divider);
+  background: var(--kd-page-raised);
+}
+
+.kd-lic-link {
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--kd-accent-text);
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+  text-decoration: underline;
+  text-underline-position: from-font;
+}
+
+.kd-lic button:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+/* A foot with one link (checking a saved key) keeps it on the right. */
+.kd-lic-foot .kd-lic-link:only-child {
+  margin-left: auto;
+}

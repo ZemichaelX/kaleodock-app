@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-alarms-missed-now"
+description = "Enables the alarms_missed_now command without any pre-configured scope."
+commands.allow = ["alarms_missed_now"]
+
+[[permission]]
+identifier = "deny-alarms-missed-now"
+description = "Denies the alarms_missed_now command without any pre-configured scope."
+commands.deny = ["alarms_missed_now"]

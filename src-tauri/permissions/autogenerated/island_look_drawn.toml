@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-look-drawn"
+description = "Enables the island_look_drawn command without any pre-configured scope."
+commands.allow = ["island_look_drawn"]
+
+[[permission]]
+identifier = "deny-island-look-drawn"
+description = "Denies the island_look_drawn command without any pre-configured scope."
+commands.deny = ["island_look_drawn"]

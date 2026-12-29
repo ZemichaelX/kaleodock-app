@@ -1,0 +1,34 @@
+/* The window of an open panel (PanelFrame.tsx): the card stands at its
+   bottom, over a foot that gives way where the card needs the room. A foot
+   as tall as the window holds the card at the top (a dock on the top edge). */
+.cc-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.cc-frame::after {
+  content: "";
+  flex: 0 1 var(--panel-foot, 0px);
+}
+
+.cc-frame > .cc {
+  position: relative;
+  flex: none;
+}
+
+/* While its card glides to another size (panelSize.ts) its height is the
+   whole card's, rim and padding too. A card inside that draws its own glass
+   goes with it: its list gives way and what stands under it stays there. */
+.cc[data-gliding] {
+  box-sizing: border-box;
+}
+
+.cc[data-gliding]:not(.kd-glass) > * {
+  height: 100%;
+}

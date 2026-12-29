@@ -1,0 +1,362 @@
+/* Help at the text (KD-443). On the desktop Clear glass stays clear, at most
+   30% of glass/guard's colour, and over some pictures a text can't be read on
+   that. Then its surface has `data-help` and says how strong a soft patch of
+   the glass's own colour its texts need right behind them (`--kd-help`,
+   kaleo_core::glass, TextLook::help). The patch follows the letters and is
+   never a box, and faint ink becomes full ink. A surface whose texts read as
+   they are has none of this. */
+:root {
+  --kd-help: 0%;
+}
+
+:root[data-help],
+[data-help][data-help] {
+  /* A blurred letter is fainter than it is: half as much again. In Light on
+     a dark picture small letters need more, as what is around them is the
+     darker of the two. */
+  --kd-soft: rgb(from var(--kd-glass-guard) r g b / min(100%, calc(var(--kd-help) * 3)));
+  --kd-halo:
+    0 0 1px var(--kd-soft), 0 0 2px var(--kd-soft), 0 0 4px var(--kd-soft), 0 0 8px var(--kd-soft);
+  --kd-halo-art: drop-shadow(0 0 1px var(--kd-soft)) drop-shadow(0 0 3px var(--kd-soft));
+
+  --kd-ink-secondary: var(--kd-ink-primary);
+  --kd-ink-tertiary: var(--kd-ink-primary);
+  --kd-accent-text: var(--kd-ink-primary);
+  --kd-accent-link: var(--kd-ink-primary);
+  /* What a bar or a ring in the accent stands on. */
+  --kd-fill-track: rgb(from var(--kd-glass-guard) r g b / 50%);
+
+  text-shadow: var(--kd-halo);
+}
+
+/* On Auto over a mid grey a faint word has its contrast by its colour alone and
+   not once it is drawn in thin letters: it is in the full ink, and nothing is
+   added behind it (KD-510, kaleo_core::glass, Desk::in_full_ink). */
+[data-inked][data-inked] {
+  --kd-ink-secondary: var(--kd-ink-primary);
+  --kd-ink-tertiary: var(--kd-ink-primary);
+  --kd-accent-text: var(--kd-ink-primary);
+  --kd-accent-link: var(--kd-ink-primary);
+}
+
+/* The accent a step nearer to the ink. A well is the glass's own colour: a
+   tint of the ink under letters in that ink takes from what they need. It is
+   never less than can be seen as a well. The dock's page has no `data-tone`
+   until it is told its tone, and follows the desk's until then. */
+:root[data-help],
+[data-help][data-tone="light"] {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 70%, var(--kd-ink-primary));
+  --kd-fill-well-strong: rgb(from var(--kd-glass-guard) r g b / max(50%, calc(var(--kd-help) * 1.5)));
+}
+
+[data-help][data-tone="dark"] {
+  --kd-soft: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) * 1.5));
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-hi) 70%, var(--kd-ink-primary));
+  --kd-fill-well: rgb(from var(--kd-glass-guard) r g b / max(30%, calc(var(--kd-help) * 1.5)));
+  --kd-fill-well-strong: var(--kd-fill-well);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-help]:not([data-tone]) {
+    --kd-soft: rgb(from var(--kd-glass-guard) r g b / calc(var(--kd-help) * 1.5));
+    --kd-accent-mark: color-mix(in oklab, var(--kd-accent-hi) 70%, var(--kd-ink-primary));
+    --kd-fill-well: rgb(from var(--kd-glass-guard) r g b / max(30%, calc(var(--kd-help) * 1.5)));
+    --kd-fill-well-strong: var(--kd-fill-well);
+  }
+}
+
+/* A browser takes the shadow off these. */
+[data-help] :is(button, input, textarea, select) {
+  text-shadow: var(--kd-halo);
+}
+
+[data-help] svg:not(svg svg) {
+  filter: var(--kd-halo-art);
+}
+
+/* The dot under an open app. */
+[data-help] .app-dot {
+  box-shadow: 0 0 2px 1px var(--kd-soft);
+}
+
+/* What has a colour of its own under its text needs none: every rule that
+   sets one of the tokens for it (legible.test.ts). */
+[data-help]
+  :is(
+    .dock-minus,
+    .bell-badge,
+    .island-round[data-strong="true"],
+    .island-pill-button[data-strong="true"],
+    .island-badge-done,
+    .island-tile[data-on="true"],
+    .island-choice[data-hover],
+    .kl-tab[aria-pressed="true"],
+    .kl-key[data-equals],
+    .kl-weekday[aria-pressed="true"],
+    .kl-round[aria-checked="true"],
+    .kl-month-day[aria-current] > span,
+    .kl-shot-done,
+    .kl-launch[aria-pressed="true"] .kl-launch-tile,
+    .kl-launch[data-asks] .kl-launch-tile,
+    .kd-on-tab[aria-checked="true"],
+    .kd-on-add:not(:disabled),
+    .kd-on-block[data-state="on"],
+    .kd-on-minute > span,
+    .kd-on-cell[data-today],
+    .kd-date-day[data-today],
+    .kd-date-cell[data-today] > span,
+    .kd-week-cell[data-state="now"],
+    .kd-awake-tab[aria-checked="true"],
+    .kd-ibtn[data-accent],
+    .kd-chip[data-accent],
+    .kd-wbtn[data-primary],
+    .kd-focus-tab[aria-selected="true"]
+  ) {
+  --kd-halo: none;
+  --kd-halo-art: none;
+
+  text-shadow: none;
+}
+
+/* The open Island's cards are no glass: their texts read as they are, and a
+   well in the card's own colour couldn't be seen on it. */
+[data-help][data-help] .island-card {
+  --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 12%);
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 15%);
+
+  text-shadow: none;
+}
+
+/* What can't be used now is weaker and can still be read, 3 to 1 as the screen
+   shows it (KD-546). Faded with its own ground a button's words had 1.8 to 2.7.
+   So its ground goes but for a trace, which also tells it from one that works,
+   and its ink is let through by no more than there is to give: little on glass,
+   where the ink may have just 4.5, more in the windows with paper behind. */
+:root {
+  --kd-off-words: 84%;
+  --kd-off-signs: 74%;
+}
+
+:root,
+[data-tone] {
+  --kd-off-ground: rgb(from var(--kd-ink-primary) r g b / 4%);
+}
+
+/* Not all of Settings: the library shows widgets as they are on the desktop. */
+.kd-set-button,
+.kd-lic-action,
+.kd-lic-secondary {
+  --kd-off-words: 66%;
+}
+
+/* Twice :root, so that it weighs more than a button's own accent in a sheet
+   that loads later (Settings' and the widgets'). */
+:root:root
+  :is(
+    .kd-wbtn,
+    .kd-ibtn,
+    .kd-set-button,
+    .kd-lic-action,
+    .kd-lic-secondary,
+    .shelf-button,
+    .kl-chip-button,
+    .island-round,
+    .island-pill-button
+  ):is(:disabled, [aria-disabled="true"]) {
+  background: var(--kd-off-ground);
+  box-shadow: none;
+  color: var(--kd-ink-primary);
+}
+
+/* The name of a desktop icon lies behind a text (KD-462), or that isn't
+   known: Windows draws it sharp behind the glass. Then what is right behind
+   the text covers the name, whatever the picture. In the dock each text has a
+   soft patch of its own, over a window too (dock/patches.ts). A widget has
+   one plain rounded box behind each block (glass/cover.ts). What lies
+   beside the text stays clear. How much covers a
+   name: kaleo_core::glass::names, NAME_COVER. */
+:root,
+[data-tone] {
+  --kd-cover: rgb(from var(--kd-glass-guard) r g b / 95%);
+}
+
+[data-backed][data-backed] {
+  --kd-halo: none;
+  --kd-halo-art: none;
+  /* These lie on the cover: in its colour they couldn't be seen. */
+  --kd-fill-track: rgb(from var(--kd-ink-primary) r g b / 15%);
+  --kd-fill-well: rgb(from var(--kd-ink-primary) r g b / 8%);
+  --kd-fill-well-strong: rgb(from var(--kd-ink-primary) r g b / 12%);
+
+  text-shadow: none;
+}
+
+/* Where the bare desktop calls for more than 30%, each text and sign of a
+   widget or the Island that needs it has a soft patch of the glass's own
+   colour right behind it (glass/patch.ts), in place of the shade above
+   (KD-484). A shade follows the letters, and a thin letter blurred is next to
+   nothing: beside a small text there was a quarter of the glass's colour at
+   most, whatever `--kd-help` asked for. The patch has all of it there, and
+   its blurred edge takes a hundredth and a sixth of it: that is on top.
+   scripts/help.mjs measures what arrives beside the letters. */
+[data-patched][data-patched] {
+  --kd-halo: none;
+
+  text-shadow: none;
+}
+
+/* A well has as much, so what is in it needs no patch: tokens.css has 42%. */
+[data-patched][data-tone="light"],
+[data-tone="light"] [data-patched] {
+  --kd-fill-well: rgb(from var(--kd-glass-guard) r g b / max(42%, calc(var(--kd-help) * 1.18 + 1%)));
+}
+
+[data-patched] :is(.kd-icon, .kd-on-logo, .kd-on-signal) {
+  --kd-halo-art: none;
+}
+
+.kd-patches {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  color: rgb(from var(--kd-glass-guard) r g b / 1);
+  opacity: calc(var(--kd-help) * 1.18 + 1%);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+/* Where the tone was picked by hand they are crisp panels, one a block
+   (glass/panel.ts): all of it arrives beside the letters, and they have a rim
+   as the glass has. On Auto the patch stays as it is above. */
+.kd-patches.kd-panels {
+  opacity: 1;
+  filter: none;
+}
+
+.kd-patches.kd-panels > i {
+  box-sizing: border-box;
+  /* A panel that is hardly there has hardly a rim: no line round nothing. */
+  border: 1px solid color-mix(in srgb, var(--kd-rim-edge) min(100%, calc(var(--kd-help) * 5)), transparent);
+  background: rgb(from var(--kd-glass-guard) r g b / var(--kd-help-drawn, var(--kd-help)));
+}
+
+/* Of a small dark title ("Memory") and of a weekday's one letter Windows leaves
+   less than of a line of words: a little heavier there, not more glass. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels])
+  :is(.kd-w-label:not(.kd-chip, .kd-on-chip), .kl-month > span:not(.kl-month-day), .kd-date-names) {
+  font-weight: 600;
+}
+
+/* `--kd-help` has what Windows takes from a thin letter in it already
+   (readable/patch.rs, `fainter`). At 100% a letter is less than a pixel wide
+   and loses an eighth more: the Island isn't told the scale, so that is added
+   here. A single letter over a column of days has to be bold there. */
+@media (max-resolution: 1.1dppx) {
+  :root[data-asked] .island-content > .kd-patches {
+    --kd-help-drawn: calc(var(--kd-help) + (100% - var(--kd-help)) * 0.1);
+  }
+
+  :root[data-asked] .island-content > .kd-patches:not(.kd-panels) {
+    opacity: calc(var(--kd-help-drawn) * 1.18 + 1%);
+  }
+
+  [data-patched][data-panels] :is(.kl-month > span:not(.kl-month-day), .kd-date-names) {
+    font-weight: 700;
+  }
+}
+
+/* A ring, a dial or a line of a graph stands on one too: no shade of its own. */
+[data-patched][data-panels] {
+  --kd-halo-art: none;
+}
+
+/* A panel is as thin as the ink needs for 4.5 to 1. On it a coloured mark is
+   so much nearer to the ink that it has its 3 to 1, in every Scene. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) {
+  --kd-accent-mark: color-mix(in oklab, var(--kd-accent-mark-on-light) 40%, var(--kd-ink-primary));
+  --kd-state-up: color-mix(in oklab, var(--kd-state-up-plain) 50%, var(--kd-ink-primary));
+  --kd-state-down: color-mix(in oklab, var(--kd-state-down-plain) 50%, var(--kd-ink-primary));
+  --kd-state-warn: color-mix(in oklab, var(--kd-state-warn-plain) 50%, var(--kd-ink-primary));
+}
+
+/* A chip's own ground is enough for its colour. */
+:is([data-tone="light"][data-panels], [data-tone="light"] [data-panels]) :is(.kd-chip, .kd-on-chip) {
+  --kd-state-up: var(--kd-state-up-plain);
+  --kd-state-down: var(--kd-state-down-plain);
+  --kd-state-warn: var(--kd-state-warn-plain);
+}
+
+:is([data-tone="dark"][data-panels], [data-tone="dark"] [data-panels]) {
+  --kd-state-down: color-mix(in oklab, var(--kd-state-down-plain) 70%, var(--kd-ink-primary));
+}
+
+/* The line of a graph is thin, and the wash under it takes from it. */
+[data-panels] .kd-spark-area {
+  opacity: 0.1;
+}
+
+/* Claude Code's orange is its own, too near to a track: a line in the ink
+   ends what is full. */
+[data-panels] .kl-claude .kl-bar > span {
+  border-inline-end: 2px solid var(--kd-ink-primary);
+}
+
+[data-panels] .kl-claude-days > span[data-now] > span:first-child {
+  border-block-start: 2px solid var(--kd-ink-primary);
+}
+
+/* The accent's own tint takes from what the ink on it needs: a well under it. */
+[data-patched][data-panels] .kd-week-cell[data-state="gone"] {
+  background: linear-gradient(var(--kd-accent-soft), var(--kd-accent-soft)) var(--kd-fill-well);
+}
+
+/* A coloured word has the ink: what it says is in its sign or its letters too. */
+[data-patched][data-panels]
+  :is(
+    .kd-on-verdict,
+    .kd-on-moved,
+    .kd-on-told[data-wrong],
+    .kd-agenda-note[data-failed],
+    .kd-wbtn[data-danger],
+    .kl-export-done,
+    .kl-git-added,
+    .kl-git-removed,
+    .kl-code-line,
+    .kl-code-line > [data-colour]
+  ) {
+  color: var(--kd-ink-primary);
+}
+
+/* A half of the split Island has nothing around it that cuts it off. */
+.island-content > .kd-patches {
+  clip-path: inset(0 round 22px);
+}
+
+.kd-patches > i {
+  position: absolute;
+  background: currentColor;
+}
+
+/* The covers of a widget or the Island (glass/cover.ts), over its glass and under all it
+   draws. Two that lie on each other are no darker there. */
+:is(.kd-widget, .island-content):is([data-backed], [data-patched]) {
+  isolation: isolate;
+}
+
+.kd-covers {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+.kd-covers > i {
+  position: absolute;
+  background: rgb(from var(--kd-glass-guard) r g b / 1);
+}
+
+/* A song without a picture: the place of one is a cover of its own. */
+.kd-widget[data-backed] :is(.kd-np-art-none, .kl-cover) {
+  background-color: var(--kd-cover);
+}

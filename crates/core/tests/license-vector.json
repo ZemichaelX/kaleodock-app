@@ -1,0 +1,16 @@
+{
+  "about": "Made by scripts/license-vector.mjs with the site's algorithm and a public test key. Never a real key.",
+  "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+  "deviceId": "5f2b8c1e9a7d4e3f8b6a0c2d4e6f8a1b",
+  "token": "eyJ2IjoxLCJsaWMiOiI3ZDRmMmMxYS0zYjVlLTRmNmEtOGM5ZC0wZTFmMmEzYjRjNWQiLCJkZXYiOiJjNDEyNDFmN2FjNjAyNDY0ZGYxYmQxOTUyZjhmYjBmNTE2ZjYxMzQ1MjdhYjJkNGExZDQ1ZDRjMjU1Yzg4OGM0IiwiZW52IjoibGl2ZSIsIm1heCI6MywiaWF0IjoxNzkwMDAwMDAwLCJleHAiOjE3OTI1OTIwMDB9.OiCFeQ18erU3E19xY1vdpWZ4QWJPAvQO-OuZC8H70AiycBe83XsKLElAVQXPj9CU5-uGCE0zDKJjK0QrqVC5BQ",
+  "nowS": 1790000060,
+  "claims": {
+    "v": 1,
+    "lic": "7d4f2c1a-3b5e-4f6a-8c9d-0e1f2a3b4c5d",
+    "dev": "c41241f7ac602464df1bd1952f8fb0f516f6134527ab2d4a1d45d4c255c888c4",
+    "env": "live",
+    "max": 3,
+    "iat": 1790000000,
+    "exp": 1792592000
+  }
+}

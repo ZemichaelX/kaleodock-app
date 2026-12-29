@@ -1,0 +1,16 @@
+/* What lies raised on a surface of ours: a card in the Island's panel, a
+   tile under the pointer, a window's empty frame. On glass that is
+   page/raised. A solid surface has that very colour itself, so its cards
+   were gone (KD-246): there they are a step of the ink darker, or lighter
+   in dark. */
+:root,
+[data-tone] {
+  --kd-raised: var(--kd-page-raised);
+}
+
+[data-surface="solid"],
+[data-surface="solid"] [data-tone],
+[data-glass="solid"],
+[data-glass="solid"] [data-tone] {
+  --kd-raised: color-mix(in srgb, var(--kd-ink-primary) 8%, var(--kd-page-raised));
+}

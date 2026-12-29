@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstDayOfWeek, isoWeek, monthWeeks, weekdayNames } from "./calendar";
+import { monthWeeks, weekdayNames } from "./calendar";
 
 const today = new Date(2026, 11, 5, 21, 27);
 
@@ -25,22 +25,7 @@ describe("monthWeeks", () => {
   });
 });
 
-describe("isoWeek", () => {
-  it("numbers weeks as ISO 8601 does", () => {
-    expect(isoWeek(today)).toBe(49);
-    expect(isoWeek(new Date(2026, 0, 1))).toBe(1);
-    expect(isoWeek(new Date(2027, 0, 1))).toBe(53);
-    expect(isoWeek(new Date(2024, 11, 30))).toBe(1);
-  });
-});
-
 describe("weekdays", () => {
-  it("reads the locale's first day, Monday where it can't", () => {
-    expect(firstDayOfWeek(["en-US"])).toBe(0);
-    expect(firstDayOfWeek(["en-GB"])).toBe(1);
-    expect(firstDayOfWeek([])).toBe(1);
-  });
-
   it("names them from the first day", () => {
     const names = weekdayNames(["en-GB"], 1);
     expect(names.map((name) => name.short)).toEqual(["M", "T", "W", "T", "F", "S", "S"]);

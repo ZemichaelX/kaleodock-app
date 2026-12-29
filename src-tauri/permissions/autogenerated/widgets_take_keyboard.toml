@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-take-keyboard"
+description = "Enables the widgets_take_keyboard command without any pre-configured scope."
+commands.allow = ["widgets_take_keyboard"]
+
+[[permission]]
+identifier = "deny-widgets-take-keyboard"
+description = "Denies the widgets_take_keyboard command without any pre-configured scope."
+commands.deny = ["widgets_take_keyboard"]

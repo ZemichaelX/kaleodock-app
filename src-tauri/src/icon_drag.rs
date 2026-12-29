@@ -44,12 +44,13 @@ pub fn attach(app: &AppHandle) {
 fn rect_of(window: IconWindow) -> Option<Rect> {
     match window {
         IconWindow::Dock => crate::dock::geometry().map(|dock| dock.window),
-        IconWindow::Hidden => crate::panel::hidden_rect(),
+        IconWindow::Hidden => crate::panel::hidden_window(),
     }
 }
 
 /// Whether `window` takes the pointer at the screen point `point`: for the
-/// dock, its glass and magnified icons, not the clear room above them.
+/// dock, its glass and magnified icons, not the clear room above them, and
+/// for Hidden icons its card, not the clear room of its window.
 fn takes(window: IconWindow, (x, y): (i32, i32)) -> bool {
     match window {
         IconWindow::Dock => crate::dock::takes_pointer(x, y),

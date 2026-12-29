@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-warm"
+description = "Enables the read_warm command without any pre-configured scope."
+commands.allow = ["read_warm"]
+
+[[permission]]
+identifier = "deny-read-warm"
+description = "Denies the read_warm command without any pre-configured scope."
+commands.deny = ["read_warm"]

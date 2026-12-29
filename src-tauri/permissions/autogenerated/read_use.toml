@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-use"
+description = "Enables the read_use command without any pre-configured scope."
+commands.allow = ["read_use"]
+
+[[permission]]
+identifier = "deny-read-use"
+description = "Denies the read_use command without any pre-configured scope."
+commands.deny = ["read_use"]

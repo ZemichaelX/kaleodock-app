@@ -1,32 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { lookAttributes } from "../design/look";
 import type { FlyoutCore, FlyoutView } from "../ipc/core";
+import { followLatest } from "../ipc/latest";
+import { InUse } from "../privacy/InUse";
 import "./Flyout.css";
 
 /** The tooltip from the core, and the latest one only. */
 function useFlyout(core: FlyoutCore): FlyoutView | null {
   const [view, setView] = useState<FlyoutView | null>(null);
-  useEffect(() => {
-    let active = true;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .onFlyout((next) => {
-        heard = true;
-        if (active) setView(next);
-      })
-      .then((unlisten) => {
-        if (active) stop = unlisten;
-        else unlisten();
-      });
-    void core.getFlyout().then((current) => {
-      if (active && !heard) setView(current);
-    });
-    return () => {
-      active = false;
-      stop?.();
-    };
-  }, [core]);
+  useEffect(() => followLatest(core.onFlyout, core.getFlyout, setView), [core]);
   return view;
 }
 
@@ -105,6 +87,13 @@ export function Flyout({ core }: FlyoutProps) {
         <div className="tooltip kd-glass kd-glass-drop" role="tooltip" aria-label={`${content.name}: ${CANCEL_LABEL}`}>
           <span className="tooltip-name">{CANCEL_LABEL}</span>
         </div>
+      </div>
+    );
+  }
+  if (content.kind === "inUse") {
+    return (
+      <div ref={rootRef} className="flyout" {...lookAttributes(view.look)}>
+        <InUse rows={content.rows} />
       </div>
     );
   }

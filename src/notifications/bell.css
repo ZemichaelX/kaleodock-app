@@ -1,0 +1,52 @@
+/* The inside of the tray's bell tile (Figma 463:27308). It fills the
+   tile, so the badge sits where the frame puts it: 24 from the left and
+   2 from the top of the 40 px tile. */
+.bell-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--kd-ink-primary);
+}
+
+/* In a tray tile (`.tile`, src/tray/Tray.css), on every edge. The tile
+   is round, clips what leaves it, has a 1 px rim, and pads its words by
+   12. The bell's tile is the 40 px square alone: the square is drawn
+   over the tile's whole box, rim included, so the bell and the badge sit
+   where the frame has them, and the tile lets the badge show past its
+   round corner instead of cutting it. */
+.tile:has(> .bell-icon) {
+  width: 40px;
+  padding: 0;
+  overflow: visible;
+}
+
+.tile > .bell-icon {
+  flex: none;
+  margin: -1px;
+}
+
+/* 16 by 16 at 24, 2 of the tile. Held by its right side, so "9+", which
+   is wider, grows towards the bell and never leaves the tile sideways. */
+.bell-badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--kd-badge-fill);
+  color: var(--kd-badge-text);
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) / var(--kd-type-text-caption-line)
+    var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

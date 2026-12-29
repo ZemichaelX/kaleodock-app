@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-scene-apps"
+description = "Enables the read_scene_apps command without any pre-configured scope."
+commands.allow = ["read_scene_apps"]
+
+[[permission]]
+identifier = "deny-read-scene-apps"
+description = "Denies the read_scene_apps command without any pre-configured scope."
+commands.deny = ["read_scene_apps"]

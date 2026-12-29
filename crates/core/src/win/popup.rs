@@ -2,21 +2,24 @@
 //! taking focus or showing in Alt+Tab: the window previews and the menus.
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
+use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetWindowRgnBox, RGN_OR,
+    SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HWND_TOPMOST, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
-    WM_NCDESTROY,
+    GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow,
+    IsWindowVisible, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow,
+    SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -29,9 +32,17 @@ use crate::appbar::Rect;
 /// callback Windows makes from the middle of other work, such as a
 /// low-level hook, where the app's state may still be in use.
 pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
+    run_after(hwnd, id, Duration::ZERO, run);
+}
+
+/// As [`run_soon`], `after` from now: a one-shot timer, ended with
+/// [`stop_soon`] (by its callback, or to cancel it). Asked again with the
+/// same `id`, it starts over.
+pub fn run_after(hwnd: HWND, id: usize, after: Duration, run: TIMERPROC) {
+    let ms = u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: a timer on our own window; `run` is called by the message
     // loop's DispatchMessage, never from inside this call.
-    unsafe { SetTimer(Some(hwnd), id, 0, run) };
+    unsafe { SetTimer(Some(hwnd), id, ms, run) };
 }
 
 /// Ends a [`run_soon`] timer, from its callback.
@@ -59,15 +70,72 @@ pub fn place(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
     }
 }
 
+static ON_CHANGE: OnceLock<fn()> = OnceLock::new();
+
+/// `told` is called each time [`show`] or [`hide`] brought a window on or
+/// off the screen, from inside that call: it may only take note. Set once.
+pub fn on_change(told: fn()) {
+    let _ = ON_CHANGE.set(told);
+}
+
+fn changed() {
+    if let Some(told) = ON_CHANGE.get() {
+        told();
+    }
+}
+
 /// Shows `hwnd` without taking focus from the app in front.
 pub fn show(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) }.as_bool();
+    if !was_shown {
+        changed();
+    }
+}
+
+/// Whether `hwnd` is shown, behind its [`veil`] or not.
+#[must_use]
+pub fn is_shown(hwnd: HWND) -> bool {
+    // SAFETY: plain values; Windows checks the handle.
+    unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
+/// Whether `hwnd` waits behind its [`veil`]. Asked of Windows, so from any
+/// thread; [`card`] knows it on the window's own only.
+#[must_use]
+pub fn is_veiled(hwnd: HWND) -> bool {
+    let mut clip = RECT::default();
+    // SAFETY: `clip` is a valid out-pointer; Windows checks the handle.
+    let kind = unsafe { GetWindowRgnBox(hwnd, &raw mut clip) };
+    // None at all (an error) is no veil.
+    kind.0 != 0 && clip.right - clip.left <= 1 && clip.bottom - clip.top <= 1
+}
+
+/// Where the card of `hwnd` (ours) is on the screen, in physical pixels, if
+/// it shows one: not while hidden, behind the [`veil`] or without a clip.
+#[must_use]
+pub fn card(hwnd: HWND) -> Option<Rect> {
+    let (card, _) = super::backdrop::card(hwnd)?;
+    if !is_shown(hwnd) {
+        return None;
+    }
+    let mut at = RECT::default();
+    // SAFETY: `at` is a valid out-pointer; Windows checks the handle.
+    unsafe { GetWindowRect(hwnd, &raw mut at) }.ok()?;
+    Some(Rect {
+        left: at.left + card.left,
+        top: at.top + card.top,
+        right: at.left + card.right,
+        bottom: at.top + card.bottom,
+    })
 }
 
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
-    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    let was_shown = unsafe { ShowWindow(hwnd, SW_HIDE) }.as_bool();
+    if was_shown {
+        changed();
+    }
 }
 
 /// Waits for the desktop to be composed once more, so a window just hidden
@@ -86,11 +154,83 @@ pub fn pointer() -> (i32, i32) {
     (point.x, point.y)
 }
 
+/// Tries [`take_foreground`] makes before it gives up, and the wait
+/// between them: at most about 60 ms, and only when Windows said no.
+const TAKE_TRIES: u32 = 5;
+const TAKE_RETRY_GAP: Duration = Duration::from_millis(15);
+
 /// Gives `hwnd` the keyboard. Windows only lets the process that had the
 /// last input do this; a click on the dock goes to the web view's process,
 /// so an empty input event from us comes first (the same way `PowerToys`
 /// Run does it). Returns whether Windows agreed.
+///
+/// Another program's input can land between our empty event and the ask:
+/// after a shortcut the hook took, the rest of the keys (the letter's and
+/// the Windows key's releases) are still arriving, and a macro key or
+/// typing tool sends them all at once. Windows then says no, so the empty
+/// event and the ask are made again, a few times, once those keys are in.
+///
+/// It sleeps between tries and waits for the window's page: a popup, which
+/// opens while its page is busy, takes the keyboard with
+/// [`super::handoff::take`] instead.
 pub fn take_foreground(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return false;
+    }
+    for attempt in 0..TAKE_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(TAKE_RETRY_GAP);
+        }
+        if ask_foreground(hwnd) {
+            if attempt > 0 {
+                tracing::debug!(attempt, "popup: Windows gave the keyboard on a later try");
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `hwnd` is the window in front.
+#[must_use]
+pub fn is_front(hwnd: HWND) -> bool {
+    // SAFETY: no arguments; it only asks.
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+/// The window in front, as Windows has it: also a child, or none.
+#[must_use]
+pub fn front() -> HWND {
+    // SAFETY: no arguments; it only asks.
+    unsafe { GetForegroundWindow() }
+}
+
+/// The top-level window that `hwnd` lies in, or `hwnd` where it lies in none.
+#[must_use]
+pub fn top_of(hwnd: HWND) -> HWND {
+    // SAFETY: a plain query; a stale handle or none gives none.
+    let top = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    if top.is_invalid() { hwnd } else { top }
+}
+
+/// What a window in front is, for the log: never whose, or its title.
+#[must_use]
+pub fn kind_for_the_log(front: HWND) -> &'static str {
+    if front.is_invalid() {
+        "nothing"
+    } else if super::apps::is_desktop(front) {
+        "the desktop"
+    } else if super::apps::window_pid(top_of(front)) == std::process::id() {
+        "a window of Kaleo's own"
+    } else {
+        "another app's window"
+    }
+}
+
+/// One try of [`take_foreground`], without the wait: the empty input event,
+/// then the ask.
+pub(super) fn ask_foreground(hwnd: HWND) -> bool {
     let input = INPUT {
         r#type: INPUT_MOUSE,
         ..Default::default()
@@ -153,12 +293,59 @@ unsafe extern "system" fn deactivate_proc(
 /// ([`blur_behind`]) and its content stop at the card's rounded edge. Call
 /// it again after a resize.
 pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
+    let card = Rect {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    };
+    // Settings and the license window stand behind the dock and the Island
+    // from here on (KD-516). Windows tells nobody of a window's new shape,
+    // and what it told before was of a window with nothing to see.
+    let comes = super::apps::is_work_window(hwnd) && is_veiled(hwnd);
+    round_at(hwnd, card, radius);
+    if comes && is_shown(hwnd) {
+        super::behind::came(hwnd);
+    }
+}
+
+/// As [`round`], for a card that is only a part of its window: `card` in
+/// the window's own pixels.
+pub fn round_at(hwnd: HWND, card: Rect, radius: i32) {
+    round_region(hwnd, card, radius);
+    // Windows' glass ignores the region: it gets the same shape itself.
+    glass_at(hwnd, card, radius);
+}
+
+/// The window's half of [`round_at`]: what it shows and what takes the
+/// pointer, with the glass left as it is.
+pub fn round_region(hwnd: HWND, card: Rect, radius: i32) {
     let diameter = 2 * radius.max(0);
     // SAFETY: plain values; the region is handed to the window below.
-    let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) };
+    let region = unsafe {
+        CreateRoundRectRgn(
+            card.left,
+            card.top,
+            card.right + 1,
+            card.bottom + 1,
+            diameter,
+            diameter,
+        )
+    };
     set_region(hwnd, region);
-    // Windows' glass ignores the region: it gets the same shape itself.
-    super::backdrop::shape(hwnd, Some((width, height, radius)));
+}
+
+/// The glass's half of [`round_at`]: where the blur behind `hwnd` shows,
+/// for a card that glides to another size inside a region that holds both.
+pub fn glass_at(hwnd: HWND, card: Rect, radius: i32) {
+    super::backdrop::shape(hwnd, Some((card, radius)));
+}
+
+/// Whether the blur behind `hwnd` follows [`glass_at`]. Windows 10's
+/// follows the window's region.
+#[must_use]
+pub fn glass_follows(hwnd: HWND) -> bool {
+    super::backdrop::has(hwnd)
 }
 
 /// Takes the clip off `hwnd` (ours): the whole window shows, and what its
@@ -280,6 +467,18 @@ pub fn blur_behind(hwnd: HWND) -> bool {
         return true;
     }
     set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
+}
+
+/// Makes [`blur_behind`]'s blur behind `hwnd` anew, in the same shape: for
+/// a blur that came out black. Call it with the window on screen. Returns
+/// `false` where Windows refused.
+pub fn renew_blur(hwnd: HWND) -> bool {
+    if super::backdrop::renew(hwnd) {
+        return true;
+    }
+    // The older accent blur, off and on again.
+    set_accent(hwnd, ACCENT_DISABLED);
+    blur_behind(hwnd)
 }
 
 /// Turns [`blur_behind`] off again for `hwnd` (ours, transparent), and

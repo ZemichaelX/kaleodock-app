@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { oneByte } from "./scripts/one-byte";
 
 // The app loads only files bundled here: no remote content, ever.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), oneByte()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   build: {

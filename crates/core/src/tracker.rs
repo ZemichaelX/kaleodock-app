@@ -55,6 +55,40 @@ pub enum Front {
     Dock,
 }
 
+/// Whether `window` is in front, as a person would say it: it has the
+/// keyboard (a dialog of its own counts as it) and it is not minimised.
+///
+/// Windows saying yes to the ask is not that. For the window of a program
+/// that runs as administrator it says yes and does nothing: a click on
+/// Task Manager's icon was logged as "brought to the front" while the
+/// window stayed where it was (KD-337).
+#[must_use]
+pub fn came_forward(front: Front, window: u64, minimised: bool) -> bool {
+    front == Front::Window(window) && !minimised
+}
+
+/// Whether a window can have the keyboard back once a panel, a menu or the
+/// dock is done with it. `minimised` is as Windows says now, `None` when the
+/// window is gone. One the user put away stays away: the way back would
+/// bring it up again, for no more than a look at the clock. `hidden` is a
+/// window of ours that is closed and kept.
+#[must_use]
+pub fn can_have_it_back(minimised: Option<bool>, hidden: bool) -> bool {
+    minimised == Some(false) && !hidden
+}
+
+/// Whether the keyboard, on its way back to `window`, stays where it is now:
+/// another program's window came forward meanwhile, or Settings or the
+/// license window did (`work_window`), and `window` would cover it.
+#[must_use]
+pub fn gives_way(front: Front, window: u64, work_window: bool) -> bool {
+    match front {
+        Front::Window(other) => other != window,
+        Front::Dock => work_window,
+        Front::Nothing => false,
+    }
+}
+
 /// What the dock asked Windows to do to a window, not confirmed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Expect {
@@ -108,6 +142,10 @@ pub struct Tracker {
     /// The last window of another program that had the keyboard: where the
     /// keyboard goes back to from the dock.
     last_window: Option<u64>,
+    /// Settings or the license window, while it is the last window that had
+    /// the keyboard: a person works in them as in an app's, so the keyboard
+    /// goes back there and not to the app behind it.
+    own_window: Option<u64>,
     clock: u64,
     expected: Vec<Expect>,
 }
@@ -145,10 +183,21 @@ impl Tracker {
             .map(|window| window.id)
     }
 
-    /// Where the keyboard goes when the dock gives it back.
+    /// Where the keyboard goes when the dock gives it back. `there` says
+    /// whether a window can take it: one of ours that was closed or
+    /// minimised can't, and the app's window gets it.
     #[must_use]
-    pub fn returns_to(&self) -> Option<u64> {
-        self.last_window
+    pub fn returns_to(&self, there: impl Fn(u64) -> bool) -> Option<u64> {
+        [self.own_window, self.last_window]
+            .into_iter()
+            .flatten()
+            .find(|window| there(*window))
+    }
+
+    /// Settings or the license window has the keyboard now. The rest of the
+    /// record sees the dock ([`Front::Dock`]), as before.
+    pub fn own_window_in_front(&mut self, id: u64) {
+        self.own_window = Some(id);
     }
 
     /// A window was shown or changed. Returns whether anything changed.
@@ -217,6 +266,7 @@ impl Tracker {
         self.front = Some(front);
         if let Front::Window(id) = front {
             self.last_window = Some(id);
+            self.own_window = None;
             let used = self.tick();
             if let Some(window) = self.find_mut(id) {
                 window.used = used;
@@ -238,6 +288,33 @@ impl Tracker {
             }
             _ => false,
         }
+    }
+
+    /// What has the keyboard, read again a moment after a flash: a flash
+    /// that came while the keyboard was moving can be read against the
+    /// window it left. The window in front never wants attention.
+    pub fn settle_attention(&mut self, front: Front) -> bool {
+        let Front::Window(id) = front else {
+            return false;
+        };
+        self.find_mut(id)
+            .is_some_and(|window| std::mem::take(&mut window.attention))
+    }
+
+    /// How often a window came to the front so far: [`Self::last_used`] is
+    /// as it was while this stays the same.
+    #[must_use]
+    pub fn uses(&self) -> u64 {
+        self.clock
+    }
+
+    /// The windows that have been in front since the dock started, the one
+    /// used last first.
+    #[must_use]
+    pub fn last_used(&self) -> Vec<u64> {
+        let mut used: Vec<&Tracked> = self.windows.iter().filter(|w| w.used > 0).collect();
+        used.sort_by_key(|window| std::cmp::Reverse(window.used));
+        used.into_iter().map(|window| window.id).collect()
     }
 
     fn tick(&mut self) -> u64 {
@@ -419,7 +496,43 @@ pub fn decide(live: &Live, input: ClickInput) -> Decision {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_came_forward_only_when_it_has_the_keyboard_and_is_not_minimised() {
+        use super::{Front, came_forward};
+        assert!(came_forward(Front::Window(7), 7, false));
+        // Windows said yes and left it minimised (KD-337).
+        assert!(!came_forward(Front::Window(7), 7, true));
+        // Another window, the dock itself or nothing has the keyboard.
+        assert!(!came_forward(Front::Window(8), 7, false));
+        assert!(!came_forward(Front::Dock, 7, false));
+        assert!(!came_forward(Front::Nothing, 7, false));
+    }
+
     use super::*;
+
+    #[test]
+    fn a_window_that_was_minimised_is_not_brought_up_by_a_closing_panel() {
+        let mut tracker = Tracker::default();
+        tracker.set_front(Front::Window(7));
+        tracker.set_front(Front::Dock);
+        let back = |minimised| tracker.returns_to(|_| can_have_it_back(minimised, false));
+        assert_eq!(back(Some(false)), Some(7));
+        // Put away by the user, then a look at the clock.
+        assert_eq!(back(Some(true)), None);
+        assert_eq!(back(None), None);
+        // Settings, closed: its window is kept, and hidden.
+        assert!(!can_have_it_back(Some(false), true));
+    }
+
+    #[test]
+    fn the_keyboard_on_its_way_back_covers_no_window_that_came_forward() {
+        assert!(gives_way(Front::Window(8), 7, false));
+        assert!(gives_way(Front::Dock, 7, true), "Settings came forward");
+        // The dock still has it, as over an administrator's window: go on.
+        assert!(!gives_way(Front::Dock, 7, false));
+        assert!(!gives_way(Front::Nothing, 7, false));
+        assert!(!gives_way(Front::Window(7), 7, false));
+    }
 
     fn seen(id: u64) -> Seen {
         Seen {
@@ -634,7 +747,7 @@ mod tests {
         tracker.set_front(Front::Window(1));
         tracker.set_front(Front::Dock);
         assert_eq!(tracker.shown_front(), Some(1));
-        assert_eq!(tracker.returns_to(), Some(1));
+        assert_eq!(tracker.returns_to(|_| true), Some(1));
         // But a click decides from the live front, the dock: Enter on it
         // brings it back instead of minimising it.
         let (live, _) = tracker.live(Front::Dock, &probes(&[(1, false)]), Instant::now());
@@ -642,6 +755,28 @@ mod tests {
         // Minimised meanwhile: no longer shown in front.
         tracker.set_minimized(1, true);
         assert_eq!(tracker.shown_front(), None);
+    }
+
+    /// Settings over a browser, the dock's menu opened and closed with Esc:
+    /// the keyboard went to the browser, which then covered Settings.
+    #[test]
+    fn the_keyboard_goes_back_to_settings_where_it_came_from_there() {
+        let mut tracker = Tracker::default();
+        tracker.set_front(Front::Window(1));
+        tracker.set_front(Front::Dock);
+        tracker.own_window_in_front(7);
+        // The menu takes the keyboard.
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.returns_to(|_| true), Some(7));
+        // The dock itself shows the app in front as it did.
+        assert_eq!(tracker.front(), Front::Dock);
+        // Closed or minimised meanwhile: to the app.
+        assert_eq!(tracker.returns_to(|id| id != 7), Some(1));
+        // The person went to an app since: that one.
+        tracker.set_front(Front::Window(2));
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.returns_to(|_| true), Some(2));
+        assert_eq!(tracker.returns_to(|_| false), None);
     }
 
     #[test]
@@ -652,6 +787,26 @@ mod tests {
         tracker.upsert(seen(3));
         assert_eq!(tracker.shown_front(), Some(3));
         assert!(tracker.windows()[0].used > 0);
+    }
+
+    #[test]
+    fn the_window_used_last_is_first() {
+        let mut tracker = Tracker::default();
+        for id in 1..=4 {
+            tracker.upsert(seen(id));
+        }
+        assert!(tracker.last_used().is_empty());
+        for id in [1, 2, 3, 1] {
+            tracker.set_front(Front::Window(id));
+        }
+        // The dock having the keyboard is no use of a window.
+        let uses = tracker.uses();
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.uses(), uses);
+        // Never in front: 4 isn't in it.
+        assert_eq!(tracker.last_used(), [1, 3, 2]);
+        tracker.remove(3);
+        assert_eq!(tracker.last_used(), [1, 2]);
     }
 
     #[test]
@@ -669,6 +824,29 @@ mod tests {
         assert!(tracker.windows()[0].attention);
         tracker.set_front(Front::Window(1));
         assert!(!tracker.windows()[0].attention);
+    }
+
+    #[test]
+    fn a_flash_read_while_the_keyboard_moved_is_settled_by_the_next_look() {
+        let mut tracker = Tracker::default();
+        tracker.upsert(seen(1));
+        tracker.upsert(seen(2));
+        // The click brought 1 forward, but the flash was read while the
+        // keyboard was still between windows.
+        tracker.set_front(Front::Nothing);
+        assert!(tracker.flash(1));
+        assert!(
+            !tracker.settle_attention(Front::Window(2)),
+            "another window in front leaves it wanting attention"
+        );
+        assert!(tracker.windows()[0].attention);
+        assert!(!tracker.settle_attention(Front::Nothing));
+        assert!(tracker.settle_attention(Front::Window(1)));
+        assert!(!tracker.windows()[0].attention);
+        assert!(
+            !tracker.settle_attention(Front::Window(1)),
+            "already settled"
+        );
     }
 
     #[test]

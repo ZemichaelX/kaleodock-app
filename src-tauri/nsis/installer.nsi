@@ -139,8 +139,30 @@ Var CmdLineInstallDir
 !include "shortcuts.nsh"
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+; Kaleo Dock: no engraved line at the lower left. It read 2.3 to 1 on the
+; installing page (KD-559). A single space blanks it: an empty one brings
+; back the NSIS default.
+BrandingText " "
 OutFile "${OUTFILE}"
+
+; Kaleo Dock: a file that can't be written stops the installer. As NSIS has it,
+; a person may choose Ignore and a silent install takes that answer by itself:
+; the file is left out, the rest is written, and the installer ends as if all
+; were well. Now a person can try again or cancel, and a silent install or an
+; update ends with an exit code that says so (the update then goes back).
+AllowSkipFiles off
+
+; What the installer puts in its folder: ACT is a macro, done for each of them.
+!macro KALEO_EACH ACT
+  !insertmacro ${ACT} "${MAINBINARYNAME}.exe"
+  {{#each binaries}}
+    !insertmacro ${ACT} "{{this}}"
+  {{/each}}
+  {{#each resources_dirs}}
+    !insertmacro ${ACT} "{{this}}"
+  {{/each}}
+  !insertmacro ${ACT} "uninstall.exe"
+!macroend
 
 ; We don't actually use this value as default install path,
 ; it's just for nsis to append the product name folder in the directory selector
@@ -414,6 +436,7 @@ FunctionEnd
 !define MUI_WELCOMEPAGE_TEXT "$(kaleoWelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoWelcomeShow
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE KaleoWelcomeLeave
 !insertmacro MUI_PAGE_WELCOME
 
 ; Kaleo Dock: the next page is Installing, so the button reads Install
@@ -466,16 +489,71 @@ FunctionEnd
 ; Show run app after installation.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-; Kaleo Dock: our finish text
+; Kaleo Dock: our finish text. Someone new also reads when the free days
+; start, that it starts with Windows from now on (KD-584) and the Scenes'
+; keys; the text's box is the large one for it, and KaleoFinishShow makes it
+; taller still.
+Var KaleoFinishText
 !define MUI_FINISHPAGE_RUN_TEXT "$(kaleoRun)"
 !define MUI_FINISHPAGE_TITLE "$(kaleoFinishTitle)"
-!define MUI_FINISHPAGE_TEXT "$(kaleoFinishText)"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_FINISHPAGE_TEXT "$KaleoFinishText"
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_PAGE_CUSTOMFUNCTION_PRE KaleoFinishPre
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoFinishShow
 ; Allow hooks to `!undef` or redefine the finish page defines above
 !ifmacrodef NSIS_HOOK_PREFINISHPAGE
   !insertmacro NSIS_HOOK_PREFINISHPAGE
 !endif
 !insertmacro MUI_PAGE_FINISH
+
+; Kaleo Dock: the free days started with the first start on this account,
+; which leaves license.json. Over that, or with a key, they don't start
+; again, so the page doesn't say it.
+Function KaleoFinishPre
+  StrCpy $KaleoFinishText "$(kaleoFinishTextNew)"
+  ${If} ${FileExists} "$LOCALAPPDATA\KaleoDock\license.json"
+  ${OrIf} ${FileExists} "$LOCALAPPDATA\KaleoDock\license.copy.json"
+    StrCpy $KaleoFinishText "$(kaleoFinishText)"
+  ${EndIf}
+  Call SkipIfPassive
+FunctionEnd
+
+; Kaleo Dock: moves a control of the finish page down by $2 pixels.
+!macro KALEO_FINISH_DOWN CONTROL
+  System::Call "user32::GetWindowRect(p ${CONTROL}, p r1)"
+  System::Call "user32::MapWindowPoints(p 0, p $mui.FinishPage, p r1, i 2)"
+  System::Call "*$1(i .r3, i .r4)"
+  IntOp $4 $4 + $2
+  ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+  System::Call "user32::SetWindowPos(p ${CONTROL}, p 0, i r3, i r4, i 0, i 0, i 0x15)"
+!macroend
+
+; Kaleo Dock: the text for someone new has more lines than Modern UI's large
+; box: it is 20 dialog units taller, and the two boxes to tick below it are as
+; much further down.
+Function KaleoFinishShow
+  ${If} $KaleoFinishText == "$(kaleoFinishTextNew)"
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    System::Call "*(i 0, i 0, i 0, i 20) p .r1"
+    System::Call "user32::MapDialogRect(p $HWNDPARENT, p r1)"
+    System::Call "*$1(i, i, i, i .r2)"
+    System::Call "user32::GetClientRect(p $mui.FinishPage.Text, p r1)"
+    System::Call "*$1(i, i, i .r3, i .r4)"
+    IntOp $4 $4 + $2
+    ; SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    System::Call "user32::SetWindowPos(p $mui.FinishPage.Text, p 0, i 0, i 0, i r3, i r4, i 0x16)"
+    !insertmacro KALEO_FINISH_DOWN $mui.FinishPage.Run
+    !insertmacro KALEO_FINISH_DOWN $mui.FinishPage.ShowReadme
+    System::Free $1
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+  ${EndIf}
+FunctionEnd
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -484,6 +562,8 @@ FunctionEnd
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
 !include "pages\uninstall-confirm.nsh"
+; Kaleo Dock: what stays and what goes, before the click that does it
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(kaleoUninstallText)"
 ; Kaleo Dock: our page colour once the page has added its checkbox
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
@@ -509,6 +589,32 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+
+!include "${TAURIDIR}\nsis\replace.nsh"
+
+; Kaleo Dock: copies the files, in a second run of this installer that nobody
+; sees (`/S /COPY`). NSIS answers a write that fails with a box of its own and
+; stops where it is: here that ends the second run with an exit code, and the
+; first one puts the old files back.
+Function KaleoCopy
+  SetOutPath $INSTDIR
+
+  ; Copy main executable
+  File "${MAINBINARYSRCPATH}"
+
+  ; Copy resources
+  {{#each resources_dirs}}
+    CreateDirectory "$INSTDIR\\{{this}}"
+  {{/each}}
+  {{#each resources}}
+    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+  {{/each}}
+
+  ; Copy external binaries
+  {{#each binaries}}
+    File /a "/oname={{this}}" "{{no-escape @key}}"
+  {{/each}}
+FunctionEnd
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -569,11 +675,153 @@ Function .onInit
   !if "${ALLOWDOWNGRADES}" == "false"
     !error "allowDowngrades false needs the reinstall page this template removed"
   !endif
+
+  ; Kaleo Dock: the two runs nobody sees. They end here.
+  ${If} ${Silent}
+    ${GetOptions} $CMDLINE "/COPY" $KaleoPart
+    ${IfNot} ${Errors}
+      ; Any other end than Quit is a failure too.
+      SetErrorLevel 2
+      Call KaleoCopy
+      SetErrorLevel 0
+      Quit
+    ${EndIf}
+    ; An update asks before the dock closes whether it can be installed:
+    ; crates/core/src/update.rs has what the exit codes say.
+    ${GetOptions} $CMDLINE "/CHECK" $KaleoPart
+    ${IfNot} ${Errors}
+      Call KaleoCheck
+      ${If} $KaleoMissing > 0
+        IntOp $KaleoMissing $KaleoMissing + ${KALEO_EXIT_ROOM}
+        SetErrorLevel $KaleoMissing
+      ${ElseIf} $KaleoHeld != ""
+        SetErrorLevel 2
+      ${Else}
+        SetErrorLevel 0
+      ${EndIf}
+      Quit
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
-; Sections run in the order they are declared,
-; so this has to stay above `Section Install`
-!include "webview2.nsh"
+; Kaleo Dock: ours, in place of the bundler's webview2.nsh. That one downloads
+; Microsoft's small installer with NSISdl, which leaves out the "https" of an
+; address: it came unprotected and unchecked, and then ran. When it failed the
+; page said "connecting to host" and closed the door. Here the small installer
+; is inside ours (embedBootstrapper) and fetches WebView2 itself, checked. The
+; person reads what is being fetched and for how long, what is missing if it
+; can't be, and what to do.
+;
+; Sections run in the order they are declared, so this has to stay above
+; `Section Install`: until WebView2 is there nothing of Kaleo's is touched, and
+; the Windows taskbar, or a dock that runs, stays as it is.
+!define WEBVIEW2APPGUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!if "${WEBVIEW2BOOTSTRAPPERPATH}" == ""
+  !error "tauri.conf.json: webviewInstallMode has to be embedBootstrapper"
+!endif
+; How often to ask whether to go on, in seconds: a slow line is no error.
+!define /ifndef KALEO_WEBVIEW2_ASK 900
+
+; The version on this PC, or empty.
+Var KaleoWebView2
+; What Microsoft's installer ended with.
+Var KaleoWebView2Code
+; Seconds it has run, and whole minutes of them for the status line.
+Var KaleoWebView2Seconds
+Var KaleoWebView2Minutes
+
+!macro KALEO_FIND_WEBVIEW2
+  ReadRegStr $KaleoWebView2 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${If} $KaleoWebView2 == ""
+  ${OrIf} $KaleoWebView2 == "0.0.0.0"
+    ReadRegStr $KaleoWebView2 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
+  ${EndIf}
+  ; What Microsoft's uninstaller can leave behind.
+  ${If} $KaleoWebView2 == "0.0.0.0"
+    StrCpy $KaleoWebView2 ""
+  ${EndIf}
+!macroend
+
+; Runs Microsoft's installer and waits for it, with the minutes in the status
+; line. $KaleoWebView2Code is its exit code, "stopped" if the person didn't
+; want to wait any longer, or "error" if it couldn't be started.
+!macro KALEO_GET_WEBVIEW2
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $KaleoWebView2Code "error"
+  StrCpy $KaleoWebView2Seconds 0
+  System::Alloc 104 ; STARTUPINFOW
+  Pop $1
+  System::Alloc 24 ; PROCESS_INFORMATION
+  Pop $2
+  System::Call 'ntdll::memset(p r1, i 0, p 104)'
+  System::Call '*$1(i 104)'
+  StrCpy $4 '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" ${WEBVIEW2INSTALLERARGS} /install'
+  System::Call 'kernel32::CreateProcessW(p 0, w r4, p 0, p 0, i 0, i 0, p 0, p 0, p r1, p r2) i .r3'
+  ${If} $3 <> 0
+    System::Call '*$2(p .r3, p .r4)'
+    System::Call 'kernel32::CloseHandle(p r4)'
+    ${Do}
+      System::Call 'kernel32::WaitForSingleObject(p r3, i 1000) i .r4'
+      ${If} $4 = 0
+        System::Call 'kernel32::GetExitCodeProcess(p r3, *i .r4)'
+        StrCpy $KaleoWebView2Code $4
+        ${ExitDo}
+      ${EndIf}
+      IntOp $KaleoWebView2Seconds $KaleoWebView2Seconds + 1
+      IntOp $4 $KaleoWebView2Seconds % 60
+      ${If} $4 = 0
+        IntOp $KaleoWebView2Minutes $KaleoWebView2Seconds / 60
+        SetDetailsPrint textonly
+        DetailPrint "$(kaleoWebView2Still)"
+        SetDetailsPrint both
+      ${EndIf}
+      IntOp $4 $KaleoWebView2Seconds % ${KALEO_WEBVIEW2_ASK}
+      ${If} $4 = 0
+      ${AndIf} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION "$(kaleoWebView2Slow)" /SD IDNO IDNO`
+        System::Call 'kernel32::TerminateProcess(p r3, i 1)'
+        StrCpy $KaleoWebView2Code "stopped"
+      ${EndIf}
+    ${LoopUntil} $KaleoWebView2Code == "stopped"
+    System::Call 'kernel32::CloseHandle(p r3)'
+  ${EndIf}
+  System::Free $1
+  System::Free $2
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+!macroend
+
+Section WebView2
+  !insertmacro KALEO_FIND_WEBVIEW2
+  ; An update never stops for it: the version before ran with it.
+  ${If} $KaleoWebView2 == ""
+  ${AndIf} $UpdateMode <> 1
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
+    ${Do}
+      DetailPrint "$(kaleoWebView2Getting)"
+      !insertmacro KALEO_GET_WEBVIEW2
+      !insertmacro KALEO_FIND_WEBVIEW2
+      ${If} $KaleoWebView2 != ""
+        ${ExitDo}
+      ${EndIf}
+      ${If} $KaleoWebView2Code == "stopped"
+        Abort "$(kaleoWebView2Missing)"
+      ${EndIf}
+      ${If} $KaleoWebView2Code != "error"
+        IntFmt $KaleoWebView2Code "0x%08X" $KaleoWebView2Code
+      ${EndIf}
+      DetailPrint "$(kaleoWebView2Failed)"
+      ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(kaleoWebView2Retry)" /SD IDCANCEL IDCANCEL`
+        Abort "$(kaleoWebView2Missing)"
+      ${EndIf}
+    ${Loop}
+  ${EndIf}
+SectionEnd
 
 ; Size of the installation in KB and the amount of files and directories
 ; it contains, only the size is used but `${GetSize}` needs all three
@@ -584,27 +832,33 @@ Var InstalledDirCount
 Section Install
   SetOutPath $INSTDIR
 
+  ; Kaleo Dock: first whether it can be done, while a dock that runs still
+  ; runs. By hand the Welcome page has asked already.
+  Call KaleoCheck
+  ${If} $KaleoMissing > 0
+  ${OrIf} $KaleoHeld != ""
+    Call KaleoGiveUp
+  ${EndIf}
+  nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
+  Pop $KaleoRan
+
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ; Kaleo Dock: with nobody there to answer, a dock that can't be closed is an
+  ; end with an exit code. The macro below would leave the window standing.
+  ${If} $KaleoDockLeft <> 0
+    ${If} $PassiveMode = 1
+    ${OrIf} ${Silent}
+      Call KaleoGiveUp
+    ${EndIf}
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
-
-  ; Copy resources
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
-
-  ; Copy external binaries
-  {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
-  {{/each}}
+  ; Kaleo Dock: the old files step aside, the new ones come, and if one can't,
+  ; the old ones step back.
+  Call KaleoReplace
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -622,7 +876,13 @@ Section Install
   {{/each}}
 
   ; Create uninstaller
+  ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    Call KaleoGiveUp
+  ${EndIf}
+  ; Kaleo Dock: the new version is whole, the old one can go
+  !insertmacro KALEO_EACH KALEO_FORGET
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -753,9 +1013,16 @@ Section Uninstall
     Delete "$INSTDIR\\{{this.[1]}}"
   {{/each}}
 
-  ; Delete external binaries
+  ; Delete external binaries. Kaleo: not the watchdog while the taskbar
+  ; has not been seen on screen, since the sign-in safety net runs it
+  ; (hooks.nsh, KaleoTaskbarNotSeen).
   {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
+    ${If} $KaleoTaskbarNotSeen = 1
+    ${AndIf} "{{this}}" == "kaleo-watchdog.exe"
+      DetailPrint "$(kaleoTaskbarNotSeen)"
+    ${Else}
+      Delete "$INSTDIR\\{{this}}"
+    ${EndIf}
   {{/each}}
 
   ; Delete app associations

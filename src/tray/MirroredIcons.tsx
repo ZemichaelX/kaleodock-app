@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { IconSlot, MirroredIcon, PxRect, TrayCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { Icon as KitsetIcon } from "../design/Icon";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { cells, lineIndex, placedLabel, shortName, step } from "./iconPlaces";
 import { useIconDrag } from "./useIconDrag";
@@ -34,10 +35,43 @@ function anchorOf(element: Element): PxRect {
 
 const vertical = (element: Element) => getComputedStyle(element).flexDirection === "column";
 
-/** An icon's still picture, or its tooltip's first letter in a well. */
-export function IconPicture({ icon, className }: { icon: MirroredIcon; className: string }) {
+/**
+ * An icon's still picture, or its tooltip's first letter in a well.
+ *
+ * `onDock`: the picture stands on the dock's own glass. A glyph in one ink
+ * that can't be seen there (a light icon made for Windows' dark taskbar,
+ * on a light dock) gets the neutral the core names behind it
+ * (`icon.well`).
+ *
+ * `inList`: the picture stands on a tile of Hidden icons, which is almost
+ * its panel's tone. There the glyph is faint on a list of its own tone
+ * (`icon.listFaint`), and the list's style backs it with the tone's ink
+ * (KD-192). The drag ghost has a tile of its own and passes neither.
+ */
+export function IconPicture({
+  icon,
+  className,
+  onDock = false,
+  inList = false,
+}: {
+  icon: MirroredIcon;
+  className: string;
+  onDock?: boolean;
+  inList?: boolean;
+}) {
+  const well = onDock ? (icon.well ?? undefined) : undefined;
   return icon.picture ? (
-    <img className={className} src={icon.picture} alt="" draggable={false} />
+    <img
+      className={className}
+      src={icon.picture}
+      alt=""
+      draggable={false}
+      data-well={well}
+      // The well is the ink of the tone it names the opposite of: the dark
+      // well is the light tone's ink, the light well the dark tone's.
+      data-tone={well === undefined ? undefined : well === "dark" ? "light" : "dark"}
+      data-faint={inList ? (icon.listFaint ?? undefined) : undefined}
+    />
   ) : (
     <span className={`${className} mirror-blank`} aria-hidden="true">
       {iconLabel(icon.name).slice(0, 1)}
@@ -115,7 +149,7 @@ function Icon({
         else onMove(event, icon);
       }}
     >
-      <IconPicture icon={icon} className="mirror-picture" />
+      <IconPicture icon={icon} className="mirror-picture" onDock />
     </button>
   );
 }
@@ -130,6 +164,8 @@ function Icon({
  * icons are here; which of them show in the dock and which in Hidden
  * icons is Kaleo's own list. Drag an icon along the dock, onto the
  * chevron or into Hidden icons; Alt+Shift and an arrow moves it one place.
+ * The dock sets `data-dropped` on the ones it has no room for: they are in
+ * Hidden icons until it has.
  */
 export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen: boolean }) {
   const icons = useCoreValue(core.getTrayIcons, core.onTrayIcons);
@@ -149,7 +185,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
     if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) return { hidden: true, index: LAST };
     const down = vertical(element);
     if (centres.current?.id !== dragged) {
-      const others = element.querySelectorAll<HTMLElement>("[data-icon-id]");
+      const others = element.querySelectorAll<HTMLElement>("[data-icon-id]:not([data-dropped])");
       centres.current = {
         id: dragged,
         along: Array.from(others)
@@ -199,6 +235,10 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
     event.stopPropagation();
     const slot = step(icons, icon.id, event.key === ahead);
     if (!slot) return;
+    // No further than the last one there is room for: it would leave the
+    // dock with the keyboard on it.
+    const room = group.current?.querySelectorAll("[data-icon-id]:not([data-dropped])").length ?? 0;
+    if (!slot.hidden && slot.index >= room) return;
     void core.placeTrayIcon(icon.id, slot);
     const count = icons.filter((other) => other.hidden === slot.hidden).length + (slot.hidden ? 1 : 0);
     setAnnouncement(placedLabel(shortName(icon), slot, count));
@@ -241,7 +281,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
           void core.openHiddenIcons(anchorOf(event.currentTarget), event.detail === 0, false);
         }}
       >
-        <span className="overflow-glyph" aria-hidden="true" />
+        <KitsetIcon name="chevron-up" className="overflow-glyph" />
       </button>
       {drawn.map((cell) =>
         cell.kind === "icon" ? (

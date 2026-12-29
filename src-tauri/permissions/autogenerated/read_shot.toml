@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-shot"
+description = "Enables the read_shot command without any pre-configured scope."
+commands.allow = ["read_shot"]
+
+[[permission]]
+identifier = "deny-read-shot"
+description = "Denies the read_shot command without any pre-configured scope."
+commands.deny = ["read_shot"]

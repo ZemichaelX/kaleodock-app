@@ -4,8 +4,8 @@
    brightness, a divider and the battery with the gear. The core sizes the
    window to the panel (src-tauri/src/panel.rs), blurs what is behind it,
    rounds it to the panel and puts the shared drop shadow under it.
-   Glyphs are Figma's SVGs used as masks, so they take the ink of where they
-   sit: on a tile that is on, accent/on-tile. */
+   Icons are Kitset (design/kitset) in currentColor, so they take the ink
+   of where they sit: on a tile that is on, accent/on-tile. */
 .cc {
   position: absolute;
   top: 0;
@@ -28,10 +28,65 @@
      shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
   --panel-in: var(--kd-dur-island-new-content-in);
   --panel-out: var(--kd-dur-island-old-content-out);
-  --panel-rise: 8px;
+  /* A card that changes size while it shows (panelSize.ts). */
+  --panel-glide: var(--kd-dur-dock-placement-change);
+  /* It starts 8 px toward the dock, whichever edge that is on. */
+  --panel-from-x: 0px;
+  --panel-from-y: 8px;
   opacity: 0;
-  transform: translateY(var(--panel-rise)) scale(0.98);
+  transform: translate(var(--panel-from-x), var(--panel-from-y)) scale(0.98);
   transform-origin: 50% 100%;
+}
+
+.cc[data-edge="top"] {
+  --panel-from-y: -8px;
+  transform-origin: 50% 0;
+}
+
+.cc[data-edge="left"] {
+  --panel-from-x: -8px;
+  --panel-from-y: 0px;
+  transform-origin: 0 50%;
+}
+
+.cc[data-edge="right"] {
+  --panel-from-x: 8px;
+  --panel-from-y: 0px;
+  transform-origin: 100% 50%;
+}
+
+/* The notifications list (Figma 463:27308) draws its own glass card,
+   380 wide with 24 px corners: the panel is only its place and its way
+   on and off the screen. */
+.cc-notifications {
+  width: 380px;
+  padding: 0;
+  border-radius: 24px;
+}
+
+/* The File shelf's flyout (Figma 932:41930), likewise: 340 wide with
+   20 px corners. */
+.cc-shelf {
+  width: 340px;
+  padding: 0;
+}
+
+/* The keyboard layouts (Figma 462:27482), likewise: 296 wide with 20 px
+   corners. */
+.cc-language {
+  width: 296px;
+  padding: 0;
+  border-radius: 20px;
+}
+
+/* Still invisible, and its look may change before it shows (KD-428): at
+   once, or its colours would still be on their way as it fades in. Start
+   search too, which is no .cc. */
+[data-stage="prepare"],
+[data-stage="prepare"] *,
+[data-stage="prepare"] *::before,
+[data-stage="prepare"] *::after {
+  transition: none !important;
 }
 
 .cc[data-stage="show"] {
@@ -46,19 +101,21 @@
 @starting-style {
   .cc[data-stage="show"] {
     opacity: 0;
-    transform: translateY(var(--panel-rise)) scale(0.98);
+    transform: translate(var(--panel-from-x), var(--panel-from-y)) scale(0.98);
   }
 }
 
 .cc[data-stage="leave"] {
   opacity: 0;
-  transform: translateY(calc(var(--panel-rise) / 2)) scale(0.99);
+  transform: translate(calc(var(--panel-from-x) / 2), calc(var(--panel-from-y) / 2)) scale(0.99);
   transition:
     opacity var(--panel-out) var(--kd-ease-exit),
     transform var(--panel-out) var(--kd-ease-exit);
 }
 
-.cc button {
+/* Not the notifications list's buttons: it brings its own (it is drawn
+   the same on a page by itself), and the panel's type would resize them. */
+.cc:where(:not(.cc-notifications, .cc-shelf, .cc-language)) button {
   margin: 0;
   border: 0;
   color: inherit;
@@ -70,7 +127,7 @@
 
 .cc button:focus-visible,
 .cc-slider:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
 }
 
@@ -78,35 +135,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.cc-glyph {
-  flex: none;
-  background: currentColor;
-  mask: var(--cc-glyph) center / contain no-repeat;
-}
-
-.cc-glyph-16 {
-  width: 16px;
-  height: 16px;
-}
-
-.cc-glyph-20 {
-  width: 20px;
-  height: 20px;
-}
-
-.cc-glyph[data-glyph="brightness"] {
-  --cc-glyph: url("./icons/brightness-16.svg");
-}
-.cc-glyph[data-glyph="chevron-right"] {
-  --cc-glyph: url("./icons/chevron-right-20.svg");
-}
-.cc-glyph[data-glyph="open"] {
-  --cc-glyph: url("./icons/open-16.svg");
-}
-.cc-glyph[data-glyph="settings"] {
-  --cc-glyph: url("./icons/settings-20.svg");
 }
 
 /* Tiles: 160 by 52, radius 12, 12 px in on the left and 10 on the right,
@@ -127,7 +155,7 @@
   height: 52px;
   padding: 0 10px 0 12px;
   border-radius: 12px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
   color: var(--kd-ink-primary);
   text-align: left;
   transition:
@@ -136,7 +164,7 @@
 }
 
 .cc-tile[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -168,6 +196,28 @@
   color: inherit;
 }
 
+/* Waiting for Windows (Do Not Disturb): neither on nor off, for up to some
+   minutes. The words are in the quietest ink and stay as they are; only the
+   glyph breathes, never under 3:1. Faded with it, the words couldn't be read
+   (KD-501). */
+.cc-tile[data-pending] :is(.cc-tile-name, .cc-tile-detail) {
+  color: var(--kd-ink-tertiary);
+}
+
+.cc-tile[data-pending] > svg {
+  animation: cc-tile-waiting 1.6s var(--kd-ease-standard) infinite alternate;
+}
+
+@keyframes cc-tile-waiting {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.6;
+  }
+}
+
 /* Wi-Fi: the tile, a 1 by 28 divider and a 32 px chevron for the networks. */
 .cc-tile-split {
   padding-right: 4px;
@@ -182,7 +232,7 @@
   height: 100%;
   padding: 0;
   border-radius: 12px 0 0 12px;
-  background: none;
+  background-color: transparent;
   text-align: left;
 }
 
@@ -190,12 +240,11 @@
   flex: none;
   width: 1px;
   height: 28px;
-  margin-left: 10px;
   background: var(--kd-line-divider);
 }
 
 .cc-tile[data-on] .cc-tile-divider {
-  background: var(--kd-accent-on-tile);
+  background-color: var(--kd-accent-on-tile);
 }
 
 .cc-tile-more {
@@ -206,7 +255,7 @@
   height: 44px;
   padding: 0;
   border-radius: 0 8px 8px 0;
-  background: none;
+  background-color: transparent;
 }
 
 /* Rows: 32 tall, 8 px apart inside, 12 between rows. */
@@ -231,7 +280,7 @@
   height: 32px;
   padding: 0;
   border-radius: 8px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
 }
 
 .cc-button-bare {
@@ -248,8 +297,9 @@
 
 /* Slider (Figma 882:43088): a 4 px track of fill/track, the part up to the
    value in accent/tile (ink/tertiary while muted), an 18 px knob of
-   control/knob at 72% with a 1 px line/divider ring. The 32 px box is what
-   the pointer hits. */
+   control/knob with a 1 px line/divider ring. The knob is solid, so the
+   track doesn't show through it (KD-229; Figma had it at 72%, and follows
+   the app here). The 32 px box is what the pointer hits. */
 .cc-slider {
   --level: 0.5;
 
@@ -301,7 +351,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--kd-control-knob) 72%, transparent);
+  background: var(--kd-control-knob);
   box-shadow:
     0 0 0 1px var(--kd-line-divider),
     0 1px 3px color-mix(in srgb, var(--kd-ink-primary) 18%, transparent);
@@ -330,12 +380,12 @@
   min-width: 0;
   padding: 0 8px;
   border-radius: 8px;
-  background: none;
+  background-color: transparent;
   color: var(--kd-ink-primary);
 }
 
 .cc-output[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -383,9 +433,15 @@
     transition: none;
   }
 
+  .cc-tile[data-pending] > svg {
+    animation: none;
+    opacity: 0.6;
+  }
+
   /* Still a fade, never a pop; no movement. */
   .cc,
   .cc[data-stage] {
+    --panel-glide: 0ms;
     transform: none;
   }
 
@@ -395,18 +451,5 @@
 
   .cc[data-stage="leave"] {
     transition: opacity var(--panel-out) linear;
-  }
-}
-
-@media (forced-colors: active) {
-  .cc-glyph {
-    background: CanvasText;
-  }
-
-  .cc-tile[data-on],
-  .cc-output[data-on],
-  .cc-slider-fill {
-    background: Highlight;
-    color: HighlightText;
   }
 }

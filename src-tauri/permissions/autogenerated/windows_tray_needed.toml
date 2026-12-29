@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-tray-needed"
+description = "Enables the windows_tray_needed command without any pre-configured scope."
+commands.allow = ["windows_tray_needed"]
+
+[[permission]]
+identifier = "deny-windows-tray-needed"
+description = "Denies the windows_tray_needed command without any pre-configured scope."
+commands.deny = ["windows_tray_needed"]

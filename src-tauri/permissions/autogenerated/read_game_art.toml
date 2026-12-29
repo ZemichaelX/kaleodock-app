@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-game-art"
+description = "Enables the read_game_art command without any pre-configured scope."
+commands.allow = ["read_game_art"]
+
+[[permission]]
+identifier = "deny-read-game-art"
+description = "Denies the read_game_art command without any pre-configured scope."
+commands.deny = ["read_game_art"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-netlify-open-sign-in"
+description = "Enables the netlify_open_sign_in command without any pre-configured scope."
+commands.allow = ["netlify_open_sign_in"]
+
+[[permission]]
+identifier = "deny-netlify-open-sign-in"
+description = "Denies the netlify_open_sign_in command without any pre-configured scope."
+commands.deny = ["netlify_open_sign_in"]

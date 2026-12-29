@@ -1,0 +1,124 @@
+/* The tray's "in use" dots (Figma "Tray privacy" 462:27378) and their
+   flyout ("Privacy flyout" 462:27415).
+
+   The three colours are the frames' own, the same in Light and Dark:
+   camera green, microphone amber, location blue. */
+.tile-privacy,
+.in-use {
+  --sensor-camera: #2e9e5b;
+  --sensor-microphone: #e8892b;
+  --sensor-location: #3a76e0;
+}
+
+/* 54 by 40 with one sensor, 92 with two: 12 px in from each side to the
+   tile's edge (11 inside its 1 px border), a pair every 30 px plus the
+   8 px gap. `.tile` (src/tray/Tray.css) gives the glass, the 20 px
+   corners and the hover. */
+.tile.tile-privacy {
+  gap: 8px;
+  padding: 0 11px;
+  overflow: visible;
+}
+
+/* A sensor: its 6 px dot, 4 px, its 20 px icon. */
+.privacy-pair {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--kd-ink-primary);
+}
+
+.privacy-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sensor-colour, var(--kd-ink-secondary));
+}
+
+[data-sensor="camera"] {
+  --sensor-colour: var(--sensor-camera);
+}
+
+[data-sensor="microphone"] {
+  --sensor-colour: var(--sensor-microphone);
+}
+
+[data-sensor="location"] {
+  --sensor-colour: var(--sensor-location);
+}
+
+/* The dock short of room: the tiles are bare glyphs, and so is this one,
+   but it keeps every dot and icon: it is there to be seen. */
+.tray[data-layout="icon"] .tile.tile-privacy:not(.tile-clock) {
+  width: auto;
+  padding: 0 4px;
+}
+
+/* On a side edge the tiles are 40 px wide: the pairs stack. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile.tile-privacy:not(.tile-clock) {
+  flex-direction: column;
+  width: 40px;
+  height: auto;
+  padding: 9px 0;
+}
+
+/* The flyout: 256 wide, 16 px in from the glass's 1 px rim, 8 px
+   between its lines, 16 px corners. The title is Text/Title 14/18; a row
+   is its dot, the sensor in Text/Label 12/16 and the app after it in the
+   secondary ink, pushed to the right; the last line is Text/Caption. */
+.in-use {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 256px;
+  padding: 16px;
+  border-radius: 16px;
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+}
+
+.in-use-title {
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.in-use-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+}
+
+.in-use-sensor {
+  flex: none;
+}
+
+/* The app's name ends the row; one too long for it ends in an ellipsis. */
+.in-use-app {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kd-ink-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.in-use-hint {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}

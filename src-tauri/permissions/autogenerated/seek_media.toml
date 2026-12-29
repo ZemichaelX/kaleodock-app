@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-seek-media"
+description = "Enables the seek_media command without any pre-configured scope."
+commands.allow = ["seek_media"]
+
+[[permission]]
+identifier = "deny-seek-media"
+description = "Denies the seek_media command without any pre-configured scope."
+commands.deny = ["seek_media"]

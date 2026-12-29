@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-settings-pressed"
+description = "Enables the settings_pressed command without any pre-configured scope."
+commands.allow = ["settings_pressed"]
+
+[[permission]]
+identifier = "deny-settings-pressed"
+description = "Denies the settings_pressed command without any pre-configured scope."
+commands.deny = ["settings_pressed"]

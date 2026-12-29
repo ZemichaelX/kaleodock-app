@@ -6,6 +6,8 @@
 //! windows end exactly at the dock's top and nothing of theirs is hidden.
 //! With it off, the dock floats 20 px from the edge and reserves nothing.
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 use crate::tokens::{
@@ -189,6 +191,16 @@ impl DockLayout {
         self.span(monitor, band, edge, near, self.gap + self.height)
     }
 
+    /// The window of a dock that hides itself: the glass and all of its gap
+    /// to the band's outer side, so the window touches the screen edge and
+    /// can keep a strip there to catch the pointer while the glass is away.
+    /// Shown, the gap counts as the dock: the pointer can go down to the
+    /// edge without leaving it.
+    #[must_use]
+    pub fn window_to_edge(&self, monitor: Rect, band: Rect, edge: Edge) -> Rect {
+        self.span(monitor, band, edge, 0, self.gap + self.height)
+    }
+
     /// A strip `near..far` px in from the band's outer side, inset along it.
     fn span(&self, monitor: Rect, band: Rect, edge: Edge, near: i32, far: i32) -> Rect {
         match edge {
@@ -245,6 +257,21 @@ pub fn proposed_band(monitor: Rect, edge: Edge, thickness_px: i32) -> Rect {
     band
 }
 
+/// What is left of `monitor` beside a dock whose band on `edge` is
+/// `thickness_px` deep: the work area once the dock has its band and the
+/// taskbar takes no room.
+#[must_use]
+pub fn area_beside(monitor: Rect, edge: Edge, thickness_px: i32) -> Rect {
+    let mut area = monitor;
+    match edge {
+        Edge::Bottom => area.bottom -= thickness_px,
+        Edge::Top => area.top += thickness_px,
+        Edge::Left => area.left += thickness_px,
+        Edge::Right => area.right -= thickness_px,
+    }
+    area
+}
+
 /// Windows may move the proposed band away from the edge (another AppBar is
 /// there). It keeps the outer side it chose; this restores our thickness
 /// from that side, as the AppBar protocol requires before `ABM_SETPOS`.
@@ -258,6 +285,115 @@ pub fn fit_band(adjusted: Rect, edge: Edge, thickness_px: i32) -> Rect {
         Edge::Right => band.left = adjusted.right - thickness_px,
     }
     band
+}
+
+/// Whether windows keep clear of the dock: Windows' work area `area` has none
+/// of the dock's `band` in it. Room that others took (another program's bar,
+/// a taskbar deeper than the dock) doesn't matter here.
+#[must_use]
+pub fn keeps_clear(area: Rect, band: Rect) -> bool {
+    area.intersection(&band).is_none()
+}
+
+/// `read`, below Windows 11 only: there Explorer pushes the dock's window out
+/// of its band on a new scale (KD-638). On Windows 11 it doesn't, so nothing
+/// is read there, and nothing follows.
+pub fn below_eleven<T>(eleven: bool, read: impl FnOnce() -> T) -> Option<T> {
+    (!eleven).then(read)
+}
+
+/// Whether somebody else moved the dock's window: `stands`, read from Windows,
+/// isn't where it `belongs`. A window that can't be read is left alone.
+#[must_use]
+pub fn moved_away(stands: Option<Rect>, belongs: Rect) -> bool {
+    stands.is_some_and(|stands| stands != belongs)
+}
+
+/// What to send Explorer for a band, by the one it was sent last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BandSend {
+    /// It has this band. Every band sent makes the shell tell all bars that
+    /// their place changed, so sending it again would answer our own echo
+    /// forever.
+    Nothing,
+    /// A new band.
+    Band,
+    /// The same band, whose room Windows gave away: first a pixel deeper,
+    /// then the band. The same one alone may be no change to Explorer, and
+    /// with none in between every maximised window would grow down first.
+    DeeperThenBand,
+}
+
+impl BandSend {
+    /// `same`: the band is the one sent last. `lost`: windows don't keep
+    /// clear of it any more ([`keeps_clear`]).
+    #[must_use]
+    pub const fn of(same: bool, lost: bool) -> Self {
+        match (same, lost) {
+            (true, true) => Self::DeeperThenBand,
+            (true, false) => Self::Nothing,
+            (false, _) => Self::Band,
+        }
+    }
+}
+
+/// What a look at the work area asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomStep {
+    /// Windows keep clear of the dock.
+    Clear,
+    /// They don't: ask Explorer for the band again.
+    Ask,
+    /// Asking didn't help, or something takes the room away over and over.
+    /// Said once.
+    GiveUp,
+    /// Still so, and said before.
+    Rest,
+}
+
+/// The room Windows gives away while the dock runs, as seen in pictures of
+/// Windows 10's kind of shell (KD-633). The dock asks for it again, a few times at
+/// most, and never keeps up a fight over the edge with another program.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoomWatch {
+    /// Asked since windows were last clear of the dock.
+    asked: u8,
+    /// Asked in the minute that began then.
+    minute: Option<(Instant, u8)>,
+    said: bool,
+}
+
+impl RoomWatch {
+    /// This often in a row, if asking doesn't help.
+    pub const IN_A_ROW: u8 = 3;
+    /// This often in a minute, if it does and the room goes again.
+    pub const IN_A_MINUTE: u8 = 10;
+    const MINUTE: Duration = Duration::from_mins(1);
+
+    pub fn look(&mut self, clear: bool, now: Instant) -> RoomStep {
+        if clear {
+            self.asked = 0;
+            return RoomStep::Clear;
+        }
+        let (began, count) = match self.minute {
+            Some((began, count)) if now.duration_since(began) < Self::MINUTE => (began, count),
+            _ => {
+                self.asked = 0;
+                self.said = false;
+                (now, 0)
+            }
+        };
+        if self.asked < Self::IN_A_ROW && count < Self::IN_A_MINUTE {
+            self.asked += 1;
+            self.minute = Some((began, count + 1));
+            return RoomStep::Ask;
+        }
+        if std::mem::replace(&mut self.said, true) {
+            RoomStep::Rest
+        } else {
+            RoomStep::GiveUp
+        }
+    }
 }
 
 /// The parts of the dock window that show and take the pointer, in the
@@ -450,6 +586,19 @@ mod tests {
     }
 
     #[test]
+    fn the_area_beside_the_band_is_all_of_the_screen_but_the_band() {
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let area = area_beside(SCREEN, edge, 70);
+            let band = proposed_band(SCREEN, edge, 70);
+            assert_eq!(area.union(&band), SCREEN, "{edge:?}");
+            let sizes = area.width() * area.height() + band.width() * band.height();
+            assert_eq!(sizes, SCREEN.width() * SCREEN.height(), "{edge:?}");
+            // Nothing reserved: windows and widgets have the whole screen.
+            assert_eq!(area_beside(SCREEN, edge, 0), SCREEN, "{edge:?}");
+        }
+    }
+
+    #[test]
     fn floats_twenty_px_off_the_edge_when_not_reserving() {
         let layout = DockLayout::new(DockSize::M, false, 1.0);
         let band = proposed_band(SCREEN, Edge::Bottom, layout.reserved());
@@ -465,6 +614,19 @@ mod tests {
                 bottom: 1060
             }
         );
+    }
+
+    #[test]
+    fn a_dock_that_hides_reaches_the_screen_edge_on_every_side() {
+        let layout = DockLayout::new(DockSize::M, false, 1.0);
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let band = proposed_band(SCREEN, edge, layout.reserved());
+            let glass = layout.glass(SCREEN, band, edge);
+            let window = layout.window_to_edge(SCREEN, band, edge);
+            assert_eq!(SCREEN.outer_offset(&window, edge), 0, "{edge:?}");
+            assert_eq!(window.outer_offset(&glass, edge), 20, "{edge:?}");
+            assert_eq!(window.union(&glass), window, "{edge:?}");
+        }
     }
 
     #[test]
@@ -653,5 +815,96 @@ mod tests {
         );
         assert!(a.contains(0, 9));
         assert!(!a.contains(10, 5));
+    }
+
+    #[test]
+    fn a_window_under_the_dock_is_a_lost_room() {
+        // Windows 10's taskbar's 40 px, not the dock's 70 (KD-633).
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let band = proposed_band(SCREEN, edge, 70);
+            assert!(keeps_clear(area_beside(SCREEN, edge, 70), band));
+            assert!(!keeps_clear(area_beside(SCREEN, edge, 40), band));
+            assert!(!keeps_clear(SCREEN, band));
+            // More room than the dock's own hides nothing.
+            assert!(keeps_clear(area_beside(SCREEN, edge, 90), band));
+        }
+    }
+
+    #[test]
+    fn the_same_band_is_sent_again_only_where_its_room_was_lost() {
+        assert_eq!(BandSend::of(true, false), BandSend::Nothing);
+        assert_eq!(BandSend::of(true, true), BandSend::DeeperThenBand);
+        assert_eq!(BandSend::of(false, false), BandSend::Band);
+        assert_eq!(BandSend::of(false, true), BandSend::Band);
+    }
+
+    #[test]
+    fn a_lost_room_is_asked_for_a_few_times_at_most() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let mut room = RoomWatch::default();
+        assert_eq!(room.look(true, at(0)), RoomStep::Clear);
+        for ms in [500, 1000, 1500] {
+            assert_eq!(room.look(false, at(ms)), RoomStep::Ask);
+        }
+        // It didn't help: said once, then nothing for the rest of the minute.
+        assert_eq!(room.look(false, at(2000)), RoomStep::GiveUp);
+        assert_eq!(room.look(false, at(2500)), RoomStep::Rest);
+        // The next one that comes after it is asked about again.
+        assert_eq!(room.look(false, at(61_000)), RoomStep::Ask);
+    }
+
+    /// The places of run 52226113409, Windows 10's kind of shell (KD-638).
+    #[test]
+    fn a_dock_moved_out_of_its_band_goes_back() {
+        let at = |left, top, bottom| Rect {
+            left,
+            top,
+            right: left + 1840,
+            bottom,
+        };
+        let belongs = at(40, 992, 1080);
+        assert!(moved_away(Some(at(0, 877, 965)), belongs));
+        assert!(!moved_away(Some(belongs), belongs));
+        // Only sideways, or only another size.
+        assert!(moved_away(Some(at(0, 992, 1080)), belongs));
+        assert!(moved_away(Some(at(40, 992, 1062)), belongs));
+        assert!(!moved_away(None, belongs));
+    }
+
+    #[test]
+    fn the_window_is_read_below_build_22000_only() {
+        use crate::feedback::is_eleven;
+        for build in [22_000, 22_631, 26_100, 26_200] {
+            let mut read = false;
+            assert_eq!(below_eleven(is_eleven(build), || read = true), None);
+            assert!(!read, "read on build {build}");
+        }
+        for build in [19_041, 19_045, 20_348, 21_999] {
+            assert_eq!(below_eleven(is_eleven(build), || build), Some(build));
+        }
+    }
+
+    #[test]
+    fn every_new_wallpaper_is_mended_but_no_fight_is_kept_up() {
+        let began = Instant::now();
+        let mut room = RoomWatch::default();
+        // Scene after Scene, each asked about once and given back.
+        for n in 0..u64::from(RoomWatch::IN_A_MINUTE) {
+            let now = began + Duration::from_secs(n * 4);
+            assert_eq!(room.look(false, now), RoomStep::Ask);
+            assert_eq!(room.look(true, now), RoomStep::Clear);
+        }
+        // Another program that takes the edge again and again gets it.
+        let now = began + Duration::from_secs(41);
+        assert_eq!(room.look(false, now), RoomStep::GiveUp);
+        assert_eq!(room.look(true, now), RoomStep::Clear);
+        assert_eq!(room.look(false, now), RoomStep::Rest);
+        // A slideshow that changes once a minute never runs out.
+        for n in 2..200 {
+            let now = began + Duration::from_mins(n);
+            assert_eq!(room.look(false, now), RoomStep::Ask);
+            assert_eq!(room.look(true, now), RoomStep::Clear);
+        }
     }
 }

@@ -19,9 +19,9 @@ pub struct Shortcut {
     pub label: &'static str,
 }
 
-/// The shortcuts to try, in order. Win+Alt+D first; Windows' own taskbar
-/// uses it for its clock flyout and, where Explorer holds it, Windows
-/// refuses it to anyone else, so the next is the same keys with Ctrl.
+/// The dock's shortcuts. Windows' own taskbar uses Win+Alt+D for its clock
+/// flyout and, where Explorer holds it, Windows refuses it to anyone else,
+/// so the same keys with Ctrl work on every PC, as the site's guide says.
 pub const SHORTCUTS: [Shortcut; 2] = [
     Shortcut {
         modifiers: HOT_KEY_MODIFIERS(MOD_WIN.0 | MOD_ALT.0),
@@ -42,14 +42,31 @@ struct Target(HWND);
 // process; this thread only passes it to SetForegroundWindow.
 unsafe impl Send for Target {}
 
-/// Registers the first free shortcut of [`SHORTCUTS`] on a new thread.
+/// The shortcuts of [`SHORTCUTS`] that `register`, given each with its
+/// number, got.
+fn taken<E: std::fmt::Display>(
+    mut register: impl FnMut(&Shortcut, i32) -> Result<(), E>,
+) -> Vec<Shortcut> {
+    let numbered = SHORTCUTS.iter().zip(1..);
+    numbered
+        .filter_map(|(shortcut, id)| match register(shortcut, id) {
+            Ok(()) => Some(*shortcut),
+            Err(err) => {
+                tracing::info!(shortcut = shortcut.label, %err, "shortcut: taken");
+                None
+            }
+        })
+        .collect()
+}
+
+/// Registers every free shortcut of [`SHORTCUTS`] on a new thread.
 /// Each press brings `window` to the front, right there on that thread,
 /// then calls `on_press` there with whether Windows allowed it. Windows
 /// lets the process the press went to take the foreground only until the
 /// next input goes elsewhere (the shortcut's own key-ups, a moment later),
-/// so it can't wait for another thread. Returns the shortcut it got, or
-/// `None` when Windows refused them all (they are logged).
-pub fn listen(window: HWND, on_press: impl Fn(bool) + Send + 'static) -> Option<Shortcut> {
+/// so it can't wait for another thread. Returns the shortcuts it got: none
+/// when Windows refused them all (they are logged).
+pub fn listen(window: HWND, on_press: impl Fn(bool) + Send + 'static) -> Vec<Shortcut> {
     let target = Target(window);
     let (tell, told) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
@@ -57,22 +74,14 @@ pub fn listen(window: HWND, on_press: impl Fn(bool) + Send + 'static) -> Option<
         .spawn(move || {
             // The whole handle moves here, not just its field.
             let target = target;
-            let got = SHORTCUTS.iter().zip(1..).find_map(|(shortcut, id)| {
+            let got = taken(|shortcut, id| {
                 // SAFETY: a thread hotkey (no window); WM_HOTKEY comes to this
                 // thread's queue.
-                let registered = unsafe {
-                    RegisterHotKey(None, id, shortcut.modifiers | MOD_NOREPEAT, shortcut.key)
-                };
-                match registered {
-                    Ok(()) => Some(*shortcut),
-                    Err(err) => {
-                        tracing::info!(shortcut = shortcut.label, %err, "shortcut: taken");
-                        None
-                    }
-                }
+                unsafe { RegisterHotKey(None, id, shortcut.modifiers | MOD_NOREPEAT, shortcut.key) }
             });
+            let none = got.is_empty();
             let _ = tell.send(got);
-            if got.is_none() {
+            if none {
                 return;
             }
             let mut msg = MSG::default();
@@ -88,7 +97,43 @@ pub fn listen(window: HWND, on_press: impl Fn(bool) + Send + 'static) -> Option<
         });
     if let Err(err) = spawned {
         tracing::warn!(%err, "shortcut: no thread");
-        return None;
+        return Vec::new();
     }
-    told.recv().ok().flatten()
+    told.recv().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(refused: &[&str]) -> Vec<&'static str> {
+        let got = taken(|shortcut, _| {
+            if refused.contains(&shortcut.label) {
+                Err("another program has it")
+            } else {
+                Ok(())
+            }
+        });
+        got.iter().map(|shortcut| shortcut.label).collect()
+    }
+
+    /// The site's guide: Ctrl+Win+Alt+D goes to the dock, and Win+Alt+D too
+    /// where Windows leaves it free.
+    #[test]
+    fn the_keys_with_ctrl_work_whoever_has_the_others() {
+        assert_eq!(labels(&[]), ["Win+Alt+D", "Ctrl+Win+Alt+D"]);
+        assert_eq!(labels(&["Win+Alt+D"]), ["Ctrl+Win+Alt+D"]);
+        assert_eq!(labels(&["Ctrl+Win+Alt+D"]), ["Win+Alt+D"]);
+        assert!(labels(&["Win+Alt+D", "Ctrl+Win+Alt+D"]).is_empty());
+    }
+
+    #[test]
+    fn each_shortcut_has_its_own_number() {
+        let mut ids = Vec::new();
+        taken(|_, id| {
+            ids.push(id);
+            Ok::<_, &str>(())
+        });
+        assert_eq!(ids, [1, 2]);
+    }
 }
