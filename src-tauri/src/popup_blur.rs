@@ -84,6 +84,9 @@ static STAYS_BLACK: AtomicBool = AtomicBool::new(false);
 /// seen to be real since.
 static DOUBT: AtomicBool = AtomicBool::new(false);
 
+/// The dock's own blur over windows was black (KD-661), in this run.
+static DOCK_BLACK: AtomicBool = AtomicBool::new(false);
+
 /// The popups' window, which one popup has at a time.
 const POPUPS: &str = "popups";
 /// The windows with Windows' blur behind them for themselves. One black blur
@@ -169,9 +172,45 @@ fn in_doubt() -> bool {
     DOUBT.load(Ordering::SeqCst)
 }
 
+/// Whether the dock may have the blur behind its glass over a window
+/// (KD-661): where nothing has shown it to be black. Windows 10's is another
+/// one, which follows the whole window.
+pub fn for_the_dock() -> bool {
+    #[cfg(feature = "bench")]
+    if crate::bench::glass_anyway() {
+        return false;
+    }
+    !stays_black()
+        && !in_doubt()
+        && !DOCK_BLACK.load(Ordering::SeqCst)
+        && !crate::dock::blur_off_asked()
+        && version::has_host_backdrop()
+}
+
+/// The dock's blur came out black: the dock has the glass that needs none
+/// from here on. Main thread, and not within the dock's own work.
+pub fn dock_is_black(app: &AppHandle) {
+    if !DOCK_BLACK.swap(true, Ordering::SeqCst) {
+        warn!("popups: blur is black behind the dock, so it does without");
+        crate::tone::settle_dock(app, None);
+    }
+}
+
+/// The dock does without the blur too, or has it again.
+fn dock_looks_again() {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::tone::settle_dock(&handle, None));
+    });
+}
+
 /// The blur was black: known at the next start too.
 fn doubt() {
     DOUBT.store(true, Ordering::SeqCst);
+    dock_looks_again();
     drop(tauri::async_runtime::spawn_blocking(|| {
         if let Err(err) = black::doubt(&taskbar_guard::paths::data_dir()) {
             warn!(%err, "popups: the next start won't know that the blur was black");
@@ -498,7 +537,9 @@ fn judged(seq: u32, card: Rect, verdict: Blur) {
             REAL.with_borrow_mut(|real| real.push(what));
             drop_place(place);
             if place == POPUPS {
-                DOUBT.store(false, Ordering::SeqCst);
+                if DOUBT.swap(false, Ordering::SeqCst) {
+                    dock_looks_again();
+                }
                 // With a new glass, the next start begins black again.
                 if RENEWED.with_borrow(Vec::is_empty) {
                     trust();
@@ -534,6 +575,7 @@ fn judged(seq: u32, card: Rect, verdict: Blur) {
 /// that has it is solid from now on, those open too.
 fn settled() {
     STAYS_BLACK.store(true, Ordering::SeqCst);
+    dock_looks_again();
     drop(tauri::async_runtime::spawn_blocking(|| {
         if let Err(err) = black::keep(&taskbar_guard::paths::data_dir(), &here()) {
             warn!(%err, "popups: the next start has to find out again that the blur is black");

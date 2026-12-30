@@ -28,11 +28,11 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     FURTHER, WidgetOn, ask_dark, backed, before_a_look, behind_shown, behind_words, choose_style,
-    choose_tone, dock_behind, dock_filled, dock_made, dock_now, dock_on_wallpaper, dock_read,
-    dock_starts, dock_texts, dock_tone, dock_under, dock_well, icons_are, looked, may_be_written,
-    once_icons_are_back, only_wallpaper, only_wallpaper_at_island, scene, scene_on, settings,
-    settle_dock, shows_names, start, tray_begins, wallpaper_in, widget_looks, window_behind,
-    written_on,
+    choose_tone, dock_behind, dock_blur_is_black, dock_blurs, dock_filled, dock_made, dock_now,
+    dock_on_wallpaper, dock_read, dock_starts, dock_texts, dock_tone, dock_under, dock_well,
+    icons_are, looked, may_be_written, once_icons_are_back, only_wallpaper,
+    only_wallpaper_at_island, scene, scene_on, settings, settle_dock, shows_names, start,
+    tray_begins, wallpaper_in, widget_looks, window_behind, written_on,
 };
 
 /// A glass style, as the pages name it.
@@ -291,6 +291,7 @@ mod win {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::beside::{self, Shot};
+    use kaleo_core::glass::blur;
     use kaleo_core::glass::made::Made;
     use kaleo_core::glass::names::{Known, Placed};
     use kaleo_core::glass::pill::Pill;
@@ -364,6 +365,9 @@ mod win {
         tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
+        /// It is one for Windows' blur behind the glass, over a window
+        /// (KD-661).
+        dock_blurs: bool,
         /// The dock's look on the wallpaper alone: what it is while windows
         /// keep clear of it, and what is kept from one start to the next.
         dock_plain: Option<TextLook>,
@@ -415,6 +419,7 @@ mod win {
         tray: None,
         dock: Looks::new(),
         dock_look: None,
+        dock_blurs: false,
         dock_plain: None,
         unread: None,
         behind: Behind::Wallpaper,
@@ -567,6 +572,31 @@ mod win {
             }
         }
 
+        /// Where the dock's texts are on the screen, and what each is.
+        fn text_places(&self) -> Vec<(Rect, PatchKind)> {
+            let texts = &self.texts;
+            texts
+                .boxes
+                .iter()
+                .enumerate()
+                .map(|(nth, (left, top, right, bottom))| {
+                    let place = Rect {
+                        left: self.dock_area.left + left,
+                        top: self.dock_area.top + top,
+                        right: self.dock_area.left + right,
+                        bottom: self.dock_area.top + bottom,
+                    };
+                    let kind = match texts.kinds.get(nth) {
+                        Some(DockTextKind::Start) => PatchKind::Start,
+                        Some(DockTextKind::Sign) => PatchKind::Sign,
+                        Some(DockTextKind::Own) => PatchKind::Own,
+                        Some(DockTextKind::Widget) | None => PatchKind::Widget,
+                    };
+                    (place, kind)
+                })
+                .collect()
+        }
+
         /// Looks what stands behind the dock's texts. `Some` if that is
         /// news.
         fn patch(&mut self) -> Option<DockPatches> {
@@ -581,26 +611,7 @@ mod win {
                         shows: Shows::Dock(self.docked.clone(), self.tray),
                         area: self.dock_area,
                     };
-                    let boxes: Vec<_> = texts
-                        .boxes
-                        .iter()
-                        .enumerate()
-                        .map(|(nth, (left, top, right, bottom))| {
-                            let place = Rect {
-                                left: self.dock_area.left + left,
-                                top: self.dock_area.top + top,
-                                right: self.dock_area.left + right,
-                                bottom: self.dock_area.top + bottom,
-                            };
-                            let kind = match texts.kinds.get(nth) {
-                                Some(DockTextKind::Start) => PatchKind::Start,
-                                Some(DockTextKind::Sign) => PatchKind::Sign,
-                                Some(DockTextKind::Own) => PatchKind::Own,
-                                Some(DockTextKind::Widget) | None => PatchKind::Widget,
-                            };
-                            (place, kind)
-                        })
-                        .collect();
+                    let boxes = self.text_places();
                     // With Hide on Never Windows keeps the icons clear of it.
                     let over = crate::desktop_names::may_be_behind_dock();
                     let under = PatchUnder {
@@ -612,7 +623,18 @@ mod win {
                         desktop: self.desktop.as_ref(),
                     };
                     let place = (texts.side, texts.scale);
-                    desk.dock_patches(&dock, look, &under, place, &boxes)
+                    if self.dock_blurs {
+                        desk.dock_tiles_blurred(
+                            &self.behind,
+                            self.now.as_ref(),
+                            &dock,
+                            look,
+                            place,
+                            &boxes,
+                        )
+                    } else {
+                        desk.dock_patches(&dock, look, &under, place, &boxes)
+                    }
                 }
                 _ => vec![None; texts.boxes.len()],
             };
@@ -807,7 +829,8 @@ mod win {
         let before = view();
         crate::dock_behind::take_found();
         let windows = windows_behind();
-        let (after, look, toned, tray, patches) = with(|state| {
+        let (after, look, toned, tray, patches, blur) = with(|state| {
+            let mut blurs = false;
             state.windows = windows;
             if let Some(docked) = docked {
                 state.docked = docked;
@@ -827,18 +850,32 @@ mod win {
                 // Frost with its picture draws the wallpaper, whatever
                 // lies behind the dock.
                 let pictured = state.picture.is_some();
+                // With Windows' blur behind the glass it stays thin there.
+                let blurred = crate::popup_blur::for_the_dock()
+                    .then(|| {
+                        let place = (state.texts.side, state.texts.scale);
+                        desk.dock_look_blurred(&state.behind, &dock, place, &state.text_places())
+                    })
+                    .flatten();
+                blurs = blurred.is_some();
                 state.dock_look = match &state.behind {
+                    _ if blurred.is_some() => blurred,
                     Behind::Wallpaper => state.dock_plain,
                     // Over windows: the same rule, on what is behind it,
                     // and the glass that keeps its words from reading.
                     behind => Some(desk.dock_look(behind, &dock, pictured)),
                 };
             }
+            let blur = (std::mem::replace(&mut state.dock_blurs, blurs) != blurs).then_some(blurs);
             let patches = state.patch();
             let look = state.dock_look;
             let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
-            (state.view(), look, toned, state.tray, patches)
+            (state.view(), look, toned, state.tray, patches, blur)
         });
+        if let Some(on) = blur {
+            info!(on, "glass: Windows' blur behind the dock");
+            crate::dock::blur_changed(app);
+        }
         if toned || before != after {
             info!(?look, tray, "glass: the dock's look");
         }
@@ -1017,6 +1054,22 @@ mod win {
     /// The tone the dock has for itself, once it was looked at.
     pub fn dock_tone() -> Option<Tone> {
         with(|state| state.dock_look.map(|look| look.tone))
+    }
+
+    /// Whether the blur behind the dock is black: `now` read through its glass
+    /// and held against the window as the screen showed it before.
+    pub fn dock_blur_is_black(now: &Ground) -> bool {
+        with(|state| match &state.behind {
+            Behind::Seen(was, Some(_)) if state.dock_blurs => {
+                blur::black_behind(was, now, state.dock_area)
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether the dock's look is one for Windows' blur behind its glass.
+    pub fn dock_blurs() -> bool {
+        with(|state| state.dock_blurs)
     }
 
     /// The tone the dock has on the wallpaper alone, whatever lies behind

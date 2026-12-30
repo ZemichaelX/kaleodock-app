@@ -106,7 +106,7 @@ pub(super) fn fainter_on_wells(tone: Tone) -> f64 {
 }
 
 /// How deep the M dock is, in DIP: the size its texts are designed at.
-const M_DEEP: f64 = 62.0;
+pub(super) const M_DEEP: f64 = 62.0;
 
 /// Beyond these percentiles of what a picture shows behind a text it is a
 /// speck.
@@ -236,7 +236,7 @@ pub struct Patch {
 
 impl Patch {
     /// Nothing lies behind: a tile and nothing under it.
-    fn only_a_tile(tile: u8, tone: Tone) -> Self {
+    pub(super) fn only_a_tile(tile: u8, tone: Tone) -> Self {
         Self {
             strength: 0,
             colours: [full(tone).map(byte); STEPS],
@@ -383,14 +383,19 @@ impl Desk {
     /// a text of `kind` at `text`, the wallpaper alone behind it; `None`
     /// where the text reads as it is.
     fn tile_behind(&self, surface: &Surface, look: TextLook, text: Rect, kind: Kind) -> Option<u8> {
-        let texts = self.texts_of(surface, kind);
-        let asks = match kind {
-            Kind::Start => return None,
-            Kind::Sign => Asks::Sign,
-            Kind::Own | Kind::Widget => Asks::Texts(&texts),
-        };
         let ground = self.ground.as_ref();
         let bare = ground.map_or_else(|| UNREAD.to_vec(), |ground| ground.ends_in(text));
+        self.tile_on(surface, look, kind, &bare)
+    }
+
+    /// The same with the colours in `bare` behind the bar at the text.
+    pub(super) fn tile_on(
+        &self,
+        surface: &Surface,
+        look: TextLook,
+        kind: Kind,
+        bare: &[[u8; 3]],
+    ) -> Option<u8> {
         // Its own glass is in the bar's colour, so it counts the same below
         // the bar.
         let glass = fill_of(self.glass.style.fills(), look.tone);
@@ -400,14 +405,33 @@ impl Desk {
             .collect();
         let (wide, high) = (surface.area.width(), surface.area.height());
         let drawn = f64::from(wide.min(high)) / M_DEEP;
-        let behind = |seen: &[[u8; 3]]| right_behind(self.glass, look, seen, asks, drawn);
-        // A widget has its tile anyway, the others only get it where they
-        // don't read on the bar.
-        if kind != Kind::Widget {
-            behind(&bare)?;
-            return Some(behind(&tiled).unwrap_or(0));
+        self.asks_of(surface, kind, |asks| {
+            let behind = |seen: &[[u8; 3]]| right_behind(self.glass, look, seen, asks, drawn);
+            // A widget has its tile anyway, the others only get it where they
+            // don't read on the bar.
+            if kind != Kind::Widget {
+                behind(bare)?;
+                return Some(behind(&tiled).unwrap_or(0));
+            }
+            behind(&tiled)
+        })
+        .flatten()
+    }
+
+    /// What has to read on the dock where one of `kind` stands, given to
+    /// `then`; `None` for a picture, which reads on anything.
+    pub(super) fn asks_of<T>(
+        &self,
+        surface: &Surface,
+        kind: Kind,
+        then: impl FnOnce(Asks<'_>) -> T,
+    ) -> Option<T> {
+        let texts = self.texts_of(surface, kind);
+        match kind {
+            Kind::Start => None,
+            Kind::Sign => Some(then(Asks::Sign)),
+            Kind::Own | Kind::Widget => Some(then(Asks::Texts(&texts))),
         }
-        behind(&tiled)
     }
 
     /// The texts one of `kind` may have on it.
@@ -559,7 +583,7 @@ impl Ground {
 }
 
 /// `text` in [`STEPS`] along the dock, which is `down` the screen on a side.
-fn steps(text: Rect, down: bool) -> [Rect; STEPS] {
+pub(super) fn steps(text: Rect, down: bool) -> [Rect; STEPS] {
     std::array::from_fn(|step| {
         let at = |from: i32, to: i32, step: usize| {
             let part = |of: usize| i32::try_from(of).unwrap_or(1);

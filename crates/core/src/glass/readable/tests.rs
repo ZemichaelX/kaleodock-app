@@ -1,4 +1,5 @@
 mod auto;
+mod blurred;
 mod clear;
 mod inks;
 mod names;

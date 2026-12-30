@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use super::made::Made;
 use super::names::Placed;
+mod blurred;
 mod named;
 mod patch;
 mod pill;

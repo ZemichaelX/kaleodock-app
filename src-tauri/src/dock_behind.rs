@@ -76,6 +76,9 @@ static NEVER: AtomicBool = AtomicBool::new(false);
 /// So far one has to reach into the glass then, in DIP.
 const WELL_WITHIN: f64 = 8.0;
 
+/// From the blur coming in until it is all there and the dock at rest.
+const BLUR_IS_THERE: Duration = Duration::from_millis(350);
+
 thread_local! {
     /// The dock's glass, in physical pixels: from the dock itself, since
     /// the tone thread hears of a new place a little later.
@@ -562,6 +565,27 @@ fn shot<T>(seen: impl FnOnce(&Shown, Shot<'_>) -> Option<T>) -> Option<T> {
     let area = shown.place(monitor)?;
     let (bgra, ..) = screen::pixels_in(area)?;
     seen(&shown, Shot { bgra: &bgra, area })
+}
+
+/// Windows' blur just came behind the dock's glass (KD-661). On some PCs it
+/// is black, with nothing said (KD-343): once it is all there, what shows
+/// through the glass is held against the window as it was read before.
+pub fn blur_came(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(BLUR_IS_THERE).await;
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if unseen() || !crate::dock::in_sight() || !crate::glass::dock_blurs() {
+                return;
+            }
+            let under = crate::glass::dock_under();
+            let now = under.and_then(|under| shot(|shown, shot| seen_behind(shown, shot, under.1)));
+            if now.is_some_and(|now| crate::glass::dock_blur_is_black(&now)) {
+                crate::popup_blur::dock_is_black(&handle);
+            }
+        });
+    });
 }
 
 /// The dock is on something else from here on, with the window `under` it.
