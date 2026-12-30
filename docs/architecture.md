@@ -1650,10 +1650,16 @@ main thread. Ownership, not the mutex existing, is the lock, so:
 
 - Shutdown releases it on purpose, in `RunEvent::Exit`, right after the dock
   has removed its AppBar and restored the taskbar, and before the web view and
-  the process are torn down. Tauri ends the process with `exit` after the
-  event loop, so before this change the lock was only freed when Windows
-  closed the handle, after WebView2 shut down: about 2 s on CI. A new copy
-  started right after a quit now waits only for the restore (tens of ms).
+  the process are torn down. Left to the process's end, the lock was only
+  freed when Windows closed the handle, after WebView2 shut down: about 2 s
+  on CI. A new copy started right after a quit waits only for the restore
+  (tens of ms).
+- Once those steps are done, the app ends its own process
+  (`app::end_after_the_steps`) instead of leaving it to Tauri's `exit`,
+  which runs the main thread's `thread_local!` clean-up inside `ExitProcess`:
+  a window let go of there could end the quit with an exception, after the
+  taskbar was back (KD-648). `scripts/ci/exit-check.ps1` fails a job whose
+  watchdog saw the app end that way.
 - No other process can hold it. A handle opened by the watchdog, a child
   process or a WebView2 process grants no ownership, and ownership is never
   inherited. A copy that dies owning it leaves it abandoned, and the next
