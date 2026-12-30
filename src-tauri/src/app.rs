@@ -926,10 +926,9 @@ fn build_and_run(
         })
         .build(tauri::generate_context!())?;
 
-    // Tauri ends the process with `exit` once the event loop is done, so the
-    // lock would otherwise live until Windows tore the process down, after
-    // the web view (about 2 s on CI). It is released here instead, on the
-    // main thread that owns it.
+    // Left to the process's own end, the lock would live until Windows tore
+    // the process down, after the web view (about 2 s on CI). It is released
+    // by the exit's steps instead, on the main thread that owns it.
     EXIT_PARTS.with(|parts| {
         *parts.borrow_mut() = Some(ExitParts {
             taskbar: exit_taskbar,
@@ -937,9 +936,13 @@ fn build_and_run(
         });
     });
     app.run(move |handle, event| match event {
-        RunEvent::ExitRequested { .. } => crate::begin_exit(),
+        RunEvent::ExitRequested { code, .. } => {
+            EXIT_CODE.store(code.unwrap_or(0), std::sync::atomic::Ordering::SeqCst);
+            crate::begin_exit();
+        }
         RunEvent::Exit => {
             exit_steps(handle, "the event loop");
+            end_after_the_steps(handle);
         }
         _ => {}
     });
@@ -1001,6 +1004,32 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     crate::bench::release();
     crate::logging::flush(LAST_LINES_WITHIN);
     true
+}
+
+/// The code the app was asked to exit with (`AppHandle::exit`); 0 for a quit.
+static EXIT_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Ends the process once the exit's steps are done and its last lines are
+/// written (KD-648). Everything Kaleo changed is back by now, so nothing is
+/// left for the process to do.
+///
+/// Tauri would end it with `exit`, and Windows then drops what this thread
+/// keeps (`thread_local!`) from inside `ExitProcess`, with the other threads
+/// already gone. A window or a visual let go of there calls into parts of
+/// Windows that are half taken down: the popups' shadows went through a hook
+/// of the touch keyboard and the Quit ended with 0xc000041d, as the popups'
+/// glass (0xe0464645 in dcomp.dll) and the bench surface (GDI32) had before.
+/// Windows takes a process's windows away by itself.
+fn end_after_the_steps(handle: &tauri::AppHandle) {
+    // Tauri's own clean-up, which it does after this event: the windows are
+    // hidden and its resources let go.
+    handle.cleanup_before_exit();
+    crate::logging::flush(LAST_LINES_WITHIN);
+    crate::end_process(
+        EXIT_CODE
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .cast_unsigned(),
+    );
 }
 
 /// How long the end of the app waits for Do not disturb and a Scene's

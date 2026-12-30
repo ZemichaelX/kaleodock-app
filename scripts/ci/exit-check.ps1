@@ -53,8 +53,22 @@ try {
 }
 Select-String -Path $files -Pattern "exit: the event loop (is held|hasn't started)" -ErrorAction SilentlyContinue |
     ForEach-Object { Write-Host "::warning::$($_.Line.Trim())" }
+$bad = $false
 $stalled = @(Select-String -Path $files -Pattern 'exit: stalled' -ErrorAction SilentlyContinue)
 if ($stalled.Count -gt 0) {
     $stalled | ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
-    exit 1
+    $bad = $true
 }
+# An app that ended with an exception (KD-648). Only the watchdog's log has
+# it: during the end of a process Windows already answers with the code the
+# app asked for, so a script that quits the dock reads 0. The codes a script
+# gives an app it ends are small, and a panic a script asks for ends with
+# 0xc0000409 (Rust's abort), which its own case judges.
+$ends = @(Select-String -Path $files -Pattern 'app ended \(exit code 0x([0-9a-fA-F]+)\)' -ErrorAction SilentlyContinue)
+$thrown = @($ends | Where-Object { $_.Matches[0].Groups[1].Value -match '^[cCeE][0-9a-fA-F]{7}$' -and $_.Matches[0].Groups[1].Value -ne 'c0000409' })
+Write-Host "ends of the app: $($ends.Count) in the watchdog's log, $($thrown.Count) with an exception"
+if ($thrown.Count -gt 0) {
+    $thrown | ForEach-Object { Write-Host "::error::the app ended with an exception: $($_.Line.Trim())" }
+    $bad = $true
+}
+if ($bad) { exit 1 }

@@ -1989,6 +1989,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+      - name: Every quit ended cleanly (KD-648)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
