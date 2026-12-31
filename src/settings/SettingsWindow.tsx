@@ -171,7 +171,9 @@ export function SettingsWindow({ core }: { core: SettingsCore }) {
       data-tone={view.dark ? "dark" : "light"}
       onPointerDownCapture={() => {
         // A click never activates a Kaleo window by itself (frameless.rs).
-        if (!document.hasFocus()) core.pressed();
+        // Not asked of the page: `hasFocus` stays true in a web view whose
+        // window lost the front, so Settings stayed behind (KD-668).
+        core.pressed();
       }}
     >
       <header className="kd-set-bar" {...titleDrag}>

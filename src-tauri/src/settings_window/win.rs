@@ -487,6 +487,15 @@ fn reveal() {
     info!(ms = made.map(millis), "settings window: shown");
 }
 
+/// A press on the window. Windows says whether it is in front: the page's
+/// own word (`document.hasFocus`) stays yes after another window came over
+/// it, and the press then left Settings behind (KD-668).
+pub fn pressed() {
+    if window().is_some_and(|(_, hwnd)| !popup::is_front(hwnd)) {
+        come_forward();
+    }
+}
+
 /// Shows the window if it was minimised, and gives it the keyboard.
 pub fn come_forward() {
     let Some((window, hwnd)) = window() else {

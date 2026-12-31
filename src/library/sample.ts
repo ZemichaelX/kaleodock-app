@@ -78,7 +78,8 @@ function weather() {
     symbol: at % 8 < 4 ? "partlycloudy_day" : "lightrain",
     chance: at % 8 < 4 ? 10 : 60,
   }));
-  return { fahrenheit: false, mph: false, hours, blocks };
+  // As the other weather widgets' samples (online/fixtures/forecast.ts).
+  return { fahrenheit: true, mph: true, hours, blocks };
 }
 
 function agenda() {
