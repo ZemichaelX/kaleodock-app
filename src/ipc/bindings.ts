@@ -1143,7 +1143,7 @@ export const commands = {
 	settingsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_drawn", undefined, options),
 	/**  The title bar was pressed (`start`), or the pointer moved with it. */
 	dragSettings: (start: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_settings", { start }, options),
-	/**  A press on the window while another one has the keyboard. */
+	/**  A press on the window: it comes forward if another one is in front. */
 	settingsPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_pressed", undefined, options),
 	/**
 	 *  The minus button: the window goes, its page stays, and Settings in the
