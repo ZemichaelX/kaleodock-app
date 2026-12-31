@@ -1546,7 +1546,9 @@ mod tests {
         layout.move_to(2, 800, 400, AREA);
         layout.move_to(1, 790, 390, AREA);
         assert!(layout.resize(1, WidgetSize::M, AREA));
-        let grown = layout.items.iter().find(|item| item.id == 1).unwrap();
+        // Moved last, it lies last.
+        let grown = layout.items[1];
+        assert_eq!(grown.id, 1);
         assert_eq!((grown.x + grown.size.dip().0, grown.y), (790 + 164, 390));
     }
 
