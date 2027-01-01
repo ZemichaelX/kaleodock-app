@@ -309,6 +309,13 @@
   letter-spacing: var(--kd-type-display-s-tracking);
 }
 
+/* Four digits at the ring's own size touch it (KD-671). */
+.kl-timer:not([data-size="L"]) .kl-ring-value {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
 /* From ten hours up the time keeps clear of the small ring. */
 .kl-timer:not([data-size="L"]) .kl-ring-value[data-long="hours"] {
   font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)

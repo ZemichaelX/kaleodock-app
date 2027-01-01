@@ -552,7 +552,13 @@ fn hold_widget_keys(asked: &Receiver<KeyAsk>) {
             let pressed = held
                 .iter()
                 .find(|(key, _)| usize::try_from(key.id()) == Ok(message.wParam.0));
-            if let Some((_, press)) = pressed {
+            if let Some((key, press)) = pressed {
+                // The app in front saw Alt go down and never the number: it
+                // would take Alt's release for Alt alone and open its menu
+                // (KD-669).
+                if matches!(key, Key::Scene(_)) {
+                    kaleo_core::win::shortcut_keys::mask_alt();
+                }
                 press();
             }
         }

@@ -176,12 +176,12 @@ pub fn drag_settings(start: bool) {
     let _ = start;
 }
 
-/// A press on the window while another one has the keyboard.
+/// A press on the window: it comes forward if another one is in front.
 #[tauri::command]
 #[specta::specta]
 pub fn settings_pressed() {
     #[cfg(windows)]
-    win::come_forward();
+    win::pressed();
 }
 
 /// The minus button: the window goes, its page stays, and Settings in the

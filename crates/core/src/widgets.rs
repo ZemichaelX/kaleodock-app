@@ -1126,11 +1126,23 @@ impl WidgetLayout {
 
     /// Changes a widget's size, keeping its top-right corner where it is
     /// (widgets start from the right) and the whole of it on screen. One
-    /// that is away from its home keeps that, by the same corner.
+    /// that is away from its home keeps that, by the same corner. One that
+    /// would come over a widget it wasn't over makes way to the nearest free
+    /// place; with none it stays (KD-670).
     pub fn resize(&mut self, id: u32, size: WidgetSize, area: (i32, i32)) -> bool {
+        let shown = self.shown().items;
+        let over = |item: &PlacedWidget| -> Vec<u32> {
+            let (width, height) = item.size.dip();
+            shown
+                .iter()
+                .filter(|other| other.id != id && covers(other, item.x, item.y, width, height))
+                .map(|other| other.id)
+                .collect()
+        };
         let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
             return false;
         };
+        let was_over = over(item);
         let right = item.x + item.size.dip().0;
         let wider = size.dip().0 - item.size.dip().0;
         if let Some(home) = self.homes.iter_mut().find(|home| home.id == id) {
@@ -1140,6 +1152,17 @@ impl WidgetLayout {
         let (x, y) = clamp(right - size.dip().0, item.y, size, area);
         item.x = x;
         item.y = y;
+        if over(item).iter().any(|other| !was_over.contains(other)) {
+            // Those the user has it over already don't push it away.
+            let others: Vec<PlacedWidget> = shown
+                .iter()
+                .filter(|other| other.id != id && !was_over.contains(&other.id))
+                .copied()
+                .collect();
+            if let Some(place) = nearest_free(item, &others, area) {
+                (item.x, item.y) = place;
+            }
+        }
         true
     }
 
@@ -1498,6 +1521,35 @@ mod tests {
         assert!(layout.resize(1, WidgetSize::L, AREA));
         assert_eq!((layout.items[0].x, layout.items[0].y), (0, 1032 - 344));
         assert!(!layout.resize(9, WidgetSize::S, AREA));
+    }
+
+    #[test]
+    fn one_that_grows_makes_way_for_its_neighbour() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::M, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::M, AREA);
+        let below = layout.items[1];
+        assert!(layout.items[0].y < below.y);
+        assert!(layout.resize(1, WidgetSize::L, AREA));
+        let grown = layout.items[0];
+        let (width, height) = grown.size.dip();
+        assert!(!overlaps(&below, grown.x, grown.y, width, height));
+        // The neighbour stays where the user has it.
+        assert_eq!(layout.items[1], below);
+    }
+
+    #[test]
+    fn one_put_over_another_by_hand_stays_there_as_it_grows() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        layout.move_to(2, 800, 400, AREA);
+        layout.move_to(1, 790, 390, AREA);
+        assert!(layout.resize(1, WidgetSize::M, AREA));
+        // Moved last, it lies last.
+        let grown = layout.items[1];
+        assert_eq!(grown.id, 1);
+        assert_eq!((grown.x + grown.size.dip().0, grown.y), (790 + 164, 390));
     }
 
     #[test]

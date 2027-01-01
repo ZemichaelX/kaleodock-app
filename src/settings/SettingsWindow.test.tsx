@@ -449,14 +449,14 @@ describe("Settings window", () => {
     expect(core.drag.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("takes the keyboard on a press while another window has it", async () => {
+  it("says every press, also while the page believes it has the keyboard", async () => {
     const { core } = await open();
-    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
     fireEvent.pointerDown(screen.getByRole("heading"));
     expect(core.pressed).toHaveBeenCalledTimes(1);
-    focus.mockReturnValue(true);
+    focus.mockReturnValue(false);
     fireEvent.pointerDown(screen.getByRole("heading"));
-    expect(core.pressed).toHaveBeenCalledTimes(1);
+    expect(core.pressed).toHaveBeenCalledTimes(2);
     focus.mockRestore();
   });
 

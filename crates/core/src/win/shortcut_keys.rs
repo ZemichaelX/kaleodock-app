@@ -736,6 +736,15 @@ fn held() -> Held {
     }
 }
 
+/// After a shortcut with Alt that Windows itself took out (`RegisterHotKey`):
+/// with Alt still down, its release no longer reads as Alt alone, which
+/// opens the menu of the app in front. Nothing once Alt is up.
+pub fn mask_alt() {
+    if held().alt {
+        mask();
+    }
+}
+
 /// Presses and releases the unassigned mask key, marked as ours, so the
 /// Windows key's release that follows doesn't open Start.
 fn mask() {
