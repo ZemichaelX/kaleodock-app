@@ -30,4 +30,4 @@ jobs:
           KD_STEPS_ONLY: '1'
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/search-box.ps1 -Installer $installer
+          ./scripts/ci/start-overlay.ps1 -Installer $installer
