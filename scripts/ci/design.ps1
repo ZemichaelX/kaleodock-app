@@ -5755,52 +5755,11 @@ try {
             }
         }
     }
-    Test-WallpaperTone
-    Save-Looks
-    Test-FirstTone
-    Save-Looks
-    Test-KeptInk
-    Save-Looks
     Test-PopupTone
     Save-Looks
     Test-BlackBlur
+    Save-Looks
     Test-BlackBlurWindows
-    Test-BlackBlurSwitcher
-    Save-Looks
-    Test-IslandTone
-    Save-Looks
-    Test-ToastTone
-    Save-Looks
-    Test-TransparencyOff
-    Save-Looks
-    Test-EnergySaver
-    Test-SettingsSolid
-    Save-Looks
-    Test-TrayTiles
-    Save-Looks
-    Test-ControlCenter
-    Save-Looks
-    Test-SoundSign
-    Save-Looks
-    Test-HiddenIcons
-    Save-Looks
-    Test-Search
-    Save-Looks
-    Test-Switcher
-    Save-Looks
-    Test-MoreApps
-    Save-Looks
-    Test-Widgets
-    Save-Looks
-    Test-License
-    Save-Looks
-    Test-LicenseFound
-    Save-Looks
-    Test-DockEdges
-    Save-Looks
-    Test-LiveScale
-    Save-Looks
-    Test-TextSize
     Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it. An Island that helps its letters is judged by

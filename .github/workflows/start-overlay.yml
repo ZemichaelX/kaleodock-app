@@ -5,6 +5,8 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  BUILD: 53310786684
 jobs:
   front:
     name: A picked window comes to the front (${{ matrix.os }})
@@ -23,7 +25,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-          run-id: 53289846602
+          run-id: ${{ env.BUILD }}
           github-token: ${{ github.token }}
       - shell: pwsh
         run: |
@@ -32,3 +34,31 @@ jobs:
       - if: always()
         shell: pwsh
         run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/front-window"
+  blur:
+    name: The blur that was real and went black
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ env.BUILD }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ env.BUILD }}
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
+      - if: always()
+        shell: pwsh
+        run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/design"
