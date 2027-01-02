@@ -24,6 +24,14 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 $null = New-Item -ItemType Directory -Force $OutDir
+# The windows-11-arm image opens a prompt for WSL by itself, now and then: its
+# window takes the front, and a popup of ours closes for it as for any app.
+foreach ($exe in 'wsl.exe', 'wslconfig.exe') {
+    $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe"
+    $null = New-Item -Force $key
+    Set-ItemProperty $key -Name Debugger -Value 'systray.exe'
+}
+Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # What Bitmap and Graphics are built on, in the PowerShells that have it apart.
 $under = @('System.Private.Windows.Core.dll', 'System.Private.Windows.GdiPlus.dll' | ForEach-Object { Join-Path $PSHOME $_ } | Where-Object { Test-Path $_ })
@@ -245,17 +253,29 @@ try {
             Write-Host "       button '$($button.Current.Name)' at $([int]$button.Current.BoundingRectangle.X),$([int]$button.Current.BoundingRectangle.Y)"
             if ($button.Current.Name -match '\d:\d\d') { $r = $button.Current.BoundingRectangle; $clock = [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) } }
         }
+        # The first Start since Windows began, by its own key: what it does here is Windows' own.
+        Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300; Say-State 'the Windows key, first of all'
+        Close-All
         Push-At $start; Test-Both 'Start clicked'
         if (-not [KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, Start did not open"; $script:bad += "$tag, Start did not open"; Save-Screen "$n-no-start" }
         Push-At $start; Test-Both 'Start clicked again'
         if ([KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, Start did not close"; $script:bad += "$tag, Start did not close" }
-        foreach ($i in 1..6) {
+        foreach ($i in 1..12) {
             Push-At $start; Test-Both "round $i, Start"
             if (-not [KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, round $i, Start did not open"; $script:bad += "$tag, round $i, Start did not open" }
             Push-At $search; Test-Both "round $i, search after Start"; Test-Ours "round $i, search after Start" 'Kaleo Dock search'
             if ($i -eq 1) { Save-Screen "$n-1-search-after-start" }
         }
         Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800; Test-Both 'Esc'
+        # Going on elsewhere at once: search closes and doesn't come back for it.
+        foreach ($i in 1..3) {
+            Push-At $start; Move-Pointer $search.X $search.Y; Push-Here; Start-Sleep -Milliseconds 450
+            Move-Pointer 500 200; Push-Here; Start-Sleep -Milliseconds 1300; Say-State "round $i, a press elsewhere 0.45 s after search"
+            $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search')
+            if ($h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h)) { Write-Host "  FAIL $tag, round $i, search stays after a press elsewhere"; $script:bad += "$tag, round $i, search stays after a press elsewhere" }
+            else { Write-Host "  ok   $tag, round $i, a press elsewhere closes search" }
+            Close-All
+        }
         foreach ($i in 1..3) {
             Push-At $search; Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300; Test-Both "round $i, the Windows key over our search"
             Close-All
@@ -284,7 +304,7 @@ try {
         [KaleoCi.Native]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [KaleoCi.Native]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 1300
         Test-Both "the dock's menu after Start"; Save-Screen "$n-5-menu-after-start"
         Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
-        (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'apps: |panels|popups|menus|WARN|taskbar' -and $_ -notmatch 'page_us' } | Select-Object -First 160 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
+        (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'apps: |panels|popups|menus|WARN|taskbar' -and $_ -notmatch 'page_us' } | Select-Object -First 320 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
         if (-not $env:KD_STEPS_ONLY) {
         Test-Case "$tag, Start clicked open and shut, 4 times" {
             Move-Pointer $start.X $start.Y
