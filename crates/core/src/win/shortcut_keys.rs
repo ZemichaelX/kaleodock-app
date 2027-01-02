@@ -283,8 +283,10 @@ impl Drop for KeyHook {
 fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
     // Windows passes a key on that the hook is late for, so a busy machine
     // must not keep this thread waiting. It only ever works for a moment.
-    // SAFETY: this thread's own handle, which needs no closing.
-    if let Err(err) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } {
+    // SAFETY: plain call; the handle needs no closing.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: this thread's own handle.
+    if let Err(err) = unsafe { SetThreadPriority(this, THREAD_PRIORITY_HIGHEST) } {
         warn!(%err, "shortcuts: the hook's thread has no priority");
     }
     let _ = ON_PRESS.with(|cell| cell.set(on_press));
