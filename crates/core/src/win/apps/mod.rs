@@ -1208,6 +1208,15 @@ pub fn is_start_or_search(hwnd: HWND) -> bool {
     windows::is_start_window(hwnd) || windows::is_search_window(hwnd)
 }
 
+/// Whether Windows' Start or its search is open, in front of everything of
+/// ours: Windows keeps them above every topmost window.
+#[must_use]
+pub fn start_is_open() -> bool {
+    // SAFETY: plain query.
+    let front = unsafe { GetForegroundWindow() };
+    is_start_or_search(front) && windows::is_shown(front)
+}
+
 fn id(hwnd: HWND) -> u64 {
     hwnd.0 as usize as u64
 }

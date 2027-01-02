@@ -10,7 +10,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $null = New-Item -ItemType Directory -Force $OutDir
 foreach ($exe in 'wsl.exe', 'wslconfig.exe') { $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe"; $null = New-Item -Force $key; Set-ItemProperty $key -Name Debugger -Value 'systray.exe' }
 Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
-Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string cls, string title); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(System.IntPtr hwnd, int attribute, out int value, int size);'
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string cls, string title); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(System.IntPtr hwnd, int attribute, out int value, int size); [StructLayout(LayoutKind.Sequential)] public struct Spot { public int X, Y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(Spot at); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr hwnd, uint flags);'
 function Send-Key([byte[]]$Keys) {
     foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 1 } else { 0 }), [UIntPtr]::Zero) }
     $up = [byte[]]$Keys.Clone(); [array]::Reverse($up)
@@ -26,6 +26,12 @@ function Say-Front {
     $c = New-Object Text.StringBuilder 200; [void][KaleoCi.Keys]::GetClassNameW($f, $c, 200)
     $t = New-Object Text.StringBuilder 200; [void][KaleoCi.Native]::GetWindowTextW($f, $t, 200)
     "$((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) [$c] '$t'"
+}
+# Windows 11's search with the taskbar's search box on lays its pill over the
+# middle of the dock (KD-681): a press there never comes to the dock.
+function Test-Covered($b) {
+    $at = New-Object KaleoCi.Keys+Spot; $at.X = $b.X; $at.Y = $b.Y
+    [KaleoCi.Keys]::GetAncestor([KaleoCi.Keys]::WindowFromPoint($at), 2) -ne [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
 }
 # Windows' Start or search is on the screen: shown and not cloaked.
 function Test-Start {
@@ -75,10 +81,11 @@ try {
             $all = @($maps) + $one
             # What the test machine opened by itself, and what the last case left.
             if (Test-Start) { Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 700 }
+            foreach ($w in $all) { [void][KaleoCi.Native]::ShowWindow($w.MainWindowHandle, 6) }
+            Start-Sleep -Milliseconds 500
             if ($pick -in 'icon of a covered one', 'Alt+Tab') {
+                # A window comes up on top of those restored before it.
                 foreach ($w in @($one) + $maps) { [void][KaleoCi.Native]::ShowWindow($w.MainWindowHandle, 9); Start-Sleep -Milliseconds 250 }
-            } else {
-                foreach ($w in $all) { [void][KaleoCi.Native]::ShowWindow($w.MainWindowHandle, 6) }
             }
             Start-Sleep -Milliseconds 900
             Move-Pointer 300 300; Start-Sleep -Milliseconds 500
@@ -88,13 +95,28 @@ try {
             Save-Screen "$n-a"
             $log = Get-LogLength
             $want = @($all)
+            $over = if ($pick -ne 'Alt+Tab') { Test-Covered (Get-Button $(if ($pick -eq 'preview') { 'Character Map*' } else { 'System Information*' })) }
+            if ($over) {
+                Write-Host "  NOT JUDGED: KD-681 $n $case, $pick, round $round`: Windows' search lies over the icon"
+                Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800
+                continue
+            }
             switch -Wildcard ($pick) {
                 'preview' {
                     $want = @($maps)
                     $b = Get-Button 'Character Map*'
-                    Move-Pointer $b.X $b.Y; Start-Sleep -Milliseconds 300
-                    $script:p = [IntPtr]::Zero
-                    try { Wait-Until -TimeoutMs 5000 -What 'previews' -Condition { $script:p = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews'); $script:p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:p) } | Out-Null } catch { Write-Host "  no previews: $_" }
+                    Move-Pointer $b.X $b.Y
+                    $seen = { $script:p = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews'); $script:p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:p) }
+                    if ($case -match '^(Start|search)') {
+                        # Under Start they can't be seen or pressed whole: none
+                        # on a rest, and a click on the app closes Start and
+                        # shows them (KD-694).
+                        Start-Sleep -Milliseconds 1500
+                        if (& $seen) { $bad++; Write-Host "  FAIL $n $case`: previews under Windows' Start" }
+                        Save-Screen "$n-under"
+                        Send-Click $b.X $b.Y
+                    }
+                    try { Wait-Until -TimeoutMs 5000 -What 'previews' -Condition $seen | Out-Null } catch { Write-Host "  no previews: $_" }
                     Start-Sleep -Milliseconds 700
                     $r = Get-WindowRect $script:p
                     $at = @([int]($r.Left + ($r.Right - $r.Left) / 4), [int]($r.Top + ($r.Bottom - $r.Top) * 0.65))

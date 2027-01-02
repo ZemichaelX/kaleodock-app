@@ -98,14 +98,16 @@ the place away and looks who is there.
   click itself never closes Start before it is handled: each click reads
   whether Start is open and presses the Windows key once. Scenario
   `start-toggle`.
-- A press anywhere else on the dock, but on an app's icon, closes Windows'
+- A press anywhere else on the dock, but on another app's tray icon, closes Windows'
   Start or search first: while one is open Windows gives the keyboard to
   nobody else, and it lay over Kaleo's search (KD-675). Scenario
   `search-over-start`.
 - A click on an app's icon, a preview, an Alt+Tab or a Win+number closes
   Start, search, quick settings and the notification center too, and waits
   for them to go: while one is open Windows lets no other window in front,
-  so the picked one stayed behind (KD-691, KD-693). `front-window.ps1`.
+  so the picked one stayed behind (KD-691, KD-693). Resting on an icon shows
+  no previews while Start or search is open: they would lie under it, and a
+  click on one would land in Start (KD-694). `front-window.ps1`.
 - A menu or panel that Windows refused the keyboard closes on a press
   outside it, and once another window comes to the front (KD-659).
 - Differs: the taskbar's Start button right-click opens the Quick Link
