@@ -23,11 +23,11 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-          run-id: 53261049169
+          run-id: 53267011026
           github-token: ${{ github.token }}
       - shell: pwsh
         env:
           KD_STEPS_ONLY: '1'
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/start-overlay.ps1 -Installer $installer
+          ./scripts/ci/search-box.ps1 -Installer $installer
