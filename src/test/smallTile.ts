@@ -1,5 +1,5 @@
 // Whether a text fits a tile on a dock on the left or right edge, for jsdom,
-// which lays nothing out: 42 px wide, two lines at most, in Text/Label (12 px,
+// which lays nothing out: 40 px wide, two lines at most, in Text/Label (12 px,
 // weight 500; DockWidgets.css, side.ts).
 import { vi } from "vitest";
 
@@ -14,7 +14,7 @@ const WIDTHS: Record<string, number> = {
 /** One of another script or font: the widest of the digits and most letters. */
 const OTHER = 700;
 const SIZE = 12;
-const ROOM = 42;
+const ROOM = 40;
 
 const widthOf = (text: string) => (Array.from(text).reduce((sum, one) => sum + (WIDTHS[one] ?? OTHER), 0) * SIZE) / 1000;
 

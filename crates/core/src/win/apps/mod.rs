@@ -54,7 +54,8 @@ use self::shell::AppIndex;
 use self::windows::ProcessCache;
 pub use self::windows::is_minimized;
 use crate::apps::{
-    Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
+    Arranger, Comebacks, DockApp, Identity, Launch, OpenWindow, Opened, PinnedApp, Starting,
+    start_needs_press,
 };
 use crate::background::{Background, Waited};
 use crate::edit::AppsBefore;
@@ -69,6 +70,8 @@ use crate::win::shell_order::{ShellOrder, is_new_order};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long Start has to close before it is told again.
+const START_GOES_WITHIN: Duration = Duration::from_millis(400);
 /// How long icons that are read wait for the next ones: where Windows takes
 /// long for each, they come as they are ready (KD-550).
 const ICONS_EVERY: Duration = Duration::from_millis(60);
@@ -124,6 +127,8 @@ pub struct AppView {
     pub attention: bool,
     /// Started from the dock and no new window of its yet (at most 10 s).
     pub starting: bool,
+    /// Its windows are back after it had none; it didn't start.
+    pub came_back: bool,
     pub windows: Vec<WindowView>,
 }
 
@@ -259,6 +264,8 @@ pub enum Command {
     Views(Sender<Vec<AppView>>),
     /// The Start button: opens Start, or closes it.
     Start,
+    /// Something of ours opens: Windows' Start or search goes, if open.
+    CloseStart,
     /// Every window out of the way, or back: Windows' own Win+D.
     ShowDesktop,
 }
@@ -331,6 +338,7 @@ struct State {
     /// Each tracked window's process, so a process's cached identity is
     /// forgotten when its last window goes (process ids are reused).
     pids: HashMap<u64, u32>,
+    comebacks: Comebacks,
     apps: Vec<DockApp>,
     views: Vec<AppView>,
     /// Apps started from the dock that have no new window yet, by key.
@@ -338,6 +346,8 @@ struct State {
     /// The Start menu's window, once seen, and when it last closed.
     start: Option<HWND>,
     start_closed_at: Option<Instant>,
+    /// When it was last told to close for something of ours.
+    start_sent_away: Option<Instant>,
     icon_px: u32,
     icons_sent: HashSet<String>,
     listener: Listener,
@@ -423,11 +433,13 @@ fn run(
         names: Names::default(),
         tracker: Tracker::default(),
         pids: HashMap::new(),
+        comebacks: Comebacks::default(),
         apps: Vec::new(),
         views: Vec::new(),
         starting: HashMap::new(),
         start: None,
         start_closed_at: None,
+        start_sent_away: None,
         icon_px,
         icons_sent: HashSet::new(),
         listener,
@@ -1164,6 +1176,52 @@ fn toggle_start(state: &State) {
     }
 }
 
+/// Closes Start, or Windows' search, for something of ours that opens. While
+/// one of them is open Windows gives no other program the keyboard, so ours
+/// can't simply take it, as an app on the taskbar would. `true` when one was
+/// open and goes.
+fn close_start(state: &mut State) -> bool {
+    let start = state.start.is_some_and(windows::is_shown);
+    // SAFETY: plain query.
+    let search = !start && windows::is_search_window(unsafe { GetForegroundWindow() });
+    if !(start || search) {
+        return false;
+    }
+    // A second press before the first has done its work would open it again.
+    if state
+        .start_sent_away
+        .is_some_and(|at| at.elapsed() < START_GOES_WITHIN)
+    {
+        return true;
+    }
+    state.start_sent_away = Some(Instant::now());
+    debug!(start, search, "apps: Windows' Start goes for ours");
+    let sent = if start {
+        crate::win::start::toggle_start_menu()
+    } else {
+        crate::win::start::close_search()
+    };
+    if !sent {
+        warn!("apps: Windows did not take the key that closes Start");
+    }
+    sent
+}
+
+/// Whether `hwnd` is Windows' Start or its search.
+#[must_use]
+pub fn is_start_or_search(hwnd: HWND) -> bool {
+    windows::is_start_window(hwnd) || windows::is_search_window(hwnd)
+}
+
+/// Whether Windows' Start or its search is open, in front of everything of
+/// ours: Windows keeps them above every topmost window.
+#[must_use]
+pub fn start_is_open() -> bool {
+    // SAFETY: plain query.
+    let front = unsafe { GetForegroundWindow() };
+    is_start_or_search(front) && windows::is_shown(front)
+}
+
 fn id(hwnd: HWND) -> u64 {
     hwnd.0 as usize as u64
 }
@@ -1208,6 +1266,7 @@ fn publish(state: &mut State) {
     state.apps = state
         .arranger
         .arrange(&state.pins.list, &windows, state.tracker.shown_front());
+    see_comebacks(state);
     let now = Instant::now();
     let apps = &state.apps;
     state.starting.retain(|key, starting| {
@@ -1234,6 +1293,26 @@ fn publish(state: &mut State) {
         (state.listener.apps)(views);
     }
     send_icons(state);
+}
+
+/// Before the apps that were starting are done with it.
+fn see_comebacks(state: &mut State) {
+    let opened: Vec<Opened<'_>> = state
+        .apps
+        .iter()
+        .filter(|app| !app.windows.is_empty())
+        .map(|app| Opened {
+            key: &app.key,
+            pids: app
+                .windows
+                .iter()
+                .filter(|&&window| !windows::is_in_shared_process(hwnd_of(window)))
+                .filter_map(|window| state.pids.get(window).copied())
+                .collect(),
+            asked: state.starting.contains_key(&app.key),
+        })
+        .collect();
+    state.comebacks.look(&opened, Instant::now());
 }
 
 /// A window as the dock lists it. Its app is named as Windows names it:
@@ -1286,6 +1365,7 @@ fn view(state: &State, app: &DockApp) -> AppView {
         active: app.active,
         attention: app.attention,
         starting: state.starting.contains_key(&app.key),
+        came_back: state.comebacks.is_back(&app.key),
         windows: app
             .windows
             .iter()
@@ -1421,6 +1501,9 @@ fn handle(state: &mut State, command: Command) {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
+        Command::CloseStart => {
+            close_start(state);
+        }
         Command::ShowDesktop => show_desktop(),
     }
 }
@@ -1763,6 +1846,8 @@ fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &
         info!(?drift, "apps: the record was behind Windows; Windows wins");
     }
     let decision = decide(&live, input);
+    // As for a press on the taskbar, whatever the press does.
+    flyout_goes(state);
     let result = match decision {
         Decision::Launch { another, elevated } => {
             let starting = state
@@ -1864,6 +1949,8 @@ fn act_on_windows(state: &mut State, key: &str, action: WindowAction) {
 const FRONT_WAIT: Duration = Duration::from_millis(120);
 /// And after Windows' own switch, which restores the window itself.
 const SWITCH_WAIT: Duration = Duration::from_millis(250);
+/// How long one of Windows' flyouts is given to go.
+const FLYOUT_WAIT: Duration = Duration::from_millis(300);
 /// How often the window in front is read while waiting.
 const FRONT_LOOK: Duration = Duration::from_millis(10);
 
@@ -1875,6 +1962,41 @@ enum Asked {
     /// The dock is done with the keyboard. Nobody asked for the window, so
     /// one that came forward meanwhile is not covered with it.
     GiveBack,
+}
+
+/// Closes what Windows has open over the apps and holds the keyboard with:
+/// Start, its search, quick settings with the Wi-Fi list, the notification
+/// center. A press on the dock takes the keyboard from nobody, so they stay
+/// open, and while one is Windows lets no other window in front: the one
+/// that was picked came up behind it (KD-691, KD-693).
+fn flyout_goes(state: &mut State) {
+    // SAFETY: plain query.
+    let front = unsafe { GetForegroundWindow() };
+    if windows::is_flyout(front) {
+        if !crate::win::start::close_flyout() {
+            warn!("apps: Windows did not take the key that closes its flyout");
+            return;
+        }
+    } else if !close_start(state) {
+        return;
+    }
+    let began = Instant::now();
+    loop {
+        // SAFETY: as above.
+        let held = unsafe { GetForegroundWindow() };
+        let still = windows::is_flyout(held)
+            || is_start_or_search(held)
+            || state.start.is_some_and(windows::is_shown);
+        if !still || began.elapsed() >= FLYOUT_WAIT {
+            debug!(
+                ms = began.elapsed().as_millis(),
+                gone = !still,
+                "apps: Windows' flyout goes for the window that was asked for"
+            );
+            return;
+        }
+        std::thread::sleep(FRONT_LOOK);
+    }
 }
 
 /// Brings a window to the front, restoring it if minimised, and records
@@ -1890,6 +2012,9 @@ enum Asked {
 /// it itself, whoever runs it.
 fn bring_forward(state: &mut State, window: u64, asked: Asked) -> bool {
     let hwnd = hwnd_of(window);
+    if asked == Asked::ByName {
+        flyout_goes(state);
+    }
     state.tracker.expect(window, false, Instant::now());
     // SAFETY: plain query on a window handle; a stale handle just fails.
     if unsafe { IsIconic(hwnd) }.as_bool() {

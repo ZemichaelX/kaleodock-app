@@ -36,3 +36,10 @@ export function fitted(text: string, room: number, top: DisplayStyle): DisplaySt
   const from = STYLES.findIndex((style) => style.name === top);
   return STYLES.slice(from).find((style) => em(text) * style.px <= room)?.name ?? null;
 }
+
+/** The class of a figure that has to stay within `room` px: `fitted`, then the smaller text styles (KD-682). */
+export function figureLook(text: string, room: number, top: DisplayStyle): string {
+  const style = fitted(text, room, top);
+  if (style) return `kd-w-display-${style}`;
+  return em(text) * 14 <= room ? "kd-w-title" : "kd-w-label";
+}

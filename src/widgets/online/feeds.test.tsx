@@ -257,6 +257,17 @@ describe("Read later", () => {
     expect(screen.queryByText("Opened. Put it back")).toBeNull();
   });
 
+  it("doesn't put back one that was added again in the meantime", async () => {
+    const page = { url: saved.links[0]?.url ?? "", title: "How serif headlines came back", site: "Notes on Type", minutes: 12 };
+    draw("readLater", "M", fake(blogs, undefined, page));
+    press("Read");
+    press(/^Read later/);
+    await paste(page.url);
+    press("Back");
+    press("Opened. Put it back");
+    expect(keptLinks()).toHaveLength(6);
+  });
+
   it("stops offering to put it back after a while, even after the last one", () => {
     vi.useFakeTimers();
     save(ID, { links: saved.links.slice(0, 1) });

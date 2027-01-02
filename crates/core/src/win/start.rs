@@ -3,7 +3,7 @@
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VK_LWIN,
+    VIRTUAL_KEY, VK_ESCAPE, VK_LWIN,
 };
 
 /// Presses and releases the Windows key. Returns `false` when Windows
@@ -11,11 +11,28 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// front, for example).
 #[must_use]
 pub fn toggle_start_menu() -> bool {
+    press(VK_LWIN)
+}
+
+/// Closes Windows' search while it has the keyboard, as Esc does. `false` as
+/// for [`toggle_start_menu`].
+#[must_use]
+pub fn close_search() -> bool {
+    press(VK_ESCAPE)
+}
+
+/// The same for quick settings and the notification center.
+#[must_use]
+pub fn close_flyout() -> bool {
+    press(VK_ESCAPE)
+}
+
+fn press(which: VIRTUAL_KEY) -> bool {
     let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: VK_LWIN,
+                wVk: which,
                 dwFlags: flags,
                 ..Default::default()
             },

@@ -236,6 +236,9 @@ pub struct DockAppInfo {
     /// Started from the dock and no new window of its yet (at most 10 s):
     /// plain clicks don't start it again meanwhile.
     pub starting: bool,
+    /// Its windows are back after it had none (Snipping Tool after a capture,
+    /// an app out of the tray); it didn't start.
+    pub came_back: bool,
     /// Open windows, oldest first. Empty: not running.
     pub windows: Vec<DockWindowInfo>,
 }
@@ -7813,12 +7816,19 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 /// "More apps" for a press on its button, whose click closes it), and an
 /// open panel unless the press is on what opened it (`opener`, a tile or
 /// the chevron, whose click closes it), or on an app's icon (`on_icon`)
-/// while Hidden icons is open.
+/// while Hidden icons is open. Windows' own Start closes too.
 #[tauri::command]
 #[specta::specta]
 fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
+        // Windows' Start and search go, as they do for a press on the
+        // taskbar: open, they keep the keyboard from what the click opens
+        // and lie over it (KD-675). Another app's tray icon opens that app's
+        // own window or menu, which closes them by itself.
+        if !on_icon && opener != Some(PanelOpener::Start) {
+            crate::apps::close_start();
+        }
         menu::dock_pressed(opener);
         crate::panel::dock_pressed(on_icon, opener.and_then(crate::panel::Opener::of));
     }
@@ -7848,6 +7858,9 @@ pub enum PanelOpener {
     MoreApps,
     /// The "+3" tile, which opens a menu of the widgets without room.
     MoreWidgets,
+    /// The Start button, which opens Windows' own Start: a press on it
+    /// leaves that to its click.
+    Start,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and

@@ -820,7 +820,7 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     onPress: () => {
       if (quiet) set(!quiet.on);
     },
-    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} short={quiet?.pending ? ["Wait"] : state.until ? [timeText(calendar, state.until.to)] : []} />,
+    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} short={!quiet || quiet.pending ? ["Wait"] : state.until ? [timeText(calendar, state.until.to)] : []} />,
   });
 }
 

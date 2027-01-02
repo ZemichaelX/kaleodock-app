@@ -126,7 +126,7 @@ export function LinkForm({
           type="text"
           inputMode="url"
           aria-label="Secret iCal link"
-          placeholder="Paste the link here"
+          placeholder={size === "S" ? "Paste the link" : "Paste the link here"}
           spellCheck={false}
           value={link}
           readOnly={state === "reading"}

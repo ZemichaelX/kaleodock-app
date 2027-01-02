@@ -116,6 +116,11 @@
   border-style: dashed;
 }
 
+/* None at all: the front outline is drawn clearly, as on the dock's tile. */
+.shelf-card[data-empty="true"][data-at="2"] {
+  border-color: color-mix(in srgb, var(--kd-ink-primary) 60%, var(--kd-raised));
+}
+
 .shelf-card > img,
 .shelf-thumb > img {
   width: 100%;
@@ -300,7 +305,14 @@
   position: absolute;
   width: 16px;
   height: 16px;
+  /* The divider's line can't be seen this small, on a dark dock least of all. */
+  border-color: color-mix(in srgb, var(--kd-ink-primary) 60%, var(--kd-raised));
   border-radius: 3px;
+}
+
+/* Empty, all three show through: only the front one is drawn clearly. */
+.shelf-thumb[data-small="true"][data-empty="true"]:not([data-at="2"]) {
+  border-color: var(--kd-line-divider);
 }
 
 .shelf-thumb[data-small="true"][data-at="0"] {

@@ -309,8 +309,8 @@
   letter-spacing: var(--kd-type-display-s-tracking);
 }
 
-/* Four digits at the ring's own size touch it (KD-671). */
-.kl-timer:not([data-size="L"]) .kl-ring-value {
+/* Four digits at the ring's own size touch it, at every size (KD-671, KD-677). */
+.kl-timer .kl-ring-value {
   font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
     var(--kd-type-display-s-family);
   letter-spacing: var(--kd-type-display-s-tracking);
@@ -380,6 +380,12 @@
   flex-direction: column;
   gap: 4px;
   min-height: 0;
+}
+
+/* A small card's picker: Cancel and Remove share its width (KD-679). */
+.kl[data-size="S"] .kl-pick .kl-actions > .kl-small {
+  flex: 1 1 0;
+  padding: 0 4px;
 }
 
 .kl-search {
@@ -1310,14 +1316,16 @@ input.kl-amount[class*="kd-w-display"] {
   scroll-padding: 4px;
 }
 
+/* Three whole lines, with the same room over and under them. */
 .kl-area {
   height: 56px;
-  padding: 7px 10px;
+  padding: 3px 10px;
   resize: none;
 }
 
 .kl[data-size="L"] .kl-area {
   height: 160px;
+  padding-block: 7px;
 }
 
 /* To-dos (Figma 103:1403). */

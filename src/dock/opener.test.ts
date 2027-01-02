@@ -14,6 +14,14 @@ describe("openerOf", () => {
     expect(openerOf(root.querySelector(".mute"))).toBe("sound");
   });
 
+  it("knows every opener the dock draws (KD-676: a second click on +3 opened its menu again)", () => {
+    for (const name of ["search", "moreApps", "moreWidgets", "start"]) {
+      const root = tree(`<button data-opener="${name}"></button>`);
+      expect(openerOf(root.querySelector("button"))).toBe(name);
+    }
+    expect(openerOf(tree('<button data-opener="toString"></button>').querySelector("button"))).toBeNull();
+  });
+
   it("is null off any opener, and for a name it doesn't know", () => {
     const root = tree('<button class="app"></button><button data-opener="nonsense"></button>');
     expect(openerOf(root.querySelector(".app"))).toBeNull();

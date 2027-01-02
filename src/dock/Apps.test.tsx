@@ -23,6 +23,7 @@ const notepad: DockAppInfo = {
   active: false,
   attention: false,
   starting: false,
+  cameBack: false,
   windows: [],
 };
 

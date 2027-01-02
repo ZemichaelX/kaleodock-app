@@ -441,14 +441,45 @@ pub fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..usize::try_from(len).unwrap_or(0).min(buffer.len())])
 }
 
+/// Whether `hwnd` is of a process of Windows' own that holds many windows and
+/// outlives them: a folder's, or a Store app's frame.
+pub fn is_in_shared_process(hwnd: HWND) -> bool {
+    matches!(
+        class_name(hwnd).as_str(),
+        "CabinetWClass" | "ApplicationFrameWindow"
+    )
+}
+
 /// Whether `hwnd` is the Start menu: a core window of Start's own process.
 pub fn is_start_window(hwnd: HWND) -> bool {
+    is_core_window_of(hwnd, &["StartMenuExperienceHost.exe"])
+}
+
+/// Whether `hwnd` is Windows' own search (`SearchHost` on Windows 11,
+/// `SearchApp` on Windows 10). On Windows 11 the search box at the top of
+/// Start is its window too, so this alone doesn't say Start is closed.
+pub fn is_search_window(hwnd: HWND) -> bool {
+    is_core_window_of(hwnd, &["SearchHost.exe", "SearchApp.exe"])
+}
+
+/// Whether `hwnd` is one of Windows' own flyouts: quick settings with its
+/// Wi-Fi list, or the notification center.
+pub fn is_flyout(hwnd: HWND) -> bool {
+    class_name(hwnd) == "ControlCenterWindow"
+        || is_core_window_of(hwnd, &["ShellExperienceHost.exe"])
+}
+
+fn is_core_window_of(hwnd: HWND, programs: &[&str]) -> bool {
     class_name(hwnd) == "Windows.UI.Core.CoreWindow"
         && process_identity(window_pid(hwnd))
             .0
             .as_deref()
             .and_then(std::path::Path::file_name)
-            .is_some_and(|name| name.eq_ignore_ascii_case("StartMenuExperienceHost.exe"))
+            .is_some_and(|name| {
+                programs
+                    .iter()
+                    .any(|program| name.eq_ignore_ascii_case(program))
+            })
 }
 
 /// Whether Start is open: its window is shown and not cloaked (Windows

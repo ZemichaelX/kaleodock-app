@@ -49,20 +49,42 @@ macro_rules! named {
 
 named!(
     /// Whose wallpaper it is: a Scene's, or the desktop's with no Scene on.
-    WallpaperScene = Scene { Desktop, Focus, Game, Stream, Chill, Night, Code, Create }
+    WallpaperScene = Scene {
+        Desktop,
+        Focus,
+        Game,
+        Stream,
+        Chill,
+        Night,
+        Code,
+        Create
+    }
 );
 named!(
     /// How often the folder's next picture comes up.
-    FolderEvery = Every { Never, HalfHour, Hour, Day }
+    FolderEvery = Every {
+        Never,
+        HalfHour,
+        Hour,
+        Day
+    }
 );
 named!(
     /// Why a wallpaper didn't download.
-    WallpaperFailure = Failure { Offline, Busy, Wrong, Disk }
+    WallpaperFailure = Failure {
+        Offline,
+        Busy,
+        Wrong,
+        Disk
+    }
 );
 
 named!(
     /// Why the wallpaper a Scene would replace can't be put back as it was.
-    WallpaperTrouble = Trouble { Spotlight, FileGone }
+    WallpaperTrouble = Trouble {
+        Spotlight,
+        FileGone
+    }
 );
 
 /// Where a wallpaper is.

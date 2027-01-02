@@ -161,6 +161,7 @@ function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger 
       <button
         type="button"
         className="app app-start"
+        data-opener="start"
         aria-label="Start"
         onPointerEnter={(event) => {
           preview.enterStart(event.currentTarget);

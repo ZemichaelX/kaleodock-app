@@ -1774,6 +1774,24 @@ $scenarios['start-toggle'] = @{
     }
 }
 
+# Kaleo's search opened while Windows' Start is open: Start goes, and what
+# is typed lands in ours. Both stayed on screen, Start over ours, with the
+# keyboard in Windows' search (KD-675). Then the Windows key: ours goes.
+$scenarios['search-over-start'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        Set-Front (Get-Window 'ProbeA 1')
+        Click-At (Get-RestCentre '^Start$')
+        Wait-Stable { Test-StartOpen } 'a click opens Start' 4000 300
+        Click-At (Get-RestCentre '^Search$')
+        Wait-Stable { $h = Get-SearchHwnd; -not (Test-StartOpen) -and $h -ne [IntPtr]::Zero -and (Test-PanelShown $h) -and (Get-Front) -eq $h } 'search has the keyboard and Start is gone' 4000 400
+        Send-Keys ([byte[]](0x5B))
+        Wait-Stable { $h = Get-SearchHwnd; (Test-StartOpen) -and ($h -eq [IntPtr]::Zero -or -not (Test-PanelShown $h)) } 'the Windows key opens Start and ours goes' 4000 400
+        Close-Start
+    }
+}
+
 # The strip at the dock's far end: the desktop is what is in front, then
 # the window that was. The dock stays on screen, and what is restored was
 # never closed (the same window).

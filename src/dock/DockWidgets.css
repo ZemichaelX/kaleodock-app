@@ -226,7 +226,7 @@ button.dock-w:hover {
 
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-figure {
   width: max-content;
-  max-width: 42px;
+  max-width: 40px;
   overflow: visible;
   font-family: var(--kd-type-text-label-family);
   font-size: var(--kd-type-text-label-size);

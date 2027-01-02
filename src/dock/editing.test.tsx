@@ -33,6 +33,7 @@ const app = (key: string, name: string, pinned = true): DockAppInfo => ({
   active: false,
   attention: false,
   starting: false,
+  cameBack: false,
   windows: [],
 });
 const APPS = [app("a", "Files"), app("b", "Mail"), app("c", "Recorder", false)];

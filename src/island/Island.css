@@ -110,6 +110,23 @@
   );
 }
 
+/* Prism's glow comes from the lower right. The side's half is the same in
+   the top and the bottom copies, mirrored, so it runs on where they meet;
+   the bottom's own fades out before there. Without that a closed Island,
+   44 px tall, has a line across its middle. */
+[data-glass="prism"] .island-body[data-edge="bottom"] {
+  --kd-glass-edge: inset -6px 8px 14px var(--kd-accent-glow), inset 0 -1.5px 2px var(--kd-rim-shade);
+}
+
+[data-glass="prism"] .island-body[data-edge="bottom"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 -8px 14px var(--kd-accent-glow);
+  mask: linear-gradient(0deg, #000, transparent min(28px, var(--island-height, 44px) * 0.5));
+}
+
 /* The drop shadow of one resting height, drawn once at its own size and
    radius. While the surface morphs, the two nearest are stretched to it
    and cross-faded, so no shadow is ever drawn again mid-move. */
@@ -341,10 +358,9 @@
   padding: 10px;
 }
 
-/* The two that end in text (Charging 728:113289, App launched
-   728:113297) keep 22 px after it. */
-.island-content[data-level="hover"][data-kind="charging"],
-.island-content[data-level="hover"][data-kind="launched"] {
+/* What ends in text (Charging 728:113289, App launched 728:113297, and an
+   event with no Join or a timer with no controls) keeps 22 px after it. */
+.island-content[data-level="hover"]:not(:has(button)) {
   padding-right: 22px;
 }
 

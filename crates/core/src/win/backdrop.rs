@@ -176,6 +176,26 @@ pub fn off(hwnd: HWND) {
     });
 }
 
+/// Lets go of every window's glass and of what it was made with. The next
+/// [`on`] makes each anew with a compositor of its own: for a blur that was
+/// real here and went black (KD-690). Call it while none of them shows.
+pub fn start_over() {
+    for window in GLASS.take().into_keys() {
+        if let Err(err) = allow(HWND(window as *mut _), false) {
+            debug!(%err, "backdrop: Windows kept the old one allowed");
+        }
+    }
+    SHARED.with_borrow_mut(|shared| {
+        // The queue serves the thread, and stays.
+        if let Some(shared) = shared {
+            match Compositor::new() {
+                Ok(compositor) => shared.compositor = compositor,
+                Err(err) => warn!(%err, "backdrop: the old compositor stays"),
+            }
+        }
+    });
+}
+
 /// Lets go of the glass behind `hwnd`, asks Windows for the backdrop from
 /// the start, and makes it a new one with the same shape. Returns `false`
 /// where it had none, or Windows refused.

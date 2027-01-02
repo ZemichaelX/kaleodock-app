@@ -255,6 +255,13 @@ pub fn open_start() {
     }
 }
 
+/// Closes Windows' own Start, or its search, if one is open: something of
+/// ours is about to open, and Windows gives the keyboard to nobody else
+/// while they are (KD-675).
+pub fn close_start() {
+    send(Command::CloseStart);
+}
+
 /// The Show desktop strip: every window out of the way, or back.
 pub fn show_desktop() {
     send(Command::ShowDesktop);
@@ -297,6 +304,7 @@ fn info(view: AppView) -> DockAppInfo {
         active: view.active,
         attention: view.attention,
         starting: view.starting,
+        came_back: view.came_back,
         windows: view
             .windows
             .into_iter()

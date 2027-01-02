@@ -13,6 +13,10 @@
 //! are read, Kaleo's Alt+Tab and the previews, are solid from the start until
 //! another popup's blur is seen to be real. It outlives a new version of the
 //! app, and is gone once the blur is real without a new glass.
+//!
+//! And that the blur was real here (KD-690): one that is black later, as
+//! after a night asleep, comes right again, so it is not written down as
+//! black for good.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,6 +26,8 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "blur.json";
 /// There and empty while there is a doubt.
 const DOUBT: &str = "blur-doubt";
+/// With which Windows and drivers the blur was last seen to be real.
+const REAL: &str = "blur-real.json";
 
 /// What a finding holds for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +87,25 @@ pub fn forget(dir: &Path) -> io::Result<()> {
         Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
         _ => Ok(()),
     }
+}
+
+/// Writes down that the blur is real with what is `here`.
+///
+/// # Errors
+/// The file can't be written: a black blur is then believed for good.
+pub fn saw_real(dir: &Path, here: &Here) -> io::Result<()> {
+    let text = serde_json::to_vec_pretty(here)?;
+    taskbar_guard::atomic::write(&dir.join(REAL), &text)
+}
+
+/// Whether the blur was seen to be real with this Windows and these drivers,
+/// whichever version of the app saw it.
+#[must_use]
+pub fn was_real(dir: &Path, here: &Here) -> bool {
+    std::fs::read(dir.join(REAL))
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Here>(&text).ok())
+        .is_some_and(|then| then.windows == here.windows && then.graphics == here.graphics)
 }
 
 /// Whether the blur was black here once.
@@ -172,6 +197,25 @@ mod tests {
         trust(dir.path())?;
         assert!(!doubted(dir.path()));
         trust(dir.path())
+    }
+
+    #[test]
+    fn a_blur_that_was_real_is_known_by_windows_and_the_drivers() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(!was_real(dir.path(), &here()));
+        saw_real(dir.path(), &here())?;
+        assert!(was_real(dir.path(), &here()));
+        let mut now = here();
+        now.app = "1.0.1 (b9a0ced0)".into();
+        assert!(was_real(dir.path(), &now));
+        now.graphics[0] = "10de:2684 32.0.15.7000".into();
+        assert!(!was_real(dir.path(), &now));
+        now = here();
+        now.windows = "Windows 11 26H2 (build 26300.10251)".into();
+        assert!(!was_real(dir.path(), &now));
+        std::fs::write(dir.path().join(REAL), "{")?;
+        assert!(!was_real(dir.path(), &here()));
+        Ok(())
     }
 
     /// Asking for the driver costs a little: not on a PC with a real blur.

@@ -246,7 +246,9 @@ fn init(hwnd: HWND) {
     info!("window previews ready");
 }
 
-/// Shows the previews of `key`'s windows next to its slot.
+/// Shows the previews of `key`'s windows next to its slot. Not while Windows'
+/// Start or search is open: they would lie under it, and a click meant for
+/// one would land in Start (KD-694). A click on the app closes Start first.
 ///
 /// The popups' window comes a moment after the dock. A rest on an app
 /// before then used to do nothing, also once the window was there, until
@@ -267,6 +269,10 @@ pub fn show(key: String, anchor: PxRect) {
             return;
         }
         forget_early();
+        if kaleo_core::win::apps::start_is_open() {
+            debug!("previews: none under Windows' Start");
+            return;
+        }
         with_previews(|previews| previews.open(key, anchor));
     });
 }
@@ -500,10 +506,17 @@ pub fn focus(id: &str) {
     on_main(Previews::hide);
 }
 
-/// The apps changed: the shown app's windows may have come or gone.
+/// The apps changed: the shown app's windows may have come or gone, or
+/// Windows' Start opened over them (KD-694).
 pub fn apps_changed() {
     on_main(|previews| {
-        if previews.shown.is_some() {
+        if previews.shown.is_none() {
+            return;
+        }
+        if kaleo_core::win::apps::start_is_open() {
+            debug!("previews: closed, Windows' Start opened over them");
+            previews.hide();
+        } else {
             previews.lay_out();
         }
     });
