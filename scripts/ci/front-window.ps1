@@ -8,7 +8,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $null = New-Item -ItemType Directory -Force $OutDir
 foreach ($exe in 'wsl.exe', 'wslconfig.exe') { $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe"; $null = New-Item -Force $key; Set-ItemProperty $key -Name Debugger -Value 'systray.exe' }
 Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force
-Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);'
 function Send-Key([byte[]]$Keys) {
     foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 1 } else { 0 }), [UIntPtr]::Zero) }
     $up = [byte[]]$Keys.Clone(); [array]::Reverse($up)
@@ -20,8 +20,8 @@ function Get-Button([string]$Like) {
     foreach ($e in $all) { if ($e.Current.Name -like $Like) { $r = $e.Current.BoundingRectangle; return [pscustomobject]@{ Name = $e.Current.Name; X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) } } }
 }
 function Say-Front {
-    $f = [KaleoCi.Native]::GetForegroundWindow(); $id = [uint32]0; [void][KaleoCi.Native]::GetWindowThreadProcessId($f, [ref]$id)
-    $c = New-Object Text.StringBuilder 200; [void][KaleoCi.Native]::GetClassNameW($f, $c, 200)
+    $f = [KaleoCi.Native]::GetForegroundWindow(); $id = [uint32]0; [void][KaleoCi.Keys]::GetWindowThreadProcessId($f, [ref]$id)
+    $c = New-Object Text.StringBuilder 200; [void][KaleoCi.Keys]::GetClassNameW($f, $c, 200)
     $t = New-Object Text.StringBuilder 200; [void][KaleoCi.Native]::GetWindowTextW($f, $t, 200)
     "$((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) [$c] '$t'"
 }
