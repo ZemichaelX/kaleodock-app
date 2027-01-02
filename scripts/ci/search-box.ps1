@@ -45,22 +45,24 @@ $dock = Install-Dock $Installer
 $run = Start-Dock $dock
 Start-Sleep 6
 try {
-foreach ($mode in $null, 0, 1, 2, 3) {
-    if ($null -ne $mode) { Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' -Name SearchboxTaskbarMode -Value $mode -Type DWord; Start-Sleep 3 }
-    Write-Host "== mode $(if ($null -eq $mode) { 'as it is' } else { $mode })"
-    foreach ($i in 1..2) {
-        Keys @(0x5B, 0x53); Start-Sleep -Milliseconds 2500
-        Facts "Win+S, $i"; Save-Shot "m$mode-$i-open"
-        if ($i -eq 1) { [SB]::Shell() | ForEach-Object { Write-Host "       $_" } }
-        Press 115 729; Start-Sleep -Milliseconds 1300; Facts "after a press on our search"; Save-Shot "m$mode-$i-pressed"
-        Keys @(0x1B); Start-Sleep -Milliseconds 700; Keys @(0x1B); Start-Sleep -Milliseconds 900
+$bad = 0; $all = 0
+function Ours { $h = [SB]::GetForegroundWindow(); return ([SB]::Say($h) -match "Kaleo Dock search") }
+foreach ($round in 1..3) {
+    foreach ($wait in 150, 400, 700, 1000, 1300, 1600, 2000) {
+        $log = Get-LogLength
+        Keys @(0x5B, 0x53); Start-Sleep -Milliseconds $wait
+        $at = [SB]::At(115, 729); $front = [SB]::Say([SB]::GetForegroundWindow())
+        Press 115 729; $after = [SB]::At(115, 729); Start-Sleep -Milliseconds 1300
+        $all++; $good = Ours; if (-not $good) { $bad++; Save-Shot "lost-$round-$wait" }
+        Write-Host "  $(if ($good) { 'ok  ' } else { 'LOST' }) round $round, $wait ms after Win+S: front was $front | under the pointer $at | after $after | now $([SB]::Say([SB]::GetForegroundWindow()))"
+        if (-not $good) { (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'DEBUG|INFO|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
+            Press 115 729; Start-Sleep -Milliseconds 1300; Write-Host "       a second press: ours=$(Ours)" }
+        Keys @(0x1B); Start-Sleep -Milliseconds 600; Keys @(0x1B); Start-Sleep -Milliseconds 900
     }
-    # As a person gets there from the logo: Start, then a press in its search field.
-    Press 65 729; Start-Sleep -Milliseconds 1800; Save-Shot "m$mode-start"; $r = New-Object SB+R; [void][SB]::GetWindowRect([SB]::GetForegroundWindow(), [ref]$r)
-    Press 512 100; Start-Sleep -Milliseconds 2000; Facts 'Start, then a press in its search field'; Save-Shot "m$mode-start-field"
-    Press 115 729; Start-Sleep -Milliseconds 1300; Facts 'after a press on our search'; Save-Shot "m$mode-start-field-pressed"
-    Keys @(0x1B); Start-Sleep -Milliseconds 700; Keys @(0x1B); Start-Sleep -Milliseconds 900; Press 900 60; Start-Sleep -Milliseconds 700
+    # What came before in the run that lost them: our search opened and closed with Esc after the Windows key.
+    foreach ($i in 1..3) { Keys @(0x5B); Start-Sleep -Milliseconds 1300; Press 115 729; Start-Sleep -Milliseconds 1300; Keys @(0x1B); Start-Sleep -Milliseconds 600 }
 }
+Write-Host "  lost: $bad of $all"
 } finally {
     Get-ChildItem $OutDir -Filter *.jpg | Sort-Object Name | ForEach-Object {
         $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); $size = 12000; $count = [Math]::Ceiling($data.Length / $size)
