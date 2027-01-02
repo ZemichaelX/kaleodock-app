@@ -63,11 +63,11 @@ while (`$true) {
     $bad = 0
     function Judge([string]$What, [bool]$Want) {
         $clock = [Diagnostics.Stopwatch]::StartNew(); $said = ''; $open = $false
-        while ($clock.ElapsedMilliseconds -lt 6000) { $now = Get-Island; if ($now -and -not $said) { $said = $now; Save-Screen ($What -replace '\W+', '-') }; if ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Standin') -ne [IntPtr]::Zero) { $open = $true }; Start-Sleep -Milliseconds 80 }
+        while ($clock.ElapsedMilliseconds -lt 6000) { $now = Get-Island; if ($now -match 'PowerShell' -and -not $said) { $said = $now; Save-Screen ($What -replace '\W+', '-') }; if ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Standin') -ne [IntPtr]::Zero) { $open = $true }; Start-Sleep -Milliseconds 80 }
         $ok = $open -and ([bool]$said -eq $Want); if (-not $ok) { $script:bad++ }
         Write-Host "$(if ($ok) { '  ok  ' } else { '  FAIL' }) $What`: window open $open, the Island said '$said', wanted $(if ($Want) { 'launched' } else { 'nothing' })"
     }
-    Set-Content $flag 1; $p = New-Standin; Judge 'first start' $true
+    Set-Content $flag 1; $p = New-Standin; Wait-Until -TimeoutMs 30000 -What 'the stand-in' -Condition { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Standin') -ne [IntPtr]::Zero } | Out-Null; Judge 'first start' $true
     Remove-Item $flag; Start-Sleep -Seconds 2; Set-Content $flag 1; Judge 'window back after 2 s' $false
     Remove-Item $flag; Start-Sleep -Seconds 25; Set-Content $flag 1; Judge 'window back after 25 s, same process' $false
     Stop-Process $p -Force; Start-Sleep -Seconds 3; $p = New-Standin; Judge 'another process after 3 s' $false
