@@ -1,0 +1,31 @@
+name: Start overlay (branch only)
+on:
+  push:
+    branches: [orchestrator/start-overlay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  overlay:
+    name: Windows' taskbar when Start and search are used (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing of Windows' own on the desk
+        shell: pwsh
+        run: ./scripts/ci/clear-desk.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: 53065865574
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/start-overlay.ps1 -Installer $installer
