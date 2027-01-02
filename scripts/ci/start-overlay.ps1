@@ -126,7 +126,7 @@ function Send-Key([byte[]]$Keys) {
     $up = [byte[]]$Keys.Clone(); [array]::Reverse($up)
     foreach ($key in $up) { [KaleoCi.Keys]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 3 } else { 2 }), [UIntPtr]::Zero) }
 }
-Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);'
 
 function Get-Centre([string]$Name) {
     Move-Pointer 200 200
@@ -172,6 +172,25 @@ function Test-Case([string]$Name, [scriptblock]$Act, [int]$After = 6000) {
     if ($fault) { $script:bad += $Name; ($said -split "`n" | Where-Object { $_ -match 'taskbar|band|placed|WARN' } | Select-Object -First 40) | ForEach-Object { Write-Host "       log | $($_.Trim())" } }
     $script:rows += $line
 }
+# What is open after a step: Windows' Start or search, Kaleo's search, and
+# the program in front.
+function Say-State([string]$Step) {
+    $ours = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search')
+    $front = [KaleoCi.Native]::GetForegroundWindow()
+    $id = [uint32]0; [void][KaleoCi.Keys]::GetWindowThreadProcessId($front, [ref]$id)
+    $name = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+    $title = New-Object Text.StringBuilder 128; [void][KaleoCi.Native]::GetWindowTextW($front, $title, 128)
+    $panel = $ours -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($ours)
+    Write-Host "       $Step`: Windows' Start=$([KaleoCi.Overlay]::StartOpen()) Kaleo's search=$panel front=$name '$title'"
+}
+# The whole screen, a third of its size.
+function Save-Screen([string]$Name) {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $b = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($b)
+    $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose()
+    $small = New-Object Drawing.Bitmap $b, ([int]($w / 2)), ([int]($h / 2)); $b.Dispose()
+    $small.Save((Join-Path $OutDir "$Name.jpg"), [Drawing.Imaging.ImageFormat]::Jpeg); $small.Dispose()
+}
 function Count-Start { if ([KaleoCi.Overlay]::StartOpen()) { $script:opened++ } }
 
 $dock = Install-Dock $Installer
@@ -189,6 +208,42 @@ try {
         Write-Host "== $tag"
         $start = Get-Centre 'Start'
         $search = Get-Centre 'Search'
+        Write-Host "  Start at $($start.X),$($start.Y), search at $($search.X),$($search.Y), screen $([KaleoCi.Native]::GetSystemMetrics(0)) x $([KaleoCi.Native]::GetSystemMetrics(1)), scale $(Get-DisplayScale)"
+        $n = if ($auto) { 'on' } else { 'off' }
+        # The watch itself: the taskbar put up by hand has to be seen.
+        if (-not $auto) {
+            $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+            [KaleoCi.Overlay]::Begin((Join-Path $OutDir 'control'))
+            $log = Get-LogLength
+            foreach ($i in 1..3) { [void][KaleoCi.Native]::ShowWindow($tray, 5); Start-Sleep -Milliseconds 700 }
+            [KaleoCi.Overlay]::End()
+            Write-Host "  control: taskbar put up 3 times by hand, watch saw it $([KaleoCi.Overlay]::Shown.Count)x ($(([KaleoCi.Overlay]::Shown | ForEach-Object { [int]$_.Ms }) -join ', ') ms), on top $([KaleoCi.Overlay]::OnTop.Count)x, the log $(([regex]::Matches((Read-LogSince $log), 'Windows showed it again')).Count)x"
+        }
+        Save-Screen "$n-0-rest"
+        $log = Get-LogLength
+        Write-Host '  step by step'
+        Move-Pointer $start.X $start.Y
+        Start-Sleep -Milliseconds 600
+        $at = Get-WindowAtPoint $start.X $start.Y; $t = New-Object Text.StringBuilder 128; [void][KaleoCi.Native]::GetWindowTextW($at, $t, 128)
+        Write-Host "       under the pointer: $at '$t'"
+        Push-Here
+        foreach ($ms in 60, 120, 200, 400, 800) { Start-Sleep -Milliseconds $ms; Save-Screen "$n-1-start-click-$ms" }
+        Say-State 'Start clicked'
+        Push-Here; Start-Sleep -Milliseconds 1200; Say-State 'Start clicked again'
+        Close-All
+        Move-Pointer $search.X $search.Y; Push-Here
+        foreach ($ms in 60, 200, 800) { Start-Sleep -Milliseconds $ms; Save-Screen "$n-2-search-click-$ms" }
+        Say-State 'search clicked'
+        foreach ($i in 1..5) {
+            Move-Pointer $start.X $start.Y; Push-Here; Start-Sleep -Milliseconds 1200; Say-State "round $i, Start clicked"
+            if ($i -eq 1) { Save-Screen "$n-3-start-after-search" }
+            Move-Pointer $search.X $search.Y; Push-Here; Start-Sleep -Milliseconds 1200; Say-State "round $i, search clicked"
+        }
+        Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800; Say-State 'Esc'
+        Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1200; Say-State 'the Windows key'; Save-Screen "$n-4-windows-key"
+        Close-All
+        (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'start|search|panels|WARN|taskbar|handoff|keyboard' } | Select-Object -First 70 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
+        if (-not $env:KD_STEPS_ONLY) {
         Test-Case "$tag, Start clicked open and shut, 4 times" {
             Move-Pointer $start.X $start.Y
             foreach ($i in 1..4) { Push-Here; Start-Sleep -Milliseconds 1500; Count-Start; Push-Here; Start-Sleep -Milliseconds 1200 }
@@ -219,6 +274,7 @@ try {
             Move-Pointer $start.X $start.Y
             Push-Here; Start-Sleep -Milliseconds 8000; Count-Start
         }
+        }
         Close-All
         Stop-Dock $dock $run.Process
         $run = $null
@@ -228,10 +284,10 @@ try {
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Write-Host $_ } }
     if ($null -ne $was) { Set-UserAutoHide $was }
-    Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | Select-Object -First 14 | ForEach-Object {
+    Get-ChildItem $OutDir | Sort-Object Name | Select-Object -First 34 | ForEach-Object {
         $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); $size = 12000
         $count = [Math]::Ceiling($data.Length / $size)
-        for ($i = 0; $i -lt $count; $i++) { Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))" }
+        for ($i = 0; $i -lt $count; $i++) { Write-Host "KALEO_SHOT $($_.Name) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))" }
     }
 }
 Write-Host '== All'
