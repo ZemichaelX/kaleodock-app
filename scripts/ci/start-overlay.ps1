@@ -59,6 +59,7 @@ public static class Overlay {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    public static IntPtr TopAt(int x, int y) { POINT p; p.X = x; p.Y = y; return GetAncestor(WindowFromPoint(p), 2); }
     public static bool StartOpen() {
         IntPtr hwnd = IntPtr.Zero;
         while ((hwnd = FindWindowExW(IntPtr.Zero, hwnd, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero) {
@@ -255,7 +256,8 @@ try {
         }
         # The first Start since Windows began, by its own key: what it does here is Windows' own.
         Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300; Say-State 'the Windows key, first of all'
-        Close-All
+        # A press right after Start went is taken for the one that closed it.
+        Close-All; Start-Sleep -Seconds 1
         Push-At $start; Test-Both 'Start clicked'
         if (-not [KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, Start did not open"; $script:bad += "$tag, Start did not open"; Save-Screen "$n-no-start" }
         Push-At $start; Test-Both 'Start clicked again'
@@ -270,7 +272,7 @@ try {
         # Going on elsewhere at once: search closes and doesn't come back for it.
         foreach ($i in 1..3) {
             Push-At $start; Move-Pointer $search.X $search.Y; Push-Here; Start-Sleep -Milliseconds 450
-            Move-Pointer 500 200; Push-Here; Start-Sleep -Milliseconds 1300; Say-State "round $i, a press elsewhere 0.45 s after search"
+            Move-Pointer 900 300; Push-Here; Start-Sleep -Milliseconds 1300; Say-State "round $i, a press elsewhere 0.45 s after search"
             $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search')
             if ($h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h)) { Write-Host "  FAIL $tag, round $i, search stays after a press elsewhere"; $script:bad += "$tag, round $i, search stays after a press elsewhere" }
             else { Write-Host "  ok   $tag, round $i, a press elsewhere closes search" }
@@ -287,6 +289,10 @@ try {
         }
         foreach ($i in 1..3) {
             Send-Key ([byte[]](0x5B, 0x53)); Start-Sleep -Milliseconds 1600; Say-State "round $i, Windows' search (Win+S)"
+            # As the search box on the taskbar, Windows 11's search lies over the middle of the dock,
+            # see-through and all, until it closes: a press there never comes to us (KD-681).
+            $h = [KaleoCi.Native]::GetForegroundWindow()
+            if ([KaleoCi.Overlay]::TopAt($search.X, $search.Y) -eq $h) { Write-Host "       round $i, Windows' search lies over the dock's"; Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800; Close-All; continue }
             Push-At $search; Test-Both "round $i, our search after Windows' search"; Test-Ours "round $i, our search after Windows' search" 'Kaleo Dock search'
             if ($i -eq 1) { Save-Screen "$n-2-search-after-windows-search" }
             Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
