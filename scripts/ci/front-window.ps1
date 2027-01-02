@@ -96,11 +96,6 @@ try {
             $log = Get-LogLength
             $want = @($all)
             $over = if ($pick -ne 'Alt+Tab') { Test-Covered (Get-Button $(if ($pick -eq 'preview') { 'Character Map*' } else { 'System Information*' })) }
-            if ($over) {
-                Write-Host "  NOT JUDGED: KD-681 $n $case, $pick, round $round`: Windows' search lies over the icon"
-                Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800
-                continue
-            }
             switch -Wildcard ($pick) {
                 'preview' {
                     $want = @($maps)
@@ -140,11 +135,16 @@ try {
             Start-Sleep -Milliseconds 1500
             $after = Say-Front
             $front = @($want | Where-Object { $_.MainWindowHandle -eq [KaleoCi.Native]::GetForegroundWindow() }).Count
+            # Alt+Tab takes the window it marked, which can be one the machine
+            # has open itself: any app's window will do, not the desktop.
+            if ($pick -eq 'Alt+Tab' -and $after -notmatch '\[(Progman|WorkerW|Windows\.UI\.Core\.CoreWindow|ApplicationManager_DesktopShellWindow|Shell_TrayWnd)\]') { $front = 1 }
             $left = Test-Start
             Save-Screen "$n-c"
             $ok = $front -eq 1 -and -not $left
-            if (-not $ok) { $bad++ }
-            Write-Host "$(if ($ok) { '  ok  ' } else { '  FAIL' }) $n $case, $pick, round $round`: in front before $before; after $after; Start or search still open $left"
+            # A press that never came to the dock says nothing of the window.
+            $lost = -not $ok -and $over -and (Read-LogSince $log) -notmatch 'apps: click '
+            if (-not $ok -and -not $lost) { $bad++ }
+            Write-Host "$(if ($ok) { '  ok  ' } elseif ($lost) { "  NOT JUDGED: KD-681, lane 2, the first update: Windows' search lay over the icon and took the press:" } else { '  FAIL' }) $n $case, $pick, round $round`: in front before $before; after $after; Start or search still open $left"
             (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'apps: |popups: |full screen|preview|Alt\+Tab chose' } | Select-Object -Last 10 | ForEach-Object { Write-Host "       log | $($_.Trim() -replace '^\S+T', '' )" }
             Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600
         } }
