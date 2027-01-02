@@ -391,6 +391,16 @@ pub fn effects_changed() {
     }
 }
 
+/// Every glass was let go of (`backdrop::start_over`): the next popup makes
+/// its own, once it is on screen.
+pub fn glass_gone() {
+    if let Some(mut host) = HOST.get() {
+        host.made = false;
+        host.blurred = false;
+        HOST.set(Some(host));
+    }
+}
+
 fn apply_blur(on: bool) {
     let Some(mut host) = HOST.get() else {
         return;

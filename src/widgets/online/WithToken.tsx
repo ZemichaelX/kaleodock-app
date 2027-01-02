@@ -23,12 +23,13 @@ export interface TokenWords {
 
 const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-function wrong(name: string, noun: string, account: KeyAccount): string | null {
+function wrong(name: string, noun: string, account: KeyAccount, size: WidgetSize): string | null {
   if (account.state === "ended") return `${name} no longer takes the ${noun}.`;
   if (account.state !== "out") return null;
   switch (account.failure) {
     case "key":
-      return `${name} doesn't know that ${noun}.`;
+      // One line at S, where two would stand on the buttons.
+      return size === "S" ? `Not a ${name} ${noun}.` : `${name} doesn't know that ${noun}.`;
     case "offline":
       return `Can’t reach ${name}.`;
     case "notKept":
@@ -67,7 +68,7 @@ function Form({
     field.current?.focus();
   }, [takeKeyboard]);
 
-  const failed = tried ? wrong(name, noun, account) : null;
+  const failed = tried ? wrong(name, noun, account, size) : null;
   return (
     <form
       className="kd-agenda-form"

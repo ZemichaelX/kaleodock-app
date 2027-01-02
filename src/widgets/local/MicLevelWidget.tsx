@@ -128,11 +128,7 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
         {big}
         <Row part="mic" source={mic} bar={bar} />
         {desktop && <Row part="desktop" source={desktop} bar={bar} />}
-        {other && (
-          <div className="kd-on-last">
-            <Row part="other" source={other} bar={bar} />
-          </div>
-        )}
+        {other && <Row part="other" source={other} bar={bar} />}
       </div>
     </div>
   );

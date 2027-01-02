@@ -1316,14 +1316,16 @@ input.kl-amount[class*="kd-w-display"] {
   scroll-padding: 4px;
 }
 
+/* Three whole lines, with the same room over and under them. */
 .kl-area {
   height: 56px;
-  padding: 7px 10px;
+  padding: 3px 10px;
   resize: none;
 }
 
 .kl[data-size="L"] .kl-area {
   height: 160px;
+  padding-block: 7px;
 }
 
 /* To-dos (Figma 103:1403). */

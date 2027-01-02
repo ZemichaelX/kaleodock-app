@@ -21,6 +21,11 @@
 //! solid from its first popup on, until the app, Windows or the graphics
 //! driver is another one: then the blur is judged anew.
 //!
+//! Not where the blur was real before with the same Windows and driver
+//! (KD-690): a laptop's went black after a night and was solid from then on,
+//! for good. There the popups are solid for a while only. Then, and after
+//! each sleep, all glass is made from scratch and the blur judged once more.
+//!
 //! Kaleo's Alt+Tab is held and let go sooner than that, and may be the first
 //! popup there is (KD-398). So it is looked at right after it shows too, on
 //! its glass beside the windows' pictures. Black at two looks in a row: it
@@ -34,14 +39,14 @@
 //! or logged.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::glass::black::{self, Here, Kept};
 use kaleo_core::glass::blur::{Blur, beside, dark_around, judge, popup_fill, strips, window_fill};
 use kaleo_core::tone::Linear;
-use kaleo_core::win::{monitor, popup, screen, theme, version};
+use kaleo_core::win::{backdrop, monitor, popup, screen, theme, version};
 use tauri::AppHandle;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -86,6 +91,23 @@ static DOUBT: AtomicBool = AtomicBool::new(false);
 
 /// The dock's own blur over windows was black (KD-661), in this run.
 static DOCK_BLACK: AtomicBool = AtomicBool::new(false);
+
+/// The blur was written down as real in this run.
+static SAW_REAL: AtomicBool = AtomicBool::new(false);
+/// The blur stays black, but was real here before: that it does isn't
+/// written down, and it is looked at again.
+static FOR_NOW: AtomicBool = AtomicBool::new(false);
+/// How often it has been looked at again since the PC last woke.
+static AGAIN: AtomicUsize = AtomicUsize::new(0);
+/// How long the popups are solid before the next look. Each costs a dark
+/// popup for a second or two where it is black still, so they are few.
+const WAITS: [Duration; 3] = [
+    Duration::from_mins(10),
+    Duration::from_hours(1),
+    Duration::from_hours(4),
+];
+/// After a sleep, once the graphics are up; and while something is open.
+const SOON: Duration = Duration::from_secs(20);
 
 /// The popups' window, which one popup has at a time.
 const POPUPS: &str = "popups";
@@ -229,6 +251,62 @@ fn trust() {
             warn!(%err, "popups: the doubt about the blur stays for the next start");
         }
     }));
+}
+
+/// The blur is real with this Windows and driver: a black one later isn't
+/// for good. Once a run, as asking for the driver costs a little.
+fn saw_real() {
+    if SAW_REAL.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    drop(tauri::async_runtime::spawn_blocking(|| {
+        if let Err(err) = black::saw_real(&taskbar_guard::paths::data_dir(), &here()) {
+            warn!(%err, "popups: that the blur is real here is not written down");
+        }
+    }));
+}
+
+/// The PC woke: a blur that is black for now is looked at again.
+pub fn woke() {
+    if stays_black() && FOR_NOW.load(Ordering::SeqCst) {
+        AGAIN.store(0, Ordering::SeqCst);
+        look_again_in(SOON);
+    }
+}
+
+fn look_again_in(wait: Duration) {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || look_again(&handle));
+    });
+}
+
+/// The popups have their glass again, made from scratch, and the next menu,
+/// panel or tooltip shows whether its blur is real. Main thread.
+fn look_again(app: &AppHandle) {
+    if !stays_black() || !FOR_NOW.load(Ordering::SeqCst) {
+        return;
+    }
+    let shows = |label: &str| {
+        let window = tauri::Manager::get_webview_window(app, label);
+        window.is_some_and(|window| window.is_visible().unwrap_or(true))
+    };
+    if LOOK.get().is_some() || shows(SETTINGS) || shows(LICENSE) {
+        look_again_in(SOON);
+        return;
+    }
+    info!("popups: the blur was real here before, so it is looked at again");
+    FOR_NOW.store(false, Ordering::SeqCst);
+    STAYS_BLACK.store(false, Ordering::SeqCst);
+    REAL.with_borrow_mut(Vec::clear);
+    RENEWED.with_borrow_mut(Vec::clear);
+    backdrop::start_over();
+    crate::popups::glass_gone();
+    crate::ipc::solid_changed(app, crate::solid::now());
 }
 
 /// What the finding holds for.
@@ -536,6 +614,7 @@ fn judged(seq: u32, card: Rect, verdict: Blur) {
         Blur::Real => {
             REAL.with_borrow_mut(|real| real.push(what));
             drop_place(place);
+            saw_real();
             if place == POPUPS {
                 if DOUBT.swap(false, Ordering::SeqCst) {
                     dock_looks_again();
@@ -577,7 +656,19 @@ fn settled() {
     STAYS_BLACK.store(true, Ordering::SeqCst);
     dock_looks_again();
     drop(tauri::async_runtime::spawn_blocking(|| {
-        if let Err(err) = black::keep(&taskbar_guard::paths::data_dir(), &here()) {
+        let dir = taskbar_guard::paths::data_dir();
+        let here = here();
+        if black::was_real(&dir, &here) {
+            FOR_NOW.store(true, Ordering::SeqCst);
+            let wait = WAITS.get(AGAIN.fetch_add(1, Ordering::SeqCst));
+            info!(
+                ?wait,
+                "popups: the blur was real here before, so they are solid for now"
+            );
+            if let Some(&wait) = wait {
+                look_again_in(wait);
+            }
+        } else if let Err(err) = black::keep(&dir, &here) {
             warn!(%err, "popups: the next start has to find out again that the blur is black");
         }
     }));

@@ -1532,6 +1532,7 @@ impl DockController {
                 });
                 self.place();
                 self.woke();
+                crate::popup_blur::woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}

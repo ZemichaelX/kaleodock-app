@@ -136,9 +136,9 @@ describe("Vercel deploys", () => {
     await faked.tell({ state: "asking" });
     expect(text()).toContain("Connecting");
     await faked.tell({ state: "out", failure: "key" });
-    expect(text()).toContain("Vercel doesn't know that token.");
+    expect(text()).toContain(size === "S" ? "Not a Vercel token." : "Vercel doesn't know that token.");
     fireEvent.change(field, { target: { value: "another" } });
-    expect(text()).not.toContain("doesn't know");
+    expect(text()).not.toMatch(/doesn't know|Not a Vercel/);
 
     await faked.tell({ state: "in" });
     expect(text()).toContain("fieldnote-site");
