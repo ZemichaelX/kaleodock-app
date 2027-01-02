@@ -309,6 +309,66 @@ pub fn stays_open<W: PartialEq>(
     front == *window || Some(&front) == also
 }
 
+/// What is in front while a menu or a panel of ours shows without having got
+/// the keyboard (KD-659, KD-675).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InFront<W> {
+    /// The top-level window; `None` while Windows has none in front.
+    pub window: Option<W>,
+    /// It is Windows' own Start or search.
+    pub start: bool,
+}
+
+/// What to do about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unheld {
+    /// Nothing changed.
+    Wait,
+    /// What kept the keyboard is gone: ask for it once more.
+    Again,
+    /// The user went on elsewhere, or it lies under Start: it closes.
+    Close,
+}
+
+/// The longest ours may lie under a Start that was told to close.
+pub const UNDER_START: Duration = Duration::from_millis(900);
+
+/// A popup of ours shows and something else has the keyboard, so losing it
+/// can't close the popup. `then` was in front as Windows refused, `now` is;
+/// `pressed`: a mouse button went down outside the popup and the dock;
+/// `since`: how long it has been like this.
+#[must_use]
+pub fn unheld<W: PartialEq>(
+    then: &InFront<W>,
+    now: &InFront<W>,
+    pressed: bool,
+    since: Duration,
+) -> Unheld {
+    if pressed {
+        return Unheld::Close;
+    }
+    if now.window.is_none() {
+        // Between two windows Windows has none in front for a moment.
+        return Unheld::Wait;
+    }
+    if now.start {
+        // Two on top of each other is what the user must never be left with.
+        return if then.start && since < UNDER_START {
+            Unheld::Wait
+        } else {
+            Unheld::Close
+        };
+    }
+    if then.start {
+        return Unheld::Again;
+    }
+    if now.window == then.window {
+        Unheld::Wait
+    } else {
+        Unheld::Close
+    }
+}
+
 /// What a panel that is drawn but still hidden waits for: the screen behind
 /// it is read while its page draws it in a guessed look, and it shows once
 /// both are done and the page has drawn it in the look that was read
@@ -388,6 +448,36 @@ impl<L: Copy + PartialEq> Unseen<L> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_popup_without_the_keyboard_closes_when_the_user_goes_on() {
+        use super::{InFront, UNDER_START, Unheld, unheld};
+        let ms = Duration::from_millis;
+        let app = |id: u32| InFront {
+            window: Some(id),
+            start: false,
+        };
+        let start = InFront {
+            window: Some(9),
+            start: true,
+        };
+        let none = InFront {
+            window: None,
+            start: false,
+        };
+        // KD-659: another program kept the keyboard.
+        assert_eq!(unheld(&app(1), &app(1), false, ms(5_000)), Unheld::Wait);
+        assert_eq!(unheld(&app(1), &none, false, ms(5_000)), Unheld::Wait);
+        assert_eq!(unheld(&app(1), &app(1), true, ms(50)), Unheld::Close);
+        assert_eq!(unheld(&app(1), &app(2), false, ms(50)), Unheld::Close);
+        // The Windows key while it shows: never both.
+        assert_eq!(unheld(&app(1), &start, false, ms(50)), Unheld::Close);
+        // KD-675: Start was open and has been told to close.
+        assert_eq!(unheld(&start, &start, false, ms(50)), Unheld::Wait);
+        assert_eq!(unheld(&start, &app(1), false, ms(50)), Unheld::Again);
+        assert_eq!(unheld(&start, &start, false, UNDER_START), Unheld::Close);
+        assert_eq!(unheld(&start, &none, false, ms(50)), Unheld::Wait);
+    }
+
     #[test]
     fn a_panel_shows_once_it_is_read_and_drawn_in_that_look() {
         let ms = Duration::from_millis;

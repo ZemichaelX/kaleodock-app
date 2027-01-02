@@ -19,14 +19,19 @@
 //! looks whether it is one. Everything here runs on the main thread.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use kaleo_core::flyout::{InFront, Unheld, unheld};
 use kaleo_core::win::handoff::{self, Took};
 use kaleo_core::win::popup;
 use tauri::{AppHandle, Manager};
 use tracing::{debug, info, warn};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
+use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+};
+use windows::Win32::UI::WindowsAndMessaging::{SetWindowTextW, WindowFromPoint};
 use windows::core::HSTRING;
 
 pub const LABEL: &str = "popup";
@@ -110,6 +115,112 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     Some(hwnd)
 }
 
+/// A menu or a panel shows and Windows kept the keyboard elsewhere: what was
+/// in front then.
+struct Without {
+    app: AppHandle,
+    wanted: Rc<dyn Fn() -> bool>,
+    then: InFront<isize>,
+    since: Instant,
+    /// The keyboard was asked for once more.
+    again: bool,
+}
+
+thread_local! {
+    static WITHOUT: RefCell<Option<Without>> = const { RefCell::new(None) };
+}
+
+/// The timer that looks after it ("KDPU"), and how often: only ever while
+/// one shows without the keyboard.
+const WITHOUT_TIMER: usize = 0x4B44_5055;
+const WITHOUT_EVERY: Duration = Duration::from_millis(50);
+
+fn in_front() -> InFront<isize> {
+    let front = popup::top_of(popup::front());
+    InFront {
+        window: (!front.is_invalid()).then_some(front.0 as isize),
+        start: kaleo_core::win::apps::is_start_or_search(front),
+    }
+}
+
+/// A mouse button is down, or went down since this was last asked, and the
+/// pointer is on neither the popup nor the dock (which says so itself).
+fn pressed_elsewhere(hwnd: HWND) -> bool {
+    // Every button is asked: each one's "since" starts anew with the asking.
+    let mut pressed = false;
+    for button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] {
+        // SAFETY: a plain read of one key's state.
+        pressed |= unsafe { GetAsyncKeyState(i32::from(button.0)) } != 0;
+    }
+    if !pressed {
+        return false;
+    }
+    let (x, y) = popup::pointer();
+    // SAFETY: a plain query.
+    let at = popup::top_of(unsafe { WindowFromPoint(POINT { x, y }) });
+    at != hwnd && Some(at) != crate::dock::hwnd()
+}
+
+/// Windows refused the keyboard: losing it can't close the popup, so it is
+/// watched until it has it or the user goes on elsewhere.
+fn watch_without(
+    app: &AppHandle,
+    hwnd: HWND,
+    wanted: Rc<dyn Fn() -> bool>,
+    then: InFront<isize>,
+    again: bool,
+) {
+    // The press that opened it is no press elsewhere.
+    let _ = pressed_elsewhere(hwnd);
+    WITHOUT.with(|cell| {
+        *cell.borrow_mut() = Some(Without {
+            app: app.clone(),
+            wanted,
+            then,
+            since: Instant::now(),
+            again,
+        });
+    });
+    popup::run_after(hwnd, WITHOUT_TIMER, WITHOUT_EVERY, Some(look_without));
+}
+
+unsafe extern "system" fn look_without(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    let stop = || popup::stop_soon(hwnd, id);
+    // Out of the cell: what runs here may open or close a popup.
+    let Some(without) = WITHOUT.with(|cell| cell.borrow_mut().take()) else {
+        stop();
+        return;
+    };
+    let now = in_front();
+    if !(without.wanted)() || now.window == Some(hwnd.0 as isize) {
+        stop();
+        return;
+    }
+    match unheld(
+        &without.then,
+        &now,
+        pressed_elsewhere(hwnd),
+        without.since.elapsed(),
+    ) {
+        Unheld::Wait => WITHOUT.with(|cell| *cell.borrow_mut() = Some(without)),
+        Unheld::Again if !without.again => {
+            stop();
+            debug!("popups: what kept the keyboard is gone; asked for once more");
+            hand_over(&without.app, hwnd, without.wanted, true, Box::new(|_| ()));
+        }
+        Unheld::Again => {
+            // Refused twice: from here on as with any other window.
+            let then = now;
+            WITHOUT.with(|cell| *cell.borrow_mut() = Some(Without { then, ..without }));
+        }
+        Unheld::Close => {
+            stop();
+            info!("popups: closed, it never had the keyboard and the user went on");
+            on_deactivate(hwnd);
+        }
+    }
+}
+
 /// Gives the window, and the page in it, the keyboard, for the menu or the
 /// panel that is on screen now. It never holds the UI thread: the page is
 /// asked first and gets the keyboard once it answers, a millisecond or two
@@ -121,10 +232,22 @@ pub fn take_keyboard(
     wanted: impl Fn() -> bool + 'static,
     done: impl FnOnce(Took) + 'static,
 ) {
+    hand_over(app, hwnd, Rc::new(wanted), false, Box::new(done));
+}
+
+fn hand_over(
+    app: &AppHandle,
+    hwnd: HWND,
+    wanted: Rc<dyn Fn() -> bool>,
+    again: bool,
+    done: Box<dyn FnOnce(Took)>,
+) {
     let app = app.clone();
+    let still = Rc::clone(&wanted);
+    let then = in_front();
     handoff::take(
         hwnd,
-        Box::new(wanted),
+        Box::new(move || still()),
         Box::new(move |mut took| {
             // The window had the keyboard already, or Windows gave it to
             // nobody: the page is given the focus by itself.
@@ -132,6 +255,9 @@ pub fn take_keyboard(
                 let started = Instant::now();
                 focus_page(&app);
                 took.held = took.held.max(started.elapsed());
+            }
+            if !took.agreed && wanted() {
+                watch_without(&app, hwnd, wanted, then, again);
             }
             done(took);
         }),

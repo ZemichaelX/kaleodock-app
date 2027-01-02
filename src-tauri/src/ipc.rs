@@ -7813,12 +7813,19 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 /// "More apps" for a press on its button, whose click closes it), and an
 /// open panel unless the press is on what opened it (`opener`, a tile or
 /// the chevron, whose click closes it), or on an app's icon (`on_icon`)
-/// while Hidden icons is open.
+/// while Hidden icons is open. Windows' own Start closes too.
 #[tauri::command]
 #[specta::specta]
 fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
+        // Windows' Start and search go, as they do for a press on the
+        // taskbar: open, they keep the keyboard from what the click opens
+        // and lie over it (KD-675). An app's icon brings its window, which
+        // closes them by itself.
+        if !on_icon && opener != Some(PanelOpener::Start) {
+            crate::apps::close_start();
+        }
         menu::dock_pressed(opener);
         crate::panel::dock_pressed(on_icon, opener.and_then(crate::panel::Opener::of));
     }
@@ -7848,6 +7855,9 @@ pub enum PanelOpener {
     MoreApps,
     /// The "+3" tile, which opens a menu of the widgets without room.
     MoreWidgets,
+    /// The Start button, which opens Windows' own Start: a press on it
+    /// leaves that to its click.
+    Start,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and

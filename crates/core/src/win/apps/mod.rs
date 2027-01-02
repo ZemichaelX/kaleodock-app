@@ -69,6 +69,8 @@ use crate::win::shell_order::{ShellOrder, is_new_order};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long Start has to close before it is told again.
+const START_GOES_WITHIN: Duration = Duration::from_millis(400);
 /// How long icons that are read wait for the next ones: where Windows takes
 /// long for each, they come as they are ready (KD-550).
 const ICONS_EVERY: Duration = Duration::from_millis(60);
@@ -259,6 +261,8 @@ pub enum Command {
     Views(Sender<Vec<AppView>>),
     /// The Start button: opens Start, or closes it.
     Start,
+    /// Something of ours opens: Windows' Start or search goes, if open.
+    CloseStart,
     /// Every window out of the way, or back: Windows' own Win+D.
     ShowDesktop,
 }
@@ -338,6 +342,8 @@ struct State {
     /// The Start menu's window, once seen, and when it last closed.
     start: Option<HWND>,
     start_closed_at: Option<Instant>,
+    /// When it was last told to close for something of ours.
+    start_sent_away: Option<Instant>,
     icon_px: u32,
     icons_sent: HashSet<String>,
     listener: Listener,
@@ -428,6 +434,7 @@ fn run(
         starting: HashMap::new(),
         start: None,
         start_closed_at: None,
+        start_sent_away: None,
         icon_px,
         icons_sent: HashSet::new(),
         listener,
@@ -1164,6 +1171,41 @@ fn toggle_start(state: &State) {
     }
 }
 
+/// Closes Start, or Windows' search, for something of ours that opens. While
+/// one of them is open Windows gives no other program the keyboard, so ours
+/// can't simply take it, as an app on the taskbar would.
+fn close_start(state: &mut State) {
+    let start = state.start.is_some_and(windows::is_shown);
+    // SAFETY: plain query.
+    let search = !start && windows::is_search_window(unsafe { GetForegroundWindow() });
+    if !(start || search) {
+        return;
+    }
+    // A second press before the first has done its work would open it again.
+    if state
+        .start_sent_away
+        .is_some_and(|at| at.elapsed() < START_GOES_WITHIN)
+    {
+        return;
+    }
+    state.start_sent_away = Some(Instant::now());
+    debug!(start, search, "apps: Windows' Start goes for ours");
+    let sent = if start {
+        crate::win::start::toggle_start_menu()
+    } else {
+        crate::win::start::close_search()
+    };
+    if !sent {
+        warn!("apps: Windows did not take the key that closes Start");
+    }
+}
+
+/// Whether `hwnd` is Windows' Start or its search.
+#[must_use]
+pub fn is_start_or_search(hwnd: HWND) -> bool {
+    windows::is_start_window(hwnd) || windows::is_search_window(hwnd)
+}
+
 fn id(hwnd: HWND) -> u64 {
     hwnd.0 as usize as u64
 }
@@ -1421,6 +1463,7 @@ fn handle(state: &mut State, command: Command) {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
+        Command::CloseStart => close_start(state),
         Command::ShowDesktop => show_desktop(),
     }
 }
