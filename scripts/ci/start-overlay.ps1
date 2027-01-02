@@ -25,7 +25,9 @@ $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 $null = New-Item -ItemType Directory -Force $OutDir
 
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Collections, System.Threading, System.Threading.Thread, System.Runtime.InteropServices, System.Diagnostics.Process, System.ComponentModel.Primitives, Microsoft.Win32.Primitives -TypeDefinition @'
+# What Bitmap and Graphics are built on, in the PowerShells that have it apart.
+$under = @('System.Private.Windows.Core.dll', 'System.Private.Windows.GdiPlus.dll' | ForEach-Object { Join-Path $PSHOME $_ } | Where-Object { Test-Path $_ })
+Add-Type -ReferencedAssemblies (@('System.Drawing.Common', 'System.Drawing.Primitives', 'System.Collections', 'System.Threading', 'System.Threading.Thread', 'System.Runtime.InteropServices', 'System.Diagnostics.Process', 'System.ComponentModel.Primitives', 'Microsoft.Win32.Primitives') + $under) -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
