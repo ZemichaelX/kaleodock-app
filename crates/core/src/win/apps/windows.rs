@@ -441,6 +441,15 @@ pub fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..usize::try_from(len).unwrap_or(0).min(buffer.len())])
 }
 
+/// Whether `hwnd` is of a process of Windows' own that holds many windows and
+/// outlives them: a folder's, or a Store app's frame.
+pub fn is_in_shared_process(hwnd: HWND) -> bool {
+    matches!(
+        class_name(hwnd).as_str(),
+        "CabinetWClass" | "ApplicationFrameWindow"
+    )
+}
+
 /// Whether `hwnd` is the Start menu: a core window of Start's own process.
 pub fn is_start_window(hwnd: HWND) -> bool {
     is_core_window_of(hwnd, &["StartMenuExperienceHost.exe"])

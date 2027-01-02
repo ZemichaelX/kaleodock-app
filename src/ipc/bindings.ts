@@ -2069,6 +2069,11 @@ export type DockAppInfo = {
 	 *  plain clicks don't start it again meanwhile.
 	 */
 	starting: boolean,
+	/**
+	 *  Its windows are back after it had none (Snipping Tool after a capture,
+	 *  an app out of the tray); it didn't start.
+	 */
+	cameBack: boolean,
 	/**  Open windows, oldest first. Empty: not running. */
 	windows: DockWindowInfo[],
 };

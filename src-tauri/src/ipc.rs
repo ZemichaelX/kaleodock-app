@@ -236,6 +236,9 @@ pub struct DockAppInfo {
     /// Started from the dock and no new window of its yet (at most 10 s):
     /// plain clicks don't start it again meanwhile.
     pub starting: bool,
+    /// Its windows are back after it had none (Snipping Tool after a capture,
+    /// an app out of the tray); it didn't start.
+    pub came_back: bool,
     /// Open windows, oldest first. Empty: not running.
     pub windows: Vec<DockWindowInfo>,
 }

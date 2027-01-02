@@ -54,7 +54,8 @@ use self::shell::AppIndex;
 use self::windows::ProcessCache;
 pub use self::windows::is_minimized;
 use crate::apps::{
-    Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
+    Arranger, Comebacks, DockApp, Identity, Launch, OpenWindow, Opened, PinnedApp, Starting,
+    start_needs_press,
 };
 use crate::background::{Background, Waited};
 use crate::edit::AppsBefore;
@@ -126,6 +127,8 @@ pub struct AppView {
     pub attention: bool,
     /// Started from the dock and no new window of its yet (at most 10 s).
     pub starting: bool,
+    /// Its windows are back after it had none; it didn't start.
+    pub came_back: bool,
     pub windows: Vec<WindowView>,
 }
 
@@ -335,6 +338,7 @@ struct State {
     /// Each tracked window's process, so a process's cached identity is
     /// forgotten when its last window goes (process ids are reused).
     pids: HashMap<u64, u32>,
+    comebacks: Comebacks,
     apps: Vec<DockApp>,
     views: Vec<AppView>,
     /// Apps started from the dock that have no new window yet, by key.
@@ -429,6 +433,7 @@ fn run(
         names: Names::default(),
         tracker: Tracker::default(),
         pids: HashMap::new(),
+        comebacks: Comebacks::default(),
         apps: Vec::new(),
         views: Vec::new(),
         starting: HashMap::new(),
@@ -1261,6 +1266,7 @@ fn publish(state: &mut State) {
     state.apps = state
         .arranger
         .arrange(&state.pins.list, &windows, state.tracker.shown_front());
+    see_comebacks(state);
     let now = Instant::now();
     let apps = &state.apps;
     state.starting.retain(|key, starting| {
@@ -1287,6 +1293,26 @@ fn publish(state: &mut State) {
         (state.listener.apps)(views);
     }
     send_icons(state);
+}
+
+/// Before the apps that were starting are done with it.
+fn see_comebacks(state: &mut State) {
+    let opened: Vec<Opened<'_>> = state
+        .apps
+        .iter()
+        .filter(|app| !app.windows.is_empty())
+        .map(|app| Opened {
+            key: &app.key,
+            pids: app
+                .windows
+                .iter()
+                .filter(|&&window| !windows::is_in_shared_process(hwnd_of(window)))
+                .filter_map(|window| state.pids.get(window).copied())
+                .collect(),
+            asked: state.starting.contains_key(&app.key),
+        })
+        .collect();
+    state.comebacks.look(&opened, Instant::now());
 }
 
 /// A window as the dock lists it. Its app is named as Windows names it:
@@ -1339,6 +1365,7 @@ fn view(state: &State, app: &DockApp) -> AppView {
         active: app.active,
         attention: app.attention,
         starting: state.starting.contains_key(&app.key),
+        came_back: state.comebacks.is_back(&app.key),
         windows: app
             .windows
             .iter()

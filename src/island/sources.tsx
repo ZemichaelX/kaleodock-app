@@ -181,7 +181,7 @@ export function useSources(core: IslandSourcesCore) {
       open.current = now;
       if (was === null) return;
       const started = [...now.values()]
-        .filter((app) => !was.has(app.key))
+        .filter((app) => !was.has(app.key) && !app.cameBack)
         .at(-1);
       if (!started) return;
       showLaunch({

@@ -19,7 +19,9 @@ use tracing::{debug, info, warn};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
@@ -279,6 +281,12 @@ impl Drop for KeyHook {
 /// The hook thread: installs, reports, then sleeps in `GetMessageW` (the
 /// hook is called from inside it) until told to end.
 fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
+    // Windows passes a key on that the hook is late for, so a busy machine
+    // must not keep this thread waiting. It only ever works for a moment.
+    // SAFETY: this thread's own handle, which needs no closing.
+    if let Err(err) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } {
+        warn!(%err, "shortcuts: the hook's thread has no priority");
+    }
     let _ = ON_PRESS.with(|cell| cell.set(on_press));
     let mut msg = MSG::default();
     // SAFETY: `msg` is a valid out-pointer. Makes this thread's message
@@ -365,10 +373,20 @@ unsafe extern "system" fn on_event(
     _thread: u32,
     _time: u32,
 ) {
-    let switcher = event == EVENT_SYSTEM_SWITCHSTART || (held().alt && is_switcher(hwnd));
+    let held = held();
+    let switcher = event == EVENT_SYSTEM_SWITCHSTART || is_switcher(hwnd);
     if switcher && ALT_TAB.load(Ordering::SeqCst) {
-        windows_switcher();
-        return;
+        if event == EVENT_SYSTEM_SWITCHSTART || held.alt {
+            windows_switcher();
+            return;
+        }
+        // Over an administrator's window Windows keeps every key from us:
+        // the hook hears none, and Alt reads as up. Win+Tab comes here too.
+        info!(
+            heard_ms_ago = HEARD.get().map(|at| at.elapsed().as_millis()),
+            win = held.win,
+            "shortcuts: Windows' own switcher is in front, with Alt not seen down"
+        );
     }
     let long_ago = |at: Option<Instant>, ago| at.is_none_or(|at| at.elapsed() >= ago);
     // Never between a key's press and its release.

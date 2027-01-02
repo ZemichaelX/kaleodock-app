@@ -304,6 +304,7 @@ fn info(view: AppView) -> DockAppInfo {
         active: view.active,
         attention: view.attention,
         starting: view.starting,
+        came_back: view.came_back,
         windows: view
             .windows
             .into_iter()

@@ -8,7 +8,9 @@
 //! apps, and desktop apps that set one, such as browsers and editors), and
 //! otherwise by its program's path, the way the Windows taskbar groups them.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -526,6 +528,70 @@ impl Starting {
     }
 }
 
+/// Tells an app that starts from one that was only without a window for a
+/// while: Snipping Tool puts its own away to capture the screen, others stay
+/// in the tray. The Island said "Launched" for each of them (KD-695).
+#[derive(Debug, Default)]
+pub struct Comebacks {
+    /// The processes each app's windows were of since it last started.
+    had: HashMap<String, HashSet<u32>>,
+    open: HashSet<String>,
+    back: HashSet<String>,
+    /// When each app that has no window any more lost its last.
+    gone: HashMap<String, Instant>,
+}
+
+/// A window this soon after the app's last one is the same app going on, also
+/// from another process: after a capture Snipping Tool opens a new one within
+/// a few seconds.
+const SOON_BACK: Duration = Duration::from_secs(20);
+
+/// An app with a window open, as [`Comebacks::look`] sees it.
+#[derive(Debug, Clone)]
+pub struct Opened<'a> {
+    pub key: &'a str,
+    /// The processes its windows are of. Empty where that says nothing, as
+    /// one of Windows' own holds the windows of many.
+    pub pids: Vec<u32>,
+    /// It was started from the dock just now.
+    pub asked: bool,
+}
+
+impl Comebacks {
+    /// The apps with a window open now.
+    pub fn look(&mut self, apps: &[Opened<'_>], now: Instant) {
+        let (gone, open) = (&mut self.gone, &mut self.open);
+        gone.retain(|_, at| now.saturating_duration_since(*at) < SOON_BACK);
+        open.retain(|key| {
+            let still = apps.iter().any(|app| app.key == key);
+            if !still {
+                gone.insert(key.clone(), now);
+            }
+            still
+        });
+        self.back.retain(|key| self.open.contains(key));
+        for app in apps {
+            let had = self.had.entry(app.key.to_owned()).or_default();
+            if self.open.insert(app.key.to_owned()) {
+                let same = self.gone.remove(app.key).is_some()
+                    || app.pids.iter().all(|pid| had.contains(pid));
+                if same && !app.pids.is_empty() && !app.asked {
+                    self.back.insert(app.key.to_owned());
+                } else {
+                    had.clear();
+                }
+            }
+            had.extend(&app.pids);
+        }
+    }
+
+    /// The app's windows came back; it didn't start.
+    #[must_use]
+    pub fn is_back(&self, key: &str) -> bool {
+        self.back.contains(key)
+    }
+}
+
 /// The first name worth showing: trimmed, not empty. For an app's name,
 /// tried in Windows' order.
 #[must_use]
@@ -563,6 +629,52 @@ pub fn description_keys(translations: &[u16]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn opened<'a>(key: &'a str, pids: &[u32], asked: bool) -> Opened<'a> {
+        Opened {
+            key,
+            pids: pids.to_vec(),
+            asked,
+        }
+    }
+
+    #[test]
+    fn a_window_of_the_same_process_came_back_and_a_new_one_started() {
+        let mut seen = Comebacks::default();
+        let at = Instant::now();
+        let later = at + SOON_BACK;
+        seen.look(&[opened("snip", &[7], false)], at);
+        assert!(!seen.is_back("snip"), "its first window");
+        seen.look(&[], at);
+        seen.look(&[opened("snip", &[7], false)], later);
+        assert!(seen.is_back("snip"), "away for a capture, however long");
+        // For as long as it is open, with a second window too.
+        seen.look(&[opened("snip", &[7, 8], false)], later);
+        assert!(seen.is_back("snip"));
+        seen.look(&[], later);
+        assert!(!seen.is_back("snip"));
+        let soon = later + SOON_BACK / 2;
+        seen.look(&[opened("snip", &[9], false)], soon);
+        assert!(seen.is_back("snip"), "from another process, but at once");
+        seen.look(&[], soon);
+        seen.look(&[opened("snip", &[11], false)], soon + SOON_BACK);
+        assert!(!seen.is_back("snip"), "ended and started again");
+    }
+
+    #[test]
+    fn asked_for_from_the_dock_or_of_a_shared_process_it_started() {
+        let mut seen = Comebacks::default();
+        let now = Instant::now();
+        for asked in [false, true] {
+            seen.look(
+                &[opened("chat", &[7], asked), opened("files", &[], false)],
+                now,
+            );
+            assert!(!seen.is_back("chat"));
+            assert!(!seen.is_back("files"));
+            seen.look(&[], now);
+        }
+    }
 
     fn exe(path: &str) -> Identity {
         Identity {

@@ -264,6 +264,7 @@ function app(key: string, name: string, windows: number): DockAppInfo {
     active: false,
     attention: false,
     starting: false,
+    cameBack: false,
     windows: Array.from({ length: windows }, (_, at) => ({
       id: `${key}${String(at)}`,
       title: name,
@@ -358,6 +359,22 @@ describe("Island transients and Do Not Disturb", () => {
       document.querySelector(".island-app-icon")?.getAttribute("src"),
     ).toBe("data:image/png;base64,AA==");
     expect(island.apps.icon).toHaveBeenCalledWith("discord");
+  });
+
+  it("a window that only comes back is no launch (KD-695)", async () => {
+    const { island, send } = feeding();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    for (const apps of [
+      [app("snip", "Snipping Tool", 1)],
+      [app("snip", "Snipping Tool", 0)],
+      [{ ...app("snip", "Snipping Tool", 1), cameBack: true }],
+    ]) {
+      await act(async () => {
+        send.apps?.(apps);
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+    }
   });
 
   it("the launch message takes the icon when it comes after the app list (KD-387)", async () => {
