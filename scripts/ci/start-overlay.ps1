@@ -193,6 +193,8 @@ function Save-Screen([string]$Name) {
 }
 function Count-Start { if ([KaleoCi.Overlay]::StartOpen()) { $script:opened++ } }
 
+# Windows 11's own first-start page covers a fresh machine: not what is tested.
+Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 $dock = Install-Dock $Installer
 $was = Get-SavedAutoHide
 $run = $null
@@ -222,27 +224,67 @@ try {
         Save-Screen "$n-0-rest"
         $log = Get-LogLength
         Write-Host '  step by step'
-        Move-Pointer $start.X $start.Y
-        Start-Sleep -Milliseconds 600
-        $at = Get-WindowAtPoint $start.X $start.Y; $t = New-Object Text.StringBuilder 128; [void][KaleoCi.Native]::GetWindowTextW($at, $t, 128)
-        Write-Host "       under the pointer: $at '$t'"
-        Push-Here
-        foreach ($ms in 60, 120, 200, 400, 800) { Start-Sleep -Milliseconds $ms; Save-Screen "$n-1-start-click-$ms" }
-        Say-State 'Start clicked'
-        Push-Here; Start-Sleep -Milliseconds 1200; Say-State 'Start clicked again'
-        Close-All
-        Move-Pointer $search.X $search.Y; Push-Here
-        foreach ($ms in 60, 200, 800) { Start-Sleep -Milliseconds $ms; Save-Screen "$n-2-search-click-$ms" }
-        Say-State 'search clicked'
-        foreach ($i in 1..5) {
-            Move-Pointer $start.X $start.Y; Push-Here; Start-Sleep -Milliseconds 1200; Say-State "round $i, Start clicked"
-            if ($i -eq 1) { Save-Screen "$n-3-start-after-search" }
-            Move-Pointer $search.X $search.Y; Push-Here; Start-Sleep -Milliseconds 1200; Say-State "round $i, search clicked"
+        # Never both: Windows' Start or search, and a popup of ours.
+        function Test-Both([string]$Step) {
+            Say-State $Step
+            $windows = [KaleoCi.Overlay]::StartOpen()
+            $ours = @('Kaleo Dock search', 'Kaleo Dock Control Center', 'Kaleo Dock clock', 'Kaleo Dock menu', 'Kaleo Dock notifications' | Where-Object {
+                $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $_); $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) })
+            if ($windows -and $ours.Count) { Write-Host "  FAIL $tag, $Step`: Windows' Start and $($ours -join ', ') at once"; $script:bad += "$tag, $Step"; Save-Screen "$n-both-$($script:bad.Count)" }
+            else { Write-Host "  ok   $tag, $Step`: not both (Windows=$windows, ours=$($ours -join ', '))" }
+            return
         }
-        Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800; Say-State 'Esc'
-        Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1200; Say-State 'the Windows key'; Save-Screen "$n-4-windows-key"
-        Close-All
-        (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'start|search|panels|WARN|taskbar|handoff|keyboard' } | Select-Object -First 70 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
+        function Test-Ours([string]$Step, [string]$Title) {
+            $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+            $good = $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h) -and [KaleoCi.Native]::GetForegroundWindow() -eq $h
+            if ($good) { Write-Host "  ok   $tag, $Step`: '$Title' has the keyboard" } else { Write-Host "  FAIL $tag, $Step`: '$Title' hasn't the keyboard"; $script:bad += "$tag, $Step" ; Save-Screen "$n-none-$($script:bad.Count)" }
+        }
+        function Push-At($At) { Move-Pointer $At.X $At.Y; Push-Here; Start-Sleep -Milliseconds 1300 }
+        $clock = $null
+        foreach ($button in @($Uia::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')).FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button))))) {
+            Write-Host "       button '$($button.Current.Name)' at $([int]$button.Current.BoundingRectangle.X),$([int]$button.Current.BoundingRectangle.Y)"
+            if ($button.Current.Name -match '\d:\d\d') { $r = $button.Current.BoundingRectangle; $clock = [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) } }
+        }
+        Push-At $start; Test-Both 'Start clicked'
+        if (-not [KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, Start did not open"; $script:bad += "$tag, Start did not open"; Save-Screen "$n-no-start" }
+        Push-At $start; Test-Both 'Start clicked again'
+        if ([KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, Start did not close"; $script:bad += "$tag, Start did not close" }
+        foreach ($i in 1..6) {
+            Push-At $start; Test-Both "round $i, Start"
+            if (-not [KaleoCi.Overlay]::StartOpen()) { Write-Host "  FAIL $tag, round $i, Start did not open"; $script:bad += "$tag, round $i, Start did not open" }
+            Push-At $search; Test-Both "round $i, search after Start"; Test-Ours "round $i, search after Start" 'Kaleo Dock search'
+            if ($i -eq 1) { Save-Screen "$n-1-search-after-start" }
+        }
+        Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 800; Test-Both 'Esc'
+        foreach ($i in 1..3) {
+            Push-At $search; Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300; Test-Both "round $i, the Windows key over our search"
+            Close-All
+        }
+        foreach ($i in 1..3) {
+            Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300
+            Push-At $search; Test-Both "round $i, our search after the Windows key"; Test-Ours "round $i, our search after the Windows key" 'Kaleo Dock search'
+            Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600
+        }
+        foreach ($i in 1..3) {
+            Send-Key ([byte[]](0x5B, 0x53)); Start-Sleep -Milliseconds 1600; Say-State "round $i, Windows' search (Win+S)"
+            Push-At $search; Test-Both "round $i, our search after Windows' search"; Test-Ours "round $i, our search after Windows' search" 'Kaleo Dock search'
+            if ($i -eq 1) { Save-Screen "$n-2-search-after-windows-search" }
+            Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
+        }
+        # Typed in Start: Windows shows its results, and Esc there only empties the field.
+        Send-Key ([byte[]](0x5B)); Start-Sleep -Milliseconds 1300; foreach ($k in 0x4E, 0x4F, 0x54) { Send-Key ([byte[]]($k)); Start-Sleep -Milliseconds 120 }; Start-Sleep -Milliseconds 1200
+        Say-State 'typed into Start'; Save-Screen "$n-3-typed"
+        Push-At $search; Test-Both 'our search after typing into Start'; Save-Screen "$n-4-search-after-typed"
+        Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
+        if ($clock) {
+            Push-At $start; Push-At $clock; Test-Both 'the clock after Start'
+            Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
+        }
+        Push-At $start; Move-Pointer $start.X $start.Y
+        [KaleoCi.Native]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [KaleoCi.Native]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 1300
+        Test-Both "the dock's menu after Start"; Save-Screen "$n-5-menu-after-start"
+        Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Close-All
+        (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'apps: |panels|popups|menus|WARN|taskbar' -and $_ -notmatch 'page_us' } | Select-Object -First 160 | ForEach-Object { Write-Host "       log | $($_.Trim())" }
         if (-not $env:KD_STEPS_ONLY) {
         Test-Case "$tag, Start clicked open and shut, 4 times" {
             Move-Pointer $start.X $start.Y
@@ -292,4 +334,4 @@ try {
 }
 Write-Host '== All'
 $script:rows | ForEach-Object { Write-Host "  $_" }
-if ($script:bad.Count) { throw "$($script:bad.Count) case(s) with Windows' taskbar over the dock: $($script:bad -join ' | ')" }
+if ($script:bad.Count) { $script:bad | ForEach-Object { Write-Host "  red: $_" }; throw "$($script:bad.Count) case(s) with Windows' taskbar over the dock: $($script:bad -join ' | ')" }
