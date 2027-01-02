@@ -6,15 +6,14 @@ permissions:
   contents: read
   actions: read
 jobs:
-  overlay:
-    name: Windows' taskbar when Start and search are used (${{ matrix.run }}, ${{ matrix.half }})
+  front:
+    name: A picked window comes to the front (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        run: [53289846602]
-        half: [1]
-    runs-on: windows-2025
-    timeout-minutes: 120
+        os: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Nothing of Windows' own on the desk
@@ -24,20 +23,12 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-          run-id: ${{ matrix.run }}
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-          run-id: ${{ matrix.run }}
+          run-id: 53289846602
           github-token: ${{ github.token }}
       - shell: pwsh
-        env:
-          KD_STEPS_ONLY: '1'
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
+          ./scripts/ci/front-window.ps1 -Installer $installer
       - if: always()
         shell: pwsh
-        run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/design"
+        run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/front-window"
