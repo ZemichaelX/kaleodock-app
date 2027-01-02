@@ -5673,10 +5673,14 @@ try {
                 Assert-Tooltip 'tooltip' $glassTop ($percent / 100) $tipAt '^Mail$'
                 # It goes as soon as the pointer leaves, and never shows
                 # beside previews: Notepad's open on hover.
-                $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
-                Move-Pointer $c.X $c.Y
+                Move-Pointer 0 0
                 Start-Sleep -Milliseconds 150
                 Assert (-not (Test-FlyoutShown)) "$script:prefix the tooltip goes when the pointer leaves"
+                # The icons at rest first: a place read while they are
+                # magnified is beside the icon once they settle (KD-683).
+                Start-Sleep -Milliseconds 450
+                $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
+                Move-Pointer $c.X $c.Y
                 Wait-Until -TimeoutMs 4000 -What 'previews' -Condition {
                     $p = Get-PreviewHwnd
                     $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
