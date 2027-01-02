@@ -62,6 +62,8 @@ $run = Start-Dock $dock
 $bad = 0
 try {
     Start-Sleep -Seconds 8
+    Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    [KaleoCi.Hold]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [KaleoCi.Hold]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 800
     $Uia = [Windows.Automation.AutomationElement]; $Tree = [Windows.Automation.TreeScope]
     # Kaleo's Alt+Tab is off at first: on, from the dock's own menu.
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')

@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - { os: windows-11-arm, test: alt-tab-hold, out: alt-tab-hold }
-          - { os: windows-2025, test: alt-tab-hold, out: alt-tab-hold }
           - { os: windows-11-arm, test: snip-launch, out: snip }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

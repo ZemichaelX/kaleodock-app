@@ -40,8 +40,21 @@ try {
     Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Watch 'opened' { Start-Process 'explorer.exe' 'shell:AppsFolder\Microsoft.ScreenSketch_8wekyb3d8bbwe!App' } 15000
     Save-Screen 'after-open'
-    Watch 'new capture by Ctrl+N' { Keys ([byte[]](0x11, 0x4E)); Start-Sleep -Milliseconds 2500; Save-Screen 'capturing'; Drag }
-    Save-Screen 'after-capture'
+    foreach ($round in 1, 2, 3) {
+        Watch "a new capture, round $round" {
+            $new = $null
+            foreach ($w in $Uia::RootElement.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+                try { if ((Get-Process -Id $w.Current.ProcessId).ProcessName -ne 'SnippingTool') { continue } } catch { continue }
+                $buttons = $w.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+                Write-Host "     buttons: $(($buttons | ForEach-Object { $_.Current.Name }) -join ', ')"
+                $new = $buttons | Where-Object { $_.Current.Name -match '^New' } | Select-Object -First 1
+                if ($new) { break }
+            }
+            if ($new) { $r = $new.Current.BoundingRectangle; Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) } else { Write-Host '     no New button' }
+            Start-Sleep -Milliseconds 2500; Save-Screen "capturing-$round"; Write-Host "     while capturing: $((Get-Snip) -join '; ')"; Drag
+        }
+        Save-Screen "after-capture-$round"
+    }
     Watch 'capture by Win+Shift+S' { Keys ([byte[]](0x5B, 0x10, 0x53)); Start-Sleep -Milliseconds 2500; Drag }
     Save-Screen 'after-win-shift-s'
 } finally {
