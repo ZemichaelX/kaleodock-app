@@ -1444,6 +1444,7 @@ impl DockController {
         crate::keep_awake::check();
         crate::wallpapers::woke();
         crate::moments::woke();
+        crate::popup_blur::woke();
         crate::island_aside::look_again();
         crate::local::time_set::look(&self.app);
     }
@@ -1532,7 +1533,6 @@ impl DockController {
                 });
                 self.place();
                 self.woke();
-                crate::popup_blur::woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}
