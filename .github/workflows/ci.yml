@@ -898,7 +898,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold" -BenchDir (Resolve-Path bench-build)
-      - name: A window picked while Windows' quick settings are open comes to the front
+      - name: A window picked while Start, search or quick settings are open comes to the front
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |

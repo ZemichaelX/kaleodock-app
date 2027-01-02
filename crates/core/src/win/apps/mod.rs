@@ -1173,20 +1173,21 @@ fn toggle_start(state: &State) {
 
 /// Closes Start, or Windows' search, for something of ours that opens. While
 /// one of them is open Windows gives no other program the keyboard, so ours
-/// can't simply take it, as an app on the taskbar would.
-fn close_start(state: &mut State) {
+/// can't simply take it, as an app on the taskbar would. `true` when one was
+/// open and goes.
+fn close_start(state: &mut State) -> bool {
     let start = state.start.is_some_and(windows::is_shown);
     // SAFETY: plain query.
     let search = !start && windows::is_search_window(unsafe { GetForegroundWindow() });
     if !(start || search) {
-        return;
+        return false;
     }
     // A second press before the first has done its work would open it again.
     if state
         .start_sent_away
         .is_some_and(|at| at.elapsed() < START_GOES_WITHIN)
     {
-        return;
+        return true;
     }
     state.start_sent_away = Some(Instant::now());
     debug!(start, search, "apps: Windows' Start goes for ours");
@@ -1198,6 +1199,7 @@ fn close_start(state: &mut State) {
     if !sent {
         warn!("apps: Windows did not take the key that closes Start");
     }
+    sent
 }
 
 /// Whether `hwnd` is Windows' Start or its search.
@@ -1463,7 +1465,9 @@ fn handle(state: &mut State, command: Command) {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
-        Command::CloseStart => close_start(state),
+        Command::CloseStart => {
+            close_start(state);
+        }
         Command::ShowDesktop => show_desktop(),
     }
 }
@@ -1806,6 +1810,8 @@ fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &
         info!(?drift, "apps: the record was behind Windows; Windows wins");
     }
     let decision = decide(&live, input);
+    // As for a press on the taskbar, whatever the press does.
+    flyout_goes(state);
     let result = match decision {
         Decision::Launch { another, elevated } => {
             let starting = state
@@ -1922,29 +1928,39 @@ enum Asked {
     GiveBack,
 }
 
-/// Closes Windows' quick settings, its Wi-Fi list or the notification center
-/// where one has the keyboard. A press on the dock takes the keyboard from
-/// nobody, so they stay open, and while one is Windows lets no other window
-/// in front: the one that was picked came up behind it (KD-691).
-fn flyout_goes() {
+/// Closes what Windows has open over the apps and holds the keyboard with:
+/// Start, its search, quick settings with the Wi-Fi list, the notification
+/// center. A press on the dock takes the keyboard from nobody, so they stay
+/// open, and while one is Windows lets no other window in front: the one
+/// that was picked came up behind it (KD-691, KD-693).
+fn flyout_goes(state: &mut State) {
     // SAFETY: plain query.
     let front = unsafe { GetForegroundWindow() };
-    if !windows::is_flyout(front) {
-        return;
-    }
-    if !crate::win::start::close_flyout() {
-        warn!("apps: Windows did not take the key that closes its flyout");
+    if windows::is_flyout(front) {
+        if !crate::win::start::close_flyout() {
+            warn!("apps: Windows did not take the key that closes its flyout");
+            return;
+        }
+    } else if !close_start(state) {
         return;
     }
     let began = Instant::now();
-    // SAFETY: as above.
-    while unsafe { GetForegroundWindow() } == front && began.elapsed() < FLYOUT_WAIT {
+    loop {
+        // SAFETY: as above.
+        let held = unsafe { GetForegroundWindow() };
+        let still = windows::is_flyout(held)
+            || is_start_or_search(held)
+            || state.start.is_some_and(windows::is_shown);
+        if !still || began.elapsed() >= FLYOUT_WAIT {
+            debug!(
+                ms = began.elapsed().as_millis(),
+                gone = !still,
+                "apps: Windows' flyout goes for the window that was asked for"
+            );
+            return;
+        }
         std::thread::sleep(FRONT_LOOK);
     }
-    debug!(
-        ms = began.elapsed().as_millis(),
-        "apps: Windows' flyout goes for the window that was asked for"
-    );
 }
 
 /// Brings a window to the front, restoring it if minimised, and records
@@ -1961,7 +1977,7 @@ fn flyout_goes() {
 fn bring_forward(state: &mut State, window: u64, asked: Asked) -> bool {
     let hwnd = hwnd_of(window);
     if asked == Asked::ByName {
-        flyout_goes();
+        flyout_goes(state);
     }
     state.tracker.expect(window, false, Instant::now());
     // SAFETY: plain query on a window handle; a stale handle just fails.

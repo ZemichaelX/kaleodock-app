@@ -7821,8 +7821,8 @@ fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     {
         // Windows' Start and search go, as they do for a press on the
         // taskbar: open, they keep the keyboard from what the click opens
-        // and lie over it (KD-675). An app's icon brings its window, which
-        // closes them by itself.
+        // and lie over it (KD-675). For an app's icon the click closes them
+        // (KD-693).
         if !on_icon && opener != Some(PanelOpener::Start) {
             crate::apps::close_start();
         }
