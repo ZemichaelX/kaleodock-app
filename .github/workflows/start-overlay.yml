@@ -9,11 +9,14 @@ env:
   BUILD: 53324588739
 jobs:
   front:
-    name: A picked window comes to the front (${{ matrix.os }})
+    name: ${{ matrix.test }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025]
+        include:
+          - { os: windows-11-arm, test: alt-tab-hold, out: alt-tab-hold }
+          - { os: windows-2025, test: alt-tab-hold, out: alt-tab-hold }
+          - { os: windows-11-arm, test: snip-launch, out: snip }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -30,7 +33,7 @@ jobs:
       - shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/front-window.ps1 -Installer $installer
+          ./scripts/ci/${{ matrix.test }}.ps1 -Installer $installer
       - if: always()
         shell: pwsh
-        run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/front-window"
+        run: ./scripts/ci/send-shots.ps1 -Dir "$env:RUNNER_TEMP/${{ matrix.out }}"

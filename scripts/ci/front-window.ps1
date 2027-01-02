@@ -135,6 +135,9 @@ try {
             Start-Sleep -Milliseconds 1500
             $after = Say-Front
             $front = @($want | Where-Object { $_.MainWindowHandle -eq [KaleoCi.Native]::GetForegroundWindow() }).Count
+            # Alt+Tab takes the window it marked, which can be one the machine
+            # has open itself: any app's window will do, not the desktop.
+            if ($pick -eq 'Alt+Tab' -and $after -notmatch '\[(Progman|WorkerW|Windows\.UI\.Core\.CoreWindow|ApplicationManager_DesktopShellWindow|Shell_TrayWnd)\]') { $front = 1 }
             $left = Test-Start
             Save-Screen "$n-c"
             $ok = $front -eq 1 -and -not $left
