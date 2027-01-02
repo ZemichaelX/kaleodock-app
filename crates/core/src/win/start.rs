@@ -21,6 +21,12 @@ pub fn close_search() -> bool {
     press(VK_ESCAPE)
 }
 
+/// The same for quick settings and the notification center.
+#[must_use]
+pub fn close_flyout() -> bool {
+    press(VK_ESCAPE)
+}
+
 fn press(which: VIRTUAL_KEY) -> bool {
     let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,

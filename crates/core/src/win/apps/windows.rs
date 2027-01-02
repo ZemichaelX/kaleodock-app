@@ -453,6 +453,13 @@ pub fn is_search_window(hwnd: HWND) -> bool {
     is_core_window_of(hwnd, &["SearchHost.exe", "SearchApp.exe"])
 }
 
+/// Whether `hwnd` is one of Windows' own flyouts: quick settings with its
+/// Wi-Fi list, or the notification center.
+pub fn is_flyout(hwnd: HWND) -> bool {
+    class_name(hwnd) == "ControlCenterWindow"
+        || is_core_window_of(hwnd, &["ShellExperienceHost.exe"])
+}
+
 fn is_core_window_of(hwnd: HWND, programs: &[&str]) -> bool {
     class_name(hwnd) == "Windows.UI.Core.CoreWindow"
         && process_identity(window_pid(hwnd))
