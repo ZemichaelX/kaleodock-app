@@ -1363,6 +1363,40 @@ function Test-BlackBlur {
         Wait-Until -TimeoutMs 5000 -What 'the new finding written down' -Condition { Test-Path $found } | Out-Null
         Assert ((Get-Content $found -Raw) -notmatch '0\.0\.1 \(another\)') "$script:prefix judged anew and written down with this version"
         Send-Keys ([byte[]](0x1B))
+
+        # KD-690: the blur was seen to be real here with this Windows and
+        # driver, and is black now, as on a laptop after a night. Solid for
+        # now, not written down, and judged once more when the PC wakes.
+        $script:prefix = '100-black-blur-was-real'
+        Stop-Dock $bench $run.Process
+        $real = Join-Path $script:DataDir 'blur-real.json'
+        Move-Item $found $real -Force
+        Remove-Item $doubt -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+        $empty = Get-DockEmptyPoint
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        foreach ($round in 'found black', 'black still after the PC woke') {
+            $since = Get-LogLength
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            [void](Open-ContextMenu $empty.X $empty.Y)
+            Wait-Until -TimeoutMs 10000 -What "$round, solid for now" -Condition { (Read-LogSince $since) -match 'popups: the blur was real here before, so they are solid for now' } | Out-Null
+            Assert ((Read-LogSince $since) -match 'its glass is made anew') "$script:prefix $round`: judged by a menu with its glass"
+            Start-Sleep -Milliseconds 400
+            Assert-CardReads (Get-WindowRect (Get-MenuWindow)) 'light' "the open menu, $round"
+            Assert (-not (Test-Path $found)) "$script:prefix $round`: not written down for good"
+            Send-Keys ([byte[]](0x1B))
+            Start-Sleep -Milliseconds 400
+            if ($round -ne 'found black') { break }
+            # Every window hears that the PC woke (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC).
+            $since = Get-LogLength
+            $answer = [UIntPtr]::Zero
+            [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x0218, [UIntPtr]0x12, [NullString]::Value, 2, 5000, [ref]$answer)
+            Wait-Until -TimeoutMs 45000 -What 'the blur looked at again after the wake' -Condition { (Read-LogSince $since) -match 'popups: the blur was real here before, so it is looked at again' } | Out-Null
+            Assert $true "$script:prefix the glass is back to be judged after the PC woke"
+        }
     } catch {
         Assert $false "$script:prefix`: $($_.Exception.Message)"
         (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|backdrop|graphics|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
@@ -1371,7 +1405,7 @@ function Test-BlackBlur {
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Move-Pointer 0 0
         Stop-Dock $bench $run.Process
-        Remove-Item $found, $doubt -ErrorAction SilentlyContinue
+        Remove-Item $found, $doubt, (Join-Path $script:DataDir 'blur-real.json') -ErrorAction SilentlyContinue
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }

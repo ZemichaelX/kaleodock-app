@@ -102,7 +102,10 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
       type="button"
       className="kd-on-again kd-w-caption"
       onClick={() => {
-        change((now) => ({ links: now.links.toSpliced(opened.place, 0, opened.link) }));
+        // Added by hand again in the meantime, or put back on another card: once is enough (KD-680).
+        change((now) => ({
+          links: now.links.some((link) => link.url === opened.link.url) ? now.links : now.links.toSpliced(opened.place, 0, opened.link),
+        }));
         setOpened(null);
       }}
     >

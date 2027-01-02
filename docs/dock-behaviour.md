@@ -98,6 +98,12 @@ the place away and looks who is there.
   click itself never closes Start before it is handled: each click reads
   whether Start is open and presses the Windows key once. Scenario
   `start-toggle`.
+- A press anywhere else on the dock, but on an app's icon, closes Windows'
+  Start or search first: while one is open Windows gives the keyboard to
+  nobody else, and it lay over Kaleo's search (KD-675). Scenario
+  `search-over-start`.
+- A menu or panel that Windows refused the keyboard closes on a press
+  outside it, and once another window comes to the front (KD-659).
 - Differs: the taskbar's Start button right-click opens the Quick Link
   menu (Win+X). The dock's empty glass and Start button open the dock's own
   menu; Win+X still works.
@@ -900,6 +906,7 @@ longer.
 | `end-task-opened-from-dock` | An app opened by a click on its pin (the dock is its parent) is ended by End task within 3 s; its pin stays, not running |
 | `jump-list-tasks` | An app's own task shows under "Tasks"; choosing it runs it |
 | `start-toggle` | Click opens Start, the next click closes it |
+| `search-over-start` | Search opened over an open Start: Start goes, ours has the keyboard; the Windows key: ours goes |
 | `search` | Search opens with the keyboard; "ProbeA" puts ProbeA first and Enter brings it forward with search gone; `12*(3+4)` shows a row named with 84; Esc closes search and gives the keyboard back |
 | `attention` | A flash shows attention; bringing the window forward clears it |
 | `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |

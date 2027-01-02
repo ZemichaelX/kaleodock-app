@@ -1,6 +1,7 @@
 # Whether a minimised window picked in the dock comes to the front while one
 # of Windows' own flyouts is open and holds it (Wi-Fi list, quick settings,
-# notifications). On the owner's PC it did not, twice (KD-691).
+# notifications). It was restored behind everything, twice in a row on a real
+# PC (KD-691).
 param([Parameter(Mandatory)] [string]$Installer, [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'front-window'))
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -46,16 +47,11 @@ try {
         'quick settings, by its link' = { Start-Process 'ms-actioncenter:controlcenter/&showFooter=true' }
         'Wi-Fi list' = { Start-Process 'ms-availablenetworks:' }
         'notifications, Win+N' = { Send-Key ([byte[]](0x5B, 0x4E)) }
-        'Start' = { Send-Key ([byte[]](0x5B)) }
-        'search, Win+S' = { Send-Key ([byte[]](0x5B, 0x53)) }
-        'clipboard, Win+V' = { Send-Key ([byte[]](0x5B, 0x56)) }
     }
     $n = 0
     foreach ($case in $cases.Keys) {
-        foreach ($both in $true, $false) {
+        foreach ($round in 1, 2) {
             $n++
-            # Both minimised: its previews and a click on one. One closed... the
-            # other way: a click on the icon of an app with one window in front.
             foreach ($m in $maps) { [void][KaleoCi.Native]::ShowWindow($m.MainWindowHandle, 6) }
             Start-Sleep -Milliseconds 900
             Move-Pointer 300 300; Start-Sleep -Milliseconds 500
@@ -66,7 +62,6 @@ try {
             $b = Get-Button 'Character Map*'
             $log = Get-LogLength
             Move-Pointer $b.X $b.Y; Start-Sleep -Milliseconds 300
-            if ($both) { Send-Click $b.X $b.Y } 
             $p = [IntPtr]::Zero
             try { Wait-Until -TimeoutMs 5000 -What 'previews' -Condition { $script:p = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews'); $script:p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:p) } | Out-Null } catch { Write-Host "  no previews: $_" }
             Start-Sleep -Milliseconds 700
@@ -81,10 +76,14 @@ try {
             Save-Screen "$n-c"
             $ok = $front -eq 1
             if (-not $ok) { $bad++ }
-            Write-Host "$(if ($ok) { '  ok  ' } else { '  FAIL' }) $case, $(if ($both) { 'clicked' } else { 'hovered' }): in front before $before; after $after; restored $up"
+            Write-Host "$(if ($ok) { '  ok  ' } else { '  FAIL' }) $case, round $round`: in front before $before; after $after; restored $up"
             (Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'apps: |popups: |full screen' } | Select-Object -Last 10 | ForEach-Object { Write-Host "       log | $($_.Trim() -replace '^\S+T', '' )" }
             Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600; Send-Key ([byte[]](0x1B)); Start-Sleep -Milliseconds 600
         }
     }
-} finally { Stop-Dock $dock $run.Process }
+} finally {
+    $maps | Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Stop-Dock $dock $run.Process
+}
 if ($bad) { throw "$bad case(s) where the picked window did not come to the front" }

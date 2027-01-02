@@ -1330,7 +1330,11 @@ it, which the solid fill would cover anyway.
   there is one, Alt+Tab and the previews are solid from their first frame. It
   ends when a menu, a panel or a tooltip is seen to have a real blur; if that
   took a new glass, the next start begins with it again. The dock has no blur
-  and keeps its glass. `Solid` says both to
+  and keeps its glass. Where the blur was seen to be real with the same Windows
+  and drivers (`blur-real.json`), a black one is not written down for good
+  (KD-690): the popups are solid for now, and after 10 minutes, an hour, four
+  hours, or 20 seconds after the PC woke, all glass is made from scratch with
+  a new compositor and the next menu, panel or tooltip judges it. `Solid` says both to
   the pages: `everywhere`, and `windows` for these two.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never

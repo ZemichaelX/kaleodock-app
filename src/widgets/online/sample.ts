@@ -28,12 +28,15 @@ const made = deploys as unknown as Record<
 >;
 const DEPLOYS_MS = deploys.vercel.deploys.updatedMs;
 
+/** A smaller number is a length, such as `longestMs`, and no time on the clock. */
+const A_TIME = 1e12;
+
 /** A recorded answer as if it were read just now, and never due again. */
 function fresh<T>(answer: T, readMs: number = fixture.streak.updatedMs): T {
   const later = Date.now() - readMs;
   const shift = (value: unknown, key: string): unknown => {
     if (Array.isArray(value)) return value.map((item) => shift(item, key));
-    if (typeof value === "number") return key === "nextMs" ? Date.now() + DAY : key.endsWith("Ms") ? value + later : value;
+    if (typeof value === "number") return key === "nextMs" ? Date.now() + DAY : key.endsWith("Ms") && value > A_TIME ? value + later : value;
     if (typeof value !== "object" || value === null) return value;
     return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, shift(inner, name)]));
   };

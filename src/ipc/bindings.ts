@@ -29,7 +29,7 @@ export const commands = {
 	 *  "More apps" for a press on its button, whose click closes it), and an
 	 *  open panel unless the press is on what opened it (`opener`, a tile or
 	 *  the chevron, whose click closes it), or on an app's icon (`on_icon`)
-	 *  while Hidden icons is open.
+	 *  while Hidden icons is open. Windows' own Start closes too.
 	 */
 	dockPressed: (onIcon: boolean, opener: PanelOpener | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon, opener }, options),
 	/**
@@ -5302,7 +5302,12 @@ export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" |
 /**  The "More apps" button, which opens a menu. */
 "moreApps" | 
 /**  The "+3" tile, which opens a menu of the widgets without room. */
-"moreWidgets";
+"moreWidgets" | 
+/**
+ *  The Start button, which opens Windows' own Start: a press on it
+ *  leaves that to its click.
+ */
+"start";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it

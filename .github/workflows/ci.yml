@@ -898,6 +898,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold" -BenchDir (Resolve-Path bench-build)
+      - name: A window picked while Windows' quick settings are open comes to the front
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/front-window.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/front-window"
       - name: An app's menu with a recent file on a share that doesn't answer
         if: ${{ !cancelled() }}
         shell: pwsh

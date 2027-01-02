@@ -69,6 +69,8 @@ use crate::win::shell_order::{ShellOrder, is_new_order};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+/// How long Start has to close before it is told again.
+const START_GOES_WITHIN: Duration = Duration::from_millis(400);
 /// How long icons that are read wait for the next ones: where Windows takes
 /// long for each, they come as they are ready (KD-550).
 const ICONS_EVERY: Duration = Duration::from_millis(60);
@@ -259,6 +261,8 @@ pub enum Command {
     Views(Sender<Vec<AppView>>),
     /// The Start button: opens Start, or closes it.
     Start,
+    /// Something of ours opens: Windows' Start or search goes, if open.
+    CloseStart,
     /// Every window out of the way, or back: Windows' own Win+D.
     ShowDesktop,
 }
@@ -338,6 +342,8 @@ struct State {
     /// The Start menu's window, once seen, and when it last closed.
     start: Option<HWND>,
     start_closed_at: Option<Instant>,
+    /// When it was last told to close for something of ours.
+    start_sent_away: Option<Instant>,
     icon_px: u32,
     icons_sent: HashSet<String>,
     listener: Listener,
@@ -428,6 +434,7 @@ fn run(
         starting: HashMap::new(),
         start: None,
         start_closed_at: None,
+        start_sent_away: None,
         icon_px,
         icons_sent: HashSet::new(),
         listener,
@@ -1164,6 +1171,41 @@ fn toggle_start(state: &State) {
     }
 }
 
+/// Closes Start, or Windows' search, for something of ours that opens. While
+/// one of them is open Windows gives no other program the keyboard, so ours
+/// can't simply take it, as an app on the taskbar would.
+fn close_start(state: &mut State) {
+    let start = state.start.is_some_and(windows::is_shown);
+    // SAFETY: plain query.
+    let search = !start && windows::is_search_window(unsafe { GetForegroundWindow() });
+    if !(start || search) {
+        return;
+    }
+    // A second press before the first has done its work would open it again.
+    if state
+        .start_sent_away
+        .is_some_and(|at| at.elapsed() < START_GOES_WITHIN)
+    {
+        return;
+    }
+    state.start_sent_away = Some(Instant::now());
+    debug!(start, search, "apps: Windows' Start goes for ours");
+    let sent = if start {
+        crate::win::start::toggle_start_menu()
+    } else {
+        crate::win::start::close_search()
+    };
+    if !sent {
+        warn!("apps: Windows did not take the key that closes Start");
+    }
+}
+
+/// Whether `hwnd` is Windows' Start or its search.
+#[must_use]
+pub fn is_start_or_search(hwnd: HWND) -> bool {
+    windows::is_start_window(hwnd) || windows::is_search_window(hwnd)
+}
+
 fn id(hwnd: HWND) -> u64 {
     hwnd.0 as usize as u64
 }
@@ -1421,6 +1463,7 @@ fn handle(state: &mut State, command: Command) {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
+        Command::CloseStart => close_start(state),
         Command::ShowDesktop => show_desktop(),
     }
 }
@@ -1864,6 +1907,8 @@ fn act_on_windows(state: &mut State, key: &str, action: WindowAction) {
 const FRONT_WAIT: Duration = Duration::from_millis(120);
 /// And after Windows' own switch, which restores the window itself.
 const SWITCH_WAIT: Duration = Duration::from_millis(250);
+/// How long one of Windows' flyouts is given to go.
+const FLYOUT_WAIT: Duration = Duration::from_millis(300);
 /// How often the window in front is read while waiting.
 const FRONT_LOOK: Duration = Duration::from_millis(10);
 
@@ -1875,6 +1920,31 @@ enum Asked {
     /// The dock is done with the keyboard. Nobody asked for the window, so
     /// one that came forward meanwhile is not covered with it.
     GiveBack,
+}
+
+/// Closes Windows' quick settings, its Wi-Fi list or the notification center
+/// where one has the keyboard. A press on the dock takes the keyboard from
+/// nobody, so they stay open, and while one is Windows lets no other window
+/// in front: the one that was picked came up behind it (KD-691).
+fn flyout_goes() {
+    // SAFETY: plain query.
+    let front = unsafe { GetForegroundWindow() };
+    if !windows::is_flyout(front) {
+        return;
+    }
+    if !crate::win::start::close_flyout() {
+        warn!("apps: Windows did not take the key that closes its flyout");
+        return;
+    }
+    let began = Instant::now();
+    // SAFETY: as above.
+    while unsafe { GetForegroundWindow() } == front && began.elapsed() < FLYOUT_WAIT {
+        std::thread::sleep(FRONT_LOOK);
+    }
+    debug!(
+        ms = began.elapsed().as_millis(),
+        "apps: Windows' flyout goes for the window that was asked for"
+    );
 }
 
 /// Brings a window to the front, restoring it if minimised, and records
@@ -1890,6 +1960,9 @@ enum Asked {
 /// it itself, whoever runs it.
 fn bring_forward(state: &mut State, window: u64, asked: Asked) -> bool {
     let hwnd = hwnd_of(window);
+    if asked == Asked::ByName {
+        flyout_goes();
+    }
     state.tracker.expect(window, false, Instant::now());
     // SAFETY: plain query on a window handle; a stale handle just fails.
     if unsafe { IsIconic(hwnd) }.as_bool() {

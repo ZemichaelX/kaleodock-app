@@ -173,6 +173,14 @@ describe("world clock", () => {
     expect(screen.queryByLabelText("Add a city")).toBeNull();
   });
 
+  it("S: takes a city off, with Cancel beside it", () => {
+    render(<WorldClockWidget id={3} size="S" calendar={calendar} search={vi.fn(() => Promise.resolve([]))} takeKeyboard={vi.fn()} home={{ name: "New York", zone: "America/New_York" }} now={now} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Tokyo/ }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(document.body.textContent).not.toContain("Tokyo");
+  });
+
   it("changes a city and remembers it", async () => {
     const search = () => Promise.resolve([]);
     const view = render(<WorldClockWidget id={3} size="L" calendar={calendar} search={search} takeKeyboard={vi.fn()} home={{ name: "New York", zone: "America/New_York" }} />);

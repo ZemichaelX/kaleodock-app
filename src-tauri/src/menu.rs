@@ -648,6 +648,8 @@ impl Menus {
         chosen: Chosen,
     ) {
         let opened = Instant::now();
+        // A right-click on the dock with Windows' Start open (KD-675).
+        crate::apps::close_start();
         self.away.forget();
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.

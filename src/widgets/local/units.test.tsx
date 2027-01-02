@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
+import { figureLook } from "./figure";
 import { UnitConverterWidget } from "./UnitConverterWidget";
 import { marksOf } from "./calc";
 import { UNITS, amount, convert, converterStore, edit, fact, remember, step, swap, unitOf } from "./units";
@@ -73,6 +74,13 @@ describe("the widget", () => {
     expect(screen.getByRole("textbox", { name: "Amount in pounds" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "12 in is 30.48 cm. Show again" }));
     expect(screen.getByRole("textbox", { name: "Amount in inches" })).toBeTruthy();
+  });
+
+  it("makes a long result smaller before it runs out of its card (KD-682)", () => {
+    expect(figureLook("30.48", 100, "l")).toBe("kd-w-display-l");
+    expect(figureLook("3,135,800", 100, "l")).toBe("kd-w-display-s");
+    expect(figureLook("0.000001234", 100, "l")).toBe("kd-w-title");
+    expect(figureLook("-253,999,999,997", 100, "l")).toBe("kd-w-label");
   });
 
   it("asks for a number when there is none", () => {

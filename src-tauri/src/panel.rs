@@ -147,7 +147,7 @@ pub enum Opener {
 
 impl Opener {
     /// What the page says was pressed; `None` for "More apps" and "More
-    /// widgets", which open a menu, not a panel.
+    /// widgets", which open a menu, and for Start, which is Windows' own.
     pub fn of(opener: crate::ipc::PanelOpener) -> Option<Self> {
         use crate::ipc::PanelOpener as Pressed;
         Some(match opener {
@@ -160,7 +160,7 @@ impl Opener {
             Pressed::Bell => Self::Bell,
             Pressed::Shelf => Self::Shelf,
             Pressed::Language => Self::Language,
-            Pressed::MoreApps | Pressed::MoreWidgets => return None,
+            Pressed::MoreApps | Pressed::MoreWidgets | Pressed::Start => return None,
         })
     }
 }
