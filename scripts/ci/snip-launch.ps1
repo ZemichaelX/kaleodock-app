@@ -31,11 +31,13 @@ function Watch([string]$What, [scriptblock]$Do, [int]$Ms = 9000) {
 }
 function Keys([byte[]]$k) { foreach ($x in $k) { [KaleoCi.Snip]::keybd_event($x, 0, $(if ($x -eq 0x5B) { 1 } else { 0 }), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }; [array]::Reverse($k); foreach ($x in $k) { [KaleoCi.Snip]::keybd_event($x, 0, $(if ($x -eq 0x5B) { 3 } else { 2 }), [UIntPtr]::Zero) } }
 function Drag { Move-Pointer 300 300; Start-Sleep -Milliseconds 300; [KaleoCi.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); foreach ($i in 1..10) { Move-Pointer (300 + 30 * $i) (300 + 20 * $i); Start-Sleep -Milliseconds 30 }; [KaleoCi.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 $dock = Install-Dock $Installer
 $env:KALEO_LOG = 'debug'
 $run = Start-Dock $dock
 try {
     Start-Sleep -Seconds 10
+    Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Watch 'opened' { Start-Process 'explorer.exe' 'shell:AppsFolder\Microsoft.ScreenSketch_8wekyb3d8bbwe!App' } 15000
     Save-Screen 'after-open'
     Watch 'new capture by Ctrl+N' { Keys ([byte[]](0x11, 0x4E)); Start-Sleep -Milliseconds 2500; Save-Screen 'capturing'; Drag }
