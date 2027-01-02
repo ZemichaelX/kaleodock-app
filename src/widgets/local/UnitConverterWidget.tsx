@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { marksOf } from "./calc";
-import { fitted } from "./figure";
+import { figureLook } from "./figure";
 import { GlyphButton, Head, Tabs } from "./parts";
 import { useStore } from "./store";
 import type { Conversion, Converter, Unit } from "./units";
@@ -147,7 +147,7 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
               {from.symbol}
             </button>
           </span>
-          <span className={`kl-result kd-w-display-${fitted(shown, 130, "l") ?? "s"}`} aria-live="polite">
+          <span className={`kl-result ${figureLook(shown, 130, "l")}`} aria-live="polite">
             {shown}
           </span>
           {name("to", to, to.label)}
@@ -166,12 +166,12 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
         <span className="kl-sides">
           <span className="kl-well kl-side">
             {name("from", from, capital(from.label))}
-            {field(`kd-w-display-${fitted(now.text, 100, "l") ?? "s"}`)}
+            {field(figureLook(now.text, 100, "l"))}
           </span>
           {swapButton}
           <span className="kl-well kl-side">
             {name("to", to, capital(to.label))}
-            <span className={`kl-result kd-w-display-${fitted(shown, 100, "l") ?? "s"}`} aria-live="polite">
+            <span className={`kl-result ${figureLook(shown, 100, "l")}`} aria-live="polite">
               {shown}
             </span>
           </span>
@@ -190,7 +190,7 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
         <span className="kl-well kl-side">
           {name("from", from, `From, ${from.label}`)}
           <span className="kl-typed">
-            {field(`kd-w-display-${fitted(now.text, 220, "xl") ?? "s"}`)}
+            {field(figureLook(now.text, 220, "xl"))}
             <span className="kd-w-title kl-quiet">{from.symbol}</span>
           </span>
         </span>
@@ -198,7 +198,7 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
         <span className="kl-well kl-side">
           {name("to", to, `To, ${to.label}`)}
           <span className="kl-typed">
-            <span className={`kl-result kd-w-display-${fitted(shown, 220, "xl") ?? "s"}`} aria-live="polite">
+            <span className={`kl-result ${figureLook(shown, 220, "xl")}`} aria-live="polite">
               {shown}
             </span>
             <span className="kd-w-title kl-quiet">{to.symbol}</span>
